@@ -1,0 +1,62 @@
+test_all_eligible_247_rows_paginate_without_loss_or_duplicates (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_all_eligible_247_rows_paginate_without_loss_or_duplicates) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ERROR
+test_hidden_system_kb_count_matches_feature_flag (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_hidden_system_kb_count_matches_feature_flag) ... ERROR
+test_reproduces_33_vs_zero_and_247_vs_61_with_type_filter (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_reproduces_33_vs_zero_and_247_vs_61_with_type_filter) ... <frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
+ERROR
+test_search_category_storage_and_permissions_share_count_predicate (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_search_category_storage_and_permissions_share_count_predicate) ... ERROR
+
+======================================================================
+ERROR: test_all_eligible_247_rows_paginate_without_loss_or_duplicates (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_all_eligible_247_rows_paginate_without_loss_or_duplicates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/backend/tests/unit/test_library_file_picker_folder_list.py", line 83, in test_all_eligible_247_rows_paginate_without_loss_or_duplicates
+    counts = self.counts(reference_documents_only=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/backend/tests/unit/test_library_file_picker_folder_list.py", line 60, in counts
+    return {f['folder_id']: f['file_count'] for f in list_folders(
+                                                     ^^^^^^^^^^^^^
+TypeError: list_folders() got an unexpected keyword argument 'file_filters'
+
+======================================================================
+ERROR: test_hidden_system_kb_count_matches_feature_flag (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_hidden_system_kb_count_matches_feature_flag)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/backend/tests/unit/test_library_file_picker_folder_list.py", line 123, in test_hidden_system_kb_count_matches_feature_flag
+    self.assertEqual(self.counts(hide_system_kb=True)[system],0)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/backend/tests/unit/test_library_file_picker_folder_list.py", line 60, in counts
+    return {f['folder_id']: f['file_count'] for f in list_folders(
+                                                     ^^^^^^^^^^^^^
+TypeError: list_folders() got an unexpected keyword argument 'file_filters'
+
+======================================================================
+ERROR: test_reproduces_33_vs_zero_and_247_vs_61_with_type_filter (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_reproduces_33_vs_zero_and_247_vs_61_with_type_filter)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/backend/tests/unit/test_library_file_picker_folder_list.py", line 74, in test_reproduces_33_vs_zero_and_247_vs_61_with_type_filter
+    counts = self.counts(reference_documents_only=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/backend/tests/unit/test_library_file_picker_folder_list.py", line 60, in counts
+    return {f['folder_id']: f['file_count'] for f in list_folders(
+                                                     ^^^^^^^^^^^^^
+TypeError: list_folders() got an unexpected keyword argument 'file_filters'
+
+======================================================================
+ERROR: test_search_category_storage_and_permissions_share_count_predicate (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_search_category_storage_and_permissions_share_count_predicate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/backend/tests/unit/test_library_file_picker_folder_list.py", line 111, in test_search_category_storage_and_permissions_share_count_predicate
+    counts = self.counts(**filters)
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/backend/tests/unit/test_library_file_picker_folder_list.py", line 60, in counts
+    return {f['folder_id']: f['file_count'] for f in list_folders(
+                                                     ^^^^^^^^^^^^^
+TypeError: list_folders() got an unexpected keyword argument 'file_filters'
+
+----------------------------------------------------------------------
+Ran 4 tests in 1.524s
+
+FAILED (errors=4)

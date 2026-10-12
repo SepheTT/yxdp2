@@ -1,0 +1,1252 @@
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+Warning: An update to EnhancedFilePicker inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to EnhancedFilePicker inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to EnhancedFilePicker inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Presence inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogOverlay (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:180:64)
+    at DialogOverlay (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:35:6)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Presence inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Tooltip inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:154:5)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-tooltip/src/tooltip.tsx:68:5)
+    at TooltipProvider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:8:3)
+    at Tooltip (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/tooltip.tsx:21:6)
+    at button
+    at div
+    at div
+    at div
+    at div
+    at div
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to FocusScope inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Presence inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Presence inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to DismissableLayer inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Presence inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogOverlay (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:180:64)
+    at DialogOverlay (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:35:6)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Presence inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to FocusScope inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Presence inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to Presence inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to DismissableLayer inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at DismissableLayer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-dismissable-layer/src/dismissable-layer.tsx:64:7)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at FocusScope (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-focus-scope/src/focus-scope.tsx:50:5)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:386:13)
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:261:58)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:236:64)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:21:6)
+    at DialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:49:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/dialog.tsx:9:6)
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+Warning: An update to EnhancedFilePicker inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at EnhancedFilePicker (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.tsx:61:3)
+AssertionError [ERR_ASSERTION]: old folder response must not overwrite current folder
+    at main (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-editor/EnhancedFilePicker.folder-list.dom.test.tsx:88:10) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: '共 0 个文件，第 1/1 页上一页下一页',
+  expected: /共 33/,
+  operator: 'match',
+  diff: 'simple'
+}

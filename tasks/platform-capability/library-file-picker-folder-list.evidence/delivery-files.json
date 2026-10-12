@@ -1,0 +1,45 @@
+{
+  "base": "c9bd9f7526f961642eb070ff3ea42f714cfc6932",
+  "files": [
+    {
+      "path": "backend/app/api/v1/library.py",
+      "sha256": "f063e549389593e4b94a5dde305847cc090181c2851a53f49cc0b3e053de1a4a"
+    },
+    {
+      "path": "backend/app/services/library_file_service.py",
+      "sha256": "4977b4adb5de235b11c6feacb5614fce538008805d035070b24a5494cf61031a"
+    },
+    {
+      "path": "backend/app/services/library_folder_service.py",
+      "sha256": "99601535840f017ea938d236220fc557db4595a906e1faafe930f5d0831b6c70"
+    },
+    {
+      "path": "frontend/src/components/skill-editor/EnhancedFilePicker.tsx",
+      "sha256": "697dbf4f71829bb011cd8b51a866f1de299b56427683b0868680de0584c916c0"
+    },
+    {
+      "path": "frontend/src/components/skill-editor/FolderNav.tsx",
+      "sha256": "ed3e1ab02aa7d8963695bccc2ce9c5c2e9d54c4e17f2e133f864aa573d61d07f"
+    },
+    {
+      "path": "frontend/src/lib/api.ts",
+      "sha256": "0b8104b96d5c87143c95ec4d711cf94344b320883a4c9aa676acd487baadcc9a"
+    },
+    {
+      "path": "scripts/acceptance/offline_manifest.json",
+      "sha256": "fc8799544f52581bbd682b46629d5a566a520c23cff65feae73dc71fe0647e8a"
+    },
+    {
+      "path": "backend/tests/unit/test_library_file_picker_folder_list.py",
+      "sha256": "a6ea3edc54950b229c08f747d7cbf5ab160eb38a0228572b774ae8124cc72d59"
+    },
+    {
+      "path": "frontend/src/components/skill-editor/EnhancedFilePicker.folder-list.dom.test.tsx",
+      "sha256": "c4165984cc5acf184b47730ea24b0b9c8aaa29e463ce048bed5a30658524bd6a"
+    },
+    {
+      "path": "tasks/platform-capability/library-file-picker-folder-list.report.md",
+      "sha256": "111fbb03faa700cbdf8f0bf58db4d9b5e65ee8530882dd4e0a09e0a3aaaddbfd"
+    }
+  ]
+}

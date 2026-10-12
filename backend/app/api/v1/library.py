@@ -16,6 +16,7 @@ import re
 import mimetypes
 import urllib.parse
 from datetime import date, datetime, timezone
+from uuid import UUID
 from pathlib import Path, PurePosixPath
 from typing import Any, Optional, Literal
 
@@ -850,6 +851,43 @@ def _decode_preview_text(raw: bytes) -> str:
 
 
 # ─── File list / detail ──────────────────────────────────────────────
+
+
+class BatchDocTypeRequest(BaseModel):
+    file_ids: list[str] = Field(min_length=1, max_length=100)
+    doc_type: Literal["guideline", "paper", "consensus", "policy", "other", "drug_label"]
+    batch_id: UUID
+    reason: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/files/batch-doc-type")
+def batch_file_doc_type(body: BatchDocTypeRequest, conn=Depends(get_db),
+                        current_user: CurrentUser=Depends(get_current_user)):
+    from app.services.library_doc_type_service import change_file_doc_type
+    if current_user.role not in {"member", "admin"}:
+        raise HTTPException(403, "PERMISSION_DENIED")
+    if not body.reason.strip():
+        raise HTTPException(422, "IDENTITY_REASON_REQUIRED")
+    results = []
+    for file_id in dict.fromkeys(body.file_ids):
+        try:
+            with conn.transaction():
+                _ensure_system_kb_file_write_enabled(conn, file_id)
+                change = change_file_doc_type(conn, file_id=file_id, doc_type=body.doc_type,
+                    actor=current_user.user_id, is_admin=current_user.role == "admin",
+                    batch_id=body.batch_id, reason=body.reason.strip())
+            results.append(dict(status="success", **change))
+        except identity_service.IdentityError as exc:
+            results.append(dict(file_id=file_id, status="failed", reason=str(exc)))
+        except HTTPException as exc:
+            results.append(dict(file_id=file_id, status="failed", reason=str(exc.detail)))
+        except Exception:
+            # Never return database/source text; the per-file savepoint has rolled back.
+            results.append(dict(file_id=file_id, status="failed", reason="DOC_TYPE_CHANGE_FAILED"))
+    conn.commit()
+    return ok(dict(batch_id=str(body.batch_id), results=results,
+                   success_count=sum(r["status"] == "success" for r in results),
+                   failed_count=sum(r["status"] == "failed" for r in results)))
 
 
 @router.get("/files")
@@ -1922,15 +1960,27 @@ def file_reprocess(
 @router.get("/folders")
 def get_folders(
     scope: Optional[str] = Query(default=None),
+    count_for_picker: bool = Query(default=False),
+    category: Optional[str] = Query(default=None),
+    reference_documents_only: bool = Query(default=False),
+    q: Optional[str] = Query(default=None),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
 ):
     effective_scope = scope
-    if _is_system_kb_scope(scope):
+    if _is_system_kb_scope(scope) or _is_system_kb_category(category):
         _ensure_system_kb_enabled()
         effective_scope = "system"
-    folders = list_folders(conn, user_id=user_id, is_admin=is_admin, scope=effective_scope)
+    kwargs = {}
+    if count_for_picker:
+        kwargs['file_filters'] = dict(
+            scope=effective_scope, category=category, q=q,
+            reference_documents_only=reference_documents_only,
+            lifecycle_status="active", storage_status="usable",
+            hide_system_kb=not _system_kb_enabled(),
+        )
+    folders = list_folders(conn, user_id=user_id, is_admin=is_admin, scope=effective_scope, **kwargs)
     return ok({"folders": folders})
 
 

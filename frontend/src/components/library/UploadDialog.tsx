@@ -41,6 +41,7 @@ import {
   type UploadSkippedItem,
   type UploadFailedItem,
 } from "@/lib/api";
+import { DOCUMENT_TYPES, documentTypeLabel, type DocumentType } from "@/lib/document-types";
 import { ingestStageBadge, resolveAvailabilityState } from "@/lib/document-availability";
 
 type UploadDialogProps = {
@@ -139,7 +140,7 @@ export default function UploadDialog({
   targetFolderId,
   libraryCategory,
 }: UploadDialogProps) {
-  const [docType, setDocType] = useState<"other" | "paper" | "drug_label">("other");
+  const [docType, setDocType] = useState<DocumentType>("other");
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [result, setResult] = useState<LibraryUploadResponse | null>(null);
@@ -495,46 +496,20 @@ export default function UploadDialog({
 
             {result ? (
               <Badge variant="outline" className="h-8 rounded-sm bg-surface px-3 text-sm text-foreground">
-                {docType === "drug_label" ? "药品说明书" : docType === "paper" ? "医疗文献" : "通用文件"}
+                {documentTypeLabel(docType)}
               </Badge>
             ) : (
-              <div className="inline-flex rounded-sm border border-border bg-surface-subtle p-0.5" role="group" aria-label="文件类型">
-                <button
-                  type="button"
-                  className={cn(
-                    "rounded-[6px] px-4 py-2 text-sm font-medium transition-colors",
-                    docType === "other" ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-                  )}
-                  onClick={() => setDocType("other")}
-                  disabled={uploading}
-                  aria-pressed={docType === "other"}
-                >
-                  通用文件
-                </button>
-                <button
-                  type="button"
-                  className={cn(
-                    "rounded-[6px] px-4 py-2 text-sm font-medium transition-colors",
-                    docType === "paper" ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-                  )}
-                  onClick={() => setDocType("paper")}
-                  disabled={uploading}
-                  aria-pressed={docType === "paper"}
-                >
-                  医疗文献
-                </button>
-                <button
-                  type="button"
-                  className={cn(
-                    "rounded-[6px] px-4 py-2 text-sm font-medium transition-colors",
-                    docType === "drug_label" ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-                  )}
-                  onClick={() => setDocType("drug_label")}
-                  disabled={uploading}
-                  aria-pressed={docType === "drug_label"}
-                >
-                  药品说明书
-                </button>
+              <div>
+                <p className="mb-2 text-sm font-medium">资料类型（应用于本次全部文件）</p>
+                <div className="flex flex-wrap gap-1 rounded-sm border border-border bg-surface-subtle p-0.5" role="group" aria-label="资料类型">
+                  {DOCUMENT_TYPES.map(type => <button key={type.value} type="button"
+                    className={cn("rounded-[6px] px-3 py-2 text-sm font-medium transition-colors",
+                      docType === type.value ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                    onClick={() => setDocType(type.value)} disabled={uploading} aria-pressed={docType === type.value}>
+                    {type.label}
+                  </button>)}
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">默认“其他”；指南、说明书等请选择对应类型，之后才能选作依据资料。</p>
               </div>
             )}
           </div>

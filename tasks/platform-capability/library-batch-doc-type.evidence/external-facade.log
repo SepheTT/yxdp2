@@ -1,0 +1,274 @@
+  ✓ readiness labels match admin statuses
+  ✓ only ready resolver output can create exposure
+  ✓ file task curl uses multipart and timeout guidance
+  ✓ case review curl uses structured case fields instead of input_text
+  ✓ case review curl falls back to the current skill name
+  ✓ clinical prescription review curl uses records json and no file upload
+  ✓ case review setup controls collect kb_doc_ids into admin runtime_options
+  ✗ external api management page uses batch list readiness instead of per-row resolver calls
+    AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /getExternalExposureReadiness\(/. Input:
+
+'"use client";\n' +
+  '\n' +
+  'import Link from "next/link";\n' +
+  'import { useRouter, useSearchParams } from "next/navigation";\n' +
+  'import { useEffect, useMemo, useState } from "react";\n' +
+  'import { KeyRound, Loader2, RefreshCcw, Search, Settings2, ShieldAlert, Wrench } from "lucide-react";\n' +
+  'import { toast } from "sonner";\n' +
+  'import {\n' +
+  '  cleanupExternalArtifactOrphans,\n' +
+  '  failAdminExternalRun,\n' +
+  '  getAdminExternalExposure,\n' +
+  '  getExternalExposureReadiness,\n' +
+  '  inspectAdminExternalRun,\n' +
+  '  listAdminExternalExposures,\n' +
+  '  listAdminExternalRuns,\n' +
+  '  listExternalExposureReadiness,\n' +
+  '  retryAdminExternalRun,\n' +
+  '  rotateAdminExternalExposureKey,\n' +
+  '  updateAdminExternalExposure,\n' +
+  '  type AdminExternalExposure,\n' +
+  '  type AdminExternalRunInspection,\n' +
+  '  type AdminExternalRunSummary,\n' +
+  '  type ExternalExposureReadiness,\n' +
+  '} from "@/lib/api";\n' +
+  'import { ExternalRunResultView } from "@/components/external-runs/ExternalRunResultView";\n' +
+  'import { externalReadinessLabel, filePolicySummary } from "@/lib/external-facade";\n' +
+  'import { getStatusLabel } from "@/lib/i18n/status-map";\n' +
+  'import { Header } from "@/components/layout/header";\n' +
+  'import { Main } from "@/components/layout/main";\n' +
+  'import { PageSectionCard } from "@/components/shared/PageSectionCard";\n' +
+  'import { SectionSkeleton } from "@/components/shared/SectionSkeleton";\n' +
+  'import { EmptyState } from "@/components/shared/EmptyState";\n' +
+  'import { ListToolbar } from "@/components/shared/ListToolbar";\n' +
+  'import { Button } from "@/components/ui/button";\n' +
+  'import { Badge } from "@/components/ui/badge";\n' +
+  'import { Input } from "@/components/ui/input";\n' +
+  'import { Label } from "@/components/ui/label";\n' +
+  'import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";\n' +
+  'import { Textarea } from "@/components/ui/textarea";\n' +
+  'import {\n' +
+  '  Select,\n' +
+  '  SelectContent,\n' +
+  '  SelectItem,\n' +
+  '  SelectTrigger,\n' +
+  '  SelectValue,\n' +
+  '} from "@/components/ui/select";\n' +
+  'import {\n' +
+  '  Table,\n' +
+  '  TableBody,\n' +
+  '  TableCell,\n' +
+  '  TableHead,\n' +
+  '  TableHeader,\n' +
+  '  TableRow,\n' +
+  '} from "@/components/ui/table";\n' +
+  '\n' +
+  'const STATUS_OPTIONS = [\n' +
+  '  { value: "__all__", label: "全部状态" },\n' +
+  '  { value: "ready", label: "可开放" },\n' +
+  '  { value: "setup_required", label: "需配置" },\n' +
+  '  { value: "blocked", label: "已阻断" },\n' +
+  '  { value: "unsupported", label: "暂不支持" },\n' +
+  '];\n' +
+  '\n' +
+  'const EXPOSURE_STATUS_OPTIONS = [\n' +
+  '  { value: "__all__", label: "全部配置" },\n' +
+  '  { value: "active", label: "已启用" },\n' +
+  '  { value: "suspended", label: "已暂停" },\n' +
+  '  { value: "archived", label: "已归档" },\n' +
+  '];\n' +
+  '\n' +
+  'const RUN_STATUS_OPTIONS = [\n' +
+  '  { value: "__all__", label: "全部运行" },\n' +
+  '  { value: "accepted", label: "已受理" },\n' +
+  '  { value: "running", label: "运行中" },\n' +
+  '  { value: "succeeded", label: "已完成" },\n' +
+  '  { value: "failed", label: "失败" },\n' +
+  '  { value: "cancelled", label: "已取消" },\n' +
+  '];\n' +
+  '\n' +
+  'function readinessBadgeVariant(status: string | null | undefined): "default" | "secondary" | "destructive" | "outline" | "success" {\n' +
+  '  switch (status) {\n' +
+  '    case "ready":\n' +
+  '      return "success";\n' +
+  '    case "setup_required":\n' +
+  '      return "default";\n' +
+  '    case "blocked":\n' +
+  '      return "secondary";\n' +
+  '    case "unsupported":\n' +
+  '      return "outline";\n' +
+  '    default:\n' +
+  '      return "secondary";\n' +
+  '  }\n' +
+  '}\n' +
+  '\n' +
+  'function runBadgeVariant(status: string | null | undefined): "default" | "secondary" | "destructive" | "outline" | "success" {\n' +
+  '  switch (status) {\n' +
+  '    case "succeeded":\n' +
+  '      return "success";\n' +
+  '    case "failed":\n' +
+  '      return "destructive";\n' +
+  '    case "cancelled":\n' +
+  '      return "outline";\n' +
+  '    case "running":\n' +
+  '      return "default";\n' +
+  '    default:\n' +
+  '      return "secondary";\n' +
+  '  }\n' +
+  '}\n' +
+  '\n' +
+  'function blockerText(item: ExternalExposureReadiness): string {\n' +
+  '  const blockers = item.blockers ?? [];\n' +
+  '  if (!blockers.length) return "-";\n' +
+  '  return blockers\n' +
+  '    .map((blocker) => {\n' +
+  '      const setup = blocker.setup_fields?.length ? ` 需配置：${blocker.setup_fields.join(", ")}。` : "";\n' +
+  '      return `${blocker.code}: ${blocker.message}${setup}`;\n' +
+  '    })\n' +
+  '    .join("\\n");\n' +
+  '}\n' +
+  '\n' +
+  'function formatJson(value: unknown): string {\n' +
+  '  return JSON.stringify(value ?? {}, null, 2);\n' +
+  '}\n' +
+  '\n' +
+  'function fieldText(value: unknown): string {\n' +
+  '  if (value === null || value === undefined || value === "") return "-";\n' +
+  '  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);\n' +
+  '  return JSON.stringify(value);\n' +
+  '}\n' +
+  '\n' +
+  'function internalRunHref(internal: Record<string, unknown> | null | undefined): string | null {\n' +
+  '  const kind = String(internal?.kind || "");\n' +
+  '  const runId = String(internal?.run_id || "");\n' +
+  '  if (!runId) return null;\n' +
+  '  if (kind === "review_run") return `/reviews/${encodeURIComponent(runId)}`;\n' +
+  '  if (kind === "general_run") return `/skill-runs/${encodeURIComponent(runId)}`;\n' +
+  '  return null;\n' +
+  '}\n' +
+  '\n' +
+  'function parseJsonObject(value: string, label: string): Record<string, unknown> {\n' +
+  '  const parsed = JSON.parse(value || "{}");\n' +
+  '  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {\n' +
+  '    throw new Error(`${label} 必须是 JSON 对象。`);\n' +
+  '  }\n' +
+  '  return parsed as Record<string, unknown>;\n' +
+  '}\n' +
+  '\n' +
+  'function safeParseJsonObject(value: string): Record<string, unknown> {\n' +
+  '  try {\n' +
+  '    return parseJsonObject(value, "JSON");\n' +
+  '  } catch {\n' +
+  '    return {};\n' +
+  '  }\n' +
+  '}\n' +
+  '\n' +
+  'function formatExistingExposure(item: ExternalExposureReadiness): string {\n' +
+  '  const exposure = item.existing_exposure;\n' +
+  '  if (!exposure) return "-";\n' +
+  '  const key = exposure.active_key_prefix ? ` · 密钥 ${exposure.active_key_prefix}` : "";\n' +
+  '  return `${getStatusLabel(exposure.status || "")} · ${exposure.external_skill_id || "-"}${key}`;\n' +
+  '}\n' +
+  '\n' +
+  'export default function ExternalApisPage(): JSX.Element {\n' +
+  '  const router = useRouter();\n' +
+  '  const searchParams = useSearchParams();\n' +
+  '  const initialTenantId = searchParams.get("tenant_id") ?? "";\n' +
+  '  const initialRunStatus = searchParams.get("status") ?? "__all__";\n' +
+  '  const initialExternalSkillId = searchParams.get("external_skill_id") ?? "";\n' +
+  '  const initialSkillId = searchParams.get("skill_id") ?? "";\n' +
+  '  // 「通过接口调用（开发者）」 hands over one exact published version. The page\n' +
+  "  // reads that version's own readiness instead of hoping it appears in the list.\n" +
+  '  const handoffSkillVersionId = searchParams.get("skill_version_id") ?? "";\n' +
+  '  const initialExposureId = searchParams.get("exposure_id") ?? "";\n' +
+  '  const initialCreatedFrom = searchParams.get("created_from") ?? "";\n' +
+  '  const initialCreatedTo = searchParams.get("created_to") ?? "";\n' +
+  '  const [items, setItems] = useState<ExternalExposureReadiness[]>([]);\n' +
+  '  const [loading, setLoading] = useState(false);\n' +
+  '  const [tenantId, setTenantId] = useState(initialTenantId);\n' +
+  '  const [tenantIdDraft, setTenantIdDraft] = useState(initialTenantId);\n' +
+  '  const [capabilityType, setCapabilityType] = useState("__all__");\n' +
+  '  const [status, setStatus] = useState("__all__");\n' +
+  '  const [profile, setProfile] = useState("__all__");\n' +
+  '  const [searchDraft, setSearchDraft] = useState("");\n' +
+  '  const [search, setSearch] = useState("");\n' +
+  '  const [exposures, setExposures] = useState<AdminExternalExposure[]>([]);\n' +
+  '  const [exposuresLoading, setExposuresLoading] = useState(false);\n' +
+  '  const [exposureStatus, setExposureStatus] = useState("__all__");\n' +
+  '  const [selectedExposure, setSelectedExposure] = useState<AdminExternalExposure | null>(null);\n' +
+  '  const [exposureDisplayName, setExposureDisplayName] = useState("");\n' +
+  '  const [exposureEditStatus, setExposureEditStatus] = useState("active");\n' +
+  '  const [exposureFilePolicyJson, setExposureFilePolicyJson] = useState("{}");\n' +
+  '  const [exposureRuntimeOptionsJson, setExposureRuntimeOptionsJson] = useState("{}");\n' +
+  '  const [savingExposure, setSavingExposure] = useState(false);\n' +
+  '  const [rotatingExposureId, setRotatingExposureId] = useState<string | null>(null);\n' +
+  '  const [rotatedKey, setRotatedKey] = useState<string | null>(null);\n' +
+  '  const [runs, setRuns] = useState<AdminExternalRunSummary[]>([]);\n' +
+  '  const [runsLoading, setRunsLoading] = useState(false);\n' +
+  '  const [runStatus, setRunStatus] = useState(initialRunStatus || "__all__");\n' +
+  '  const [runExternalSkillId, setRunExternalSkillId] = useState(initialExternalSkillId);\n' +
+  '  const [runSkillId, setRunSkillId] = useState(initialSkillId);\n' +
+  '  const [runExposureId, setRunExposureId] = useState(initialExposureId);\n' +
+  '  const [runCreatedFrom, setRunCreatedFrom] = useState(initialCreatedFrom);\n' +
+  '  const [runCreatedTo, setRunCreatedTo] = useState(initialCreatedTo);\n' +
+  '  const [selectedRun, setSelectedRun] = useState<AdminExternalRunInspection | null>(null);\n' +
+  '  const [runActionLoading, setRunActionLoading] = useState<"inspect" | "fail" | "retry" | null>(null);\n' +
+  '  const [failReason, setFailReason] = useState("管理员手动标记失败");\n' +
+  '  const [janitorRunning, setJanitorRunning] = useState(false);\n' +
+  '  const [janitorDryRunDone, setJanitorDryRunDone] = useState(false);\n' +
+  '  const [janitorResult, setJanitorResult] = useState<Record<string, unknown> | null>(null);\n' +
+  '  const filePolicyDraft = useMemo(() => safeParseJsonObject(exposureFilePolicyJson), [exposureFilePolicyJson]);\n' +
+  '  const [pinnedReadiness, setPinnedReadiness] = useState<ExternalExposureReadiness | null>(null);\n' +
+  '  const [pinnedReadinessError, setPinnedReadinessError] = useState<string | null>(null);\n' +
+  '\n' +
+  '  async function load(): Promise<void> {\n' +
+  '    setLoading(true);\n' +
+  '    try {\n' +
+  '      const result = await listExternalExposureReadiness({\n' +
+  '        tenant_id: tenantId.trim() || undefined,\n' +
+  '        capability_type: capabilityType === "__all__" ? undefined : capabilityType,\n' +
+  '        status: status === "__all__" ? undefined : status,\n' +
+  '        profile: profile === "__all__" ? undefined : profile,\n' +
+  '        search: search.trim() || undefined,\n' +
+  '        limit: 100,\n' +
+  '      });\n' +
+  '      setItems(result.items);\n' +
+  '    } catch (error) {\n' +
+  '      toast.error(error instanceof Error ? error.message : "加载外部 API 候选失败");\n' +
+  '    } finally {\n' +
+  '      setLoading(false);\n' +
+  '    }\n' +
+  '  }\n' +
+  '\n' +
+  '  async function loadExposures(): Promise<void> {\n' +
+  '    setExposuresLoading(true);\n' +
+  '    try {\n' +
+  '      const result = await listAdminExternalExposures({\n' +
+  '        tenant_id: tenantId.trim() || undefined,\n' +
+  '        status: exposureStatus === "__all__" ? undefined : exposureStatus,\n' +
+  '      });\n' +
+  '      setExposures(result.exposures);\n' +
+  '      setSelectedExposure((current) => {\n' +
+  '        if (!current) return current;\n' +
+  '        return result.exposures.find((item) => item.exposure_id === current.exposure_id) ?? null;\n' +
+  '      });\n' +
+  '    } catch (error) {\n' +
+  '      toast'... 46669 more characters
+
+  ✓ api client exposes batch readiness endpoints
+  ✓ api client exposes admin run operations for external facade support
+  ✓ external api management surfaces exposures, recent runs, and ops actions
+  ✓ skill detail external api panel wires current-run repair and caller cancel
+  ✓ external run result debug string strips unsafe keys at any depth
+  ✓ case review helpers do not assume risk bucket keys or non-empty findings
+  ✓ case review evidence helpers show KB provenance before table cells and hide empty shells
+  ✓ record findings helpers match PPI-Single result shape
+  ✓ external run result view routes record_findings_v1 to the rich renderer
+  ✓ chart skill workbench exposes external api setup dialog
+  ✓ skill editor invalid tab query falls back to prompt
+  ✓ skill resources overview exposes full resource lists
+  ✓ sidebar exposes the external api management page
+  ✓ cancel guarantee with no compute cancellation recommends 300 seconds
+  ✓ file policy summary is human-readable
+
+22 passed, 1 failed

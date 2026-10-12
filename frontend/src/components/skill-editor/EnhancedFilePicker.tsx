@@ -82,6 +82,7 @@ export default function EnhancedFilePicker({
   // ── File list state ──
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [total, setTotal] = useState(0);
+  const [excludedOtherCount, setExcludedOtherCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -91,10 +92,11 @@ export default function EnhancedFilePicker({
   // ── Keyboard navigation ──
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const listRef = useRef<HTMLDivElement>(null);
+  const requestSequence = useRef(0);
 
   const totalSelected = excludeFileIds.size + selectedFiles.size;
   const atLimit = totalSelected >= maxFiles;
-  const totalPages = Math.ceil(total / PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   // ── Reset on open ──
   useEffect(() => {
@@ -135,8 +137,10 @@ export default function EnhancedFilePicker({
 
   // ── Load files ──
   const loadFiles = useCallback(async () => {
+    const request = ++requestSequence.current;
     setLoading(true);
     setLoadError(null);
+    setExcludedOtherCount(0);
     try {
       const effectiveScope = category === "system_knowledge_base"
         ? "system"
@@ -154,19 +158,23 @@ export default function EnhancedFilePicker({
         page,
         page_size: PAGE_SIZE,
       });
+      if (request !== requestSequence.current) return;
       setFiles(res.items);
       setTotal(res.total);
+      setExcludedOtherCount(res.excluded_other_count ?? 0);
     } catch (err) {
+      if (request !== requestSequence.current) return;
       setFiles([]);
       setTotal(0);
       setLoadError(err instanceof Error ? err.message : "加载文件列表失败");
     } finally {
-      setLoading(false);
+      if (request === requestSequence.current) setLoading(false);
     }
   }, [category, scope, folderId, searchText, page, listRefreshKey, referenceDocumentsOnly]);
 
   useEffect(() => {
     if (open) void loadFiles();
+    return () => { requestSequence.current += 1; };
   }, [open, loadFiles]);
 
   // ── Poll when pending files exist ──
@@ -353,13 +361,18 @@ export default function EnhancedFilePicker({
               selectedScope={scope}
               refreshKey={folderRefreshKey}
               mode={folderMode}
+              pickerFilters={{
+                category: category === "all" ? undefined : category,
+                reference_documents_only: referenceDocumentsOnly,
+                q: searchText || undefined,
+              }}
             />
           </div>
 
           {/* Right: file list */}
-          <div className="flex-1 flex flex-col min-w-0">
+          <div className="flex-1 flex flex-col min-w-0 min-h-0">
             {/* Toolbar */}
-            <div className="flex flex-wrap gap-2 px-3 py-2 border-b border-faint">
+            <div className="shrink-0 flex flex-wrap gap-2 px-3 py-2 border-b border-faint">
               {([
                 ["all", "全部"],
                 ["my_files", "我的文件"],
@@ -376,7 +389,7 @@ export default function EnhancedFilePicker({
                 </Button>
               ))}
             </div>
-            <div className="flex items-center gap-2 px-3 py-2 border-b border-faint">
+            <div className="shrink-0 flex items-center gap-2 px-3 py-2 border-b border-faint">
               <div className="relative flex-1">
                 <Search className="absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" />
                 <input
@@ -402,10 +415,26 @@ export default function EnhancedFilePicker({
               </Button>
             </div>
 
+            {referenceDocumentsOnly && (
+              <p className="shrink-0 px-3 py-2 text-xs text-muted-foreground border-b border-faint">
+                仅显示来自资料库上传、知识库上传或文档蒸馏，且类型为指南、论文、共识、药品说明书或制度的正式参考资料；未分类、已删除或存储缺失的文件不计入可选数量。索引未就绪的资料仍可绑定，检索前需完成索引。
+              </p>
+            )}
+
+            {referenceDocumentsOnly && folderId !== null && excludedOtherCount > 0 && (
+              <a className="shrink-0 px-3 py-2 text-xs text-primary underline border-b border-faint"
+                href={`/library?${new URLSearchParams({folder_id: folderId, scope: scope ?? "user",
+                  category: category === "system_knowledge_base" || scope === "system" ? "system_knowledge_base" : "my_files"})}`}
+                target="_blank" rel="noopener noreferrer">
+                {excludedOtherCount} 个文件资料类型为“其他”，去资料库修改类型
+              </a>
+            )}
+
             {/* File list */}
             <div
               ref={listRef}
-              className="flex-1 overflow-y-auto focus:outline-none"
+              className="flex-1 min-h-0 overflow-y-auto focus:outline-none"
+              data-testid="picker-file-list"
               tabIndex={0}
               onKeyDown={handleListKeyDown}
             >
@@ -518,19 +547,17 @@ export default function EnhancedFilePicker({
             </div>
 
             {/* Pagination */}
-            {totalPages > 1 && (
-              <div className="flex items-center justify-between px-3 py-1.5 border-t border-faint text-xs text-muted-foreground">
-                <span>共 {total} 个文件，第 {page}/{totalPages} 页</span>
-                <div className="flex gap-1">
-                  <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                    上一页
-                  </Button>
-                  <Button size="sm" variant="ghost" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
-                    下一页
-                  </Button>
-                </div>
+            <div data-testid="picker-pagination" className="shrink-0 flex items-center justify-between px-3 py-1.5 border-t border-faint text-xs text-muted-foreground">
+              <span>共 {total} 个文件，第 {page}/{totalPages} 页</span>
+              <div className="flex gap-1">
+                <Button size="sm" variant="ghost" disabled={loading || page <= 1} onClick={() => setPage((p) => p - 1)}>
+                  上一页
+                </Button>
+                <Button size="sm" variant="ghost" disabled={loading || page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                  下一页
+                </Button>
               </div>
-            )}
+            </div>
           </div>
         </div>
 
@@ -539,7 +566,7 @@ export default function EnhancedFilePicker({
           <span className="text-xs text-muted-foreground shrink-0">
             已选 {selectedFiles.size} (总 {totalSelected}/{maxFiles}):
           </span>
-          <div className="flex-1 flex flex-wrap gap-1 min-w-0 overflow-hidden">
+          <div className="flex-1 flex flex-wrap gap-1 min-w-0 max-h-[72px] overflow-y-auto">
             {Array.from(selectedFiles.values()).map((sel) => (
               <Tooltip key={sel.file.file_id}>
                 <TooltipTrigger asChild>

@@ -33,6 +33,7 @@ def list_folders(
     user_id: str,
     is_admin: bool = False,
     scope: Optional[str] = None,
+    file_filters: Optional[dict[str, Any]] = None,
 ) -> list[dict[str, Any]]:
     vis_sql, vis_params = _folder_visibility_where(conn, user_id=user_id, is_admin=is_admin)
     where_clauses = [vis_sql, "lf.deleted_at IS NULL"]
@@ -43,6 +44,28 @@ def list_folders(
         params.append(scope)
 
     where_sql = " AND ".join(where_clauses)
+    if file_filters is not None:
+        from app.services.library_file_service import library_file_base_where
+        clauses, file_params = library_file_base_where(
+            conn, user_id=user_id, is_admin=is_admin, **file_filters,
+        )
+        # Aggregate before joining folders: zero matches must keep the folder
+        # visible, and counts must never include files outside the user's ACL.
+        rows = fetch_all(conn, f"""
+            SELECT lf.*, COALESCE(fc.file_count, 0) AS file_count
+            FROM library_folders lf
+            LEFT JOIN (
+                SELECT f.folder_id, COUNT(1) AS file_count
+                FROM files f
+                LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
+                WHERE {' AND '.join(clauses)}
+                GROUP BY f.folder_id
+            ) fc ON fc.folder_id = lf.folder_id
+            WHERE {where_sql}
+            ORDER BY lf.sort_order, lf.created_at
+        """, tuple(file_params + params))
+        return [dict(r) for r in rows]
+
     rows = fetch_all(conn, f"""
         SELECT lf.folder_id, lf.folder_name, lf.visibility_scope,
                lf.owner_user_id, lf.parent_folder_id, lf.sort_order,

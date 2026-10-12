@@ -1,0 +1,22 @@
+{
+  "backend_referenced_tests": 704,
+  "backend_skipped": 0,
+  "new_backend_tests": 5,
+  "picker_dom": "passed",
+  "tsc": "passed",
+  "manifest_append_only": true,
+  "platform_first_run": {
+    "tests": 2905,
+    "failures": 1,
+    "errors": 0,
+    "skipped": 0
+  },
+  "platform_failed_case_retry": "passed",
+  "frontend_standalone_files": {
+    "total": 111,
+    "passed": 109,
+    "fixture_driven_additional_pass": 1,
+    "baseline_failure": 1
+  },
+  "browser_geometry": "blocked"
+}

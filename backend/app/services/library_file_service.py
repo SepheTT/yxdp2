@@ -77,28 +77,17 @@ def _visibility_where(
 # ─── List files ──────────────────────────────────────────────────────
 
 
-def list_library_files(
-    conn,
-    *,
-    user_id: str,
-    is_admin: bool = False,
-    category: Optional[str] = None,
-    scope: Optional[str] = None,
-    folder_id: Optional[str] = None,
-    q: Optional[str] = None,
-    lifecycle_status: Optional[str] = None,
-    linked_skill_id: Optional[str] = None,
-    index_status: Optional[str] = None,
-    doc_type: Optional[str] = None,
-    storage_status: Optional[str] = None,
-    document_knowledge: Optional[str] = None,
-    identity_state: Optional[str] = None,
-    hide_system_kb: bool = False,
-    reference_documents_only: bool = False,
-    page: int = 1,
-    page_size: int = 20,
-) -> dict[str, Any]:
-    """List library files with filters, pagination, and visibility enforcement."""
+def library_file_base_where(
+    conn, *, user_id: str, is_admin: bool = False,
+    category: Optional[str] = None, scope: Optional[str] = None,
+    folder_id: Optional[str] = None, q: Optional[str] = None,
+    lifecycle_status: Optional[str] = None, storage_status: Optional[str] = None,
+    hide_system_kb: bool = False, reference_documents_only: bool = False,
+) -> tuple[list[str], list]:
+    """Shared file predicates for picker folder counts and paginated lists.
+
+    Aliases are f/kd. File ACL is applied even when the containing folder is visible.
+    """
     vis_sql, vis_params = _visibility_where(conn, user_id=user_id, is_admin=is_admin)
 
     where_clauses = [vis_sql]
@@ -177,6 +166,38 @@ def list_library_files(
             params.append(normalized_storage_status)
         elif normalized_storage_status != "all":
             raise ValueError("INVALID_STORAGE_STATUS_FILTER")
+
+    return where_clauses, params
+
+
+def list_library_files(
+    conn,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    category: Optional[str] = None,
+    scope: Optional[str] = None,
+    folder_id: Optional[str] = None,
+    q: Optional[str] = None,
+    lifecycle_status: Optional[str] = None,
+    linked_skill_id: Optional[str] = None,
+    index_status: Optional[str] = None,
+    doc_type: Optional[str] = None,
+    storage_status: Optional[str] = None,
+    document_knowledge: Optional[str] = None,
+    identity_state: Optional[str] = None,
+    hide_system_kb: bool = False,
+    reference_documents_only: bool = False,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict[str, Any]:
+    """List library files with filters, pagination, and visibility enforcement."""
+    where_clauses, params = library_file_base_where(
+        conn, user_id=user_id, is_admin=is_admin, category=category, scope=scope,
+        folder_id=folder_id, q=q, lifecycle_status=lifecycle_status,
+        storage_status=storage_status, hide_system_kb=hide_system_kb,
+        reference_documents_only=reference_documents_only,
+    )
 
     if index_status:
         where_clauses.append("kd.index_status = %s")
@@ -258,6 +279,20 @@ def list_library_files(
     count_row = fetch_one(conn, count_sql, tuple(params))
     total = int((count_row or {}).get("total", 0))
 
+    excluded_other_count = 0
+    if reference_documents_only and folder_id is not None:
+        from app.core.knowledge_reference_policy import REFERENCE_FILE_SOURCES
+        other_clauses, other_params = library_file_base_where(
+            conn, user_id=user_id, is_admin=is_admin, category=category, scope=scope,
+            folder_id=folder_id, q=q, lifecycle_status=lifecycle_status,
+            storage_status=storage_status, hide_system_kb=hide_system_kb,
+        )
+        other_clauses.extend(["kd.doc_type = 'other'", "f.source_channel = ANY(%s)"])
+        other_params.append(list(REFERENCE_FILE_SOURCES))
+        other_row = fetch_one(conn, "SELECT COUNT(1) AS total FROM files f "
+            "JOIN kb_documents kd ON kd.source_file_id=f.file_id WHERE " + " AND ".join(other_clauses), tuple(other_params))
+        excluded_other_count = int((other_row or {}).get('total', 0))
+
     # Data query
     offset = (max(1, page) - 1) * page_size
     data_params = list(params) + [page_size, offset]
@@ -280,7 +315,7 @@ def list_library_files(
         LEFT JOIN document_retrieval_projections arp
           ON arp.projection_id = kd.active_retrieval_projection_id
         WHERE {where_sql}
-        ORDER BY f.created_at DESC
+        ORDER BY f.created_at DESC, f.file_id DESC
         LIMIT %s OFFSET %s
     """
     rows = refresh_storage_status_for_rows(conn, [dict(row) for row in fetch_all(conn, data_sql, tuple(data_params))])
@@ -298,6 +333,7 @@ def list_library_files(
 
     return {
         "items": items,
+        "excluded_other_count": excluded_other_count,
         "total": total,
         "page": page,
         "page_size": page_size,

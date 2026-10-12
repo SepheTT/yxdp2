@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, ChevronDown, Folder, FolderOpen, Loader2 } from "lucide-react";
-import { listLibraryFolders, type LibraryFolder } from "@/lib/api";
+import { listLibraryFolders, type LibraryFolder, type LibraryFileQuery } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type FolderNavProps = {
@@ -11,6 +11,7 @@ type FolderNavProps = {
   selectedScope: string | null;
   refreshKey?: number;
   mode?: "all" | "user_only" | "system_kb";
+  pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "q">;
 };
 
 type NavNode = {
@@ -27,27 +28,36 @@ export default function FolderNav({
   selectedScope,
   refreshKey,
   mode = "all",
+  pickerFilters,
 }: FolderNavProps) {
+  const pickerCounts = pickerFilters !== undefined;
+  const category = pickerFilters?.category;
+  const referenceOnly = pickerFilters?.reference_documents_only;
+  const query = pickerFilters?.q;
+  const requestSequence = useRef(0);
   const [folders, setFolders] = useState<LibraryFolder[]>([]);
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set(["scope:system", "scope:user"]));
 
   const loadFolders = useCallback(async () => {
+    const request = ++requestSequence.current;
     setLoading(true);
     try {
       const res = await listLibraryFolders(
         mode === "user_only" ? "user" : mode === "system_kb" ? "system_kb" : undefined,
+        pickerCounts ? { category, reference_documents_only: referenceOnly, q: query } : undefined,
       );
-      setFolders(res.folders);
+      if (request === requestSequence.current) setFolders(res.folders);
     } catch {
       // silently ignore
     } finally {
-      setLoading(false);
+      if (request === requestSequence.current) setLoading(false);
     }
-  }, [mode]);
+  }, [mode, pickerCounts, category, referenceOnly, query]);
 
   useEffect(() => {
     void loadFolders();
+    return () => { requestSequence.current += 1; };
   }, [loadFolders, refreshKey]);
 
   function buildChildren(parentId: string | null, scopeFilter?: "system" | "user"): NavNode[] {
@@ -140,7 +150,7 @@ export default function FolderNav({
           )}
           <span className="truncate">{node.label}</span>
           {node.count != null && (
-            <span className="text-muted-foreground ml-auto shrink-0">({node.count})</span>
+            <span className="text-muted-foreground ml-auto shrink-0">({pickerCounts ? "可选 " : ""}{node.count})</span>
           )}
         </button>
         {hasChildren && isExpanded && (

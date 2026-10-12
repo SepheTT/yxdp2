@@ -1,0 +1,16 @@
+test_annotation_list_dom (tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationDOMTests.test_annotation_list_dom) ... ok
+test_context_json_reference_is_rejected_but_legal_reference_survives (tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationTests.test_context_json_reference_is_rejected_but_legal_reference_survives) ... ok
+test_display_translation_does_not_change_exact_header_matching (tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationTests.test_display_translation_does_not_change_exact_header_matching) ... ok
+test_known_names_replace_with_ascii_token_boundaries (tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationTests.test_known_names_replace_with_ascii_token_boundaries) ... ok
+test_legal_reference_mismatch_still_fails (tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationTests.test_legal_reference_mismatch_still_fails) ... ok
+test_non_column_context_is_not_an_original_even_for_short_quotes (tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationTests.test_non_column_context_is_not_an_original_even_for_short_quotes) ... ok
+test_persisted_envelope_is_safe_on_read_without_changing_quote_or_ids (tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationTests.test_persisted_envelope_is_safe_on_read_without_changing_quote_or_ids) ... ok
+test_required_information_words_replace_but_quote_does_not (tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationTests.test_required_information_words_replace_but_quote_does_not) ... ok
+test_user_written_column_json_remains_a_legal_exact_quote (tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationTests.test_user_written_column_json_remains_a_legal_exact_quote) ... ok
+test_walkthrough_body_uses_chinese_and_quotes_are_untouched (tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationTests.test_walkthrough_body_uses_chinese_and_quotes_are_untouched) ... ok
+test_workflow_card_original_references_remain_valid (tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationTests.test_workflow_card_original_references_remain_valid) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 1.143s
+
+OK
