@@ -626,6 +626,12 @@ def with_host_bound_review_decisions(review_context: dict[str, Any]) -> dict[str
         recognition = text.endswith("\n\n" + POLICY)
         if recognition:text = text[:-len("\n\n" + POLICY)]
         payload["system_prompt"] = text + "\n\n" + SOURCE_COVERAGE_POLICY + ("\n\n" + POLICY if recognition else "")
+    if payload["evidence"].get("section_attribution"):
+        from app.services.document_section_attribution_service import POLICY as SECTION_POLICY
+        text = payload["system_prompt"]
+        recognition = text.endswith("\n\n" + POLICY)
+        if recognition: text = text[:-len("\n\n" + POLICY)]
+        payload["system_prompt"] = text + "\n\n" + SECTION_POLICY + ("\n\n" + POLICY if recognition else "")
     return {**payload, "review_context_hash": _object_hash(payload)}
 
 
@@ -925,6 +931,10 @@ def build_isolated_review_context(
     if presentation:
         evidence_payload[CONTEXT_KEY] = context[CONTEXT_KEY]
         evidence_payload["section_context_policy"] = SECTION_POLICY if context[CONTEXT_KEY] == VERSION else VERIFIED_TEXT_POLICY
+    from app.services.document_section_attribution_service import review_attribution
+    attribution = review_attribution(context, question, read_units)
+    if attribution:
+        evidence_payload["section_attribution"] = attribution
     evidence_hash = _object_hash(evidence_payload)
     if source_coverage is not None:
         evidence_payload["source_coverage"] = copy.deepcopy(source_coverage)
@@ -1085,6 +1095,9 @@ def build_isolated_review_context(
     if resolved_tool_contract in {"default-agent-controlled-excerpt-tool/v21", DECISION_REVIEW_TOOL_VERSION}:
         from app.services.document_reading_group_service import READING_GROUP_MODEL_POLICY
         payload["system_prompt"] += "\n\n" + READING_GROUP_MODEL_POLICY
+    if attribution:
+        from app.services.document_section_attribution_service import POLICY as SECTION_POLICY
+        payload["system_prompt"] += "\n\n" + SECTION_POLICY
     if any("evidence_recognition" in unit for unit in evidence_units):
         payload["system_prompt"] += "\n\n" + POLICY
     result = {**payload, "review_context_hash": _object_hash(payload)}
@@ -1470,10 +1483,16 @@ def validate_isolated_review_response(
         raise
     if checked.get("evidence_hash") != review_context.get("evidence_hash"):
         raise ValueError("limited_explanation_review_evidence_mismatch")
+    from app.services.document_section_attribution_service import enforce_review
+    checked = enforce_review(checked, review_context["candidate"], (evidence or {}).get("section_attribution", []))
+    checked.pop("review_hash", None)
+    checked["review_hash"] = _object_hash(checked)
     return checked
 
 
 def review_allows_publication(review: dict[str, Any]) -> bool:
+    if review.get("section_attribution_issues"):
+        return False
     if "answer_support" in review and review["answer_support"] not in ({"direct", "partial", "none"} if (review.get("host_status_binding") or review.get("host_notice")) else {"direct", "partial"}):
         return False
     if review.get("reviewer_kind") == "same_route_structured_support_review":
@@ -1502,7 +1521,7 @@ def review_publication_outcome(review: dict[str, Any]) -> str:
     rows = review.get("segment_reviews") or []
     # A partial answer can be fully verified; only a source-support gap widens
     # the original publication gate. Overall vetoes still take precedence.
-    evidence_gap = review.get("support_assessment") == "partial" or any(
+    evidence_gap = bool(review.get("section_attribution_issues")) or review.get("support_assessment") == "partial" or any(
         row.get("verdict") != "supported" for row in rows
     )
     if not evidence_gap:
@@ -1514,7 +1533,9 @@ def review_publication_outcome(review: dict[str, Any]) -> str:
             or review.get("answer_support", "direct") not in {"direct", "partial", "none", "unknown"}
             or review.get("applicability_boundary") == "overreaches_source_scope"
             or review.get("applicability_boundary") not in {"within_source_scope", "not_applicable", "unknown"}
-            or not any(row.get("verdict") == "supported" for row in rows)
+            or not (any(row.get("verdict") == "supported" for row in rows)
+                    or review.get("section_attribution_issues") and rows
+                    and all(row.get("verdict") == "conflict" for row in rows))
             or any(row.get("verdict") not in {"supported", "unsupported", "conflict", "unknown"} for row in rows)):
         return "withheld"
     return "published_with_notice"
@@ -1523,7 +1544,7 @@ def review_publication_outcome(review: dict[str, Any]) -> str:
 def publication_issues(review: dict[str, Any], diagnostics: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     if review_publication_outcome(review) != "published_with_notice":
         return []
-    issues = []
+    issues = copy.deepcopy(review.get("section_attribution_issues") or [])
     overall = next((item for item in diagnostics or [] if item.get("segment_id") is None), {})
     labels = {"support_assessment": "整体来源支持仅部分成立", "answer_support": "仅回答了部分问题",
               "task_completeness": "任务仅部分完成"}
@@ -1534,7 +1555,7 @@ def publication_issues(review: dict[str, Any], diagnostics: list[dict[str, Any]]
     reasons = {"unsupported": "该段缺乏资料支持", "conflict": "该段与资料存在冲突", "unknown": "该段支持情况未确定"}
     by_id = {item.get("segment_id"): item for item in diagnostics or []}
     for row in review.get("segment_reviews") or []:
-        if row["verdict"] == "supported":
+        if row["verdict"] == "supported" or any(item.get("segment_id") == row["segment_id"] for item in issues):
             continue
         detail = by_id.get(row["segment_id"], {})
         issues.append({"segment_id": row["segment_id"], "verdict": row["verdict"],
@@ -1550,7 +1571,7 @@ def publication_notice_text(issues: list[dict[str, Any]], segment_id: str | None
     if segment_id is not None:
         selected = [item for item in selected if item["verdict"] in {"unsupported", "unknown"}]
         return "".join(f"\n\n【未经核实：{item['reason']}】" for item in selected)
-    lines = [f"{item['segment_id'] or '整体'}：{('与原文矛盾，未显示：' if item['verdict'] == 'conflict' else '')}{item['reason']}；{item['missing_evidence']}" for item in selected]
+    lines = [f"{item['segment_id'] or '整体'}：{('未显示：' if item.get('section_attribution') else '与原文矛盾，未显示：' if item['verdict'] == 'conflict' else '')}{item['reason']}；{item['missing_evidence']}" for item in selected]
     return "\n\n【部分内容未经核实】\n" + "\n".join(lines)
 
 
@@ -1864,7 +1885,9 @@ def validate_limited_explanation_publication(
             _publication(context=context, status=STATUS_PUBLISHED, excerpts=excerpts), context=context)
 
     expected_sources = _source_rows(publication.get("document"), excerpts)
-    if sources != expected_sources or not isinstance(segments, list) or (not segments and not notice):
+    section_notice_only = bool((publication.get("review") or {}).get("section_attribution_issues")
+                               and publication.get("publication_outcome") == "published_with_notice")
+    if sources != expected_sources or not isinstance(segments, list) or (not segments and not notice and not section_notice_only):
         raise ValueError("limited_explanation_publication_invalid")
     source_refs = {str(item["source_ref"]) for item in sources}
     for index, segment in enumerate(segments):
