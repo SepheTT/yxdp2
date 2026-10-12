@@ -29,6 +29,7 @@ export function DirectoryPreview({ form, prepared, names, busy, disabled, onPrev
         </div>)}
       </div>}
       <p className="border-t pt-3 text-xs text-muted-foreground">依据资料仅绑定用于检索原文，不放进目录。</p>
+      {prepared?.notices?.map(notice => <p key={notice} role="note" className="text-xs text-muted-foreground">{notice}</p>)}
     </CardContent>
   </Card>;
 }

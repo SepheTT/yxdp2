@@ -25,6 +25,7 @@ from app.services.general_authoring_draft_store import GeneralAuthoringDraftStor
 from app.services.skill_brief import digest, make_brief, choice_errors
 
 NOTICE = '当前未发现平台硬限制，请核对检查项并试跑。'
+NO_BASIS_NOTICE = '没有提供依据资料，回答只能依靠模型自身知识，同一问题多次回答的结论和格式可能不一致；如需稳定、有出处的回答，请上传指南/说明书等作为依据。'
 RULES = {
     'form_catalog_unavailable': ('暂时无法核对，请稍后重试。', 'runtime_capability_catalog_service.build_runtime_capability_catalog'),
     'form_email_unavailable': ('平台当前没有可用的邮件发送操作；请改成结果下载后人工发送，或由管理员接入后再核对。', 'authoring_form_compile_service.operation_requirements'),
@@ -217,7 +218,7 @@ def _result(conn, generation, *, user_id, is_admin):
     # Always read the formal PG version, including after a lost response/Redis TTL.
     result = _existing(conn, generation, user_id=user_id, is_admin=is_admin)
     mode = generation.get('source_form', {}).get('mode', 'ability')
-    return {**result, **apply_owner._editor_contract('workflow' if mode == 'workflow' else 'skill',
+    return {**result, 'notices': list(generation.get('notices') or []), **apply_owner._editor_contract('workflow' if mode == 'workflow' else 'skill',
         result['skill_id'], result['version_id'], 'general_workflow_v2' if mode == 'workflow' else '', is_admin=is_admin)} if result else None
 
 
@@ -242,6 +243,8 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
     if brief['platform_gaps']:
         errors.append(issue('form_contract_unavailable', ['processing']))
     operation_errors, notices = operation_requirements(form, catalog)
+    if not form.basis.strip() and not form.basis_file_ids and not form.checks.strip() and not form.assets:
+        notices.append(NO_BASIS_NOTICE)
     errors += operation_errors
     candidate = None
     if checks is not None:
@@ -448,6 +451,7 @@ def _apply_generation(conn, *, form_draft_id, g, source, candidate, resources, u
     applied = sessions.apply_session(conn, session_id=g['session_id'], expected_revision=session['revision'],
         apply_request_id=g['apply_request_id'], user_id=user_id, is_admin=is_admin, store=store)
     result = dict(applied['apply_result'])
+    result['notices'] = list(g.get('notices') or [])
     result['version_id'] = result.pop('skill_version_id')
     g['failed'] = False
     g['apply_result'] = result

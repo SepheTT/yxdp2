@@ -20,7 +20,7 @@ import { DirectoryPreview } from "./DirectoryPreview";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { TrialCompare } from "./TrialCompare";
 import { SectionFields } from "./SectionFields";
-import { assetPath, processingOptions, sections } from "./form-content";
+import { assetPath, noBasisNotice, processingOptions, sections } from "./form-content";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { normalizeStudioReturnHref, workflowChildFormHref, workflowParentFormHref, workflowCardEditingHref } from "@/lib/skill-studio-navigation";
 import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
@@ -180,6 +180,8 @@ function FormEntryPage() {
           </div>}
         </CardContent>
       </Card>}
+      {!workflow && !form.basis.trim() && !form.basis_file_ids.length && !form.checks.trim() && !form.assets.length && (dirty || !prepared?.notices?.includes(noBasisNotice)) &&
+        <p role="note" className="rounded-md border p-4 text-sm text-muted-foreground">{noBasisNotice}</p>}
       <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-4">
           <Card><CardContent className="pt-6"><label htmlFor="ability-name" className="mb-2 block text-sm font-medium">{workflow ? "流程名称" : "能力名称"}</label>

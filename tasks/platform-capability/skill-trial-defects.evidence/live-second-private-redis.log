@@ -1,0 +1,11 @@
+72191:C 12 Oct 2026 11:49:41.236 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo
+72191:C 12 Oct 2026 11:49:41.236 * Redis version=8.8.0, bits=64, commit=00000000, modified=1, pid=72191, just started
+72191:C 12 Oct 2026 11:49:41.236 * Configuration loaded
+72191:M 12 Oct 2026 11:49:41.236 * monotonic clock: ARM CNTVCT @ 1000 ticks/us
+72191:M 12 Oct 2026 11:49:41.236 * Running mode=standalone, port=6427.
+72191:M 12 Oct 2026 11:49:41.237 * Server initialized
+72191:M 12 Oct 2026 11:49:41.237 * Ready to accept connections tcp
+72191:M 12 Oct 2026 11:49:41.237 # WARNING: Redis does not require authentication. Redis will accept connections from any local client.
+72191:signal-handler (1791776994) Received SIGTERM scheduling shutdown...
+72191:M 12 Oct 2026 11:49:54.369 * User requested shutdown...
+72191:M 12 Oct 2026 11:49:54.369 # Redis is now ready to exit, bye bye...

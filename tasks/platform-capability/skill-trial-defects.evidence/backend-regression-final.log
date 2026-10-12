@@ -1,0 +1,18 @@
+test_absent_basis_rules_and_assets_produce_nonblocking_notice (tests.unit.test_skill_trial_defects.TrialBasisNoticeTests.test_absent_basis_rules_and_assets_produce_nonblocking_notice) ... ok
+test_basis_rules_or_assets_suppress_no_basis_notice (tests.unit.test_skill_trial_defects.TrialBasisNoticeTests.test_basis_rules_or_assets_suppress_no_basis_notice) ... ok
+test_generation_projection_and_retry_result_retain_notices (tests.unit.test_skill_trial_defects.TrialBasisNoticeTests.test_generation_projection_and_retry_result_retain_notices) ... ok
+test_content_install_metadata_rejects_content_fields (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_content_install_metadata_rejects_content_fields) ... ok
+test_managed_asset_alone_rejects_rename_for_skill_and_workflow (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_managed_asset_alone_rejects_rename_for_skill_and_workflow) ... ok
+test_ordinary_rename_and_unrelated_managed_asset_are_unchanged (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_ordinary_rename_and_unrelated_managed_asset_are_unchanged) ... ok
+test_ownership_still_precedes_content_management_check (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_ownership_still_precedes_content_management_check) ... ok
+test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup) ... ok
+test_unpublished_delete_still_calls_existing_delete (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_unpublished_delete_still_calls_existing_delete) ... ok
+test_node_input_contains_frozen_identity_without_rewriting_the_original_request (tests.unit.test_skill_trial_defects.TrialModelVisibleSelectionTests.test_node_input_contains_frozen_identity_without_rewriting_the_original_request) ... ok
+test_selected_child_timeout_is_in_final_policy_hash_and_tampering_still_fails (tests.unit.test_skill_trial_defects.TrialSelectedPolicyIdentityTests.test_selected_child_timeout_is_in_final_policy_hash_and_tampering_still_fails) ... ok
+test_api_freezes_requested_and_default_skill_in_source_qa (tests.unit.test_skill_trial_defects.TrialSourceQaTests.test_api_freezes_requested_and_default_skill_in_source_qa) ... ok
+test_selected_skill_outranks_mode_without_relaxing_text_only_or_disabled_gates (tests.unit.test_skill_trial_defects.TrialSourceQaTests.test_selected_skill_outranks_mode_without_relaxing_text_only_or_disabled_gates) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.113s
+
+OK

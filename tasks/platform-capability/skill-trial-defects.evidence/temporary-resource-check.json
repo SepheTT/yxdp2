@@ -1,0 +1,18 @@
+{
+  "empty_initialization_schemas_removed": [
+    "agent_runtime_skilltrial_20261012",
+    "agent_runtime_skilltrial_20261012_b",
+    "agent_runtime_skilltrial_20261012_c",
+    "agent_runtime_skilltrial_20261012_f"
+  ],
+  "retained_runtime_schemas": [
+    "agent_runtime_skilltrial_20261012_d",
+    "agent_runtime_skilltrial_20261012_e",
+    "agent_runtime_skilltrial_20261012_g"
+  ],
+  "temporary_ports_closed": {
+    "8027": true,
+    "8127": true,
+    "6427": true
+  }
+}

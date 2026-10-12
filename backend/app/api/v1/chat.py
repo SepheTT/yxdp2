@@ -4581,6 +4581,8 @@ async def api_send_message(
                         **({"structured_skill_target": structured_target} if structured_target else {}),
                     }
                     if pinned_document_context is not None:
+                        if structured_target:
+                            raise HTTPException(409, "当前会话限定为文档问答，无法执行所选能力；请在普通聊天中使用该能力。")
                         dispatch_context.pop("structured_skill_target", None)
                         dispatch_context["kb_scope"] = {"doc_ids": [pinned_document_context["source_document_id"]]}
                         dispatch_context["document_composable_context"] = pinned_document_context
@@ -4595,6 +4597,8 @@ async def api_send_message(
                         lock=True,
                     )
                     if controlled_contract is not None:
+                        if structured_target:
+                            raise HTTPException(409, "当前会话限定为原文展示，无法执行所选能力；请在普通聊天中使用该能力。")
                         dispatch_context.pop("structured_skill_target", None)
                         dispatch_context["controlled_publication_contract"] = controlled_contract
                         try:
@@ -4627,6 +4631,7 @@ async def api_send_message(
                     from app.services.source_qa_service import accept_context
                     qa_mode = resolve_mode(session, req.source_qa_mode,
                         enabled=source_qa_enabled_for_user(get_settings(), user_id),
+                        has_skill=bool(structured_target),
                         has_task=bool(session.get("default_skill_id") or structured_target or runtime_upload_ids or req.selection_source_turn_id
                             or controlled_contract or pinned_document_context))
                     dispatch_context["answer_mode"] = qa_mode

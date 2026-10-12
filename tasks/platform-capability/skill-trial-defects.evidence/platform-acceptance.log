@@ -1,0 +1,1 @@
+scripts/acceptance/run_platform_acceptance.sh: line 6: TEST_PG_DSN: 必须显式指定本机新的 *_test 数据库
