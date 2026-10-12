@@ -1,0 +1,11 @@
+43476:C 12 Oct 2026 13:05:38.830 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo
+43476:C 12 Oct 2026 13:05:38.831 * Redis version=8.8.0, bits=64, commit=00000000, modified=1, pid=43476, just started
+43476:C 12 Oct 2026 13:05:38.831 * Configuration loaded
+43476:M 12 Oct 2026 13:05:38.831 * monotonic clock: ARM CNTVCT @ 1000 ticks/us
+43476:M 12 Oct 2026 13:05:38.831 * Running mode=standalone, port=6437.
+43476:M 12 Oct 2026 13:05:38.831 * Server initialized
+43476:M 12 Oct 2026 13:05:38.831 * Ready to accept connections tcp
+43476:M 12 Oct 2026 13:05:38.831 # WARNING: Redis does not require authentication. Redis will accept connections from any local client.
+43476:signal-handler (1791781726) Received SIGTERM scheduling shutdown...
+43476:M 12 Oct 2026 13:08:46.131 * User requested shutdown...
+43476:M 12 Oct 2026 13:08:46.131 # Redis is now ready to exit, bye bye...

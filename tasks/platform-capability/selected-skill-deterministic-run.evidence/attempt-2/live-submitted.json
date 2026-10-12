@@ -1,0 +1,22 @@
+[
+  {
+    "tag": "A",
+    "session_id": "1694b047-2707-4733-86de-ac3ff3db77f0",
+    "client_message_id": "97fe6196-33f9-4259-a7e4-e45e42ce5c66"
+  },
+  {
+    "tag": "B-hello",
+    "session_id": "8d6c4ae6-38ce-45c0-80a9-6274ef2ce4b5",
+    "client_message_id": "ff565f25-32f2-48a9-a16e-3f6e5b5584b5"
+  },
+  {
+    "tag": "B",
+    "session_id": "8d6c4ae6-38ce-45c0-80a9-6274ef2ce4b5",
+    "client_message_id": "1d72102d-cf24-4911-b960-1a68a3275a3b"
+  },
+  {
+    "tag": "PPI-discovery",
+    "session_id": "7c3740b1-3e3f-413f-b20d-b11bf8a44e56",
+    "client_message_id": "227720b1-4129-46a1-ab28-470ef4137d6c"
+  }
+]

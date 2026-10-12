@@ -42,6 +42,7 @@ from app.services.agent_runtime_phase6_host_service import (
     create_default_host_run_from_binding,
     create_host_run,
     start_host_round,
+    initial_selected_skill_call,
 )
 from app.services.agent_session_binding_service import get_session_execution_profile
 from app.services.agent_runtime_readiness_service import (
@@ -451,8 +452,10 @@ def host_start(
                     frozen_target=dict(body["frozen_target"]),
                     allow_default_agent=bool(get_settings().agent_runtime_enabled),
                 )
+            initial_call = initial_selected_skill_call(conn, row)
             conn.commit()
         return {
+            **({"initial_tool_call": initial_call} if initial_call else {}),
             "schema_version": "agent-runtime.v1",
             "run_id": run_id,
             "attempt_id": str(row["attempt_id"]),

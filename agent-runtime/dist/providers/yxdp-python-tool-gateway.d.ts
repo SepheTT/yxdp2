@@ -97,6 +97,11 @@ export declare class YxdpPythonToolGateway {
     private readonly specs;
     constructor(options: ToolGatewayOptions);
     installTestBoundaryHook(hook: ((boundary: "receipt_parsed_before_persist") => Promise<void>) | undefined): void;
+    private startedHostIdentity;
+    initialSelectedSkillCall(identity: {
+        run_id: string;
+        attempt_id: string;
+    }): Promise<import("@earendil-works/pi-ai").ToolCall | undefined>;
     prepareDefaultAgentModelRound(identity: {
         run_id: string;
         attempt_id: string;

@@ -600,7 +600,20 @@ export class AgentRuntimeService {
             serviceToken: this.config.pythonServiceToken ?? "",
             modelId: policy.syntheticModelId,
             authorization: () => authorization.current,
-            ...(qfoModelBoundary === undefined ? {} : { beforeRequest: qfoModelBoundary }),
+            ...(policy.completionMode !== "host_finalizer" ? {} : {
+                initialToolCall: async () => {
+                    const current = authorization.current;
+                    if (current === undefined)
+                        throw new Error("agent_runtime_gateway_authorization_missing");
+                    return toolGateway.initialSelectedSkillCall({ run_id: current.runId, attempt_id: current.attemptId });
+                },
+                beforeRequest: qfoModelBoundary ?? (async () => {
+                    const current = authorization.current;
+                    if (current === undefined)
+                        throw new Error("agent_runtime_gateway_authorization_missing");
+                    await toolGateway.prepareDefaultAgentModelRound({ run_id: current.runId, attempt_id: current.attemptId });
+                }),
+            }),
             ...(executionProfile?.controlledPublicationContractHash === undefined
                 && executionProfile?.composableQfoEnabled !== true
                 ? {}
@@ -626,12 +639,6 @@ export class AgentRuntimeService {
                 receiptReconciler: (invocationId, identity) => toolGateway.reconcileInvocation(invocationId, identity),
                 ...(policy.completionMode !== "host_finalizer" ? {} : {
                     hostFinalizer: {
-                        ...(executionProfile?.controlledPublicationContractHash === undefined
-                            && executionProfile?.composableQfoEnabled !== true
-                            ? {
-                                beforeModelRequest: (identity) => toolGateway.prepareDefaultAgentModelRound(identity),
-                            }
-                            : {}),
                         finalizeAssistant: (identity, candidateText) => toolGateway.finalizeDefaultAgentAssistant(identity, candidateText),
                         persistedFinalization: (identity) => toolGateway.getPersistedDefaultAgentFinalization(identity),
                         verifyCompletion: (identity, finalization, entryId) => toolGateway.verifyDefaultAgentCompletion(identity, finalization, entryId),

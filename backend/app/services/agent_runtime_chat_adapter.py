@@ -122,17 +122,6 @@ def _default_agent_chat_prepare_body(
     if not runtime_run_id:
         raise AgentChatAdapterError("agent_chat_runtime_run_id_missing")
     content = str(context.get("execution_request") or user.get("content") or "")
-    selected = context.get("structured_skill_target")
-    if isinstance(selected, dict) and selected.get("skill_id") and selected.get("skill_version_id"):
-        # This selection comes from Python's permission/version freeze, not a
-        # name inferred by the model. Keep it visible in the measured Node input;
-        # runtime authorization still uses the separately persisted Host target.
-        identity = {key: selected[key] for key in ("skill_id", "skill_version_id")}
-        content = (
-            "平台已冻结本次能力选择：" + json.dumps(identity, ensure_ascii=False, sort_keys=True)
-            + "\n请直接调用 run_skill 执行该 skill_id；无需搜索或重新选择能力。"
-            + "若无法执行，请明确说明原因，不得改为普通资料问答。\n用户原始指令：\n" + content
-        )
     return {
         "run_id": runtime_run_id,
         "session_id": str(turn["runtime_session_id"]),

@@ -1,0 +1,6 @@
+test_post_explain_transport_regressions (tests.unit.test_deep_retrieval_post_explain_failure.PostExplainDispatchTests.test_post_explain_transport_regressions) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.240s
+
+OK

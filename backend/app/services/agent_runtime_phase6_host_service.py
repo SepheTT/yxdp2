@@ -154,6 +154,32 @@ def default_capability_state(*, frozen_target: dict[str, Any] | None = None) -> 
     }
 
 
+def initial_selected_skill_call(conn, host: dict[str, Any]) -> dict[str, Any] | None:
+    """Project the frozen selection into the existing governed run_skill dispatch.
+
+    No model receipt or round is invented. The persisted invocation is the replay
+    boundary; Node resumes its ordinary durable tool procedure after acceptance.
+    """
+    if host["state"] != "active" or int(host["current_round"]) != 0:
+        return None
+    frozen = dict(host["frozen_target_json"])
+    capability = capability_state_from_json(dict(host["capability_state_json"]))
+    args = capability.selected_execution_args(
+        str(frozen.get("execution_request") or frozen.get("current_user_message") or ""),
+        frozen.get("selected_content_source"),
+    )
+    if args is None:
+        return None
+    prior = fetch_one(conn,
+        "SELECT invocation_id FROM domain_tool_invocations WHERE run_id=%s AND attempt_id=%s LIMIT 1",
+        (host["runtime_run_id"], host["attempt_id"]))
+    if prior is not None:
+        return None
+    spec = next(item for item in frozen["tool_specs"] if item["name"] == "run_skill")
+    return {"id": "host-selected-skill:" + str(host["runtime_run_id"]),
+            "name": "run_skill", "arguments": args, "timeout_ms": spec["timeout_ms"]}
+
+
 def default_orchestration_state(*, max_child_runs: int = 2) -> dict[str, Any]:
     return {
         "schema_version": "agent-runtime.v1", "max_child_runs": max(0, min(int(max_child_runs), 3)),
@@ -295,8 +321,12 @@ def reserve_host_tool(
     if host is None:
         raise AgentHostPolicyError("agent_host_run_not_found", status_code=404)
     _verify_row_hashes(host)
-    if str(host["attempt_id"]) != attempt_id or host["state"] != "active" or int(host["current_round"]) < 1:
+    if str(host["attempt_id"]) != attempt_id or host["state"] != "active":
         raise AgentHostPolicyError("agent_host_tool_state_invalid", status_code=409)
+    if int(host["current_round"]) < 1:
+        initial = initial_selected_skill_call(conn, host)
+        if initial is None or tool_name != initial["name"] or args != initial["arguments"]:
+            raise AgentHostPolicyError("agent_host_tool_state_invalid", status_code=409)
     capability = capability_state_from_json(dict(host["capability_state_json"]))
     orchestration = orchestration_state_from_json(dict(host["orchestration_state_json"]))
     counters = runtime_counters_from_json(dict(host["runtime_counters_json"]))

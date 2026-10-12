@@ -1,0 +1,17 @@
+[
+  {
+    "tag": "A",
+    "session_id": "48e3045b-77d1-4c39-8f51-b8159735ba27",
+    "client_message_id": "39d6b525-942b-45c6-8bda-4cf648fa71b0"
+  },
+  {
+    "tag": "B-hello",
+    "session_id": "55e18939-0326-4765-8e3d-9241d8219e24",
+    "client_message_id": "1f28b830-247d-4368-afea-080a66dfec3f"
+  },
+  {
+    "tag": "B",
+    "session_id": "55e18939-0326-4765-8e3d-9241d8219e24",
+    "client_message_id": "80db2dcb-50ef-41c9-97b0-5d1c6f97c34c"
+  }
+]

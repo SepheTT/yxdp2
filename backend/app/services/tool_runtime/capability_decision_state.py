@@ -73,6 +73,22 @@ class CapabilityDecisionState:
             return None
         return dict(target)
 
+    def selected_execution_args(
+        self, input_text: str, content_source: Any = None,
+    ) -> dict[str, Any] | None:
+        """The existing Host dispatch for a frozen user selection, before inference."""
+        target = self.frozen_target
+        if (not self.enabled or not isinstance(target, dict)
+                or target.get("source") not in {"requested", "default"}
+                or not target.get("skill_id") or not target.get("skill_version_id")):
+            return None
+        return {
+            "skill_id": target["skill_id"],
+            "input_text": input_text,
+            "include_current_files": True,
+            "content_source": dict(content_source) if isinstance(content_source, dict) else {"kind": "request"},
+        }
+
     def record_capability_execution(
         self,
         *,

@@ -1,0 +1,165 @@
+[
+  {
+    "execution_owner": "existing_pinned_skill_executor",
+    "tag": "A",
+    "http_status": 200,
+    "seconds": 7.11,
+    "turn": {
+      "state": "terminal",
+      "runtime_run_id": null,
+      "error_code": null
+    },
+    "answer_mode": "enhanced",
+    "structured_skill_target": {
+      "source": "requested",
+      "skill_id": "12cab059-1886-421c-98bd-0031ad751a5d",
+      "skill_version_id": "69518a4a-f17a-42d9-a748-e05686120127",
+      "skill_name": "走查：说明书禁忌要点摘录",
+      "description": "药师需要快速了解一份药品说明书里的禁忌和慎用要点时使用。",
+      "capability_action": {
+        "action": "dedicated",
+        "reason": null,
+        "target": {
+          "kind": "pinned_skill_chat",
+          "fresh_task_endpoint": "/api/v1/chat/pinned-sessions/fresh",
+          "product_entry": "/skills/12cab059-1886-421c-98bd-0031ad751a5d/chat"
+        },
+        "launch_summary": "在新的专用任务中继续",
+        "warning": "将创建新的专用任务；如果该能力已有活动任务，旧任务会归档并保留历史。"
+      },
+      "launch_contract": {
+        "contract_schema_version": "v2",
+        "mode": "chat",
+        "entry_label": "开始对话",
+        "result_surface": "chat_session",
+        "supports_inline_edit": false,
+        "export_formats": [],
+        "history_mode": "session",
+        "runner_scope": "general",
+        "accepts_file_types": [],
+        "requires_upload": false,
+        "max_files_per_run": 1,
+        "max_file_size_mb": 50,
+        "needs_kb_docs": false,
+        "needs_rule_assets": false,
+        "generates_rule_assets": false,
+        "uses_legacy_rule_reasoner": false,
+        "needs_case_pdf": false
+      }
+    },
+    "source_qa_dispatch_present": false,
+    "tools": [],
+    "children": [
+      {
+        "run_id": "4d33608c-3eec-463a-8ca6-9e37555c8f71",
+        "skill_id": "12cab059-1886-421c-98bd-0031ad751a5d",
+        "skill_version_id": "69518a4a-f17a-42d9-a748-e05686120127",
+        "status": "success",
+        "input_matches_execution_request": true,
+        "input_contains_execution_request": true
+      }
+    ],
+    "completion": [],
+    "final_text_present": true,
+    "execution_request_sha256": "a1c814a0ac0fd5afb5ca5bbf50c2ea500766cc84b6a79cd0a5d1e8a82c5c9ac9",
+    "pass": true
+  },
+  {
+    "execution_owner": "pi_v1",
+    "tag": "B-hello",
+    "http_status": 200,
+    "seconds": 7.38,
+    "turn": {
+      "turn_id": "chat_turn_65be6d7d54ee5c51ddd1e1deadf92a9fd45cb6abc2b89c7f",
+      "state": "terminal",
+      "runtime_run_id": "agent_run_65be6d7d54ee5c51ddd1e1deadf92a9fd45cb6abc2b89c7f",
+      "error_code": null
+    },
+    "answer_mode": "enhanced",
+    "structured_skill_target": null,
+    "source_qa_dispatch_present": false,
+    "tools": [
+      {
+        "tool_name": "document_source_quote",
+        "status": "succeeded",
+        "effect_committed": true,
+        "error_code": null
+      }
+    ],
+    "children": [],
+    "completion": [
+      {
+        "completion_kind": "default_agent_turn_v1",
+        "qualified": true,
+        "failure_codes": []
+      }
+    ],
+    "final_text_present": true,
+    "execution_request_sha256": "83d93bd9ac50ecc8da75a965be647f6ee91c6eac2905b09937950735fd454612"
+  },
+  {
+    "execution_owner": "existing_pinned_skill_executor",
+    "tag": "B",
+    "http_status": 200,
+    "seconds": 6.07,
+    "turn": {
+      "state": "terminal",
+      "runtime_run_id": null,
+      "error_code": null
+    },
+    "answer_mode": "enhanced",
+    "structured_skill_target": {
+      "source": "requested",
+      "skill_id": "12cab059-1886-421c-98bd-0031ad751a5d",
+      "skill_version_id": "69518a4a-f17a-42d9-a748-e05686120127",
+      "skill_name": "走查：说明书禁忌要点摘录",
+      "description": "药师需要快速了解一份药品说明书里的禁忌和慎用要点时使用。",
+      "capability_action": {
+        "action": "dedicated",
+        "reason": null,
+        "target": {
+          "kind": "pinned_skill_chat",
+          "fresh_task_endpoint": "/api/v1/chat/pinned-sessions/fresh",
+          "product_entry": "/skills/12cab059-1886-421c-98bd-0031ad751a5d/chat"
+        },
+        "launch_summary": "在新的专用任务中继续",
+        "warning": "将创建新的专用任务；如果该能力已有活动任务，旧任务会归档并保留历史。"
+      },
+      "launch_contract": {
+        "contract_schema_version": "v2",
+        "mode": "chat",
+        "entry_label": "开始对话",
+        "result_surface": "chat_session",
+        "supports_inline_edit": false,
+        "export_formats": [],
+        "history_mode": "session",
+        "runner_scope": "general",
+        "accepts_file_types": [],
+        "requires_upload": false,
+        "max_files_per_run": 1,
+        "max_file_size_mb": 50,
+        "needs_kb_docs": false,
+        "needs_rule_assets": false,
+        "generates_rule_assets": false,
+        "uses_legacy_rule_reasoner": false,
+        "needs_case_pdf": false
+      }
+    },
+    "source_qa_dispatch_present": false,
+    "tools": [],
+    "children": [
+      {
+        "run_id": "630c0f3d-7c00-430f-a20b-9263d5876e99",
+        "skill_id": "12cab059-1886-421c-98bd-0031ad751a5d",
+        "skill_version_id": "69518a4a-f17a-42d9-a748-e05686120127",
+        "status": "success",
+        "input_matches_execution_request": true,
+        "input_contains_execution_request": true
+      }
+    ],
+    "completion": [],
+    "final_text_present": true,
+    "execution_request_sha256": "20c0b171b7a7263d094bb7c11c194b0154a201c81a066dffac0ea7155bbfcec1",
+    "pass": true
+  }
+]

@@ -1,0 +1,8 @@
+{
+  "sent": 41,
+  "limit": 60,
+  "models": [
+    "qwen3.8-27b",
+    "bge-m3"
+  ]
+}

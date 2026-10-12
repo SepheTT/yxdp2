@@ -1,0 +1,47 @@
+{
+  "runtime_schemas_retained": [
+    {
+      "schema": "agent_runtime_selectrun_20261012_a",
+      "operation_count": 1,
+      "engine_states": [
+        "prepared"
+      ]
+    },
+    {
+      "schema": "agent_runtime_selectrun_20261012_b",
+      "operation_count": 4,
+      "engine_states": [
+        "terminal",
+        "terminal",
+        "terminal",
+        "terminal"
+      ]
+    },
+    {
+      "schema": "agent_runtime_selectrun_20261012_c",
+      "operation_count": 2,
+      "engine_states": [
+        "terminal",
+        "terminal"
+      ]
+    },
+    {
+      "schema": "agent_runtime_selectrun_20261012_d",
+      "operation_count": 1,
+      "engine_states": [
+        "terminal"
+      ]
+    }
+  ],
+  "owned_jobs_nonterminal": 0,
+  "canonical_health": {
+    "8000": 200,
+    "3000": 200
+  },
+  "temporary_listeners": {
+    "8037": false,
+    "8137": false,
+    "6437": false
+  },
+  "pg_stat_activity": 25
+}

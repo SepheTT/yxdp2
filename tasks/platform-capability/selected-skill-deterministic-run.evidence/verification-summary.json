@@ -1,0 +1,50 @@
+{
+  "verdict": "READY",
+  "platform": {
+    "tests": 2867,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "seconds": 694.712
+  },
+  "related": {
+    "modules": 116,
+    "tests": 2173,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 6,
+    "skip_reasons": [
+      "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests",
+      "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests",
+      "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests",
+      "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests",
+      "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests",
+      "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests"
+    ]
+  },
+  "node": {
+    "tests": 311,
+    "pass": 311,
+    "fail": 0,
+    "skipped": 0
+  },
+  "targeted_tests": 32,
+  "real_http_budget": {
+    "sent": 41,
+    "limit": 60,
+    "models": [
+      "qwen3.8-27b",
+      "bge-m3"
+    ]
+  },
+  "ppi_regression": true,
+  "final_A_B_success": true,
+  "manifest": {
+    "prior_groups_unchanged": true,
+    "last_group": "selected_skill_deterministic_run",
+    "prior_group_count": 124,
+    "added_modules": [
+      "tests.unit.test_selected_skill_deterministic_run"
+    ]
+  }
+}

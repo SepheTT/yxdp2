@@ -1,0 +1,394 @@
+TAP version 13
+# Subtest: bounded parent request rejects ordinary tools before any executor sees a call
+ok 1 - bounded parent request rejects ordinary tools before any executor sees a call
+  ---
+  duration_ms: 9.927
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from closed task
+ok 2 - controlled dispatch leaves action validation to Host when tool is offered: query from closed task
+  ---
+  duration_ms: 0.907458
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from read/explain/stop
+ok 3 - controlled dispatch leaves action validation to Host when tool is offered: query from read/explain/stop
+  ---
+  duration_ms: 1.101042
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: find from read/explain/stop
+ok 4 - controlled dispatch leaves action validation to Host when tool is offered: find from read/explain/stop
+  ---
+  duration_ms: 0.442541
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from query
+ok 5 - controlled dispatch leaves action validation to Host when tool is offered: query from query
+  ---
+  duration_ms: 0.419
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: review from review/stop
+ok 6 - controlled dispatch leaves action validation to Host when tool is offered: review from review/stop
+  ---
+  duration_ms: 0.597334
+  type: 'test'
+  ...
+# Subtest: offered controlled action violation preserves the call for Host feedback and the next ordinary round
+ok 7 - offered controlled action violation preserves the call for Host feedback and the next ordinary round
+  ---
+  duration_ms: 0.984417
+  type: 'test'
+  ...
+# Subtest: parent decision still rejects an unoffered action even when the controlled tool exists
+ok 8 - parent decision still rejects an unoffered action even when the controlled tool exists
+  ---
+  duration_ms: 7.630833
+  type: 'test'
+  ...
+# Subtest: v23 reasoning-only-length is an incomplete review; no partial tools or transport retries
+not ok 9 - v23 reasoning-only-length is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.268583
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:164:5'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:166:36)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: v23 tool-length is an incomplete review; no partial tools or transport retries
+not ok 10 - v23 tool-length is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.220083
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:164:5'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:166:36)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: v23 drop is an incomplete review; no partial tools or transport retries
+not ok 11 - v23 drop is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.047208
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:164:5'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:166:36)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: v23 error is an incomplete review; no partial tools or transport retries
+not ok 12 - v23 error is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.039375
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:164:5'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:166:36)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: v23 http is an incomplete review; no partial tools or transport retries
+not ok 13 - v23 http is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.03625
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:164:5'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:166:36)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: v23 network is an incomplete review; no partial tools or transport retries
+not ok 14 - v23 network is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.030834
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:164:5'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:166:36)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: v23 malformed-tool is an incomplete review; no partial tools or transport retries
+not ok 15 - v23 malformed-tool is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.030166
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:164:5'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:166:36)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: v23 missing-verdict is an incomplete review; no partial tools or transport retries
+not ok 16 - v23 missing-verdict is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.03825
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:164:5'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:166:36)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: v23 complete main decision survives omitted optional feedback
+not ok 17 - v23 complete main decision survives omitted optional feedback
+  ---
+  duration_ms: 0.063166
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:202:5'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:203:36)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: v23 complete main decision survives valid optional feedback
+not ok 18 - v23 complete main decision survives valid optional feedback
+  ---
+  duration_ms: 0.034042
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:202:5'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:203:36)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: v23 complete main decision survives malformed optional feedback
+not ok 19 - v23 complete main decision survives malformed optional feedback
+  ---
+  duration_ms: 0.0295
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:202:5'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:203:36)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: custom provider exposes one synthetic identity and maps audit receipt to responseId
+ok 20 - custom provider exposes one synthetic identity and maps audit receipt to responseId
+  ---
+  duration_ms: 0.7015
+  type: 'test'
+  ...
+# Subtest: default-agent requests carry the synthetic model output budget
+ok 21 - default-agent requests carry the synthetic model output budget
+  ---
+  duration_ms: 0.249583
+  type: 'test'
+  ...
+# Subtest: controlled default-agent request can disable parallel tool calls
+ok 22 - controlled default-agent request can disable parallel tool calls
+  ---
+  duration_ms: 0.206541
+  type: 'test'
+  ...
+# Subtest: isolated completion review can require a tool call
+ok 23 - isolated completion review can require a tool call
+  ---
+  duration_ms: 0.166167
+  type: 'test'
+  ...
+# Subtest: beforeRequest receives the exact validated payload and can stop network dispatch
+ok 24 - beforeRequest receives the exact validated payload and can stop network dispatch
+  ---
+  duration_ms: 0.1505
+  type: 'test'
+  ...
+# Subtest: beforeRequest returned payload is the exact validated network dispatch
+ok 25 - beforeRequest returned payload is the exact validated network dispatch
+  ---
+  duration_ms: 0.154917
+  type: 'test'
+  ...
+# Subtest: deferred handle remains stable until one fetch and cancel use the same request identity
+ok 26 - deferred handle remains stable until one fetch and cancel use the same request identity
+  ---
+  duration_ms: 0.505916
+  type: 'test'
+  ...
+# Subtest: malformed or unknown Python SSE fails closed without a fabricated audit receipt
+ok 27 - malformed or unknown Python SSE fails closed without a fabricated audit receipt
+  ---
+  duration_ms: 0.187334
+  type: 'test'
+  ...
+# Subtest: v2 parent decision accepts native semantic choice
+ok 28 - v2 parent decision accepts native semantic choice
+  ---
+  duration_ms: 7.642458
+  type: 'test'
+  ...
+# Subtest: v2 parent decision fails malformed choice without a recovery call
+ok 29 - v2 parent decision fails malformed choice without a recovery call
+  ---
+  duration_ms: 5.80425
+  type: 'test'
+  ...
+# Subtest: parent decision preserves upstream error and audit identity
+ok 30 - parent decision preserves upstream error and audit identity
+  ---
+  duration_ms: 0.315792
+  type: 'test'
+  ...
+# Subtest: parent decision preserves upstream aborted and audit identity
+ok 31 - parent decision preserves upstream aborted and audit identity
+  ---
+  duration_ms: 0.12325
+  type: 'test'
+  ...
+# Subtest: oversized local tool carrier reaches Host projection before transport validation
+ok 32 - oversized local tool carrier reaches Host projection before transport validation
+  ---
+  duration_ms: 1.316875
+  type: 'test'
+  ...
+# Subtest: transport text limit remains enforced after Host projection=false
+ok 33 - transport text limit remains enforced after Host projection=false
+  ---
+  duration_ms: 0.90625
+  type: 'test'
+  ...
+# Subtest: transport text limit remains enforced after Host projection=true
+ok 34 - transport text limit remains enforced after Host projection=true
+  ---
+  duration_ms: 1.99275
+  type: 'test'
+  ...
+# Subtest: oversized frozen carrier dispatches the unchanged isolated review and preserves rejection
+not ok 35 - oversized frozen carrier dispatches the unchanged isolated review and preserves rejection
+  ---
+  duration_ms: 0.345125
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:578:1'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'src/test/fixtures/host-review-v23.json'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:441:20)
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/agent-runtime/dist/test/gateway-provider.test.js:579:32)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: 413 capacity refusal keeps only the allowlisted Host code: agent_chat_input_too_large
+ok 36 - 413 capacity refusal keeps only the allowlisted Host code: agent_chat_input_too_large
+  ---
+  duration_ms: 0.456666
+  type: 'test'
+  ...
+# Subtest: 413 capacity refusal keeps only the allowlisted Host code: untrusted_private_error
+ok 37 - 413 capacity refusal keeps only the allowlisted Host code: untrusted_private_error
+  ---
+  duration_ms: 0.318666
+  type: 'test'
+  ...
+# Subtest: Host-selected skill precedes inference, has no invented model receipt, and then resumes inference
+ok 38 - Host-selected skill precedes inference, has no invented model receipt, and then resumes inference
+  ---
+  duration_ms: 0.356125
+  type: 'test'
+  ...
+1..38
+# tests 38
+# suites 0
+# pass 26
+# fail 12
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 350.579708

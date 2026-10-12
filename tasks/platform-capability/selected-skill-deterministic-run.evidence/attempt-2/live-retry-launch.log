@@ -1,0 +1,16 @@
+live startup pg_stat_activity 24
+live turn submitted A
+live turn result A children [] pass False
+live turn submitted B-hello
+live turn result B-hello children [] pass None
+live turn submitted B
+live turn result B children [] pass False
+live turn submitted PPI-discovery
+live turn result PPI-discovery children [] pass None
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/tasks/platform-capability/selected-skill-deterministic-run.evidence/live.py", line 83, in <module>
+    run_cases(client, API, read, OUT, target)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/tasks/platform-capability/selected-skill-deterministic-run.evidence/live_cases.py", line 51, in run_cases
+    if c['action']!='inline':raise RuntimeError('PPI expected existing inline continuation')
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: PPI expected existing inline continuation
