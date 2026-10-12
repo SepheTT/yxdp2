@@ -1,0 +1,11 @@
+{
+  "original_collector_exact_input_check": false,
+  "existing_pinned_input_wrapper_preserved": true,
+  "host_frozen_request_matches_synthetic_case": true,
+  "dedicated_original_user_request_matches_synthetic_case": true,
+  "parent_agent_lineage_preserved": true,
+  "selected_skill_status": "success",
+  "scope": "existing dedicated continuation regression; A/B exact original request checked separately",
+  "synthetic_case_sha256": "7e94dd11f8348ca6384c3a1151e80434f81fd3c3f32f0b5b9bc35f38a0d47a4b",
+  "regression_pass": true
+}

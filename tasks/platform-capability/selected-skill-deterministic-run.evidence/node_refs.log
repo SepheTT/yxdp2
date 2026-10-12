@@ -1,0 +1,17 @@
+test_default_agent_uses_full_synthetic_output_budget_when_unspecified (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_default_agent_uses_full_synthetic_output_budget_when_unspecified) ... ok
+test_deferred_handle_is_stable_for_the_same_generation_identity (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_deferred_handle_is_stable_for_the_same_generation_identity) ... ok
+test_full_route_fingerprint_is_rechecked_before_provider_dispatch (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_full_route_fingerprint_is_rechecked_before_provider_dispatch) ... ok
+test_host_rejected_empty_assistant_is_not_a_provider_message (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_host_rejected_empty_assistant_is_not_a_provider_message) ... ok
+test_json_review_carrier_requires_its_exact_host_result (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_json_review_carrier_requires_its_exact_host_result) ... ok
+test_json_review_carrier_returns_only_host_receipt_to_generator (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_json_review_carrier_returns_only_host_receipt_to_generator) ... ok
+test_legacy_review_tool_call_keeps_provider_pair (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_legacy_review_tool_call_keeps_provider_pair) ... ok
+test_malformed_or_mixed_json_review_carrier_fails_closed (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_malformed_or_mixed_json_review_carrier_fails_closed) ... ok
+test_mock_mode_fails_before_contract_or_database_access (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_mock_mode_fails_before_contract_or_database_access) ... ok
+test_projection_preserves_tool_pairs_and_real_assistant_text (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_projection_preserves_tool_pairs_and_real_assistant_text) ... ok
+test_transport_shape_stays_in_opt_in_capture_not_public_stream (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_transport_shape_stays_in_opt_in_capture_not_public_stream) ... ok
+test_post_explain_transport_regressions (tests.unit.test_deep_retrieval_post_explain_failure.PostExplainDispatchTests.test_post_explain_transport_regressions) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.374s
+
+OK

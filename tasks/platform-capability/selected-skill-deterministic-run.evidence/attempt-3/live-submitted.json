@@ -1,0 +1,27 @@
+[
+  {
+    "tag": "A",
+    "session_id": "edf09c0b-ae9e-4a1e-86e0-f020476eb75a",
+    "client_message_id": "4ddf3e54-f384-4862-a2d9-17c9776013cb"
+  },
+  {
+    "tag": "B-hello",
+    "session_id": "37ba6277-017c-4616-9146-c6870a040f4a",
+    "client_message_id": "6cd8e94e-baa1-4c93-a0a5-3f8563137088"
+  },
+  {
+    "tag": "B",
+    "session_id": "37ba6277-017c-4616-9146-c6870a040f4a",
+    "client_message_id": "2e82a530-941d-41d7-ad60-343a06688fc9"
+  },
+  {
+    "tag": "PPI-discovery",
+    "session_id": "e5e74adf-a6f3-443f-8732-d601c97f1377",
+    "client_message_id": "f398a236-030b-4a53-af02-9155ff1a2a53"
+  },
+  {
+    "tag": "PPI-selected",
+    "session_id": "8554e222-445a-50ff-ab0c-275e9ee21db1",
+    "client_message_id": "capability-action:capability-agent_run_f5ed52545f514e7e0db06e0d6202e7b59631d518893853d2:3bf06e57-fdab-41a1-9e67-190650b90d08"
+  }
+]

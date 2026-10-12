@@ -1,0 +1,18 @@
+[
+  {
+    "tag": "A",
+    "run_id": "4d33608c-3eec-463a-8ca6-9e37555c8f71",
+    "output_nonempty": true,
+    "all_three_synthetic_contraindications_present": true,
+    "output_chars": 534,
+    "output_sha256": "c81651131da0660a865f3cc4841aa6ef7ecae33bed762b31a98888ac245abab3"
+  },
+  {
+    "tag": "B",
+    "run_id": "630c0f3d-7c00-430f-a20b-9263d5876e99",
+    "output_nonempty": true,
+    "all_three_synthetic_contraindications_present": true,
+    "output_chars": 468,
+    "output_sha256": "44adc5d1be4011a05ff41ec15159944c3840e03dd59a931e3f1b52c1b0af3b9c"
+  }
+]

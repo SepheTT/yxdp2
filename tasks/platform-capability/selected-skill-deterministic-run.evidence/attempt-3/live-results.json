@@ -1,0 +1,198 @@
+[
+  {
+    "execution_owner": "existing_pinned_skill_executor",
+    "tag": "A",
+    "http_status": 200,
+    "seconds": 9.19,
+    "turn": {
+      "state": "terminal",
+      "runtime_run_id": null,
+      "error_code": null
+    },
+    "answer_mode": "enhanced",
+    "structured_skill_target": {
+      "source": "requested",
+      "skill_id": "12cab059-1886-421c-98bd-0031ad751a5d",
+      "skill_version_id": "69518a4a-f17a-42d9-a748-e05686120127",
+      "skill_name": "走查：说明书禁忌要点摘录",
+      "description": "药师需要快速了解一份药品说明书里的禁忌和慎用要点时使用。",
+      "capability_action": {
+        "action": "dedicated",
+        "reason": null,
+        "target": {
+          "kind": "pinned_skill_chat",
+          "fresh_task_endpoint": "/api/v1/chat/pinned-sessions/fresh",
+          "product_entry": "/skills/12cab059-1886-421c-98bd-0031ad751a5d/chat"
+        },
+        "launch_summary": "在新的专用任务中继续",
+        "warning": "将创建新的专用任务；如果该能力已有活动任务，旧任务会归档并保留历史。"
+      }
+    },
+    "source_qa_dispatch_present": false,
+    "tools": [],
+    "children": [
+      {
+        "run_id": "efa221e7-9948-45e2-9df7-b5092d1f5c14",
+        "skill_id": "12cab059-1886-421c-98bd-0031ad751a5d",
+        "skill_version_id": "69518a4a-f17a-42d9-a748-e05686120127",
+        "status": "success",
+        "input_matches_execution_request": true,
+        "input_contains_execution_request": true
+      }
+    ],
+    "completion": [],
+    "final_text_present": true,
+    "execution_request_sha256": "a1c814a0ac0fd5afb5ca5bbf50c2ea500766cc84b6a79cd0a5d1e8a82c5c9ac9",
+    "pass": true
+  },
+  {
+    "execution_owner": "pi_v1",
+    "tag": "B-hello",
+    "http_status": 200,
+    "seconds": 7.01,
+    "turn": {
+      "turn_id": "chat_turn_e1e7c8dd0273731f262dde5d7e23777bf8d713a60067d203",
+      "state": "terminal",
+      "runtime_run_id": "agent_run_e1e7c8dd0273731f262dde5d7e23777bf8d713a60067d203",
+      "error_code": null
+    },
+    "answer_mode": "enhanced",
+    "structured_skill_target": null,
+    "source_qa_dispatch_present": false,
+    "tools": [
+      {
+        "tool_name": "document_source_quote",
+        "status": "succeeded",
+        "effect_committed": true,
+        "error_code": null
+      }
+    ],
+    "children": [],
+    "completion": [
+      {
+        "completion_kind": "default_agent_turn_v1",
+        "qualified": true,
+        "failure_codes": []
+      }
+    ],
+    "final_text_present": true,
+    "execution_request_sha256": "83d93bd9ac50ecc8da75a965be647f6ee91c6eac2905b09937950735fd454612"
+  },
+  {
+    "execution_owner": "existing_pinned_skill_executor",
+    "tag": "B",
+    "http_status": 200,
+    "seconds": 10.15,
+    "turn": {
+      "state": "terminal",
+      "runtime_run_id": null,
+      "error_code": null
+    },
+    "answer_mode": "enhanced",
+    "structured_skill_target": {
+      "source": "requested",
+      "skill_id": "12cab059-1886-421c-98bd-0031ad751a5d",
+      "skill_version_id": "69518a4a-f17a-42d9-a748-e05686120127",
+      "skill_name": "走查：说明书禁忌要点摘录",
+      "description": "药师需要快速了解一份药品说明书里的禁忌和慎用要点时使用。",
+      "capability_action": {
+        "action": "dedicated",
+        "reason": null,
+        "target": {
+          "kind": "pinned_skill_chat",
+          "fresh_task_endpoint": "/api/v1/chat/pinned-sessions/fresh",
+          "product_entry": "/skills/12cab059-1886-421c-98bd-0031ad751a5d/chat"
+        },
+        "launch_summary": "在新的专用任务中继续",
+        "warning": "将创建新的专用任务；如果该能力已有活动任务，旧任务会归档并保留历史。"
+      }
+    },
+    "source_qa_dispatch_present": false,
+    "tools": [],
+    "children": [
+      {
+        "run_id": "81ff5c2f-24ba-476d-9624-b8c585a6310e",
+        "skill_id": "12cab059-1886-421c-98bd-0031ad751a5d",
+        "skill_version_id": "69518a4a-f17a-42d9-a748-e05686120127",
+        "status": "success",
+        "input_matches_execution_request": true,
+        "input_contains_execution_request": true
+      }
+    ],
+    "completion": [],
+    "final_text_present": true,
+    "execution_request_sha256": "20c0b171b7a7263d094bb7c11c194b0154a201c81a066dffac0ea7155bbfcec1",
+    "pass": true
+  },
+  {
+    "execution_owner": "pi_v1",
+    "tag": "PPI-discovery",
+    "http_status": 200,
+    "seconds": 10.22,
+    "turn": {
+      "turn_id": "chat_turn_f5ed52545f514e7e0db06e0d6202e7b59631d518893853d2",
+      "state": "terminal",
+      "runtime_run_id": "agent_run_f5ed52545f514e7e0db06e0d6202e7b59631d518893853d2",
+      "error_code": null
+    },
+    "answer_mode": "enhanced",
+    "structured_skill_target": null,
+    "source_qa_dispatch_present": false,
+    "tools": [
+      {
+        "tool_name": "list_skills",
+        "status": "succeeded",
+        "effect_committed": true,
+        "error_code": null
+      },
+      {
+        "tool_name": "request_skill_selection",
+        "status": "succeeded",
+        "effect_committed": true,
+        "error_code": null
+      }
+    ],
+    "children": [],
+    "completion": [
+      {
+        "completion_kind": "default_agent_turn_v1",
+        "qualified": true,
+        "failure_codes": []
+      }
+    ],
+    "final_text_present": true,
+    "execution_request_sha256": "7e94dd11f8348ca6384c3a1151e80434f81fd3c3f32f0b5b9bc35f38a0d47a4b"
+  },
+  {
+    "execution_owner": "existing_pinned_skill_executor",
+    "tag": "PPI-selected",
+    "http_status": 200,
+    "seconds": 145.61,
+    "turn": {
+      "state": "terminal",
+      "runtime_run_id": null,
+      "error_code": null
+    },
+    "answer_mode": "enhanced",
+    "structured_skill_target": {
+      "skill_id": "3bf06e57-fdab-41a1-9e67-190650b90d08",
+      "skill_version_id": "0d2b9708-8c18-43ce-8f5f-899786cefbff"
+    },
+    "source_qa_dispatch_present": false,
+    "tools": [],
+    "children": [
+      {
+        "run_id": "07f38aa5-e633-4863-a608-b1bc9074a568",
+        "skill_id": "3bf06e57-fdab-41a1-9e67-190650b90d08",
+        "skill_version_id": "0d2b9708-8c18-43ce-8f5f-899786cefbff",
+        "status": "success",
+        "input_matches_execution_request": false,
+        "input_contains_execution_request": true
+      }
+    ],
+    "completion": [],
+    "final_text_present": true,
+    "execution_request_sha256": "7e94dd11f8348ca6384c3a1151e80434f81fd3c3f32f0b5b9bc35f38a0d47a4b",
+    "pass": false
+  }
+]

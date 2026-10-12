@@ -1,0 +1,76 @@
+test_api_matrix_to_host_dispatch_before_model (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_api_matrix_to_host_dispatch_before_model) ... ok
+test_dedicated_api_matrix_reuses_pinned_executor_with_frozen_original (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_dedicated_api_matrix_reuses_pinned_executor_with_frozen_original) ... ok
+test_dedicated_executor_runs_selected_version_with_exact_request_and_request_source (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_dedicated_executor_runs_selected_version_with_exact_request_and_request_source) ... ok
+test_dedicated_replay_preserves_first_selection_after_default_changes (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_dedicated_replay_preserves_first_selection_after_default_changes) ... ok
+test_inline_missing_required_file_fails_before_node_or_source_qa (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_inline_missing_required_file_fails_before_node_or_source_qa) ... ok
+test_invalid_selection_cannot_dispatch (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_invalid_selection_cannot_dispatch) ... ok
+test_missing_required_file_is_explicit_and_never_runs_skill_or_source_qa (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_missing_required_file_is_explicit_and_never_runs_skill_or_source_qa) ... pinned skill turn error for session=s
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/backend/app/api/v1/chat.py", line 2765, in _handle_pinned_skill_turn
+    validate_launch_input_files(conn, file_ids=runtime_file_ids or [],
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/backend/app/services/launch_input_validator.py", line 88, in validate_launch_input_files
+    _validate_launch_contract_files(contract or {}, files)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/backend/app/services/launch_input_validator.py", line 333, in _validate_launch_contract_files
+    raise _validation_error(
+app.services.launch_input_validator.LaunchInputValidationError: This skill requires uploaded input files before it can run.
+ok
+test_no_selection_preserves_plain_chat_and_pasted_question (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_no_selection_preserves_plain_chat_and_pasted_question) ... ok
+test_prior_invocation_prevents_redispatch_even_without_child_run (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_prior_invocation_prevents_redispatch_even_without_child_run) ... ok
+test_round_zero_admits_only_exact_host_selected_call (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_round_zero_admits_only_exact_host_selected_call) ... ok
+test_selected_permission_or_version_refusal_preserves_422_before_node (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_selected_permission_or_version_refusal_preserves_422_before_node) ... ERROR
+test_selection_continuation_preserves_original_request_and_confirmed_source (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_selection_continuation_preserves_original_request_and_confirmed_source) ... ok
+test_absent_basis_rules_and_assets_produce_nonblocking_notice (tests.unit.test_skill_trial_defects.TrialBasisNoticeTests.test_absent_basis_rules_and_assets_produce_nonblocking_notice) ... ok
+test_basis_rules_or_assets_suppress_no_basis_notice (tests.unit.test_skill_trial_defects.TrialBasisNoticeTests.test_basis_rules_or_assets_suppress_no_basis_notice) ... ok
+test_generation_projection_and_retry_result_retain_notices (tests.unit.test_skill_trial_defects.TrialBasisNoticeTests.test_generation_projection_and_retry_result_retain_notices) ... ok
+test_content_install_metadata_rejects_content_fields (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_content_install_metadata_rejects_content_fields) ... ok
+test_managed_asset_alone_rejects_rename_for_skill_and_workflow (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_managed_asset_alone_rejects_rename_for_skill_and_workflow) ... ok
+test_ordinary_rename_and_unrelated_managed_asset_are_unchanged (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_ordinary_rename_and_unrelated_managed_asset_are_unchanged) ... ok
+test_ownership_still_precedes_content_management_check (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_ownership_still_precedes_content_management_check) ... ok
+test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup) ... ok
+test_unpublished_delete_still_calls_existing_delete (tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_unpublished_delete_still_calls_existing_delete) ... ok
+test_node_input_preserves_original_request_with_host_owned_selection (tests.unit.test_skill_trial_defects.TrialModelVisibleSelectionTests.test_node_input_preserves_original_request_with_host_owned_selection) ... ok
+test_selected_child_timeout_is_in_final_policy_hash_and_tampering_still_fails (tests.unit.test_skill_trial_defects.TrialSelectedPolicyIdentityTests.test_selected_child_timeout_is_in_final_policy_hash_and_tampering_still_fails) ... ok
+test_api_freezes_requested_and_default_skill_in_source_qa (tests.unit.test_skill_trial_defects.TrialSourceQaTests.test_api_freezes_requested_and_default_skill_in_source_qa) ... ok
+test_selected_skill_outranks_mode_without_relaxing_text_only_or_disabled_gates (tests.unit.test_skill_trial_defects.TrialSourceQaTests.test_selected_skill_outranks_mode_without_relaxing_text_only_or_disabled_gates) ... ok
+test_composable_local_model_guard_runs_before_write_but_not_on_round_replay (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_composable_local_model_guard_runs_before_write_but_not_on_round_replay) ... ok
+test_composable_qfo_records_real_input_without_applying_session_budget (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_composable_qfo_records_real_input_without_applying_session_budget) ... ok
+test_controlled_model_round_requires_measured_payload_and_hard_round_cap (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_controlled_model_round_requires_measured_payload_and_hard_round_cap) ... ok
+test_disabled_host_and_invalid_round_fail_before_database_access (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_disabled_host_and_invalid_round_fail_before_database_access) ... ok
+test_doctor_policy_records_cumulative_usage_but_enforces_each_request (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_doctor_policy_records_cumulative_usage_but_enforces_each_request) ... ok
+test_host_api_rejects_non_object_state_and_invalid_finalizer_contract (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_host_api_rejects_non_object_state_and_invalid_finalizer_contract) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_host_state_rejects_unknown_fields_and_noncanonical_sets (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_host_state_rejects_unknown_fields_and_noncanonical_sets) ... ok
+
+======================================================================
+ERROR: test_selected_permission_or_version_refusal_preserves_422_before_node (tests.unit.test_selected_skill_deterministic_run.SelectedSkillDispatchTests.test_selected_permission_or_version_refusal_preserves_422_before_node)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/backend/tests/unit/test_selected_skill_deterministic_run.py", line 132, in test_selected_permission_or_version_refusal_preserves_422_before_node
+    asyncio.run(chat.api_send_message('s1',req,fixture_module._dummy_request(),CurrentUser('u1','member','test','test')))
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/runners.py", line 190, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/base_events.py", line 654, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/backend/app/api/v1/chat.py", line 4548, in api_send_message
+    selected_direct = _freeze_default_agent_target(conn, skill_id=selected_id, user_id=user_id,
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+ValueError: structured_skill_target_not_runnable
+
+----------------------------------------------------------------------
+Ran 32 tests in 0.197s
+
+FAILED (errors=1)

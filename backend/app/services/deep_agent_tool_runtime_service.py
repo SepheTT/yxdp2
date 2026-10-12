@@ -4563,26 +4563,14 @@ def run_tool_runtime_agent(
                 )
                 output_text = "请选择一个能力继续。"
 
-            requested_target = dispatch_ctx.capability_decision_state.requested_target()
-            if requested_target is not None:
-                requested_content_source = (
-                    run_tool_context.audit_source_context.get("selected_content_source")
-                    if isinstance(run_tool_context.audit_source_context, dict)
-                    else None
-                )
+            selected_args = dispatch_ctx.capability_decision_state.selected_execution_args(
+                user_input,
+                run_tool_context.audit_source_context.get("selected_content_source")
+                if isinstance(run_tool_context.audit_source_context, dict) else None,
+            )
+            if selected_args is not None:
                 _dispatch_synthetic_decision_tool(
-                    "run_skill",
-                    {
-                        "skill_id": requested_target["skill_id"],
-                        "input_text": user_input,
-                        "include_current_files": True,
-                        **(
-                            {"content_source": dict(requested_content_source)}
-                            if isinstance(requested_content_source, dict)
-                            else {}
-                        ),
-                    },
-                    source="requested_target",
+                    "run_skill", selected_args, source="requested_target",
                 )
 
             table_execution_active = table_rows is not None

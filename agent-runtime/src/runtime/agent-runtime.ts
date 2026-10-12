@@ -775,7 +775,18 @@ export class AgentRuntimeService {
       serviceToken: this.config.pythonServiceToken ?? "",
       modelId: policy.syntheticModelId,
       authorization: () => authorization.current,
-      ...(qfoModelBoundary === undefined ? {} : { beforeRequest: qfoModelBoundary }),
+      ...(policy.completionMode !== "host_finalizer" ? {} : {
+        initialToolCall: async () => {
+          const current = authorization.current;
+          if (current === undefined) throw new Error("agent_runtime_gateway_authorization_missing");
+          return toolGateway.initialSelectedSkillCall({ run_id: current.runId, attempt_id: current.attemptId });
+        },
+        beforeRequest: qfoModelBoundary ?? (async () => {
+          const current = authorization.current;
+          if (current === undefined) throw new Error("agent_runtime_gateway_authorization_missing");
+          await toolGateway.prepareDefaultAgentModelRound({ run_id: current.runId, attempt_id: current.attemptId });
+        }),
+      }),
       ...(executionProfile?.controlledPublicationContractHash === undefined
         && executionProfile?.composableQfoEnabled !== true
         ? {}
@@ -806,13 +817,6 @@ export class AgentRuntimeService {
           toolGateway.reconcileInvocation(invocationId, identity),
         ...(policy.completionMode !== "host_finalizer" ? {} : {
           hostFinalizer: {
-            ...(executionProfile?.controlledPublicationContractHash === undefined
-              && executionProfile?.composableQfoEnabled !== true
-              ? {
-                  beforeModelRequest: (identity: { run_id: string; attempt_id: string }) =>
-                    toolGateway.prepareDefaultAgentModelRound(identity),
-                }
-              : {}),
             finalizeAssistant: (
               identity: { run_id: string; attempt_id: string },
               candidateText: string,

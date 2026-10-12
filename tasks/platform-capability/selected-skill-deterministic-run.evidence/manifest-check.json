@@ -1,0 +1,8 @@
+{
+  "prior_groups_unchanged": true,
+  "last_group": "selected_skill_deterministic_run",
+  "prior_group_count": 124,
+  "added_modules": [
+    "tests.unit.test_selected_skill_deterministic_run"
+  ]
+}

@@ -190,17 +190,14 @@ class TrialSelectedPolicyIdentityTests(unittest.TestCase):
             validate_synthetic_default_agent_version_metadata(frozen['default_agent_version_metadata'], tool_specs=frozen['tool_specs'])
 
 class TrialModelVisibleSelectionTests(unittest.TestCase):
-    def test_node_input_contains_frozen_identity_without_rewriting_the_original_request(self):
+    def test_node_input_preserves_original_request_with_host_owned_selection(self):
         from app.services.agent_runtime_chat_adapter import _default_agent_chat_prepare_body
         turn = {'runtime_session_id': 'runtime-s', 'chat_session_id': 's', 'client_message_id': 'c'}
         original = '用户的合成文字请求'
         context = {'runtime_run_id': 'run', 'initial_message_timestamp_ms': 1, 'execution_request': original,
                    'structured_skill_target': {'skill_id': 'ordinary', 'skill_version_id': 'published-v1', 'source': 'requested'}}
         content = _default_agent_chat_prepare_body(turn=turn, user={'content': original}, context=context)['initial_messages'][0]['content']
-        self.assertIn('"skill_id": "ordinary"', content)
-        self.assertIn('"skill_version_id": "published-v1"', content)
-        self.assertIn('直接调用 run_skill', content)
-        self.assertTrue(content.endswith(original))
+        self.assertEqual(content, original)
         self.assertEqual(context['execution_request'], original)
         context.pop('structured_skill_target')
         self.assertEqual(_default_agent_chat_prepare_body(turn=turn, user={'content': original}, context=context)['initial_messages'][0]['content'], original)

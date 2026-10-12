@@ -26,7 +26,7 @@ from app.api.deps import get_current_user, get_db, get_user_id
 from app.core.config import get_settings
 from app.core.storage import FileResolverError, StorageKeyError, require_local_path, resolve_file_reference_path
 from app.services.visibility_policy import visibility_where_for_files
-from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso, loads_json
 from app.llm.chat_stream import stream_chat_completion
 
 # Module-level bounded thread pool for chat tool execution.
@@ -2053,6 +2053,37 @@ def _dedicated_request_hash(req: CreateFreshDedicatedSkillTaskRequest) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _resolved_capability_action(skill: dict[str, Any], version: dict[str, Any]) -> dict[str, Any]:
+    from app.services.default_agent_capability_service import derive_default_agent_capability_action, resolve_default_agent_execution_route
+    from app.services.launch_contract_service import infer_launch_contract, resolve_version_completion_contract
+    from app.services.skill_service import resolve_preferred_entry_shell
+    skill_id = str(skill["skill_id"])
+    skill_version_id = str(version["skill_version_id"])
+    launch_contract = infer_launch_contract(skill=skill, version=version)
+    preferred_shell = resolve_preferred_entry_shell(
+        skill,
+        version,
+        launch_contract=launch_contract,
+    )
+    route = resolve_default_agent_execution_route(preferred_shell)
+    completion = resolve_version_completion_contract(version, skill=skill)
+    capability = {
+        "skill_id": skill_id,
+        "resolved_version_id": skill_version_id,
+        "execution_route": route,
+        "preferred_entry_shell": preferred_shell,
+        "entry_shell_policy": version.get("entry_shell_policy") or "auto",
+        "launch_contract": launch_contract,
+        "completion_contract": {"status": completion.status},
+        "availability": {
+            "can_launch": True,
+            "can_delegate": route == "child_run" and completion.is_valid_v3,
+        },
+    }
+    action = derive_default_agent_capability_action(capability)
+    return action
+
+
 def _resolve_fresh_dedicated_action(
     conn: Any,
     *,
@@ -2091,28 +2122,7 @@ def _resolve_fresh_dedicated_action(
     ):
         raise HTTPException(409, "dedicated_skill_version_stale")
 
-    launch_contract = infer_launch_contract(skill=skill, version=version)
-    preferred_shell = resolve_preferred_entry_shell(
-        skill,
-        version,
-        launch_contract=launch_contract,
-    )
-    route = resolve_default_agent_execution_route(preferred_shell)
-    completion = resolve_version_completion_contract(version, skill=skill)
-    capability = {
-        "skill_id": skill_id,
-        "resolved_version_id": skill_version_id,
-        "execution_route": route,
-        "preferred_entry_shell": preferred_shell,
-        "entry_shell_policy": version.get("entry_shell_policy") or "auto",
-        "launch_contract": launch_contract,
-        "completion_contract": {"status": completion.status},
-        "availability": {
-            "can_launch": True,
-            "can_delegate": route == "child_run" and completion.is_valid_v3,
-        },
-    }
-    action = derive_default_agent_capability_action(capability)
+    action = _resolved_capability_action(skill, version)
     if action.get("action") != "dedicated":
         raise HTTPException(409, "dedicated_action_no_longer_eligible")
     return skill, version, action
@@ -2600,6 +2610,7 @@ async def _handle_pinned_skill_turn(
     requested_skill_version_id: str | None = None,
     kb_scope: dict[str, list[str]] | None = None,
     client_message_id: str | None = None,
+    execution_request: str | None = None,
 ) -> AsyncGenerator[str, None]:
     """Dedicated executor for pinned_skill sessions.
 
@@ -2737,13 +2748,23 @@ async def _handle_pinned_skill_turn(
             # Exclude the current user message (already appended)
             history = history[:-1] if history else []
 
-        input_text = build_pinned_skill_input_text(
-            version or {},
-            pinned_inputs,
-            history,
-            user_message,
-            runtime_mode=runtime_mode,
+        input_text = execution_request if execution_request is not None else build_pinned_skill_input_text(
+            version or {}, pinned_inputs, history, user_message, runtime_mode=runtime_mode,
         )
+        if execution_request is not None:
+            from app.services.chat_content_work_context_service import build_content_work_context, resolve_content_source
+            from app.services.launch_contract_service import infer_launch_contract
+            from app.services.launch_input_validator import validate_launch_input_files
+            with get_conn() as conn:
+                content_context = build_content_work_context(conn, session_id=session_id, original_request=execution_request)
+                resolved_source = resolve_content_source(conn, context=content_context,
+                    content_source={"kind": "request"}, input_text=execution_request,
+                    session_id=session_id, user_id=user_id, role=user_role,
+                    launch_contract=infer_launch_contract(skill=skill, version=version), frozen_request=execution_request)
+                input_text = resolved_source["input_text"]
+                validate_launch_input_files(conn, file_ids=runtime_file_ids or [],
+                    launch_contract_snapshot=infer_launch_contract(skill=skill, version=version),
+                    require_explicit_contract_when_files=False, enabled=True)
 
         # 4. Update pinned_inputs_json if changed
         if pinned_inputs:
@@ -2829,6 +2850,9 @@ async def _handle_pinned_skill_turn(
                         "_caller_role": user_role,
                         "original_user_request": user_message,
                     }
+                    if execution_request is not None:
+                        _opts["execution_request"] = execution_request
+                        _opts["content_work_context"] = resolved_source["persisted_context"]
                     if isinstance(kb_scope, dict):
                         _opts["kb_scope"] = {
                             "doc_ids": _stable_handoff_ids(kb_scope.get("doc_ids")),
@@ -3085,6 +3109,10 @@ def _freeze_default_agent_target(
         target["skill_name"] = skill_name[:200]
     if description:
         target["description"] = description[:800]
+    if skill.get("skill_id") and version.get("skill_version_id"):
+        target["capability_action"] = _resolved_capability_action(skill, version)
+        from app.services.launch_contract_service import infer_launch_contract
+        target["launch_contract"] = infer_launch_contract(skill=skill, version=version)
     return target
 
 
@@ -4407,6 +4435,17 @@ async def api_send_message(
                 headers=data_stream_headers(),
             )
 
+        with get_conn() as conn:
+            direct_replay = fetch_one(conn, "SELECT * FROM chat_messages WHERE session_id=%s AND client_message_id=%s",
+                (session_id, req.client_message_id))
+        if direct_replay is not None and direct_replay.get("role") == "user":
+            direct_meta = loads_json(direct_replay.get("tool_args_json"), {}) or {}
+            if direct_meta.get("selected_skill_target"):
+                if str(direct_replay.get("content") or "") != req.content or direct_meta.get("request_identity") != request_identity:
+                    raise HTTPException(409, "client_message_id_conflict")
+                return StreamingResponse(_replay_accepted_dedicated_first_turn(session_id=session_id,
+                    user_seq=int(direct_replay["seq"])), headers=data_stream_headers())
+
     from app.services.document_composable_chat_service import (
         document_binding, validate_request_scope, validate_document_scope,
     )
@@ -4500,6 +4539,40 @@ async def api_send_message(
         meta_kwargs["attachment_snapshot_json"] = json.dumps(
             all_snapshots, ensure_ascii=False
         )
+
+    selected_direct = None
+    if ingress_owner == "pi_ordinary" and not req.selection_source_turn_id:
+        selected_id = str(req.requested_skill_id or session.get("default_skill_id") or "").strip()
+        if selected_id:
+            with get_conn() as conn:
+                try:
+                    selected_direct = _freeze_default_agent_target(conn, skill_id=selected_id, user_id=user_id,
+                        user_role=_user_role, source="requested" if req.requested_skill_id else "default",
+                        version_id=req.requested_skill_version_id)
+                except ValueError as exc:
+                    raise HTTPException(422, str(exc)) from exc
+                from app.services.launch_input_validator import validate_launch_input_files, LaunchInputValidationError
+                if isinstance(selected_direct.get("launch_contract"), dict):
+                    try:
+                        validate_launch_input_files(conn, file_ids=list(runtime_upload_ids) + list(runtime_ref_ids),
+                            launch_contract_snapshot=selected_direct["launch_contract"], enabled=True)
+                    except LaunchInputValidationError as exc:
+                        raise HTTPException(exc.status_code, exc.detail) from exc
+                action = selected_direct.get("capability_action") or {}
+                if action.get("action") == "dedicated" and (action.get("target") or {}).get("kind") == "pinned_skill_chat":
+                    from app.services.agent_controlled_excerpt_contract_service import load_controlled_publication_contract
+                    if pinned_document_context is not None or load_controlled_publication_contract(conn, chat_session_id=session_id, actor_user_id=user_id, lock=True) is not None:
+                        raise HTTPException(409, "当前会话限定为文档问答或原文展示，无法执行所选能力。")
+                    ingress_owner = "pinned"
+                    session = {**session, "pinned_skill_id": selected_id}
+                    meta_kwargs["tool_args_json"] = json.dumps({"selected_skill_target": selected_direct,
+                        "request_identity": request_identity}, ensure_ascii=False)
+                elif action.get("action") == "dedicated":
+                    raise HTTPException(409, "所选能力需要在其病例任务入口执行，请提供该入口要求的输入；当前对话不会改为资料问答。")
+                elif action.get("action") == "unavailable":
+                    raise HTTPException(409, "所选能力当前没有可用的执行入口，请检查发布版本与完成契约；当前对话不会改为资料问答。")
+                else:
+                    selected_direct = None
 
     if ingress_owner == "pi_ordinary":
         from app.services.agent_runtime_chat_adapter import (
@@ -4708,10 +4781,15 @@ async def api_send_message(
         if session.get("status") != "active":
             update_session(conn, session_id, status="active")
 
+    if selected_direct is not None and accepted_user_message.get("_deduplicated"):
+        prior_meta = loads_json(accepted_user_message.get("tool_args_json"), {}) or {}
+        if prior_meta.get("request_identity") != request_identity:
+            raise HTTPException(409, "client_message_id_conflict")
+
     if (
         ingress_owner == "pinned"
         and bool(accepted_user_message.get("_deduplicated"))
-        and str(req.client_message_id or "").startswith("capability-action:")
+        and (selected_direct is not None or str(req.client_message_id or "").startswith("capability-action:"))
     ):
         return StreamingResponse(
             _replay_accepted_dedicated_first_turn(
@@ -4721,7 +4799,7 @@ async def api_send_message(
             headers=data_stream_headers(),
         )
 
-    if session.get("message_count", 0) == 0 and req.content.strip():
+    if selected_direct is None and session.get("message_count", 0) == 0 and req.content.strip():
         from app.services.chat_service import auto_generate_title
 
         asyncio.get_running_loop().run_in_executor(
@@ -4775,8 +4853,9 @@ async def api_send_message(
                 is_admin=(_user_role == "admin"),
                 user_role=_user_role,
                 runtime_file_ids=list(runtime_upload_ids) + list(runtime_ref_ids),
-                requested_skill_id=req.requested_skill_id,
-                requested_skill_version_id=req.requested_skill_version_id,
+                requested_skill_id=selected_direct["skill_id"] if selected_direct else req.requested_skill_id,
+                requested_skill_version_id=selected_direct["skill_version_id"] if selected_direct else req.requested_skill_version_id,
+                execution_request=req.content if selected_direct else None,
                 kb_scope={
                     "doc_ids": selected_doc_ids,
                     "collection_ids": list(req.selected_collection_ids),

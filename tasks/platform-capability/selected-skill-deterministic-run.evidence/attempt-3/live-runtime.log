@@ -1,0 +1,11 @@
+agent-runtime phase6a listening on 127.0.0.1:8137
+{"event":"agent_runtime_http","request_id":"node-mv4sguyg","method":"GET","route":"/readyz","status":200,"duration_ms":1}
+{"event":"agent_runtime_http","request_id":"node-mv4sgv6u","method":"POST","route":"/internal/v1/sessions","status":200,"duration_ms":12}
+{"event":"agent_runtime_http","request_id":"node-mv4sh2ct","method":"POST","route":"/internal/v1/sessions","status":200,"duration_ms":13}
+{"event":"agent_runtime_http","request_id":"node-mv4sh2hl","session_id":"agent_chat_21b744acb7f1546c8f93b5d5e92cb722","method":"POST","route":"/internal/v1/sessions/agent_chat_21b744acb7f1546c8f93b5d5e92cb722/runs/prepare","status":200,"duration_ms":63}
+{"event":"agent_runtime_http","request_id":"node-mv4sh2jf","run_id":"agent_run_e1e7c8dd0273731f262dde5d7e23777bf8d713a60067d203","method":"POST","route":"/internal/v1/runs/agent_run_e1e7c8dd0273731f262dde5d7e23777bf8d713a60067d203/start","status":200,"duration_ms":13}
+{"event":"agent_runtime_http","request_id":"node-mv4sh7oy","session_id":"agent_chat_21b744acb7f1546c8f93b5d5e92cb722","method":"GET","route":"/internal/v1/sessions/agent_chat_21b744acb7f1546c8f93b5d5e92cb722/messages","status":200,"duration_ms":2}
+{"event":"agent_runtime_http","request_id":"node-mv4shfo7","method":"POST","route":"/internal/v1/sessions","status":200,"duration_ms":11}
+{"event":"agent_runtime_http","request_id":"node-mv4shfsg","session_id":"agent_chat_47294b994a19502f8f53c0e6d14b58cf","method":"POST","route":"/internal/v1/sessions/agent_chat_47294b994a19502f8f53c0e6d14b58cf/runs/prepare","status":200,"duration_ms":57}
+{"event":"agent_runtime_http","request_id":"node-mv4shfu4","run_id":"agent_run_f5ed52545f514e7e0db06e0d6202e7b59631d518893853d2","method":"POST","route":"/internal/v1/runs/agent_run_f5ed52545f514e7e0db06e0d6202e7b59631d518893853d2/start","status":200,"duration_ms":15}
+{"event":"agent_runtime_http","request_id":"node-mv4shnds","session_id":"agent_chat_47294b994a19502f8f53c0e6d14b58cf","method":"GET","route":"/internal/v1/sessions/agent_chat_47294b994a19502f8f53c0e6d14b58cf/messages","status":200,"duration_ms":9}

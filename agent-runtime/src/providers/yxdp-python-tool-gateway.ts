@@ -573,6 +573,40 @@ export class YxdpPythonToolGateway {
     this.testBoundaryHook = hook;
   }
 
+  private startedHostIdentity: string | undefined;
+
+  async initialSelectedSkillCall(identity: { run_id: string; attempt_id: string }): Promise<import("@earendil-works/pi-ai").ToolCall | undefined> {
+    this.requireDefaultAgentProfile();
+    const callId = `host-selected-skill:${identity.run_id}`;
+    const response = await fetch(
+      `${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}/host/start`,
+      { method: "POST", headers: this.serviceHeaders(), body: JSON.stringify({ attempt_id: identity.attempt_id }) },
+    );
+    const host = record(await responseJson(response), "agent_host_start_response_invalid");
+    if (host.run_id !== identity.run_id || host.attempt_id !== identity.attempt_id) {
+      throw new Error("agent_host_start_response_identity_mismatch");
+    }
+    this.startedHostIdentity = `${identity.run_id}:${identity.attempt_id}`;
+    if (host.initial_tool_call == null) return undefined;
+    const prior = await this.options.session.findEntries({type: "message", order: "desc"});
+    if (prior.some((entry) => entry.type === "message" && entry.message.role === "toolResult"
+      && entry.message.toolCallId === callId && entry.message.isError)) {
+      // A rejected envelope has no Python invocation. Fail once, rather than
+      // dispatching forever or silently switching this request to source QA.
+      throw new Error("agent_selected_skill_dispatch_failed");
+    }
+    const call = record(host.initial_tool_call, "agent_host_initial_tool_call_invalid");
+    if (call.id !== `host-selected-skill:${identity.run_id}` || call.name !== "run_skill" || !this.specs.has("run_skill")) {
+      throw new Error("agent_host_initial_tool_call_invalid");
+    }
+    if (!Number.isSafeInteger(call.timeout_ms) || Number(call.timeout_ms) < 1 || Number(call.timeout_ms) > 7_320_000) {
+      throw new Error("agent_host_initial_tool_timeout_invalid");
+    }
+    await this.options.session.setCustomFact(`yxdp.selected-skill-timeout/${identity.run_id}`, Number(call.timeout_ms));
+    return { type: "toolCall", id: String(call.id), name: "run_skill",
+      arguments: record(call.arguments, "agent_host_initial_tool_args_invalid") };
+  }
+
   async prepareDefaultAgentModelRound(
     identity: { run_id: string; attempt_id: string },
     modelPayload?: unknown,
@@ -580,15 +614,18 @@ export class YxdpPythonToolGateway {
     measurementBasis?: { payload: JsonValue; generatorContractVersion: string | null },
   ): Promise<void> {
     this.requireDefaultAgentProfile();
-    const hostResponse = await fetch(
-      `${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}/host/start`,
-      {
-        method: "POST",
-        headers: this.serviceHeaders(),
-        body: JSON.stringify({ attempt_id: identity.attempt_id }),
-      },
-    );
-    await responseJson(hostResponse);
+    if (this.startedHostIdentity !== `${identity.run_id}:${identity.attempt_id}`) {
+      const hostResponse = await fetch(
+        `${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}/host/start`,
+        {
+          method: "POST",
+          headers: this.serviceHeaders(),
+          body: JSON.stringify({ attempt_id: identity.attempt_id }),
+        },
+      );
+      await responseJson(hostResponse);
+    }
+    this.startedHostIdentity = undefined;
     const context = await this.finalizationContext(identity);
     if (context.host_state !== "active") throw new Error("agent_host_round_state_invalid");
     const modelCount = context.model_receipt_refs.length;
@@ -1026,7 +1063,13 @@ export class YxdpPythonToolGateway {
           ) throw new Error("agent_tool_reconciliation_identity_mismatch");
           return this.toolResult(invocation.invocationId, recovered);
         }
-        const timeoutMs = spec?.timeout_ms ?? 30_000;
+        const selectedTimeout = name === "run_skill" && toolCallId === `host-selected-skill:${authorization.runId}`
+          ? await this.options.session.getCustomFact(`yxdp.selected-skill-timeout/${authorization.runId}`) : undefined;
+        if (name === "run_skill" && toolCallId === `host-selected-skill:${authorization.runId}`
+          && (!Number.isSafeInteger(selectedTimeout) || Number(selectedTimeout) < 1 || Number(selectedTimeout) > 7_320_000)) {
+          throw new Error("agent_host_initial_tool_timeout_missing");
+        }
+        const timeoutMs = selectedTimeout === undefined ? spec?.timeout_ms ?? 30_000 : Number(selectedTimeout);
         const grantExpiry = spec === undefined || authorization.grantExpiresAt === undefined
           ? Number.POSITIVE_INFINITY : Date.parse(authorization.grantExpiresAt);
         const deadlineMs = Math.min(this.now() + timeoutMs, grantExpiry);

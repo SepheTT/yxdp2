@@ -1,0 +1,18 @@
+live startup pg_stat_activity 23
+live turn submitted A
+live turn result A children [('success', True)] pass True
+live turn submitted B-hello
+live turn result B-hello children [] pass None
+live turn submitted B
+live turn result B children [('success', True)] pass True
+live turn submitted PPI-discovery
+live turn result PPI-discovery children [] pass None
+live turn submitted PPI-selected
+live turn result PPI-selected children [('success', False)] pass False
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/tasks/platform-capability/selected-skill-deterministic-run.evidence/live.py", line 83, in <module>
+    run_cases(client, API, read, OUT, target)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-selectrun/tasks/platform-capability/selected-skill-deterministic-run.evidence/live_cases.py", line 65, in run_cases
+    if not all(r['pass'] for r in results if 'pass' in r):raise RuntimeError('selected execution verification incomplete')
+                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: selected execution verification incomplete

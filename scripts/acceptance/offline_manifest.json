@@ -519,5 +519,8 @@
   ],
   "skill-trial-defects": [
     "tests.unit.test_skill_trial_defects"
+  ],
+  "selected_skill_deterministic_run": [
+    "tests.unit.test_selected_skill_deterministic_run"
   ]
 }

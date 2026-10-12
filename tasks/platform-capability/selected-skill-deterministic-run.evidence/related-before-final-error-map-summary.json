@@ -1,0 +1,15 @@
+{
+  "modules": 111,
+  "tests": 2142,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 6,
+  "skip_reasons": [
+    "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests",
+    "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests",
+    "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests",
+    "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests",
+    "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests",
+    "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests"
+  ]
+}

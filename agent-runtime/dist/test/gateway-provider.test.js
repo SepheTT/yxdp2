@@ -621,4 +621,41 @@ for (const code of ["agent_chat_input_too_large", "untrusted_private_error"]) {
         assert.equal(JSON.stringify(original), before, "never shorten the source input");
     });
 }
+test("Host-selected skill precedes inference, has no invented model receipt, and then resumes inference", async () => {
+    let selected = true;
+    let httpCalls = 0;
+    let beforeRequests = 0;
+    let dispatched;
+    const call = { type: "toolCall", id: `host-selected-skill:${authorization.runId}`,
+        name: "run_skill", arguments: { skill_id: "ordinary", input_text: "合成原文", content_source: { kind: "request" }, include_current_files: true } };
+    const gateway = createYxdpPythonGateway({ baseUrl: "http://local.invalid", serviceToken,
+        modelId: "default_agent_turn_v1", authorization: () => authorization,
+        initialToolCall: async () => selected ? call : undefined,
+        beforeRequest: async () => { beforeRequests++; },
+        fetch: async (_url, init) => {
+            httpCalls++;
+            dispatched = JSON.parse(String(init?.body));
+            const id = dispatched.logical_call_id;
+            return streamResponse([{ schema_version: "agent-runtime.v1", logical_call_id: id,
+                    event: "model.terminal", receipt: receipt(id, "default_agent_turn_v1"), stop_reason: "stop", error_code: null }]);
+        } });
+    const first = await gateway.models.completeSimple(gateway.model, requestContext());
+    assert.equal(httpCalls, 0);
+    assert.equal(beforeRequests, 0);
+    assert.equal(first.stopReason, "toolUse");
+    assert.equal(first.responseId, undefined);
+    assert.equal(first.usage.totalTokens, 0);
+    assert.deepEqual(first.content, [call]);
+    selected = false;
+    await gateway.models.completeSimple(gateway.model, { messages: [requestContext().messages[0], first,
+            { role: "toolResult", toolCallId: call.id, toolName: "run_skill", content: [{ type: "text", text: '{"ok":true,"child_run_id":"child"}' }], isError: false, timestamp: Date.now() }] });
+    assert.equal(httpCalls, 1);
+    assert.equal(beforeRequests, 1);
+    const messages = dispatched.context.messages;
+    assert.equal(messages.length, 2);
+    assert.equal(messages[0].content, "hello");
+    assert.equal(messages[1].role, "user");
+    assert.match(messages[1].content, /系统观察/);
+    assert.match(messages[1].content, /child_run_id/);
+});
 //# sourceMappingURL=gateway-provider.test.js.map

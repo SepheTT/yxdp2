@@ -1,0 +1,7 @@
+live startup pg_stat_activity 30
+live turn submitted A
+live turn result A children [('success', True)] pass True
+live turn submitted B-hello
+live turn result B-hello children [] pass None
+live turn submitted B
+live turn result B children [('success', True)] pass True

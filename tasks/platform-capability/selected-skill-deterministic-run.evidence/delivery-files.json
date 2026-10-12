@@ -1,0 +1,558 @@
+{
+  "base_sha": "41c348644124ff70a5e3097f7bd510db5931faa6",
+  "branch": "fix/selected-skill-deterministic-run",
+  "git_write_operations": false,
+  "tracked_change_count": 22,
+  "files": [
+    {
+      "path": "agent-runtime/dist/providers/yxdp-python-gateway.d.ts",
+      "sha256": "780dca895fe0fe4095e835b643c08eaa419d96595ad447dbeee26387ec398208",
+      "bytes": 1077
+    },
+    {
+      "path": "agent-runtime/dist/providers/yxdp-python-gateway.js",
+      "sha256": "690a5804aa613106958f8abdaca9e4921abe5c9127c67f74b2e08de21e8d37df",
+      "bytes": 34258
+    },
+    {
+      "path": "agent-runtime/dist/providers/yxdp-python-gateway.js.map",
+      "sha256": "fbc91c29c2ce2a95d343f140d72671113517aaba16c7f7d204f29b4b5480bb7f",
+      "bytes": 30110
+    },
+    {
+      "path": "agent-runtime/dist/providers/yxdp-python-tool-gateway.d.ts",
+      "sha256": "57b1336257b426a1a070560d14f49909f92387656cf12ebf80f1fbd657f407ed",
+      "bytes": 6364
+    },
+    {
+      "path": "agent-runtime/dist/providers/yxdp-python-tool-gateway.js",
+      "sha256": "416a558a98a5ac5a80fc0de62d00005ca2f831ed47e28ffcaf76874cc3f42247",
+      "bytes": 68145
+    },
+    {
+      "path": "agent-runtime/dist/providers/yxdp-python-tool-gateway.js.map",
+      "sha256": "4f4d65f596f458cb660fb01e80d9f8e5cf0641539fcb57dfb6a069bf9ed7c9b3",
+      "bytes": 52019
+    },
+    {
+      "path": "agent-runtime/dist/runtime/agent-runtime.js",
+      "sha256": "15d20b853cdbe7b97b950ac914a998a57068df5839e44726c09964ce299941ae",
+      "bytes": 52631
+    },
+    {
+      "path": "agent-runtime/dist/runtime/agent-runtime.js.map",
+      "sha256": "8c2d4dccc858cb76ba7a21c6fa501e5f64d6695410303c938dde40f9886aa0a0",
+      "bytes": 41261
+    },
+    {
+      "path": "agent-runtime/dist/test/gateway-provider.test.js",
+      "sha256": "190ba44d8018ebde0903555269e42ed7bcee635fb183c2345e3443aff96b8e16",
+      "bytes": 37840
+    },
+    {
+      "path": "agent-runtime/dist/test/gateway-provider.test.js.map",
+      "sha256": "66c229308107debdd6fb80ccab53c3afb6a4c1268fb9375fcd5f2d1faf31e5d9",
+      "bytes": 35321
+    },
+    {
+      "path": "agent-runtime/src/providers/yxdp-python-gateway.ts",
+      "sha256": "e6e3751325f01bde8bad8e0839680ede2d44517da1d53345338ae9dfa4748083",
+      "bytes": 34247
+    },
+    {
+      "path": "agent-runtime/src/providers/yxdp-python-tool-gateway.ts",
+      "sha256": "a8b7ee18d2d25a7fa065e92da0adf3b595e7f2ff6eec7e88c755fae6dc29159b",
+      "bytes": 71120
+    },
+    {
+      "path": "agent-runtime/src/runtime/agent-runtime.ts",
+      "sha256": "6ba92afcf8efe0a0b63e2da2a6cf06cc816c87d4e715f52b0bad1b25ee32f2d1",
+      "bytes": 54013
+    },
+    {
+      "path": "agent-runtime/src/test/gateway-provider.test.ts",
+      "sha256": "42af80cce5650d9ba2469acc73308d90692879d29cc29d9e944696537cd22e4d",
+      "bytes": 35340
+    },
+    {
+      "path": "backend/app/api/internal/agent_runtime.py",
+      "sha256": "b56506d8e43a40c820f889f3f0bc3038bef43d023b12036744f93e771e1d73e9",
+      "bytes": 28425
+    },
+    {
+      "path": "backend/app/api/v1/chat.py",
+      "sha256": "05210aa6a051f589a52ce20291f5f90d1329cdedf2624fc4d3efbc8f44db80af",
+      "bytes": 223256
+    },
+    {
+      "path": "backend/app/services/agent_runtime_chat_adapter.py",
+      "sha256": "8ddfb962d6dd9ea6e29714d515a1c8ed6a2fcc683475565a4d1db8a4197b36a3",
+      "bytes": 58426
+    },
+    {
+      "path": "backend/app/services/agent_runtime_phase6_host_service.py",
+      "sha256": "9fc820bd8a63115dfae0b4755b94f08be74946b457c358bcf551793a4a5d0f68",
+      "bytes": 41854
+    },
+    {
+      "path": "backend/app/services/deep_agent_tool_runtime_service.py",
+      "sha256": "7a01c2f92586e1a5f31af31afdf96dd2c454e9922b8f9d5a8c115ad257a051ea",
+      "bytes": 327380
+    },
+    {
+      "path": "backend/app/services/tool_runtime/capability_decision_state.py",
+      "sha256": "75140ab4a3b0edd3f9c34d93e180b21f6532872aa3158cb9561131d35d22d576",
+      "bytes": 15693
+    },
+    {
+      "path": "backend/tests/unit/test_selected_skill_deterministic_run.py",
+      "sha256": "d5e4bbc826e45d42eda8095a5a41eb3d4eba8bd7371e557e4f52e7c86f2271a4",
+      "bytes": 19927
+    },
+    {
+      "path": "backend/tests/unit/test_skill_trial_defects.py",
+      "sha256": "cdf04e501653964aebef2e11991728918ddaba328bcbe55e08212543db9c08fa",
+      "bytes": 15229
+    },
+    {
+      "path": "scripts/acceptance/offline_manifest.json",
+      "sha256": "64a3933ac9a916253a3e26dd677b40395211357886d3dcfa79a523bf40216cda",
+      "bytes": 22914
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-2/live-backend.log",
+      "sha256": "b6b90f4a853485c17b30a46db12267f5a123b0fca137ef8ee1aae39510056fa1",
+      "bytes": 19138
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-2/live-cleanup.json",
+      "sha256": "c8cb1d85ddd26d31ef46a7ff763ff3930feb7bb00103499c5565cf0cbafe5fa6",
+      "bytes": 283
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-2/live-private-redis.log",
+      "sha256": "3cc8a7ae8c0e0286d8904983e5d46db8e2fb565338be955994ec87acabab41a1",
+      "bytes": 872
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-2/live-results.json",
+      "sha256": "549927ed4a6a6faf4bc1cc46b183255f9b6fc7891c97064eaba222fcbe796f65",
+      "bytes": 4229
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-2/live-retry-launch.log",
+      "sha256": "ee606dadc9cf55dd590ee1fccfadb2cb950bd46ab983553cfb23ed3fa2b75aec",
+      "bytes": 979
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-2/live-runtime.log",
+      "sha256": "5cc8e156d4b507766dc10f5ce7f51b24c63658a700350f65087bbed8836dfd86",
+      "bytes": 3668
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-2/live-submitted.json",
+      "sha256": "fce9ba7b887010c0c4843ddaf6adef23bf9154b4b5f4bee533a1adeb6d532cc3",
+      "bytes": 608
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-2/live-target.json",
+      "sha256": "9aa318b0e9c6e7d38cdd07ffdec6bcf3f24c5296f640c6eb3a0424ba41c7d2ea",
+      "bytes": 174
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-3/live-backend.log",
+      "sha256": "e1bf70ca0043181f7a7ccc62e51847be5172d7c20841b9fb218bfaf739812a1a",
+      "bytes": 24667
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-3/live-cleanup.json",
+      "sha256": "8139010aa07b970b5c26ee34cbabeb6deaa04c37e4709af09d86fd6c42cdd93c",
+      "bytes": 283
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-3/live-final-launch.log",
+      "sha256": "bc555ef1655af1694e483bf346ac0453b1f9438330802ffe215bd1de08093f15",
+      "bytes": 1176
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-3/live-private-redis.log",
+      "sha256": "5de0e787fcf151f46f3f46f9b8fb3221e885d9ccf5b6373fe67f7898892c33ab",
+      "bytes": 872
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-3/live-results.json",
+      "sha256": "59c69328993184b9583d0a5a59965f79b5444a189103b7a153d4cbb7a30f4f6b",
+      "bytes": 6447
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-3/live-runtime.log",
+      "sha256": "ff54de0b1e6da5ad6e91d8885b38e4aeada99fa31022f454d5eaa4a7fe5d8a1d",
+      "bytes": 2128
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-3/live-submitted.json",
+      "sha256": "0120c4b5d7fb770e5c9d963097dbbcd03752209f53db35ce8c20905de6287f85",
+      "bytes": 854
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/attempt-3/live-target.json",
+      "sha256": "9aa318b0e9c6e7d38cdd07ffdec6bcf3f24c5296f640c6eb3a0424ba41c7d2ea",
+      "bytes": 174
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/cleanup-tests.py",
+      "sha256": "60d4833c8cff70d0b18e5fafac175e71093871b975b447f40018012c0986da15",
+      "bytes": 1166
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/collect-live-final.py",
+      "sha256": "0051ed7475b37afb010558ac4960578f48925c84fb77876d88972e16ed37044f",
+      "bytes": 2071
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/diagnose.py",
+      "sha256": "c4678f2a7ee37558cc92b9f32e95137fcfde479e3855caa05c9a39b4f175eecb",
+      "bytes": 590
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/extra-exit.json",
+      "sha256": "810a88986338886aa0ae0131b71b3fb5c8a43761fab9d9e7b375c239702dbb37",
+      "bytes": 33
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/extra.log",
+      "sha256": "d8e282ed1e0cff5b4a24955365835d81e9b8ba80a14d8dcddc7e36f4cb91a144",
+      "bytes": 4092
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/final-ab-only",
+      "sha256": "e585c8cb2e38789b5f374ccc9855a858fcae26108b5ccd1a5f9b60bbb86a4042",
+      "bytes": 52
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/final-isolation.json",
+      "sha256": "8dbbed6b86677470094003de89dd1f508f8734d1a456843c5dd68f2e7e299315",
+      "bytes": 913
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-extra/database-connections.log",
+      "sha256": "b1ba5d691c86b7500477485229ab5c2c58ae35bfdb6e17b4f3e4dd1840d1eb4c",
+      "bytes": 35
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-extra/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-node/database-connections.log",
+      "sha256": "baf72b9be403362fab26ba3bb8e8a54b0a529d7ac74347252554e2ba1633d82c",
+      "bytes": 34
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-node/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-node_refs/database-connections.log",
+      "sha256": "c0a3127f34f8c3acfcd66e7ec5f8c2ecfb2a9952d873b1c136b9f0d705cdf01a",
+      "bytes": 39
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-node_refs/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-platform/database-connections.log",
+      "sha256": "c4c46dc4f8b0603b940d62f47b0bfdb085f9a00c3bd29dad698742f115fc99cc",
+      "bytes": 1572668
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-platform/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-related/database-connections.log",
+      "sha256": "510759f9bbf3061e940fc85b3cd0ce5dc5e9bea673c760426f8bb9cbe7959773",
+      "bytes": 348451
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-related/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-reporter/database-connections.log",
+      "sha256": "4bdf3176faa8fa349aa9c1289f14a0f32925e803a2f82f7b1144ffde8cf12cc4",
+      "bytes": 38
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-reporter/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-targeted/database-connections.log",
+      "sha256": "e1c295f9dc59c1f1a65bbf1b4c8fbadb5f333b8fb5e5e4a446939f964dc90956",
+      "bytes": 4180
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/isolation-targeted/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live-backend.log",
+      "sha256": "cf819bd8919cd1f7beb10b2f6af076faf75a680d2336f4b32285c4854d44053d",
+      "bytes": 9463
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live-cleanup.json",
+      "sha256": "81bcf4d58c7bb7e0b45feb7f34e603dd3c5d521177b45253113e5afd9d2a14ce",
+      "bytes": 283
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live-final-ab.log",
+      "sha256": "2ec3eaa7a56d3a67789898ccb191902ef806f3b913749c4de35aece828302cff",
+      "bytes": 268
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live-http-budget.json",
+      "sha256": "2eb8e4fe37926816a3ee00a8c068d10ea0763fac8035cb02489b165bc6bb21b7",
+      "bytes": 82
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live-launch.log",
+      "sha256": "9c55ff90e625dd3d82a6627d77b55ec15aee72ffe8aca4db475e1ab414e22412",
+      "bytes": 3376
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live-private-redis.log",
+      "sha256": "ca10becc827d5dec998c6551cd9e4f0cb18b2a30a6cb836554ae24a2b46d019f",
+      "bytes": 872
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live-results.json",
+      "sha256": "e0ad9a8b6d562002133fa825c6b933114720a54abff6e43d3af678b97b3adfae",
+      "bytes": 5612
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live-runtime.log",
+      "sha256": "cde111f7ec589b8adc659aa41f0153a58d8b11e10818bfa5c6bd58a301ff8092",
+      "bytes": 1217
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live-submitted.json",
+      "sha256": "7b25175b005de6094538be530b3af1bb069df0e69111cc2027936729ba8eaccb",
+      "bytes": 449
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live-target.json",
+      "sha256": "9aa318b0e9c6e7d38cdd07ffdec6bcf3f24c5296f640c6eb3a0424ba41c7d2ea",
+      "bytes": 174
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live.py",
+      "sha256": "b2eded64206dbad50f215b562625317c68eb87b54c832bebfcf29b874ed92013",
+      "bytes": 5459
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/live_cases.py",
+      "sha256": "fad939d1cdf490bd067fdac0a6896bf3609ae0095a66a5b50da7435bdeaf6857",
+      "bytes": 7271
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/manifest-check.json",
+      "sha256": "371aafa845d08e52f378bcee8b036d39185b476473ea00315051e9f94b22af79",
+      "bytes": 197
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/node-exit.json",
+      "sha256": "71496e994b378d41c2d3e24c1f4b5975af01fae22bd063cf3278f707669f23b2",
+      "bytes": 34
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/node-provider-retry.log",
+      "sha256": "12d11b67ee91d7079f85eed14251f214063e88599a387670ce7c2789a8451437",
+      "bytes": 8694
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/node-provider.log",
+      "sha256": "7c6582020336d526c8458bfeefc164b7d9b81e86dd3f7813f8900f28bbd88180",
+      "bytes": 18666
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/node-referencing-modules.json",
+      "sha256": "76d96c86ae3a86e300eaa3f22e7fcb8ef9b3345329b4b8967fb2be63960653e5",
+      "bytes": 100
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/node-spec.sh",
+      "sha256": "ae26b756a2691f2dbef649622f83c2fe4117b22840675ed1a3edec0769e43740",
+      "bytes": 341
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/node.log",
+      "sha256": "941c1df1bdb719914ca8cb9d3ba56d625eb5ee6325362ca8e71a091326e7eb59",
+      "bytes": 66796
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/node_refs-exit.json",
+      "sha256": "a73fb718e14d9d8f91cdaedf0e364d30164b99ab6b1c42c15658a636417d3dbb",
+      "bytes": 33
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/node_refs.log",
+      "sha256": "2822369c9e2fe25bf7c81e7079ba240e879073b29a16fa4db75c1dfa27990038",
+      "bytes": 2347
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/platform-before-final-error-map.interrupted.log",
+      "sha256": "0148bd68edde25a6b58a6334417b6efb90d1597bc5928b8d0e30263631391777",
+      "bytes": 415489
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/platform-before-final-input-gate.interrupted.log",
+      "sha256": "d64e2d8cd1ec1d320d202ae52efea38e3ba1021cefca1e98ece5107fea05a08e",
+      "bytes": 329495
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/platform-exit.json",
+      "sha256": "b5e6e640302fc0efc31327a6c7fcc742854727c2ff1f31939da0611b56d5650c",
+      "bytes": 35
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/platform-tap-reporter-failure-exit.json",
+      "sha256": "c14ab9a9ec60ea66295def5dfb2bd325d2ad668c663d94d7627bf33834c709f3",
+      "bytes": 35
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/platform-tap-reporter-failure.log",
+      "sha256": "7ebca3143a4e4e4e8d93740f7d0700fa00d6a01abc30700377cc132032c2b570",
+      "bytes": 593371
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/platform.log",
+      "sha256": "97bb2bd122c8a49dbb65abbda9f2a0b5eda0196971346277cc1a6b820313a5a1",
+      "bytes": 591776
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/ppi-regression-proof.json",
+      "sha256": "50c5313b2dac2438a0c13ddd1d4191f4cf0adc1399b5446f41fec21221e75b24",
+      "bytes": 528
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/probe.py",
+      "sha256": "a840caad65145eaa084e47bdbd6a64d77e2fd074d2fce112419719f98e0d5fbb",
+      "bytes": 1144
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/related-before-final-error-map-exit.json",
+      "sha256": "bafdfb3eef183c9294e9bd18738e702d7f9e51c00f9edb1c5132c38a1567d3a1",
+      "bytes": 35
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/related-before-final-error-map-summary.json",
+      "sha256": "7f5336eea081044837c32fcc75ad51ffe059e16c2583a2cd9372219ba8364458",
+      "bytes": 805
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/related-before-final-error-map.log",
+      "sha256": "27bd1f3d53e6e977ab533be03fe37dc9f7fc63f5623f7b5443e5567c5c7b579e",
+      "bytes": 462800
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/related-exit.json",
+      "sha256": "deb9276d811d0e6797ff067eee325b61f44c49803dde06ae727621e24e3ad9e5",
+      "bytes": 35
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/related-modules.json",
+      "sha256": "d5c54cfb1e6fd4e10cde78540f8362854140910331bcf023ce6ef87c51db006a",
+      "bytes": 6460
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/related-summary.json",
+      "sha256": "a0b3843fb7cbbdc0e47aec8f0116e337b562f75b790257fa1b354441e6fb7124",
+      "bytes": 805
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/related.log",
+      "sha256": "9d3170e70e67640a948c85fd992a51a16784c1451142d2b36537c4455076b624",
+      "bytes": 469759
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/reporter-exit.json",
+      "sha256": "0af25bd0a5ba3c6d824432eb3e32cb28edbd441713c9cde9c862f174e052e36f",
+      "bytes": 33
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/reporter.log",
+      "sha256": "4d65d2790a0685d49be7896d09f2d0c7494bea3487721b8e760fc4305704d13f",
+      "bytes": 263
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/run-offline.py",
+      "sha256": "3590f0d1140bb2a37de6ada6857e68cda625687fe18480ed99cd84d1845c201b",
+      "bytes": 3769
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/run-related.py",
+      "sha256": "b26aa2ec49ce5137c478465bbd72c3feba8c59918f46d5b8aa7344bb3363b77f",
+      "bytes": 1283
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/selected-output-check.json",
+      "sha256": "7adff9826aab359a400673cb5f93cf61af8554eed43d0e2d0af53657de8a58cd",
+      "bytes": 562
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/targeted-exit.json",
+      "sha256": "661bd5118da3074ae86c00654ac1912df84cab6c37cfc2d908b6e773a41104a4",
+      "bytes": 33
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/targeted-permission-error-before-fix.log",
+      "sha256": "5218e7a259144d605e1acd355b3a1d26a4e0ae71159dc49a57d9c4c66aa1af57",
+      "bytes": 10391
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/targeted.log",
+      "sha256": "9044eeb1341da3e15af4925b57a6746ba1ed7d523a7a81a7d901c3c50766610c",
+      "bytes": 8032
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/temp_backend.py",
+      "sha256": "0540a01a90835537b97849b1d30e8f0d032b841b821a43d92f65744332e07849",
+      "bytes": 1908
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/test-cleanup.json",
+      "sha256": "11029bba254279dc8e2ae20c36fbe3c08c90b02f8d149124171b1f7192beeec3",
+      "bytes": 578
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/verification-summary.json",
+      "sha256": "e2b2d5978562eaba743373a27fe0a4754a7b296963fb117ed0388b7615dce5c3",
+      "bytes": 1499
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/verify-isolation.py",
+      "sha256": "a42eb338cfac9a2b3f092eefc975aa90ab4ee967c33e2eaebbcd396fa33793e6",
+      "bytes": 1878
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.evidence/verify-output.py",
+      "sha256": "e5fa05cf9e6af4511a4f860e255ac206e6b91ecc8cd270fb1a423b049f4a8124",
+      "bytes": 1041
+    },
+    {
+      "path": "tasks/platform-capability/selected-skill-deterministic-run.report.md",
+      "sha256": "94b3f8c78bed8375f4b62dbe1b6425d12cba0977d3523f3d8776ad37e0b43d88",
+      "bytes": 10376
+    }
+  ]
+}
