@@ -516,5 +516,8 @@
     "tests.unit.test_sample_skill_bootstrap",
     "tests.unit.test_skillmd_roundtrip",
     "tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests"
+  ],
+  "skill-trial-defects": [
+    "tests.unit.test_skill_trial_defects"
   ]
 }

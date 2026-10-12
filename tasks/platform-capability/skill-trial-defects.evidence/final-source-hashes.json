@@ -1,0 +1,21 @@
+{
+  "backend/app/api/v1/chat.py": "0489057f1e2f66629222f8b26784d61fc47ce0b4100e1fd87523c03dcea09814",
+  "backend/app/api/v1/skill_test.py": "63be96e3896aec12c4aef2d27562c188d2ab38ebbccecc2f550faad8135ddee4",
+  "backend/app/services/agent_runtime_chat_adapter.py": "058146418f3ffd4d36fa7ac966b82e4942283f9c6c5568249cf44c8b57f57f1c",
+  "backend/app/services/agent_runtime_phase6_host_service.py": "1cce87cf1b04c2a23edb455ecc5ebbad60aac6fe38413b80dffe4cad25e1a900",
+  "backend/app/services/authoring_form_compile_service.py": "eaed0fbc29c748af1f34980f4238d37e4adc6468382eb560fb2c7e48a3282aac",
+  "backend/app/services/skill_lifecycle_service.py": "acbcd13f297f41971686a3b070d007b58965e1ae2f56955568fb591c4510f064",
+  "backend/app/services/source_qa_contract.py": "78bb7704898b8a41d6a2ae1a99fd4f96fd1a241f07d5f2fce5ec48e17c533171",
+  "backend/tests/unit/test_authoring_form_compile_pg.py": "439a0bce43700e4c12b71bd0279af5590c98b9cf4922075809f4b343a114fca4",
+  "frontend/package.json": "e8c497090ad56563eb0da45658580e4fdd137e8486cb185d0cffe7a7b5cad1b1",
+  "frontend/src/components/chat/ChatView.tsx": "5f1306c250f0c0ff91003e8a269ac2be7635a04e56b325cf60eee08f99a541d3",
+  "frontend/src/components/skill-studio/authoring-v3/DirectoryPreview.tsx": "915334b32ab1eb115773af312e42a0f7dae0aea29f0ac7afbbec1d1c2b37e01c",
+  "frontend/src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx": "75212a61bd55eb379f2675b8522f0279dec4a9b68a52436187242065a3715ff8",
+  "frontend/src/components/skill-studio/authoring-v3/FormPage.tsx": "210e2009d7f5aeb97ec68ee748db8755d0fefee4de848ea524ce1740811f8c8d",
+  "frontend/src/components/skill-studio/authoring-v3/form-content.ts": "e972b054c22cc36a672136605895a90a4c9d0d92820db9ef7dd6378606cd4e16",
+  "frontend/src/lib/api.ts": "1e1e4933b5470411e0db96a2cadfde7e0e9e3296d0ad95692b5a23bf736807e1",
+  "scripts/acceptance/offline_manifest.json": "a5c69a2c34fd754377d3d1b06c52b7cd004c02264df1eafe22b6fca18c05cb71",
+  "backend/tests/unit/test_skill_trial_defects.py": "053cbfabece8b305378359009116b8ef1d698684960b1a4ff7f6b959ed655700",
+  "frontend/src/components/chat/ChatView.skill-menu.dom.test.tsx": "b99a3f4a0249a98d773aee7f20a3fcdcca847b3d0715fbd971a297f600b68e6d",
+  "frontend/src/components/capabilities/CapabilityLibraryPage.delete.dom.test.tsx": "89b04dbbc01fc2b99db9dc5ebb127676f887dee33b6ef07e62fe6b82910c471f"
+}

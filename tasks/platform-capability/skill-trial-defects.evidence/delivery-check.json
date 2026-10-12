@@ -1,0 +1,11 @@
+{
+  "source_hashes_match": true,
+  "dependency_links_removed": [
+    "backend/.venv",
+    "frontend/node_modules",
+    "agent-runtime/node_modules"
+  ],
+  "head": "f78af0d5df69f2d5775dddc8ef7344605e712bd8",
+  "real_http_calls": 20,
+  "report_sha256": "3198dda9992ff588b725c88b2a35b642321f04f85389e68506126cbd9f075fec"
+}

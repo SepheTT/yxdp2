@@ -1,0 +1,49 @@
+{
+  "frontend-chat-suite": {
+    "node_test_groups": []
+  },
+  "frontend-capability-suite": {
+    "node_test_groups": [
+      {
+        "tests": 23,
+        "pass": 23,
+        "fail": 0,
+        "skipped": 0
+      }
+    ]
+  },
+  "frontend-form-suite": {
+    "node_test_groups": [
+      {
+        "tests": 6,
+        "pass": 6,
+        "fail": 0,
+        "skipped": 0
+      },
+      {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0,
+        "skipped": 0
+      },
+      {
+        "tests": 77,
+        "pass": 77,
+        "fail": 0,
+        "skipped": 0
+      },
+      {
+        "tests": 36,
+        "pass": 36,
+        "fail": 0,
+        "skipped": 0
+      },
+      {
+        "tests": 6,
+        "pass": 6,
+        "fail": 0,
+        "skipped": 0
+      }
+    ]
+  }
+}

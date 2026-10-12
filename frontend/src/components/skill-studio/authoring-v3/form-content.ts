@@ -1,5 +1,7 @@
 import type { AuthoringFormAssetRole, AbilityAuthoringFormInput } from "@/lib/api";
 
+export const noBasisNotice = "没有提供依据资料，回答只能依靠模型自身知识，同一问题多次回答的结论和格式可能不一致；如需稳定、有出处的回答，请上传指南/说明书等作为依据。";
+
 export const emptyForm: AbilityAuthoringFormInput = {
   mode: "ability", processing: "material", record_variant: "general_record_check", name: "",
   purpose: "", input: "", checks: "", steps: "", output: "", basis: "", notes: "",

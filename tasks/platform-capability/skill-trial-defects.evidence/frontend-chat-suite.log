@@ -1,0 +1,8 @@
+
+> pharmacy-review-mvp-frontend@0.1.0 test:chat-pi-runtime
+> tsx src/components/chat/first-turn.test.ts && tsx src/lib/chat-pi-runtime.test.ts && tsx src/components/chat/ChatView.pi-runtime.dom.test.tsx && tsx src/components/chat/ChatView.skill-menu.dom.test.tsx
+
+first-turn handoff tests passed
+Pi Chat runtime API tests passed
+Pi Chat runtime DOM tests passed
+ChatView skill menu DOM: 4 request cases passed

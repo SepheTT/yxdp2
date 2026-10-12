@@ -1,0 +1,11 @@
+isolated instance ready; one source_qa + selected capability turn submitted
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillfix/tasks/platform-capability/skill-trial-defects.evidence/live.py", line 106, in <module>
+    children=read('''SELECT DISTINCT g.run_id,g.skill_id,g.skill_version_id,g.status FROM general_runs g
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillfix/tasks/platform-capability/skill-trial-defects.evidence/live.py", line 18, in read
+    return conn.execute(query,params).fetchall()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillfix/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.ProgrammingError: only '%s', '%b', '%t' are allowed as placeholders, got '%''

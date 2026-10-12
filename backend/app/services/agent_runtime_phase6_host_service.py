@@ -556,11 +556,6 @@ def create_default_host_run_from_binding(
         composable_qfo=composable_qfo,
         fixed_document=pinned_document is not None,
     )
-    version_metadata = synthetic_default_agent_version_metadata(tool_specs=tool_specs)
-    validate_synthetic_default_agent_version_metadata(
-        version_metadata,
-        tool_specs=tool_specs,
-    )
     from types import SimpleNamespace
     from app.services.runtime_limits import capacity_limits
     model_capacity = capacity_limits(SimpleNamespace(model_capacity=row.get('model_capacity')))
@@ -590,7 +585,6 @@ def create_default_host_run_from_binding(
         "model_route_binding_id": row.get("route_binding_id"),
         "model_route_fingerprint": row.get("route_fingerprint"),
         "tool_specs": tool_specs,
-        "default_agent_version_metadata": version_metadata,
     }
     if persisted_contract is not None:
         controlled_prompt = controlled_system_prompt_for_contract(persisted_contract)
@@ -663,6 +657,11 @@ def create_default_host_run_from_binding(
             for spec in tool_specs:
                 if spec['name']=='run_skill':
                     spec['timeout_ms']=(child_budget['item_seconds']+120)*1000
+    # The selected child's timeout is part of the frozen tool specification.
+    # Compute policy identity only after every specification change is frozen.
+    version_metadata = synthetic_default_agent_version_metadata(tool_specs=tool_specs)
+    validate_synthetic_default_agent_version_metadata(version_metadata, tool_specs=tool_specs)
+    frozen_target["default_agent_version_metadata"] = version_metadata
     return create_host_run(
         conn, runtime_run_id=runtime_run_id, attempt_id=attempt_id,
         capability_state=default_capability_state(frozen_target=frozen_target),

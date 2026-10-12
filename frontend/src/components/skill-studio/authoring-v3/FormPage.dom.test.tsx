@@ -768,3 +768,23 @@ test("BIN-PR3 replacement target survives saved revision and stores explicit old
   assert.equal(form.asset_operations[0].file_id,"binary");
   assert.equal(form.asset_operations[0].before_sha256,target.sha256);
 });
+
+
+test("no-basis notice is visible before and after generation without blocking creation", async () => {
+  const { noBasisNotice } = await import("./form-content");
+  await mount();
+  assert.ok(screen.getByText(noBasisNotice));
+  edit("purpose", "整理文字"); edit("input", "文字"); edit("output", "文字");
+  fireEvent.change(document.getElementById("ability-name")!, { target: { value: "普通能力" } });
+  await click("保存草稿");
+  prepareResult = { ...prepared(), notices: [noBasisNotice] };
+  await click("核对并准备草稿");
+  assert.ok(screen.getByText(noBasisNotice));
+  assert.equal((button("生成草稿") as HTMLButtonElement).disabled, false);
+  await click("生成草稿");
+  assert.ok(calls.some(call => call.name === "generate"));
+  assert.ok(screen.getByText(noBasisNotice));
+  edit("basis", "提供指南依据");
+  // Editing basis invalidates the old preview and clears the warning.
+  assert.equal(screen.queryByText(noBasisNotice), null);
+});

@@ -284,11 +284,25 @@ def restore_skill(conn: Any, skill_id: str) -> dict:
 
 def guarded_delete_skill(conn: Any, skill_id: str, *, force: bool = False) -> dict:
     """Delete a skill. By default refuses if any dependency exists.
-    With force=True (admin-only at the API layer) it pre-cleans every
-    NO-ACTION FK ref so the underlying delete_skill can proceed."""
-    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    With force=True (admin-only at the API layer) it pre-cleans dependencies,
+    but publication audit records must always be retained."""
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s FOR UPDATE", (skill_id,))
     if not skill:
         raise ValueError("skill not found")
+
+    # Lock the skill and its versions before checking audit references: even
+    # an audit with no version cannot race the check and subsequent deletion.
+    fetch_all(conn, "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s FOR UPDATE", (skill_id,))
+    published = fetch_one(conn, """SELECT 1 AS present FROM publish_attempt_audit a
+        WHERE a.skill_id = %s OR a.skill_version_id IN
+            (SELECT skill_version_id FROM skill_versions WHERE skill_id = %s)
+        LIMIT 1""", (skill_id, skill_id))
+    if published:
+        return {
+            "deleted": False,
+            "error": "SKILL_DELETE_PUBLISH_AUDIT_RETAINED",
+            "message": "该能力发布过，发布审计需保留，不能删除；可以改为归档。",
+        }
 
     impact = compute_lifecycle_impact(conn, skill_id)
 
