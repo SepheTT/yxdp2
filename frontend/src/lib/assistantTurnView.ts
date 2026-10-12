@@ -976,11 +976,12 @@ function runStatusHints(
     (step) => !isRecoveredProtocolMarker(protocolIncidentMarkerFromTraceStep(step), ledger),
   );
   const traceStatuses = trace.map((step) => cleanString(step.status).toLowerCase());
+  const skillLifecycle = cleanString(block.invocation.toolName) === "run_skill" && Boolean(status);
   return {
     running: isRunningInvocation(block),
-    failed: status === "failed" || status === "error" || eventStatuses.some((item) => item === "failed" || item === "error") || traceStatuses.some((item) => item === "failed" || item === "error"),
-    blocked: status === "blocked" || eventStatuses.includes("blocked"),
-    cancelled: status === "cancelled" || eventStatuses.includes("cancelled"),
+    failed: status === "failed" || status === "error" || (!skillLifecycle && (eventStatuses.some((item) => item === "failed" || item === "error") || traceStatuses.some((item) => item === "failed" || item === "error"))),
+    blocked: status === "blocked" || (!skillLifecycle && eventStatuses.includes("blocked")),
+    cancelled: status === "cancelled" || (!skillLifecycle && eventStatuses.includes("cancelled")),
     postCancelRemnant: status === "cancelled" && cleanString(block.invocation.state) === "result",
   };
 }
@@ -1372,6 +1373,16 @@ function deriveStatus(params: {
     }
     if (hasUsableResult) return { status: "partial_success", flags };
     return { status: parentStatus === "cancelled" ? "cancelled" : parentStatus === "blocked" ? "blocked" : "failed", flags };
+  }
+
+  // General-run progress owns the pinned capability's lifecycle, even after a
+  // connection ends. Intermediate tool errors remain diagnostics while it runs.
+  const skill = tools.length === 1 && tools[0].toolName === "run_skill" ? tools[0] : undefined;
+  const skillProgress = skill?.block.runProgress;
+  if (skillProgress?.runId && skillProgress.status === "running"
+    && (!skill?.parsed?.run_id || skill.parsed.run_id === skillProgress.runId)) {
+    if (hasUsableResult) flags.runningWithResult = true;
+    return { status: "running", flags };
   }
 
   if (cancelled && hasUsableResult) {

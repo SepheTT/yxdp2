@@ -1,0 +1,184 @@
+TAP version 13
+# Subtest: parent running survives intermediate error; history=false
+ok 1 - parent running survives intermediate error; history=false
+  ---
+  duration_ms: 2.231584
+  type: 'test'
+  ...
+# Subtest: parent running survives intermediate error; history=true
+ok 2 - parent running survives intermediate error; history=true
+  ---
+  duration_ms: 0.320833
+  type: 'test'
+  ...
+# Subtest: child error is not the active parent terminal
+ok 3 - child error is not the active parent terminal
+  ---
+  duration_ms: 0.1775
+  type: 'test'
+  ...
+# Subtest: child blocked is not the active parent terminal
+ok 4 - child blocked is not the active parent terminal
+  ---
+  duration_ms: 0.116333
+  type: 'test'
+  ...
+# Subtest: child cancelled is not the active parent terminal
+ok 5 - child cancelled is not the active parent terminal
+  ---
+  duration_ms: 0.31675
+  type: 'test'
+  ...
+# Subtest: authoritative failed is not hidden by stale call/streaming state
+ok 6 - authoritative failed is not hidden by stale call/streaming state
+  ---
+  duration_ms: 0.134
+  type: 'test'
+  ...
+# Subtest: authoritative cancelled is not hidden by stale call/streaming state
+ok 7 - authoritative cancelled is not hidden by stale call/streaming state
+  ---
+  duration_ms: 0.388292
+  type: 'test'
+  ...
+# Subtest: authoritative degraded is not hidden by stale call/streaming state
+ok 8 - authoritative degraded is not hidden by stale call/streaming state
+  ---
+  duration_ms: 0.223417
+  type: 'test'
+  ...
+# Subtest: successful terminal retains one canonical body and intermediate diagnostics
+ok 9 - successful terminal retains one canonical body and intermediate diagnostics
+  ---
+  duration_ms: 0.604166
+  type: 'test'
+  ...
+# Subtest: late earlier running snapshot cannot revert a final failed activity
+ok 10 - late earlier running snapshot cannot revert a final failed activity
+  ---
+  duration_ms: 0.351959
+  type: 'test'
+  ...
+# Subtest: compact failed terminal arriving before activity refresh is not shown running
+ok 11 - compact failed terminal arriving before activity refresh is not shown running
+  ---
+  duration_ms: 0.154083
+  type: 'test'
+  ...
+# Subtest: review failure is specific, unpublished and consistent; history=false, code=agent_review_output_truncated
+ok 12 - review failure is specific, unpublished and consistent; history=false, code=agent_review_output_truncated
+  ---
+  duration_ms: 0.130458
+  type: 'test'
+  ...
+# Subtest: review failure is specific, unpublished and consistent; history=false, code=agent_review_incomplete
+ok 13 - review failure is specific, unpublished and consistent; history=false, code=agent_review_incomplete
+  ---
+  duration_ms: 0.068375
+  type: 'test'
+  ...
+# Subtest: review failure is specific, unpublished and consistent; history=false, code=agent_review_incomplete:provider_stream_failed
+ok 14 - review failure is specific, unpublished and consistent; history=false, code=agent_review_incomplete:provider_stream_failed
+  ---
+  duration_ms: 0.13825
+  type: 'test'
+  ...
+# Subtest: review failure is specific, unpublished and consistent; history=true, code=agent_review_output_truncated
+ok 15 - review failure is specific, unpublished and consistent; history=true, code=agent_review_output_truncated
+  ---
+  duration_ms: 0.127125
+  type: 'test'
+  ...
+# Subtest: review failure is specific, unpublished and consistent; history=true, code=agent_review_incomplete
+ok 16 - review failure is specific, unpublished and consistent; history=true, code=agent_review_incomplete
+  ---
+  duration_ms: 0.065209
+  type: 'test'
+  ...
+# Subtest: review failure is specific, unpublished and consistent; history=true, code=agent_review_incomplete:provider_stream_failed
+ok 17 - review failure is specific, unpublished and consistent; history=true, code=agent_review_incomplete:provider_stream_failed
+  ---
+  duration_ms: 0.136
+  type: 'test'
+  ...
+# Subtest: source failure terminal keeps plain Chinese hint; history=false, code=agent_tool_deadline_expired_after_dispatch
+ok 18 - source failure terminal keeps plain Chinese hint; history=false, code=agent_tool_deadline_expired_after_dispatch
+  ---
+  duration_ms: 0.133458
+  type: 'test'
+  ...
+# Subtest: source failure terminal keeps plain Chinese hint; history=false, code=agent_source_read_consumption_unknown
+ok 19 - source failure terminal keeps plain Chinese hint; history=false, code=agent_source_read_consumption_unknown
+  ---
+  duration_ms: 0.060125
+  type: 'test'
+  ...
+# Subtest: source failure terminal keeps plain Chinese hint; history=false, code=agent_finalizer_host_state_invalid
+ok 20 - source failure terminal keeps plain Chinese hint; history=false, code=agent_finalizer_host_state_invalid
+  ---
+  duration_ms: 0.056125
+  type: 'test'
+  ...
+# Subtest: source failure terminal keeps plain Chinese hint; history=false, code=completion_default_tasks_open
+ok 21 - source failure terminal keeps plain Chinese hint; history=false, code=completion_default_tasks_open
+  ---
+  duration_ms: 0.054541
+  type: 'test'
+  ...
+# Subtest: source failure terminal keeps plain Chinese hint; history=true, code=agent_tool_deadline_expired_after_dispatch
+ok 22 - source failure terminal keeps plain Chinese hint; history=true, code=agent_tool_deadline_expired_after_dispatch
+  ---
+  duration_ms: 0.092083
+  type: 'test'
+  ...
+# Subtest: source failure terminal keeps plain Chinese hint; history=true, code=agent_source_read_consumption_unknown
+ok 23 - source failure terminal keeps plain Chinese hint; history=true, code=agent_source_read_consumption_unknown
+  ---
+  duration_ms: 0.052584
+  type: 'test'
+  ...
+# Subtest: source failure terminal keeps plain Chinese hint; history=true, code=agent_finalizer_host_state_invalid
+ok 24 - source failure terminal keeps plain Chinese hint; history=true, code=agent_finalizer_host_state_invalid
+  ---
+  duration_ms: 0.091583
+  type: 'test'
+  ...
+# Subtest: source failure terminal keeps plain Chinese hint; history=true, code=completion_default_tasks_open
+ok 25 - source failure terminal keeps plain Chinese hint; history=true, code=completion_default_tasks_open
+  ---
+  duration_ms: 0.052375
+  type: 'test'
+  ...
+# Subtest: legacy Default Agent without activity keeps its existing fallback
+ok 26 - legacy Default Agent without activity keeps its existing fallback
+  ---
+  duration_ms: 0.053959
+  type: 'test'
+  ...
+# Subtest: direct Skill uses the run lifecycle despite child errors; history=false
+ok 27 - direct Skill uses the run lifecycle despite child errors; history=false
+  ---
+  duration_ms: 0.105833
+  type: 'test'
+  ...
+# Subtest: direct Skill uses the run lifecycle despite child errors; history=true
+ok 28 - direct Skill uses the run lifecycle despite child errors; history=true
+  ---
+  duration_ms: 0.465667
+  type: 'test'
+  ...
+# Subtest: activity from a different run is not parent authority
+ok 29 - activity from a different run is not parent authority
+  ---
+  duration_ms: 0.097834
+  type: 'test'
+  ...
+1..29
+# tests 29
+# suites 0
+# pass 29
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 13.034625

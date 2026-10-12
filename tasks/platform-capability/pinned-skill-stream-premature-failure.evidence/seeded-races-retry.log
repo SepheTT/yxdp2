@@ -1,0 +1,62 @@
+test_async_ecl_error_stage_three_way (backend.tests.unit.test_ecl_error_stage.TestEclErrorStageThreeWay.test_async_ecl_error_stage_three_way) ... General task ecl-stage-async-1de8f919db2b failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pinnedstream/backend/app/services/general_task_service.py", line 5771, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pinnedstream/backend/tests/unit/test_ecl_error_stage.py", line 111, in _boom
+    raise exc
+app.services.general_agent_runtime_service.EvidenceConvergenceInputError: bad ecl
+ok
+test_async_plain_error_stays_execution (backend.tests.unit.test_ecl_error_stage.TestEclErrorStageThreeWay.test_async_plain_error_stays_execution) ... General task ecl-stage-async-aa6a6599b5ca failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pinnedstream/backend/app/services/general_task_service.py", line 5771, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pinnedstream/backend/tests/unit/test_ecl_error_stage.py", line 111, in _boom
+    raise exc
+app.services.general_agent_runtime_service.DeepAgentError: generic
+ok
+test_sync_ecl_error_stage_three_way (backend.tests.unit.test_ecl_error_stage.TestEclErrorStageThreeWay.test_sync_ecl_error_stage_three_way) ... ok
+test_sync_plain_error_stays_execution (backend.tests.unit.test_ecl_error_stage.TestEclErrorStageThreeWay.test_sync_plain_error_stays_execution) ... ok
+test_async_ecl_active_persists_output_object_and_trace (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_async_ecl_active_persists_output_object_and_trace) ... ok
+test_async_non_ecl_leaves_output_object_null (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_async_non_ecl_leaves_output_object_null) ... ok
+test_general_result_exit_returns_converged (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_general_result_exit_returns_converged) ... ok
+test_sync_ecl_active_persists_output_object_and_trace (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_sync_ecl_active_persists_output_object_and_trace) ... ok
+test_sync_non_ecl_leaves_output_object_null (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_sync_non_ecl_leaves_output_object_null) ... ok
+test_sync_output_object_without_active_flag_not_written (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_sync_output_object_without_active_flag_not_written) ... ok
+test_cancel_appends_single_terminal_event (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_cancel_appends_single_terminal_event)
+mark_run_terminal appends exactly one run_progress terminal event, ... ok
+test_cancel_then_late_success_stays_cancelled (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_cancel_then_late_success_stays_cancelled)
+Canonical race: chat cancels first, worker finishes second. ... ok
+test_cancel_then_late_worker_does_not_append_completed_event (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_cancel_then_late_worker_does_not_append_completed_event)
+R7 / F2 regression: when chat.py wins the cancel race, a late ... ok
+test_no_race_still_allows_normal_completion (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_no_race_still_allows_normal_completion)
+Sanity: when no one races, worker's UPDATE goes through normally. ... ok
+test_stream_abandoned_then_late_success_stays_failed (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_stream_abandoned_then_late_success_stays_failed)
+Outer-finally 'stream abandoned' safety net race. ... ok
+test_timeout_then_late_failed_stays_failed (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_timeout_then_late_failed_stays_failed)
+Timeout path: chat marks failed, worker also tries to mark failed. ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 0.444s
+
+OK
+Synthetic FK tests: 16 failures 0 errors 0 skips 0

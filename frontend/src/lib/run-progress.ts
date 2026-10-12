@@ -169,14 +169,21 @@ export function getLatestRunProgressEvent(
   return runProgress.events[runProgress.events.length - 1] ?? null;
 }
 
+function runStatusFromEvents(events: RunProgressEvent[]): string | undefined {
+  // A step's error/done is not the lifecycle of the run that owns that step.
+  const lifecycle = [...events].reverse().find((event) =>
+    ["started", "completed", "complete", "skill_succeeded", "failed", "blocked", "cancelled"].includes(event.event_type),
+  );
+  return lifecycle?.status || (events.length > 0 ? "running" : undefined);
+}
+
 export function isTerminalRunProgressState(
   runProgress?: RunProgressState | null,
 ): boolean {
   if (!runProgress) {
     return false;
   }
-  const latest = getLatestRunProgressEvent(runProgress);
-  const status = runProgress.status || latest?.status || "";
+  const status = runProgress.status || runStatusFromEvents(runProgress.events) || "";
   return ["done", "error", "success", "failed", "cancelled"].includes(status);
 }
 
@@ -202,7 +209,6 @@ export function mergeRunProgressState(
   }
 
   merged.sort((a, b) => a.seq - b.seq);
-  const latest = merged.length > 0 ? merged[merged.length - 1] : null;
 
   const parsedActivity = parsePiChatActivity(incoming.activity);
   const currentActivity = current?.activity;
@@ -233,7 +239,7 @@ export function mergeRunProgressState(
     // For Pi, Python's activity projection owns product terminal truth.  A
     // generic Node event or stale turn row must not relabel failed Completion
     // as success (or keep a restored terminal turn looking active).
-    status: nextActivity?.run_status || incoming.status || latest?.status || current?.status,
+    status: nextActivity?.run_status || incoming.status || runStatusFromEvents(merged) || current?.status,
     events: merged,
     last_heartbeat_at: nextHeartbeat,
     ...(nextActivity ? { activity: nextActivity } : {}),

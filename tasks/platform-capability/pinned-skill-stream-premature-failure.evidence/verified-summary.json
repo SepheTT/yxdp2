@@ -1,0 +1,40 @@
+{
+  "backend_reference_modules": 146,
+  "backend_first_full_run": {
+    "tests": 2770,
+    "failures": 0,
+    "errors": 0,
+    "skip_records": 14,
+    "class_fixture_skips": 2,
+    "postgres_race_skips": 6,
+    "retired_contract_skips": 6
+  },
+  "backend_supplemental": {
+    "tests": 16,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "current_backend_assertions_passed": 2774,
+  "retired_tests_not_counted_passed": 6,
+  "frontend_reference_files": 20,
+  "frontend_failures": 0,
+  "platform": {
+    "tests": 2926,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "seconds": 715.11
+  },
+  "models": {
+    "requests": 9,
+    "limit": 20
+  },
+  "cleanup": {
+    "remaining_isolated_databases": 0,
+    "private_redis_closed": true
+  },
+  "tsc_exit_code": 0,
+  "live_wire_dom_exit_code": 0,
+  "dependency_links_removed": true
+}

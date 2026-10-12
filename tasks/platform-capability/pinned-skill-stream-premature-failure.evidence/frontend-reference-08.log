@@ -1,0 +1,10 @@
+AssistantTurnCard tests:
+  ✓ success chrome stays quiet and keeps primary result entry
+  ✓ generic result titles and terminal activity summaries stay hidden
+  ✓ warning summary stays compact while details remain behind process entry
+  ✓ capability selection is the single primary surface and asks once
+  ✓ one result surface keeps multiple distinct files
+  ✓ file rows show each filename once while keeping an accessible download action
+  ✓ session files action is visible in Chat and opens the file panel
+
+7 passed, 0 failed

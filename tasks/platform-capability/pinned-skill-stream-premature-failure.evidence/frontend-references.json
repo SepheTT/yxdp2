@@ -1,0 +1,22 @@
+[
+  "src/components/chat/ChatView.capabilitySelection.test.ts",
+  "src/components/chat/SourceQaProgress.dom.test.tsx",
+  "src/components/chat/SourceQaSources.dom.test.tsx",
+  "src/components/chat/ChatView.pi-runtime.dom.test.tsx",
+  "src/components/chat/ChatView.pinned-stream.dom.test.tsx",
+  "src/components/chat/ChatView.skill-menu.dom.test.tsx",
+  "src/components/chat/task-first-contract.test.ts",
+  "src/components/chat/ChatView.copyAction.test.ts",
+  "src/components/chat/AssistantTurnCard.test.tsx",
+  "src/components/chat/AgentActivityCard.dom.test.tsx",
+  "src/components/chat/ChatView.turnPresentation.test.tsx",
+  "src/components/chat/agentActivity.test.ts",
+  "src/components/chat/unified-kb-entry.test.ts",
+  "src/lib/document-grounded-chat.test.ts",
+  "src/lib/run-progress.test.ts",
+  "src/lib/assistantTurnView.test.ts",
+  "src/lib/pi-chat-activity.test.ts",
+  "src/lib/assistantTurnArtifactAutoOpen.test.ts",
+  "src/lib/default-agent-activity.test.ts",
+  "src/lib/assistantTurnView.parent-status.test.ts"
+]

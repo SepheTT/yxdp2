@@ -1,0 +1,22 @@
+{
+  "actor_role": "member",
+  "transport": "product HTTP routes / isolated ASGI",
+  "model_request_limit": 20,
+  "pg_stat_activity": 29,
+  "skill_id": "8052c666-2285-43c8-96e1-82c65a767340",
+  "version_id": "a1de98f1-4ef9-4305-a66f-3831e6753962",
+  "trial_status": "success",
+  "session_id": "08beb0e6-d21d-4c66-8d56-2ac01a12d97b",
+  "file_id": "3ce44d60-0305-4c58-bf2e-e2c96e1347cc",
+  "chat_run_id": "7f181998-a9fd-43d3-82d8-c433f199e86a",
+  "chat_status": "success",
+  "file_marker_in_output": true,
+  "read_uploaded_file_in_trace": true,
+  "attachment_frozen": true,
+  "final_message_has_marker": true,
+  "stream_lines": 46,
+  "stream_has_finish": true,
+  "result": "passed",
+  "real_model_requests": 3,
+  "isolated_database_deleted": true
+}

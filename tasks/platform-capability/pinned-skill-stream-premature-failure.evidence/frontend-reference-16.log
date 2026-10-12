@@ -1,0 +1,52 @@
+TAP version 13
+# Subtest: terminal with no completion receipt renders not completed, not pending or failed verdict
+ok 1 - terminal with no completion receipt renders not completed, not pending or failed verdict
+  ---
+  duration_ms: 0.496834
+  type: 'test'
+  ...
+# Subtest: strict parser accepts the public contract and drops unknown payload fields
+ok 2 - strict parser accepts the public contract and drops unknown payload fields
+  ---
+  duration_ms: 0.115125
+  type: 'test'
+  ...
+# Subtest: history bootstrap passes through the same strict activity parser
+ok 3 - history bootstrap passes through the same strict activity parser
+  ---
+  duration_ms: 0.192375
+  type: 'test'
+  ...
+# Subtest: poll/history merge cannot replace a newer live activity and preserves heartbeat
+ok 4 - poll/history merge cannot replace a newer live activity and preserves heartbeat
+  ---
+  duration_ms: 0.141792
+  type: 'test'
+  ...
+# Subtest: older snapshots cannot roll a completed action back to running
+ok 5 - older snapshots cannot roll a completed action back to running
+  ---
+  duration_ms: 0.052333
+  type: 'test'
+  ...
+# Subtest: same durable sequence may absorb a newly visible semantic row
+ok 6 - same durable sequence may absorb a newly visible semantic row
+  ---
+  duration_ms: 0.042458
+  type: 'test'
+  ...
+# Subtest: completion passing describes process closure, not answer approval
+ok 7 - completion passing describes process closure, not answer approval
+  ---
+  duration_ms: 0.06625
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4.427792

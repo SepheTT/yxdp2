@@ -129,11 +129,22 @@ for (const history of [false, true]) {
   }
 }
 
-test("legacy no-activity and direct Skill contracts remain unchanged", () => {
+test("legacy Default Agent without activity keeps its existing fallback", () => {
   const legacy = progress("running"); delete legacy.activity;
   assert.equal(view(legacy).status, "failed");
-  assert.equal(view(progress("running"), message(undefined, undefined, "run_skill")).status, "failed");
 });
+
+for (const history of [false, true]) {
+  test(`direct Skill uses the run lifecycle despite child errors; history=${history}`, () => {
+    const skill = message(undefined, undefined, "run_skill");
+    const running = progress("running"); delete running.activity;
+    assert.equal(view(running, skill, history).status, "running");
+    for (const status of ["failed", "cancelled"] as const) {
+      const terminal = progress(status); delete terminal.activity;
+      assert.equal(view(terminal, skill, history).status, status);
+    }
+  });
+}
 
 test("activity from a different run is not parent authority", () => {
   const p = progress("running"); p.activity!.admin!.run_id = "another-run";

@@ -1,0 +1,8 @@
+create_database pg_stat_activity 27
+related pg_stat_activity 27
+START related
+DONE {'suite': 'related', 'exit_code': 0, 'seconds': 359.759}
+acceptance pg_stat_activity 27
+START acceptance
+DONE {'suite': 'acceptance', 'exit_code': 0, 'seconds': 715.11}
+database_deleted True

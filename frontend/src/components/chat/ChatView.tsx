@@ -730,6 +730,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const liveKnowledgeGroundingRef = useRef<Record<string, BoundKnowledgeGrounding>>({});
   const boundKnowledgeGroundingIdsRef = useRef<Set<string>>(new Set());
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
+  const submittedFileIdsRef = useRef<Set<string>>(new Set());
   const [activeKbScope, setActiveKbScope] = useState<KbRequestScope>(() => {
     if (initialSubmission) {
       return {
@@ -956,6 +957,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     headers: userHeaders(),
     initialMessages: initialMessages as unknown as Message[],
     experimental_prepareRequestBody: ({ messages: msgs, requestBody }) => {
+      submittedFileIdsRef.current = new Set();
       const pendingFirstTurn = initialSubmissionRef.current;
       if (pendingFirstTurn && !initialSubmissionAcceptedRef.current) {
         if (session.session_type === "chat") {
@@ -1033,6 +1035,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         .map((f) => f.fileId!);
       if (uploadedIds.length > 0) {
         body.file_ids = uploadedIds;
+        submittedFileIdsRef.current = new Set(uploadedIds);
       }
       // Referenced library file_ids — dedup against uploads
       const uploadSet = new Set(uploadedIds);
@@ -1069,15 +1072,17 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       return body;
     },
     onFinish: (_message, options) => {
-      if (options.finishReason !== "error") {
-        setAttachedFiles([]);
-      }
       if (options.finishReason === "error") {
         setStreamError("生成回复时出错，请重试");
       }
       finishActiveRequest(options.finishReason === "error" ? "error" : "success");
     },
     onResponse: (response) => {
+      if (response.ok) {
+        const sent = submittedFileIdsRef.current;
+        setAttachedFiles((files) => files.filter((file) => !file.fileId || !sent.has(file.fileId)));
+        submittedFileIdsRef.current = new Set();
+      }
       initialSubmissionRef.current = completeAcceptedFirstTurn(
         response,
         initialSubmissionRef.current,

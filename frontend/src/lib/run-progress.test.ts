@@ -331,5 +331,16 @@ test("isRoundCounterCopy only matches the internal round counter copy", () => {
   assert(!isRoundCounterCopy(undefined));
 });
 
+test("child tool outcomes never complete a still-running parent", () => {
+  for (const [event_type, status] of [["tool_call_failed", "error"], ["tool_call_finished", "done"], ["tool_call_protocol_recovered", "done"]]) {
+    const merged = mergeRunProgressState(undefined, {runId: "pinned-run", events: [
+      {seq:1,event_type:"started",status:"running",label:"开始执行"},
+      {seq:2,event_type,status,label:"read_uploaded_file"},
+    ]});
+    assert(merged.status === "running", `${event_type} became ${merged.status}`);
+    assert(!isTerminalRunProgressState(merged));
+  }
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
