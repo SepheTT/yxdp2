@@ -1,0 +1,19 @@
+{
+  "processes": [
+    {
+      "name": "live-private-redis",
+      "pid": 72191,
+      "exit_code": 0
+    },
+    {
+      "name": "live-backend",
+      "pid": 72192,
+      "exit_code": -15
+    },
+    {
+      "name": "live-runtime",
+      "pid": 72209,
+      "exit_code": 0
+    }
+  ]
+}

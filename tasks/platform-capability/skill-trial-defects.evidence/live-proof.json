@@ -1,0 +1,37 @@
+{
+  "http_status": 200,
+  "stream_lines": 46,
+  "target": {
+    "skill_id": "12cab059-1886-421c-98bd-0031ad751a5d",
+    "skill_name": "走查：说明书禁忌要点摘录",
+    "skill_version_id": "69518a4a-f17a-42d9-a748-e05686120127"
+  },
+  "turn": {
+    "turn_id": "chat_turn_8f2d7ac24221ed0c3b7d6b802e32ec62ec8bc4ef2d73b3d7",
+    "state": "terminal",
+    "runtime_run_id": "agent_run_8f2d7ac24221ed0c3b7d6b802e32ec62ec8bc4ef2d73b3d7",
+    "error_code": "agent_model_stream_error"
+  },
+  "answer_mode": "enhanced",
+  "structured_skill_target": {
+    "source": "requested",
+    "skill_id": "12cab059-1886-421c-98bd-0031ad751a5d",
+    "skill_name": "走查：说明书禁忌要点摘录",
+    "description": "药师需要快速了解一份药品说明书里的禁忌和慎用要点时使用。",
+    "skill_version_id": "69518a4a-f17a-42d9-a748-e05686120127"
+  },
+  "source_qa_dispatch_present": false,
+  "tools": [
+    {
+      "tool_name": "document_source_quote",
+      "status": "failed",
+      "effect_committed": false,
+      "skill_id": null,
+      "action": "completion_review"
+    }
+  ],
+  "general_runs": [],
+  "completion_receipts": [],
+  "runtime_schema": "agent_runtime_skilltrial_20261012_g",
+  "actual_selected_skill_executed": false
+}

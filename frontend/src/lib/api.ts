@@ -4517,6 +4517,7 @@ export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInp
   last_applied_generation?: AuthoringFormPrepared; recovery_reason?: string };
 export type AuthoringFormApplyResult = {
   skill_id: string; version_id: string; editor_kind?: string; editor_url: string;
+  notices?: string[];
 };
 export type AuthoringFormPrepared = {
   bundle_assets?: AuthoringBundleAssets;

@@ -954,6 +954,20 @@ def api_update_skill(
         if _current_user.role != "admin" and owner != _current_user.user_id:
             raise HTTPException(403, "can only edit your own skills")
 
+        from app.services.general_skill_release_codec import _SKILL_CONTENT
+
+        content_fields = {key for key, value in req.model_dump(exclude_unset=True).items()
+                          if key in _SKILL_CONTENT and value is not None}
+        if content_fields:
+            managed = fetch_one(conn, """SELECT 1 AS present WHERE
+                EXISTS (SELECT 1 FROM skill_versions WHERE skill_id = %s
+                    AND authoring_meta_json::jsonb #>> '{content_release,schema_version}' = 'content_release_general_install/v1')
+                OR EXISTS (SELECT 1 FROM content_managed_assets
+                    WHERE asset_type IN ('skill', 'workflow') AND target_refs_json::jsonb ->> 'skill_id' = %s)
+                """, (skill_id, skill_id))
+            if managed and managed.get("present"):
+                raise HTTPException(409, "该能力由内容发布管理，请在来源环境修改后重新发布")
+
         updates = []
         params = []
         if req.skill_name is not None:

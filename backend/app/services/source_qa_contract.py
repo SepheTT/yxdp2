@@ -59,9 +59,13 @@ def enabled_for_user(settings, user_id):
 
 
 def resolve_mode(session: dict, requested: str | None, *, enabled: bool,
-                 has_task: bool = False) -> str:
+                 has_task: bool = False, has_skill: bool = False) -> str:
     if requested is not None and requested not in MODES:
         raise ValueError("source_qa_mode_invalid")
+    # A user-selected (or session-default) capability owns execution. Its
+    # frozen permissions/version/evidence contract outranks the Q&A preference.
+    if has_skill:
+        return "enhanced"
     # A persisted explicit task can never silently acquire the read-only owner.
     if has_task:
         if requested == "source_qa":

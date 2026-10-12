@@ -923,13 +923,14 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       selectedCollectionIds: pendingInitialSubmission.selectedCollectionIds ?? [],
     })
     : null;
+  const [menuSkill, setMenuSkill] = useState<{ id: string; prefix: string } | null>(null);
   const configuredRequestTransport: ChatRequestTransport = session.session_type === "knowledge_query"
     ? "fast_answer"
     : session.session_type === "chat"
       ? "messages"
       : pendingFirstTurnTransport
         ? pendingFirstTurnTransport.transport
-        : !documentMode && kbAnswerModeUsesDirectEndpoint(kbAnswerMode, kbFastAnswerEnabled)
+        : !menuSkill && !documentMode && kbAnswerModeUsesDirectEndpoint(kbAnswerMode, kbFastAnswerEnabled)
           ? "fast_answer"
           : "messages";
   const requestTransport = effectiveChatRequestTransport(activeRequestTransport, configuredRequestTransport);
@@ -1713,7 +1714,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       // Drop any leftover Stop intent — a new submit should NEVER inherit
       // a pending cancel from a prior run that we couldn't reach in time.
       updatePendingCancel({ kind: "none" });
-      const ordinalCandidate = capabilitySelectionCandidateForOrdinal(input, currentSelection);
+      const selectedMenuSkillId = menuSkill && input.startsWith(menuSkill.prefix) ? menuSkill.id : undefined;
+      const ordinalCandidate = selectedMenuSkillId ? null : capabilitySelectionCandidateForOrdinal(input, currentSelection);
       if (ordinalCandidate) {
         e.preventDefault();
         selectCapability(ordinalCandidate, input);
@@ -1724,7 +1726,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       // useChat would silently skip without this option.
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
       const hasReferences = referencedFiles.length > 0;
-      handleSubmit(e, { allowEmptySubmit: hasAttachments || hasReferences });
+      handleSubmit(e, {
+        allowEmptySubmit: hasAttachments || hasReferences,
+        ...(selectedMenuSkillId ? { body: { requested_skill_id: selectedMenuSkillId } } : {}),
+      });
+      setMenuSkill(null);
     },
     [
       attachedFiles,
@@ -1735,6 +1741,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       hasParsingFiles,
       hasUploadingFiles,
       input,
+      menuSkill,
       kbAnswerMode,
       referencedFiles,
       selectCapability,
@@ -2005,7 +2012,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   }, [sessionId, session.runtime_kind, setMessages, closeArtifact]);
 
   const handleSkillSelect = useCallback(
-    (prompt: string, _skillId: string) => {
+    (prompt: string, skillId: string) => {
+      setMenuSkill({ id: skillId, prefix: prompt });
       setInput(prompt);
     },
     [setInput]
@@ -2524,7 +2532,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 
           {!documentMode && session.source_qa_enabled && session.session_type === "chat" && !readOnly ? (
             <SourceQaModeControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={status === "submitted" || status === "streaming"}
-              taskReason={session.default_skill_id || controlledEvidence || attachedFiles.some(f => f.fileId && !f.error) ? "已选择专用能力或附加文件，需要任务处理" : undefined} />
+              taskReason={menuSkill || session.default_skill_id || controlledEvidence || attachedFiles.some(f => f.fileId && !f.error) ? "已选择专用能力或附加文件，需要任务处理" : undefined} />
           ) : null}
           {controlledEvidence && !readOnly ? (
             <div className="border-t border-faint bg-surface px-4 py-2">
@@ -2562,7 +2570,10 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
             <ChatInputArea
               onOpenPatientRecordPicker={!documentMode && recordUser?.access_profile !== "chat_first" && session.session_type === "chat" && !attachedFiles.length && !referencedFiles.length && !session.default_skill_id ? () => setPatientPicker(true) : undefined}
               input={input}
-              onInputChange={handleInputChange}
+              onInputChange={(event) => {
+                if (menuSkill && !event.target.value.startsWith(menuSkill.prefix)) setMenuSkill(null);
+                handleInputChange(event);
+              }}
               onSubmit={wrappedHandleSubmit}
               onKeyDown={handleKeyDown}
               onStop={async (event) => {

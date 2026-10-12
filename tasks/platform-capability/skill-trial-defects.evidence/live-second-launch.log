@@ -1,0 +1,7 @@
+isolated instance ready; one source_qa + selected capability turn submitted
+actual selected skill executed: False
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillfix/tasks/platform-capability/skill-trial-defects.evidence/live.py", line 119, in <module>
+    if not success:raise RuntimeError('live capability execution proof incomplete')
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: live capability execution proof incomplete
