@@ -1,0 +1,10 @@
+default-agent-activity tests:
+  ✓ allows compacting complete successful activity without warnings
+  ✓ does not compact incomplete activity
+  ✓ does not compact parsed result warnings
+  ✓ does not compact parsed warning counts or blocked results
+  ✓ does not compact warning run status or warning event type
+  ✓ does not compact warning payload signals
+  ✓ allows compacting explicit zero warning counts
+
+7 passed, 0 failed

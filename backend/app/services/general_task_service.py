@@ -3688,6 +3688,7 @@ def _build_uploaded_file_tools(conn: Any, runtime_files: list[dict] | None):
                     text = "\n\n".join(_clean_ocr_html(c["chunk_text"]) for c in chunks)
                     truncated = len(text) > _CONTENT_LIMIT
                     result_obj: dict = {
+                        "ok": True,
                         "file_id": fid,
                         "source": "kb_parsed",
                         "total_chunks": total_chunks,
@@ -3716,6 +3717,7 @@ def _build_uploaded_file_tools(conn: Any, runtime_files: list[dict] | None):
                             "SELECT inline_context FROM files WHERE file_id = %s", (fid,))
                         _ic = (_ic_row.get("inline_context") or "") if _ic_row else ""
                         return _json.dumps({
+                            "ok": True,
                             "file_id": fid,
                             "source": "inline_stored",
                             "content": _ic,
@@ -3736,6 +3738,7 @@ def _build_uploaded_file_tools(conn: Any, runtime_files: list[dict] | None):
                         from app.services.ingest_service import extract_inline_context
                         text = extract_inline_context(Path(resolved_path), max_chars=_CONTENT_LIMIT)
                         return _json.dumps({
+                            "ok": True,
                             "file_id": fid,
                             "source": "inline_extract",
                             "content": text,

@@ -1,0 +1,12 @@
+{
+  "backend/app/services/general_task_service.py": "aa8c7542f89573bd3ea5fc8c620a47535f17019d11fc9d4e8730d89fbe705647",
+  "backend/tests/unit/test_pinned_skill_stream_frontend.py": "19acc91c6dcdd335372f129a013a9797d8670e98f529043145bc3e3a6129d0f5",
+  "frontend/src/components/chat/ChatView.tsx": "fa01e95a41e42a7dfc6fcb78071138a66de0cd18dae728e00a4201d8de3315fb",
+  "frontend/src/components/chat/ChatView.pinned-stream.dom.test.tsx": "d21ae0fde25c6f3db4155331f7fa2380822af2e6ae6703100fac0e3ef1bdfa49",
+  "frontend/src/components/chat/__fixtures__/pinned-skill-stream.json": "14313c0fa6e13b32f1f4ce8b78f43addcade4f103db4ef65c18f817f0d96bbde",
+  "frontend/src/lib/assistantTurnView.ts": "10e58441def8ea890b9c4a5265ec22ea57c9defb3a3a9810c80f4751030d0465",
+  "frontend/src/lib/assistantTurnView.parent-status.test.ts": "d472bcc86f653402255edbbb4c211fc5bfdb73bf57bdc246e40d71e482fd48cc",
+  "frontend/src/lib/run-progress.ts": "142f6a6d4552153b3458463a77cd7a981880c38e2076e5f337673c96c0dd6707",
+  "frontend/src/lib/run-progress.test.ts": "1ed0aa700e9dc86a876e84face14ad51a1ed689f6a9cfc8a0e5dab0a48b3a0ef",
+  "scripts/acceptance/offline_manifest.json": "7707aa84d548e0884fe2d48889af91b12ae877de6372dbec1149d6824286d33e"
+}

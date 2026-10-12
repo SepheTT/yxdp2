@@ -1,0 +1,33 @@
+{
+  "database": "pinnedstream_55862_test",
+  "database_deleted": true,
+  "idle_checks": [
+    {
+      "suite": "create_database",
+      "at": 1791809202.449975,
+      "pg_stat_activity": 28
+    },
+    {
+      "suite": "related",
+      "at": 1791809202.525582,
+      "pg_stat_activity": 28
+    },
+    {
+      "suite": "acceptance",
+      "at": 1791809209.6301,
+      "pg_stat_activity": 28
+    }
+  ],
+  "results": [
+    {
+      "suite": "related",
+      "exit_code": 0,
+      "seconds": 7.096
+    },
+    {
+      "suite": "acceptance",
+      "exit_code": 0,
+      "seconds": 732.702
+    }
+  ]
+}

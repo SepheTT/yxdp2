@@ -1,0 +1,24 @@
+run-progress tests:
+  ✓ mergeRunProgressState dedupes by seq and keeps order
+  ✓ getLatestRunProgressEvent returns the last event
+  ✓ isTerminalRunProgressState recognizes terminal status from merged events
+  ✓ pickLatestActiveRunProgress ignores terminal runs
+  ✓ isTerminalRunProgressState recognizes cancelled as terminal
+  ✓ pickLatestActiveRunProgress ignores cancelled runs
+  ✓ isToolInvocationComplete: result state always wins
+  ✓ isToolInvocationComplete: mid-session Stop on still-running tool completes it
+  ✓ isToolInvocationComplete: mid-session Stop on a tool never seen running stays incomplete
+  ✓ isToolInvocationComplete: refresh after Stop — cancelled runProgress marks complete even without tool_result
+  ✓ isToolInvocationComplete: refresh with failed runProgress marks complete
+  ✓ isToolInvocationComplete: refresh with success runProgress marks complete
+  ✓ isToolInvocationComplete: running runProgress stays incomplete
+  ✓ isToolInvocationComplete: no runProgress + no stop signal stays incomplete
+  ✓ single recovered incident is reconciled by its id
+  ✓ mixed recovered and unrecovered incidents keep the unrecovered one visible
+  ✓ legacy protocol records with no id stay unrecovered
+  ✓ a recovered incident never silences a legacy no-id protocol error
+  ✓ trace steps and events reconcile into the same incident
+  ✓ isRoundCounterCopy only matches the internal round counter copy
+  ✓ child tool outcomes never complete a still-running parent
+
+21 passed, 0 failed

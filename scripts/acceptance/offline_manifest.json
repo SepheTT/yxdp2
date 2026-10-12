@@ -535,5 +535,8 @@
   "资料库批量资料类型修改与依据选择提示": [
     "tests.unit.test_library_batch_doc_type",
     "tests.unit.test_library_batch_doc_type_dom"
+  ],
+  "能力专属对话流式运行状态与附件接收清理": [
+    "tests.unit.test_pinned_skill_stream_frontend"
   ]
 }

@@ -1,0 +1,19 @@
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
++ actual - expected
+
++ 'failed'
+- 'running'
+
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pinnedstream/frontend/src/components/chat/ChatView.pinned-stream.dom.test.tsx:58:29)
+    at runWithExpensiveErrorDiagnosticsDisabled (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/dom/dist/config.js:47:12)
+    at checkCallback (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/dom/dist/wait-for.js:124:77)
+    at Timeout.checkRealTimersCallback [as _onTimeout] (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/dom/dist/wait-for.js:118:16)
+    at listOnTimeout (node:internal/timers:588:17)
+    at process.processTimers (node:internal/timers:523:7) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 'failed',
+  expected: 'running',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
