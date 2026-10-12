@@ -1,0 +1,10 @@
+{
+  "dependency_links_removed": [
+    "frontend/node_modules",
+    "backend/.venv",
+    "agent-runtime/node_modules"
+  ],
+  "main_workspace_not_modified": true,
+  "test_runner_exit_code": 0,
+  "git_write_operations": 0
+}

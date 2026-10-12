@@ -538,5 +538,8 @@
   ],
   "能力专属对话流式运行状态与附件接收清理": [
     "tests.unit.test_pinned_skill_stream_frontend"
+  ],
+  "能力入口首条发送与未接收草稿保留": [
+    "tests.unit.test_pinned_chat_first_send_frontend"
   ]
 }

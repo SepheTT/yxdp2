@@ -1,0 +1,7 @@
+{
+  "frontend/src/components/chat/ChatView.tsx": "f99490d069182eee6899ef3ad58fe3e13be68a3fc224f122d54c597a1fd3e220",
+  "frontend/src/components/chat/ChatView.first-send.dom.test.tsx": "d7ebaed612bbedc3ef5c9c79e39d20c74b86a9f1405661f0f3581175dda61f6c",
+  "backend/tests/unit/test_pinned_chat_first_send_frontend.py": "e846c451ae1578fbead9b255b62f07c06301d5cc8a0bd613b5f7a46138db1dff",
+  "scripts/acceptance/offline_manifest.json": "596fd7e4d5c6bdf96ae4032a9d63428cef14c50f92ac6e133e8c1e253f63f7f7",
+  "tasks/platform-capability/pinned-chat-first-send-dropped.report.md": "74e349f0f1bfcf6ebdbea34247f0be848522b8ba814beca958f8ea3f3ea6d31c"
+}

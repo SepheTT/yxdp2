@@ -1,0 +1,13 @@
+First-send entry DOM: existing/new pinned × Enter/click = 4 passed
+AssertionError [ERR_ASSERTION]: before HTTP acceptance the draft must be retained
+
+'' !== '应保留的合成指令'
+
+    at main (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-firstsend/frontend/src/components/chat/ChatView.first-send.dom.test.tsx:89:11) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: '',
+  expected: '应保留的合成指令',
+  operator: 'strictEqual',
+  diff: 'simple'
+}

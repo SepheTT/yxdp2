@@ -1,0 +1,11 @@
+{
+  "platform_tests": 2927,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "duration_seconds": 748.478,
+  "frontend_test_files": 14,
+  "real_model_calls": 0,
+  "tsc": "passed",
+  "original_browser_first_abort_trigger": "not directly captured"
+}
