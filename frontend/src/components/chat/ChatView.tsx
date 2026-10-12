@@ -895,6 +895,15 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const initialSubmissionRef = useRef<PendingFirstTurn | null>(initialSubmission);
   const initialSubmissionStartedRef = useRef<string | null>(null);
   const initialSubmissionAcceptedRef = useRef(false);
+  const composerInputRef = useRef("");
+  const composerSubmissionRef = useRef<{
+    id: string;
+    content: string;
+    requestedSkillId?: string;
+    accepted: boolean;
+    failed: boolean;
+  } | null>(null);
+  const composerRetryMessageRef = useRef<{ id: string; content: string } | null>(null);
 
   useEffect(() => {
     setRunProgressByToolCall(normalizedInitialRunProgress);
@@ -946,7 +955,6 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     data,
     setMessages,
     handleInputChange,
-    handleSubmit,
     status,
     reload,
     append,
@@ -1079,6 +1087,13 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     },
     onResponse: (response) => {
       if (response.ok) {
+        composerRetryMessageRef.current = null;
+        const submission = composerSubmissionRef.current;
+        if (submission) {
+          submission.accepted = true;
+          if (composerInputRef.current === submission.content) setInput("");
+          setMenuSkill((selected) => selected?.id === submission.requestedSkillId ? null : selected);
+        }
         const sent = submittedFileIdsRef.current;
         setAttachedFiles((files) => files.filter((file) => !file.fileId || !sent.has(file.fileId)));
         submittedFileIdsRef.current = new Set();
@@ -1096,10 +1111,12 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       );
     },
     onError: (err) => {
+      if (composerSubmissionRef.current) composerSubmissionRef.current.failed = true;
       setStreamError(chatRuntimeErrorMessage(err, "网络错误，请重试"));
       finishActiveRequest("error");
     },
   });
+  composerInputRef.current = input;
   chatDataLengthRef.current = Array.isArray(data) ? data.length : 0;
 
   const startInitialSubmission = useCallback(() => {
@@ -1664,7 +1681,15 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   // ─── Handlers ──────────────────────────────────────────────────
 
   const wrappedHandleSubmit = useCallback(
-    (e: React.FormEvent) => {
+    (e: React.FormEvent, retryMessageId?: string) => {
+      e.preventDefault();
+      if (composerSubmissionRef.current || statusRef.current === "submitted" || statusRef.current === "streaming") {
+        return;
+      }
+      if (initialSubmissionRef.current && !initialSubmissionAcceptedRef.current) {
+        setStreamError("首条消息尚未被接收，请重试首条消息；当前输入和附件已保留。");
+        return;
+      }
       if (modelGeneralSubmittingRef.current) {
         e.preventDefault();
         return;
@@ -1682,6 +1707,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       }
       if (hasUploadingFiles || hasParsingFiles) {
         e.preventDefault();
+        toast.error("附件仍在处理，请等待附件已可用后发送；输入已保留。");
         return;
       }
       if (
@@ -1728,23 +1754,47 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         selectCapability(ordinalCandidate, input);
         return;
       }
-      beginActiveRequest(configuredRequestTransport, requestAnswerMode);
-      // allowEmptySubmit: when user attaches files or references but types no text,
-      // useChat would silently skip without this option.
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
       const hasReferences = referencedFiles.length > 0;
-      handleSubmit(e, {
-        allowEmptySubmit: hasAttachments || hasReferences,
+      if (!input.trim() && !hasAttachments && !hasReferences) return;
+      beginActiveRequest(configuredRequestTransport, requestAnswerMode);
+      // SDK handleSubmit clears input before HTTP acceptance and hides AbortError.
+      // Own the draft until acceptance, including pre-request failures.
+      const submission = {
+        id: retryMessageId || (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `composer-${Date.now()}-${Math.random().toString(16).slice(2)}`),
+        content: input,
+        requestedSkillId: selectedMenuSkillId,
+        accepted: false,
+        failed: false,
+      };
+      composerSubmissionRef.current = submission;
+      composerRetryMessageRef.current = { id: submission.id, content: submission.content };
+      void append({ id: submission.id, role: "user", content: submission.content }, {
         ...(selectedMenuSkillId ? { body: { requested_skill_id: selectedMenuSkillId } } : {}),
+      }).then(() => {
+        if (!submission.accepted && !submission.failed && !userStoppedRef.current) {
+          setStreamError("消息未发送，输入和附件已保留，请重试。");
+          finishActiveRequest("error");
+        }
+      }).catch((err) => {
+        setStreamError(chatRuntimeErrorMessage(err, "消息未发送，输入和附件已保留，请重试。"));
+        finishActiveRequest("error");
+      }).finally(() => {
+        if (!submission.accepted) {
+          setMessages((current) => current.filter((message) => message.id !== submission.id));
+        }
+        if (composerSubmissionRef.current === submission) composerSubmissionRef.current = null;
       });
-      setMenuSkill(null);
     },
     [
       attachedFiles,
+      append,
       beginActiveRequest,
       configuredRequestTransport,
       currentSelection,
-      handleSubmit,
+      finishActiveRequest,
       hasParsingFiles,
       hasUploadingFiles,
       input,
@@ -1752,6 +1802,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       kbAnswerMode,
       referencedFiles,
       selectCapability,
+      setMessages,
       submitBlockedReason,
     ]
   );
@@ -1765,6 +1816,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
           return;
         }
         if (hasUploadingFiles || hasParsingFiles) {
+          toast.error("附件仍在处理，请等待附件已可用后发送；输入已保留。");
           return;
         }
         if (input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0) {
@@ -2042,9 +2094,17 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       });
       return;
     }
+    const previous = composerRetryMessageRef.current;
+    if (previous) {
+      wrappedHandleSubmit(
+        { preventDefault() {} } as React.FormEvent,
+        previous.content === input ? previous.id : undefined,
+      );
+      return;
+    }
     beginActiveRequest(configuredRequestTransport, kbAnswerMode);
     void reload();
-  }, [beginActiveRequest, configuredRequestTransport, kbAnswerMode, reload, startInitialSubmission]);
+  }, [beginActiveRequest, configuredRequestTransport, input, kbAnswerMode, reload, startInitialSubmission, wrappedHandleSubmit]);
 
   useEffect(() => {
     if (!queuedFastRegeneration || kbAnswerMode !== "fast_answer" || status !== "ready") {

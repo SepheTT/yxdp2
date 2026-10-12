@@ -1,0 +1,7 @@
+{
+  "status": "interrupted",
+  "exit_code": 130,
+  "manifest_groups_logged": 524,
+  "valid_acceptance_summaries": 0,
+  "reason": "temporary file runner had no main guard; child imports re-executed the suite; not counted as acceptance"
+}

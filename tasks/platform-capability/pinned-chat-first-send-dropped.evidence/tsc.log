@@ -1,0 +1,1 @@
+src/components/chat/ChatView.first-send.dom.test.tsx(86,26): error TS2741: Property 'initialRunProgressByToolCall' is missing in type '{ sessionId: string; session: never; initialMessages: never[]; models: never[]; skills: never[]; onSessionUpdate: () => void; }' but required in type 'ChatViewProps'.

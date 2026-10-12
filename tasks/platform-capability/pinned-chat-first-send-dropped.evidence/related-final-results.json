@@ -1,0 +1,58 @@
+[
+  {
+    "file": "src/components/chat/ChatInputArea.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/ChatView.capabilitySelection.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/ChatView.copyAction.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/ChatView.first-send.dom.test.tsx",
+    "exit_code": 1
+  },
+  {
+    "file": "src/components/chat/ChatView.pi-runtime.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/ChatView.pinned-stream.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/ChatView.skill-menu.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/ChatView.turnPresentation.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/SourceQaSources.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/first-turn.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/source-qa-first-turn.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/task-first-contract.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/unified-kb-entry.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/document-grounded-chat.test.ts",
+    "exit_code": 0
+  }
+]

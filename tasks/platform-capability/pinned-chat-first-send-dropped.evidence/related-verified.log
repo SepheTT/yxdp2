@@ -1,0 +1,70 @@
+
+TEST src/components/chat/ChatInputArea.test.tsx
+ChatInputArea tests passed
+
+TEST src/components/chat/ChatView.capabilitySelection.test.ts
+ChatView capability selection request tests passed
+
+TEST src/components/chat/ChatView.copyAction.test.ts
+ChatView copy action tests:
+  ✓ consumed assistant turn card does not render a separate message copy row
+  ✓ plain assistant text can still expose message copy
+  ✓ user messages do not expose assistant copy action
+3 passed, 0 failed
+
+TEST src/components/chat/ChatView.first-send.dom.test.tsx
+First-send entry DOM: existing/new pinned × Enter/click = 4 passed
+First-send draft DOM: acceptance, rejection, pre-network abort, retry ×2, duplicate guard, newer edit, unaccepted handoff passed
+Other entry DOM: new task selected Skill, ordinary new task, fresh pinned handoff = 3 passed
+
+TEST src/components/chat/ChatView.pi-runtime.dom.test.tsx
+Pi Chat runtime DOM tests passed
+
+TEST src/components/chat/ChatView.pinned-stream.dom.test.tsx
+Pinned stream DOM: live wire running→success, terminal failure, accepted chip cleanup, rejection retention passed
+
+TEST src/components/chat/ChatView.skill-menu.dom.test.tsx
+ChatView skill menu DOM: 5 request cases passed
+
+TEST src/components/chat/ChatView.turnPresentation.test.tsx
+ChatView turn presentation tests passed
+
+TEST src/components/chat/SourceQaSources.dom.test.tsx
+source QA state, AST citations, live-source rendering and explicit enhancement-prefill tests passed
+
+TEST src/components/chat/first-turn.test.ts
+first-turn handoff tests passed
+
+TEST src/components/chat/source-qa-first-turn.test.ts
+first request mode handoff and task boundary passed
+
+TEST src/components/chat/task-first-contract.test.ts
+task-first navigation contracts passed
+
+TEST src/components/chat/unified-kb-entry.test.ts
+chat product ownership contract tests passed
+
+TEST src/lib/document-grounded-chat.test.ts
+Document grounded chat adapter tests:
+  ✓ ordinary chat messages never become document answer envelopes
+  ✓ persisted document answer uses the backend message id
+  ✓ persisted controlled excerpt uses its exact committed message identity
+  ✓ persisted limited explanation is hydrated only from the committed version
+  ✓ isolated-review publication v2 is hydrated from the committed message
+  ✓ workset review v3 publications hydrate exact single and multi-document versions
+  ✓ live data part requires an explicit backend message id
+  ✓ copy text preserves both reviewed conclusion and verified source
+  ✓ contract validation failure is never copied as document not found
+  ✓ evidence review copies a review instruction instead of a conclusion
+  ✓ source-only document sessions keep the document answer rendering path
+  ✓ direct controlled sessions recover page context from the active frozen contract
+  ✓ multi-document answers preserve document and version grouping
+  ✓ reviewer page no longer contains the global latest-message feedback footer
+  ✓ controlled evidence publications retain per-message feedback and export controls
+  ✓ every modern V2 status survives the persisted-message type guard
+  ✓ a V2 source ref carries its validated excerpt and owning document
+  ✓ a modern direct answer copies its answer text, not the not-found copy
+  ✓ persisted model-general answers keep their distinct origin
+  ✓ mixed ordinary and QFO messages keep their body while exposing evidence actions
+  ✓ publication and multiple-publication statuses do not assert an answer or whole-source absence
+21 passed, 0 failed
