@@ -39,6 +39,7 @@ export function ChatWelcome({ session }: { session: Pick<ChatSession, 'session_t
           <p>请提供：</p><ul>{fields.map((field, i) => <li key={String(field.key || i)}>
             {String(field.label || '输入材料')}（{inputTypes[String(field.type)] || '按输入要求提供'}）{field.required === false ? ' · 可选' : ''}
           </li>)}</ul>
+          {!!config.launch_contract?.accepts_file_types?.length && <p>也可上传文件，与文字二选一或同时提供。</p>}
         </div> : <p className="text-sm text-muted-foreground">请描述要交给这个能力处理的内容。</p>}
     </div> : <>
       <div className="mt-5 space-y-2">

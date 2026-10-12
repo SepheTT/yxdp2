@@ -1,0 +1,8 @@
+create_database pg_stat_activity 23
+output-adapter pg_stat_activity 23
+START output-adapter
+DONE {'suite': 'output-adapter', 'exit_code': 0, 'seconds': 9.943}
+acceptance pg_stat_activity 23
+START acceptance
+DONE {'suite': 'acceptance', 'exit_code': 0, 'seconds': 711.334}
+database_deleted True

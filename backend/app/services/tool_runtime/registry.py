@@ -327,6 +327,10 @@ def build_runtime_tool_set(
             pass
         elif spec.realm is Realm.HOST_DB and spec.access == "read" and spec.name in {"search_skill_kb", "read_skill_kb_section"}:
             pass
+        elif (spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name == "read_uploaded_file"
+              and not spec.side_effect and not spec.mints_evidence
+              and dispatch_ctx.host_conn is not None and getattr(dispatch_ctx, "runtime_files", None)):
+            pass
         elif spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name == "read_case_context":
             pass
         elif (spec.realm is Realm.HOST_CONTEXT and spec.access == 'write'

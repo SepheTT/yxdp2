@@ -1,5 +1,7 @@
 "use client";
 
+import { isChatSubmitKey } from "@/lib/chat-submit-key";
+
 import { useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,7 +39,7 @@ export default function PinnedSkillInputPanel({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === "Enter" && e.shiftKey) {
+      if (isChatSubmitKey(e)) {
         e.preventDefault();
         handleSend();
       }
@@ -52,7 +54,7 @@ export default function PinnedSkillInputPanel({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="输入消息，Enter 换行，Shift + Enter 发送..."
+        placeholder="输入消息，Enter 发送，Shift + Enter 换行..."
         className="min-h-[140px] max-h-[280px] resize-none text-caption-light"
         disabled={running || disabled}
       />

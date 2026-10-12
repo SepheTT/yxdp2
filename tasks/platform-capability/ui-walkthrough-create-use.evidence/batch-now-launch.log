@@ -1,0 +1,5 @@
+create_database pg_stat_activity 28
+batch-lifecycle pg_stat_activity 28
+START batch-lifecycle
+DONE {'suite': 'batch-lifecycle', 'exit_code': 0, 'seconds': 12.238}
+database_deleted True

@@ -1,0 +1,11 @@
+create_database pg_stat_activity 30
+related pg_stat_activity 30
+START related
+DONE {'suite': 'related', 'exit_code': 0, 'seconds': 16.839}
+frontend pg_stat_activity 30
+START frontend
+DONE {'suite': 'frontend', 'exit_code': 0, 'seconds': 15.863}
+tsc pg_stat_activity 30
+START tsc
+DONE {'suite': 'tsc', 'exit_code': 0, 'seconds': 14.026}
+database_deleted True

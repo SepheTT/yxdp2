@@ -3574,6 +3574,180 @@ def _external_operation_trace_entry(
     }
 
 
+def _build_uploaded_file_tools(conn: Any, runtime_files: list[dict] | None):
+    """Shared bounded reader; callers must supply ACL-resolved runtime files."""
+    tools, executors = [], {}
+    # ─── read_uploaded_file: read user-uploaded files via KB parsed results ───
+    if runtime_files:
+        file_list_desc = "\n".join(
+            f'- file_id="{rf["file_id"]}", name="{rf["original_name"]}"'
+            for rf in runtime_files
+        )
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "read_uploaded_file",
+                    "description": (
+                        "读取用户上传文件的解析内容。返回高质量文本（系统已做 OCR/排版识别）。\n"
+                        "默认返回前 16000 字符。如果文件较大（truncated=true），"
+                        "请使用 chunk_start/chunk_end 分批读取不同段落范围。\n"
+                        "注意：一次调用即可获得足够信息，不要重复读取同一文件。\n"
+                        f"可用文件：\n{file_list_desc}"
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "file_id": {"type": "string", "description": "文件 ID"},
+                            "chunk_start": {"type": "integer", "description": "起始段落序号（从0开始，可选）"},
+                            "chunk_end": {"type": "integer", "description": "结束段落序号（包含，可选）"},
+                        },
+                        "required": ["file_id"],
+                    },
+                },
+            }
+        )
+
+        # Build lookup for allowed file IDs
+        _allowed_file_ids = {rf["file_id"] for rf in runtime_files}
+
+        def _exec_read_uploaded(args: dict, *, _run_id: str | None = None) -> str:
+            fid = args.get("file_id", "")
+            if fid not in _allowed_file_ids:
+                return _json.dumps({"error": f"文件不可访问: {fid}"}, ensure_ascii=False)
+
+            chunk_start = args.get("chunk_start")
+            chunk_end = args.get("chunk_end")
+
+            _CONTENT_LIMIT = 16000  # Default content limit per call
+
+            # Try KB parsed chunks first (high quality)
+            doc_row = fetch_one(conn,
+                "SELECT doc_id, is_searchable FROM kb_documents WHERE source_file_id = %s",
+                (fid,))
+            if doc_row:
+                from app.services.document_table_page_safety_service import (
+                    read_degraded_safe_text,
+                )
+
+                safe = read_degraded_safe_text(conn, fid, max_chars=_CONTENT_LIMIT)
+                if safe["state"] in {"degraded", "indeterminate"}:
+                    return _json.dumps(
+                        {
+                            "ok": True,
+                            "file_id": fid,
+                            "source": "kb_safe_projection" if safe["state"] == "degraded" else "omitted",
+                            "content": str(safe.get("content") or ""),
+                            "warnings": safe["warnings"],
+                        },
+                        ensure_ascii=False,
+                    )
+                if not doc_row.get("is_searchable"):
+                    return _json.dumps(
+                        {
+                            "ok": True,
+                            "file_id": fid,
+                            "source": "omitted",
+                            "content": "",
+                            "warnings": [
+                                {
+                                    "code": "document_source_safety_indeterminate",
+                                    "excluded_page_numbers": [],
+                                }
+                            ],
+                        },
+                        ensure_ascii=False,
+                    )
+                from app.services.document_version_scope_service import active_version_predicate
+
+                # D14: the document's full text is the active parse version's
+                # chunks; a staged version must stay invisible here.
+                _active = active_version_predicate(alias="kc") + " AND " + exclude_figure_text_sql("kc.source_ref_json")
+                total_row = fetch_one(conn,
+                    f"SELECT COUNT(*) AS cnt FROM kb_chunks kc WHERE kc.doc_id = %s AND {_active}",
+                    (doc_row["doc_id"],))
+                total_chunks = (total_row or {}).get("cnt", 0)
+
+                query = (
+                    f"SELECT kc.chunk_order, kc.chunk_text FROM kb_chunks kc "
+                    f"WHERE kc.doc_id = %s AND {_active}"
+                )
+                params: list = [doc_row["doc_id"]]
+                if chunk_start is not None and chunk_end is not None:
+                    query += " AND chunk_order >= %s AND chunk_order <= %s"
+                    params.extend([chunk_start, chunk_end])
+                elif chunk_start is not None:
+                    query += " AND chunk_order >= %s"
+                    params.append(chunk_start)
+                elif chunk_end is not None:
+                    query += " AND chunk_order <= %s"
+                    params.append(chunk_end)
+                query += " ORDER BY chunk_order"
+                chunks = fetch_all(conn, query, tuple(params))
+                if chunks:
+                    text = "\n\n".join(_clean_ocr_html(c["chunk_text"]) for c in chunks)
+                    truncated = len(text) > _CONTENT_LIMIT
+                    result_obj: dict = {
+                        "file_id": fid,
+                        "source": "kb_parsed",
+                        "total_chunks": total_chunks,
+                        "returned_chunks": len(chunks),
+                        "content": text[:_CONTENT_LIMIT],
+                        "truncated": truncated,
+                    }
+                    if truncated:
+                        result_obj["hint"] = f"内容已截断（{_CONTENT_LIMIT}字符）。文件共{total_chunks}段，请使用 chunk_start/chunk_end 分批读取（如 chunk_start=30, chunk_end=60）。"
+                    return _json.dumps(result_obj, ensure_ascii=False)
+
+            # Fallback: for PDF use stored inline_context (no sync OCR);
+            # for non-PDF use extract_inline_context as before.
+            for rf in runtime_files:
+                if rf["file_id"] == fid:
+                    file_name = str(
+                        rf.get("original_name")
+                        or rf.get("storage_key")
+                        or rf.get("stored_path")
+                        or ""
+                    )
+                    _suffix = Path(file_name).suffix.lower()
+                    if _suffix == ".pdf":
+                        # PDF: only read stored inline_context, never re-trigger OCR
+                        _ic_row = fetch_one(conn,
+                            "SELECT inline_context FROM files WHERE file_id = %s", (fid,))
+                        _ic = (_ic_row.get("inline_context") or "") if _ic_row else ""
+                        return _json.dumps({
+                            "file_id": fid,
+                            "source": "inline_stored",
+                            "content": _ic,
+                        }, ensure_ascii=False)
+                    else:
+                        try:
+                            resolved_path = (
+                                str(require_local_path(rf))
+                                if (rf.get("storage_key") or rf.get("storage_backend"))
+                                else str(rf.get("stored_path") or "")
+                            )
+                        except FileResolverError as exc:
+                            return _json.dumps({
+                                "error": "文件不可读",
+                                "code": resolver_error_code(exc) or "FILE_RESOLUTION_FAILED",
+                                "file_id": fid,
+                            }, ensure_ascii=False)
+                        from app.services.ingest_service import extract_inline_context
+                        text = extract_inline_context(Path(resolved_path), max_chars=_CONTENT_LIMIT)
+                        return _json.dumps({
+                            "file_id": fid,
+                            "source": "inline_extract",
+                            "content": text,
+                        }, ensure_ascii=False)
+
+            return _json.dumps({"error": "文件内容无法读取"}, ensure_ascii=False)
+
+        executors["read_uploaded_file"] = _exec_read_uploaded
+
+    return tools, executors
+
+
 def _build_skill_runtime_tools(
     conn: Any,
     skill_id: str,
@@ -4005,173 +4179,9 @@ def _build_skill_runtime_tools(
 
                 executors["run_script"] = _exec_run_script
 
-    # ─── read_uploaded_file: read user-uploaded files via KB parsed results ───
-    if runtime_files:
-        file_list_desc = "\n".join(
-            f'- file_id="{rf["file_id"]}", name="{rf["original_name"]}"'
-            for rf in runtime_files
-        )
-        tools.append(
-            {
-                "type": "function",
-                "function": {
-                    "name": "read_uploaded_file",
-                    "description": (
-                        "读取用户上传文件的解析内容。返回高质量文本（系统已做 OCR/排版识别）。\n"
-                        "默认返回前 16000 字符。如果文件较大（truncated=true），"
-                        "请使用 chunk_start/chunk_end 分批读取不同段落范围。\n"
-                        "注意：一次调用即可获得足够信息，不要重复读取同一文件。\n"
-                        f"可用文件：\n{file_list_desc}"
-                    ),
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "file_id": {"type": "string", "description": "文件 ID"},
-                            "chunk_start": {"type": "integer", "description": "起始段落序号（从0开始，可选）"},
-                            "chunk_end": {"type": "integer", "description": "结束段落序号（包含，可选）"},
-                        },
-                        "required": ["file_id"],
-                    },
-                },
-            }
-        )
-
-        # Build lookup for allowed file IDs
-        _allowed_file_ids = {rf["file_id"] for rf in runtime_files}
-
-        def _exec_read_uploaded(args: dict, *, _run_id: str | None = None) -> str:
-            fid = args.get("file_id", "")
-            if fid not in _allowed_file_ids:
-                return _json.dumps({"error": f"文件不可访问: {fid}"}, ensure_ascii=False)
-
-            chunk_start = args.get("chunk_start")
-            chunk_end = args.get("chunk_end")
-
-            _CONTENT_LIMIT = 16000  # Default content limit per call
-
-            # Try KB parsed chunks first (high quality)
-            doc_row = fetch_one(conn,
-                "SELECT doc_id, is_searchable FROM kb_documents WHERE source_file_id = %s",
-                (fid,))
-            if doc_row:
-                from app.services.document_table_page_safety_service import (
-                    read_degraded_safe_text,
-                )
-
-                safe = read_degraded_safe_text(conn, fid, max_chars=_CONTENT_LIMIT)
-                if safe["state"] in {"degraded", "indeterminate"}:
-                    return _json.dumps(
-                        {
-                            "ok": True,
-                            "file_id": fid,
-                            "source": "kb_safe_projection" if safe["state"] == "degraded" else "omitted",
-                            "content": str(safe.get("content") or ""),
-                            "warnings": safe["warnings"],
-                        },
-                        ensure_ascii=False,
-                    )
-                if not doc_row.get("is_searchable"):
-                    return _json.dumps(
-                        {
-                            "ok": True,
-                            "file_id": fid,
-                            "source": "omitted",
-                            "content": "",
-                            "warnings": [
-                                {
-                                    "code": "document_source_safety_indeterminate",
-                                    "excluded_page_numbers": [],
-                                }
-                            ],
-                        },
-                        ensure_ascii=False,
-                    )
-                from app.services.document_version_scope_service import active_version_predicate
-
-                # D14: the document's full text is the active parse version's
-                # chunks; a staged version must stay invisible here.
-                _active = active_version_predicate(alias="kc") + " AND " + exclude_figure_text_sql("kc.source_ref_json")
-                total_row = fetch_one(conn,
-                    f"SELECT COUNT(*) AS cnt FROM kb_chunks kc WHERE kc.doc_id = %s AND {_active}",
-                    (doc_row["doc_id"],))
-                total_chunks = (total_row or {}).get("cnt", 0)
-
-                query = (
-                    f"SELECT kc.chunk_order, kc.chunk_text FROM kb_chunks kc "
-                    f"WHERE kc.doc_id = %s AND {_active}"
-                )
-                params: list = [doc_row["doc_id"]]
-                if chunk_start is not None and chunk_end is not None:
-                    query += " AND chunk_order >= %s AND chunk_order <= %s"
-                    params.extend([chunk_start, chunk_end])
-                elif chunk_start is not None:
-                    query += " AND chunk_order >= %s"
-                    params.append(chunk_start)
-                elif chunk_end is not None:
-                    query += " AND chunk_order <= %s"
-                    params.append(chunk_end)
-                query += " ORDER BY chunk_order"
-                chunks = fetch_all(conn, query, tuple(params))
-                if chunks:
-                    text = "\n\n".join(_clean_ocr_html(c["chunk_text"]) for c in chunks)
-                    truncated = len(text) > _CONTENT_LIMIT
-                    result_obj: dict = {
-                        "file_id": fid,
-                        "source": "kb_parsed",
-                        "total_chunks": total_chunks,
-                        "returned_chunks": len(chunks),
-                        "content": text[:_CONTENT_LIMIT],
-                        "truncated": truncated,
-                    }
-                    if truncated:
-                        result_obj["hint"] = f"内容已截断（{_CONTENT_LIMIT}字符）。文件共{total_chunks}段，请使用 chunk_start/chunk_end 分批读取（如 chunk_start=30, chunk_end=60）。"
-                    return _json.dumps(result_obj, ensure_ascii=False)
-
-            # Fallback: for PDF use stored inline_context (no sync OCR);
-            # for non-PDF use extract_inline_context as before.
-            for rf in runtime_files:
-                if rf["file_id"] == fid:
-                    file_name = str(
-                        rf.get("original_name")
-                        or rf.get("storage_key")
-                        or rf.get("stored_path")
-                        or ""
-                    )
-                    _suffix = Path(file_name).suffix.lower()
-                    if _suffix == ".pdf":
-                        # PDF: only read stored inline_context, never re-trigger OCR
-                        _ic_row = fetch_one(conn,
-                            "SELECT inline_context FROM files WHERE file_id = %s", (fid,))
-                        _ic = (_ic_row.get("inline_context") or "") if _ic_row else ""
-                        return _json.dumps({
-                            "file_id": fid,
-                            "source": "inline_stored",
-                            "content": _ic,
-                        }, ensure_ascii=False)
-                    else:
-                        try:
-                            resolved_path = (
-                                str(require_local_path(rf))
-                                if (rf.get("storage_key") or rf.get("storage_backend"))
-                                else str(rf.get("stored_path") or "")
-                            )
-                        except FileResolverError as exc:
-                            return _json.dumps({
-                                "error": "文件不可读",
-                                "code": resolver_error_code(exc) or "FILE_RESOLUTION_FAILED",
-                                "file_id": fid,
-                            }, ensure_ascii=False)
-                        from app.services.ingest_service import extract_inline_context
-                        text = extract_inline_context(Path(resolved_path), max_chars=_CONTENT_LIMIT)
-                        return _json.dumps({
-                            "file_id": fid,
-                            "source": "inline_extract",
-                            "content": text,
-                        }, ensure_ascii=False)
-
-            return _json.dumps({"error": "文件内容无法读取"}, ensure_ascii=False)
-
-        executors["read_uploaded_file"] = _exec_read_uploaded
+    upload_tools, upload_executors = _build_uploaded_file_tools(conn, runtime_files)
+    tools.extend(upload_tools)
+    executors.update(upload_executors)
 
     # ─── managed external operations: exact-version binding only ───
     if external_operation_bindings:

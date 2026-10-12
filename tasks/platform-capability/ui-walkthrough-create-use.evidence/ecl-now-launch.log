@@ -1,0 +1,5 @@
+create_database pg_stat_activity 36
+seeded-ecl pg_stat_activity 36
+START seeded-ecl
+DONE {'suite': 'seeded-ecl', 'exit_code': 0, 'seconds': 2.584}
+database_deleted True

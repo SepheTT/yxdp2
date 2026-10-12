@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { RunWarningContent } from "./RunWarningContent";
 import { WorkflowCardRunResults } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults';
 import { patientRecordReportText } from "@/lib/patient-record-report";
@@ -32,7 +34,8 @@ function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
 }
 
-export function RunResultRenderer({ detail, sourceOwner, runPurpose }: { detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
+export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOutput = false }: { markdownOutput?: boolean; detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
+  const [rawOpen, setRawOpen] = useState(false);
   const analysis = getSkillRunAnalysisResult(detail);
   const output = analysis.output;
   const artifacts = getGeneralRunArtifacts(detail);
@@ -81,7 +84,9 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose }: { detail:
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
           {typeof output === "string" ? (
             <div className="whitespace-pre-wrap rounded-[10px] border border-faint bg-secondary px-4 py-4 text-sm leading-7 text-foreground">
-              {patientRecordReportText(output)}
+              {markdownOutput ? <><MarkdownRenderer content={patientRecordReportText(output)} />
+                <details className="mt-3" onToggle={event => setRawOpen(event.currentTarget.open)}><summary className="cursor-pointer text-xs">查看原文</summary>{rawOpen && <pre className="whitespace-pre-wrap break-words">{output}</pre>}</details></>
+                : patientRecordReportText(output)}
             </div>
           ) : (
             <StructuredResultPreview value={output} label="结构化结果" />

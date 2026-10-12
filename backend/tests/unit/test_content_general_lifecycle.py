@@ -108,6 +108,26 @@ class GeneralLifecyclePGTests(unittest.TestCase):
         self.assertEqual(result['status'],'activated',result)
         snapshot=loads_json(fetch_one(self.conn,'SELECT activation_snapshot_json FROM skill_asset_imports WHERE import_id=%s',(dep,))['activation_snapshot_json'],{})
         self.assertEqual(len(snapshot['publications']),2)
+        # Published no-bundle content workflows close install staging. Also replay
+        # the historical row shape through real fingerprint/dependency owners.
+        from app.services.skill_runtime_policy import resolve_runtime_policy
+        from app.services.capability_library_service import list_capability_library
+        from app.services.skill_run_service import resolve_public_run_target
+        version_id = b['target_refs']['skill_version_id']; skill_id = b['target_refs']['skill_id']
+        version = fetch_one(self.conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (version_id,))
+        self.assertEqual(version['bundle_status'], 'ready')
+        self.assertIsNone(version['bundle_root_path']); self.assertTrue(version['snapshot_digest'])
+        self.conn.execute("UPDATE skill_versions SET bundle_status='staging' WHERE skill_version_id=%s", (version_id,))
+        subject = {'user_id':'pr3-owner','role':'admin'}
+        decision = resolve_runtime_policy(self.conn, skill_id, user_id='pr3-owner', is_admin=True)
+        self.assertTrue(decision['can_run']); self.assertEqual(decision['version_id'], version_id)
+        card = next(row for row in list_capability_library(self.conn, subject=subject, page_size=100)['items'] if row['skill_id']==skill_id)
+        self.assertEqual(card['resolved_version_id'], version_id); self.assertTrue(card['availability']['can_launch'])
+        self.assertNotEqual(card['capability_action']['action'], 'unavailable')
+        self.assertTrue(resolve_public_run_target(self.conn, skill_id, user_id='pr3-owner', is_admin=True)['can_run'])
+        self.conn.execute("UPDATE skill_versions SET logic_notes='synthetic business drift' WHERE skill_version_id=%s", (version_id,))
+        self.assertFalse(resolve_runtime_policy(self.conn, skill_id, user_id='pr3-owner', is_admin=True)['can_run'])
+
 
     def test_prepare_requires_validated_single_not_arbitrary_version(self):
         dep,result=self.start(batch=True)

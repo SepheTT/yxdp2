@@ -1,0 +1,21 @@
+✔ empty structured outputs collapse into one readable empty state without raw arrays (16.21225ms)
+✔ nonempty output and recorded step input metadata are both displayed (1.875416ms)
+✔ per card and per object partial warning distinguishes bounded summary and full child result (50.146959ms)
+✔ child access failure never substitutes parent or another result (11.327583ms)
+✔ formal child links target existing exact result route (2.981709ms)
+✔ old run has original node label and original trace only (0.908125ms)
+✔ fixed pin and runtime warning require checkbox; checkbox cannot bypass real gate (22.141041ms)
+✔ new proof or changed warning resets human acknowledgment (11.423417ms)
+✔ public display works with minimal snapshot, old complex definition preserves all nodes (1.078541ms)
+✔ reference samples load only form still applied to this exact version (4.436125ms)
+✔ publish success reads exact receipt, fixed pins and warnings; uncertain result offers no formal launch (13.870792ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 142.445334
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.

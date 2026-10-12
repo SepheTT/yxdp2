@@ -1,0 +1,52 @@
+{
+  "status": "READY",
+  "base_head": "c9bd9f7526f961642eb070ff3ea42f714cfc6932",
+  "platform": {
+    "tests": 2906,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "focused_backend": {
+    "tests": 208,
+    "passed": 208
+  },
+  "direct_references": {
+    "modules": 188,
+    "tests": 3030,
+    "failures": 0,
+    "missing_fixture_classes_replayed": 2
+  },
+  "synthetic_fk_replay": {
+    "tests": 10,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "dynamic_references": {
+    "modules": 32,
+    "tests": 833,
+    "failures": 0,
+    "retired_contract_skips": 6
+  },
+  "installed_batch_lifecycle": {
+    "tests": 43,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "form_dom": {
+    "tests": 79,
+    "passed": 79
+  },
+  "frontend_reference_files": {
+    "files": 23,
+    "passed": 23
+  },
+  "tsc": "passed",
+  "real_model_requests": 3,
+  "model_request_limit": 40,
+  "manifest_existing_entries_unchanged": true,
+  "git_writes": false,
+  "browser_acceptance": "Claude after merge"
+}

@@ -1,0 +1,20 @@
+create_database pg_stat_activity 27
+related pg_stat_activity 27
+START related
+DONE {'suite': 'related', 'exit_code': 0, 'seconds': 24.025}
+frontend pg_stat_activity 30
+START frontend
+DONE {'suite': 'frontend', 'exit_code': 0, 'seconds': 15.617}
+tsc pg_stat_activity 30
+START tsc
+DONE {'suite': 'tsc', 'exit_code': 0, 'seconds': 14.182}
+additional pg_stat_activity 30
+START additional
+DONE {'suite': 'additional', 'exit_code': 0, 'seconds': 66.05}
+referencing pg_stat_activity 30
+START referencing
+DONE {'suite': 'referencing', 'exit_code': 0, 'seconds': 340.658}
+acceptance pg_stat_activity 28
+START acceptance
+DONE {'suite': 'acceptance', 'exit_code': 1, 'seconds': 690.898}
+database_deleted True

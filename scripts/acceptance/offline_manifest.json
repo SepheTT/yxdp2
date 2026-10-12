@@ -525,5 +525,8 @@
   ],
   "selected_skill_deterministic_run": [
     "tests.unit.test_selected_skill_deterministic_run"
+  ],
+  "ui_walkthrough_create_use": [
+    "backend.tests.unit.test_ui_walkthrough_create_use"
   ]
 }

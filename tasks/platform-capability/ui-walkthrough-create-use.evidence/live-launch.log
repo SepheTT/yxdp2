@@ -1,0 +1,78 @@
+[10/12/26 18:53:35] INFO     MCP endpoint mounted at /mcp            main.py:169
+[10/12/26 18:53:36] INFO     PG connection pool initialized       database.py:51
+                             (min=1, max=3)                                     
+[10/12/26 18:53:37] INFO     HTTP Request: POST                  _client.py:1025
+                             http://testserver/api/v1/auth/login                
+                             "HTTP/1.1 200 OK"                                  
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://testserver/api/v1/general-au                
+                             thoring/forms "HTTP/1.1 200 OK"                    
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://testserver/api/v1/general-au                
+                             thoring/forms/d4ee6857-6678-4585-88                
+                             9e-bba91bae3a71/prepare "HTTP/1.1                  
+                             200 OK"                                            
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://testserver/api/v1/general-au                
+                             thoring/forms/d4ee6857-6678-4585-88                
+                             9e-bba91bae3a71/generate "HTTP/1.1                 
+                             200 OK"                                            
+[10/12/26 18:54:45] INFO     HTTP Request: POST                  _client.py:1025
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://testserver/api/v1/skill-edit                
+                             or/94f64de3-5a8a-4ad7-9917-18d4e480                
+                             4c64/versions/7dc47b20-5e76-40a2-8b                
+                             7f-ac26ff9e3d1f/preview-stream                     
+                             "HTTP/1.1 200 OK"                                  
+                    INFO     HTTP Request: GET                   _client.py:1025
+                             http://testserver/api/v1/general-au                
+                             thoring/forms/d4ee6857-6678-4585-88                
+                             9e-bba91bae3a71 "HTTP/1.1 200 OK"                  
+                    INFO     HTTP Request: PUT                   _client.py:1025
+                             http://testserver/api/v1/general-au                
+                             thoring/forms/d4ee6857-6678-4585-88                
+                             9e-bba91bae3a71 "HTTP/1.1 200 OK"                  
+                    INFO     Snapshot created:     skill_snapshot_service.py:264
+                             94f64de3/7dc47b20                                  
+                             digest=sha256:a387a8f                              
+                             ac7e3e0c96 (6 source                               
+                             + 2 compiled + 2                                   
+                             bundle files)                                      
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://testserver/api/v1/skills/94f                
+                             64de3-5a8a-4ad7-9917-18d4e4804c64/p                
+                             ublish "HTTP/1.1 200 OK"                           
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://testserver/api/v1/chat/pinne                
+                             d-sessions/resolve "HTTP/1.1 200                   
+                             OK"                                                
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://testserver/api/v1/library/fi                
+                             les/upload "HTTP/1.1 200 OK"                       
+[10/12/26 18:54:47] INFO     HTTP Request: POST                  _client.py:1025
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+[10/12/26 18:54:49] INFO     HTTP Request: POST                  _client.py:1025
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+[10/12/26 18:55:10] INFO     chat_artifact_metric    chat_artifact_metrics.py:27
+                             {"metric":                                         
+                             "job_run_indexing_total                            
+                             ", "session_id":                                   
+                             "c27e3fb5-ef06-4482-bca                            
+                             8-21c11d066589",                                   
+                             "tags": {"source":                                 
+                             "from_run_output"},                                
+                             "type": "counter",                                 
+                             "user_id":                                         
+                             "9e4f664a-343b-4417-80a                            
+                             1-9646637c831f",                                   
+                             "value": 1}                                        
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://testserver/api/v1/chat/sessi                
+                             ons/c27e3fb5-ef06-4482-bca8-21c11d0                
+                             66589/messages "HTTP/1.1 200 OK"                   
+                    INFO     PG connection pool closed            database.py:73
+{"actor_role": "member", "transport": "product HTTP routes / isolated ASGI", "model_request_limit": 40, "pg_stat_activity": 39, "skill_id": "94f64de3-5a8a-4ad7-9917-18d4e4804c64", "version_id": "7dc47b20-5e76-40a2-8b7f-ac26ff9e3d1f", "trial_status": "success", "session_id": "c27e3fb5-ef06-4482-bca8-21c11d066589", "file_id": "163babfa-b8e4-4f42-b35c-f7ead824325e", "chat_run_id": "fb18ba93-edff-4cdc-8c34-d9f1c64593fd", "chat_status": "success", "file_marker_in_output": true, "read_uploaded_file_in_trace": true, "attachment_frozen": true, "final_message_has_marker": true, "result": "passed", "real_model_requests": 3, "isolated_database_deleted": true}

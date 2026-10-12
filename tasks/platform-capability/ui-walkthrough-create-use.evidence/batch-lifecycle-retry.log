@@ -1,0 +1,74 @@
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-uiwalk/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+test_activation_commit_lost_response_smoke_retry_receipt_once (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_activation_commit_lost_response_smoke_retry_receipt_once) ... ok
+test_active_run_blocks_early_publication (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_active_run_blocks_early_publication) ... ok
+test_batch_cannot_validate_before_prepare (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_batch_cannot_validate_before_prepare) ... ok
+test_batch_create_failure_partial_publish_resume (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_batch_create_failure_partial_publish_resume) ... ok
+test_batch_failed_proof_keeps_partial_publish_without_receipt (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_batch_failed_proof_keeps_partial_publish_without_receipt) ... ok
+test_batch_missing_child_submission_or_wrong_nested_judge (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_batch_missing_child_submission_or_wrong_nested_judge) ... ok
+test_batch_step_test_or_dependency_proof_hash_rejected (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_batch_step_test_or_dependency_proof_hash_rejected) ... ok
+test_commit_after_publish_lost_response_reconciles (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_commit_after_publish_lost_response_reconciles) ... ok
+test_content_drift_after_proof_rejected (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_content_drift_after_proof_rejected) ... ok
+test_degraded_smoke_keeps_fence_and_retry_completes (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_degraded_smoke_keeps_fence_and_retry_completes) ... ok
+test_final_activation_failure_requires_restore_without_false_receipt (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_final_activation_failure_requires_restore_without_false_receipt) ... ok
+test_final_active_run_blocks_without_rollback (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_final_active_run_blocks_without_rollback) ... ok
+test_managed_upgrade_reuses_skills_preserves_old_versions (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_managed_upgrade_reuses_skills_preserves_old_versions) ... ok
+test_material_file_bytes_drift_rejected (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_material_file_bytes_drift_rejected) ... ok
+test_material_input_drift_rejected (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_material_input_drift_rejected) ... ok
+test_missing_run_missing_submission_fake_success_rejected (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_missing_run_missing_submission_fake_success_rejected) ... ok
+test_new_baseline_restore_does_not_fabricate_receipt (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_new_baseline_restore_does_not_fabricate_receipt) ... ok
+test_old_generation_cannot_save_new_stage (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_old_generation_cannot_save_new_stage) ... ok
+test_pending_without_durable_publish_cannot_blind_retry (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_pending_without_durable_publish_cannot_blind_retry) ... ok
+test_post_publish_dependency_drift_blocks_activation (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_post_publish_dependency_drift_blocks_activation) ... ok
+test_prepare_replay_does_not_create_or_publish_twice (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_prepare_replay_does_not_create_or_publish_twice) ... ok
+test_prepare_requires_validated_single_not_arbitrary_version (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_prepare_requires_validated_single_not_arbitrary_version) ... ok
+test_publish_failure_rolls_back_keeps_fence_and_proof (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_publish_failure_rolls_back_keeps_fence_and_proof) ... ok
+test_publish_restriction_is_original_gate (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_publish_restriction_is_original_gate) ... ok
+test_real_mock_full_table_preview_child_identity (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_real_mock_full_table_preview_child_identity) ... ok
+test_reconcile_failure_after_single_publish_keeps_fence_and_stage (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_reconcile_failure_after_single_publish_keeps_fence_and_stage) ... ok
+test_restore_matching_evidence_still_requires_live_smoke (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_restore_matching_evidence_still_requires_live_smoke) ... ok
+test_reused_knowledge_remains_intact_when_final_publish_fails (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_reused_knowledge_remains_intact_when_final_publish_fails) ... ok
+test_rollback_ambiguous_label_does_not_choose_version (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_rollback_ambiguous_label_does_not_choose_version) ... ok
+test_rollback_gate_rejection_retains_actual_publish_and_handoff (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_rollback_gate_rejection_retains_actual_publish_and_handoff) ... ok
+test_single_formal_publish_receipt_and_replay (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_single_formal_publish_receipt_and_replay) ... ok
+test_single_publish_then_exact_nested_freeze_batch_publish (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_single_publish_then_exact_nested_freeze_batch_publish) ... ok
+test_single_real_mock_stream_persists_launch_and_submission (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_single_real_mock_stream_persists_launch_and_submission) ... ok
+test_single_replay_same_hash_reuses_batch_version (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_single_replay_same_hash_reuses_batch_version) ... ok
+test_source_proof_or_wrong_content_hash_rejected (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_source_proof_or_wrong_content_hash_rejected) ... ok
+test_upgrade_failure_uses_formal_exact_rollback (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_upgrade_failure_uses_formal_exact_rollback) ... ok
+test_wrong_child_version_rejected (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_wrong_child_version_rejected) ... ok
+test_wrong_run_owner_version_status_or_purpose_rejected (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_wrong_run_owner_version_status_or_purpose_rejected) ... ok
+test_deep_runtime_not_ready_rejected (backend.tests.unit.test_content_general_lifecycle.GeneralLifecycleUnitTests.test_deep_runtime_not_ready_rejected) ... ok
+test_false_restore_evidence_rejected (backend.tests.unit.test_content_general_lifecycle.GeneralLifecycleUnitTests.test_false_restore_evidence_rejected) ... ok
+test_material_prepare_exact_allowlist (backend.tests.unit.test_content_general_lifecycle.GeneralLifecycleUnitTests.test_material_prepare_exact_allowlist) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-uiwalk/backend/app/api/v1/settings.py:546: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+  class RerankerSettingsUpdate(BaseModel):
+temporary settings encryption key active; provider secrets written in this process are volatile
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-uiwalk/backend/app/main.py:290: DeprecationWarning: 
+        on_event is deprecated, use lifespan event handlers instead.
+
+        Read more about it in the
+        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+        
+  @app.on_event("startup")
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-uiwalk/backend/.venv/lib/python3.11/site-packages/fastapi/applications.py:4599: DeprecationWarning: 
+        on_event is deprecated, use lifespan event handlers instead.
+
+        Read more about it in the
+        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+        
+  return self.router.on_event(event_type)
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-uiwalk/backend/app/main.py:464: DeprecationWarning: 
+        on_event is deprecated, use lifespan event handlers instead.
+
+        Read more about it in the
+        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+        
+  @app.on_event("shutdown")
+ok
+test_new_capability_and_admin_action (backend.tests.unit.test_content_general_lifecycle.GeneralLifecycleUnitTests.test_new_capability_and_admin_action) ... ok
+test_non_release_launch_remains_unmodified (backend.tests.unit.test_content_general_lifecycle.GeneralLifecycleUnitTests.test_non_release_launch_remains_unmodified) ... ok
+
+----------------------------------------------------------------------
+Ran 43 tests in 10.626s
+
+OK

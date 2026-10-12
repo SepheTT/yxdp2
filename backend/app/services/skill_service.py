@@ -3714,6 +3714,11 @@ def publish_version(
                 (snapshot_bundle_root, skill_id, version_id),
             )
             version = {**version, "bundle_root_path": snapshot_bundle_root, "bundle_status": "ready"}
+        elif version.get("source_type") == "content_release" and runtime_mode == "workflow":
+            # No filesystem bundle exists; successful publication/snapshot closes staging.
+            execute(conn, "UPDATE skill_versions SET bundle_status='ready' WHERE skill_id=%s AND skill_version_id=%s",
+                    (skill_id, version_id))
+
     except Exception as exc:
         logger.warning("Snapshot creation failed for %s/%s: %s", skill_id[:8], version_id[:8], exc)
         if "bundle_assets" in bundle_assets_meta or _referenced_skill_scripts(version.get("logic_notes")):
