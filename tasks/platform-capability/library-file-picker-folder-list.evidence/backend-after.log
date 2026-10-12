@@ -1,0 +1,15 @@
+test_all_eligible_247_rows_paginate_without_loss_or_duplicates (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_all_eligible_247_rows_paginate_without_loss_or_duplicates) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
+ok
+test_authenticated_api_folder_counts_and_page_share_filters (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_authenticated_api_folder_counts_and_page_share_filters) ... ok
+test_hidden_system_kb_count_matches_feature_flag (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_hidden_system_kb_count_matches_feature_flag) ... ok
+test_reproduces_33_vs_zero_and_247_vs_61_with_type_filter (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_reproduces_33_vs_zero_and_247_vs_61_with_type_filter) ... ok
+test_search_category_storage_and_permissions_share_count_predicate (tests.unit.test_library_file_picker_folder_list.PickerFolderListTests.test_search_category_storage_and_permissions_share_count_predicate) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 1.648s
+
+OK

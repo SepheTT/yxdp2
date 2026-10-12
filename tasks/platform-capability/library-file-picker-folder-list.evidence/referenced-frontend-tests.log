@@ -1,0 +1,1515 @@
+frontend/src/app/(admin)/skill-platform/capabilities/__tests__/CapabilityMatrixClient.test.tsx
+CapabilityMatrixClient DOM regression tests:
+  ✓ pilot signoff products keep an enabled creation link
+  ✓ unavailable pilot gaps render disabled creation with friendly reasons
+  ✓ missing capability helper covers known and fallback values
+
+3 passed, 0 failed
+
+frontend/src/components/platform-config/external-connections/external-connections-view.test.ts
+external connections view tests passed
+
+frontend/src/components/skill-run/runExecutionTimeline.test.ts
+runExecutionTimeline safe projection tests passed
+
+frontend/src/components/skill-run/BatchCheckSummary.dom.test.tsx
+Batch summary DOM: counts, links, collapsed notes/toggle, absent/empty notes and revoked-access refresh passed
+
+frontend/src/components/skill-run/RunWorkbench.dom.test.tsx
+Run Workbench DOM tests passed
+
+frontend/src/components/skill-run/BatchReviewUX.dom.test.tsx
+Batch review UX DOM: grouping, calculation mapping, polling start/stop/error/unmount, Chinese progress, download filename and fallback node labels passed
+
+frontend/src/components/skill-run/TableCheckItems.dom.test.tsx
+table items page projection and editable requirement checklist passed
+
+frontend/src/components/skill-run/SkillRunDetailPage.summary.dom.test.tsx
+PASS result-page Chinese warnings and historical report status with closed technical details
+PASS partial Excel download and retry error: execution_view_v1=false
+PASS partial Excel download and retry error: execution_view_v1=true
+PASS PPI page: execution_view_v1=false, counts/items/groups/export
+PASS PPI page: execution_view_v1=true, counts/items/groups/export
+PASS batch page: execution_view_v1=false, rows/counts/links/export/revoked access
+PASS batch page: execution_view_v1=true, rows/counts/links/export/revoked access
+PASS batch page: execution_view_v1=missing, rows/counts/links/export/revoked access
+PASS queued batch: summary visible before child reports/output exist
+PASS ordinary workflow: execution_view_v1=false, existing view retained
+PASS ordinary workflow: execution_view_v1=true, existing view retained
+PASS case run: existing case detail retained
+SkillRunDetailPage summary DOM: 12 scenarios passed
+
+frontend/src/components/skill-run/PatientRecordRun.dom.test.tsx
+S4 DOM: primary pin, secondary selector, identical object request, failed/partial list, structured report and ordinary run passed
+
+frontend/src/components/skill-run/workflow-v2-run-form.test.ts
+workflow-v2-run-form: ok
+
+frontend/src/components/skill-run/skillRunReportShell.test.ts
+  ✓ case review runs use the case-review shell with case-processing enabled
+  ✓ general shared-safe runs stay in the general-run shell
+  ✓ package-backed table-batch report is detected from direct analysis result
+  ✓ package-backed table-batch report is detected from nested report payload
+  ✓ authoring dryrun-shaped payload is not promoted to a production report shell
+skillRunReportShell tests passed
+
+frontend/src/components/skill-run/UnifiedSkillRunPage.workflowV2.dom.test.tsx
+  ✓ [flow] shows 流程运行 and the start step's own field
+  ✓ [flow] hides the chat-first hint and every generic Skill surface
+  ✓ [flow] submits the start step's fields as structured input on the pinned version
+  ✓ [flow] a required field that is still empty is not submitted
+  ✓ [skill] an ordinary general Skill keeps its own page
+  ✓ [skill] optional notes allow a bound-document run without uploads
+UnifiedSkillRunPage.workflowV2: 6 passed
+
+frontend/src/components/skill-run/ruleCollectionFilters.test.ts
+  ✓ no capability type only keeps published case collections without capability type
+  ✓ empty capability type behaves like no capability type
+  ✓ capability type keeps matching case collections and default collections
+  ✓ filter excludes draft and non-case collections
+  ✓ pruneSelectedRuleCollectionIds removes selections not present in allowed list
+  ✓ capability family prefers family match and falls back to legacy capability type
+
+6 passed, 0 failed
+
+frontend/src/components/skill-run/UserTableReview.dom.test.tsx
+User table DOM: grouping, preview confirmation, draft inputs, invalidation, result and audit passed
+
+frontend/src/components/skill-run/CheckItemsReport.dom.test.tsx
+CheckItemsReport and PatientRecordReport typed originals: passed (4 scenarios)
+Completion DOM: three budget stop reasons passed
+Scope-first exclusion list, separate counters and all-excluded label passed
+Local rule roles, version, rule id and no fabricated PDF location passed
+
+frontend/src/components/capabilities/CapabilityLibraryPage.delete.dom.test.tsx
+Warning: Function components cannot be given refs. Attempts to access this ref will fail. Did you mean to use React.forwardRef()?
+
+Check the render method of `Primitive.div.SlotClone`.
+    at AlertDialogOverlay (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/alert-dialog.tsx:29:3)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at AlertDialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-alert-dialog/src/alert-dialog.tsx:65:11)
+    at AlertDialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/alert-dialog.tsx:21:6)
+    at AlertDialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/alert-dialog.tsx:45:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at AlertDialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-alert-dialog/src/alert-dialog.tsx:27:11)
+    at AlertDialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/ui/alert-dialog.tsx:7:6)
+    at LifecycleConfirmDialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/capabilities/CapabilityLibraryPage.tsx:289:35)
+    at CapabilityLibraryPage (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/capabilities/CapabilityLibraryPage.tsx:332:20)
+published delete 409: real API parser and visible toast DOM passed
+
+frontend/src/components/capabilities/CapabilityLibraryPage.actions.dom.test.tsx
+CapabilityLibraryPage actions DOM test: passed
+
+frontend/src/components/chat/chat-session-list.test.ts
+chat session pagination helpers passed
+
+frontend/src/components/chat/ChatWelcome.dom.test.tsx
+✔ fixed workflow welcomes with its purpose and existing start-input labels, no unrelated examples (22.075125ms)
+✔ ordinary chat keeps general welcome and never fetches a pinned contract (1.166917ms)
+✔ permission or missing contract gives honest guidance and no generic examples (3.279541ms)
+✔ contract mismatch and late previous-skill response cannot show stale purpose or inputs (5.175916ms)
+✔ non-workflow fixed ability also uses its existing inputs and allows optional fields (2.641042ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 37.128042
+
+frontend/src/components/chat/ChatInputArea.test.tsx
+ChatInputArea tests passed
+
+frontend/src/components/chat/PatientRecordSnapshotChat.dom.test.tsx
+PatientRecordChat historical originals and prerun changed/fallback: passed (3 scenarios)
+
+frontend/src/components/chat/first-turn.test.ts
+first-turn handoff tests passed
+
+frontend/src/components/chat/ChatSessionSidebarNav.test.tsx
+ChatSessionSidebarNav tests passed
+
+frontend/src/components/chat/unified-kb-entry-p1.e2e.dom.test.tsx
+unified KB entry P1 controlled UI E2E fixtures passed
+
+frontend/src/components/layout/workspace-shell.dom.test.tsx
+workspace shell routing + sidebar cookie isolation test: passed
+
+frontend/src/components/content-release/ContentReleasePage.dom.test.tsx
+✔ source selection exports the pinned general version with capability and automatic dependency review (79.7625ms)
+✔ actual page upload, check, install, single, formal batch preparation, mapping, batch and receipt (169.903375ms)
+✔ timeout survives remount, cancel requests server stop, recovery never starts again (14.835792ms)
+✔ publish failure keeps the prepare action and never reports completion or enables activation (7.974791ms)
+✔ editing batch mapping invalidates prepared inputs and prevents an empty file test (18.591291ms)
+✔ ambiguous start survives reload and blocks a second start until exact run reconciliation (1.618875ms)
+✔ ambiguous repeat cannot leave the previous failed ID as the active proof pointer (9.095833ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 305.972792
+
+frontend/src/components/library/DocumentParsedContentDrawer.structureRepair.test.ts
+DocumentParsedContentDrawer structure repair tests passed
+
+frontend/src/components/library/FileTable.documentKnowledge.dom.test.tsx
+FileTable documentKnowledge API contract test: passed
+
+frontend/src/components/skill-studio/RuntimeCapabilityCatalogSection.dom.test.tsx
+RuntimeCapabilityCatalogSection: 7-category identity, copy, status and failure DOM checks passed
+
+frontend/src/components/skill-studio/authoring-v3/TrialTransport.dom.test.tsx
+✔ real saved-version transport uses exact version, input body and file ID without model overrides (39.366666ms)
+✔ missing X-Run-Id is a caller-visible failure even when the stream ends (32.17ms)
+✔ HTTP missing inputs carries the existing human-readable reason to the headless caller (33.121042ms)
+✔ connection failure cannot fabricate a completed run (33.147958ms)
+✔ broken stream recovers real terminal detail and failed persisted status stays failed (67.048084ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 208.559125
+
+frontend/src/components/skill-studio/authoring-v3/AnnotationList.dom.test.tsx
+<anonymous_script>:1
+undefined
+^
+
+SyntaxError: "undefined" is not valid JSON
+    at JSON.parse (<anonymous>)
+    at assert (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-studio/authoring-v3/AnnotationList.dom.test.tsx:16:25)
+    at Object.<anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pickerfix/frontend/src/components/skill-studio/authoring-v3/AnnotationList.dom.test.tsx:52:2)
+    at Module._compile (node:internal/modules/cjs/loader:1803:14)
+    at Object.transformer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/tsx/dist/register-D46fvsV_.cjs:3:1104)
+    at Module.load (node:internal/modules/cjs/loader:1524:32)
+    at Module._load (node:internal/modules/cjs/loader:1326:12)
+    at TracingChannel.traceSync (node:diagnostics_channel:328:14)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:245:24)
+    at loadCJSModuleWithModuleLoad (node:internal/modules/esm/translators:338:3)
+
+Node.js v25.5.0
+
+frontend/src/components/skill-studio/authoring-v3/AnnotatedField.test.ts
+✔ UTF16 offsets preserve emoji CRLF and whitespace (1.043583ms)
+✔ overlap is segmented with all annotation identities intact (0.080584ms)
+✔ ambiguous repeated quotes never select first occurrence (0.069292ms)
+✔ invalid missing empty fractional and out-of-bounds anchors fail closed (0.053875ms)
+✔ editing text invalidates previously correct coordinate (0.038209ms)
+✔ identical spans preserve multiple annotations and long lines remain exact (0.05775ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5.603833
+
+frontend/src/components/skill-studio/authoring-v3/WorkflowFormPage.dom.test.tsx
+✔ workflow name is a placeholder for new and legacy unnamed drafts, typing replaces it (104.982334ms)
+✔ each and all keep legal input binding and child delivery and clear only removed final port (165.9165ms)
+✔ published version choices display supplied publication times and exclude drafts (70.037208ms)
+✔ workflow cards restore exact raw design after refresh without an authoring session (51.474ms)
+✔ mode switch saves two separate drafts and restores both raw texts (44.505166ms)
+✔ failed mode save keeps current text and does not open another draft (11.135625ms)
+✔ add delete and keyboard-operable reorder preserve identities and dependent sources (100.847791ms)
+✔ incomplete design saves but missing capability cannot generate executable draft (70.3995ms)
+✔ fixed version selector uses business name publication time and excludes unpublished versions (29.64025ms)
+✔ changing exact version clears previous mapping and delivery and reads new requirements (63.143ms)
+✔ required input source encoding and actual delivery are explicit choices (90.920709ms)
+✔ switching to all clears the obsolete object list and explains the change at this step (79.855542ms)
+✔ shared reference picker samples and role dialog remain in workflow form (99.360375ms)
+✔ prepare response edited in flight cannot certify the newer revision (44.130625ms)
+✔ revision conflict blocks writes without replacing the workflow raw design (52.414667ms)
+✔ expired generation retains saved design and allows prepare again (95.711583ms)
+✔ restored saved workflow offers exact version without another generate or ability publication (24.330916ms)
+✔ stale restored prepared draft is not executable and still restores text (25.335042ms)
+✔ create child saves parent first and uses durable server seed context for navigation (44.31975ms)
+✔ cancel child after refresh returns without assigning or publishing an ability (55.486666ms)
+✔ Apply result alone cannot fill original workflow without publication (52.135208ms)
+✔ published child restores exact version returns and duplicate callback does not overwrite another step (58.452875ms)
+✔ actual publish callback fills exact version and failed return leaves successful publication recoverable (86.933333ms)
+✔ deleted card and parent changes refuse callback without losing newly published child (50.37625ms)
+✔ capability catalog failures preserve editing and retry reads available versions (59.695625ms)
+✔ two upstream source picker and final output preserve explicit delivery refs (85.180875ms)
+✔ late contract for previous version is discarded after a pin change (40.271083ms)
+✔ saved exact graph cards are authoritative and writes use both host hashes without historical form writes (28.283042ms)
+✔ unreversible graph displays all nodes read-only and cannot be simplified or overwritten (2.930083ms)
+✔ published exact version is read-only in card editing surface (1.542875ms)
+✔ saved graph conflict retains local text and requires reload with current graph (35.563ms)
+✔ pure version selection retains four raw fields and discards old typed choices (0.088417ms)
+✔ pure field source choices contain only upstream results and current object for each handling (0.059334ms)
+✔ field paths accept intermediate typing and persist only explicit complete choices (62.911875ms)
+✔ server ability defaults and field ordering do not leave saved raw text dirty (29.33475ms)
+✔ server workflow options and null transform defaults do not prevent generation after save (78.770208ms)
+ℹ tests 36
+ℹ suites 0
+ℹ pass 36
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2016.000416
+
+frontend/src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx
+✔ workflow draft opens cards and cannot enter ability trial or publication (80.4815ms)
+✔ seven raw fields round-trip exactly, only purpose/input/output are required (41.934875ms)
+✔ restored CRLF is sent unchanged when another field changes (19.254625ms)
+✔ examples switch among three writing references without replacing the seven fields (36.748458ms)
+✔ processing switch invalidates server preview and checklist confirmation (40.571958ms)
+✔ all three processing choices persist and record report choice is explicit (54.190084ms)
+✔ table checklist uses server quotes, per-item basis setting and resets confirmation (30.350084ms)
+✔ organizing failure keeps raw text; table cannot confirm a fabricated list (24.31575ms)
+✔ six asset roles restore with the correct planned paths, without declaring binary materialized (85.615708ms)
+✔ upload goes through library then explicit role confirmation before saving (40.629041ms)
+✔ asset role dialog uses the existing Select and displays all six landing paths (82.7845ms)
+✔ basis picker is restricted to reference documents and selected IDs persist separately (54.146208ms)
+✔ partial form autosaves with stable draft ID and manual save uses the latest revision (1690.106875ms)
+✔ server-normalized form (mode added, other key order) is not a change and does not autosave in a loop (5072.324334ms)
+✔ save failure preserves original text and explicit retry reuses create request ID (35.049ms)
+✔ 409 never overwrites local text; server reload requires user choice (26.714875ms)
+✔ continue lists saved forms and restores seven fields and server generation with confirmation reset (35.385208ms)
+✔ SKILL preview uses the server response only (19.734875ms)
+✔ late save preserves edits made while the request was pending (18.051417ms)
+✔ late prepare is discarded after a processing change (22.154459ms)
+✔ failed initial restore cannot silently create a different draft (15.86075ms)
+✔ dirty form warns on close and cancelling internal navigation keeps raw text (5.4635ms)
+✔ ability name is a placeholder and legacy unnamed values do not prefix typing (26.10525ms)
+✔ ability generation stays on the form and exposes trial and publish as before (29.821958ms)
+✔ processing cards align left and resume identifies name, type and save time (24.4035ms)
+✔ confirmed asset landing paths are consistent before save and after resume and truncate filenames (48.951834ms)
+✔ generate uses confirmed hashes; trial sends real text and exact saved version then compares sample (62.115625ms)
+✔ no sample renders only real results; binary output sample stays file preview and download (74.3ms)
+✔ table trial renders existing per-item report with row, conclusion, evidence and actions (40.988959ms)
+✔ every raw field, processing choice, assets and basis changes expire prior trial even after save (577.10575ms)
+✔ publish confirmation requires review and gate refusal preserves actual reason and original text (71.762625ms)
+✔ failed, cancelled, in-flight and wrong-version trials never enable publish (190.554708ms)
+✔ missing run ID or disconnected stream does not authorize publish (41.643416ms)
+✔ resume fetches persisted exact-version preview and resets human confirmation (18.331375ms)
+✔ publication re-reads current run; a changed persisted verdict blocks the API call (50.437ms)
+✔ optional empty headings are absent from the server body shown in the preview (16.164834ms)
+✔ regeneration resets the trial even if an idempotent generate returns the same version (55.463542ms)
+✔ result sources and artifacts reuse their owners with the persisted preview run ID (37.289209ms)
+✔ material trial with an evidence object renders as normal output and stays publishable (34.501125ms)
+✔ encounter trial sends the fixed record version and keeps the existing patient report renderer (35.897708ms)
+✔ changing trial input expires review and a fresh trial restores eligibility (46.540292ms)
+✔ publication freezes editing and restored published versions do not offer another publish (64.48775ms)
+✔ return_to is sanitized and survives saved draft recovery alongside continue filling (17.653291ms)
+✔ analysis sequentially drives seven saved targets with progress and no raw text edits (16.29775ms)
+✔ unsaved draft has disabled analysis and explains save first (11.435542ms)
+✔ workflow mode never exposes analysis (12.04775ms)
+✔ empty optional fields skip calls and never claim AI found no problems (17.6115ms)
+✔ empty required field shows deterministic must change and prohibits generation (24.149625ms)
+✔ unique emoji newline quote uses UTF16 and list and highlight locate each other (38.857625ms)
+✔ overlap retains both annotations and highlighter click cycles their IDs (38.11825ms)
+✔ ambiguous quote falls back without false highlight (24.406584ms)
+✔ missing quote falls back without false highlight (24.957167ms)
+✔ field_only quote falls back without false highlight (25.842708ms)
+✔ invalid server unique offset falls back without highlighting wrong characters (17.054375ms)
+✔ IME composition and textarea scrolling retain raw text and annotations never replace text (17.597584ms)
+✔ ignore suggestion only changes presentation and may restore without saving (45.256458ms)
+✔ model supplied must fix cannot become a platform hard block (24.715584ms)
+✔ verified platform issue cannot be ignored and disables prepared generation (34.0165ms)
+✔ partial transport failure continues remaining fields and retries only failed field (26.894375ms)
+✔ server target failure retains previous annotations and gets fresh retry attempt (27.903375ms)
+✔ cancel responds immediately and late in-flight result cannot continue or appear (25.324708ms)
+✔ cancel before initialization settles still cancels initialized session without targets (19.084416ms)
+✔ unsaved edit invalidates highlighting immediately and saved edit remains stale (41.2665ms)
+✔ edit during target call rejects late output and stops further calls (16.488584ms)
+✔ processing choice invalidates existing analysis (19.954916ms)
+✔ expired server analysis on focus retains raw text and marks old annotations stale (18.003042ms)
+✔ server dependency freshness change is reflected on focus (16.692917ms)
+✔ server rejects generate even when AI was unused and raw text stays intact (27.58175ms)
+✔ selected basis and file role edits invalidate annotations without replacing text (53.087541ms)
+✔ cancelled analysis may restart with new request ID and stale old result stays rejected (34.325208ms)
+✔ late initialization after edit is cancelled and cannot start model targets (18.781083ms)
+✔ unknown data comparison is shown as ignorable suggestion and never a clean analysis (37.105875ms)
+✔ unavailable platform checks are explicitly unverified without claiming cannot do or clean (18.086791ms)
+✔ BIN-PR3 directory uses host binary manifest and does not offer binary text preview (20.872708ms)
+✔ BIN-PR3 deletion confirms exact target and hash, invalidates trial and retains operation on conflict (34.905208ms)
+✔ BIN-PR3 replacement target survives saved revision and stores explicit old hash (30.370875ms)
+✔ no-basis notice is visible before and after generation without blocking creation (41.600625ms)
+ℹ tests 77
+ℹ suites 0
+ℹ pass 77
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10004.147625
+
+frontend/src/components/skill-studio/authoring/SkillBrief.dom.test.tsx
+SkillBrief DOM: free text, review/edit/hash, batch read-only inheritance, child switch, optional summary, support/gap/uncertainty and clinical blocking passed
+
+frontend/src/components/skill-studio/authoring/authoring-gaps-batch1.dom.test.tsx
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+Authoring gaps DOM: formal-reference pickers, sample separation, paired table creation, exact batch link and binding readback passed
+
+frontend/src/components/skill-studio/authoring/AuthoringBundleAssets.dom.test.tsx
+✔ host summary renders exact path size and hash with no binary text controls (5.179458ms)
+✔ delete confirmation binds exact target old hash and CAS (46.270167ms)
+✔ replace conflict keeps selection confirmation and replays identical operation (14.3805ms)
+✔ add uses only library identity and six-role selection; review follows asset revision (7.689333ms)
+✔ active or dirty session blocks all asset operations (2.076708ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 78.356292
+
+frontend/src/components/skill-studio/authoring/EvidenceRequirementsEditor.dom.test.tsx
+Evidence requirements DOM: default, save, CAS, preservation and dirty gate passed
+
+frontend/src/components/skill-studio/authoring/AuthoringApplyDirtyGate.dom.test.tsx
+  ✓ [create] an uncommitted canvas edit disables Apply and says why
+  ✓ [create] Apply becomes available only after the save updates the revision
+  ✓ [create] a rejected save leaves Apply blocked
+  ✓ [revise] an uncommitted canvas edit disables Apply and says why
+  ✓ [revise] Apply becomes available only after the save updates the revision
+  ✓ [revise] a rejected save leaves Apply blocked
+  ✓ a committed revision clears the block even if the view forgets to
+  ✓ evidence warning is visible and leaves Apply enabled
+authoring apply dirty gate: 8 passed
+
+frontend/src/components/skill-studio/authoring/authoring-candidate-review.test.ts
+authoring candidate review tests passed
+
+frontend/src/components/skill-studio/authoring/AuthoringOperationCatalogGate.dom.test.tsx
+  ✓ [skill] first frame, catalog in flight: Apply is disabled and nothing is sent
+  ✓ [skill] a catalog that fails to load disables Apply with a recoverable reason
+  ✓ [skill] ready but the operation is gone: named as a fix, Apply disabled
+  ✓ [skill] ready and resolved: the business names are shown and Apply runs
+  ✓ [skill] a draft that binds nothing never waits on the catalog
+  ✓ [workflow] the same blocker applies to a V2 candidate
+  ✓ [workflow] ready and resolved: the step names its system and Apply runs
+  ✓ [workflow] ready but the operation is gone: Apply disabled, nothing sent
+  ✓ [workflow] node catalog pending + operation catalog pending: Apply disabled from the first frame
+  ✓ [workflow] node catalog pending, operations ready: the systems are named before Apply opens
+  ✓ [workflow] node catalog failed, operation catalog failed: still disabled, nothing sent
+  ✓ [workflow] node catalog failed, operation gone: disabled with the operation reason
+  ✓ [workflow] a flow with no external step never waits on either catalog
+authoring operation catalog gate: 13 passed
+
+frontend/src/components/skill-studio/authoring/AuthoringWorkflowFlagGate.dom.test.tsx
+  ✓ [off] the multi-step entry is gone and the writing surface stays available
+  ✓ [off] ?kind=workflow does not reach the description step or start anything
+  ✓ [off] a stored V2 draft is not restored, and its recovery key is dropped
+  ✓ [unknown] an unavailable flags answer is treated as off
+  ✓ [on] the flow card, the deep link and V2 restore all behave as before
+  ✓ [off] a refused V2 revise deep link reads as the same plain sentence
+AuthoringWorkflowFlagGate: 6 passed
+
+frontend/src/components/skill-studio/authoring/authoring-operation-catalog.test.ts
+authoring operation catalog tests passed
+
+frontend/src/components/skill-studio/authoring/workflow-cards/workflow-return-adapter.dom.test.tsx
+✔ server draft restores pending across browsers and completion pins exact version (0.81ms)
+✔ cancel deleted card and mismatched later pin cannot fabricate completion (0.084167ms)
+✔ late callbacks and other forms preserve newer editor state (0.051166ms)
+✔ API uses shared forms revision host context and both canvas/card hashes (14.399084ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 29.087459
+
+frontend/src/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults.dom.test.tsx
+✔ empty structured outputs collapse into one readable empty state without raw arrays (15.259083ms)
+✔ nonempty output and recorded step input metadata are both displayed (1.73725ms)
+✔ per card and per object partial warning distinguishes bounded summary and full child result (45.782458ms)
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+✔ child access failure never substitutes parent or another result (10.637167ms)
+✔ formal child links target existing exact result route (2.547584ms)
+✔ old run has original node label and original trace only (0.771459ms)
+✔ fixed pin and runtime warning require checkbox; checkbox cannot bypass real gate (20.59775ms)
+✔ new proof or changed warning resets human acknowledgment (10.882625ms)
+✔ public display works with minimal snapshot, old complex definition preserves all nodes (1.139291ms)
+✔ reference samples load only form still applied to this exact version (4.665083ms)
+✔ publish success reads exact receipt, fixed pins and warnings; uncertain result offers no formal launch (13.121875ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 130.051167
+
+frontend/src/components/patient-records/RecordReader.dom.test.tsx
+✔ original renders dashed display-coordinate regions, survives zoom, clears stale page hints (139.5575ms)
+✔ snapshot text highlighter uses code points including emoji and newlines (62.253667ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 204.696166
+
+frontend/src/components/patient-records/RecordSnapshotReader.dom.test.tsx
+✔ snapshot workspace reads exact version text/raw JSON, highlights code points and has zero PDF calls (236.470792ms)
+✔ empty snapshot is explicit; stale detail URL does not jump to first detail (12.177708ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 252.630666
+
+frontend/src/components/patient-records/RecordFacts.dom.test.tsx
+✔ each classified fact with an OCR source shows its own scan hint (110.975542ms)
+✔ eight dimension counts and a descriptive empty state (35.273042ms)
+✔ billing shows source amounts and eight navigation items without calculating totals (13.847041ms)
+✔ lab keeps units separate, puts unknown time in its own column, and only shows source flags (36.34525ms)
+✔ medication preserves raw fields and flags unclear combinations without inferred status (10.697833ms)
+✔ every row can reach its exact source and expose additional page-only sources (15.973709ms)
+✔ pending, failure, published gaps, and not-started states keep the original readable (18.840959ms)
+✔ HIS eight dimensions show exact detail sources, gaps and closed runtime entries (6.039875ms)
+✔ legacy narrative upgrade retries submission and keeps published facts while organizing (20.12325ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 271.058458
+
+frontend/src/components/patient-records/RecordTranscript.dom.test.tsx
+✔ table notices distinguish numeric alignment from a structural defect (124.085042ms)
+✔ reading view separates other text and old unit lists still render (6.859041ms)
+✔ coverage hint is gentle, links to original, and disappears on a complete page (8.71975ms)
+✔ OCR units on a mixed page carry a visible scan hint in transcription and comparison (2.052333ms)
+✔ existing page handwriting signal is labelled as suspected, not assigned to a unit (2.143625ms)
+✔ inline image markers are styled annotations and preserve table presentation (3.684541ms)
+✔ snapshot raw text preserves whitespace and renders literal markup (57.888583ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 210.996792
+
+frontend/src/components/patient-records/RecordVersionPanel.dom.test.tsx
+✔ version panel shows status, current/default markers and version-specific actions (192.664417ms)
+✔ merged versions retain their original numbering and show their origin (10.363375ms)
+✔ snapshot version labels read time and remains unavailable for analysis (5.621917ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 212.294375
+
+frontend/src/components/patient-records/RecordProgress.dom.test.tsx
+✔ real progress polls while running, stops at completion, and retries a failed page (138.752125ms)
+✔ document directory stage remains visible and polling continues after recognition (7.5585ms)
+✔ classification stage shows completed work and keeps polling until publication (6.869958ms)
+✔ QA index keeps polling after other stages and displays success or failure (8.905292ms)
+✔ HIS progress counts details, polls and retries transcription without page APIs (23.384292ms)
+✔ zero-detail snapshot shows a terminal explanation and Beijing read time (4.051375ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 192.170375
+
+frontend/src/components/patient-records/RecordSearch.dom.test.tsx
+✔ snapshot search paginates, preserves locator and distinguishes no result from incomplete/empty (193.631541ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 196.087375
+
+frontend/src/components/patient-records/RecordMergeDialog.dom.test.tsx
+✔ merge dialog handles empty and non-selectable conflict hints (196.63525ms)
+✔ merge choices start empty and conflict reload preserves choice with updated comparison (30.3955ms)
+✔ hospital-unconfirmed merge candidate is selectable and requires an explicit choice (17.532833ms)
+✔ admission-date merge candidate lists its check, alongside hospital when present (25.256459ms)
+✔ duplicate identity confirmations appear once while distinct numbers remain visible (11.897625ms)
+✔ comparison, similarity and candidate label use aggregated hospitals and sources (19.256625ms)
+✔ a field with an additional distinct value is not called a match (9.68225ms)
+✔ candidate label omits missing visit fields (8.61275ms)
+✔ separate and defer choices do not submit a merge (26.807542ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 350.775209
+
+frontend/src/components/patient-records/HisSourceList.dom.test.tsx
+✔ shared table, pagination, Enter/code and immediate/date filters; retry uses same read key (232.901ms)
+✔ zero details use secondary explanation, disable read and explain on hover (14.336834ms)
+✔ typing debounce and shared empty/loading/error states (436.090958ms)
+✔ read rows link directly to the exact encounter/version and put reread in More (54.467083ms)
+✔ pending identity keeps the version entry; zero details allow View but disable reread with reason (22.980959ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 763.509167
+
+frontend/src/components/patient-records/PatientRecordsPage.dom.test.tsx
+✔ tabs replace the table, keep URL through refresh/history and scope upload to My records (257.169875ms)
+✔ HIS pagination persists in URL and read navigation carries the return destination (20.065375ms)
+✔ read permission hides HIS tab even when URL requests it (15.461ms)
+✔ pending HIS rows display frozen source number or HIS fallback while PDF retains filename (20.5425ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 316.138125
+
+frontend/src/components/patient-records/RecordStatusBanner.dom.test.tsx
+✔ pending identity shows real received state and permits original reading (1.769208ms)
+✔ voided version keeps explicit recovery guidance (0.10575ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6.14025
+
+frontend/src/components/patient-records/PatientRecordM5BPage.dom.test.tsx
+✔ rapid switches keep one version across the workspace and drop stale responses (178.5725ms)
+✔ failed switch preserves the old version and historical banner links to default (31.494125ms)
+✔ void and restore wording is version scoped; conflict refreshes count before reconfirmation (55.232667ms)
+✔ old encounter link announces destination and offers navigation (6.537667ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 275.9545
+
+frontend/src/components/patient-records/PatientRecordUploadPage.dom.test.tsx
+✔ empty identity after upload polls until candidates appear without reload (193.950708ms)
+✔ hospital-unconfirmed append is selectable only after explicit confirmation; conflicts stay disabled (706.599ms)
+✔ admission-date append requires one in-app check for one or both warnings (707.382875ms)
+✔ HIS identity confirmation replays JSON fields without a PDF reader or fake page (32.070292ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1642.853708
+
+frontend/src/components/patient-records/RecordTableViewer.dom.test.tsx
+✔ defective tables show original text; sound tables show merged, blank and unknown cells (184.425875ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 192.221708
+
+frontend/src/components/patient-records/RecordWorkspace.dom.test.tsx
+✔ reading modes retain page and selected block; unsafe table markup stays inert; failed page retries (262.608958ms)
+✔ quality summary filters the page list without labelling reliable pages (26.178ms)
+✔ a source returns to comparison, selects its block, and calls the location callback (38.456959ms)
+✔ directory starts at its first block; search stays open across hits and separates empty from failure (49.948334ms)
+✔ page list uses coverage grade and the reading view shows its hint (15.640333ms)
+✔ comparison and transcription both show the scan origin of a selected text block (8.851ms)
+✔ snapshot workspace never mounts PDF page hooks or reader (4.311291ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 408.743
+
+frontend/src/components/patient-records/PatientRecordDetailPage.dom.test.tsx
+✔ missing records render a clean state and version guidance needs multiple versions (223.198792ms)
+✔ confirmed HIS version uses snapshot workspace with no skill entry (15.313292ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 240.981625
+
+frontend/src/components/skill-editor/useSkillEditorState.run-contract.test.ts
+  ✓ new policy inherits host budgets and old explicit limits round-trip
+  ✓ versionToEditorDraft extracts run_contract from skill_config
+  ✓ versionToEditorDraft hydrates explicit launch_contract when present
+  ✓ versionToEditorDraft hydrates entry_shell_policy and normalizes it by scope
+  ✓ versionToEditorDraft maps legacy general_run entry shell policy to chat for general skills
+  ✓ versionToEditorDraft preserves _rawSkillConfig for merge-safe saves
+  ✓ versionToEditorDraft hydrates platform authoring fields as first-class draft state
+  ✓ versionToEditorDraft extracts required_case_views / required_assets / derived_views
+  ✓ versionToEditorDraft removes optional/required derived view overlaps
+  ✓ versionToEditorDraft hydrates empty config with safe defaults
+  ✓ editorDraftToPayload includes merged skill_config (run_contract + config fields + preserved fields)
+  ✓ editorDraftToPayload removes legacy meta keys from _rawSkillConfig passthrough
+  ✓ editorDraftToPayload reflects run_contract mutations from SET_RUN_CONTRACT
+  ✓ editorDraftToPayload omits brand-new platform fields when draft keeps them undefined
+  ✓ applySkillScopeToDraft normalizes incompatible entry_shell_policy values
+  ✓ editorDraftToPayload preserves explicit null platform fields from hydrated legacy versions
+  ✓ applySkillScopeToDraft('general') clears required_case_views and forces general run_contract flags
+  ✓ applySkillScopeToDraft('case') restores case run_contract flags
+  ✓ createDefaultRunContract('case'): needs_case=true, supports_case_upload=true
+  ✓ createDefaultRunContract('general'): needs_case=false, supports_case_upload=false
+  ✓ createDefaultRunContract('unknown') falls back to case-like (aligned with backend infer_skill_scope)
+  ✓ createDefaultLaunchContract('general') defaults to chat
+  ✓ createDefaultLaunchContract('case', 'deep_agent') defaults to workspace
+  ✓ versionToEditorDraft preserves undefined section_schema as undefined (carry-forward)
+  ✓ versionToEditorDraft preserves explicit null section_schema as null (explicit clear)
+  ✓ versionToEditorDraft preserves object section_schema as object (override)
+  ✓ editorDraftToPayload omits undefined fields, sends null fields, sends object fields
+
+27 passed, 0 failed
+
+frontend/src/components/skill-editor/SandboxGatePanel.test.ts
+SandboxGatePanel tests:
+  ✓ LatestSandboxRun null → gate status is 'none'
+  ✓ LatestSandboxRun passed=true → gate status is 'passed'
+  ✓ LatestSandboxRun passed=false → gate status is 'failed'
+  ✓ LatestSandboxRun without test_file_id → no rerun button
+  ✓ SandboxRunResult type contract: all required fields present
+  ✓ Version switch should clear stale runResult (conceptual: component resets on prop change)
+
+6 passed, 0 failed
+
+frontend/src/components/skill-editor/MedicationTemplateOverview.dom.test.tsx
+PASS medication template resource description and effective runtime limits DOM
+
+frontend/src/components/skill-editor/useSkillEditorState.workflow-input.test.ts
+✔ workflow start fields remain visible in the professional editor with their exact declared types (0.975167ms)
+✔ existing prompt editor fields and unsupported raw schemas keep their original behavior (0.193125ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6.487042
+
+frontend/src/components/skill-editor/EnhancedFilePicker.folder-list.dom.test.tsx
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+Picker DOM passed: folder counts, 247/33 pagination, search, three categories, stale response and scroll constraints.
+
+frontend/src/components/skill-editor/external-write-test-state.ts
+
+frontend/src/components/skill-editor/EncounterTrialApprovalPanel.dom.test.tsx
+✓ catalog section shows encounter and all seven Python tool IDs
+✓ member sees report and permission copy, never an approval action
+✓ admin requires server permission and a valid trial
+✓ admin approval sends only exact skill/version/run IDs and shows receipt
+✓ optional admin note is sent and shown with the approved receipt
+✓ saved-version preview preserves encounter object in its request
+✓ approval API preserves old request shape and serializes optional trimmed note
+7 DOM contracts passed
+
+frontend/src/components/skill-editor/saved-version-preview.test.ts
+  ✓ saved-version preview is an explicit opt-in prop, never derived from ids
+  ✓ the saved general Workflow preview opts in
+  ✓ ordinary skills default to draft; encounter trials use the saved version
+  ✓ the saved-version target is limited to general_flexible default/deep_agent versions
+  ✓ a saved-version run fills the form from the saved input contract
+  ✓ switching test target remounts the runner so the previous result cannot linger
+  ✓ both editors honour the exact Version deep link Apply returns
+  ✓ the copy states that unsaved edits are excluded from a saved-version run
+  ✓ saved-version preview polling never uses the production general-tasks endpoint
+  ✓ cancel keeps using the existing preview endpoint
+  ✓ the client targets the owner-scoped studio preview route
+  ✓ a terminal failed preview shows the stable error code, not 'unavailable'
+  ✓ known authoring result codes map to actionable Chinese copy
+  ✓ prefixed and unknown codes stay informative
+  ✓ FastAPI object details are converted to render-safe text
+saved-version-preview tests: 15 passed, 0 failed
+
+frontend/src/components/skill-editor/TestRunner.supplements.dom.test.tsx
+L6 Studio DOM: roles, association, patient switch, reference separation and common request passed
+
+frontend/src/components/skill-editor/SkillResourcePanel.bundle.dom.test.tsx
+PASS bundle resource DOM: historical selection, version switch, error, draft/missing disable, general-only
+
+frontend/src/components/skill-editor/AgentExposureDiagnosticsPanel.test.tsx
+AgentExposureDiagnosticsPanel contract tests passed
+
+frontend/src/components/skill-editor/external-write-test-state.test.ts
+skill external write test-state tests passed
+
+frontend/src/components/skill-editor/archetypeBundle.test.ts
+Archetype bundle utility tests:
+  ✓ reads hydrated authoring_bundle first
+  ✓ falls back to raw authoring_bundle_json from version list responses
+  ✓ falls back to compiled_dsl archetype for tab visibility only
+  ✓ ignores invalid raw authoring bundle JSON
+
+4 passed, 0 failed
+
+frontend/src/components/skill-editor/external-operation-selection.test.ts
+external operation selection tests passed
+
+frontend/src/components/skill-editor/skillOverview.test.ts
+Skill overview mapper tests:
+  OK material runtime displays the host budget instead of the generic agent policy
+  OK maps default prompt skill to direct LLM overview
+  OK an unpublished version of a published skill is never labelled published
+  OK a published version of a published skill still reads as published
+  OK an unpublished version of an unpublished skill keeps the plain draft copy
+  OK null version maps to draft readiness without crashing
+  OK maps deep agent code-block skill without requiring a bundle
+  OK maps deep agent tool-runtime skill with bundle as sandbox tool execution
+  OK shows task progress as enabled only when policy enables it
+  OK marks missing tool-runtime bundle as a missing requirement
+  OK surfaces runtime validation failure without rewriting it as runnable
+  OK absent agent_policy_json renders policy-derived capabilities as unknown, not disabled
+  OK null or invalid agent_policy_json maps runtime limits to unknown, not disabled
+  OK clinical event task progress config is detectable but not effective
+  OK insurance appeal review type alone does not pretend yibao finalizer is detectable
+  OK run config overview uses can_run as readiness truth for members
+  OK run config overview uses backend block message when can_run is false
+  OK run config overview falls back to backend block reason
+  OK run config overview does not expose owner-only runtime policy capabilities
+  OK run config overview separates viewer permission from skill readiness
+
+20 passed, 0 failed
+
+frontend/src/components/skill-editor/workflow-mode/v2/table-review-call-skill.dom.test.tsx
+Table reviewer DOM: published skill selection, exact pin, grouped text mapping, concurrency, conclusion vocabulary passed
+
+frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-test-scope.test.ts
+workflow v2 test scope tests passed
+
+frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-diff.test.ts
+workflow v2 conversation diff tests passed
+
+frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-test-surface.test.ts
+  ✓ the workbench has a single run entry
+  ✓ run state comes from owner-scoped host facts, never from a browser bit
+  ✓ progress is read incrementally, not by re-downloading the trace
+  ✓ publish eligibility is a host fact, never a browser bit
+  ✓ a run reports its real scope, and a continuation is its own scope
+  ✓ continuing sends the failed run's identity, never executable values
+  ✓ external writes default to the sample and need a second confirmation
+  ✓ the write confirmation names the system, the action and the fields
+  ✓ failure recovery offers every frozen action, driven by the backend
+  ✓ both test scopes really exist and the selected one is target-scoped
+  ✓ test history is owner-scoped and reopenable
+  ✓ sources render only when the run adopted one
+  ✓ the step detail tabs are real, and there is a way to stop a run
+  ✓ publish is driven by the backend readiness projection
+  ✓ the publish success page renders server facts only
+  ✓ autosave never claims success it does not have
+  ✓ the business view edits for real
+  ✓ the canvas refuses an illegal gesture instead of saving it
+  ✓ there is no generic JSON editor anywhere in the inspector
+  ✓ a write step can never be configured to auto-retry
+workflow v2 test/publish surface contracts: 20 passed
+
+frontend/src/components/skill-editor/workflow-mode/v2/WorkflowV2LibraryEntry.dom.test.tsx
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+Workflow V2 library entry DOM: 11 scenarios passed; only explicit admin publish writes
+
+frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-run.test.ts
+workflow v2 run projection tests passed
+
+frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-reorder.test.ts
+workflow v2 reorder tests passed
+
+frontend/src/components/skill-editor/workflow-mode/v2/WorkflowPublishFeedback.dom.test.tsx
+✔ publish receipt formats ISO as local date and retains missing or invalid timestamp fallback (44.850625ms)
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+✔ real editor publish uses existing timed toast and expires across detail/chat navigation even with hover (66.165667ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 113.85925
+
+frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-copy.test.ts
+workflow v2 copy tests passed (45 node error codes)
+
+frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-publish.test.ts
+workflow v2 publish gate tests passed
+
+frontend/src/components/skill-editor/workflow-mode/v2/WorkflowV2CallContract.dom.test.tsx
+WorkflowV2CallContract DOM: 5 checks passed
+
+frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-definition.test.ts
+workflow v2 definition tests passed
+
+frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-history.test.ts
+workflow v2 read-only history tests passed
+
+frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-catalog.test.ts
+workflow v2 catalog agreement tests passed (17 node types)
+
+frontend/src/components/skills/SkillDetailPage.dom.test.tsx
+✔ three primary tabs, readonly text and manifest-only binary (83.382292ms)
+✔ copied binary displays exact-version hash and origin without a source-file preview (22.787917ms)
+✔ same-name version options include distinct times and publication states in both selectors (48.348292ms)
+✔ same-name versions saved within one minute remain distinguishable in both selectors (18.815083ms)
+✔ version switching ignores late resource and run responses, resets page and preview (44.655917ms)
+✔ exact selected version is downloaded; unpublished directory has no false download (18.669041ms)
+✔ professional edit is exact-version and route/role/flag aware (29.981167ms)
+✔ nonowner summary has no text preview or export; runs retain permission error (13.397792ms)
+✔ versions use table, switch files, and compare the two exact published snapshots (17.13225ms)
+✔ production requests filter exact IDs with pagination and result links preserve return (13.733583ms)
+✔ trial is separate, exact, owner-bound and renders the persisted failure (19.627542ms)
+✔ trial permission failure and missing files are explicit empty states (13.141375ms)
+✔ invalid version and detail load failure never substitute a different version (6.256ms)
+✔ legacy edit forwards only version, supported tab and safe return for general/clinical/workflow (217.316667ms)
+✔ studio has one default ability card, separate professional mode and unchanged workflow deep link (30.881333ms)
+✔ empty production records are explicit and do not offer fabricated results (20.370667ms)
+✔ real frontend clients serialize both exact resource and run filters (0.602292ms)
+✔ workflow detail uses fixed display, exact trial and unchanged exact formal history (28.094625ms)
+✔ workflow public reader gets minimal fixed dependency display without private trials (10.169167ms)
+✔ workflow trial wrong version is refused without borrowing another result (15.713666ms)
+✔ real general-category workflow defaults to readonly steps and reads durable trial without form pointer (19.910541ms)
+✔ general-category workflow public reader sees steps but never private studio history (8.959916ms)
+✔ workflow trial access failure is explicit without borrowing a result (19.58925ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 725.728125
+
+frontend/src/lib/branding-admin-state.test.ts
+branding admin upload state tests passed
+
+frontend/src/lib/chat-pi-runtime.test.ts
+Pi Chat runtime API tests passed
+
+frontend/src/lib/messageBlocks.test.ts
+messageBlocks tests:
+  ✓ text-only assistant message produces one text block
+  ✓ user text-only message stays text-only and does not parse artifacts
+  ✓ complete artifact text produces text/artifact/text sequence when enabled
+  ✓ artifact parsing disabled produces one text block
+  ✓ streaming incomplete artifact produces one streaming pre text block
+  ✓ tool invocation produces one tool block with parsed progress
+  ✓ hidden pinned run produces an explicit skipped tool block
+  ✓ missing or invalid tool result JSON still produces a safe tool block
+  ✓ artifact meta id wins over live temp id
+  ✓ hasBackendArtifact=true permits artifact parsing
+  ✓ latest live assistant message permits artifact parsing when not initial history
+  ✓ latest assistant message from initial history does not parse without backend artifact
+  ✓ neither backend artifact nor latest-live condition means no artifact parsing
+  ✓ [text, tool, text] only parses the final text after all tools
+  ✓ [text, text] only parses the final text part
+  ✓ earlier text parts before tool invocations never parse artifacts
+  ✓ output order preserves current message part order
+  ✓ multiple artifact metas preserve current first-meta behavior for inline artifacts
+  ✓ exact duplicate default_agent output is marked as artifact-backed duplicate candidate
+  ✓ duplicate text is suppressed only after a visible artifact entry is emitted
+  ✓ primary artifact entry requires default_agent, completion, and panel handler
+  ✓ long text job_run artifact can be a default_agent primary entry without enabling run_skill primary entry
+  ✓ producer answer projection marks matching primary artifact candidate for auto-open
+  ✓ producer-selected short multiline markdown can be a default_agent primary entry
+  ✓ file_summary projection does not create a short markdown primary entry
+  ✓ rich projection creates a default_agent primary entry even with fallback files
+  ✓ producer answer projection must match the primary artifact id
+  ✓ primary artifact entry is exposed for complete supported output
+  ✓ normalized-whitespace duplicate is marked without collapsing semantic text
+  ✓ derive marks normalized-whitespace duplicate candidates
+  ✓ near-duplicate text is not marked as duplicate
+  ✓ duplicate candidates only match tool outputs before the text part
+  ✓ missing artifact meta means no duplicate candidate
+  ✓ multiple artifact metas without producer selection means no primary artifact candidate
+  ✓ multiple artifact metas can use producer-selected primary artifact
+  ✓ empty artifact id means no primary artifact candidate
+  ✓ competing generated files mean no primary artifact candidate
+  ✓ primary artifact candidate requires panel data that can open the output
+  ✓ fallback content without parts produces one text block
+  ✓ fallback streaming content with raw artifact keeps old markdown path
+
+40 passed, 0 failed
+
+frontend/src/lib/clinical-reviewer-update.test.ts
+✔ revocation happens before a role downgrade (1.029959ms)
+✔ grant happens only after the profile update succeeds (0.063958ms)
+✔ a failed profile update never grants reviewer privilege (0.163333ms)
+✔ a failed revocation prevents the role downgrade (0.062125ms)
+✔ unchanged responsibility only updates the user profile (0.048208ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5.911583
+
+frontend/src/lib/document-grounded-chat.test.ts
+Document grounded chat adapter tests:
+  ✓ ordinary chat messages never become document answer envelopes
+  ✓ persisted document answer uses the backend message id
+  ✓ persisted controlled excerpt uses its exact committed message identity
+  ✓ persisted limited explanation is hydrated only from the committed version
+  ✓ isolated-review publication v2 is hydrated from the committed message
+  ✓ workset review v3 publications hydrate exact single and multi-document versions
+  ✓ live data part requires an explicit backend message id
+  ✓ copy text preserves both reviewed conclusion and verified source
+  ✓ contract validation failure is never copied as document not found
+  ✓ evidence review copies a review instruction instead of a conclusion
+  ✓ source-only document sessions keep the document answer rendering path
+  ✓ direct controlled sessions recover page context from the active frozen contract
+  ✓ multi-document answers preserve document and version grouping
+  ✓ reviewer page no longer contains the global latest-message feedback footer
+  ✓ controlled evidence publications retain per-message feedback and export controls
+  ✓ every modern V2 status survives the persisted-message type guard
+  ✓ a V2 source ref carries its validated excerpt and owning document
+  ✓ a modern direct answer copies its answer text, not the not-found copy
+  ✓ persisted model-general answers keep their distinct origin
+  ✓ mixed ordinary and QFO messages keep their body while exposing evidence actions
+  ✓ publication and multiple-publication statuses do not assert an answer or whole-source absence
+21 passed, 0 failed
+
+frontend/src/lib/authoring-form-analysis-api.test.ts
+✔ initialization sends only saved revision, request and selected ability sections (17.541666ms)
+✔ target/manual retry sends exact attempt without chaining targets (0.284084ms)
+✔ query bypasses cache and cancellation calls the server lifecycle (0.233375ms)
+✔ stale and ability/workflow boundary remain explicit (0.152625ms)
+✔ 409, expiry, platform and service errors do not cause automatic model retries (0.587584ms)
+✔ workflow refusal never silently changes the requested mode (0.139959ms)
+✔ annotation contract preserves quote, UTF16 coordinates and host authority (0.058208ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23.622167
+
+frontend/src/lib/content-validation.test.ts
+✔ single uses exact version, user inputs and target files without route/budget overrides (20.321459ms)
+✔ stuck stream does not block persisted proof or lose run ID (0.334125ms)
+✔ missing run ID and persisted failure cannot become proof (0.427833ms)
+✔ timeout preserves ID; retry polls that ID without a second POST (0.218792ms)
+✔ workflow accepts prepared file and mapping; cancellation only stops waiting (0.325875ms)
+✔ batch preparation uses existing official deployment endpoint (0.148459ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33.095875
+
+frontend/src/lib/capability-library-presenter.test.ts
+capability library presenter tests passed
+
+frontend/src/lib/patient-record-reading.test.ts
+✔ page coordinates use the 2x PNG scale and keep the same CSS position (1.13375ms)
+✔ table HTML is reduced to escaped cell text and structural spans (24.902625ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 36.455542
+
+frontend/src/lib/branding.test.ts
+branding normalization tests passed
+
+frontend/src/lib/run-skill-artifacts.test.ts
+run-skill-artifacts tests:
+  ✓ parseRunSkillResult parses JSON strings
+  ✓ sessionFilesFromRunSkillResult reads the stable child-file contract
+  ✓ sessionFilesFromRunSkillResult supports persisted legacy terminal traces
+  ✓ isStoredHtmlArtifact accepts stored html payloads
+  ✓ buildRunSkillPanelData returns stored artifact payload for stored html
+  ✓ buildRunSkillPanelData returns markdown payload for markdown output
+  ✓ buildRunSkillPanelData returns null for plain text output
+  ✓ buildRunSkillPanelData returns text panel only for long text with a single text job_run meta
+  ✓ buildRunSkillPanelData rejects unsafe text artifact candidates
+  ✓ buildRunSkillAutoOpenPanelData preserves old auto-open surface and excludes text
+  ✓ producer-selected helper opens short multiline markdown without widening shared helpers
+  ✓ producer-selected helper accepts a primary meta among multiple artifact metas
+  ✓ producer-selected helper rejects file summaries, mismatches, and competing files
+  ✓ rich producer-selected helper builds a rich panel from validated projection
+  ✓ rich file panel data carries source file download target
+  ✓ finish rich projection normalizes raw entries and derives capabilities
+  ✓ rich producer-selected helper rejects artifact id mismatch
+  ✓ getRunSkillOutputDisplayType treats plain text output as directly displayable
+  ✓ formatArtifactSize formats kilobytes and ignores empty values
+  ✓ isHiddenPinnedRunSkillPart only hides pinned run_skill parts followed by text
+  ✓ collectHiddenPinnedRunDownloads extracts artifacts from hidden pinned run_skill results
+  ✓ collectHiddenPinnedRunDownloads dedupes by run and path or name
+  ✓ collectHiddenPinnedRunDownloads ignores visible, incomplete, or fileless tool results
+  ✓ buildRunSkillPanelData propagates artifactId/currentVersion/editable from artifact_metas
+
+24 passed, 0 failed
+
+frontend/src/lib/assistantTurnView.test.ts
+assistantTurnView tests:
+  ✓ plain is only pure text without tools, warnings, artifacts, or activity
+  ✓ default agent chat_inline keeps full body and does not promote artifact payload
+  ✓ Pi compact terminal promotes the unique following Markdown text without summary or duplication
+  ✓ successful Pi terminal owns the turn after intermediate tool failures
+  ✓ Pi compact terminal fails closed when canonical text ownership is ambiguous
+  ✓ Pi compact terminal never promotes adjacent text beside artifact or panel surfaces
+  ✓ Pi compact terminal failure or incomplete receipts never expose adjacent assistant text
+  ✓ short default agent chat_inline text renders once without a derived summary
+  ✓ registered child file keeps chat text and adds a session-files action
+  ✓ short structured chat_inline markdown does not add a stripped list summary
+  ✓ legacy default agent short reply stays inline without result or diagnostics chrome
+  ✓ default agent artifact with trace warning becomes partial success and consumes text/tool
+  ✓ artifact summary does not repeat a full structured markdown body
+  ✓ inactive historical stale running is cleared before terminal failed status
+  ✓ active stale running does not override terminal failed trace
+  ✓ short text with failed tool event is text_result instead of plain
+  ✓ run_skill formatted text without artifact keeps full output in turn body
+  ✓ hidden pinned downloads are consumed by stable run/path keys
+  ✓ hidden pinned producer result prevents compact adjacent text promotion
+  ✓ running live preview can produce a live auto-open candidate
+  ✓ finalized live preview replaces the currently open live panel
+  ✓ finalized live preview does not auto-open persisted panel when live panel was not open
+  ✓ single artifact with open download and save actions remains artifact_result
+  ✓ rich artifact panel and same fallback file count as one result unit
+  ✓ result unit key priority is stable across panel artifact and run file identities
+  ✓ generic artifact display titles are suppressed
+  ✓ cancelled with a usable result is partial_success with cancelled flag
+  ✓ unknown tools are consumed into the single diagnostics projection
+  ✓ inline artifact is consumed as the only result-group primary content
+  ✓ distinct files remain visible while matching panel and fallback identities merge
+  ✓ failed without usable content becomes the failure primary content
+  ✓ terminal capability unavailability is shown as one terminal summary, not partial-step failure
+  ✓ a recovered protocol incident keeps the turn successful and shows one neutral detail
+  ✓ an exact failed tool retry that later succeeds does not mark the final result partial
+  ✓ a later success with different tool arguments does not hide the earlier failure
+  ✓ two protocol incidents keep only the unrecovered one red
+  ✓ a legacy protocol incident without an id stays a reported partial success
+  ✓ a recovered incident and a legacy no-id incident together stay reported
+  ✓ legacy round-counter copy never reaches Chat activity details
+  ✓ capacity rejection renders actionable notice from live or reloaded compact receipt
+40 passed, 0 failed
+
+frontend/src/lib/external-facade.test.ts
+  ✓ readiness labels match admin statuses
+  ✓ only ready resolver output can create exposure
+  ✓ file task curl uses multipart and timeout guidance
+  ✓ case review curl uses structured case fields instead of input_text
+  ✓ case review curl falls back to the current skill name
+  ✓ clinical prescription review curl uses records json and no file upload
+  ✓ case review setup controls collect kb_doc_ids into admin runtime_options
+  ✗ external api management page uses batch list readiness instead of per-row resolver calls
+    AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /getExternalExposureReadiness\(/. Input:
+
+'"use client";\n' +
+  '\n' +
+  'import Link from "next/link";\n' +
+  'import { useRouter, useSearchParams } from "next/navigation";\n' +
+  'import { useEffect, useMemo, useState } from "react";\n' +
+  'import { KeyRound, Loader2, RefreshCcw, Search, Settings2, ShieldAlert, Wrench } from "lucide-react";\n' +
+  'import { toast } from "sonner";\n' +
+  'import {\n' +
+  '  cleanupExternalArtifactOrphans,\n' +
+  '  failAdminExternalRun,\n' +
+  '  getAdminExternalExposure,\n' +
+  '  getExternalExposureReadiness,\n' +
+  '  inspectAdminExternalRun,\n' +
+  '  listAdminExternalExposures,\n' +
+  '  listAdminExternalRuns,\n' +
+  '  listExternalExposureReadiness,\n' +
+  '  retryAdminExternalRun,\n' +
+  '  rotateAdminExternalExposureKey,\n' +
+  '  updateAdminExternalExposure,\n' +
+  '  type AdminExternalExposure,\n' +
+  '  type AdminExternalRunInspection,\n' +
+  '  type AdminExternalRunSummary,\n' +
+  '  type ExternalExposureReadiness,\n' +
+  '} from "@/lib/api";\n' +
+  'import { ExternalRunResultView } from "@/components/external-runs/ExternalRunResultView";\n' +
+  'import { externalReadinessLabel, filePolicySummary } from "@/lib/external-facade";\n' +
+  'import { getStatusLabel } from "@/lib/i18n/status-map";\n' +
+  'import { Header } from "@/components/layout/header";\n' +
+  'import { Main } from "@/components/layout/main";\n' +
+  'import { PageSectionCard } from "@/components/shared/PageSectionCard";\n' +
+  'import { SectionSkeleton } from "@/components/shared/SectionSkeleton";\n' +
+  'import { EmptyState } from "@/components/shared/EmptyState";\n' +
+  'import { ListToolbar } from "@/components/shared/ListToolbar";\n' +
+  'import { Button } from "@/components/ui/button";\n' +
+  'import { Badge } from "@/components/ui/badge";\n' +
+  'import { Input } from "@/components/ui/input";\n' +
+  'import { Label } from "@/components/ui/label";\n' +
+  'import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";\n' +
+  'import { Textarea } from "@/components/ui/textarea";\n' +
+  'import {\n' +
+  '  Select,\n' +
+  '  SelectContent,\n' +
+  '  SelectItem,\n' +
+  '  SelectTrigger,\n' +
+  '  SelectValue,\n' +
+  '} from "@/components/ui/select";\n' +
+  'import {\n' +
+  '  Table,\n' +
+  '  TableBody,\n' +
+  '  TableCell,\n' +
+  '  TableHead,\n' +
+  '  TableHeader,\n' +
+  '  TableRow,\n' +
+  '} from "@/components/ui/table";\n' +
+  '\n' +
+  'const STATUS_OPTIONS = [\n' +
+  '  { value: "__all__", label: "全部状态" },\n' +
+  '  { value: "ready", label: "可开放" },\n' +
+  '  { value: "setup_required", label: "需配置" },\n' +
+  '  { value: "blocked", label: "已阻断" },\n' +
+  '  { value: "unsupported", label: "暂不支持" },\n' +
+  '];\n' +
+  '\n' +
+  'const EXPOSURE_STATUS_OPTIONS = [\n' +
+  '  { value: "__all__", label: "全部配置" },\n' +
+  '  { value: "active", label: "已启用" },\n' +
+  '  { value: "suspended", label: "已暂停" },\n' +
+  '  { value: "archived", label: "已归档" },\n' +
+  '];\n' +
+  '\n' +
+  'const RUN_STATUS_OPTIONS = [\n' +
+  '  { value: "__all__", label: "全部运行" },\n' +
+  '  { value: "accepted", label: "已受理" },\n' +
+  '  { value: "running", label: "运行中" },\n' +
+  '  { value: "succeeded", label: "已完成" },\n' +
+  '  { value: "failed", label: "失败" },\n' +
+  '  { value: "cancelled", label: "已取消" },\n' +
+  '];\n' +
+  '\n' +
+  'function readinessBadgeVariant(status: string | null | undefined): "default" | "secondary" | "destructive" | "outline" | "success" {\n' +
+  '  switch (status) {\n' +
+  '    case "ready":\n' +
+  '      return "success";\n' +
+  '    case "setup_required":\n' +
+  '      return "default";\n' +
+  '    case "blocked":\n' +
+  '      return "secondary";\n' +
+  '    case "unsupported":\n' +
+  '      return "outline";\n' +
+  '    default:\n' +
+  '      return "secondary";\n' +
+  '  }\n' +
+  '}\n' +
+  '\n' +
+  'function runBadgeVariant(status: string | null | undefined): "default" | "secondary" | "destructive" | "outline" | "success" {\n' +
+  '  switch (status) {\n' +
+  '    case "succeeded":\n' +
+  '      return "success";\n' +
+  '    case "failed":\n' +
+  '      return "destructive";\n' +
+  '    case "cancelled":\n' +
+  '      return "outline";\n' +
+  '    case "running":\n' +
+  '      return "default";\n' +
+  '    default:\n' +
+  '      return "secondary";\n' +
+  '  }\n' +
+  '}\n' +
+  '\n' +
+  'function blockerText(item: ExternalExposureReadiness): string {\n' +
+  '  const blockers = item.blockers ?? [];\n' +
+  '  if (!blockers.length) return "-";\n' +
+  '  return blockers\n' +
+  '    .map((blocker) => {\n' +
+  '      const setup = blocker.setup_fields?.length ? ` 需配置：${blocker.setup_fields.join(", ")}。` : "";\n' +
+  '      return `${blocker.code}: ${blocker.message}${setup}`;\n' +
+  '    })\n' +
+  '    .join("\\n");\n' +
+  '}\n' +
+  '\n' +
+  'function formatJson(value: unknown): string {\n' +
+  '  return JSON.stringify(value ?? {}, null, 2);\n' +
+  '}\n' +
+  '\n' +
+  'function fieldText(value: unknown): string {\n' +
+  '  if (value === null || value === undefined || value === "") return "-";\n' +
+  '  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);\n' +
+  '  return JSON.stringify(value);\n' +
+  '}\n' +
+  '\n' +
+  'function internalRunHref(internal: Record<string, unknown> | null | undefined): string | null {\n' +
+  '  const kind = String(internal?.kind || "");\n' +
+  '  const runId = String(internal?.run_id || "");\n' +
+  '  if (!runId) return null;\n' +
+  '  if (kind === "review_run") return `/reviews/${encodeURIComponent(runId)}`;\n' +
+  '  if (kind === "general_run") return `/skill-runs/${encodeURIComponent(runId)}`;\n' +
+  '  return null;\n' +
+  '}\n' +
+  '\n' +
+  'function parseJsonObject(value: string, label: string): Record<string, unknown> {\n' +
+  '  const parsed = JSON.parse(value || "{}");\n' +
+  '  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {\n' +
+  '    throw new Error(`${label} 必须是 JSON 对象。`);\n' +
+  '  }\n' +
+  '  return parsed as Record<string, unknown>;\n' +
+  '}\n' +
+  '\n' +
+  'function safeParseJsonObject(value: string): Record<string, unknown> {\n' +
+  '  try {\n' +
+  '    return parseJsonObject(value, "JSON");\n' +
+  '  } catch {\n' +
+  '    return {};\n' +
+  '  }\n' +
+  '}\n' +
+  '\n' +
+  'function formatExistingExposure(item: ExternalExposureReadiness): string {\n' +
+  '  const exposure = item.existing_exposure;\n' +
+  '  if (!exposure) return "-";\n' +
+  '  const key = exposure.active_key_prefix ? ` · 密钥 ${exposure.active_key_prefix}` : "";\n' +
+  '  return `${getStatusLabel(exposure.status || "")} · ${exposure.external_skill_id || "-"}${key}`;\n' +
+  '}\n' +
+  '\n' +
+  'export default function ExternalApisPage(): JSX.Element {\n' +
+  '  const router = useRouter();\n' +
+  '  const searchParams = useSearchParams();\n' +
+  '  const initialTenantId = searchParams.get("tenant_id") ?? "";\n' +
+  '  const initialRunStatus = searchParams.get("status") ?? "__all__";\n' +
+  '  const initialExternalSkillId = searchParams.get("external_skill_id") ?? "";\n' +
+  '  const initialSkillId = searchParams.get("skill_id") ?? "";\n' +
+  '  // 「通过接口调用（开发者）」 hands over one exact published version. The page\n' +
+  "  // reads that version's own readiness instead of hoping it appears in the list.\n" +
+  '  const handoffSkillVersionId = searchParams.get("skill_version_id") ?? "";\n' +
+  '  const initialExposureId = searchParams.get("exposure_id") ?? "";\n' +
+  '  const initialCreatedFrom = searchParams.get("created_from") ?? "";\n' +
+  '  const initialCreatedTo = searchParams.get("created_to") ?? "";\n' +
+  '  const [items, setItems] = useState<ExternalExposureReadiness[]>([]);\n' +
+  '  const [loading, setLoading] = useState(false);\n' +
+  '  const [tenantId, setTenantId] = useState(initialTenantId);\n' +
+  '  const [tenantIdDraft, setTenantIdDraft] = useState(initialTenantId);\n' +
+  '  const [capabilityType, setCapabilityType] = useState("__all__");\n' +
+  '  const [status, setStatus] = useState("__all__");\n' +
+  '  const [profile, setProfile] = useState("__all__");\n' +
+  '  const [searchDraft, setSearchDraft] = useState("");\n' +
+  '  const [search, setSearch] = useState("");\n' +
+  '  const [exposures, setExposures] = useState<AdminExternalExposure[]>([]);\n' +
+  '  const [exposuresLoading, setExposuresLoading] = useState(false);\n' +
+  '  const [exposureStatus, setExposureStatus] = useState("__all__");\n' +
+  '  const [selectedExposure, setSelectedExposure] = useState<AdminExternalExposure | null>(null);\n' +
+  '  const [exposureDisplayName, setExposureDisplayName] = useState("");\n' +
+  '  const [exposureEditStatus, setExposureEditStatus] = useState("active");\n' +
+  '  const [exposureFilePolicyJson, setExposureFilePolicyJson] = useState("{}");\n' +
+  '  const [exposureRuntimeOptionsJson, setExposureRuntimeOptionsJson] = useState("{}");\n' +
+  '  const [savingExposure, setSavingExposure] = useState(false);\n' +
+  '  const [rotatingExposureId, setRotatingExposureId] = useState<string | null>(null);\n' +
+  '  const [rotatedKey, setRotatedKey] = useState<string | null>(null);\n' +
+  '  const [runs, setRuns] = useState<AdminExternalRunSummary[]>([]);\n' +
+  '  const [runsLoading, setRunsLoading] = useState(false);\n' +
+  '  const [runStatus, setRunStatus] = useState(initialRunStatus || "__all__");\n' +
+  '  const [runExternalSkillId, setRunExternalSkillId] = useState(initialExternalSkillId);\n' +
+  '  const [runSkillId, setRunSkillId] = useState(initialSkillId);\n' +
+  '  const [runExposureId, setRunExposureId] = useState(initialExposureId);\n' +
+  '  const [runCreatedFrom, setRunCreatedFrom] = useState(initialCreatedFrom);\n' +
+  '  const [runCreatedTo, setRunCreatedTo] = useState(initialCreatedTo);\n' +
+  '  const [selectedRun, setSelectedRun] = useState<AdminExternalRunInspection | null>(null);\n' +
+  '  const [runActionLoading, setRunActionLoading] = useState<"inspect" | "fail" | "retry" | null>(null);\n' +
+  '  const [failReason, setFailReason] = useState("管理员手动标记失败");\n' +
+  '  const [janitorRunning, setJanitorRunning] = useState(false);\n' +
+  '  const [janitorDryRunDone, setJanitorDryRunDone] = useState(false);\n' +
+  '  const [janitorResult, setJanitorResult] = useState<Record<string, unknown> | null>(null);\n' +
+  '  const filePolicyDraft = useMemo(() => safeParseJsonObject(exposureFilePolicyJson), [exposureFilePolicyJson]);\n' +
+  '  const [pinnedReadiness, setPinnedReadiness] = useState<ExternalExposureReadiness | null>(null);\n' +
+  '  const [pinnedReadinessError, setPinnedReadinessError] = useState<string | null>(null);\n' +
+  '\n' +
+  '  async function load(): Promise<void> {\n' +
+  '    setLoading(true);\n' +
+  '    try {\n' +
+  '      const result = await listExternalExposureReadiness({\n' +
+  '        tenant_id: tenantId.trim() || undefined,\n' +
+  '        capability_type: capabilityType === "__all__" ? undefined : capabilityType,\n' +
+  '        status: status === "__all__" ? undefined : status,\n' +
+  '        profile: profile === "__all__" ? undefined : profile,\n' +
+  '        search: search.trim() || undefined,\n' +
+  '        limit: 100,\n' +
+  '      });\n' +
+  '      setItems(result.items);\n' +
+  '    } catch (error) {\n' +
+  '      toast.error(error instanceof Error ? error.message : "加载外部 API 候选失败");\n' +
+  '    } finally {\n' +
+  '      setLoading(false);\n' +
+  '    }\n' +
+  '  }\n' +
+  '\n' +
+  '  async function loadExposures(): Promise<void> {\n' +
+  '    setExposuresLoading(true);\n' +
+  '    try {\n' +
+  '      const result = await listAdminExternalExposures({\n' +
+  '        tenant_id: tenantId.trim() || undefined,\n' +
+  '        status: exposureStatus === "__all__" ? undefined : exposureStatus,\n' +
+  '      });\n' +
+  '      setExposures(result.exposures);\n' +
+  '      setSelectedExposure((current) => {\n' +
+  '        if (!current) return current;\n' +
+  '        return result.exposures.find((item) => item.exposure_id === current.exposure_id) ?? null;\n' +
+  '      });\n' +
+  '    } catch (error) {\n' +
+  '      toast'... 46669 more characters
+
+  ✓ api client exposes batch readiness endpoints
+  ✓ api client exposes admin run operations for external facade support
+  ✓ external api management surfaces exposures, recent runs, and ops actions
+  ✓ skill detail external api panel wires current-run repair and caller cancel
+  ✓ external run result debug string strips unsafe keys at any depth
+  ✓ case review helpers do not assume risk bucket keys or non-empty findings
+  ✓ case review evidence helpers show KB provenance before table cells and hide empty shells
+  ✓ record findings helpers match PPI-Single result shape
+  ✓ external run result view routes record_findings_v1 to the rich renderer
+  ✓ chart skill workbench exposes external api setup dialog
+  ✓ skill editor invalid tab query falls back to prompt
+  ✓ skill resources overview exposes full resource lists
+  ✓ sidebar exposes the external api management page
+  ✓ cancel guarantee with no compute cancellation recommends 300 seconds
+  ✓ file policy summary is human-readable
+
+22 passed, 1 failed
+
+frontend/src/lib/patient-records.test.ts
+✔ conflicting recognized numbers require a choice; single values are preselected (1.090333ms)
+✔ manual addition and recognized correction require a basis (0.077791ms)
+✔ parser coordinates highlight the right area after page rotation (0.123875ms)
+✔ list filters round trip without putting search text in the URL (0.27825ms)
+✔ HIS return URLs preserve tab and pagination without source filter values (0.065584ms)
+✔ both navigation branches expose records to standard users only (0.130667ms)
+✔ chat first cannot enter any record route; viewer can read but cannot write (0.654167ms)
+✔ patient display uses record number and hospital when name is absent (0.1115ms)
+✔ voiding the only active version explains that the record will be hidden (0.092291ms)
+✔ numbers confirmed by several versions are shown once (0.095125ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7.569542
+
+frontend/src/lib/skill-assets.test.ts
+skill-assets helpers passed
+
+frontend/src/lib/agent-catalog-presenter.test.ts
+agent catalog presenter tests passed
+
+frontend/src/lib/knowledge-source-preview.test.ts
+knowledge-source-preview tests:
+  ✓ chatKnowledgeSourceOwner rejects a missing session id
+  ✓ chatKnowledgeSourceOwner rejects a missing message id
+  ✓ chatKnowledgeSourceOwner rejects whitespace-only ids
+  ✓ chatKnowledgeSourceOwner rejects non-string ids
+  ✓ chatKnowledgeSourceOwner trims and accepts well-formed ids
+  ✓ generalRunKnowledgeSourceOwner rejects a missing run id
+  ✓ generalRunKnowledgeSourceOwner accepts a well-formed run id
+  ✓ skillRunKnowledgeSourceOwner rejects a missing run id
+  ✓ skillRunKnowledgeSourceOwner accepts a well-formed run id
+  ✓ runSkillResultKnowledgeSourceOwner is null for a missing result
+  ✓ runSkillResultKnowledgeSourceOwner is null when neither id is present
+  ✓ runSkillResultKnowledgeSourceOwner falls back to the result's own run id
+  ✓ runSkillResultKnowledgeSourceOwner prefers a named child run id
+  ✓ runSkillResultKnowledgeSourceOwner falls back when the child run id is blank
+  ✓ runSkillResultKnowledgeSourceOwner uses the child id alone when the run id is absent
+  ✓ knowledgeSourceDownloadUrl dispatches to the chat endpoint
+  ✓ knowledgeSourceDownloadUrl dispatches to the general-run endpoint
+  ✓ knowledgeSourceDownloadUrl dispatches to the skill-run endpoint
+  ✓ knowledgeSourceDownloadUrl encodes a source ref that needs escaping
+  ✓ fetchKnowledgeSourceMeta calls the chat meta endpoint for a chat owner
+  ✓ fetchKnowledgeSourceMeta calls the general-run meta endpoint for a general_run owner
+  ✓ fetchKnowledgeSourceMeta calls the skill-run meta endpoint for a skill_run owner
+  ✓ downloadKnowledgeSource calls the exact download URL for its owner
+  ✓ knowledgeSourceErrorText maps a 404 to the fixed unavailable copy
+  ✓ knowledgeSourceErrorText does not treat a non-404 status as unavailable
+  ✓ knowledgeSourceErrorText falls back to the fixed failure copy for a non-Error
+  ✓ fetchKnowledgeSourceMeta's 404 rejection maps to the unavailable copy
+
+27 passed, 0 failed
+
+frontend/src/lib/clinical-reviewer-ui.test.ts
+clinical reviewer UI wiring tests passed
+✔ authenticated user state preserves the clinical reviewer responsibility (0.469375ms)
+✔ user management exposes an audited clinical reviewer assignment (0.115709ms)
+✔ viewer is presented as a read-only user and cannot be a clinical reviewer (0.039417ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5.123
+
+frontend/src/lib/authoring-form-api.test.ts
+✔ create transports partial raw form and six asset roles without model or owner fields (17.527167ms)
+✔ list is paginated and reads do not use browser cache or session ids (0.469458ms)
+✔ update preserves raw strings and sends expected_revision (0.156125ms)
+✔ 409 and 422 propagate without retrying or changing caller input (0.39625ms)
+✔ archive transports CAS and never targets library deletion (0.144917ms)
+✔ prepare and generate bind the saved revision, checks review and explicit mode (0.236792ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23.360208
+
+frontend/src/lib/skill-run-display.test.ts
+

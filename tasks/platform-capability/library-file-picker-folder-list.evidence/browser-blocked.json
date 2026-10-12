@@ -1,0 +1,9 @@
+{
+  "result": "blocked",
+  "cli": "playwright-cli",
+  "fixture_url": "http://127.0.0.1:18321",
+  "launch_result": "Sandbox rejected Chrome launch: SIGABRT; process control EPERM",
+  "computer_use_browser_inventory": [],
+  "verified": "DOM behavior and scroll/flex constraints only",
+  "not_verified": "actual clientHeight/scrollHeight and last-row/pagination geometry"
+}

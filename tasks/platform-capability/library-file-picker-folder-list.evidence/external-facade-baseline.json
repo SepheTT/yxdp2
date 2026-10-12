@@ -1,0 +1,6 @@
+{
+  "file": "frontend/src/app/(admin)/external-apis/page.tsx",
+  "identical_to_HEAD": true,
+  "sha256": "315bdf445247ce11229c402d02224093b4a592f24568b454b4da6815a5a46b0f",
+  "base_contains_per_row_readiness_call": true
+}
