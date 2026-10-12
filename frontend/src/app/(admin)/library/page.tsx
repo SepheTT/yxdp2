@@ -65,7 +65,7 @@ export default function LibraryPage() {
       ? initialCategory
       : "my_files",
   );
-  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(searchParams.get("folder_id"));
   const [selectedScope, setSelectedScope] = useState<string | null>(
     initialScope === "system" ? "system" : "user",
   );
@@ -128,7 +128,7 @@ export default function LibraryPage() {
         : "my_files",
     );
     setSelectedScope(nextScope === "system" ? "system" : "user");
-    setSelectedFolderId(null);
+    setSelectedFolderId(params.get("folder_id"));
     setSelectedFolderOwner(undefined);
     selectFile(null);
   }, [searchParamString]);
@@ -584,6 +584,8 @@ export default function LibraryPage() {
               ) : null}
             </div>
             <FileTable
+              currentUserId={canManage ? user?.user_id : undefined}
+              isAdmin={isAdmin}
               category={activeCategory}
               folderId={selectedFolderId}
               scope={isMyFilesTab || isSystemKbTab ? selectedScope : null}

@@ -75,14 +75,16 @@ async function run() {
   assert.ok(fileInput instanceof dom.window.HTMLInputElement);
   assert.ok(view.getByRole("button", { name: /^选择文件$/ }));
   assert.ok(view.getByRole("button", { name: "选择文件夹（仅目录）" }));
+  for (const name of ["指南", "论文", "共识", "制度", "其他", "药品说明书"]) assert.ok(view.getByRole("button", { name }));
+  assert.equal(view.getByRole("button", { name: "其他" }).getAttribute("aria-pressed"), "true");
   // Every file-type option, including 药品说明书, must look selected when chosen.
   const typeButton = (name: string) => view.getByRole("button", { name });
   fireEvent.click(typeButton("药品说明书"));
   assert.equal(typeButton("药品说明书").getAttribute("aria-pressed"), "true");
   assert.match(typeButton("药品说明书").className, /shadow-sm/);
-  for (const other of ["通用文件", "医疗文献"]) assert.doesNotMatch(typeButton(other).className, /shadow-sm/);
-  fireEvent.click(typeButton("通用文件"));
-  assert.match(typeButton("通用文件").className, /shadow-sm/);
+  for (const other of ["其他", "论文"]) assert.doesNotMatch(typeButton(other).className, /shadow-sm/);
+  fireEvent.click(typeButton("其他"));
+  assert.match(typeButton("其他").className, /shadow-sm/);
   assert.doesNotMatch(typeButton("药品说明书").className, /shadow-sm/);
   assert.equal(
     fileInput.getAttribute("accept"),
@@ -167,7 +169,7 @@ async function run() {
       targetFolderId={null}
     />,
   );
-  fireEvent.click(view.getByRole("button", { name: "医疗文献" }));
+  fireEvent.click(view.getByRole("button", { name: "论文" }));
   const successInput = document.querySelector('input[type="file"]:not([webkitdirectory])');
   assert.ok(successInput instanceof dom.window.HTMLInputElement);
   fireEvent.change(successInput, {

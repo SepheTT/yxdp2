@@ -68,7 +68,8 @@ process.env.NEXT_PUBLIC_API_BASE_URL = "http://localhost/api/v1";
 
 // ── module stand-ins ──────────────────────────────────────────────────
 const routerPushes: string[] = [];
-let searchParamString = "category=my_files&file_id=file-1";
+const fileListQueries: string[] = [];
+let searchParamString = "category=my_files&file_id=file-1&folder_id=synthetic-folder";
 const navigationPath = require.resolve("next/navigation");
 require.cache[navigationPath] = {
   id: navigationPath,
@@ -225,7 +226,7 @@ Object.defineProperty(globalThis, "fetch", {
           : { ...libraryFile, file_id: detail[1], original_name: `${detail[1]}.pdf` },
       );
     }
-    if (url.includes("/library/files")) return ok({ items: [], total: 0, page: 1, page_size: 20 });
+    if (url.includes("/library/files")) { fileListQueries.push(url); return ok({ items: [], total: 0, page: 1, page_size: 20 }); }
     if (url.includes("/library/folders")) return ok({ folders: [] });
     return ok({});
   },
@@ -246,6 +247,7 @@ async function run() {
     chatCalls = 0;
     toastErrors.length = 0;
     const view = render(<LibraryPage />);
+    await waitFor(() => assert.ok(fileListQueries.some(url => new URL(url).searchParams.get("folder_id") === "synthetic-folder")));
     await waitFor(() => assert.ok(view.getByTestId("document-knowledge-action")));
     return view;
   }

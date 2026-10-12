@@ -1,0 +1,14 @@
+[
+  {
+    "path": "frontend/src/app/(admin)/external-apis/page.tsx",
+    "head_sha256": "315bdf445247ce11229c402d02224093b4a592f24568b454b4da6815a5a46b0f",
+    "workspace_sha256": "315bdf445247ce11229c402d02224093b4a592f24568b454b4da6815a5a46b0f",
+    "identical": true
+  },
+  {
+    "path": "frontend/src/lib/external-facade.test.ts",
+    "head_sha256": "c33680431286b2ed7a57d0b4736a6edcbe671c5977c299b05aa3a1061c20363a",
+    "workspace_sha256": "c33680431286b2ed7a57d0b4736a6edcbe671c5977c299b05aa3a1061c20363a",
+    "identical": true
+  }
+]
