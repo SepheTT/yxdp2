@@ -1,0 +1,219 @@
+{
+  "branch": "feat/library-batch-doc-type",
+  "base_sha": "3f5d26eb7cfbe79b7fbb325a094070cf074d6e58",
+  "files": [
+    {
+      "path": "backend/app/api/v1/library.py",
+      "sha256": "1d0681581d406736c5ad68c94c61d83913803cebf55105b1448879d0ff0ce750"
+    },
+    {
+      "path": "backend/app/services/library_file_service.py",
+      "sha256": "23f63d8a3f5a7e7c3b02fd79b553af7494913acbb8a6273484f08ae2c7e29f89"
+    },
+    {
+      "path": "backend/app/services/library_doc_type_service.py",
+      "sha256": "4d50a82a99cbfb5a87b1f976307aedf18823d68d3041557b6170bd1b19cc3e4a"
+    },
+    {
+      "path": "backend/tests/unit/test_library_batch_doc_type.py",
+      "sha256": "c3dc6104848be9b92d56a8fa0dc084e37bfe3a5e4876d640d729b5f2e3a5031b"
+    },
+    {
+      "path": "backend/tests/unit/test_library_batch_doc_type_dom.py",
+      "sha256": "cfef154df6a34c04e158fff964604dced08668d2430a5bb29220507ad837362f"
+    },
+    {
+      "path": "frontend/src/app/(admin)/library/LibraryDocumentKnowledgeEntry.dom.test.tsx",
+      "sha256": "d593a72c7ca1ebff5802406599413fb4f98c3886b75ae57288749b3be2e97d72"
+    },
+    {
+      "path": "frontend/src/app/(admin)/library/page.tsx",
+      "sha256": "29d9b796c565ca2be8062594b8cab84c4b2007332980922717d3358ec0b10789"
+    },
+    {
+      "path": "frontend/src/components/library/DocumentIdentitySection.tsx",
+      "sha256": "74bed79cb44b30b27e385a2dfd84b7da5d43c0a8341023ef3f3ce59caa949043"
+    },
+    {
+      "path": "frontend/src/components/library/FileTable.tsx",
+      "sha256": "1a5eb1b2bb0618d7022ae7ad1510b642f1e12982823bd980f7cd4f923496cd00"
+    },
+    {
+      "path": "frontend/src/components/library/FileTable.batchDocType.dom.test.tsx",
+      "sha256": "442a2529182080d29817b11487d7bc6560a063f07db2cbbdbfe6a7de3ab09637"
+    },
+    {
+      "path": "frontend/src/components/library/UploadDialog.dom.test.tsx",
+      "sha256": "c08c107e8f0a1531561e5bc88bb59070e2184a51aa66c256753e7bb2c0a7703d"
+    },
+    {
+      "path": "frontend/src/components/library/UploadDialog.tsx",
+      "sha256": "5cad5db7613b959365c33c88fe615c490a4c2d88d34b78e191d869a1a54c016d"
+    },
+    {
+      "path": "frontend/src/components/skill-editor/EnhancedFilePicker.folder-list.dom.test.tsx",
+      "sha256": "eee7ac39bf6325121bdec0e7cec4129265384085a10064e43fbf86464148ac45"
+    },
+    {
+      "path": "frontend/src/components/skill-editor/EnhancedFilePicker.tsx",
+      "sha256": "55ca863652a8d91d9f9daa962bb0b1b47ae8eda9337522b520d8b2b490413344"
+    },
+    {
+      "path": "frontend/src/lib/api.ts",
+      "sha256": "90ce25a1ab0a58debed73d3cdc646cbd60e1a4f48e2d85989ccfb5a67e325397"
+    },
+    {
+      "path": "frontend/src/lib/document-types.ts",
+      "sha256": "959c5ee5e295225d4538ef8406bd5695c337490dbcbe7b54ea4eaf4c6c63cb1e"
+    },
+    {
+      "path": "scripts/acceptance/offline_manifest.json",
+      "sha256": "cae594d31c82951e920caec15c462a36e1fa2ec0155185be7336865c086c727d"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.report.md",
+      "sha256": "e0332487aec1b776bb469a7e8643b956ec1f35bbecd5c496f49592f86d30076f"
+    }
+  ],
+  "evidence": [
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/backend.log",
+      "sha256": "6a504bb9310f68ed058376e8022cbc82abd01b1687def49ec34cdde384e1e439"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/batch-dom-final.log",
+      "sha256": "ef351e5373214970ae80014158cf078d493ca6c65a1f3437b247287702b8ac74"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/batch-dom.log",
+      "sha256": "ef351e5373214970ae80014158cf078d493ca6c65a1f3437b247287702b8ac74"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/clinical-reviewer-ui.log",
+      "sha256": "2d8c88ab6663a0e7e59f126a01afefa1aa41209e275d0dc185863e0468fd53bb"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/external-facade-baseline.json",
+      "sha256": "51c5614de816bec4fbfa03662013e58bad8ffa3c1396cdeb2780dcc695a925c3"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/external-facade.log",
+      "sha256": "6272b8899e4e5464a6e9688835eb1c0e97babafd03ff1783a3c233e2deb6c5e7"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/frontend-failure-81.log",
+      "sha256": "b03740fb43fcb4ee7f7b6f53c1c57dd1630fcd95547f071136c894de26e5fdc5"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/identity-dom-final.log",
+      "sha256": "f09079b540cc8bba28822d5048432cf4205a869d5d2b3e0327535e0494a19f73"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/isolation-backend/database-connections.log",
+      "sha256": "46f9dfb49985573602cbc628c3a4003dd90a5bf849a54c5c466e6f1d54a6bb70"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/isolation-backend/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/isolation-platform/database-connections.log",
+      "sha256": "a4226b9d9743ffe7b9143ed59a976ffe71adc2bf49b16791a521599f5927b5cb"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/isolation-platform/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/isolation-referenced/database-connections.log",
+      "sha256": "8c34db7696b71d027ba7a0952e66ba5ccdbd6c1198baba6b343bf33387b54da9"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/isolation-referenced/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/isolation-referenced-final/database-connections.log",
+      "sha256": "ab81ba85c4ea711296f5b8c04e1eaa2131d18e97b74f785815bbf5deaaa604fe"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/isolation-referenced-final/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/manifest-append-check.json",
+      "sha256": "951c83ad0ec3247916eba010559dedb5cad276875e87ee11b6efa7da9df0a0c9"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/platform-acceptance.log",
+      "sha256": "99e449d9d58dcfa24ad986af923faaaf70518011895932b67af37d500e5a526a"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/platform-interrupted-invalid-runner.log",
+      "sha256": "7341f79d143fafd33fe387107cc11ff6d9065819e2ac0d37d9062dced9d4371d"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/referenced-backend-final.log",
+      "sha256": "1bffc8a3947de0c950308771ed22ec8e2ee5c592111c9f73a6cad471b22e35ce"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/referenced-backend-modules.txt",
+      "sha256": "9242613aa485f38747aa610cd50be8854b17c7908f421b2ce9584786201fbcbf"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/referenced-backend.log",
+      "sha256": "94932b5e032c2e7fe4cf097bbfddd678d1439a9536edcb7cadefe6ec1feaf6fa"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/referenced-frontend-final-summary.json",
+      "sha256": "cba45c24421356a5e43e039e6dc82f928e4408fcd37c15fe2de2105f34eacad6"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/referenced-frontend-results.json",
+      "sha256": "4d1d89a947d749e8a8396fd4820e75aafb4bae205cbc79a5d12829c66b7e1bb3"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/referenced-frontend-tests.json",
+      "sha256": "a7f972676fe019056189bafe3fffb467a64ce343b17c9f9e185c3b8146ca5296"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/referenced-frontend.log",
+      "sha256": "37284512406a33856260a18949d9893c86bbf1181d2ac5e2007c1c5d8e78a686"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/run-validation.py",
+      "sha256": "cecc56052e5570cbc428078071b1150d16a7b7654a810d0856603d2bbac52141"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/runner-diagnosis.json",
+      "sha256": "320b895ff303d1ba815d3a8283f85a36ebaaf40fd76f7a7280267fc24f0ab8c4"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/source-file-hashes.json",
+      "sha256": "367afec9e61428ea4f989b28f5f69b5fdcb1fe63dbe5b593f9fd072f2cf3b16a"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/targeted.log",
+      "sha256": "522d27850ca66f6b8d909af93c727dce4d676f42b59c0fcc16a0dd119089d213"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/test-database-cleanup.log",
+      "sha256": "ee5b850c2f7149911a30075356f7147087f489fe2c8fee53ca72c1b3d0d54e64"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/test-fixture-cleanup.json",
+      "sha256": "1dd899ec4a5cc845d81813adefb11a043b410ce44411f6a557909cbd91dc1da2"
+    },
+    {
+      "path": "tasks/platform-capability/library-batch-doc-type.evidence/tsc.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "exclude": [
+    ".codex-out/",
+    "backend/.venv",
+    "frontend/node_modules",
+    "agent-runtime/node_modules"
+  ],
+  "git_writes_performed": false
+}

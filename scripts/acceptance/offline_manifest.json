@@ -528,5 +528,9 @@
   ],
   "library_file_picker_folder_list": [
     "tests.unit.test_library_file_picker_folder_list"
+  ],
+  "资料库批量资料类型修改与依据选择提示": [
+    "tests.unit.test_library_batch_doc_type",
+    "tests.unit.test_library_batch_doc_type_dom"
   ]
 }

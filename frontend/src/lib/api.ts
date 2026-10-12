@@ -9307,6 +9307,7 @@ export type LibraryFile = {
 };
 
 export type LibraryFileListResponse = {
+  excluded_other_count?: number;
   items: LibraryFile[];
   total: number;
   page: number;
@@ -13761,7 +13762,7 @@ export type DocumentIdentityView = {
   document_family_key: string; source_version_state: string;
   access_scope?: Record<string, string | null>;
   replaced_by_doc_id: string | null; replacement_target_doc_id: string | null; default_retrieval_excluded: boolean;
-  events: Array<{ action: string; actor: string; created_at: string; reason: string; payload_json?: { metadata?: { precheck?: DocumentIdentityCard['precheck'] } } }>;
+  events: Array<{ action: string; actor: string; created_at: string; reason: string; payload_json?: { change?: { file_id: string; doc_id: string; old_doc_type: string; new_doc_type: string }; metadata?: { precheck?: DocumentIdentityCard['precheck'] } } }>;
   preferences: { revision: number; products: Record<string, { doc_id: string; hospital_id: string }> };
 };
 export type DocumentIdentityMutation = {
@@ -13960,4 +13961,21 @@ export function getAuthoringFormAnalysis(formDraftId: string, analysisId: string
 }
 export function cancelAuthoringFormAnalysis(formDraftId: string, analysisId: string): Promise<AuthoringFormAnalysis> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses/${encodeURIComponent(analysisId)}/cancel`, { method: "POST" });
+}
+
+
+export type BatchDocumentTypeResult = {
+  batch_id: string;
+  success_count: number;
+  failed_count: number;
+  results: { file_id: string; status: "success" | "failed"; reason?: string;
+    old_doc_type?: string; new_doc_type?: string }[];
+};
+export async function batchUpdateLibraryDocType(body: {
+  file_ids: string[]; doc_type: import("./document-types").DocumentType;
+  batch_id: string; reason: string;
+}): Promise<BatchDocumentTypeResult> {
+  return requestJson<BatchDocumentTypeResult>("/library/files/batch-doc-type", {
+    method: "POST", headers: libraryHeaders(), body: JSON.stringify(body),
+  });
 }

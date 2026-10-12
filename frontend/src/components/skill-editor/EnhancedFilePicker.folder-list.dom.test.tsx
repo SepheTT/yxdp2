@@ -41,7 +41,7 @@ require.cache[apiPath] = {id:apiPath,filename:apiPath,loaded:true,exports:{...ac
     queries.push(q);
     if(q.folder_id==='drugs' && q.q==='延迟') return new Promise(resolve=>{delayed=resolve;});
     const data=filtered(q);
-    return {items:data.slice((q.page-1)*20,q.page*20),total:data.length,page:q.page,page_size:20};
+    return {items:data.slice((q.page-1)*20,q.page*20),total:data.length,excluded_other_count:q.reference_documents_only && q.folder_id==='guides' && !q.q ? 33 : 0,page:q.page,page_size:20};
   },
 }} as never;
 const {default: Picker} = require('./EnhancedFilePicker');
@@ -64,6 +64,12 @@ async function main() {
   assert.equal(view.getByTestId('picker-file-list').querySelectorAll('[data-file-row]').length,7);
   assert.equal((view.getByRole('button',{name:'下一页'}) as HTMLButtonElement).disabled,true);
   fireEvent.click(folder('测试用指南'));
+  await waitFor(()=>assert.ok(view.getByRole('link',{name:'33 个文件资料类型为“其他”，去资料库修改类型'})));
+  const excludedLink = view.getByRole('link',{name:/去资料库修改类型/});
+  const href = new URL(excludedLink.getAttribute('href')!, 'http://localhost');
+  assert.equal(href.pathname,'/library');
+  assert.equal(href.searchParams.get('folder_id'),'guides');
+  assert.equal(href.searchParams.get('scope'),'user');
   await waitFor(()=>assert.match(pagination().textContent ?? '',/共 33 个文件，第 1\/2 页/));
   assert.equal(view.getByTestId('picker-file-list').querySelectorAll('[data-file-row]').length,20);
   fireEvent.click(view.getByRole('button',{name:'下一页'}));
@@ -102,6 +108,7 @@ async function main() {
   const workflow=render(<Picker open maxFiles={100} onClose={()=>{}} onConfirm={()=>{}} />);
   await waitFor(()=>assert.ok(queries.length && folderQueries.length));
   assert.ok(queries.every(q=>q.reference_documents_only===false));
+  assert.equal(document.querySelector('a[href*=folder_id]'),null);
   assert.ok(folderQueries.every(q=>q.reference_documents_only===false));
   fireEvent.click(workflow.getByRole('button',{name:/药品说明书/}));
   await waitFor(()=>assert.match(workflow.getByTestId('picker-pagination').textContent ?? '',/共 247 个文件，第 1\/13 页/));

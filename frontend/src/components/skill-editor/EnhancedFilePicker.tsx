@@ -82,6 +82,7 @@ export default function EnhancedFilePicker({
   // ── File list state ──
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [total, setTotal] = useState(0);
+  const [excludedOtherCount, setExcludedOtherCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -139,6 +140,7 @@ export default function EnhancedFilePicker({
     const request = ++requestSequence.current;
     setLoading(true);
     setLoadError(null);
+    setExcludedOtherCount(0);
     try {
       const effectiveScope = category === "system_knowledge_base"
         ? "system"
@@ -159,6 +161,7 @@ export default function EnhancedFilePicker({
       if (request !== requestSequence.current) return;
       setFiles(res.items);
       setTotal(res.total);
+      setExcludedOtherCount(res.excluded_other_count ?? 0);
     } catch (err) {
       if (request !== requestSequence.current) return;
       setFiles([]);
@@ -416,6 +419,15 @@ export default function EnhancedFilePicker({
               <p className="shrink-0 px-3 py-2 text-xs text-muted-foreground border-b border-faint">
                 仅显示来自资料库上传、知识库上传或文档蒸馏，且类型为指南、论文、共识、药品说明书或制度的正式参考资料；未分类、已删除或存储缺失的文件不计入可选数量。索引未就绪的资料仍可绑定，检索前需完成索引。
               </p>
+            )}
+
+            {referenceDocumentsOnly && folderId !== null && excludedOtherCount > 0 && (
+              <a className="shrink-0 px-3 py-2 text-xs text-primary underline border-b border-faint"
+                href={`/library?${new URLSearchParams({folder_id: folderId, scope: scope ?? "user",
+                  category: category === "system_knowledge_base" || scope === "system" ? "system_knowledge_base" : "my_files"})}`}
+                target="_blank" rel="noopener noreferrer">
+                {excludedOtherCount} 个文件资料类型为“其他”，去资料库修改类型
+              </a>
             )}
 
             {/* File list */}

@@ -1,0 +1,16 @@
+pg_stat_activity count: 34
+test_admin_can_change_shared_system_and_personal_files (tests.unit.test_library_batch_doc_type.LibraryBatchDocTypeTests.test_admin_can_change_shared_system_and_personal_files) ... ok
+test_api_partial_batch_permission_and_input_limits (tests.unit.test_library_batch_doc_type.LibraryBatchDocTypeTests.test_api_partial_batch_permission_and_input_limits) ... ok
+test_audit_failure_rolls_back_type_with_transaction (tests.unit.test_library_batch_doc_type.LibraryBatchDocTypeTests.test_audit_failure_rolls_back_type_with_transaction) ... ok
+test_chunks_and_retrieval_payload_do_not_duplicate_type_or_need_rebuilding (tests.unit.test_library_batch_doc_type.LibraryBatchDocTypeTests.test_chunks_and_retrieval_payload_do_not_duplicate_type_or_need_rebuilding) ... ok
+test_excluded_count_honors_acl_source_and_lifecycle (tests.unit.test_library_batch_doc_type.LibraryBatchDocTypeTests.test_excluded_count_honors_acl_source_and_lifecycle) ... ok
+test_existing_card_requires_review_and_draft_does_not_restore_old_type (tests.unit.test_library_batch_doc_type.LibraryBatchDocTypeTests.test_existing_card_requires_review_and_draft_does_not_restore_old_type) ... ok
+test_invalid_deleted_and_specialized_document_rejected (tests.unit.test_library_batch_doc_type.LibraryBatchDocTypeTests.test_invalid_deleted_and_specialized_document_rejected) ... ok
+test_owner_change_audit_idempotency_and_immediate_reference_selection (tests.unit.test_library_batch_doc_type.LibraryBatchDocTypeTests.test_owner_change_audit_idempotency_and_immediate_reference_selection) ... ok
+test_shared_system_and_other_owner_denied_even_for_shared_owner (tests.unit.test_library_batch_doc_type.LibraryBatchDocTypeTests.test_shared_system_and_other_owner_denied_even_for_shared_owner) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.373s
+
+OK
+EXECUTED=9 FAILURES=0 ERRORS=0 SKIPPED=0

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { DOCUMENT_TYPES, documentTypeLabel, type DocumentType } from "@/lib/document-types";
+import { batchUpdateLibraryDocType, type BatchDocumentTypeResult } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,6 +48,8 @@ import { ingestStageBadge, resolveAvailabilityState } from "@/lib/document-avail
 import { statusBadgeVariant } from "@/lib/badge-styles";
 
 type FileTableProps = {
+  currentUserId?: string;
+  isAdmin?: boolean;
   category?: LibraryFileCategory;
   folderId: string | null;
   scope: string | null;
@@ -160,6 +164,8 @@ function DocumentKnowledgeCell({ cell }: { cell: LibraryDocumentKnowledgeCell })
 }
 
 export default function FileTable({
+  currentUserId,
+  isAdmin = false,
   category,
   folderId,
   scope,
@@ -173,6 +179,21 @@ export default function FileTable({
   onDocumentTaskActivity,
   onSelectedDocumentProjection,
 }: FileTableProps) {
+  const [checked, setChecked] = useState<Map<string, LibraryFile>>(new Map());
+  const [typeEditorOpen, setTypeEditorOpen] = useState(false);
+  const [batchType, setBatchType] = useState<DocumentType>("guideline");
+  const [batchReason, setBatchReason] = useState("");
+  const [batchBusy, setBatchBusy] = useState(false);
+  const batchInFlight = useRef(false);
+  const batchOperation = useRef<string | null>(null);
+  const [batchResult, setBatchResult] = useState<BatchDocumentTypeResult | null>(null);
+  const [batchError, setBatchError] = useState("");
+  const canEditType = (file: LibraryFile) => Boolean(file.doc_id)
+    && file.lifecycle_status !== "deleted"
+    && (isAdmin || (file.visibility_scope === "user" && file.owner_user_id === currentUserId
+      && !["default", "legacy_default", "system"].includes(file.owner_user_id)
+      && file.source_channel !== "system_kb_upload"));
+  const batchEnabled = Boolean(currentUserId || isAdmin);
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -196,6 +217,11 @@ export default function FileTable({
   // would scan the workbench twice per page load), and one request when the user
   // presses 刷新 even though the document ids did not change.
   const [fileLoadToken, setFileLoadToken] = useState(0);
+
+  useEffect(() => {
+    setChecked(new Map()); setTypeEditorOpen(false); setBatchResult(null); setBatchError("");
+    batchOperation.current = null;
+  }, [category, folderId, scope, currentUserId, isAdmin]);
 
   useEffect(() => {
     setSearchText(initialSearchText ?? "");
@@ -340,8 +366,62 @@ export default function FileTable({
     );
   }, [files, projections, projectionLoading, projectionFailed, selectedFileId]);
 
+  async function applyBatchType() {
+    if (batchInFlight.current || !checked.size || !batchReason.trim()) return;
+    batchInFlight.current = true; setBatchBusy(true); setBatchError("");
+    batchOperation.current ??= crypto.randomUUID();
+    try {
+      const result = await batchUpdateLibraryDocType({file_ids: [...checked.keys()], doc_type: batchType,
+        batch_id: batchOperation.current, reason: batchReason.trim()});
+      setBatchResult(result); setTypeEditorOpen(false);
+      const failedIds = new Set(result.results.filter(r => r.status === "failed").map(r => r.file_id));
+      setChecked(previous => new Map([...previous].filter(([id]) => failedIds.has(id))));
+      batchOperation.current = null;
+      await loadFiles();
+    } catch (error) {
+      setBatchError(error instanceof Error ? error.message : "修改失败，请重试");
+    } finally {
+      batchInFlight.current = false; setBatchBusy(false);
+    }
+  }
+  const failureLabels: Record<string, string> = {
+    PERMISSION_DENIED: "没有修改权限", DOCUMENT_NOT_FOUND: "文件没有可修改的资料记录",
+    FILE_NOT_AVAILABLE: "文件已删除或不可用", DOCUMENT_TYPE_NOT_EDITABLE: "此类文件不支持修改资料类型",
+    DOC_TYPE_CHANGE_FAILED: "修改未完成，请重试", FEATURE_DISABLED: "系统知识库未启用",
+    IDENTITY_OPERATION_CONFLICT: "本次操作与已有记录冲突，请重新选择",
+  };
+
   return (
     <div className="file-table-container">
+      {batchEnabled && <div className="shrink-0 flex flex-wrap items-center gap-3 py-2">
+        <span className="text-sm">已选 {checked.size} 个文件（每批最多 100 个）</span>
+        <Button size="sm" variant="outline" disabled={!checked.size || batchBusy} onClick={() => {
+          setTypeEditorOpen(true); setBatchResult(null); setBatchError("");
+        }}>修改资料类型</Button>
+        <Button size="sm" variant="ghost" disabled={batchBusy || !checked.size} onClick={() => {
+          setChecked(new Map()); setTypeEditorOpen(false); batchOperation.current = null;
+        }}>清空选择</Button>
+      </div>}
+      {typeEditorOpen && <div className="shrink-0 space-y-2 rounded border p-3" role="group" aria-label="批量修改资料类型">
+        <p className="text-sm">将所选 {checked.size} 个文件的资料类型改为以下类型。此操作立即生效并留存审计记录；已有身份核对将需要复核。</p>
+        <label>资料类型<select aria-label="批量资料类型" disabled={batchBusy} value={batchType} onChange={e => {
+          setBatchType(e.target.value as DocumentType); batchOperation.current = null;
+        }}>{DOCUMENT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></label>
+        <Input aria-label="修改原因" placeholder="修改原因（必填）" maxLength={500} value={batchReason} disabled={batchBusy} onChange={e => {
+          setBatchReason(e.target.value); batchOperation.current = null;
+        }}/>
+        <Button size="sm" disabled={batchBusy || !batchReason.trim() || !checked.size} onClick={() => void applyBatchType()}>
+          {batchBusy ? "正在修改…" : "确认修改"}
+        </Button>
+        <Button size="sm" variant="ghost" disabled={batchBusy} onClick={() => setTypeEditorOpen(false)}>取消</Button>
+      </div>}
+      {batchError && <p role="alert" className="text-sm text-danger-fg">{batchError}</p>}
+      {batchResult && <div role="status" className="shrink-0 max-h-40 overflow-y-auto space-y-1 py-2 text-sm">
+        <p>资料类型修改完成：成功 {batchResult.success_count} 个，失败 {batchResult.failed_count} 个</p>
+        {batchResult.results.filter(r => r.status === "failed").map(r => <p key={r.file_id}>
+          {checked.get(r.file_id)?.original_name ?? r.file_id}：{failureLabels[r.reason ?? ""] ?? "修改未完成，请重试"}
+        </p>)}
+      </div>}
       <div className="file-table-toolbar">
         <Input
           placeholder="搜索文件名"
@@ -414,9 +494,7 @@ export default function FileTable({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="__all__">全部</SelectItem>
-            <SelectItem value="other">通用</SelectItem>
-            <SelectItem value="paper">医疗文献</SelectItem>
-            <SelectItem value="drug_label">药品说明书（含候选）</SelectItem>
+            {DOCUMENT_TYPES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}{t.value === "drug_label" ? "（含候选）" : ""}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={identityFilter ?? "__all__"} onValueChange={v => setIdentityFilter(v === "__all__" ? undefined : v as LibraryFileQuery["identity_state"])}>
@@ -442,6 +520,11 @@ export default function FileTable({
             <Table className="text-caption-light min-w-[600px]">
               <TableHeader>
                 <TableRow>
+                  {batchEnabled && <TableHead className="w-10"><input type="checkbox" aria-label="全选本页可修改文件" disabled={batchBusy || !files.some(canEditType)}
+                    checked={files.some(canEditType) && files.filter(canEditType).every(f => checked.has(f.file_id))}
+                    onChange={e => { batchOperation.current = null; setChecked(previous => {
+                      const next = new Map(previous); files.filter(canEditType).forEach(f => e.target.checked ? (next.size < 100 && next.set(f.file_id, f)) : next.delete(f.file_id)); return next;
+                    }); }}/></TableHead>}
                   <TableHead>文件名</TableHead>
                   <TableHead className="w-[92px]">类型</TableHead>
                   <TableHead className="w-[80px]">大小</TableHead>
@@ -476,6 +559,12 @@ export default function FileTable({
                     )}
                     onClick={() => onSelectFile(file)}
                   >
+                    {batchEnabled && <TableCell onClick={e => e.stopPropagation()}>
+                      <input type="checkbox" aria-label={`选择 ${file.original_name}`} checked={checked.has(file.file_id)} disabled={batchBusy || !canEditType(file) || (checked.size >= 100 && !checked.has(file.file_id))} onChange={e => {
+                        batchOperation.current = null; setChecked(previous => { const next = new Map(previous);
+                          if (e.target.checked) next.set(file.file_id, file); else next.delete(file.file_id); return next; });
+                      }}/>
+                    </TableCell>}
                     <TableCell className="max-w-[240px]">
                       <span className="flex items-center gap-1.5">
                         <span className="truncate" title={file.original_name}>
@@ -489,13 +578,7 @@ export default function FileTable({
                       </span>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      {file.doc_type === "drug_label" ? <Badge variant="info" className="whitespace-nowrap text-[11px] px-1.5 py-0 h-5">药品说明书</Badge> : file.doc_type === "paper" ? (
-                        <Badge variant="accent" className="whitespace-nowrap text-[11px] px-1.5 py-0 h-5">
-                          医疗文献
-                        </Badge>
-                      ) : (
-                        <span className="text-muted-foreground">-</span>
-                      )}
+                      {file.doc_type ? <Badge variant={file.doc_type === "drug_label" ? "info" : file.doc_type === "paper" ? "accent" : "secondary"} className="whitespace-nowrap text-[11px] px-1.5 py-0 h-5">{documentTypeLabel(file.doc_type)}</Badge> : <span className="text-muted-foreground">-</span>}
                     </TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums">{formatBytes(file.file_size_bytes)}</TableCell>
                     <TableCell className="whitespace-nowrap">

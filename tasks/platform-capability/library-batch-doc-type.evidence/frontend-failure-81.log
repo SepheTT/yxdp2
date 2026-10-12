@@ -1,0 +1,17 @@
+<anonymous_script>:1
+undefined
+^
+
+SyntaxError: "undefined" is not valid JSON
+    at JSON.parse (<anonymous>)
+    at assert (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-doctype/frontend/src/components/skill-studio/authoring-v3/AnnotationList.dom.test.tsx:16:25)
+    at Object.<anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-doctype/frontend/src/components/skill-studio/authoring-v3/AnnotationList.dom.test.tsx:52:2)
+    at Module._compile (node:internal/modules/cjs/loader:1803:14)
+    at Object.transformer (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/tsx/dist/register-D46fvsV_.cjs:3:1104)
+    at Module.load (node:internal/modules/cjs/loader:1524:32)
+    at Module._load (node:internal/modules/cjs/loader:1326:12)
+    at TracingChannel.traceSync (node:diagnostics_channel:328:14)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:245:24)
+    at loadCJSModuleWithModuleLoad (node:internal/modules/esm/translators:338:3)
+
+Node.js v25.5.0

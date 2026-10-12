@@ -279,6 +279,20 @@ def list_library_files(
     count_row = fetch_one(conn, count_sql, tuple(params))
     total = int((count_row or {}).get("total", 0))
 
+    excluded_other_count = 0
+    if reference_documents_only and folder_id is not None:
+        from app.core.knowledge_reference_policy import REFERENCE_FILE_SOURCES
+        other_clauses, other_params = library_file_base_where(
+            conn, user_id=user_id, is_admin=is_admin, category=category, scope=scope,
+            folder_id=folder_id, q=q, lifecycle_status=lifecycle_status,
+            storage_status=storage_status, hide_system_kb=hide_system_kb,
+        )
+        other_clauses.extend(["kd.doc_type = 'other'", "f.source_channel = ANY(%s)"])
+        other_params.append(list(REFERENCE_FILE_SOURCES))
+        other_row = fetch_one(conn, "SELECT COUNT(1) AS total FROM files f "
+            "JOIN kb_documents kd ON kd.source_file_id=f.file_id WHERE " + " AND ".join(other_clauses), tuple(other_params))
+        excluded_other_count = int((other_row or {}).get('total', 0))
+
     # Data query
     offset = (max(1, page) - 1) * page_size
     data_params = list(params) + [page_size, offset]
@@ -319,6 +333,7 @@ def list_library_files(
 
     return {
         "items": items,
+        "excluded_other_count": excluded_other_count,
         "total": total,
         "page": page,
         "page_size": page_size,

@@ -1,0 +1,7 @@
+{
+  "cause": "temporary runner lacked __main__ guard; OCR spawn children re-executed platform suite",
+  "invalid_run_interrupted": true,
+  "invalid_runner_entries": 4,
+  "fix": "main function plus if __name__ == __main__, fresh test database",
+  "production_code_changed_for_issue": false
+}

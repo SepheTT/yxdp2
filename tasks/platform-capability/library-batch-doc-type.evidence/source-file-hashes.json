@@ -1,0 +1,70 @@
+[
+  {
+    "path": "backend/app/api/v1/library.py",
+    "sha256": "1d0681581d406736c5ad68c94c61d83913803cebf55105b1448879d0ff0ce750"
+  },
+  {
+    "path": "backend/app/services/library_file_service.py",
+    "sha256": "23f63d8a3f5a7e7c3b02fd79b553af7494913acbb8a6273484f08ae2c7e29f89"
+  },
+  {
+    "path": "backend/app/services/library_doc_type_service.py",
+    "sha256": "4d50a82a99cbfb5a87b1f976307aedf18823d68d3041557b6170bd1b19cc3e4a"
+  },
+  {
+    "path": "backend/tests/unit/test_library_batch_doc_type.py",
+    "sha256": "c3dc6104848be9b92d56a8fa0dc084e37bfe3a5e4876d640d729b5f2e3a5031b"
+  },
+  {
+    "path": "backend/tests/unit/test_library_batch_doc_type_dom.py",
+    "sha256": "cfef154df6a34c04e158fff964604dced08668d2430a5bb29220507ad837362f"
+  },
+  {
+    "path": "frontend/src/app/(admin)/library/LibraryDocumentKnowledgeEntry.dom.test.tsx",
+    "sha256": "d593a72c7ca1ebff5802406599413fb4f98c3886b75ae57288749b3be2e97d72"
+  },
+  {
+    "path": "frontend/src/app/(admin)/library/page.tsx",
+    "sha256": "29d9b796c565ca2be8062594b8cab84c4b2007332980922717d3358ec0b10789"
+  },
+  {
+    "path": "frontend/src/components/library/DocumentIdentitySection.tsx",
+    "sha256": "74bed79cb44b30b27e385a2dfd84b7da5d43c0a8341023ef3f3ce59caa949043"
+  },
+  {
+    "path": "frontend/src/components/library/FileTable.tsx",
+    "sha256": "1a5eb1b2bb0618d7022ae7ad1510b642f1e12982823bd980f7cd4f923496cd00"
+  },
+  {
+    "path": "frontend/src/components/library/FileTable.batchDocType.dom.test.tsx",
+    "sha256": "442a2529182080d29817b11487d7bc6560a063f07db2cbbdbfe6a7de3ab09637"
+  },
+  {
+    "path": "frontend/src/components/library/UploadDialog.dom.test.tsx",
+    "sha256": "c08c107e8f0a1531561e5bc88bb59070e2184a51aa66c256753e7bb2c0a7703d"
+  },
+  {
+    "path": "frontend/src/components/library/UploadDialog.tsx",
+    "sha256": "5cad5db7613b959365c33c88fe615c490a4c2d88d34b78e191d869a1a54c016d"
+  },
+  {
+    "path": "frontend/src/components/skill-editor/EnhancedFilePicker.folder-list.dom.test.tsx",
+    "sha256": "eee7ac39bf6325121bdec0e7cec4129265384085a10064e43fbf86464148ac45"
+  },
+  {
+    "path": "frontend/src/components/skill-editor/EnhancedFilePicker.tsx",
+    "sha256": "55ca863652a8d91d9f9daa962bb0b1b47ae8eda9337522b520d8b2b490413344"
+  },
+  {
+    "path": "frontend/src/lib/api.ts",
+    "sha256": "90ce25a1ab0a58debed73d3cdc646cbd60e1a4f48e2d85989ccfb5a67e325397"
+  },
+  {
+    "path": "frontend/src/lib/document-types.ts",
+    "sha256": "959c5ee5e295225d4538ef8406bd5695c337490dbcbe7b54ea4eaf4c6c63cb1e"
+  },
+  {
+    "path": "scripts/acceptance/offline_manifest.json",
+    "sha256": "cae594d31c82951e920caec15c462a36e1fa2ec0155185be7336865c086c727d"
+  }
+]

@@ -1,5 +1,7 @@
 "use client";
 
+import { DOCUMENT_TYPES, documentTypeLabel } from "@/lib/document-types";
+
 import { useEffect, useRef, useState } from 'react';
 import { getDocumentIdentity, mutateDocumentIdentity, mutateDocumentSourceVersion, type SourceVersionMutation, type DocumentIdentityCard, type DocumentIdentityView, type DocumentIdentityMutation } from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -139,7 +141,7 @@ export function DocumentIdentitySection({ fileId, isAdmin, onChanged, onPreviewP
         {edit && <>
           <label className="block">类别<select aria-label="身份类别" disabled={!isAdmin || !view.draft || busy} value={edit.proposed_changes.doc_type}
             onChange={e => setField('proposed_changes', { ...edit.proposed_changes, doc_type: e.target.value })}>
-            {['guideline','paper','consensus','policy','other','drug_label'].map((k,i) => <option key={k} value={k}>{['指南','论文','共识','制度','其他','药品说明书'][i]}</option>)}
+            {DOCUMENT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
           </select></label>
           {(['version_label','effective_date'] as const).map((k,i) => <label key={k} className="block">{['版本标签','生效日期'][i]}<Input aria-label={['版本标签','生效日期'][i]} type={k === 'effective_date' ? 'date' : 'text'} disabled={!isAdmin || !view.draft || busy} value={edit.proposed_changes[k] ?? ''}
             onChange={e => setField('proposed_changes', { ...edit.proposed_changes, [k]: e.target.value || null })}/></label>)}
@@ -175,7 +177,7 @@ export function DocumentIdentitySection({ fileId, isAdmin, onChanged, onPreviewP
             <Button size="sm" variant="outline" disabled={busy || !hospital.trim() || !reason.trim()} onClick={() => void act('preference', false)}>取消本院在用</Button>
           </>}
         </>}
-        <details><summary>核对记录</summary><ul>{view.events.map((e,i) => <li key={i}>{({extract:'系统候选',extract_reuse:'复用源快照候选',edit:'编辑草稿',precheck:'预核对',confirm:'最终确认',preference:'本院在用设置'} as Record<string,string>)[e.action] ?? e.action} · {e.actor} · {e.created_at} · {e.reason}{e.action === 'precheck' && e.payload_json?.metadata?.precheck ? ` · ${e.payload_json.metadata.precheck.label} · 存疑：${e.payload_json.metadata.precheck.uncertainties.join('；') || '无标注'}` : ''}</li>)}</ul></details>
+        <details><summary>核对记录</summary><ul>{view.events.map((e,i) => <li key={i}>{({extract:'系统候选',extract_reuse:'复用源快照候选',edit:'编辑草稿',precheck:'预核对',confirm:'最终确认',preference:'本院在用设置',batch_doc_type:'批量修改资料类型'} as Record<string,string>)[e.action] ?? e.action} · {e.actor} · {e.created_at} · {e.reason}{e.action === 'batch_doc_type' && e.payload_json?.change ? ` · ${documentTypeLabel(e.payload_json.change.old_doc_type)} → ${documentTypeLabel(e.payload_json.change.new_doc_type)}` : ''}{e.action === 'precheck' && e.payload_json?.metadata?.precheck ? ` · ${e.payload_json.metadata.precheck.label} · 存疑：${e.payload_json.metadata.precheck.uncertainties.join('；') || '无标注'}` : ''}</li>)}</ul></details>
       </>}
     </div>}
   </details>;
