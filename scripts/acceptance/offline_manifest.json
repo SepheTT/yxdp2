@@ -516,5 +516,8 @@
     "tests.unit.test_sample_skill_bootstrap",
     "tests.unit.test_skillmd_roundtrip",
     "tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests"
+  ],
+  "明确点名章节的归属复核与整章覆盖": [
+    "backend.tests.unit.test_section_attribution_review"
   ]
 }

@@ -1171,6 +1171,10 @@ def build_composable_qfo_contract(
     context[TABLE_KEY] = TABLE_VERSION
     from app.services.document_table_routing_service import KEY as ROUTE_KEY, VERSION as ROUTE_VERSION
     context[ROUTE_KEY] = ROUTE_VERSION
+    from app.services.document_section_attribution_service import KEY as SECTION_KEY, freeze_requirements
+    sections = freeze_requirements(conn, user_request, documents)
+    if sections:
+        context[SECTION_KEY] = sections
     context = bind_controlled_excerpt_publication(context)
     version = COMPOSABLE_DELIVERY_CONTRACT_VERSION
     return {
