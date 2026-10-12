@@ -1,0 +1,7 @@
+{
+  "existing_sections_unchanged": true,
+  "existing_order_unchanged": true,
+  "added_modules": [
+    "backend.tests.unit.test_ui_walkthrough_create_use"
+  ]
+}

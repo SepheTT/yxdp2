@@ -175,11 +175,21 @@ async function main() {
                 candidates: [
                   {
                     skill_id: "skill-1",
+                    skill_version_id: "version-skill-1",
+                    action: "inline",
+                    launch_summary: "在当前任务中使用",
+                    validated_target: { kind: "current_task", transport: "messages" },
+                    selection_source_turn_id: "synthetic-turn-1",
                     skill_name: "能力一",
                     execution_route: "child_run",
                   },
                   {
                     skill_id: "skill-2",
+                    skill_version_id: "version-skill-2",
+                    action: "inline",
+                    launch_summary: "在当前任务中使用",
+                    validated_target: { kind: "current_task", transport: "messages" },
+                    selection_source_turn_id: "synthetic-turn-2",
                     skill_name: "能力二",
                     execution_route: "child_run",
                   },

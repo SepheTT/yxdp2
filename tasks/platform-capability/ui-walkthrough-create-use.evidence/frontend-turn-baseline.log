@@ -1,0 +1,12 @@
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+0 !== 1
+
+    at main (/private/var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/uiwalk-baseline-7dmcoy97/frontend/src/components/chat/ChatView.turnPresentation.test.tsx:196:10) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 0,
+  expected: 1,
+  operator: 'strictEqual',
+  diff: 'simple'
+}

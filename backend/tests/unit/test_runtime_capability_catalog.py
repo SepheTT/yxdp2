@@ -133,12 +133,13 @@ def _static_keys():
         for path in (ROOT / base).glob('*'):
             if (path / 'SKILL.md').exists() or (path / 'skill.pkg.json').exists():
                 add('repo_templates', [base + ':' + path.name])
-    prompt = next(n for n in _tree('services/general_task_service.py').body
-                  if isinstance(n, ast.FunctionDef) and n.name == '_build_skill_runtime_tools')
-    for node in ast.walk(prompt):
-        if isinstance(node, ast.Dict):
-            add('prompt_runtime_tools', [v.value for k, v in zip(node.keys, node.values)
-                if isinstance(k, ast.Constant) and k.value == 'name' and isinstance(v, ast.Constant)])
+    prompts = [n for n in _tree('services/general_task_service.py').body
+               if isinstance(n, ast.FunctionDef) and n.name in ('_build_skill_runtime_tools', '_build_uploaded_file_tools')]
+    for prompt in prompts:
+        for node in ast.walk(prompt):
+            if isinstance(node, ast.Dict):
+                add('prompt_runtime_tools', [v.value for k, v in zip(node.keys, node.values)
+                    if isinstance(k, ast.Constant) and k.value == 'name' and isinstance(v, ast.Constant)])
     # This owner builds only schema/closure objects, not executor sessions.
     from app.services.agent_default_tool_spec_service import _catalog_schemas
     add('gateway', [schema['function']['name'] for schema in _catalog_schemas(include_web_search=True)])

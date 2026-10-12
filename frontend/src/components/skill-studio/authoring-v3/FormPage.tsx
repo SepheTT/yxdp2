@@ -55,10 +55,17 @@ function FormEntryPage() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
+  const trialRef = useRef<HTMLDivElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
   const formRef = useRef(form); formRef.current = form;
   const disabled = loading || conflict || !!state.loadFailedId || publishing || returning.busy;
   const workflow = form.mode === "workflow";
+  useEffect(() => {
+    if (state.generated && !workflow) {
+      trialRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      trialRef.current?.focus();
+    }
+  }, [state.generated?.version_id, state.generationAttempt, workflow]);
   const referenceIds = form.basis_file_ids.join("|");
   const assetIds = form.assets.map(item => item.file_id).join("|");
 
@@ -244,13 +251,17 @@ function FormEntryPage() {
             {prepared.issues.map((issue, index) => <p key={index} className="break-words">{issue.code === "form_contract_unavailable" ? "当前选择的处理方式暂不可用，请调整选择后重新核对。" : "message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>}
         </aside>
       </div>
-      {!workflow && state.generated && <TrialCompare key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
-        stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined} />}
+      {!workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none"><TrialCompare key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
+        stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined} /></div>}
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4 shadow-sm">
         <div role="status" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
           <p>{busy ? "正在处理…" : dirty ? "有未保存的修改" : state.draft ? "已保存" : "填写后会自动保存，也可以手动保存"}</p>
           {missing.length > 0 && <p>以后生成前需要填写：{missing.map(item => item.title).join("、")}。现在可以先保存。</p>}
         </div>
+        {!workflow && state.generated && !state.generationStale && <>
+          <p role="status" className="text-sm">草稿已生成。下一步：试跑与发布。</p>
+          <Button onClick={() => { trialRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); trialRef.current?.focus(); }}>去试跑</Button>
+        </>}
         <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || (!dirty && !!state.draft)} onClick={() => void state.save()}>保存草稿</Button>
         {workflow && state.generated && !state.generationStale && <Button disabled={busy || disabled || dirty} onClick={() => router.push(workflowCardEditingHref(state.generated!.skill_id, state.generated!.version_id))}>打开已保存版本</Button>}
         {(!state.generated || state.generationStale) && (prepared?.prepared_hash && !dirty

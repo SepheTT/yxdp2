@@ -1,0 +1,121 @@
+[
+  {
+    "file": "src/components/skill-run/EvidenceFloorPanel.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 1.454
+  },
+  {
+    "file": "src/components/skill-run/RunWorkbench.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 1.45
+  },
+  {
+    "file": "src/components/skill-run/RunWarningContent.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 1.159
+  },
+  {
+    "file": "src/components/skill-run/PinnedSkillInputPanel.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 0.962
+  },
+  {
+    "file": "src/components/skill-run/TableCheckItems.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 1.337
+  },
+  {
+    "file": "src/components/skill-run/PatientRecordReport.items.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 1.155
+  },
+  {
+    "file": "src/components/skill-run/PatientRecordRun.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 2.039
+  },
+  {
+    "file": "src/components/skill-run/PatientRecordReport.notes.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 1.084
+  },
+  {
+    "file": "src/components/chat/ChatView.capabilitySelection.test.ts",
+    "exit_code": 0,
+    "seconds": 1.036
+  },
+  {
+    "file": "src/components/chat/SourceQaSources.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 1.278
+  },
+  {
+    "file": "src/components/chat/ChatView.pi-runtime.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 1.727
+  },
+  {
+    "file": "src/components/chat/ChatView.skill-menu.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 1.805
+  },
+  {
+    "file": "src/components/chat/task-first-contract.test.ts",
+    "exit_code": 0,
+    "seconds": 0.425
+  },
+  {
+    "file": "src/components/chat/ChatView.copyAction.test.ts",
+    "exit_code": 0,
+    "seconds": 0.98
+  },
+  {
+    "file": "src/components/chat/ChatWelcome.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 0.883
+  },
+  {
+    "file": "src/components/chat/ChatView.turnPresentation.test.tsx",
+    "exit_code": 0,
+    "seconds": 1.309,
+    "baseline_failure_confirmed": true,
+    "final_verification": "passed after canonical fixture update",
+    "initial_exit_code": 1
+  },
+  {
+    "file": "src/components/chat/unified-kb-entry.test.ts",
+    "exit_code": 0,
+    "seconds": 0.448
+  },
+  {
+    "file": "src/components/skill-studio/authoring-v3/WorkflowFormPage.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 4.218
+  },
+  {
+    "file": "src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 13.128,
+    "final_verification": "79/79 including temporary PDF readiness"
+  },
+  {
+    "file": "src/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 0.961
+  },
+  {
+    "file": "src/components/skills/SkillDetailPage.dom.test.tsx",
+    "exit_code": 0,
+    "seconds": 1.596
+  },
+  {
+    "file": "src/lib/chat-submit-key.test.ts",
+    "exit_code": 0,
+    "seconds": 0.371
+  },
+  {
+    "file": "src/lib/document-grounded-chat.test.ts",
+    "exit_code": 0,
+    "seconds": 0.391
+  }
+]

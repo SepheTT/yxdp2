@@ -67,6 +67,7 @@ let runnerProps: any;
 let sourceProps: any;
 let versionPublished = false;
 let preview = trial();
+let chatUploadReady = true;
 let publishFailure: Error | null = null;
 let previewFailure: Error | null = null;
 let publishDelay: (() => Promise<any>) | null = null;
@@ -143,6 +144,7 @@ mock("@/lib/api", { ...api,
   },
   listAuthoringForms: async (...args: any[]) => { calls.push({ name: "list", args }); return { items: [{ ...stored, name: stored.form.name, processing: stored.form.mode === "workflow" ? undefined : stored.form.processing }], total: 1, page: 1, page_size: 10 }; },
   getLibraryFile: async (id: string) => file(id, id === "uploaded" ? "sample.md" : id === "binary" ? "报告.xlsx" : id === "guide" ? "指南.pdf" : `${id}.md`),
+  uploadChatFiles: async (...args: any[]) => { calls.push({ name: "chat-upload", args }); return [{ file_id: "uploaded", is_ready: chatUploadReady }]; },
   uploadLibraryFiles: async (...args: any[]) => { calls.push({ name: "upload", args }); return {
     files: [{ file_id: "uploaded", original_name: "sample.md" }], skipped: [], failed: [], summary: {},
   }; },
@@ -176,7 +178,7 @@ function button(label: string) { return screen.getByRole("button", { name: label
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
 afterEach(() => {
   cleanup(); calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
-  normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; dom.window.confirm = () => true;
+  normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
 });
 
 test("workflow draft opens cards and cannot enter ability trial or publication", async () => {
@@ -787,4 +789,33 @@ test("no-basis notice is visible before and after generation without blocking cr
   edit("basis", "提供指南依据");
   // Editing basis invalidates the old preview and clears the warning.
   assert.equal(screen.queryByText(noBasisNotice), null);
+});
+
+test("walkthrough: draft completion locates trial; uploaded runtime file and Markdown result", async () => {
+  await generate();
+  assert.ok(screen.getByText("草稿已生成。下一步：试跑与发布。"));
+  assert.ok(scrollTargets.includes("authoring-trial"));
+  await click("去试跑");
+  assert.equal(scrollTargets.at(-1), "authoring-trial");
+  fireEvent.change(screen.getByLabelText("上传本次输入文件（可与文字同时使用）"), {
+    target: { files: [new dom.window.File(["【合成病例】标记739"], "synthetic.txt", { type: "text/plain" })] },
+  }); await settle();
+  await click("开始试跑");
+  assert.deepEqual(runnerProps.inputFiles, ["uploaded"]);
+  preview = trial({ output: "# 合成结果\n\n**已读取**\n\n|栏目|内容|\n|---|---|\n|来源|合成病例|" });
+  await React.act(async () => { runnerProps.onSavedVersionRunChange({ runId: preview.run_id, running: false, detail: preview }); });
+  assert.ok(screen.getByRole("heading", { name: "合成结果" }));
+  assert.equal(screen.getByText("已读取").tagName, "STRONG");
+  assert.ok(screen.getByRole("table")); assert.ok(screen.getByText("查看原文"));
+  assert.ok(screen.getByText(/发布后在对话结果面板可下载/));
+});
+
+test("material trial uses temporary chat upload and refuses an unreadable PDF", async () => {
+  await generate(); chatUploadReady = false;
+  fireEvent.change(screen.getByLabelText("上传本次输入文件（可与文字同时使用）"), {
+    target: { files: [new dom.window.File(["synthetic PDF"], "synthetic.pdf", { type: "application/pdf" })] },
+  }); await settle();
+  assert.ok(calls.some(call => call.name === "chat-upload"));
+  assert.ok(screen.getByRole("alert").textContent?.includes("PDF 暂时无法读取文字"));
+  assert.deepEqual(runnerProps.inputFiles, []);
 });

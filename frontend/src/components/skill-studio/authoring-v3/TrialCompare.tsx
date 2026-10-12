@@ -16,7 +16,7 @@ import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { ApiRequestError, cancelSavedVersionPreview, downloadLibraryFile, getLibraryFileTextPreview,
   getPublishGateReadinessFromError, getSavedVersionPreview, getSkillDetail, listSkillVersions, publishSkillVersion,
-  type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
+  uploadChatFiles, type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
 import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
 
 export function trialMatches(detail: SavedVersionPreviewDetail | null, version: AuthoringFormApplyResult) {
@@ -89,6 +89,8 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   stale: boolean; previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void; onPublished?: (versionId: string) => Promise<void>;
 }) {
   const [input, setInput] = useState("");
+  const [uploadedInput, setUploadedInput] = useState<Pick<LibraryFile, "file_id" | "original_name"> | null>(null);
+  const [uploadingInput, setUploadingInput] = useState(false);
   const [inputFile, setInputFile] = useState(form.assets.find(a => a.role === "input_sample")?.file_id || "");
   const [encounter, setEncounter] = useState<EncounterInput | null>(null);
   const [detail, setDetail] = useState<SavedVersionPreviewDetail | null>(null);
@@ -104,7 +106,7 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   const [releaseNote, setReleaseNote] = useState("");
   const [scope, setScope] = useState("正在读取使用范围…");
   const obsolete = stale || inputStale;
-  const active = running || detail?.status === "running" || detail?.status === "queued";
+  const active = uploadingInput || running || detail?.status === "running" || detail?.status === "queued";
   const current = useRef({ obsolete, disabled, form }); current.current = { obsolete, disabled, form };
   const runEpoch = useRef(0);
   const hasRun = useRef(false);
@@ -193,8 +195,25 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
         {form.processing !== "encounter" && <label className="block space-y-2 text-sm">输入样例文件
           <select aria-label="输入样例文件" className="h-10 w-full min-w-0 rounded-md border bg-background px-3" value={inputFile}
             disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInputFile(event.target.value))}>
-            <option value="">不使用文件</option>{form.assets.filter(a => a.role === "input_sample").map(a => <option key={a.file_id} value={a.file_id}>{files[a.file_id]?.original_name || "文件信息暂不可用"}</option>)}
+            <option value="">不使用文件</option>{uploadedInput && <option value={uploadedInput.file_id}>{uploadedInput.original_name}</option>}{form.assets.filter(a => a.role === "input_sample").map(a => <option key={a.file_id} value={a.file_id}>{files[a.file_id]?.original_name || "文件信息暂不可用"}</option>)}
           </select></label>}
+        {form.processing === "material" && <label className="block space-y-2 text-sm">上传本次输入文件（可与文字同时使用）
+          <input type="file" accept=".pdf,.docx,.txt,.md" disabled={stale || active || publishing || disabled}
+            onChange={async event => {
+              const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
+              setUploadingInput(true); setError(null);
+              try {
+                const [uploaded] = await uploadChatFiles([file]);
+                if (!uploaded?.file_id) throw new Error("upload_empty");
+                if (/\.pdf$/i.test(file.name) && uploaded.is_ready === false) {
+                  setError("这份 PDF 暂时无法读取文字，请使用有可复制文字的 PDF、Word（.docx）或文本文件。"); return;
+                }
+                const selected = { file_id: uploaded.file_id, original_name: file.name };
+                changeInput(() => { setUploadedInput(selected); setInputFile(selected.file_id); });
+              } catch { setError("上传未完成，请重试。"); }
+              finally { setUploadingInput(false); }
+            }} />
+        </label>}
         <TestRunner promptTemplate="" inputs={inputs} inputFiles={inputFiles} modelConfig={{ model: "", temperature: 0, max_tokens: 0 }}
           skillId={version.skill_id} skillVersionId={version.version_id} savedVersionPreview hideControls autoRunToken={token}
           beforeRun={() => !current.current.obsolete && !current.current.disabled} onSavedVersionRunChange={onRunChange} />
@@ -210,8 +229,9 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
       </>}
       <div data-testid="trial-compare" className={`grid min-w-0 gap-4 ${outputSamples.length ? "lg:grid-cols-2" : ""}`}>
         <section aria-label="试跑结果" className="min-w-0 space-y-3 overflow-x-auto"><h3 className="font-medium">试跑结果</h3>
-          {detail ? <RunResultRenderer detail={resultDetail(detail)} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} />
+          {detail ? <RunResultRenderer markdownOutput detail={resultDetail(detail)} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} />
             : <p role="status" className="text-sm text-muted-foreground">{active ? "正在试跑，结果会从保存的运行记录读取…" : "试跑后在这里查看结果、来源与生成文件。"}</p>}
+          <p className="text-xs text-muted-foreground">发布后在对话结果面板可下载 Markdown（.md）、Word（.doc）或 PDF；这里显示试跑正文和实际生成的文件。</p>
           {detail?.status === "cancelled" && <p role="status">试跑已停止，请重新试跑。</p>}
         </section>
         {outputSamples.length > 0 && <section aria-label="输出样例" className="min-w-0 space-y-3"><h3 className="font-medium">输出样例</h3>

@@ -1,5 +1,7 @@
 "use client";
 
+import { isChatSubmitKey } from "@/lib/chat-submit-key";
+
 import {
   useCallback,
   useEffect,
@@ -338,7 +340,7 @@ export function NewTaskComposer() {
   );
 
   const handleKeyDown = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && event.shiftKey && canSubmit) {
+    if (isChatSubmitKey(event) && canSubmit) {
       event.preventDefault();
       void submit(event as unknown as FormEvent);
     }

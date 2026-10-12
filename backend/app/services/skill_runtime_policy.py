@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Optional
 
-from app.core.database import fetch_all as _fetch_all, fetch_one as _fetch_one
+from app.core.database import fetch_all as _fetch_all, fetch_one as _fetch_one, loads_json
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.skill_predicates import is_skill_active_published, is_skill_drift
 
@@ -60,7 +60,7 @@ def invalid_pinned_install_exclusion_sql(*, skill_alias: str = "s", pin_alias: s
                          WHERE sv_pin.skill_version_id = {pin_alias}.installed_version_id
                            AND sv_pin.skill_id = {skill_alias}.skill_id
                            AND sv_pin.is_published = 1
-                           AND (sv_pin.bundle_status IS NULL OR sv_pin.bundle_status = 'ready')
+                           AND {_bundle_candidate_sql('sv_pin')}
                            AND (COALESCE(sv_pin.runtime_mode, 'default') <> 'deep_agent' OR sv_pin.runtime_status = 'ready')
                    )
               )"""
@@ -125,6 +125,48 @@ def _runtime_policy_enforcement_mode() -> str:
     return mode if mode in _RUNTIME_POLICY_MODES else "enforce"
 
 
+def _legacy_unbundled_content_workflow(version: dict[str, Any]) -> bool:
+    """A historic publish left a no-bundle workflow in install staging."""
+    meta = loads_json(version.get("authoring_meta_json"), {}) or {}
+    definition = loads_json(version.get("compiled_dsl_json"), {}) or {}
+    if not isinstance(meta, dict) or not isinstance(definition, dict) or not isinstance(meta.get("content_release", {}), dict):
+        return False
+    return bool(version.get("bundle_status") == "staging"
+        and version.get("source_type") == "content_release"
+        and version.get("runtime_mode") == "workflow"
+        and not version.get("bundle_root_path") and not version.get("package_id")
+        and version.get("is_published") and version.get("snapshot_digest")
+        and definition.get("format") == "general_workflow_v2"
+        and (meta.get("content_release") or {}).get("schema_version") == "content_release_general_install/v1")
+
+
+def _bundle_candidate_sql(alias: str = "") -> str:
+    a = alias + "." if alias else ""
+    return f"""({a}bundle_status IS NULL OR {a}bundle_status = 'ready' OR (
+        {a}bundle_status = 'staging' AND {a}source_type = 'content_release'
+        AND {a}runtime_mode = 'workflow' AND {a}is_published = 1
+        AND {a}bundle_root_path IS NULL AND {a}package_id IS NULL
+        AND {a}snapshot_digest IS NOT NULL))"""
+
+
+def _verify_legacy_content_workflow(conn: Any, version: dict[str, Any]) -> bool:
+    if not _legacy_unbundled_content_workflow(version):
+        return False
+    from app.services.content_deployment_service import _check_general_batch_target
+    release = loads_json(version.get("authoring_meta_json"), {})["content_release"]
+    item = _fetch_one(conn, "SELECT * FROM content_deployment_items WHERE import_id=%s AND asset_key=%s",
+                      (release.get("deployment_id"), release.get("asset_key")))
+    refs = loads_json((item or {}).get("target_refs_json"), {}) or {}
+    if (not item or item.get("family") != "general_workflow_v2"
+            or refs.get("skill_version_id") != version.get("skill_version_id")):
+        return False
+    try:
+        _check_general_batch_target(conn, item, refs, published=True)
+    except (ValueError, KeyError, TypeError):
+        return False
+    return True
+
+
 def _latest_published_version(
     conn: Any,
     skill_id: str,
@@ -133,10 +175,10 @@ def _latest_published_version(
 ) -> dict[str, Any] | None:
     return fetch_one_fn(
         conn,
-        """SELECT *
+        f"""SELECT *
            FROM skill_versions
            WHERE skill_id = %s AND is_published = 1
-             AND (bundle_status IS NULL OR bundle_status = 'ready')
+             AND {_bundle_candidate_sql()}
            ORDER BY created_at DESC, skill_version_id DESC LIMIT 1""",
         (skill_id,),
     )
@@ -158,7 +200,7 @@ def _version_by_id(
             WHERE skill_version_id = %s
               AND skill_id = %s
               {published_sql}
-              AND (bundle_status IS NULL OR bundle_status = 'ready')
+              AND {_bundle_candidate_sql()}
             LIMIT 1""",
         (version_id, skill_id),
     )
@@ -335,7 +377,7 @@ def resolve_runtime_policy(
     if not version:
         decision["reason"] = "no_published_version"
         return decision
-    if str(version.get("bundle_status") or "ready") != "ready":
+    if str(version.get("bundle_status") or "ready") != "ready" and not _verify_legacy_content_workflow(conn, version):
         decision["reason"] = "no_published_version"
         return decision
 
@@ -453,14 +495,14 @@ def batch_resolve_runtime_policies(
                     return None
                 if "AND is_published = 1" in sql and int(row.get("is_published") or 0) != 1:
                     return None
-                if str(row.get("bundle_status") or "ready") != "ready":
+                if str(row.get("bundle_status") or "ready") != "ready" and not _legacy_unbundled_content_workflow(row):
                     return None
                 return row
             if "FROM skill_versions" in sql:
                 candidates = [
                     row for row in versions_by_skill.get(skill_id, [])
                     if int(row.get("is_published") or 0) == 1
-                    and str(row.get("bundle_status") or "ready") == "ready"
+                    and (str(row.get("bundle_status") or "ready") == "ready" or _legacy_unbundled_content_workflow(row))
                 ]
                 return candidates[0] if candidates else None
             if "FROM skills" in sql:

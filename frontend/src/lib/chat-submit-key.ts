@@ -1,0 +1,4 @@
+/** Enter sends; Shift+Enter and IME confirmation keep editing. */
+export function isChatSubmitKey(event: { key: string; shiftKey: boolean; nativeEvent: { isComposing?: boolean; keyCode?: number } }): boolean {
+  return event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229;
+}

@@ -1879,6 +1879,7 @@ def _build_tool_runtime_prompt(
         return (
             f"{base_prompt}\n\n## 执行协议\n"
             f"- 你可用的工具：{_format_tool_names(tool_schemas) or '无'}。\n"
+            + ("- 用户已上传文件，使用 read_uploaded_file 读取内容后处理；文件不是知识库资料。\n" if "read_uploaded_file" in _tool_names_from_schemas(tool_schemas) else "") +
             "- 需要检索时使用可用的 function/tool calls；所有必要步骤完成后输出最终回复，遵守本 skill 声明的结果格式。\n"
             f"{delivery_rule}{internal_error_rule}"
             f"{text_citation_rule}"
@@ -2437,6 +2438,20 @@ def _build_tool_runtime_tool_set(
         catalog.update(build_rich_artifact_tool_catalog())
         specs.extend(build_rich_document_draft_tool_specs())
         catalog.update(build_rich_document_draft_tool_catalog())
+    # Inline delivery still needs a host reader for the run's authorized uploads.
+    runtime_files = getattr(dispatch_ctx, "runtime_files", None)
+    if runtime_files and _uses_inline_result(dispatch_ctx.version_meta):
+        from app.services.general_task_service import _build_uploaded_file_tools
+        upload_tools, upload_executors = _build_uploaded_file_tools(dispatch_ctx.host_conn, runtime_files)
+        specs.append(ToolSpec(name="read_uploaded_file", realm=Realm.HOST_CONTEXT, access="read",
+                              side_effect=False, mints_evidence=False))
+        catalog["read_uploaded_file"] = ToolBuilder(
+            schema=upload_tools[0],
+            build_executor=lambda _run, _dispatch: lambda args: ToolDispatchResult(
+                payload=json.loads(upload_executors["read_uploaded_file"](args))),
+            redact_result=lambda payload: {k: v for k, v in payload.items() if k != "content"},
+            display_projection=lambda _args, _payload: {"label": "正在读取上传文件"},
+        )
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
     from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled, READ_TOOLS
@@ -4009,6 +4024,7 @@ def run_tool_runtime_agent(
                 budget_shadow_resolution=budget_shadow_resolution,
             )
             setattr(dispatch_ctx, "run_id", run_id)
+            dispatch_ctx.runtime_files = runtime_files
             table_rows = None
             if items_contract is not None or (table_contract(version_meta) and not patient_report_bound):
                 from app.services.structured_table_result_service import TableRowAccumulator

@@ -1226,12 +1226,21 @@ def _enrich_v2_fields(
         )
         enriched["result_surface"] = "review_detail"
 
+    from app.core.database import loads_json
+    meta = loads_json((version or {}).get("authoring_meta_json"), {}) or {}
+    meta = meta if isinstance(meta, dict) else {}
+    form_source = meta.get("form_source") or {}
+    form_source = form_source if isinstance(form_source, dict) else {}
+    if (enriched.get("mode") == "chat" and form_source.get("processing") == "material"
+            and not enriched.get("accepts_file_types")):
+        enriched["accepts_file_types"] = [".pdf", ".docx", ".txt", ".md"]
+        enriched["requires_upload"] = False
     accepts = _normalise_accepts(enriched.get("accepts_file_types"))
     if accepts is None:
         accepts = []
     if runner_scope == "case" and not accepts:
         accepts = list(_CASE_PDF_FILE_TYPES)
-    if runner_scope == "general" and enriched.get("mode") == "chat":
+    if runner_scope == "general" and enriched.get("mode") == "chat" and form_source.get("processing") != "material":
         accepts = []
 
     enriched["contract_schema_version"] = (
@@ -1346,8 +1355,6 @@ def _normalise(raw: dict[str, Any], mode: str, surface: str) -> dict[str, Any]:
         return {}
     if not accepts and runner_scope == "case":
         accepts = list(_CASE_PDF_FILE_TYPES)
-    if mode == "chat":
-        accepts = []
     return {
         "contract_schema_version": "v2",
         "mode": mode,

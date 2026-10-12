@@ -1,0 +1,50 @@
+test_async_ecl_error_stage_three_way (backend.tests.unit.test_ecl_error_stage.TestEclErrorStageThreeWay.test_async_ecl_error_stage_three_way) ... General task ecl-stage-async-9132fae851bf failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-uiwalk/backend/app/services/general_task_service.py", line 5768, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-uiwalk/backend/tests/unit/test_ecl_error_stage.py", line 111, in _boom
+    raise exc
+app.services.general_agent_runtime_service.EvidenceConvergenceInputError: bad ecl
+ok
+test_async_plain_error_stays_execution (backend.tests.unit.test_ecl_error_stage.TestEclErrorStageThreeWay.test_async_plain_error_stays_execution) ... General task ecl-stage-async-667544f86d02 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-uiwalk/backend/app/services/general_task_service.py", line 5768, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-uiwalk/backend/tests/unit/test_ecl_error_stage.py", line 111, in _boom
+    raise exc
+app.services.general_agent_runtime_service.DeepAgentError: generic
+ok
+test_sync_ecl_error_stage_three_way (backend.tests.unit.test_ecl_error_stage.TestEclErrorStageThreeWay.test_sync_ecl_error_stage_three_way) ... ok
+test_sync_plain_error_stays_execution (backend.tests.unit.test_ecl_error_stage.TestEclErrorStageThreeWay.test_sync_plain_error_stays_execution) ... ok
+test_async_ecl_active_persists_output_object_and_trace (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_async_ecl_active_persists_output_object_and_trace) ... ok
+test_async_non_ecl_leaves_output_object_null (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_async_non_ecl_leaves_output_object_null) ... ok
+test_general_result_exit_returns_converged (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_general_result_exit_returns_converged) ... ok
+test_sync_ecl_active_persists_output_object_and_trace (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_sync_ecl_active_persists_output_object_and_trace) ... ok
+test_sync_non_ecl_leaves_output_object_null (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_sync_non_ecl_leaves_output_object_null) ... ok
+test_sync_output_object_without_active_flag_not_written (backend.tests.unit.test_ecl_writeback.TestEclWriteback.test_sync_output_object_without_active_flag_not_written) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.219s
+
+OK
+Synthetic FK tests: 10 failures 0 errors 0 skips 0

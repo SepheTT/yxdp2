@@ -1,5 +1,7 @@
 "use client";
 
+import { isChatSubmitKey } from "@/lib/chat-submit-key";
+
 import React, { useEffect, useState, useRef, useCallback, useMemo, useImperativeHandle, forwardRef } from "react";
 import { useRouter } from "next/navigation";
 import { saveEvidenceSearchDraft } from "@/lib/evidence-search-draft";
@@ -1751,7 +1753,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === "Enter" && e.shiftKey) {
+      if (isChatSubmitKey(e)) {
         e.preventDefault();
         if (submitBlockedReason) {
           toast.error(submitBlockedReason);

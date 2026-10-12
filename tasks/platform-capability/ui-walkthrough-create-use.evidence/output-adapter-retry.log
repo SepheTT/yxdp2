@@ -1,0 +1,26 @@
+test_shared_workflow_form_dom (backend.tests.unit.test_workflow_form_page_frontend.WorkflowFormPageFrontendTests.test_shared_workflow_form_dom) ... ok
+test_details_and_entry_dom (backend.tests.unit.test_ability_details.AbilityDetailsFrontendTests.test_details_and_entry_dom) ... ok
+test_exact_draft_enforces_existing_package_acl (backend.tests.unit.test_ability_details.AbilityDetailsTests.test_exact_draft_enforces_existing_package_acl) ... ok
+test_filters_present_in_both_count_and_page_sql_preserving_acl (backend.tests.unit.test_ability_details.AbilityDetailsTests.test_filters_present_in_both_count_and_page_sql_preserving_acl) ... ok
+test_foreign_version_rejected_before_file_read (backend.tests.unit.test_ability_details.AbilityDetailsTests.test_foreign_version_rejected_before_file_read) ... ok
+test_historical_snapshot_even_after_current_pointer_moves (backend.tests.unit.test_ability_details.AbilityDetailsTests.test_historical_snapshot_even_after_current_pointer_moves) ... ok
+test_missing_published_or_historical_snapshot_never_falls_back (backend.tests.unit.test_ability_details.AbilityDetailsTests.test_missing_published_or_historical_snapshot_never_falls_back) ... ok
+test_nonowner_summary_does_not_read_any_content (backend.tests.unit.test_ability_details.AbilityDetailsTests.test_nonowner_summary_does_not_read_any_content) ... ok
+test_resources_api_optional_version_and_404 (backend.tests.unit.test_ability_details.AbilityDetailsTests.test_resources_api_optional_version_and_404) ... ok
+test_run_api_forwards_filters_and_viewer_identity (backend.tests.unit.test_ability_details.AbilityDetailsTests.test_run_api_forwards_filters_and_viewer_identity) ... ok
+test_snapshot_original_and_binary_manifest_only (backend.tests.unit.test_ability_details.AbilityDetailsTests.test_snapshot_original_and_binary_manifest_only) ... ok
+test_post_explain_transport_regressions (backend.tests.unit.test_deep_retrieval_post_explain_failure.PostExplainDispatchTests.test_post_explain_transport_regressions) ... ok
+test_projection_and_results_dom_zero_skips (backend.tests.unit.test_workflow_cards_runs_frontend.CardsRunsFrontendTests.test_projection_and_results_dom_zero_skips) ... ok
+test_fixed_workflow_input_guidance (backend.tests.unit.test_workflow_detail_runs_frontend.WorkflowDetailFrontendTests.test_fixed_workflow_input_guidance) ... ok
+test_publish_local_time_and_automatic_toast_expiry (backend.tests.unit.test_workflow_detail_runs_frontend.WorkflowDetailFrontendTests.test_publish_local_time_and_automatic_toast_expiry) ... ok
+test_handling_model_and_professional_input_projection_zero_skips (backend.tests.unit.test_authoring_walkthrough_ux.AuthoringWalkthroughFrontendTests.test_handling_model_and_professional_input_projection_zero_skips) ... ok
+test_blank_and_legacy_form_names_preserve_display_and_data (backend.tests.unit.test_authoring_walkthrough_ux.AuthoringWalkthroughProjectionTests.test_blank_and_legacy_form_names_preserve_display_and_data) ... ok
+test_missing_historical_snapshot_does_not_invent_publication_from_creation (backend.tests.unit.test_authoring_walkthrough_ux.AuthoringWalkthroughProjectionTests.test_missing_historical_snapshot_does_not_invent_publication_from_creation) ... ok
+test_unreadable_manifest_does_not_break_version_list (backend.tests.unit.test_authoring_walkthrough_ux.AuthoringWalkthroughProjectionTests.test_unreadable_manifest_does_not_break_version_list) ... ok
+test_versions_list_projects_each_exact_snapshot_timestamp (backend.tests.unit.test_authoring_walkthrough_ux.AuthoringWalkthroughProjectionTests.test_versions_list_projects_each_exact_snapshot_timestamp) ... ok
+test_wrong_version_or_missing_timestamp_is_unknown (backend.tests.unit.test_authoring_walkthrough_ux.AuthoringWalkthroughProjectionTests.test_wrong_version_or_missing_timestamp_is_unknown) ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 8.079s
+
+OK

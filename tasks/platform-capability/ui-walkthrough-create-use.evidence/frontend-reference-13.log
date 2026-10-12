@@ -1,0 +1,5 @@
+ChatView copy action tests:
+  ✓ consumed assistant turn card does not render a separate message copy row
+  ✓ plain assistant text can still expose message copy
+  ✓ user messages do not expose assistant copy action
+3 passed, 0 failed
