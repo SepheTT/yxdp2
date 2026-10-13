@@ -107,7 +107,12 @@ class LibraryBatchDocTypeTests(unittest.TestCase):
             columns=fetch_all(self.conn,'SELECT column_name FROM information_schema.columns WHERE table_name=%s',(table,))
             self.assertNotIn('doc_type',[c['column_name'] for c in columns])
         from app.retrieval.vector_qdrant import _upsert_qdrant_points
+        # 本地分支的 _upsert_qdrant_points 改走 embed_texts_with_status（拒绝 hash 占位向量，
+        # 见 vector_qdrant.py 里的 [LOCAL] 注释），所以原来只 patch embed_texts 会绕过它、
+        # 根本走不到发请求那步（wire.call_args 为 None）。两个都 patch，断言意图不变：
+        # 发给 Qdrant 的 payload 里不许出现 doc_type。
         with patch('app.retrieval.vector_qdrant.embed_texts',return_value=[[0.0]*8]), \
+             patch('app.retrieval.vector_qdrant.embed_texts_with_status',return_value=([[0.0]*8],'remote_ok')), \
              patch('app.retrieval.vector_qdrant._qdrant_request',return_value=(200,{'status':'ok'})) as wire:
             _upsert_qdrant_points('http://127.0.0.1:19999','synthetic',[dict(chunk_id='synthetic',doc_id=did,text='合成文本',source_scope='kb')])
         self.assertNotIn('doc_type',wire.call_args.args[2]['points'][0]['payload'])

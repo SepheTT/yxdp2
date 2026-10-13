@@ -83,7 +83,7 @@ export default function PinnedSkillInputPanel({
           className="gap-1"
         >
           <RotateCcw className="h-3 w-3" />
-          新建对话
+          新建会话
         </Button>
       </div>
       {sendBlockedReason ? (

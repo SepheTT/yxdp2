@@ -14,6 +14,21 @@ _VISIBLE_SESSION_TYPE_FILTER = (
     "OR cs.session_type IN ('chat', 'knowledge_query', 'scheduled_notify', 'pinned_skill', 'patient_record'))"
 )
 
+# 删除会话是异步生命周期操作（accepted → deleting_runtime → clearing_projection →
+# succeeded，每个状态占一个 reconciler 周期，实测往返 20~40 秒），因此在用户点完
+# 删除之后的这段窗口里，Chat 行其实还在。此时任何一次列表刷新——侧边栏会在每次
+# 会话列表失效事件时重新拉取——都会把这条会话又显示回来，表现为
+# "删除是假删除、刷新又出现"。
+# 所以：**有在途删除操作（action='delete' 且尚未终态）的会话不进列表**；
+# 万一该操作最终判为 lifecycle_failed，它又会重新可见，用户可以再删一次。
+_PENDING_DELETE_FILTER = (
+    "AND NOT EXISTS ("
+    "SELECT 1 FROM agent_session_lifecycle_operations o "
+    "WHERE o.resource_session_id = cs.session_id "
+    "AND o.action = 'delete' "
+    "AND o.state NOT IN ('succeeded', 'lifecycle_failed'))"
+)
+
 _LOCAL_CHAT_TITLE_EDGE_PUNCTUATION = (
     " \t\r\n.,!?;:，。！？；：、…—-_~～·`'\"“”‘’"
     "（）()[]【】{}《》<>「」『』"
@@ -211,7 +226,7 @@ def list_sessions(
         conn,
         f"""
         SELECT COUNT(*) AS cnt FROM chat_sessions cs
-        WHERE cs.user_id = %s AND cs.status IN ('active', 'idle') {_VISIBLE_SESSION_TYPE_FILTER}
+        WHERE cs.user_id = %s AND cs.status IN ('active', 'idle') {_VISIBLE_SESSION_TYPE_FILTER} {_PENDING_DELETE_FILTER}
         """,
         (user_id,),
     )
@@ -227,7 +242,7 @@ def list_sessions(
                {_default_skill_status_sql("cs")} AS default_skill_status
         FROM chat_sessions cs
         LEFT JOIN skills s ON s.skill_id = cs.default_skill_id
-        WHERE cs.user_id = %s AND cs.status IN ('active', 'idle') {_VISIBLE_SESSION_TYPE_FILTER}
+        WHERE cs.user_id = %s AND cs.status IN ('active', 'idle') {_VISIBLE_SESSION_TYPE_FILTER} {_PENDING_DELETE_FILTER}
         ORDER BY cs.updated_at DESC
         LIMIT %s OFFSET %s
         """,

@@ -137,20 +137,24 @@ async function main() {
     />,
   );
   const desktop = within(rail.getByTestId("pi-execution-rail"));
+  // 2026-09-26 口径：思考一进入终态（正文已经出来）就**自动收起**（ExecutionProcessCard）。
+  // 所以这里先点开再看内容。
+  fireEvent.click(desktop.getByRole("button",{name:"查看过程（2）"}));
   assert.equal(desktop.getAllByTestId("pi-activity-action").length, 2);
   assert.equal(rail.queryAllByTestId("execution-timeline").length,1,"one responsive timeline, not duplicated desktop/mobile trees");
   assert.equal(desktop.getByRole("list",{name:"执行步骤"}).querySelectorAll("button, details").length,0);
   fireEvent.click(desktop.getByRole("button",{name:"收起过程（2）"}));
   assert.equal(desktop.queryByTestId("pi-activity-action"),null);
-  assert.ok(rail.getByText("2 份"),"citations remain available independently of collapsing process");
+  // 「引用文献」块已按用户口径移到**答案正文之后**（ChatView 渲染 <AnswerSourceWorkspace/>），
+  // 不再属于这条进程轨，所以这里不再断言 "2 份" / 摘录文本；那段位置由 ChatView 侧负责。
   fireEvent.click(desktop.getByRole("button",{name:"查看过程（2）"}));
   assert.ok(desktop.getByText("检索：奥美拉唑适应证"));
   assert.equal(desktop.getAllByText(/已完成/).length >= 2, true);
-  assert.ok(rail.getByText("2 份"));
-  assert.ok(rail.getByText("应根据患者情况调整给药方案。"));
+  assert.equal(desktop.queryByText("2 份"), null, "引用文献不再画在进程轨里（已移到答案下方）");
+  assert.equal(desktop.queryByText("应根据患者情况调整给药方案。"), null);
+  // 「技术详情」折叠块已按用户口径删除（"没啥用"）：原先点开才出现的 run_id 不再有任何入口。
+  assert.equal(desktop.queryByRole("button", { name: /技术详情/ }), null, "技术详情入口已移除");
   assert.equal(desktop.queryByText("run-admin-only"), null);
-  fireEvent.click(desktop.getByRole("button", { name: /技术详情/ }));
-  assert.ok(desktop.getByText("run-admin-only"));
   cleanup();
 
   const statusRail = render(
@@ -171,7 +175,10 @@ async function main() {
   );
   const statusRows = within(statusRail.getByTestId("pi-execution-rail")).getAllByTestId("pi-activity-action");
   assert.ok(within(statusRows[0]).getByText(/进行中/));
-  assert.ok(within(statusRows[1]).getByText(/已完成/));
+  // 口径（2026-09-26，用户："这个改成耗时，然后也别居右了，居左吧"）：步骤行只在**非成功**状态
+  // 才额外写状态词；成功行只写「耗时 X 秒」。所以成功行不该再出现「已完成」（那是卡片首行的词）。
+  assert.equal(within(statusRows[1]).queryByText(/已完成/), null);
+  assert.ok(within(statusRows[1]).getByText(/耗时/));
   assert.ok(within(statusRows[2]).getByText(/未完成/));
   assert.ok(within(statusRows[3]).getByText(/已停止/));
   cleanup();
@@ -179,10 +186,15 @@ async function main() {
   const starting = render(
     <PiChatExecutionRail activity={undefined} grounding={null} onSelectRef={() => {}} />,
   );
-  const startingDesktop = within(starting.getByTestId("pi-execution-rail"));
-  assert.ok(startingDesktop.getByTestId("pi-activity-skeleton"));
-  assert.equal(startingDesktop.queryByTestId("pi-activity-action"), null);
-  assert.equal(startingDesktop.queryByText("理解问题"), null);
+  // 口径（2026-09-25，用户："我发完问题之后，它会提示已提交，正在开始一个蓝加载特效，太丑了，
+  // 第二个甚至都没什么必要。"）：还没有任何真实活动、也没有检索进度时**整块不渲染** ——
+  // 见 PiChatExecutionRail.tsx 的 `if (!activity && !(isKbFastPending && pendingProgress)) return null;`。
+  // 所以原先断言的「占位骨架 pi-activity-skeleton」已按该口径删除；
+  // 这条与 `ChatView.pi-runtime.dom.test.tsx` 的口径一致（那里断言骨架数量为 0）。
+  assert.equal(starting.queryByTestId("pi-execution-rail"), null);
+  assert.equal(starting.queryByTestId("pi-activity-skeleton"), null);
+  assert.equal(starting.queryByTestId("pi-activity-action"), null);
+  assert.equal(starting.queryByText("理解问题"), null);
   cleanup();
 
   const fastPending = render(

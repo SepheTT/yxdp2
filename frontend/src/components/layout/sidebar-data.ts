@@ -11,7 +11,6 @@ import {
   Home,
   Settings,
   Users,
-  Clock,
   Container,
   Building2,
   ClipboardCheck,
@@ -27,6 +26,7 @@ import {
 } from 'lucide-react'
 import type { SidebarData } from './types'
 import { getProductCapability } from '@/lib/product-capabilities'
+import { glyphIcon } from '@/components/icons/ui-glyphs'
 
 // Product copy and routes come from the canonical capability registry. Icons
 // remain a presentation concern here and are deliberately not part of the
@@ -145,21 +145,35 @@ export const MEMBER_MGMT_ITEMS = [
 
 export const SETTINGS_ITEM = capabilityItem('people.personal_settings', Settings)
 
+// ── 产品壳（product shell）的导航项：UI v2 起名称与图标都换成新设计那一套 ──
+//    名称走第三个参数（覆盖注册表 label，注册表名保持不动，搜索/管理中心仍在用）；
+//    跳转仍由注册表的 route 决定（见 capabilityItem）。
 export const HOME_ITEM = capabilityItem('home.dashboard', Home)
-export const PRODUCT_TASK_ITEM = capabilityItem('agents.chat', MessageSquare, '任务')
+export const PRODUCT_TASK_ITEM = {
+  ...capabilityItem('agents.chat', glyphIcon('chat'), '新建会话'),
+  // 只在 /chat 本页高亮；进入 /chat/{id} 后不再保持选中（见 nav-group 的 chat_new 分支）
+  activeMatch: 'chat_new' as const,
+}
 export const PRODUCT_CAPABILITY_ITEM = {
-  ...capabilityItem('agents.my_skills', Briefcase, '能力'),
+  ...capabilityItem('agents.my_skills', glyphIcon('skills'), '能力库'),
   activeMatch: 'capability_group' as const,
 }
 export const PRODUCT_KNOWLEDGE_ITEM = {
-  ...capabilityItem('knowledge.library', FolderOpen, '知识'),
+  ...capabilityItem('knowledge.library', glyphIcon('knowledge'), '知识库'),
   activeMatch: 'knowledge_group' as const,
 }
-export const PRODUCT_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', FileText, '病历')
-export const WORKSPACE_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', FileText, '病历中心')
+// 运行记录已从产品壳菜单移除（按需求：不留）。tasks.runs 仍用于旧工作台壳的 MEMBER_ITEMS。
+// 工作台（用户口径 2026-10-02）：侧栏第一项指向**新的工作台页面** `/workbench`；
+// 页面里的「病例管理」再进 `/patient-records`。所以高亮走 `workbench_group`（两个路径都算这一项）。
+// 注册表里仍然保留 `patient_records.list`（全局搜索 / 管理中心照旧用）。
+export const PRODUCT_WORKBENCH_ITEM = {
+  ...capabilityItem('home.workbench', glyphIcon('workbench'), '工作台'),
+  activeMatch: 'workbench_group' as const,
+}
+export const WORKSPACE_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', glyphIcon('records'), '病历中心')
 export const PRODUCT_RUNS_ITEM = capabilityItem('tasks.runs', FileText, '运行记录')
 export const MANAGEMENT_CENTER_ITEM = {
-  ...capabilityItem('platform.directory', Settings, '管理中心'),
+  ...capabilityItem('platform.directory', glyphIcon('settings'), '管理中心'),
   activeMatch: 'management_group' as const,
 }
 
@@ -173,8 +187,12 @@ export const REVIEWER_ITEMS = MEMBER_ITEMS
  * - viewer: browse-only items (no create/edit), AI chat
  * - member: all workspace items + chat + studio
  * - admin: member + admin management items
+ *
+ * 2026-09-28 用户口径："把定时任务隐藏左侧栏的" —— 「定时任务」不再进侧栏
+ * （下面两处插入点都删了）。页面 /scheduled-tasks 本身不变，入口改到**新建会话页输入框下面的
+ * 快捷标签**（NewTaskComposer 的 QUICK_CHIPS）。schedulerEnabled 这个开关仍照旧解析并传入
+ * （app-sidebar 用它算 isSchedulerNavigationEnabled，快捷标签也用它），只是不再往侧栏塞这一项。
  */
-export const SCHEDULED_TASKS_ITEM = capabilityItem('tasks.scheduled', Clock)
 
 export function buildSidebarData(flags: {
   chatEnabled: boolean
@@ -199,14 +217,19 @@ export function buildSidebarData(flags: {
         {
           title: '导航',
           items: [
+            // 用户口径（2026-10-02）："把侧边栏的工作台放到第二个吧，新建会话放在第一个" ——
+            // 第一项 = 新建会话（chatEnabled 关掉时自然消失），第二项 = 工作台。
             ...(flags.chatEnabled ? [PRODUCT_TASK_ITEM] : []),
+            PRODUCT_WORKBENCH_ITEM,
             PRODUCT_CAPABILITY_ITEM,
             PRODUCT_KNOWLEDGE_ITEM,
-            PRODUCT_PATIENT_RECORDS_ITEM,
-            ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
-            PRODUCT_RUNS_ITEM,
-            ...(vocabularyVisible ? [VOCABULARY_ITEM] : []),
-            ...(isAdmin ? [MANAGEMENT_CENTER_ITEM] : []),
+            // 定时任务已从侧栏移除（用户口径 2026-09-28），见文件头注释。
+            // 管理中心不再放在顶部导航：UI v2 把它放到侧栏底部（由 ProductSidebarBody
+            // 单独渲染 MANAGEMENT_CENTER_ITEM），与 /portal 新设计一致。
+            // 运行记录同样不进产品壳菜单（本地口径：不留；导出仍保留）。
+            // 上游（2026-10 合并）在这四项之后还加了「病历 / 定时执行 / 运行记录 / 用药写法词库 /
+            // 管理中心」，本地 UI v2 的顶部导航刻意只保留四项（新建会话 / 工作台 / 能力库 / 知识库），
+            // 所以这里不并入；要恢复其中某项，按上游那几行加回来即可。
           ],
         },
       ],
@@ -220,7 +243,7 @@ export function buildSidebarData(flags: {
     ...(flags.chatEnabled ? [CHAT_ITEM, SEARCH_ITEM] : []),
     ...workspaceBase,
     ...(flags.accessProfile !== 'chat_first' ? [WORKSPACE_PATIENT_RECORDS_ITEM] : []),
-    ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
+    // 定时任务已从侧栏移除（用户口径 2026-09-28），见文件头注释。
   ]
 
   const groups: SidebarData['navGroups'] = [

@@ -24,9 +24,11 @@ import {
 
 const SIDEBAR_COOKIE_NAME = 'sidebar_state'
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
-const SIDEBAR_WIDTH = '200px'
+// UI v2：与 /portal 设计稿对齐（展开 230px、图标窄栏 66px=46px 方块+10px 边距）
+// 这两个变量同时驱动 gap、SidebarInset 边距与 offcanvas 位移，改它们等于改全站布局
+const SIDEBAR_WIDTH = '230px'
 const SIDEBAR_WIDTH_MOBILE = '240px'
-const SIDEBAR_WIDTH_ICON = '48px'
+const SIDEBAR_WIDTH_ICON = '66px'
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b'
 
 type SidebarContextProps = {
@@ -277,8 +279,9 @@ function Sidebar({
 function SidebarTrigger({
   className,
   onClick,
+  icon,
   ...props
-}: React.ComponentProps<typeof Button>) {
+}: React.ComponentProps<typeof Button> & { icon?: React.ReactNode }) {
   const { toggleSidebar } = useSidebar()
 
   return (
@@ -294,7 +297,10 @@ function SidebarTrigger({
       }}
       {...props}
     >
-      <PanelLeftIcon />
+      {/* 本地适配（UI v2）：允许调用方换图标，默认仍是 shadcn 的 PanelLeft。
+          新建会话页手机端要和 /portal 参考页一致用汉堡（lucide Menu），
+          而这里原来是写死的 PanelLeftIcon；默认值不变，其它调用方不受影响。 */}
+      {icon ?? <PanelLeftIcon />}
       <span className='sr-only'>Toggle Sidebar</span>
     </Button>
   )
@@ -501,7 +507,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<'li'>) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  'peer/menu-button relative flex w-full items-center gap-2 overflow-hidden rounded-sm p-2 text-start text-nav outline-none ring-sidebar-ring transition-[width,height,padding,background-color,border-color,color] duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 group-has-[[data-sidebar=menu-action]]/menu-item:pe-8 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:border-l-2 data-[active=true]:border-l-sidebar-primary data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground data-[active=true]:shadow-sm data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:!size-8 group-data-[collapsible=icon]:!p-2 [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0',
+  'peer/menu-button relative flex w-full items-center gap-3 overflow-hidden rounded-[15px] px-[17px] pl-[14px] text-start font-[550] outline-none ring-sidebar-ring transition-[width,height,padding,background-color,border-color,color] duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 group-has-[[data-sidebar=menu-action]]/menu-item:pe-8 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-[linear-gradient(100deg,rgba(216,230,255,.84),rgba(235,238,255,.68))] data-[active=true]:text-sidebar-accent-foreground data-[active=true]:shadow-none data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:!size-[46px] group-data-[collapsible=icon]:!mx-auto group-data-[collapsible=icon]:!justify-center group-data-[collapsible=icon]:!gap-0 group-data-[collapsible=icon]:!p-0 [&>span:last-child]:truncate [&>svg]:size-5 [&>svg]:shrink-0',
   {
     variants: {
       variant: {
@@ -510,9 +516,10 @@ const sidebarMenuButtonVariants = cva(
           'border border-sidebar-border bg-surface-raised shadow-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
       },
       size: {
-        default: 'h-8 text-sm',
-        sm: 'h-7 text-xs',
-        lg: 'h-12 text-sm group-data-[collapsible=icon]:!p-0',
+        // UI v2：高度写在 size 变体里（基类在前、变体在后，变体才会生效）
+        default: 'h-[46px] text-[14px]',
+        sm: 'h-[38px] text-[13px]',
+        lg: 'h-[52px] text-[14px]',
       },
     },
     defaultVariants: {

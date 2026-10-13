@@ -21,7 +21,11 @@ function test(name: string, fn: () => void) {
 
 console.log("ChatView copy action tests:");
 
-test("consumed assistant turn card does not render a separate message copy row", () => {
+// 用户口径（2026-09-26）："增强模式下复制按钮单独起了一行，和之前的医生评价本来在一行……
+// 复制评价，留增强核验的，指的就是它的位置也不要动" ——
+// 有思考卡片/文档答案卡时，复制按钮由卡片反馈条（与「医生评价」同一行）提供，消息层不再渲染；
+// 资料问答与普通文本没有反馈条，由消息层提供同一个按钮（"资料问答下这个按钮要显示出来"）。
+test("assistant turn card does not render a second message-level copy row", () => {
   assert.equal(shouldShowMessageCopyButton({
     isUser: false,
     content: "已生成结果",
@@ -29,10 +33,10 @@ test("consumed assistant turn card does not render a separate message copy row",
   }), false);
 });
 
-test("plain assistant text can still expose message copy", () => {
+test("source-QA and plain assistant text both expose the message copy button", () => {
   assert.equal(shouldShowMessageCopyButton({
     isUser: false,
-    content: "普通回答",
+    content: "资料问答回答",
     hasAssistantTurnCard: false,
   }), true);
 });

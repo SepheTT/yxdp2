@@ -110,6 +110,14 @@ async function run() {
           publication, knowledge_citations: [], raw_block_matches: [] } } as Envelope;
       const view = render(mode === "composable" ? <ComposableEvidenceActions sessionId="s" envelope={envelope} />
         : <DocumentGroundedAnswerCard sessionId="s" envelope={envelope} feedbackEnabled={false} />);
+      if (mode === "composable") {
+        // 用户口径（2026-09-26）：增强核验的引用整组换成 AnswerSourceWorkspace ——
+        // 旧的分组块（composable-evidence-group / 内联表格 / 相邻原表行 / 阅读关系）不再渲染。
+        assert.ok(view.container.querySelector('[aria-label="引用文献"]'), "composable 应渲染引用文献块");
+        assert.equal(view.queryAllByTestId("composable-evidence-group").length, 0);
+        assert.equal(documentAnswerCopyText(envelope.answer), "unchanged-original");
+        continue;
+      }
       const groups = view.getAllByTestId("composable-evidence-group");
       assert.equal(groups.length, 4);
       assert.equal(view.container.querySelectorAll('[data-reading-relation="continuation"]').length, 1);
@@ -179,6 +187,7 @@ async function run() {
     assert.equal(view.queryByText("已人工核验"), null);
   });
 
+  // 上游新增（2026-10 合并）：未命中时的查阅范围只列短名单。
   await test("unanswered lookup scope names only a short document set", () => {
     const doc = (i: number) => ({ document_id: `doc-${i}`, source_file_id: `file-${i}`, source_file_sha256: "fh", parse_run_id: "parse",
       projection_id: "proj", document_ir_hash: "ir", document_title: `资料${i}.pdf` });
@@ -194,7 +203,7 @@ async function run() {
     cleanup();
   });
 
-  await test("same-table rows share a table and preserve every source alias", () => {
+  await test("composable evidence renders one citation card per document with its original text", () => {
     const excerpts = [1, 2, 2, 3, 4, 5, 6].map((row, i) => ({
       source_ref: `ref-${i}`, source_unit_id: `row-${row}`, page_no: 3, locator: `locator-${i}`,
       text: `完整原文 ${row}`, content_hash: `hash-${row}`, source_type: "table_row",
@@ -208,11 +217,15 @@ async function run() {
       excerpts, publication_hash: "publication", body_markdown: "source", mode: "controlled_full_unit_excerpt" };
     const envelope = { ...approvedEnvelope, publications: [publication] } as unknown as Envelope;
     const view = render(<ComposableEvidenceActions sessionId="s" envelope={envelope} />);
-    assert.equal(view.getAllByTestId("composable-evidence-group").length, 2);
-    assert.equal(view.getAllByTestId("grouped-evidence-table").length, 2);
-    assert.equal(view.getAllByTestId("composable-evidence-source").length, 6);
-    assert.equal(view.container.querySelectorAll("[data-source-ref]").length, 7);
-    assert.ok(view.getAllByText(/保留本行注释/).length > 0);
+    // 用户口径（2026-09-26）：增强核验的引用改成 AnswerSourceWorkspace —— 一份文档一张卡，
+    // 卡内按切片列出原文；旧的「同表共用一张表 + data-source-refs」结构不再渲染。
+    const board = view.container.querySelector('[aria-label="引用文献"]');
+    assert.ok(board, "应渲染引用文献块");
+    assert.equal(board!.querySelectorAll("li").length, 1);
+    assert.ok(view.getAllByText(/引用 [0-9]+ 处/).length > 0);
+    assert.ok(view.getAllByText(/完整原文 1/).length > 0);
+    assert.equal(view.queryByTestId("grouped-evidence-table"), null);
+    assert.equal(view.queryAllByTestId("composable-evidence-group").length, 0);
   });
 
   await test("readable answer preserves exact segments and cannot hide mixed or altered content", () => {
@@ -870,8 +883,7 @@ async function run() {
     assert.equal(view.queryByTestId("related-evidence-preview"), null);
   });
 
-  await test("composable answer displays every publication source with page original and link", () => {
-    const publication = {
+  await test("composable answer displays every publication source with page original and link", () => {    const publication = {
       schema_version: "document-source-excerpt-publication/v7",
       template_version: "document-source-excerpt-literal-markdown/v7",
       mode: "controlled_full_unit_excerpt",
@@ -909,12 +921,16 @@ async function run() {
       },
     } as unknown as Envelope;
     const view = render(<ComposableEvidenceActions sessionId="session-1" envelope={envelope} />);
-    assert.ok(view.getByText("资料依据"));
+    // 用户口径（2026-09-26）：单份发布不再渲染「资料依据」标题，直接就是引用块。
+    assert.equal(view.queryByText("资料依据"), null);
+    assert.ok(view.container.querySelector('[aria-label="引用文献"]'), "应渲染引用文献块");
     assert.ok(view.getByText(/PPI临床资料\.pdf/));
-    assert.equal(view.getAllByText(/第 7 页/).length, 2); // Group label and exact locator.
-    assert.equal(view.getAllByText("完整核验原文。").length, 2); // Preview and retained original.
-    const link = view.getByRole("link", { name: "打开对应资料" });
-    assert.equal(link.getAttribute("href")?.includes("file-1"), true);
+    // 用户口径（2026-09-26）：换成 AnswerSourceWorkspace 后页码只出现在卡内切片上一次、
+    // 原文也只出现一次（不再有"预览 + 保留原文"两份）；「打开对应资料」链接去掉，改成卡上的「查看原文」。
+    assert.equal(view.getAllByText(/第 7 页/).length, 1);
+    assert.equal(view.getAllByText("完整核验原文。").length, 1);
+    assert.ok(view.getByRole("button", { name: "查看原文" }));
+    assert.equal(view.queryByRole("link", { name: "打开对应资料" }), null);
   });
 
   await test("truncated related evidence shows an external excerpt marker", () => {

@@ -296,6 +296,23 @@ def _claim(limit: int, *, now: datetime) -> list[dict[str, Any]]:
     return rows
 
 
+def _mark_turn_terminal(run_id: str) -> None:
+    """Settle one Chat turn locally once its runtime run is known to be gone.
+
+    Used both when the node reports the run terminal and when it reports 404
+    (absent) — the local projection must stop treating the turn as active either
+    way, otherwise the session can never be deleted.
+    """
+    with get_conn() as conn:
+        fetch_one(
+            conn,
+            """UPDATE chat_agent_turns SET state='terminal',terminal_at=COALESCE(terminal_at,%s),
+                      updated_at=%s WHERE runtime_run_id=%s RETURNING turn_id""",
+            (_utc(), _utc(), run_id),
+        )
+        conn.commit()
+
+
 def _active_or_unknown(operation: dict[str, Any], node: AgentRuntimeNodeClient) -> bool:
     with get_conn() as conn:
         unknown = fetch_all(
@@ -328,21 +345,32 @@ def _active_or_unknown(operation: dict[str, Any], node: AgentRuntimeNodeClient) 
         try:
             lookup = node.lookup_run(run_id)
             if lookup.get("engine_state") != "terminal":
-                node.cancel_run(run_id)
+                try:
+                    node.cancel_run(run_id)
+                except AgentRuntimeNodeError as exc:
+                    # A reachable 404 means the run is already absent on the node
+                    # (normal after a runtime restart wiped its in-memory state).
+                    # Nothing is left to cancel, so settle the local turn here —
+                    # the same 404 semantics `_delete_runtime` already applies.
+                    if exc.status_code != 404:
+                        raise
+                    _mark_turn_terminal(run_id)
+                    continue
                 still_active = True
             else:
-                with get_conn() as conn:
-                    fetch_one(
-                        conn,
-                        """UPDATE chat_agent_turns SET state='terminal',terminal_at=COALESCE(terminal_at,%s),
-                                  updated_at=%s WHERE runtime_run_id=%s RETURNING turn_id""",
-                        (_utc(), _utc(), run_id),
-                    )
-                    conn.commit()
-        except AgentRuntimeNodeError:
-            # Let the outer reconciler apply the durable retry budget. Treating
-            # transport errors as ordinary active work would retry forever.
-            raise
+                _mark_turn_terminal(run_id)
+        except AgentRuntimeNodeError as exc:
+            # A reachable 404 is not a retryable node failure: the run no longer
+            # exists, so there is no active work to wait for. Retrying it ten
+            # times only ends in lifecycle_failed with the Chat session row left
+            # behind — i.e. a delete the user can never complete ("假删除").
+            # Transport errors and 5xx keep the durable retry budget.
+            if exc.status_code != 404:
+                # Let the outer reconciler apply the durable retry budget.
+                # Treating transport errors as ordinary active work would retry
+                # forever.
+                raise
+            _mark_turn_terminal(run_id)
     if still_active:
         with get_conn() as conn:
             fetch_one(

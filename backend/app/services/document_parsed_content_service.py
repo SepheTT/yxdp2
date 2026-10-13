@@ -14,9 +14,11 @@ import hashlib
 import hmac
 import json
 import math
+import threading
 import uuid
+from collections import OrderedDict
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
@@ -35,6 +37,52 @@ from app.services.document_version_scope_service import active_version_predicate
 MAX_CONTENT_LIMIT = 100
 CONTENT_KINDS = frozenset({"all", "text", "table", "figure"})
 _ACTIVE_CHUNK_VERSION = active_version_predicate(alias="kc")
+
+# ── 只读视图的进程内缓存 ─────────────────────────────────────────────────────
+# 「查看解析内容」是分页接口（cursor + limit），但 list_parsed_content 的实现是
+# **先把整篇解析结果全量物化、最后才切片**：实测 中国高血压防治指南(2024年修订版).pdf
+# （2155 个单元）单次请求 3.5s —— load_document_ir 1.0s（每次重新读取并哈希校验全部
+# 解析产物）+ _canonical_items 1.95s。于是每翻一页、每次重新打开都要再付一遍，
+# 用户口径（2026-09-30）："他加载很慢，但是我看他明明做分页了"。
+#
+# 一版 IR 一旦写定就不可变（parse_run 是新的、hash 会变），所以这两样都可以按
+# (parse_run_id / 活动身份) 在进程内缓存：内容与不缓存时逐字相同，只是不再重复计算。
+# 有界（IR 2 份、单元清单 4 份），满了按最久未用淘汰；构造放在锁外，避免请求互相排队。
+_IR_CACHE: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
+_IR_CACHE_MAX = 2
+_ITEMS_CACHE: "OrderedDict[str, list[dict[str, Any]]]" = OrderedDict()
+_ITEMS_CACHE_MAX = 4
+_CACHE_LOCK = threading.Lock()
+
+
+def _cached_load_document_ir(conn: Any, parse_run_id: str) -> dict[str, Any]:
+    with _CACHE_LOCK:
+        hit = _IR_CACHE.get(parse_run_id)
+        if hit is not None:
+            _IR_CACHE.move_to_end(parse_run_id)
+            return hit
+    loaded = load_document_ir(conn, parse_run_id)
+    with _CACHE_LOCK:
+        _IR_CACHE[parse_run_id] = loaded
+        _IR_CACHE.move_to_end(parse_run_id)
+        while len(_IR_CACHE) > _IR_CACHE_MAX:
+            _IR_CACHE.popitem(last=False)
+    return loaded
+
+
+def _cached_items(identity: str, build: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    with _CACHE_LOCK:
+        hit = _ITEMS_CACHE.get(identity)
+        if hit is not None:
+            _ITEMS_CACHE.move_to_end(identity)
+            return hit
+    items = build()
+    with _CACHE_LOCK:
+        _ITEMS_CACHE[identity] = items
+        _ITEMS_CACHE.move_to_end(identity)
+        while len(_ITEMS_CACHE) > _ITEMS_CACHE_MAX:
+            _ITEMS_CACHE.popitem(last=False)
+    return items
 
 
 class ParsedContentError(ValueError):
@@ -231,6 +279,10 @@ def _canonical_items(
                 "order_index": table.get("order_index"),
                 "caption": table.get("caption") or [],
                 "footnote": table.get("footnote") or [],
+                # 表格的定位框：IR 里本来就有（实测 [102.0, 470.0, 878.0, 620.0]），
+                # 之前只塞进了 source_ref，前端拿不到 —— 结果"表格在 PDF 上没有标记"。
+                "bbox": table.get("bbox"),
+                "bbox_space": table.get("bbox_space") or "mineru_normalized_1000",
                 "structure_status": table.get("structure_status"),
                 "matrix_status": table.get("matrix_status") or "untrusted",
                 "row_count": table.get("row_count"),
@@ -367,6 +419,72 @@ def _apply_cursor(
     return max(0, min(len(items), int(payload.get("offset") or 0)))
 
 
+def _attach_table_cells(document_ir: dict[str, Any], items: list[dict[str, Any]]) -> None:
+    """把表格矩阵**随列表一起发出去**（只发这一页里的表）。
+
+    背景（用户口径 2026-09-30）："这个表格从一开始读取切片列表的时候，不就能一次性出来吗？
+    类似于那种 markdown 渲染，一次性就出，它有二次渲染的必要吗？"
+
+    原来列表里的表格条目只有元信息 + `hydrate_url`，矩阵要另外打
+    `GET /parsed-content/tables/{id}`，而那个接口每张表都要再读一次
+    `document_tables` / `document_table_cells`（实测每张 ~1s），所以前端只能
+    "滚到哪张取哪张"。其实**列表这条路手里已经有整份 IR**（`tables` + `table_cells`
+    都在里面，本文件上面就是用它拼条目的），矩阵在内存里现成可取，零额外查询。
+
+    所以加这个可选开关：请求带上 `include_table_cells=true` 时，把这一页表格的
+    `cells`（以及 IR 里的行/列数、矩阵状态等）直接塞进条目，前端一次渲染到底，
+    不再逐张补水。默认关闭，别的调用方（例如「查看解析内容」抽屉）不受影响。
+    """
+    tables_by_id = {
+        str(table.get("table_id") or ""): table for table in document_ir.get("tables") or []
+    }
+    wanted = {
+        str(item.get("id") or "")
+        for item in items
+        if item.get("kind") == "table" and not item.get("structure_candidate")
+    }
+    if not wanted:
+        return
+    cells_by_table: dict[str, list[dict[str, Any]]] = {table_id: [] for table_id in wanted}
+    for cell in document_ir.get("table_cells") or []:
+        table_id = str(cell.get("table_id") or "")
+        if table_id not in cells_by_table:
+            continue
+        cells_by_table[table_id].append(
+            {
+                "row_id": cell.get("row_id"),
+                "cell_id": cell.get("cell_id"),
+                "row_index": cell.get("row_index"),
+                "column_index": cell.get("column_index"),
+                "rowspan": cell.get("rowspan"),
+                "colspan": cell.get("colspan"),
+                "is_header": bool(cell.get("is_header")),
+                "header_path": cell.get("header_path_json") or [],
+                "cell_value_state": cell.get("cell_value_state"),
+                "text": cell.get("text") or "",
+            }
+        )
+    for item in items:
+        if item.get("kind") != "table" or item.get("structure_candidate"):
+            continue
+        table_id = str(item.get("id") or "")
+        table = tables_by_id.get(table_id) or {}
+        cells = cells_by_table.get(table_id) or []
+        cells.sort(key=lambda value: (value.get("row_index") or 0, value.get("column_index") or 0))
+        item["cells"] = cells
+        item["header_rows"] = table.get("header_rows_json") or []
+        if item.get("row_count") is None:
+            item["row_count"] = table.get("row_count")
+        if item.get("column_count") is None:
+            item["column_count"] = table.get("column_count")
+        if not item.get("matrix_status"):
+            item["matrix_status"] = table.get("matrix_status")
+        if not item.get("caption"):
+            item["caption"] = table.get("caption") or []
+        if not item.get("footnote"):
+            item["footnote"] = table.get("footnote") or []
+
+
 def list_parsed_content(
     conn: Any,
     row: dict[str, Any],
@@ -375,6 +493,7 @@ def list_parsed_content(
     limit: int = 50,
     kind: str = "all",
     page_no: int | None = None,
+    include_table_cells: bool = False,
 ) -> dict[str, Any]:
     normalized_kind = str(kind or "all").strip().lower()
     if normalized_kind not in CONTENT_KINDS:
@@ -387,19 +506,23 @@ def list_parsed_content(
     document_ir: dict[str, Any] = {}
     if parse_run_id:
         try:
-            loaded = load_document_ir(conn, parse_run_id)
+            loaded = _cached_load_document_ir(conn, parse_run_id)
             document_ir = loaded.get("document_ir") or {}
         except DocumentIrRepositoryError as exc:
             raise ParsedContentError("parsed_content_unavailable", status=409) from exc
-        all_items = _canonical_items(
-            document_ir,
-            conn,
-            raw_ocr_payload=loaded.get("raw_ocr_payload"),
-            raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
-            visual_structure_shadow=loaded.get("visual_structure_shadow"),
-            table_page_safety=loaded.get("table_page_safety"),
-        )
         document_ir_hash = str(document_ir.get("ir_hash") or "")
+        identity_key = _active_identity(row, parse_run_id=parse_run_id, document_ir_hash=document_ir_hash)
+        all_items = _cached_items(
+            identity_key,
+            lambda: _canonical_items(
+                document_ir,
+                conn,
+                raw_ocr_payload=loaded.get("raw_ocr_payload"),
+                raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
+                visual_structure_shadow=loaded.get("visual_structure_shadow"),
+                table_page_safety=loaded.get("table_page_safety"),
+            ),
+        )
         document_id = str(row.get("doc_id") or loaded.get("source_document_id") or "")
         document_state = "ready"
     elif row.get("doc_id"):
@@ -420,7 +543,9 @@ def list_parsed_content(
     ]
     identity = _active_identity(row, parse_run_id=parse_run_id, document_ir_hash=document_ir_hash)
     offset = _apply_cursor(filtered, cursor=cursor, identity=identity, kind=normalized_kind, page_no=page_no)
-    page_items = filtered[offset : offset + limit]
+    # 浅拷贝这一页：下面会把 {file_id} 占位替换成真实 file_id，不能改到缓存里的对象
+    # （同一版 IR 可能被多个文件引用，缓存对象必须保持出厂状态）。
+    page_items = [dict(item) for item in filtered[offset : offset + limit]]
     next_cursor = None
     if offset + len(page_items) < len(filtered):
         next_cursor = _encode_cursor(
@@ -440,6 +565,8 @@ def list_parsed_content(
             item["candidate_asset_url"] = str(item["candidate_asset_url"]).replace(
                 "{file_id}", str(row.get("file_id") or "")
             )
+    if include_table_cells and document_ir:
+        _attach_table_cells(document_ir, page_items)
     metrics = document_ir.get("metrics") if isinstance(document_ir.get("metrics"), dict) else {}
     limitations: list[str] = []
     if source_kind == "canonical_ir":

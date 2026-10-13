@@ -9,18 +9,16 @@ import React, {
 } from "react";
 import {
   AlertCircle,
+  ArrowUpRight,
   BookOpen,
   Bot,
   Check,
   CheckCircle2,
-  Eraser,
   File,
   Files,
   Loader2,
-  MoreHorizontal,
   Paperclip,
   Plus,
-  SendHorizontal,
   ScanSearch,
   Square,
 } from "lucide-react";
@@ -105,6 +103,11 @@ type ChatInputAreaProps = {
   allowTemporaryAttachments?: boolean;
   inputPlaceholder?: string;
   groundedExtractionSkill?: SkillItem | null;
+  /**
+   * 插在输入框动作行「左侧控件组」**最后一位**的控件（当前是「回答模式」选择框）：
+   * 排序因此是 引用（加号）→ 机器人 → 问答模式。
+   */
+  modeControl?: React.ReactNode;
 };
 
 const ChatInputArea = React.memo(function ChatInputArea({
@@ -131,7 +134,6 @@ const ChatInputArea = React.memo(function ChatInputArea({
   referencedFiles,
   onOpenReferencePicker,
   onRemoveReference,
-  onClearContext,
   messagesLength,
   canSubmit,
   hasUploadingFiles,
@@ -144,6 +146,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
   allowTemporaryAttachments = true,
   inputPlaceholder = "输入消息",
   groundedExtractionSkill = null,
+  modeControl = null,
 }: ChatInputAreaProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -167,8 +170,43 @@ const ChatInputArea = React.memo(function ChatInputArea({
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
-    textarea.style.height = "0px";
-    textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 48), 160)}px`;
+    const form = textarea.closest('form');
+
+    const apply = () => {
+      textarea.style.height = "0px";
+      // 单行高度按当前字号/行高/内边距算，不写死（会话页 16px、hero 16px、手机 13px）
+      const styles = window.getComputedStyle(textarea);
+      const lineHeight = parseFloat(styles.lineHeight) || 24;
+      const paddingY = (parseFloat(styles.paddingTop) || 0) + (parseFloat(styles.paddingBottom) || 0);
+      const singleLine = Math.ceil(lineHeight + paddingY);
+      const maxHeight = 160;
+      const next = Math.min(Math.max(textarea.scrollHeight, singleLine), maxHeight);
+      textarea.style.height = `${next}px`;
+      // UI v2：**初始一行输入框**，文字与动作同一行；文字一多就长成多行输入框。
+      // 只在"确实多行"时写 data-multiline="true"，否则**移除**这个属性 ——
+      // 单行是 CSS 的默认态（:not([data-multiline="true"])）。这样首帧/脚本未跑时
+      // 也不会落进多行布局（那会让空输入框里的文字贴在盒子顶部，看着"不垂直居中"）。
+      if (!form) return;
+      if (textarea.scrollHeight > singleLine + 2) form.setAttribute('data-multiline', 'true');
+      else form.removeAttribute('data-multiline');
+    };
+
+    apply();
+    // 首帧可能还没吃到样式表 / 字体（Next dev 下 CSS 是异步注入的），
+    // 量出来的行高会偏，所以下一帧和字体就绪后各再量一次。
+    // jsdom（单元测试环境）没有 requestAnimationFrame，用 setTimeout 兜底，
+    // 否则测试里会抛 "window.requestAnimationFrame is not a function"。
+    let cancelFollowUp = () => {};
+    if (typeof window.requestAnimationFrame === "function") {
+      const raf = window.requestAnimationFrame(apply);
+      cancelFollowUp = () => window.cancelAnimationFrame(raf);
+    } else {
+      const timer = window.setTimeout(apply, 0);
+      cancelFollowUp = () => window.clearTimeout(timer);
+    }
+    const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
+    if (fonts?.ready) void fonts.ready.then(apply).catch(() => {});
+    return () => cancelFollowUp();
   }, [input]);
 
   const handleModelSelect = useCallback(
@@ -221,7 +259,11 @@ const ChatInputArea = React.memo(function ChatInputArea({
 
   return (
     <div className="bg-surface px-4 pb-4 pt-2 md:px-6 md:pb-5">
-      <div className="mx-auto max-w-3xl">
+      {/* 输入框列的宽度写显式 px：`max-w-3xl` = `48rem`，本项目根字号 14px → 672px；
+         会话页靠 chat-hero.css 的 `.ch-session-composer > div > div{max-width:768px}` 兜到 768，
+         但那是隐式依赖，稍一改动就会和消息列错开（2026-10-12 就踩过）。这里直接写 768px，
+         与消息列 `max-w-[768px]` 同值。 */}
+      <div className="mx-auto max-w-[768px]">
         <input
           ref={fileInputRef}
           type="file"
@@ -351,14 +393,16 @@ const ChatInputArea = React.memo(function ChatInputArea({
                       aria-label="添加内容"
                       title="添加内容"
                     >
+                      {/* 触发器图标用加号（按需求，从参考页的"附件"纸夹换过来）。
+                          菜单内容不变：上传附件 / 引用资料库文件 / 选择问答文档。 */}
                       <Plus className="size-4" aria-hidden="true" />
                     </Button>
                   </PopoverTrigger>
-                  <PopoverContent align="start" side="top" className="w-56 p-1.5">
+                  <PopoverContent align="start" side="top" className="chat-popover !w-56">
                     {allowTemporaryAttachments ? (
                       <button
                         type="button"
-                        className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-subtle"
+                        className="chat-popover-row flex w-full items-center gap-3 px-3 py-2 text-left text-sm"
                         onClick={openAttachmentPicker}
                       >
                         <Paperclip className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -367,7 +411,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     ) : null}
                     <button
                       type="button"
-                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-subtle"
+                      className="chat-popover-row flex w-full items-center gap-3 px-3 py-2 text-left text-sm"
                       onClick={openReferencePicker}
                     >
                       <BookOpen className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -386,7 +430,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     {allowDocumentPicker && onOpenDocumentPicker ? (
                       <button
                         type="button"
-                        className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-subtle"
+                        className="chat-popover-row flex w-full items-center gap-3 px-3 py-2 text-left text-sm"
                         onClick={openDocumentPicker}
                         data-testid="document-set-picker-trigger"
                       >
@@ -404,19 +448,22 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
-                      className="h-8 rounded-full px-2.5 text-xs font-normal text-muted-foreground"
+                      size="icon"
+                      className="size-8 rounded-full text-muted-foreground"
                       disabled={isBusy}
                       aria-label="工具"
+                      title="工具"
                     >
-                      <Bot className="mr-1.5 size-3.5" aria-hidden="true" />
-                      工具
+                      {/* UI v2：图标用机器人（lucide Bot）。参考页这里是麦克风，按需求改成机器人——
+                          语义上也更对：这个按钮开的是模型 / 技能菜单，不是语音输入。
+                          仍是纯图标按钮（不再带"工具"文字）。 */}
+                      <Bot className="size-5" aria-hidden="true" />
                     </Button>
                   </PopoverTrigger>
-                  <PopoverContent align="start" side="top" className="w-80 p-2">
+                  <PopoverContent align="start" side="top" className="chat-popover !w-80">
                     {models.length > 0 && (
                       <div>
-                        <div className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        <div className="px-2 py-1 text-[12px] font-normal text-[#8798b7]">
                           模型{modelSelectionLocked ? "（本会话已锁定）" : ""}
                         </div>
                         <div className="space-y-0.5">
@@ -424,7 +471,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                             <button
                               key={model.id}
                               type="button"
-                              className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-subtle"
+                              className="chat-popover-row flex w-full items-center px-2.5 py-2 text-left text-sm"
                               onClick={() => void handleModelSelect(model.id)}
                               disabled={modelSelectionLocked || modelChanging}
                             >
@@ -442,8 +489,8 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     )}
 
                     {(skillsLoading || skillsError || onRetrySkills || activeSkills.length > 0) && (
-                      <div className={models.length > 0 ? "mt-2 border-t border-faint pt-2" : ""}>
-                        <div className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      <div className={models.length > 0 ? "mt-2 border-t border-[rgba(123,151,198,0.16)] pt-2" : ""}>
+                        <div className="px-2 py-1 text-[12px] font-normal text-[#8798b7]">
                           插入能力提示
                         </div>
                         {skillsLoading ? (
@@ -463,7 +510,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                             value={skillSearch}
                             onChange={(event) => setSkillSearch(event.target.value)}
                             aria-label="搜索能力"
-                            className="mb-1.5 h-8 w-full rounded-lg border border-border bg-surface px-2.5 text-xs outline-none focus:border-ring"
+                            className="mb-1.5 h-8 w-full rounded-[10px] border border-[rgba(123,151,198,0.22)] bg-[#f6f9ff] px-2.5 text-xs outline-none focus:border-ring"
                           />
                           <div className="max-h-52 space-y-0.5 overflow-y-auto">
                             {filteredSkills.length === 0 && (
@@ -475,7 +522,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                               <button
                                 key={skill.skill_id}
                                 type="button"
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-subtle"
+                                className="chat-popover-row flex w-full items-center gap-2 px-2.5 py-2 text-left text-sm"
                                 onClick={() => handleSkillClick(skill)}
                               >
                                 <span className="min-w-0 flex-1">
@@ -500,31 +547,14 @@ const ChatInputArea = React.memo(function ChatInputArea({
                 </Popover>
               )}
 
-              {!documentMode && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-8 rounded-full text-muted-foreground"
-                      aria-label="更多输入选项"
-                    >
-                      <MoreHorizontal className="size-4" aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" side="top">
-                    <DropdownMenuItem
-                      onSelect={onClearContext}
-                      disabled={isBusy || messagesLength === 0}
-                    >
-                      <Eraser className="mr-2 size-4" aria-hidden="true" />
-                      清空上下文
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
+              {/* UI v2：删掉"更多输入选项 / 清空上下文"这个入口（该菜单里只有这一项）。
+                  onClearContext 仍留在 props 接口里，调用方不用改。 */}
             </div>
+
+            {/* 问答模式等外部控件：UI v2 挪到动作行里、左组**外面**，这样
+                单行态与多行态都能靠 margin-left:auto 贴到发送键左边（两个状态位置一致）；
+                原来它在左组第三个位置，多行态就只能留在左边。 */}
+            {modeControl}
 
             {isBusy ? (
               <Tooltip>
@@ -537,7 +567,10 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     onClick={onStop}
                     aria-label="停止生成"
                   >
-                    <Square className="size-3.5 fill-current" aria-hidden="true" />
+                    {/* 停止图标尺寸由 chat-hero.css 按 composer 上下文定（
+                        .ch-composer-slot / .ch-session-composer [aria-label="停止生成"] svg），
+                        这里的类只是无 CSS 时的兜底。 */}
+                    <Square className="size-3 fill-current" aria-hidden="true" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>停止生成</TooltipContent>
@@ -553,7 +586,8 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     disabled={!canSubmit || hasUploadingFiles}
                     aria-label="发送消息"
                   >
-                    <SendHorizontal className="size-3.5" aria-hidden="true" />
+                    {/* UI v2：发送图标换参考页那枚右上箭头（原 SendHorizontal 形状不同） */}
+                    <ArrowUpRight className="size-3.5" strokeWidth={1.8} aria-hidden="true" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>

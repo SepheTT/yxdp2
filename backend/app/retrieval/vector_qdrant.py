@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+# ── [LOCAL 本地改动 · 前端分支] 仅供上游合并时参考：嵌入失败要打 warning，故模块级引入 logging。
+import logging
 import math
 import os
 import re
@@ -262,7 +264,16 @@ def _ensure_qdrant_collection(base_url: str, collection: str, *, patient_record:
 
     on_disk = os.getenv("QDRANT_ON_DISK", "true").strip().lower() in {"1", "true", "yes", "on"}
     dim = _get_embed_dim()
-    payload = {"vectors": {"size": dim, "distance": "Cosine", "on_disk": on_disk}}
+    payload = {
+        "vectors": {"size": dim, "distance": "Cosine", "on_disk": on_disk},
+        # ── [LOCAL 本地改动 · 前端分支] 仅供上游合并时参考 ─────────────────────
+        # 必要性：本机向量存磁盘（on_disk）且集合规模中小，Qdrant 默认 20000 的建索引阈值
+        #         使集合长期没有 HNSW 索引 → 每次检索全量冷扫（实测 17455 条 5.5s），
+        #         必然超过检索总预算，语义那一路被降级成词法结果。
+        # 回退：删掉本块里的 optimizers_config 一项即可（其余与上游一致）。
+        # 显式降到 1000，让中小集合也建索引。
+        "optimizers_config": {"indexing_threshold": 1000},
+    }
     if on_disk:
         payload["hnsw_config"] = {"on_disk": True}
     code, data = _qdrant_request("PUT", f"{base_url}/collections/{collection}", payload)
@@ -304,9 +315,18 @@ def _upsert_qdrant_points(
     for idx in range(0, len(rows), batch_size):
         window = rows[idx : idx + batch_size]
 
-        # Batch embed all texts in this window at once
+        # Batch embed all texts in this window at once.
+        # ── [LOCAL 本地改动 · 前端分支] 仅供上游合并时参考 ─────────────────────
+        # 必要性：老实现用 embed_texts()，嵌入 API 失败时它会静默返回 _hash_embed() 的
+        #         确定性假向量（与真向量同维度、payload 无任何标记）→ 假向量会被写进库且事后
+        #         无法分辨；同文件新增的入库路径已改用 embed_texts_with_status 并拒绝占位向量，
+        #         这条老路径属遗漏，这里补齐成同一口径。
+        # 回退：把下面这段换回 `vectors = embed_texts(texts)` 与逐条兜底那两行即可。
+        # 与新增路径同口径：**绝不接受 hash 占位向量**。
         texts = [str(chunk.get("search_text") or chunk.get("text") or "") for _, chunk in window]
         if any(chunk.get("source_scope") == "patient_record" for _, chunk in window):
+            # 上游（PR #586 病历 Q&A 索引自动构建）：病历索引对嵌入要求更严 ——
+            # 未授权 / 占位向量直接报错，绝不写进库。
             from app.llm.embedding import embed_texts_with_diagnostics
             vectors, status, diagnostic = embed_texts_with_diagnostics(texts)
             if status == "placeholder" or diagnostic.get("http_status") in {400, 401, 403, 404}:
@@ -314,10 +334,31 @@ def _upsert_qdrant_points(
             if status != "remote_ok" or not _vectors_are_valid(vectors, expected=len(window), dimension=_get_embed_dim()):
                 raise ValueError("PATIENT_RECORD_INDEX_EMBEDDING_UNAVAILABLE")
         else:
-            vectors = embed_texts(texts)
+            # 本地口径（见上面 [LOCAL] 注释）：这条老路径同样**绝不接受 hash 占位向量**。
+            vectors, embed_status = embed_texts_with_status(texts)
+            if embed_status != "remote_ok":
+                logging.getLogger(__name__).warning(
+                    "qdrant_upsert_skipped embedding_status=%s collection=%s batch=%d chunks=%d",
+                    embed_status,
+                    collection,
+                    idx // batch_size + 1,
+                    len(window),
+                )
+                if raise_on_error:
+                    raise RuntimeError(f"qdrant_upsert_embedding_{embed_status}")
+                return written
         if len(vectors) != len(window):
-            # Fallback: embed individually if batch result size mismatches
-            vectors = [_embed(t) for t in texts]
+            logging.getLogger(__name__).warning(
+                "qdrant_upsert_skipped embedding_status=vector_count_mismatch collection=%s "
+                "batch=%d expected=%d got=%d",
+                collection,
+                idx // batch_size + 1,
+                len(window),
+                len(vectors),
+            )
+            if raise_on_error:
+                raise RuntimeError("qdrant_upsert_vector_count_mismatch")
+            return written
 
         points = []
         for i, (pid, chunk) in enumerate(window):

@@ -30,10 +30,13 @@ assert.doesNotMatch(newTask, /evaluateFastReferencedFileEligibility/);
 assert.doesNotMatch(newTask, /fastReferencedFileBlockingMessage/);
 assert.match(chatView, /session\.session_type === "chat"[\s\S]*\? "messages"/);
 
-// Knowledge Query is created only from the knowledge area and owns /fast-answer.
-assert.match(libraryPage, /知识库快速查证/);
-assert.match(libraryPage, /session_type: "knowledge_query"/);
-assert.match(libraryPage, /快速查询当前知识库，并显示可核验来源/);
+// 变更（2026-09-29，用户口径"把知识库快速查证去掉"）：知识库页**不再**是 Knowledge Query
+// 的创建入口 —— 入口按钮、状态与创建逻辑已整段删除，全仓库再无 session_type="knowledge_query"
+// 的写入点。ChatView / 后端的 fast_answer 侧契约（下面第 37 行起）原样保留，将来重新开口再接回来。
+assert.doesNotMatch(libraryPage, /session_type: "knowledge_query"/);
+assert.doesNotMatch(libraryPage, /createControlledEvidenceChatSession/);
+assert.doesNotMatch(libraryPage, /const handleOpenKnowledgeQuery/);
+assert.doesNotMatch(libraryPage, /data-testid="library-knowledge-query-action"/);
 assert.match(chatView, /session\.session_type === "knowledge_query"[\s\S]*\? "fast_answer"/);
 assert.match(chatView, /知识库快速查证/);
 assert.match(chatView, /只看原文/);

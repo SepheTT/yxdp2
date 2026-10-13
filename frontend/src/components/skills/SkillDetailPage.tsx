@@ -194,7 +194,11 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const selfHref = withStudioReturnTo(`/skills/${encodeURIComponent(skillId)}?version_id=${encodeURIComponent(versionId)}`, returnTo);
 
   return <>
-    <Header fixed breadcrumbs={[{ label: "能力", href: returnTo }, { label: skill?.skill_name || "能力详情" }]} />
+    {/* 左上角「返回」按 returnTo 走，不吃浏览器历史：本页会被编辑器的「返回」push 回来
+        （ChartSkillWorkbenchV2 等），若用 router.back() 就会和编辑器来回弹
+        —— 用户口径 2026-10-12："点进去版本，又点专业编辑，然后点返回，回到版本，
+        再点返回就又回到专业编辑页面了"。 */}
+    <Header fixed backHref={returnTo} breadcrumbs={[{ label: "能力", href: returnTo }, { label: skill?.skill_name || "能力详情" }]} />
     <Main className="min-w-0 max-w-[1180px] space-y-5">
       {error ? <Card role="alert" className="p-5"><p>{error}</p><Button variant="outline" onClick={() => setRetry(value => value + 1)}>重新加载</Button></Card>
         : !skill ? <Card className="p-6" role="status">正在加载能力…</Card> : <>

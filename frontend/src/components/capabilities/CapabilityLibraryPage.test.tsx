@@ -38,7 +38,9 @@ assert.doesNotMatch(component, /`\/skills\/\$\{item\.skill_id\}\/edit/);
 assert.match(component, /进入创作中心/);
 // Owner wiring only: role, flag and DOM behaviour of the tools menu belong to
 // CapabilityLibraryPage.actions.dom.test.tsx.
-assert.match(component, /<CapabilityManagementToolsMenu role=\{user\?\.role\} productRegistryEnabled=\{flags\.product_registry_v1\} \/>/);
+// 2026-09-27：工具栏按钮要按参考 HTML（50px 高 / 圆角 12 / 16px）排版，所以这个组件多收了
+// 一个 className（页面把尺寸类传进去），断言从"单行调用"放宽为"role + flag + className"。
+assert.match(component, /<CapabilityManagementToolsMenu\s+role=\{user\?\.role\}\s+productRegistryEnabled=\{flags\.product_registry_v1\}\s+className=/);
 assert.doesNotMatch(component, /launch_source/);
 assert.doesNotMatch(component, /Agent Workspace|智能体工作台/);
 

@@ -87,7 +87,7 @@ export function SkillRunBar({
           <AlertDialogHeader>
             <AlertDialogTitle>确定要开始新对话？</AlertDialogTitle>
             <AlertDialogDescription>
-              当前对话记录不会丢失，可在执行记录中查看历史。
+              当前会话记录不会丢失，可在执行记录中查看历史。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -54,7 +54,8 @@ async function main() {
   assert.equal(merged.events.length,10);
   assert.equal(merged.events[9].label,"生成回答中");
   const mounted=render(<AgentActivityCard mode="source_qa" runProgress={merged} />);
-  assert.ok(screen.getByText("执行过程"));
+  // 卡片首行的词已按用户口径从「执行过程」改成「思考过程」（ExecutionTimeline.tsx）。
+  assert.ok(screen.getByText("思考过程"));
   assert.ok(screen.getByRole("button",{name:"收起过程（10）"}));
   assert.equal(document.querySelectorAll("details, summary").length,0);
   assert.equal(screen.getAllByText("设备制度 · 第2页").length,10);
@@ -72,7 +73,10 @@ async function main() {
   cleanup();
   const history=normalizeRunProgressByToolCall({t:terminal});
   render(<AgentActivityCard mode="source_qa" runProgress={history.t} isComplete />);
-  assert.ok(screen.getByRole("button",{name:"收起过程（11）"}));
+  // 2026-09-26 口径变更（用户："思考过程输出正文了，那个思考过程就可以收起来了"）：
+  // 思考进入**终态**就自动收起 —— 所以终态卡片默认是「查看过程（N）」，内容要**点开才可见**。
+  assert.ok(screen.getByRole("button",{name:"查看过程（11）"}));
+  fireEvent.click(screen.getByRole("button",{name:"查看过程（11）"}));
   assert.ok(screen.getByText("回答已生成"));
   assert.equal(document.querySelectorAll('[data-step-status="running"]').length,0);
   cleanup();
@@ -80,18 +84,21 @@ async function main() {
     render(<AgentActivityCard mode="source_qa" runProgress={{...merged,status}} isComplete />);
     assert.equal(screen.queryByText("完成"),null);
     assert.ok(screen.getByText(status === "failed" ? "未完成" : "已停止"));
-    assert.ok(screen.getByRole("button",{name:"收起过程（10）"}));
+    // 终态（failed/cancelled）同样自动收起；点开后才看得到步骤内容。
+    fireEvent.click(screen.getByRole("button",{name:"查看过程（10）"}));
     assert.ok(screen.getByText("开始检索资料"));cleanup();
   }
   // Enhanced path retains its existing view and no source-QA label.
   render(<AgentActivityCard runProgress={{runId:"r",events:[{seq:1,event_type:"tool_started",status:"running",label:"读取原文"}]}} />);
-  assert.ok(screen.getByText("执行过程"));
+  assert.ok(screen.getByText("思考过程"));
   assert.ok(screen.getByText("增强核验"));
   assert.equal(screen.queryByText("未独立模型核查"),null);
   assert.ok(screen.getAllByText("读取原文").length > 0);
   cleanup();
   const deepEvents = Array.from({length:9},(_,i)=>({seq:i+1,event_type:"tool_call_finished",status:"done",label:`实际动作${i}`,detail:"已保存回执"}));
   render(<AgentActivityCard runProgress={{runId:"d",status:"success",events:deepEvents}} isComplete />);
+  // 终态自动收起 → 先点开，再断言内容（步骤本身必须完整渲染 9 条）。
+  fireEvent.click(screen.getByRole("button",{name:"查看过程（9）"}));
   assert.equal(screen.getByRole("list",{name:"执行步骤"}).querySelectorAll("li").length,9);
   assert.ok(screen.getByText("实际动作0"));
   assert.equal(screen.queryByText(/秒/),null,"missing timings must not be invented");

@@ -61,16 +61,18 @@
   --chart-4: #F59E0B;
   --chart-5: #64748B;
 
-  /* --- Sidebar — dark ink-blue shell --- */
-  --sidebar: #0C2743;
-  --sidebar-foreground: rgba(214, 227, 243, 0.75);
-  --sidebar-foreground-muted: rgba(214, 227, 243, 0.5);
-  --sidebar-primary: #33C6DD;
-  --sidebar-primary-foreground: #062033;
-  --sidebar-accent: rgba(59, 130, 246, 0.22);
-  --sidebar-accent-foreground: #F3F8FE;
-  --sidebar-border: rgba(150, 180, 216, 0.18);
-  --sidebar-ring: #33C6DD;
+  /* --- Sidebar — UI v2：白色玻璃面板（原为深藏青 #0C2743 实心）---
+     改这里 = 全站侧栏换脸。侧栏之外引用这组令牌的地方只有 15 处。
+     玻璃的渐变+模糊无法用单色令牌表达，写在文件末尾（globals.css 底部 UI v2 段）。 */
+  --sidebar: rgba(255, 255, 255, 0.72);
+  --sidebar-foreground: #556887;
+  --sidebar-foreground-muted: #8a99b5;
+  --sidebar-primary: #1978f3;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: rgba(227, 237, 255, 0.58);
+  --sidebar-accent-foreground: #1978f3;
+  --sidebar-border: rgba(113, 141, 184, 0.18);
+  --sidebar-ring: #1978f3;
 
   /* --- Extended palette --- */
   --content-bg: #EEF4FB;
@@ -123,9 +125,13 @@
   --shadow-lg: 0 14px 36px rgba(15, 42, 80, 0.10);
 
   /* Font */
-  --font-sans: var(--font-space-grotesk), -apple-system, BlinkMacSystemFont,
-    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
-    "Noto Sans SC", "Segoe UI", "Helvetica", "Arial", sans-serif;
+  /* 与 /portal 参考页同一套字体族顺序（那页声明的是 "Inter", "PingFang SC",
+     "Microsoft YaHei", "Noto Sans SC"；其中字面量 "Inter" 没有 @font-face、解析不到，
+     实际落到系统字体）。应用侧不再把打包的 Inter/SpaceGrotesk 排在首位，
+     以保证任何机器上两边的解析结果一致。
+     两个字体包仍在 public/fonts 且仍被 next/font 加载，只是不参与 --font-sans。 */
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Source Han Sans SC", "Noto Sans SC", sans-serif;
   --font-mono: var(--font-geist-mono), 'JetBrains Mono', 'SF Mono', 'Fira Code', 'Consolas', monospace;
 
   --border-color: var(--border);
@@ -220,6 +226,53 @@ body {
   height: 100%;
 }
 
+/* ── 画布光晕：只在「新建对话」(/chat) 出现 ─────────────────────────────────
+   参考页把光晕铺在 .pp-root 上；这里做成一个固定层，由 shell 只在 /chat 渲染
+   （见 components/layout/sidebar-layout.tsx）。
+   要点：
+   - z-index: -1 → 画在画布之上、内容与侧栏（z-10）之下；固定定位的玻璃侧栏
+     因此能把它透出来并 blur 掉，就是参考页那种"玻璃后有光"。
+   - 不用 body class 切：那样要等 JS 挂类，会闪一下。
+   - 色系变量取值同参考页的 --pp-glow-*，8 层径向 + 1 层线性底色。 */
+.chat-canvas-glow {
+  --glow-blue: 112, 165, 255;
+  --glow-pink: 255, 166, 222;
+  --glow-sky: 132, 178, 255;
+  --glow-rose: 255, 177, 215;
+  position: fixed;
+  inset: 0;
+  /* 必须是 0、不能是 -1：负 z 会退到祖先的不透明背景之后（shell 里有 bg-background），
+     整层光晕会被盖掉，表现就是"一点没有"。用 0 时祖先背景仍先画、后画的 inset 与
+     侧栏（z-10）仍在它之上，所以只在侧栏玻璃后面透出来。 */
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle 211px at 5% 18%, rgba(var(--glow-blue), .32), rgba(var(--glow-blue), .12) 55%, transparent),
+    radial-gradient(circle 253px at 4% 84%, rgba(var(--glow-pink), .30), rgba(var(--glow-pink), .12) 55%, transparent),
+    radial-gradient(circle 267px at 17% 20%, rgba(var(--glow-blue), .28), rgba(var(--glow-blue), .11) 55%, transparent),
+    radial-gradient(circle 253px at 96% 4%, rgba(var(--glow-rose), .26), rgba(var(--glow-rose), .10) 55%, transparent),
+    radial-gradient(circle 309px at 92% 51%, rgba(var(--glow-sky), .26), rgba(var(--glow-sky), .10) 55%, transparent),
+    radial-gradient(circle 281px at 100% 65%, rgba(var(--glow-rose), .25), rgba(var(--glow-rose), .10) 55%, transparent),
+    radial-gradient(circle 267px at 19% 88%, rgba(var(--glow-pink), .24), rgba(var(--glow-pink), .10) 55%, transparent),
+    radial-gradient(circle 281px at 82% 91%, rgba(var(--glow-sky), .24), rgba(var(--glow-sky), .10) 55%, transparent),
+    linear-gradient(135deg, #fbfcff 0%, #f6faff 45%, #fcfdff 100%);
+  background-attachment: fixed;
+}
+
+/* 参考页的背景是两层：8 层彩色径向（上面那条）+ 这层白色中心光晕（.pp-root::after，
+   圆 239px @ 53% 45%）。少了它，画面中心会偏"脏"，和参考页对不上。 */
+.chat-canvas-glow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle 239px at 53% 45%, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.28) 55%, transparent);
+}
+
+/* ── 曾短暂加过的 .caplib-canvas（把 /chat 的画布光晕搬到能力库页）已按用户口径撤回：
+   用户要的是「对话详情页」的背景，而对话详情页正文区是纯白（chat-hero.css 的
+   .ch-session-canvas / .ch-session-page 都写死 #ffffff），彩色光晕只属于新建会话页。 */
+
 a { color: var(--accent-color); text-decoration: none; transition: color var(--duration) var(--ease); }
 a:hover { color: var(--accent-hover); }
 
@@ -282,6 +335,283 @@ input[type="file"]::file-selector-button:hover {
   animation: fade-in var(--duration-normal) var(--ease-out-expo) both;
 }
 
+/* 提示弹窗（sonner）的入场动画 —— 用户口径（2026-09-30）："做上入场动画"。
+ *
+ * 为什么不能直接改 sonner 那条：它自带的入场是 `transform` 上的过渡（实测
+ * transform/opacity 0.4s），而 `transform` 同时承担**堆叠与滑动定位**；顶部居中时
+ * 起始位移是整块高度（实测 translateY(-53.5px)，在视口之外），观感上只剩"淡入"，
+ * 而且真去覆写 transform 会把多条的堆叠位置一起带歪。
+ *
+ * 这里改用**独立的 translate / scale 属性**：它们与 `transform` 相乘叠加，而不是覆盖它，
+ * 所以堆叠、滑出、拖拽关闭这些逻辑一格不动，只是多了一层"从上落下 + 轻微放大"。
+ * 也不加 fill 模式：结束态本来就等于常态，加 both 会把 opacity 钉在动画值上，
+ * 反而让 sonner 的退场淡出失效。 */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: 0 -14px;
+    scale: 0.96;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+[data-sonner-toast][data-mounted="true"] {
+  animation: toast-in 460ms var(--ease-out-expo);
+}
+
+/* 系统开了"减少动态效果"就不做动画（无障碍） */
+@media (prefers-reduced-motion: reduce) {
+  [data-sonner-toast][data-mounted="true"] {
+    animation: none;
+  }
+}
+
+/* ── 弹层（面板 / 弹窗 / 菜单）的入场与退场 ────────────────────────
+ *
+ * 这些组件的 className 里本来就写着 `data-[state=open]:animate-in slide-in-from-end`
+ * 之类，那是 shadcn 配套插件 tailwindcss-animate 生成的工具类；**本仓库没有装这个插件**
+ * （tailwind.config.ts 的 plugins 只有 @tailwindcss/typography，node_modules 里也没有
+ * tailwindcss-animate），所以那些类名一个都没编译出来 —— 面板 / 弹窗 / 菜单全是"啪"地
+ * 直接出现，没有任何入场动画。这就是用户口径（2026-09-30）"入场动画你还没做"的根因
+ * （上一轮做的只是 sonner 提示弹窗那一条）。
+ *
+ * 这里不引新依赖，直接按 Radix 自己打上的 data-slot / data-state / data-side 写 CSS，
+ * 时长与缓动沿用全站那套 --duration / --duration-slow / --ease-out-expo。
+ * 用独立的 translate / scale 属性而不是 transform：菜单/Popover 的定位 transform
+ * 由 Radix 的 popper 包装层承担，这样两边互不覆盖。
+ */
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes overlay-out {
+  to {
+    opacity: 0;
+  }
+}
+
+[data-slot="sheet-overlay"][data-state="open"],
+[data-slot="dialog-overlay"][data-state="open"],
+[data-slot="alert-dialog-overlay"][data-state="open"] {
+  animation: overlay-in 220ms var(--ease-out-expo) both;
+}
+
+[data-slot="sheet-overlay"][data-state="closed"],
+[data-slot="dialog-overlay"][data-state="closed"],
+[data-slot="alert-dialog-overlay"][data-state="closed"] {
+  animation: overlay-out 160ms var(--ease) both;
+}
+
+/* 侧滑面板：从自己那一侧整幅滑入（data-side 由 sheet.tsx 打在 SheetContent 上） */
+@keyframes sheet-in-right {
+  from {
+    opacity: 0;
+    translate: 100% 0;
+  }
+}
+
+@keyframes sheet-in-left {
+  from {
+    opacity: 0;
+    translate: -100% 0;
+  }
+}
+
+@keyframes sheet-in-top {
+  from {
+    opacity: 0;
+    translate: 0 -100%;
+  }
+}
+
+@keyframes sheet-in-bottom {
+  from {
+    opacity: 0;
+    translate: 0 100%;
+  }
+}
+
+@keyframes sheet-out-right {
+  to {
+    opacity: 0;
+    translate: 100% 0;
+  }
+}
+
+@keyframes sheet-out-left {
+  to {
+    opacity: 0;
+    translate: -100% 0;
+  }
+}
+
+@keyframes sheet-out-top {
+  to {
+    opacity: 0;
+    translate: 0 -100%;
+  }
+}
+
+@keyframes sheet-out-bottom {
+  to {
+    opacity: 0;
+    translate: 0 100%;
+  }
+}
+
+[data-slot="sheet-content"][data-state="open"] {
+  animation: sheet-in-right 380ms var(--ease-out-expo) both;
+}
+
+[data-slot="sheet-content"][data-side="left"][data-state="open"] {
+  animation-name: sheet-in-left;
+}
+
+[data-slot="sheet-content"][data-side="top"][data-state="open"] {
+  animation-name: sheet-in-top;
+}
+
+[data-slot="sheet-content"][data-side="bottom"][data-state="open"] {
+  animation-name: sheet-in-bottom;
+}
+
+[data-slot="sheet-content"][data-state="closed"] {
+  animation: sheet-out-right 220ms var(--ease) both;
+}
+
+[data-slot="sheet-content"][data-side="left"][data-state="closed"] {
+  animation-name: sheet-out-left;
+}
+
+[data-slot="sheet-content"][data-side="top"][data-state="closed"] {
+  animation-name: sheet-out-top;
+}
+
+[data-slot="sheet-content"][data-side="bottom"][data-state="closed"] {
+  animation-name: sheet-out-bottom;
+}
+
+/* 居中弹窗：淡入 + 轻微放大 + 抬起 6px */
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 6px;
+  }
+}
+
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+[data-slot="dialog-content"][data-state="open"],
+[data-slot="alert-dialog-content"][data-state="open"] {
+  animation: dialog-in 240ms var(--ease-out-expo) both;
+}
+
+[data-slot="dialog-content"][data-state="closed"],
+[data-slot="alert-dialog-content"][data-state="closed"] {
+  animation: dialog-out 160ms var(--ease) both;
+}
+
+/* 贴着触发器的浮层（菜单 / 下拉 / 选择器 / 气泡提示）：淡入 + 从锚点那一侧挪 4~6px。
+   方向靠 Radix 打的 data-side 取，默认按"从下往上弹"（bottom）。 */
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  ) {
+  --pop-from-x: 0px;
+  --pop-from-y: -4px;
+}
+
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  )[data-side="top"] {
+  --pop-from-y: 4px;
+}
+
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  )[data-side="left"] {
+  --pop-from-x: 6px;
+  --pop-from-y: 0px;
+}
+
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  )[data-side="right"] {
+  --pop-from-x: -6px;
+  --pop-from-y: 0px;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+    translate: var(--pop-from-x, 0px) var(--pop-from-y, 0px);
+  }
+}
+
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  )[data-state="open"] {
+  animation: pop-in 170ms var(--ease-out-expo) both;
+}
+
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  )[data-state="closed"] {
+  animation: pop-out 120ms var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="sheet-content"],
+  [data-slot="sheet-overlay"],
+  [data-slot="dialog-content"],
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="popover-content"],
+  [data-slot="select-content"],
+  [data-slot="tooltip-content"],
+  [data-radix-menu-content] {
+    animation: none !important;
+  }
+}
+
 /* Stagger cascade */
 .stagger-children > * {
   animation: fade-in-up var(--duration-slow) var(--ease-out-expo) both;
@@ -308,31 +638,20 @@ input[type="file"]::file-selector-button:hover {
   -webkit-backdrop-filter: blur(12px);
 }
 
-/* Product shell navigation uses a quiet location marker, not a second CTA. */
+/* Product shell 导航项 —— UI v2：整块渐变药丸选中态（原来是"文字下方 2px 下划线"）
+   高度用 !important 压过 nav-group 传下来的 h-10（40px）：那个类名被一个源码断言测试
+   锁着不能删，所以这里用 CSS 覆盖，保持"类名不变、视觉统一到 46px"。 */
 .product-shell-nav-item {
-  border-radius: 0.5rem !important;
+  border-radius: 15px !important;
+  height: 46px !important;
 }
 
 .product-shell-nav-item[data-active="true"] {
   border-left: 0 !important;
-  background: rgba(93, 140, 192, 0.13) !important;
+  background: linear-gradient(100deg, rgba(216, 230, 255, 0.84), rgba(235, 238, 255, 0.68)) !important;
+  color: var(--sidebar-accent-foreground) !important;
   box-shadow: none !important;
-}
-
-.product-shell-nav-item[data-active="true"] > span:last-child {
-  position: relative;
-  overflow: visible !important;
-}
-
-.product-shell-nav-item[data-active="true"] > span:last-child::after {
-  position: absolute;
-  right: 0;
-  bottom: -0.4rem;
-  left: 0;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--sidebar-primary);
-  content: "";
+  font-weight: 550 !important;
 }
 
 /* ─── Scrollbar ──────────────────────────────────────────────────── */
@@ -340,3 +659,34 @@ input[type="file"]::file-selector-button:hover {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.08); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.15); }
+
+/* ═══════════════════════════════════════════════════════════════════
+   UI v2 侧栏外观
+   ═══════════════════════════════════════════════════════════════════
+
+   侧栏的玻璃面板（渐变 + 24px 背景模糊 + 边框 + 阴影）以及抽屉那版实色白，
+   现在都直接写在 .ps-sidebar 上，见 src/app/product-sidebar.css。
+   这里原本用 [data-slot="sidebar-inner"] 钩子近似实现，已删除：
+   留着会让"内层先模糊一次、.ps-sidebar 再模糊一次"，和设计稿对不上。 */
+
+/* ─── UI v2 菜单图标（自绘 Glyph）的空心/实心两态 ─────────────────────
+   ui-glyph-solid：常态就实心的部件（星芒等），选中仍是同色
+   ui-glyph-dot：常态实心，选中反白（否则埋在实心图形里看不见）
+   ui-glyph-detail：内部细节线（书脊、指针），选中反白 */
+.ui-glyph-solid {
+  fill: currentColor;
+  stroke: none;
+}
+.ui-glyph-dot {
+  fill: currentColor;
+  stroke: none;
+}
+[data-slot="sidebar-menu-button"][data-active="true"] > svg {
+  fill: currentColor;
+}
+[data-slot="sidebar-menu-button"][data-active="true"] .ui-glyph-dot {
+  fill: #ffffff;
+}
+[data-slot="sidebar-menu-button"][data-active="true"] .ui-glyph-detail {
+  stroke: #ffffff;
+}

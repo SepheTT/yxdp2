@@ -36,6 +36,7 @@ import {
 import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { GroundedCitationMarkdown } from "./GroundedCitationMarkdown";
+import { useRevealedSegments } from "./reveal-text";
 import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
 import { useSavedArtifacts } from "./useSavedArtifacts";
 import type { ArtifactPanelData } from "./ArtifactPanel";
@@ -63,6 +64,8 @@ type AssistantTurnCardProps = {
   piExperience?: boolean;
   knowledgeGrounding?: KnowledgeGrounding | null;
   onSelectKnowledgeSource?: (sourceRef: string) => void;
+  // 假流式起播时刻（毫秒时间戳，由 ChatView 统一持有）。null = 整段直接显示。
+  answerRevealStartedAt?: number | null;
 };
 
 function statusLabel(status: AssistantTurnView["status"], view: AssistantTurnView): string {
@@ -195,6 +198,9 @@ function TurnActionButton({
   onOpenSessionFiles?: () => void;
   compactFileAction?: boolean;
 }) {
+  // 用户口径（2026-09-26）："回复完有两个复制……我希望统一用一个就行了" ——
+  // 卡片里这个复制按钮不再渲染，复制统一由消息层的 CopyButton 提供（两种模式都只有一个）。
+  if (action.kind === "copy") return null;
   if (action.kind === "open_panel") {
     return <OpenPanelAction action={action} artifactPanelState={artifactPanelState} onOpenArtifact={onOpenArtifact} />;
   }
@@ -224,12 +230,23 @@ function TurnBodyBlock({
   showTitle,
   knowledgeGrounding,
   onSelectKnowledgeSource,
+  revealStartedAt = null,
 }: {
   body: TurnBody;
   showTitle: boolean;
   knowledgeGrounding?: KnowledgeGrounding | null;
   onSelectKnowledgeSource?: (sourceRef: string) => void;
+  revealStartedAt?: number | null;
 }) {
+  // 假流式只影响显示：body.content 始终是完整正文，复制、导出、检索都不受影响。
+  // revealStartedAt 为 null（历史、刷新、失败、非最新一条）时整段直接显示。
+  // 逐块渲染 + 逐块淡入（用户口径"渐隐式、一行一行出来"）：已显示的块保持不动，
+  // 只有新块挂载并淡入，所以不会整段回流、不会一跳一跳。
+  const revealed = useRevealedSegments(
+    body.content,
+    body.type === "markdown" ? revealStartedAt : null,
+  );
+  const markdownClassName = "prose max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-table:text-[13px] prose-th:px-3 prose-th:py-2.5 prose-td:px-3 prose-td:py-2.5 prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words";
   return (
     <div className={cn(showTitle && "rounded-xl border border-faint bg-background/55 px-3 py-3")}>
       {showTitle ? (
@@ -239,18 +256,28 @@ function TurnBodyBlock({
         </div>
       ) : null}
       {body.type === "markdown" ? (
-        knowledgeGrounding ? (
-          <GroundedCitationMarkdown
-            content={body.content}
-            grounding={knowledgeGrounding}
-            onSelectSource={onSelectKnowledgeSource}
-          />
-        ) : (
-          <MarkdownRenderer
-            content={body.content}
-            className="prose prose-sm max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words"
-          />
-        )
+        <div>
+          {revealed.segments.map((segment, index) => (
+            <div
+              key={index}
+              className={
+                revealed.revealing && index === revealed.newestIndex
+                  ? "animate-reveal-line"
+                  : undefined
+              }
+            >
+              {knowledgeGrounding ? (
+                <GroundedCitationMarkdown
+                  content={segment}
+                  grounding={knowledgeGrounding}
+                  onSelectSource={onSelectKnowledgeSource}
+                />
+              ) : (
+                <MarkdownRenderer content={segment} className={markdownClassName} />
+              )}
+            </div>
+          ))}
+        </div>
       ) : body.type === "text" ? (
         <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
           {body.content}
@@ -449,6 +476,7 @@ export function AssistantTurnCard({
   piExperience = false,
   knowledgeGrounding = null,
   onSelectKnowledgeSource,
+  answerRevealStartedAt = null,
 }: AssistantTurnCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const hasDetails = view.activityDetails.length > 0 || view.warningDetails.length > 0;
@@ -529,6 +557,7 @@ export function AssistantTurnCard({
                 showTitle={view.bodies.length > 1}
                 knowledgeGrounding={knowledgeGrounding}
                 onSelectKnowledgeSource={onSelectKnowledgeSource}
+                revealStartedAt={answerRevealStartedAt}
               />
             ))}
           </div>
