@@ -877,9 +877,20 @@ def _check_general_install_plan(conn: Any, manifest: Mapping[str, Any], archive:
     if any((m["asset_type"], m["asset_key"]) not in desired for m in managed_rows):
         raise ContentReleaseError("general_skill_implicit_removal_blocked")
     with zipfile.ZipFile(archive) as package:
+        planned_names: set[str] = set()
+
+        def check_planned_name(payload: Mapping) -> None:
+            name = payload["skill"].get("skill_name")
+            if not isinstance(name, str) or not name.strip():
+                raise ContentReleaseError("general_skill_identity_required")
+            if name in planned_names:
+                raise ContentReleaseError("general_skill_upgrade_name_collision")
+            planned_names.add(name)
+
         for asset in manifest["assets"]:
             if asset["family"] == "general_skill":
                 payload = json.loads(package.read(asset["payload_prefix"] + "/asset.json"))
+                check_planned_name(payload)
                 managed = fetch_one(conn, "SELECT * FROM content_managed_assets WHERE target_environment_key=%s AND asset_type=%s AND asset_key=%s",
                                     (manifest["target_environment_key"], asset["asset_type"], asset["asset_key"]))
                 # Retry's own staged creation is not an unmanaged collision.
@@ -896,14 +907,10 @@ def _check_general_install_plan(conn: Any, manifest: Mapping[str, Any], archive:
             elif asset["family"] == "general_workflow_v2":
                 payload = json.loads(package.read(asset["payload_prefix"] + "/workflow.json"))
                 if payload.get("projection_version") == "general_batch_content/v1":
-                    _general_source_identity(manifest, asset)
-                    managed = fetch_one(conn, "SELECT target_refs_json FROM content_managed_assets WHERE target_environment_key=%s AND asset_type=%s AND asset_key=%s",
+                    check_planned_name(payload)
+                    managed = fetch_one(conn, "SELECT * FROM content_managed_assets WHERE target_environment_key=%s AND asset_type=%s AND asset_key=%s",
                                         (manifest["target_environment_key"], asset["asset_type"], asset["asset_key"]))
-                    if not managed and fetch_one(conn, "SELECT 1 FROM skills WHERE skill_code=%s OR skill_name=%s",
-                                                 (payload["skill"]["skill_code"], payload["skill"]["skill_name"])):
-                        raise ContentReleaseError("unmanaged_asset_key_collision")
-                    if managed and (loads_json(managed["target_refs_json"], {}) or {}).get("source_identity") != _general_source_identity(manifest, asset):
-                        raise ContentReleaseError("general_skill_source_identity_mismatch")
+                    _check_general_batch_upgrade(conn, manifest, asset, payload, managed)
             elif asset["family"] == "uploaded_knowledge":
                 metadata = json.loads(package.read(asset["payload_prefix"] + "/asset.json"))
                 source_names = [name for name in package.namelist() if name.startswith(asset["payload_prefix"] + "/") and name != asset["payload_prefix"] + "/asset.json"]
@@ -1041,8 +1048,47 @@ def _check_general_upgrade(conn: Any, manifest: Mapping[str, Any], asset: Mappin
     new_docs = [d for d in new["dependencies"] if d["family"] == "uploaded_knowledge"]
     if old["bindings"] != new["bindings"] or old_docs != new_docs:
         raise ContentReleaseError("general_skill_upgrade_bindings_changed")
-    if old["skill"] != new["skill"]:
-        raise ContentReleaseError("general_skill_upgrade_skill_configuration_changed")
+    _check_general_metadata_upgrade(conn, old["skill"], new["skill"], refs["skill_id"])
+    if fetch_one(conn, "SELECT 1 FROM general_runs WHERE skill_id=%s AND status IN ('queued','running','pending') LIMIT 1",
+                 (refs["skill_id"],)):
+        raise ContentReleaseError("general_skill_active_run")
+
+
+def _check_general_metadata_upgrade(conn: Any, old: Mapping, new: Mapping, skill_id: str) -> None:
+    from app.services.general_skill_release_codec import check_general_skill_metadata_upgrade
+    check_general_skill_metadata_upgrade(old, new)
+    _check_general_name_collision(conn, new, skill_id)
+
+
+def _check_general_name_collision(conn: Any, skill: Mapping, skill_id: str) -> None:
+    if fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_name=%s AND skill_id<>%s LIMIT 1",
+                 (skill["skill_name"], skill_id)):
+        raise ContentReleaseError("general_skill_upgrade_name_collision")
+
+
+def _update_general_display_metadata(conn: Any, skill: Mapping, skill_id: str, actor: str) -> None:
+    _check_general_name_collision(conn, skill, skill_id)
+    conn.execute("UPDATE skills SET skill_name=%s,updated_by=%s,updated_at=%s WHERE skill_id=%s",
+                 (skill["skill_name"], actor, utc_now_iso(), skill_id))
+
+
+def _check_general_batch_upgrade(conn: Any, manifest: Mapping, asset: Mapping, payload: dict,
+                                 managed: Mapping | None, *, check_dependencies: bool = True) -> None:
+    from app.services.general_skill_release_codec import project_general_batch_content
+    identity = _general_source_identity(manifest, asset)
+    new = project_general_batch_content(payload)
+    if not managed:
+        if fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code=%s OR skill_name=%s",
+                     (new["skill"]["skill_code"], new["skill"]["skill_name"])):
+            raise ContentReleaseError("unmanaged_asset_key_collision")
+        return
+    refs = loads_json(managed["target_refs_json"], {}) or {}
+    if refs.get("source_identity") != identity:
+        raise ContentReleaseError("general_skill_source_identity_mismatch")
+    _check_general_batch_target(conn, {"content_hash": managed["current_content_hash"]}, refs,
+                                published=True, check_dependencies=check_dependencies)
+    old = project_general_batch_content(refs["source_payload"])
+    _check_general_metadata_upgrade(conn, old["skill"], new["skill"], refs["skill_id"])
     if fetch_one(conn, "SELECT 1 FROM general_runs WHERE skill_id=%s AND status IN ('queued','running','pending') LIMIT 1",
                  (refs["skill_id"],)):
         raise ContentReleaseError("general_skill_active_run")
@@ -1158,6 +1204,8 @@ def _materialize_general_skill(conn: Any, *, deployment_id: str, item: Mapping[s
         version.update(package_id=imported["package_id"], bundle_root_path=package["bundle_root_path"])
     before = loads_json((managed or {}).get("target_refs_json"), {}) or {}
     skill_id = before.get("skill_id") or create_skill(conn, dict(skill, updated_by=created_by, owner_user_id=created_by, visibility_scope="system"))
+    if before.get("skill_id"):
+        _update_general_display_metadata(conn, skill, skill_id, created_by)
     try:
         version_id = create_skill_version(conn, skill_id, version, caller_is_admin=True, caller_user_id=created_by,
             content_release_metadata={"source_ref": f"content_release:{deployment_id}:{item['asset_key']}"})

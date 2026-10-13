@@ -87,12 +87,13 @@ def _materialize_content_release_batch(conn, *, meta, deployment, single, single
             owner._save_general_refs(conn, deployment_id, batch, before, generation)
             conn.execute("UPDATE content_deployment_items SET status='validation_required' WHERE import_id=%s AND asset_key=%s", (deployment_id, batch['asset_key']))
             return meta.get('table_batch_entry')
-        if before.get('source_identity') != owner._general_source_identity((loads_json(deployment['result_json'], {}) or {})['manifest'], asset):
-            raise ContentReleaseError('general_skill_source_identity_mismatch')
-        owner._check_general_batch_target(conn, {'content_hash': managed['current_content_hash']}, before, published=True, check_dependencies=False)
+        owner._check_general_batch_upgrade(conn, (loads_json(deployment['result_json'], {}) or {})['manifest'],
+            asset, payload, managed, check_dependencies=False)
     skill = deepcopy(payload['skill'])
     actor = deployment['created_by']
     skill_id = before.get('skill_id') or create_skill(conn, dict(skill, owner_user_id=actor, updated_by=actor, visibility_scope='system'))
+    if before.get('skill_id'):
+        owner._update_general_display_metadata(conn, skill, skill_id, actor)
     parent = fetch_one(conn, 'SELECT * FROM skills WHERE skill_id=%s', (skill_id,))
     validation, issues, frozen = compile_workflow_v2_for_version(conn, parent_skill=parent,
         workflow_definition=definition, user_id=actor, is_admin=True, freeze_dependencies=True)

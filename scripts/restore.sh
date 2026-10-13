@@ -9,6 +9,8 @@ BACKUP_TRACK_FILE="$STATE_DIR/last_backup_path.txt"
 
 # shellcheck source=lib/agent-runtime-production.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/agent-runtime-production.sh"
+# shellcheck source=lib/backup-restore-compose.sh
+source "$ROOT_DIR/scripts/lib/backup-restore-compose.sh"
 
 RESTORE_DIR=""
 USE_LATEST=false
@@ -25,13 +27,6 @@ warn() {
 die() {
   printf '[restore][error] %s\n' "$*" >&2
   exit 1
-}
-
-compose() {
-  (
-    cd "$ROOT_DIR"
-    docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
-  )
 }
 
 env_true() {
@@ -309,7 +304,7 @@ clear_storage_paths() {
 }
 
 clear_qdrant_runtime() {
-  find "$ROOT_DIR/infra/qdrant" -mindepth 1 ! -name 'README.md' -exec rm -rf {} +
+  find "$ROOT_DIR/infra/qdrant" -mindepth 1 -maxdepth 1 ! -name 'README.md' -exec rm -rf {} +
 }
 
 restore_postgres() {
@@ -434,13 +429,25 @@ start_application_layer() {
   compose up -d nginx
 }
 
+wait_for_public_health() {
+  local base_url="$1"
+  local deadline=$((SECONDS + 120))
+  while ((SECONDS < deadline)); do
+    if curl -fsS --connect-timeout 2 --max-time 5 "$base_url/health" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  die "nginx /health 就绪检查超时（120 秒）"
+}
+
 run_acceptance_gates() {
   local base_url="http://127.0.0.1"
   local username="${INITIAL_ADMIN_USERNAME:-admin}"
   local password="${INITIAL_ADMIN_PASSWORD:-}"
   local login_payload login_output
 
-  curl -fsS "$base_url/health" >/dev/null
+  wait_for_public_health "$base_url"
   if agent_runtime_enabled; then
     verify_agent_runtime_container_contract || die "Agent Runtime 容器 env/secret 契约验证失败"
     verify_agent_runtime_topology || die "Agent Runtime shared-netns/readiness 验证失败"

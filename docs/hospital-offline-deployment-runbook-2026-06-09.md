@@ -552,6 +552,8 @@ cd /opt/medai-offline/medai-offline-20260609
 回滚走 `/opt/medai/scripts/restore.sh`，会停掉全部服务、删库重灌再恢复 storage/Redis/Qdrant，
 执行前务必确认备份目录正确。回滚回执 schema 为 `offline-rollback-report/v1`。
 
+有 Compose 覆盖文件的部署，备份与恢复必须使用相同的环境变量，例如 `export MEDAI_COMPOSE_ARGS='-p medai-os-prod --profile agent-runtime -f docker-compose.prod.yml -f docker-compose.reranker-local.yml -f releases/<rel>/compose.patient-record.override.yml -f releases/<rel>/compose.images.override.yml'`（相对路径基于部署根目录，含空格路径需在值内加引号；脚本自动添加原有 `--env-file .env.production`）。未设置时保持原命令；恢复验收会在 120 秒窗口内重试 nginx `/health`，单次请求最多 5 秒，再执行原有功能门禁。
+
 ### 6.3.1 KB 检索重建（reingest）时序
 
 runtime seed 只携带 `kb_documents` 等 DB 行和 storage 原始文件，**不携带检索索引**

@@ -20,6 +20,17 @@ GENERAL_SKILL_SCHEMA_VERSION = "yxdp2_general_skill_asset/v1"
 GENERAL_SKILL_PROJECTION_VERSION = "general_skill_content/v1"
 GENERAL_SKILL_CAPABILITY = "content_release_general_skills_v1"
 
+# Shared by single and batch upgrades. Descriptions live on versions, not skills.
+GENERAL_SKILL_DISPLAY_FIELDS = frozenset({"skill_name"})
+
+
+def check_general_skill_metadata_upgrade(old: Mapping[str, Any], new: Mapping[str, Any]) -> None:
+    changed = sorted(key for key in old.keys() | new.keys()
+                     if key not in GENERAL_SKILL_DISPLAY_FIELDS
+                     and (key not in old or key not in new or old[key] != new[key]))
+    if changed:
+        raise ContentReleaseError("general_skill_upgrade_skill_configuration_changed", detail=",".join(changed))
+
 _SKILL_CONTENT = frozenset("""
     skill_name skill_code skill_category applicable_review_type skill_scope
     capability_type execution_profile skill_kind domain_engine capability_family
