@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getLegacySkillStudioEntryHref } from "@/lib/skill-studio-navigation";
+import { useAuth } from "@/lib/auth-context";
+import { canAccessProductCapability, matchProductCapability } from "@/lib/product-capabilities";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -88,6 +91,10 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
   stale: boolean; previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void; onPublished?: (versionId: string) => Promise<void>;
 }) {
+  const { user } = useAuth();
+  const [professionalHref, setProfessionalHref] = useState<string | null>(null);
+  const professionalEntry = professionalHref ? matchProductCapability(professionalHref.split("?")[0]) : undefined;
+  const canOpenProfessional = !!user && !!professionalEntry && canAccessProductCapability(professionalEntry, { role: user.role === "admin" ? "admin" : user.role === "member" ? "member" : "viewer", accessProfile: user.access_profile });
   const [input, setInput] = useState("");
   const [uploadedInput, setUploadedInput] = useState<Pick<LibraryFile, "file_id" | "original_name"> | null>(null);
   const [uploadingInput, setUploadingInput] = useState(false);
@@ -120,8 +127,9 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
 
   useEffect(() => { if (obsolete) { setChecked(false); setConfirmOpen(false); } }, [obsolete]);
   useEffect(() => {
-    let live = true;
+    let live = true; setProfessionalHref(null);
     void getSkillDetail(version.skill_id).then(skill => { if (live) {
+      setProfessionalHref(getLegacySkillStudioEntryHref(skill, "advanced"));
       setScope(({ user: "仅本人", shared: "共享", system: "系统" } as Record<string, string>)[skill.visibility_scope || ""] || "请在专业编辑器中核对使用范围");
     } }).catch(() => { if (live) setScope("暂时无法读取使用范围，请在专业编辑器中核对"); });
     void listSkillVersions(version.skill_id).then(versions => {
@@ -184,7 +192,7 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   }
   return <Card className="min-w-0" data-testid="authoring-trial"><CardHeader><CardTitle className="text-base">试跑与发布</CardTitle>
     <p className="text-sm text-muted-foreground">草稿已保存。使用实际输入试跑，对照结果后再发布。</p>
-    <a className="text-sm text-primary underline" href={editorUrl}>高级配置与试跑核对（专业编辑器）</a></CardHeader>
+    {canOpenProfessional ? <a className="text-sm text-primary underline" href={editorUrl}>高级配置与试跑核对（专业编辑器）</a> : <p className="text-sm text-muted-foreground">专业编辑器仅供管理员使用；你可以在本页试跑与发布。</p>}</CardHeader>
     <CardContent className="min-w-0 space-y-4">
       {obsolete && <p role="status" className="rounded-md border p-3 text-sm">已过期，需重新生成并试跑</p>}
       {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}

@@ -93,6 +93,15 @@ async function run() {
   }
 
   console.log("CapabilityMatrixClient DOM regression tests:");
+  await test("F15 all six legacy product entries use the form and explain processing selection", () => {
+    for (const id of ['chart_qc_case_review', 'medication_analysis_case_review', 'medication_order_safety_case_review', 'clinical_table_batch_review', 'ppi_single_review', 'insurance_appeal']) {
+      cleanup();
+      const view = renderRow(product({ product_id: id, canonical_creation_url: `/skill-studio/ai-create?product_id=${id}` }));
+      assert.equal(view.getByRole('link', { name: /创建/ }).getAttribute('href'), '/skill-studio/create?returnTo=%2Fskill-platform%2Fcapabilities');
+      assert.ok(view.getByText('请在表单中选择处理类型'));
+    }
+  });
+
 
   await test("pilot signoff products keep an enabled creation link", () => {
     const item = product({});
@@ -103,7 +112,8 @@ async function run() {
 
     const view = renderRow(item);
     const link = view.getByRole("link", { name: /创建/ }) as HTMLAnchorElement;
-    assert.equal(link.getAttribute("href"), item.canonical_creation_url);
+    assert.equal(link.getAttribute("href"), "/skill-studio/create?returnTo=%2Fskill-platform%2Fcapabilities");
+    assert.ok(view.getByText("请在表单中选择处理类型"));
     assert.match(view.container.textContent || "", /Pilot 可用/);
     assert.match(view.container.textContent || "", /需 Pilot 签核/);
     assert.equal(link.hasAttribute("disabled"), false);

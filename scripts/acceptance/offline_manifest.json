@@ -560,5 +560,8 @@
   "能力继续编辑回最新表单": [
     "tests.unit.test_continue_edit_form_entry",
     "tests.unit.test_continue_edit_form_pg"
+  ],
+  "创作编辑入口收尾回归": [
+    "tests.unit.test_entry_audit_studio_frontend"
   ]
 }

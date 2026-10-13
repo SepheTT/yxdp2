@@ -14,6 +14,7 @@ const apiPath = require.resolve('@/lib/api');
 const actual = require('@/lib/api');
 const queries: Array<Record<string,unknown>> = [];
 const creations: Array<Record<string,unknown>> = [];
+let reviewFailure = false;
 const options={objects:['question','table'].map(id=>({id,available:true,note:''})),table_children:[],batch_children:[],templates:[],operations:[],workflow_available:true};
 
 require.cache[apiPath] = {id:apiPath, filename:apiPath, loaded:true, exports:{...actual,
@@ -21,7 +22,7 @@ require.cache[apiPath] = {id:apiPath, filename:apiPath, loaded:true, exports:{..
   getFeatureFlagsResult:async()=>({available:true,statusUnknown:false,flags:{general_workflow_v2:true}}),
   getGeneralAuthoringReadiness:async()=>({authoring_ready:true}),
   getSkillBriefOptions:async()=>options,
-  createGeneralAuthoringSession:async(payload:Record<string,unknown>)=>{creations.push(payload);return {session_id:'new',request_id:'new',object_type:payload.object_type,operation:'create',
+  createGeneralAuthoringSession:async(payload:Record<string,unknown>)=>{creations.push(payload);if (reviewFailure) throw new Error("request_failed");return {session_id:'new',request_id:'new',object_type:payload.object_type,operation:'create',
     state:'ready',revision:0,current:null,can_undo:false,validation:{blocking:[]},conversation:[],authoring_route_ready:true,runtime_model_ready:true,
     resources:[],available_resources:[],resource_mode:'editable'};},
   listLibraryFolders:async()=>({folders:[]}),
@@ -91,11 +92,15 @@ async function main() {
   cleanup(); dom.window.sessionStorage.clear();
   const tableShell=render(<CapabilityAuthoringShell />);
   fireEvent.click(tableShell.getByRole('button',{name:/独立表格/}));
+   fireEvent.click(tableShell.getByRole('button',{name:'绑定已有资料'}));
+   fireEvent.click(tableShell.getByRole('button',{name:'选择合成指南'}));
   fireEvent.change(tableShell.getByLabelText('写下你的需求'),{target:{value:'逐行审核表格，无依据需人工。'}});
   await waitFor(()=>assert.equal((tableShell.getByRole('button',{name:'整理需求，先核对'}) as HTMLButtonElement).disabled,false));
   fireEvent.click(tableShell.getByRole('button',{name:'整理需求，先核对'}));
   await waitFor(()=>assert.equal(creations.length,2));
-  assert.equal(creations[1].object_type,'skill', 'one brief must create its reviewer without a prior published selection');
+  assert.equal((creations[1].brief_choices as {source: string}).source, 'runtime');
+   assert.deepEqual(creations[1].resources, [{file_id:'guide',role:'reference'}]);
+   assert.equal(creations[1].object_type,'skill', 'one brief must create its reviewer without a prior published selection');
   cleanup();
   const documentEditor=render(<SkillBriefEditor value="整理儿科条目并导出 Excel" onChange={()=>{}} choices={{object:'document',source:'bound',result:'file',multiple_steps:false}} onChoicesChange={()=>{}} options={options} examples={draftBriefExamples} />);
   assert.match(documentEditor.container.textContent ?? '', /运行时无需上传/);

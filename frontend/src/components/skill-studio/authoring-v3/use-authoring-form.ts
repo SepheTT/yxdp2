@@ -130,6 +130,10 @@ export function useAuthoringForm() {
     const params = new URL(window.location.href).searchParams;
     if (params.get('skill_id') && params.get('version_id')) void load('version');
     else if (params.get('draft_id')) void load(params.get('draft_id')!);
+    else if (params.get('mode') === 'workflow') {
+      const initial = emptyWorkflowForm();
+      current.current = initial; setForm(initial);
+    }
   }, [load]);
 
   const failed = useCallback((err: unknown) => {

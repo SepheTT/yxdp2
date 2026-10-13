@@ -4504,6 +4504,7 @@ export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
   name?: string;
+  mode?: "ability" | "workflow";
   processing?: AbilityAuthoringFormInput["processing"];
   form_draft_id: string;
   schema_version: "authoring_form_v1";

@@ -62,6 +62,7 @@ mock("@/lib/api", { ...original,
   chartStudioDiffSnapshots: async (...args: any[]) => { calls.push(["compare", ...args]); return { added_files: ["README.md"], removed_files: [], changed_files: [] }; },
   getAuthoringForm: async () => ({ generation: { apply_result: { skill_id: "s", version_id: trialVersion }, preview_run_id: "preview" } }),
   getSavedVersionPreview: async (id: string) => { calls.push(["preview", id]); if (previewDelay) return previewDelay(); if (trialFailure) throw new Error("403"); return { run_id: "preview", skill_id: "s", skill_version_id: trialVersion, status: "failed", error_text: "缺少输入", run_purpose: "studio_eval", output: "试跑原结果", artifacts: [], warnings: [] }; },
+  listSkills: async () => [detail],
   listCapabilityLibrary: async () => ({ items: [] }),
 });
 const { render, screen, fireEvent, cleanup, waitFor, act } = require("@testing-library/react");
@@ -244,11 +245,11 @@ test("legacy edit forwards only version, supported tab and safe return for gener
   cleanup(); reset(); params = new URLSearchParams("tab=product&version_id=v2&returnTo=https://evil.invalid"); render(<EditEntry />);
   await waitFor(() => assert.equal(redirects[0], "/skill-studio/prompt/s?tab=product&version_id=v2&returnTo=%2Fskill-studio"));
 });
-test("studio has one default ability card, separate professional mode and unchanged workflow deep link", async () => {
+test("studio has one default ability card, separate professional mode and workflow form entry", async () => {
   reset(); render(<Studio />); await act(async () => {});
   assert.equal(screen.getByRole("link", { name: /创建能力/ }).getAttribute("href"), "/skill-studio/create?returnTo=%2Fskill-studio");
   assert.equal(screen.getByRole("link", { name: "专业模式" }).getAttribute("href"), "/skill-studio/ai-create?kind=skill&returnTo=%2Fskill-studio");
-  assert.equal(screen.getByRole("link", { name: /创建流程/ }).getAttribute("href"), "/skill-studio/ai-create?kind=workflow");
+  assert.equal(screen.getByRole("link", { name: /创建流程/ }).getAttribute("href"), "/skill-studio/create?mode=workflow&returnTo=%2Fskill-studio");
 });
 
 test("empty production records are explicit and do not offer fabricated results", async () => {
@@ -329,4 +330,45 @@ test('workflow trial access failure is explicit without borrowing a result',asyn
   await waitFor(()=>assert.ok(screen.queryByRole('button',{name:'查看这次试跑'})));
   fireEvent.click(screen.getByRole('button',{name:'查看这次试跑'}));await waitFor(()=>assert.match(screen.getByRole('alert').textContent,/没有访问权限/));
   assert.equal(screen.queryByText('试跑原结果'),null);
+});
+
+test("F07 viewer may read published details but cannot launch any shell", async () => {
+  for (const shell of ['run', 'chat', 'case']) {
+    reset(); role = 'viewer'; detail.preferred_entry_shell = shell;
+    await mount(); assert.equal(!!screen.queryByRole('link', { name: '运行已发布能力' }), false);
+    assert.ok(screen.getByText('当前账号只能查看，不能运行能力。')); cleanup();
+  }
+});
+test("F04 chart exact historical version uses read-only detail and never loads current authoring", async () => {
+  reset(); role = 'admin'; params = new URLSearchParams('version_id=v2&returnTo=%2Freleases');
+  mock('@/components/chart-skill/ChartSkillWorkbenchV2', { ChartSkillWorkbenchV2: () => { throw new Error('must not load current chart authoring'); } });
+  const ChartPage = require('../../app/(admin)/skill-studio/chart/[skillId]/page').default;
+  await act(async () => { render(<ChartPage />); });
+  assert.ok(screen.getByText(/正在只读查看所选版本/));
+  assert.equal(screen.getByLabelText('当前版本').value, 'v2');
+  assert.ok(calls.some(c => c[0] === 'resources' && c.includes('v2')));
+  assert.equal(screen.queryByRole('link', { name: '专业编辑' }), null);
+  assert.equal(screen.getByRole('link', { name: '编辑当前工作室草稿' }).getAttribute('href'), '/skill-studio/chart/s?returnTo=%2Freleases');
+});
+test("F04 missing selected chart version has a retry, never falls back to current authoring", async () => {
+  reset(); params = new URLSearchParams('version_id=missing');
+  const ChartPage = require('../../app/(admin)/skill-studio/chart/[skillId]/page').default;
+  await act(async () => { render(<ChartPage />); });
+  assert.ok(screen.getByText('找不到所选版本，请从能力列表重新打开。'));
+  assert.ok(screen.getByRole('button', { name: '重新加载' }));
+  assert.equal(screen.queryByLabelText('当前版本'), null);
+});
+
+test('B01 published object link returns from common edit contract to releases', async () => {
+  reset();
+  const ReleasesPage = require('../../app/(admin)/releases/page').default;
+  await act(async () => { render(<ReleasesPage />); });
+  const edit = screen.getAllByRole('link', { name: '进入编辑器' })[0];
+  assert.equal(edit.getAttribute('href'), '/skills/s/edit?returnTo=%2Freleases');
+  cleanup(); params = new URLSearchParams('returnTo=%2Freleases');
+  editorOverride = { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=s&version_id=v1' };
+  const EditEntry = require('../../app/skills/[skillId]/edit/page').default;
+  await act(async () => { render(<EditEntry />); });
+  await waitFor(() => assert.equal(redirects.length, 1));
+  assert.equal(new URL(redirects[0], 'http://localhost').searchParams.get('returnTo'), '/releases');
 });

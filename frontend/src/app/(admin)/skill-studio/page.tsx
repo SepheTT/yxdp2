@@ -23,7 +23,7 @@ const START_ENTRIES = [
     title: "创建流程",
     description: "描述一个完整工作目标，让流程独立接收输入并产出结果。",
     hint: "既可组合能力，也可直接使用基础步骤",
-    href: "/skill-studio/ai-create?kind=workflow",
+    href: "/skill-studio/create?mode=workflow&returnTo=%2Fskill-studio",
     Icon: Workflow,
   },
   {

@@ -34,7 +34,7 @@ export function ResumeFormsDialog({ open, onClose, onSelect }: {
         {result.items.length === 0 && <p className="text-sm text-muted-foreground">还没有保存的未完成表单。</p>}
         {result.items.map((item) => <Button key={item.form_draft_id} variant="outline" className="h-auto w-full min-w-0 justify-start whitespace-normal p-3 text-left"
           onClick={() => onSelect(item.form_draft_id)}>
-          <span className="min-w-0 break-words">{item.name?.trim() || "未命名能力"} · {processingOptions.find(option => option.key === (item.processing || "material"))?.title}<span className="mt-1 block text-xs font-normal text-muted-foreground">最近保存：{new Date(item.updated_at).toLocaleString("zh-CN")} · {item.state === "applied" ? "已有未发布稿" : "未完成"}</span></span>
+          <span className="min-w-0 break-words">{item.name?.trim() || "未命名能力"} · {item.mode === "workflow" ? "流程" : processingOptions.find(option => option.key === (item.processing || "material"))?.title}<span className="mt-1 block text-xs font-normal text-muted-foreground">最近保存：{new Date(item.updated_at).toLocaleString("zh-CN")} · {item.state === "applied" ? "已有未发布稿" : "未完成"}</span></span>
         </Button>)}
         {result.total > 10 && <div className="flex items-center justify-between pt-2">
           <Button variant="outline" disabled={page === 1} onClick={() => setPage(value => value - 1)}>上一页</Button>

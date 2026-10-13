@@ -36,6 +36,8 @@ export function normalizeStudioReturnHref(rawHref: string | null | undefined): s
     "/my-skills",
     "/skill-packages",
     "/agents",
+    "/releases",
+    "/skill-platform/capabilities",
   ]);
 }
 

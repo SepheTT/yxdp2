@@ -156,14 +156,15 @@ mock("@/lib/api", { ...api,
   publishSkillVersion: async (...args: any[]) => { calls.push({ name: "publish", args }); if (publishFailure) throw publishFailure;
     if (publishDelay) return publishDelay(); versionPublished = true; return { status: "published" };
   },
-  listAuthoringForms: async (...args: any[]) => { calls.push({ name: "list", args }); return { items: [{ ...stored, name: stored.form.name, processing: stored.form.mode === "workflow" ? undefined : stored.form.processing }], total: 1, page: 1, page_size: 10 }; },
+  listAuthoringForms: async (...args: any[]) => { calls.push({ name: "list", args }); return { items: [{ ...stored, name: stored.form.name, mode: stored.form.mode, processing: stored.form.mode === "workflow" ? undefined : stored.form.processing }], total: 1, page: 1, page_size: 10 }; },
   getLibraryFile: async (id: string) => file(id, id === "uploaded" ? "sample.md" : id === "binary" ? "报告.xlsx" : id === "guide" ? "指南.pdf" : `${id}.md`),
   uploadLibraryFiles: async (...args: any[]) => { calls.push({ name: "upload", args }); return {
     files: [{ file_id: "uploaded", original_name: "sample.md" }], skipped: [], failed: [], summary: {},
   }; },
 });
+mock("@/lib/auth-context", { useAuth: () => ({ user: { role: "admin", access_profile: "standard" } }) });
 mock("next/navigation", { useRouter: () => ({ push: (href: string) => { navigations.push(href); } }) });
-mock("@/components/layout/header", { Header: () => <header>现有页头</header> });
+mock("@/components/layout/header", { Header: ({ breadcrumbs }: any) => <header>{breadcrumbs.map((b: any) => b.href ? <a key={b.label} href={b.href}>{b.label}</a> : b.label)}</header> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: (props: any) => {
   pickerProps = props;
   return props.open ? <div role="dialog" aria-label="现有依据选择器"><button onClick={() => props.onConfirm([{ file: file("guide", "指南.pdf"), role: "reference" }])}>选定指南</button></div> : null;
@@ -480,4 +481,33 @@ test('server workflow options and null transform defaults do not prevent generat
   install(f); normalizeServer = true; await mount(); edit('purpose', '新的流程原文'); await click('保存草稿');
   assert.equal((button('保存草稿') as HTMLButtonElement).disabled, true); await click('核对并准备草稿'); assert.equal((button('生成草稿') as HTMLButtonElement).disabled, false);
   assert.equal(input('purpose').value, '新的流程原文');
+});
+
+test('F05 new workflow URL initializes cards without creating an ability draft', async () => {
+  window.history.replaceState({}, '', '/skill-studio/create?mode=workflow');
+  render(<FormPage />); await settle();
+  assert.ok(screen.getByText('把几个能力串成流程'));
+  assert.equal(screen.queryByRole('radiogroup', { name: '处理什么' }), null);
+  assert.equal(calls.some(c => c.name === 'create'), false);
+  fireEvent.change(screen.getByLabelText('流程名称'), { target: { value: '入口流程' } });
+  await click('保存草稿');
+  assert.equal(calls.find(c => c.name === 'create')!.args[0].form.mode, 'workflow');
+});
+test('F05 draft restoration wins over workflow query', async () => {
+  install({ ...emptyForm, name: '已有普通能力' }, 'ability-draft');
+  window.history.replaceState({}, '', '/skill-studio/create?mode=workflow&draft_id=ability-draft');
+  render(<FormPage />); await settle();
+  assert.ok(screen.getByText('处理什么')); assert.equal(calls.some(c => c.name === 'create'), false);
+});
+test('F16 saved workflow breadcrumb returns to my abilities or validated source', async () => {
+  for (const [query, expected] of [['', '/my-skills'], ['?returnTo=%2Freleases', '/releases'], ['?returnTo=https%3A%2F%2Fother.test', '/skill-studio']]) {
+    window.history.replaceState({}, '', '/skill-studio/create' + query);
+    render(<FormPage savedVersion={{ skillId: 'flow', versionId: 'precise' }} />); await settle();
+    assert.equal(screen.getByRole('link', { name: '能力' }).getAttribute('href'), expected); cleanup();
+  }
+});
+test('F17 resume workflow is labelled workflow rather than material', async () => {
+  install(workflow()); await mount(); await click('继续填写');
+  assert.ok(screen.getByRole('button', { name: /处方处理流程 · 流程/ }));
+  assert.equal(screen.queryByRole('button', { name: /处方处理流程 · 资料/ }), null);
 });
