@@ -188,7 +188,7 @@ export default function ReleasesPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "发布中心" }]} />
+      <Header breadcrumbs={[{ label: "管理", href: "/platform-config" }, { label: "发布中心" }]} />
       <Main className="space-y-6">
         <section className="rounded-lg border border-border bg-card px-6 py-6">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">

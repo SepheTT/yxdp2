@@ -548,16 +548,24 @@ def get_skill_resources(
     version_id: str | None = None,
 ) -> dict[str, Any]:
     skill = _load_skill(conn, skill_id)
-    _assert_skill_visible(
-        skill,
-        viewer_user_id=viewer_user_id,
-        role=role,
-        is_department_head=is_department_head,
-        department=department,
-    )
+    install_only = False
+    try:
+        _assert_skill_visible(
+            skill, viewer_user_id=viewer_user_id, role=role,
+            is_department_head=is_department_head, department=department,
+        )
+    except SkillResourcesError:
+        from app.services.skill_access_policy import installed_published_version_id
+        installed_id = installed_published_version_id(conn, skill_id, user_id=viewer_user_id) if role == 'member' else None
+        if not installed_id or (version_id is not None and version_id != installed_id):
+            raise SkillResourcesError("skill_not_found")
+        version_id = installed_id
+        install_only = True
     version = _load_best_version(conn, skill_id) if version_id is None else fetch_one(
         conn, "SELECT * FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s", (skill_id, version_id))
     if version_id is not None and not version:
+        raise SkillResourcesError("skill_version_not_found")
+    if install_only and (not version or not version.get("is_published")):
         raise SkillResourcesError("skill_version_not_found")
     settings = get_settings()
     is_admin = role == "admin"
@@ -570,7 +578,8 @@ def get_skill_resources(
          if version_id is None else _exact_file_group(conn, skill_id, version,
              viewer_user_id=viewer_user_id, is_admin=is_admin,
              can_read_content=is_admin or (skill.get("updated_by") or skill.get("owner_user_id")) == viewer_user_id)),
-        _rule_asset_group(conn, version=version),
+        (_group("rule_asset", state="empty", items=[], actions={}, message="仅创建者和管理员可查看规则配置。")
+         if install_only else _rule_asset_group(conn, version=version)),
     ]
     logger.info(
         "skill_resources_loaded",

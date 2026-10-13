@@ -544,5 +544,18 @@
   ],
   "深度检索稳定性：原样修订安全部分交付与点名多文档Find无进展": [
     "backend.tests.unit.test_deep_retrieval_stability"
+  ],
+  "入口权限与安装版本读取": [
+    "tests.unit.test_entry_audit_permissions"
+  ],
+  "资料库与管理入口定位及失败反馈": [
+    "tests.unit.test_entry_audit_library_admin_frontend"
+  ],
+  "对话入口同名能力、失败重试与专属会话边界": [
+    "tests.unit.test_entry_audit_chat_frontend"
+  ],
+  "能力继续编辑回最新表单": [
+    "tests.unit.test_continue_edit_form_entry",
+    "tests.unit.test_continue_edit_form_pg"
   ]
 }

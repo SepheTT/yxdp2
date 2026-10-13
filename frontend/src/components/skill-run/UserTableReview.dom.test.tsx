@@ -12,9 +12,11 @@ mock('@/lib/api',{
   inspectTableReview:async()=>({sheets:['CSV'],columns:[{column:'A',label:'订单'},{column:'B',label:'价格'}],fields:{订单:'订单',价格:'价格'},mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{订单:'A',价格:'B'},mapping_version:'user-table-coordinates/v1',group_key_field:null}}),
   previewTableReview:async(p:any)=>{previews.push(p);return {counts:{objects:1,rows:2,missing_group_keys:0},ready:true,material_hash:'hash',samples:[{rows:[2,3],fields:{分组键:'x'},gaps:[],medications:[],object_rows:[{row:2,fields:{订单:'x',价格:'1'}},{row:3,fields:{订单:'x',价格:'2'}}]}]};},
   startTableReview:async()=>{throw new Error('Studio preparation must not start production');},
-  getTableReviewSummary:async()=>({kind:'user_table_review/v1',status:'success',completion:{notice:'完成 0/2 项，未完成原因：依据未核实；本次累计输入额度已用完'},counts:{total:1,需人工:1,...(failure?{technical_failures:1}:{})},items:[{item_index:0,group_key:'x',row_indices:[2,3],status:'需人工',result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'差额',basis:[{kind:'record',row:2,column_name:'价格',value:'1',quote:'1'},{kind:'kb',document_name:'通用标准',page_no:4,source_ref:'source-one',quote:'真实原文'}]}]},child_run:{run_id:'child-run',skill_id:'child-skill',skill_version_id:'child-pin',source_refs:[]},tool_calls:[{tool:'search_skill_kb'}],deliveries:[]}]}),
+  getTableReviewSummary:async()=>({kind:'user_table_review/v1',owner_user_id:'test-owner',status:'success',completion:{notice:'完成 0/2 项，未完成原因：依据未核实；本次累计输入额度已用完'},counts:{total:1,需人工:1,...(failure?{technical_failures:1}:{})},items:[{item_index:0,group_key:'x',row_indices:[2,3],status:'需人工',result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'差额',basis:[{kind:'record',row:2,column_name:'价格',value:'1',quote:'1'},{kind:'kb',document_name:'通用标准',page_no:4,source_ref:'source-one',quote:'真实原文'}]}]},child_run:{run_id:'child-run',skill_id:'child-skill',skill_version_id:'child-pin',source_refs:[]},tool_calls:[{tool:'search_skill_kb'}],deliveries:[]}]}),
   downloadTableReview:async()=>new Blob(['test']),cancelSkillRun:async()=>({}),continueBatchCheck:async()=>{retries++;failure=false;return {status:'queued'};}
 });
+const { canExecuteOwnedRun } = require('@/lib/auth-context');
+mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'test-owner', role: 'member' } }), canExecuteOwnedRun });
 const {render,fireEvent,waitFor,cleanup}=require('@testing-library/react') as typeof import('@testing-library/react');
 const {TableReviewPrepare}=require('./TableReviewPrepare');
 const {UserTableReviewSummary}=require('./UserTableReviewSummary');

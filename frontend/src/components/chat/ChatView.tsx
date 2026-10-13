@@ -598,6 +598,9 @@ interface ChatViewProps {
   models: ChatModel[];
   modelSelectionLocked?: boolean;
   skills: SkillItem[];
+  skillsLoading?: boolean;
+  skillsError?: string | null;
+  onRetrySkills?: () => void;
   onSessionUpdate: (s: ChatSession) => void;
   pinnedInputs?: Record<string, string>;
   submitBlockedReason?: string | null;
@@ -633,6 +636,9 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   models,
   modelSelectionLocked = false,
   skills,
+  skillsLoading = false,
+  skillsError = null,
+  onRetrySkills,
   onSessionUpdate,
   pinnedInputs,
   submitBlockedReason,
@@ -2025,14 +2031,10 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const handleModelChange = useCallback(
     async (modelId: string) => {
       if (modelLocked || modelId === currentModel) return;
-      try {
-        const updated = await updateChatSession(sessionId, {
-          model_name: modelId,
-        });
-        onSessionUpdate(updated);
-      } catch {
-        // silently ignore
-      }
+      const updated = await updateChatSession(sessionId, {
+        model_name: modelId,
+      });
+      onSessionUpdate(updated);
     },
     [sessionId, currentModel, modelLocked, onSessionUpdate]
   );
@@ -2072,10 +2074,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 
   const handleSkillSelect = useCallback(
     (prompt: string, skillId: string) => {
+      if (session.session_type === "pinned_skill") return;
       setMenuSkill({ id: skillId, prefix: prompt });
       setInput(prompt);
     },
-    [setInput]
+    [setInput, session.session_type]
   );
 
   const handleRetry = useCallback(() => {
@@ -2669,7 +2672,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               modelSelectionLocked={modelLocked}
               currentModel={currentModel}
               onModelChange={handleModelChange}
-              skills={isKnowledgeQuery ? [] : skills}
+              skills={isKnowledgeQuery || session.session_type === "pinned_skill" ? [] : skills}
+              skillsLoading={!isKnowledgeQuery && session.session_type !== "pinned_skill" && skillsLoading}
+              skillsError={isKnowledgeQuery || session.session_type === "pinned_skill" ? null : skillsError}
+              onRetrySkills={isKnowledgeQuery || session.session_type === "pinned_skill" ? undefined : onRetrySkills}
+              currentUserId={recordUser?.user_id}
               onSkillSelect={handleSkillSelect}
               attachedFiles={attachedFiles}
               onFileSelect={handleFileSelect}
@@ -2689,7 +2696,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               onOpenDocumentPicker={onOpenDocumentPicker}
               allowTemporaryAttachments={!isKnowledgeQuery}
               inputPlaceholder={isKnowledgeQuery ? "输入要快速查证的问题…" : "输入消息"}
-              groundedExtractionSkill={isKnowledgeQuery ? null : groundedExtractionSkill}
+              groundedExtractionSkill={isKnowledgeQuery || session.session_type === "pinned_skill" ? null : groundedExtractionSkill}
             />
           )}
         </div>
@@ -4200,7 +4207,8 @@ function CopyButton({ text }: { text: string }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // silently ignore
+      setCopied(false);
+      toast.error("复制回复失败，请重试或手动选中文字复制");
     }
   }, [text]);
 

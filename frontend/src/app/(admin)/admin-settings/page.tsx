@@ -234,12 +234,12 @@ export default function AdminSettingsPage() {
     const providerLabel = pdfEngineInfo.ocr_provider_label || "当前 OCR 服务";
     if (engine === "force_vlm_ocr") {
       const confirmed = confirm(
-        `切换到强制全页 OCR\n\n系统会把 PDF 每一页发送给 ${providerLabel}，不再因为文本层存在而跳过 OCR；如果 OCR 未配置或页面失败，解析会失败闭环。\n\n此设置影响新上传知识库文档和新建病例分析任务。\n\n确认切换？`
+        `切换到强制全页 OCR\n\n系统会把 PDF 每一页发送给 ${providerLabel}，不再因为文本层存在而跳过 OCR；如果 OCR 未配置或页面失败，解析会失败闭环。\n\n此设置影响新建病例分析任务与沙箱运行；资料库 PDF 固定使用 MinerU 精确解析（表格优先），不受此设置影响。\n\n确认切换？`
       );
       if (!confirmed) return;
     } else if (engine === "vlm_ocr") {
       const confirmed = confirm(
-        `切换到选择性 OCR\n\n系统会先读取 PDF 文本层，仅将低文本页发送给 ${providerLabel}。此设置影响新上传知识库文档和新建病例分析任务。\n\n确认切换？`
+        `切换到选择性 OCR\n\n系统会先读取 PDF 文本层，仅将低文本页发送给 ${providerLabel}。此设置影响新建病例分析任务与沙箱运行；资料库 PDF 固定使用 MinerU 精确解析（表格优先），不受此设置影响。\n\n确认切换？`
       );
       if (!confirmed) return;
     }

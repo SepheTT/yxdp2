@@ -1,0 +1,106 @@
+{
+  "base_commit": "1fc08871e890d4b489c64b74118b17cf2222e8c2",
+  "referencing_unit_modules": 108,
+  "checks": {
+    "permfix-backend-focus-final": {
+      "summary": [
+        "Ran 9 tests in 0.040s",
+        "OK"
+      ]
+    },
+    "permfix-backend-affected": {
+      "summary": [
+        "Ran 2161 tests in 215.517s",
+        "FAILED (errors=7, skipped=6)",
+        "RESULT 2161 0 7 6"
+      ]
+    },
+    "permfix-backend-extra-initialized": {
+      "summary": [
+        "Ran 61 tests in 5.167s",
+        "OK",
+        "RESULT 61 0 0 0"
+      ]
+    },
+    "permfix-backend-baseline-s3": {
+      "summary": [
+        "Ran 3 tests in 1.536s",
+        "FAILED (failures=2)",
+        "BASELINE_RESULT 3 2 0 0"
+      ]
+    },
+    "permfix-acceptance-failures-isolated": {
+      "summary": [
+        "Ran 11 tests in 4.309s",
+        "FAILED (failures=1)"
+      ]
+    },
+    "permfix-acceptance-failures-baseline": {
+      "summary": [
+        "Ran 11 tests in 4.024s",
+        "FAILED (failures=1)",
+        "BASELINE_RESULT 11 1 0 0"
+      ]
+    },
+    "permfix-node-consumer": {
+      "summary": [
+        "Ran 1 test in 0.281s",
+        "OK"
+      ]
+    },
+    "permfix-front-new": {
+      "summary": [
+        "Entry permissions DOM: stop duplicate/failure/terminal polling, viewer/non-owner read-only, admin and retry/continue failure passed",
+        "Run board DOM: viewer/owner/non-owner/admin mutation entries, preserved read/export and disabled/unknown scheduler passed",
+        "Entry navigation DOM: member/viewer denied, disabled/failed flags, allowed page, chat-first patient exception and filtered shortcuts passed"
+      ]
+    },
+    "permfix-front-existing": {
+      "summary": [
+        "User table DOM: grouping, preview confirmation, draft inputs, invalidation, result and audit passed",
+        "Batch review UX DOM: grouping, calculation mapping, polling start/stop/error/unmount, Chinese progress, download filename and fallback node labels passed",
+        "Batch summary DOM: counts, links, collapsed notes/toggle, absent/empty notes and revoked-access refresh passed",
+        "SkillRunDetailPage summary DOM: 12 scenarios passed",
+        "7 passed, 0 failed",
+        "product capability registry tests passed (77 routes)",
+        "feature flag policy tests passed (25 audited flags)"
+      ]
+    },
+    "permfix-tsc": {
+      "exit_code": 0,
+      "diagnostics": 0
+    },
+    "permfix-patient-identity-isolated": {
+      "summary": [
+        "Ran 23 tests in 5.843s",
+        "OK"
+      ]
+    }
+  },
+  "official_platform_acceptance": {
+    "command": "scripts/acceptance/run_platform_acceptance.sh",
+    "exit_code": 1,
+    "tests_run": 2936,
+    "failures": 5,
+    "errors": 9,
+    "skipped": 0,
+    "seconds": 732.917,
+    "failed_cases": [
+      "ERROR: test_admin_can_manage_other_upload_without_changing_owner (tests.unit.test_patient_record_api.PatientRecordApiTests.test_admin_can_manage_other_upload_without_changing_owner)",
+      "ERROR: test_reader_permissions_and_voided_old_links (tests.unit.test_patient_record_api.PatientRecordApiTests.test_reader_permissions_and_voided_old_links)",
+      "ERROR: test_record_limit_is_separate_from_general_limit_and_streamed (tests.unit.test_patient_record_api.PatientRecordApiTests.test_record_limit_is_separate_from_general_limit_and_streamed)",
+      "ERROR: test_single_and_whole_encounter_lifecycle_with_revisions (tests.unit.test_patient_record_api.PatientRecordApiTests.test_single_and_whole_encounter_lifecycle_with_revisions)",
+      "ERROR: test_streaming_storage_accepts_100mb_with_bounded_reads (tests.unit.test_patient_record_api.PatientRecordApiTests.test_streaming_storage_accepts_100mb_with_bounded_reads)",
+      "ERROR: test_versions_without_status_returns_all_versions (tests.unit.test_patient_record_api.PatientRecordApiTests.test_versions_without_status_returns_all_versions)",
+      "ERROR: test_forbidden_targets_revisions_and_permissions (tests.unit.test_patient_record_identity.IdentityApiTests.test_forbidden_targets_revisions_and_permissions)",
+      "ERROR: test_new_append_and_audit (tests.unit.test_patient_record_identity.IdentityApiTests.test_new_append_and_audit)",
+      "ERROR: test_upload_is_only_durable_scheduling_and_polling (tests.unit.test_patient_record_identity.IdentityApiTests.test_upload_is_only_durable_scheduling_and_polling)",
+      "FAIL: test_node_consumer_contract_for_table_paragraph_and_heading (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_node_consumer_contract_for_table_paragraph_and_heading)",
+      "FAIL: test_duplicate_upload_mints_versions_and_retry_reuses_one (tests.unit.test_patient_record_api.PatientRecordApiTests.test_duplicate_upload_mints_versions_and_retry_reuses_one)",
+      "FAIL: test_record_api_and_idempotent_retry_use_record_limit (tests.unit.test_patient_record_api.PatientRecordApiTests.test_record_api_and_idempotent_retry_use_record_limit)",
+      "FAIL: test_record_file_is_rejected_by_binding_and_general_task (tests.unit.test_patient_record_api.PatientRecordApiTests.test_record_file_is_rejected_by_binding_and_general_task)",
+      "FAIL: test_record_then_library_upload_keeps_separate_files (tests.unit.test_patient_record_api.PatientRecordApiTests.test_record_then_library_upload_keeps_separate_files)"
+    ]
+  },
+  "status": "PARTIAL"
+}

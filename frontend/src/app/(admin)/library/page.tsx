@@ -42,6 +42,7 @@ import {
   type DocumentKnowledgeFileAction,
 } from "@/lib/document-distillation-workbench";
 import type { FileReferences } from "@/lib/api";
+import { getFileCategory } from "@/lib/library-file-navigation";
 import "./library.css";
 
 export default function LibraryPage() {
@@ -115,6 +116,10 @@ export default function LibraryPage() {
   // table already requested. A second workbench scan per page load was the price
   // of the old standalone activity request.
   const [taskActivity, setTaskActivity] = useState<DocumentTargetActivitySummary | null>(null);
+  const [fileEntryNotice, setFileEntryNotice] = useState("");
+  const [fileEntryFailed, setFileEntryFailed] = useState(false);
+  const [fileEntryRetry, setFileEntryRetry] = useState(0);
+  const fileEntryRequest = useRef(0);
   const [openingChat, setOpeningChat] = useState(false);
   const [openingKnowledgeQuery, setOpeningKnowledgeQuery] = useState(false);
 
@@ -131,28 +136,42 @@ export default function LibraryPage() {
     setSelectedFolderId(params.get("folder_id"));
     setSelectedFolderOwner(undefined);
     selectFile(null);
+    setFileEntryNotice("");
+    setFileEntryFailed(false);
   }, [searchParamString]);
 
-  // Returning from a single-document page: re-select the file the user came
-  // from. Read-only and best-effort — a deleted or forbidden file silently
-  // falls back to the plain list rather than blocking the page.
+  // Resolve the exact readable search/return target via the detail ACL, even
+  // when the personal list excludes its owner or a legacy shared KB source.
   useEffect(() => {
     const params = new URLSearchParams(searchParamString);
     const fileId = (params.get("file_id") || "").trim();
     if (!fileId) return;
-    if ((params.get("category") || "my_files") !== "my_files") return;
     let cancelled = false;
+    const request = ++fileEntryRequest.current;
     void getLibraryFile(fileId)
       .then((detail) => {
-        if (!cancelled) selectFile(detail);
+        if (cancelled || request !== fileEntryRequest.current) return;
+        setFileEntryNotice(""); setFileEntryFailed(false);
+        const category = getFileCategory(detail);
+        setActiveCategory(category);
+        setSelectedFolderId(null);
+        setSelectedFolderOwner(undefined);
+        setSelectedScope(category === "system_knowledge_base" ? "system" : category === "my_files" ? "user" : null);
+        selectFile(detail);
+        if (detail.owner_user_id !== getUserId() && category !== "system_knowledge_base") {
+          setFileEntryNotice("已打开搜索命中的可读文件。该文件由他人上传，不在你的个人文件列表中。");
+        }
       })
       .catch(() => {
-        if (!cancelled) toast.info("原来的文件已不可访问，已返回资料库列表。");
+        if (!cancelled && request === fileEntryRequest.current) {
+          setFileEntryFailed(true);
+          setFileEntryNotice("打开目标文件失败，文件可能已删除、权限已变化或网络异常。请重新搜索或重试。");
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [searchParamString]);
+  }, [searchParamString, fileEntryRetry]);
 
   useEffect(() => {
     let cancelled = false;
@@ -177,6 +196,10 @@ export default function LibraryPage() {
   useEffect(() => {
     if (!featureFlagsLoaded || systemKbEnabled || activeCategory !== "system_knowledge_base") {
       return;
+    }
+    if (new URLSearchParams(searchParamString).get("file_id")) {
+      setFileEntryFailed(false);
+      setFileEntryNotice("系统知识库入口未启用，当前无法打开此分类的文件。请联系管理员。");
     }
     setActiveCategory("my_files");
     setSelectedScope("user");
@@ -213,6 +236,7 @@ export default function LibraryPage() {
   }, [isAdmin]);
 
   function handleFolderSelect(folderId: string | null, scope: string | null, ownerUserId?: string) {
+    fileEntryRequest.current += 1;
     setSelectedFolderId(folderId);
     setSelectedScope(scope);
     setSelectedFolderOwner(ownerUserId);
@@ -225,6 +249,7 @@ export default function LibraryPage() {
   }, []);
 
   function handleFileSelect(file: LibraryFile) {
+    fileEntryRequest.current += 1;
     selectFile(file);
   }
 
@@ -473,6 +498,10 @@ export default function LibraryPage() {
             <Tabs
               value={activeCategory}
               onValueChange={(value) => {
+                fileEntryRequest.current += 1;
+                setFileEntryNotice(""); setFileEntryFailed(false);
+                setSelectedFolderId(null);
+                setSelectedFolderOwner(undefined);
                 setActiveCategory(value as LibraryFileCategory);
                 selectFile(null);
                 if (value === "my_files") {
@@ -533,6 +562,8 @@ export default function LibraryPage() {
             ) : null}
           </div>
         </section>
+
+        {fileEntryNotice ? <p role="status" className="text-sm text-muted-foreground">{fileEntryNotice}{fileEntryFailed ? <Button variant="link" size="sm" onClick={() => setFileEntryRetry((value) => value + 1)}>重试打开文件</Button> : null}</p> : null}
 
         <div className={`library-page ${isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"}`.trim()}>
           {(isMyFilesTab || isSystemKbTab) && !isCompact ? (

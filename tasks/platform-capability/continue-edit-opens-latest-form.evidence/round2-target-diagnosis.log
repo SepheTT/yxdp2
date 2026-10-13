@@ -1,0 +1,99 @@
+test_all_form_processing_types_use_latest_form (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_all_form_processing_types_use_latest_form) ... ok
+test_business_labels_do_not_make_ordinary_skill_chart_studio (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_business_labels_do_not_make_ordinary_skill_chart_studio) ... ok
+test_chart_studio_has_actual_clinical_runtime (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_chart_studio_has_actual_clinical_runtime) ... ok
+test_form_never_offered_to_nonadmin_nonowner (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_form_never_offered_to_nonadmin_nonowner) ... ok
+test_managed_content_explains_source_environment_edit (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_managed_content_explains_source_environment_edit) ... ok
+test_published_form_without_unpublished_version_still_offers_revision (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_published_form_without_unpublished_version_still_offers_revision) ... ok
+test_workflow_keeps_canvas (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_workflow_keeps_canvas) ... ok
+test_admin_reopens_others_published_and_draft_as_own_revision (tests.unit.test_continue_edit_form_pg.ContinueEditFormPGTests.test_admin_reopens_others_published_and_draft_as_own_revision) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+
+  test_admin_reopens_others_published_and_draft_as_own_revision (tests.unit.test_continue_edit_form_pg.ContinueEditFormPGTests.test_admin_reopens_others_published_and_draft_as_own_revision) (published=False) ... FAIL
+  test_admin_reopens_others_published_and_draft_as_own_revision (tests.unit.test_continue_edit_form_pg.ContinueEditFormPGTests.test_admin_reopens_others_published_and_draft_as_own_revision) (published=True) ... FAIL
+test_current_editing_and_generated_drafts_resume_without_copy (tests.unit.test_continue_edit_form_pg.ContinueEditFormPGTests.test_current_editing_and_generated_drafts_resume_without_copy) ... ok
+test_historical_version_forks_exact_source_and_retains_other_branch (tests.unit.test_continue_edit_form_pg.ContinueEditFormPGTests.test_historical_version_forks_exact_source_and_retains_other_branch) ... ok
+test_http_editor_and_reopen_are_exact_version_and_owner_scoped (tests.unit.test_continue_edit_form_pg.ContinueEditFormPGTests.test_http_editor_and_reopen_are_exact_version_and_owner_scoped) ... ok
+test_managed_asset_blocks_editor_and_form_reopen (tests.unit.test_continue_edit_form_pg.ContinueEditFormPGTests.test_managed_asset_blocks_editor_and_form_reopen) ... ok
+test_nonadmin_nonowner_cannot_reopen_or_read_private_editor_version (tests.unit.test_continue_edit_form_pg.ContinueEditFormPGTests.test_nonadmin_nonowner_cannot_reopen_or_read_private_editor_version) ... ok
+test_published_baseline_revision_keeps_entire_old_row_and_directory (tests.unit.test_continue_edit_form_pg.ContinueEditFormPGTests.test_published_baseline_revision_keeps_entire_old_row_and_directory) ... ok
+test_active_install_projection_is_personal_and_uninstallable (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_active_install_projection_is_personal_and_uninstallable) ... ok
+test_admin_edits_other_owner_ordinary_form_and_legacy_cards (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_admin_edits_other_owner_ordinary_form_and_legacy_cards) ... ok
+test_agent_and_skill_share_one_deduplicated_library_and_facets (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_agent_and_skill_share_one_deduplicated_library_and_facets) ... ok
+test_auto_select_fact_is_stable_across_query_filters (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_auto_select_fact_is_stable_across_query_filters) ... ok
+test_backend_form_types_match_existing_frontend_inspector_types (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_backend_form_types_match_existing_frontend_inspector_types) ... ok
+test_chart_editor_never_leaks_admin_route_to_member (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_chart_editor_never_leaks_admin_route_to_member) ... ok
+test_chat_launch_surface_remains_an_inline_child_run_candidate (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_chat_launch_surface_remains_an_inline_child_run_candidate) ... ok
+test_filters_search_category_and_pagination_are_server_side (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_filters_search_category_and_pagination_are_server_side) ... ok
+test_fixed_nested_and_unknown_nodes_remain_view_only (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_fixed_nested_and_unknown_nodes_remain_view_only) ... ok
+test_fixed_workflow_and_non_owner_have_view_entry_with_reason (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_fixed_workflow_and_non_owner_have_view_entry_with_reason) ... ok
+test_kind_filter_and_facets_use_ability_kind_not_agent_presentation (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_kind_filter_and_facets_use_ability_kind_not_agent_presentation) ... ok
+test_legacy_workflow_editor_uses_exact_editable_version (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_legacy_workflow_editor_uses_exact_editable_version) ... ok
+test_owner_workflow_draft_is_visible_once_but_not_launchable (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_owner_workflow_draft_is_visible_once_but_not_launchable) ... ok
+test_payload_omits_internal_skill_and_runtime_fields (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_payload_omits_internal_skill_and_runtime_fields) ... ok
+test_private_install_does_not_offer_an_unreadable_versions_route (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_private_install_does_not_offer_an_unreadable_versions_route) ... ok
+test_projection_uses_one_batch_resolver_call_and_one_listing_read (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_projection_uses_one_batch_resolver_call_and_one_listing_read) ... ok
+test_published_with_new_draft_runs_published_and_edits_draft (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_published_with_new_draft_runs_published_and_edits_draft) ... ok
+test_published_without_post_publish_draft_does_not_offer_old_version (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_published_without_post_publish_draft_does_not_offer_old_version) ... ok
+test_published_workflow_without_draft_opens_exact_published_version (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_published_workflow_without_draft_opens_exact_published_version) ... ok
+test_real_fixed_ppi_definition_has_view_entry_not_edit_entry (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_real_fixed_ppi_definition_has_view_entry_not_edit_entry) ... ok
+test_unknown_enum_fails_closed (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_unknown_enum_fails_closed) ... ok
+test_unpublished_selector_requires_a_version_newer_than_current_publish (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_unpublished_selector_requires_a_version_newer_than_current_publish) ... ok
+test_viewer_browses_but_never_launches (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_viewer_browses_but_never_launches) ... ok
+test_workflow_admin_gets_visible_other_owner_draft (tests.unit.test_capability_library_service.CapabilityLibraryServiceTests.test_workflow_admin_gets_visible_other_owner_draft) ... ok
+
+======================================================================
+FAIL: test_admin_reopens_others_published_and_draft_as_own_revision (tests.unit.test_continue_edit_form_pg.ContinueEditFormPGTests.test_admin_reopens_others_published_and_draft_as_own_revision) (published=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_pg.py", line 121, in test_admin_reopens_others_published_and_draft_as_own_revision
+    second = self.generate(updated, prepared)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_authoring_form_compile_pg.py", line 71, in generate
+    return compile.generate_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/app/services/authoring_form_compile_service.py", line 417, in generate_form
+    return _apply_generation(conn, form_draft_id=form_draft_id, g=g, source=source,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/app/services/authoring_form_compile_service.py", line 448, in _apply_generation
+    sessions.submit_candidate(conn, session_id=g['session_id'], expected_revision=session['revision'], candidate=candidate,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/app/services/general_authoring_session_service.py", line 2772, in submit_candidate
+    raise AuthoringError("candidate_invalid", "; ".join(blocking))
+app.services.general_authoring_session_service.AuthoringError: candidate_invalid
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_pg.py", line 123, in test_admin_reopens_others_published_and_draft_as_own_revision
+    self.fail(str(vars(exc)))
+AssertionError: {'reason_code': 'candidate_invalid', 'detail': 'runtime_tool_unavailable:search_skill_kb'}
+
+======================================================================
+FAIL: test_admin_reopens_others_published_and_draft_as_own_revision (tests.unit.test_continue_edit_form_pg.ContinueEditFormPGTests.test_admin_reopens_others_published_and_draft_as_own_revision) (published=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_pg.py", line 121, in test_admin_reopens_others_published_and_draft_as_own_revision
+    second = self.generate(updated, prepared)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_authoring_form_compile_pg.py", line 71, in generate
+    return compile.generate_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/app/services/authoring_form_compile_service.py", line 417, in generate_form
+    return _apply_generation(conn, form_draft_id=form_draft_id, g=g, source=source,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/app/services/authoring_form_compile_service.py", line 448, in _apply_generation
+    sessions.submit_candidate(conn, session_id=g['session_id'], expected_revision=session['revision'], candidate=candidate,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/app/services/general_authoring_session_service.py", line 2772, in submit_candidate
+    raise AuthoringError("candidate_invalid", "; ".join(blocking))
+app.services.general_authoring_session_service.AuthoringError: candidate_invalid
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_pg.py", line 123, in test_admin_reopens_others_published_and_draft_as_own_revision
+    self.fail(str(vars(exc)))
+AssertionError: {'reason_code': 'candidate_invalid', 'detail': 'runtime_tool_unavailable:search_skill_kb'}
+
+----------------------------------------------------------------------
+Ran 39 tests in 5.862s
+
+FAILED (failures=2)

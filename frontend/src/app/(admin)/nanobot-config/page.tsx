@@ -111,7 +111,7 @@ export default function NanobotConfigPage(): JSX.Element {
   if (error) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "IM 助手配置" }]} />
+        <Header breadcrumbs={[{ label: "管理", href: "/platform-config" }, { label: "IM 助手配置" }]} />
         <Main>
           <PageSectionCard
             title="IM 助手配置"
@@ -131,7 +131,7 @@ export default function NanobotConfigPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "IM 助手配置" }]} />
+      <Header breadcrumbs={[{ label: "管理", href: "/platform-config" }, { label: "IM 助手配置" }]} />
       <Main className="space-y-6">
         <Alert className="border-warning-border bg-warning-bg text-warning-fg">
           <AlertTriangle className="h-4 w-4" />
