@@ -1,0 +1,25 @@
+{
+  "backend_referenced": {
+    "modules": 32,
+    "tests": 795,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "platform": {
+    "tests": 2940,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "seconds": 720.628
+  },
+  "frontend": {
+    "authoring_group_tests": 136,
+    "detail_dom_tests": 24,
+    "workflow_results_dom_tests": 11,
+    "capability_center_passed": true,
+    "navigation_passed": true,
+    "tsc_passed": true
+  },
+  "real_model_calls": 0
+}

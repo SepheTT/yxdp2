@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { getSkillDetail } from "@/lib/api";
+import { getSkillDetail, listSkillVersions, getCapabilityEditor } from "@/lib/api";
+import { capabilityEditorBlockedLabel } from '@/lib/capability-editor';
 import {
   getLegacySkillStudioEntryHref,
   withStudioReturnTo,
@@ -32,7 +33,18 @@ export default function LegacySkillEditEntryPage() {
         if (cancelled) {
           return;
         }
-        const target = new URL(getLegacySkillStudioEntryHref(detail, requestedTab), "https://codex.local");
+        const versions = requestedVersionId ? [] : await listSkillVersions(skillId);
+        const versionId = requestedVersionId || versions[0]?.skill_version_id;
+        const contract = versionId ? await getCapabilityEditor(skillId, versionId) : null;
+        if (cancelled) return;
+        if (!contract?.editor_url) {
+          setError(capabilityEditorBlockedLabel(contract?.blocked_reason) || '当前没有可用的编辑入口。'); return;
+        }
+        // Product/connection configuration tabs retain their dedicated surfaces,
+        // after the common ownership and content-management boundary is checked.
+        const href = ['product', 'external-api', 'advanced'].includes(requestedTab || '')
+          ? getLegacySkillStudioEntryHref(detail, requestedTab) : contract.editor_url;
+        const target = new URL(href, "https://codex.local");
         if (requestedVersionId) target.searchParams.set("version_id", requestedVersionId);
         const editorHref = `${target.pathname}${target.search}`;
         router.replace(withStudioReturnTo(editorHref, returnTo));

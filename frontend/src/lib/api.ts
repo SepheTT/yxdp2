@@ -1073,7 +1073,7 @@ export type CapabilityLibraryItem = {
     can_uninstall: boolean;
   };
   authoring: {
-    editor_kind: "conversation" | "workflow_v2" | "workflow_legacy" | "chart_studio" | "package_report" | "none";
+    editor_kind: "form" | "conversation" | "workflow_v2" | "workflow_legacy" | "chart_studio" | "package_report" | "none";
     editor_url?: string | null;
     view_url?: string | null;
     blocked_reason?: string | null;
@@ -4567,6 +4567,12 @@ export function listAuthoringForms(params: { page?: number; page_size?: number }
 }
 export function getAuthoringForm(formDraftId: string): Promise<AuthoringFormDraft> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}`, { cache: "no-store" });
+}
+export function reopenAuthoringForm(payload: { skill_id: string; version_id: string; create_request_id: string }): Promise<AuthoringFormDraft> {
+  return requestJson('/general-authoring/forms/reopen', { method: 'POST', body: JSON.stringify(payload) });
+}
+export function getCapabilityEditor(skillId: string, versionId: string): Promise<CapabilityLibraryItem['authoring']> {
+  return requestJson(withQuery(`/capability-library/${encodeURIComponent(skillId)}/editor`, { version_id: versionId }), { cache: 'no-store' });
 }
 export function updateAuthoringForm(formDraftId: string, payload: UpdateAuthoringFormRequest): Promise<AuthoringFormDraft> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}`, { method: "PUT", body: JSON.stringify(payload) });

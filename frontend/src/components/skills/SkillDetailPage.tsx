@@ -14,7 +14,7 @@ import { WorkflowCardDetail } from '@/components/skill-studio/authoring/workflow
 import { listWorkflowV2TestRuns, type WorkflowV2TestRunSummary } from '@/lib/api';
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { canAccessProductCapability, matchProductCapability } from "@/lib/product-capabilities";
-import { getLegacySkillStudioEntryHref } from "@/lib/skill-studio-navigation";
+import { capabilityEditorLabel, capabilityEditorBlockedLabel } from '@/lib/capability-editor';
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -22,9 +22,9 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { useAuth } from "@/lib/auth-context";
 import {
   ApiRequestError, chartStudioDiffSnapshots, downloadSkillVersionBundle, getAuthoringForm, getSavedVersionPreview,
-  getFeatureFlagsResult, getSkillDetail, getSkillResources, listSkillRuns, listSkillVersions,
+  getFeatureFlagsResult, getSkillDetail, getSkillResources, getCapabilityEditor, listSkillRuns, listSkillVersions,
   type ReviewListResponse, type SavedVersionPreviewDetail, type SkillItem, type SkillResourceItem,
-  type SkillResourcesResponse, type SkillVersion, type SnapshotDiff,
+  type SkillResourcesResponse, type SkillVersion, type SnapshotDiff, type CapabilityLibraryItem,
 } from "@/lib/api";
 import { normalizeStudioReturnHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
@@ -56,6 +56,8 @@ export function SkillDetailPage() {
   const [skill, setSkill] = useState<SkillItem | null>(null);
   const [versions, setVersions] = useState<SkillVersion[]>([]);
   const [versionId, setVersionId] = useState("");
+  const [editor, setEditor] = useState<{ versionId: string; contract: CapabilityLibraryItem['authoring'] } | null>(null);
+  const [editorError, setEditorError] = useState<string | null>(null);
   const [tab, setTab] = useState("files");
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -83,10 +85,20 @@ export function SkillDetailPage() {
       ? `${label} · ${item.skill_version_id}` : label;
   };
   const canAuthor = !!skill && (user?.role === "admin" || (user?.role === "member" && (skill.owner_user_id || skill.updated_by) === user.user_id));
-  const editorEntry = skill ? matchProductCapability(getLegacySkillStudioEntryHref(skill, null).split("?")[0]) : undefined;
+  const editorContract = editor?.versionId === versionId ? editor.contract : null;
+  const editorEntry = editorContract?.editor_url ? matchProductCapability(editorContract.editor_url.split('?')[0]) : undefined;
   const canEdit = canAuthor && studioEnabled && !!editorEntry && !!user && canAccessProductCapability(editorEntry, { role: user.role === "admin" ? "admin" : "member", accessProfile: user.access_profile, featureFlags: { skill_studio: studioEnabled } });
   const canExport = !!skill && (user?.role === "admin" || (skill.owner_user_id || skill.updated_by) === user?.user_id);
   const canRead = !!skill && (user?.role === "admin" || (skill.updated_by || skill.owner_user_id) === user?.user_id);
+
+  useEffect(() => {
+    let active = true;
+    setEditor(null); setEditorError(null);
+    if (canAuthor && studioEnabled && versionId) void getCapabilityEditor(skillId, versionId)
+      .then(contract => { if (active) setEditor({ versionId, contract }); })
+      .catch(() => { if (active) setEditorError('暂时无法确认编辑入口，请稍后重试。'); });
+    return () => { active = false; };
+  }, [skillId, versionId, canAuthor, studioEnabled, retry]);
 
   useEffect(() => {
     let active = true;
@@ -190,9 +202,11 @@ export function SkillDetailPage() {
           <div className="min-w-0"><h1 className="break-words text-page-title">{skill.skill_name}</h1><p className="mt-2 text-sm text-muted-foreground">{isWorkflow ? '查看流程步骤、固定版本与运行记录。' : '查看能力文件、版本与运行记录。'}</p></div>
           <div className="flex flex-wrap items-start gap-2">
             {(isWorkflow ? version?.is_published : versions.some(item => item.is_published)) && <Button asChild><Link href={isWorkflow ? `/skills/${encodeURIComponent(skillId)}/run?skill_version_id=${encodeURIComponent(versionId)}` : getSkillPrimaryRunHref(skillId, skill.preferred_entry_shell, skill.launch_contract)}>运行已发布能力</Link></Button>}
-            {canEdit && versionId && <Button asChild variant="outline"><Link href={withStudioReturnTo(`/skills/${encodeURIComponent(skillId)}/edit?version_id=${encodeURIComponent(versionId)}`, selfHref)}>专业编辑</Link></Button>}
+            {canEdit && editorContract?.editor_url && <Button asChild variant="outline"><Link title={capabilityEditorLabel(editorContract)} href={withStudioReturnTo(editorContract.editor_url, selfHref)}>{editorContract.editor_kind === 'form' ? '继续编辑' : '专业编辑'}</Link></Button>}
           </div>
         </section>
+        {editorError && <p role="alert" className="text-sm">{editorError}</p>}
+        {capabilityEditorBlockedLabel(editorContract?.blocked_reason) && <p role="status" className="text-sm">{capabilityEditorBlockedLabel(editorContract?.blocked_reason)}</p>}
         <div className="flex flex-wrap items-center gap-3">
           <label htmlFor="ability-version" className="text-sm">当前版本</label>
           <select id="ability-version" aria-label="当前版本" className="h-9 max-w-full min-w-0 rounded-md border bg-surface px-3 text-sm" value={versionId} onChange={event => selectVersion(event.target.value)}>

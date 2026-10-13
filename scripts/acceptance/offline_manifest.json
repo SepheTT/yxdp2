@@ -541,5 +541,9 @@
   ],
   "能力入口首条发送与未接收草稿保留": [
     "tests.unit.test_pinned_chat_first_send_frontend"
+  ],
+  "能力继续编辑回最新表单": [
+    "tests.unit.test_continue_edit_form_entry",
+    "tests.unit.test_continue_edit_form_pg"
   ]
 }
