@@ -603,6 +603,7 @@ def summary(conn, run_id, *, user_id):
         counts_unknown=sum(i['issue_count'] is None for i in projected),
         scope_undetermined=sum(i['expected_complete'] is False for i in projected))
     return {'kind': 'encounter_batch_summary_v1', 'run_id': run_id, 'status': row['status'],
+            'owner_user_id': row['user_id'],
             'wrapper_version_id': marker['wrapper_version_id'], 'counts': counts, 'items': projected,
             'unfinished': row['status'] in ('queued', 'running') or bool(counts['not_run'])
                           or any(i.get('error_code') == CHILD_TIMEOUT_CODE for i in projected)}

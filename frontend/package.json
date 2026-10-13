@@ -38,6 +38,7 @@
     "test:phase2-agent-catalog": "npm run test:capability-center",
     "test:authoring-forms": "tsx src/lib/authoring-form-api.test.ts && tsx src/lib/authoring-form-analysis-api.test.ts && tsx src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/WorkflowFormPage.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/AnnotatedField.test.ts",
     "test:workflow-cards-runs": "tsx src/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection.test.ts && tsx src/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults.dom.test.tsx",
+    "test:entry-permissions": "tsx src/components/skill-run/EntryPermissions.dom.test.tsx && tsx src/components/skill-run/SkillRunsBoardPage.permissions.dom.test.tsx && tsx src/lib/entry-navigation.dom.test.tsx",
     "test:authoring-gaps": "tsx src/components/skill-studio/authoring/authoring-gaps-batch1.dom.test.tsx"
   },
   "dependencies": {

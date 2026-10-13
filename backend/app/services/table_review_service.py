@@ -679,7 +679,7 @@ def summary(conn, run_id, *, user_id):
     row, marker = authorize(conn, run_id, user_id)
     if marker['kind']=='user_table_review/v1':
         from app.services.user_table_review import summary as user_summary
-        return user_summary(conn,run_id,user_id=user_id)
+        return {**user_summary(conn,run_id,user_id=user_id), 'owner_user_id': row['user_id']}
     _, error = read_access(conn, run_id, user_id)
     if error:
         raise HTTPException(403, error)

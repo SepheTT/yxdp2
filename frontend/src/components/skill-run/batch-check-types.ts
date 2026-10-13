@@ -20,6 +20,7 @@ export type BatchItem = BatchResource & {
   manual_required_pairs?: number; out_of_scope_pairs?: number;
 };
 export type BatchSummary = {
+  owner_user_id?: string;
   kind: 'encounter_batch_summary_v1'; run_id: string; status: string; unfinished: boolean;
   wrapper_version_id: string; counts: Record<string, number>; items: BatchItem[];
 };

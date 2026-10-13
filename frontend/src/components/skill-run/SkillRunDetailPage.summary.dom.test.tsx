@@ -79,6 +79,8 @@ mock("@/lib/api", { ...realApi,
   downloadTableReview: async (runId: string) => { exportsCalled.push({ kind: "table", runId }); return blob; },
 });
 mock("@/lib/artifact-export", { downloadBlob: (blob: Blob, filename: string) => downloads.push({ blob, filename }) });
+const { canExecuteOwnedRun } = require('@/lib/auth-context');
+mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'test-owner', role: 'member' } }), canExecuteOwnedRun });
 const { SkillRunDetailPage } = require("./SkillRunDetailPage") as typeof import("./SkillRunDetailPage");
 const { render, cleanup, waitFor, fireEvent, within } = require("@testing-library/react") as typeof import("@testing-library/react");
 
