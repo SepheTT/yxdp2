@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiRequestError, createAuthoringForm, generateAuthoringForm, getAuthoringForm, prepareAuthoringForm, updateAuthoringForm } from "@/lib/api";
+import { ApiRequestError, createAuthoringForm, generateAuthoringForm, getAuthoringForm, reopenAuthoringForm, prepareAuthoringForm, updateAuthoringForm } from "@/lib/api";
 import type { AuthoringFormApplyResult, AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest } from "@/lib/api";
 import { emptyForm } from "./form-content";
 import { emptyWorkflowForm } from "./workflow-cards/workflow-form-model";
@@ -30,6 +30,8 @@ export function formError(error: unknown) {
     if (error.status === 403) return "你目前没有执行这项操作的权限。原文仍保留在本页。";
     const code = error.error_code || error.detail || error.message;
     const messages: Record<string, string> = {
+      content_release_managed: "该能力由内容发布管理，请在来源环境修改后重新发布。",
+      form_version_source_unavailable: "无法还原该版本的填写原稿，请返回能力详情核对版本。",
       form_platform_issues: "平台目前做不到的要求还未解决，请重新核对并按提示修改后生成。原文仍保留在本页。",
       form_platform_check_unavailable: "暂时无法核对平台是否支持这些要求，请稍后重新核对再生成。",
       form_prepare_required: "请先核对当前填写内容，再生成草稿。",
@@ -86,6 +88,7 @@ export function useAuthoringForm() {
   const saved = useRef<AuthoringFormDraft | null>(null);
   const operation = useRef(false);
   const requestId = useRef<string>();
+  const reopenRequestId = useRef<string>();
   const epoch = useRef(0);
   const initialized = useRef(false);
   type Slot = { form: AuthoringFormInput; saved: AuthoringFormDraft | null; requestId?: string };
@@ -101,7 +104,11 @@ export function useAuthoringForm() {
     if (operation.current) return;
     operation.current = true; setLoading(true); setError(null);
     try {
-      const next = await getAuthoringForm(id);
+      const params = new URL(window.location.href).searchParams;
+      reopenRequestId.current ||= crypto.randomUUID();
+      const next = id === 'version'
+        ? await reopenAuthoringForm({ skill_id: params.get('skill_id') || '', version_id: params.get('version_id') || '', create_request_id: reopenRequestId.current })
+        : await getAuthoringForm(id);
       current.current = next.form; saved.current = next; epoch.current += 1;
       setForm(next.form); setDraft(next);
       setPrepared(next.generation?.source_revision === next.revision ? next.generation : null);
@@ -109,7 +116,8 @@ export function useAuthoringForm() {
       setPreviewRunId(next.generation?.preview_run_id || null);
       setReviewed(false); setConflict(false);
       if (next.recovery_reason) setError("保存的文件准备已失效，原稿仍保留；请重新核对文件并试跑。");
-      const url = new URL(window.location.href); url.searchParams.set("draft_id", id);
+      const url = new URL(window.location.href); url.searchParams.set("draft_id", next.form_draft_id);
+      url.searchParams.delete('skill_id'); url.searchParams.delete('version_id');
       window.history.replaceState(window.history.state, "", url);
       setLoadFailedId(null);
     } catch (err) { setError(formError(err)); setLoadFailedId(id); }
@@ -119,8 +127,9 @@ export function useAuthoringForm() {
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
-    const id = new URL(window.location.href).searchParams.get("draft_id");
-    if (id) void load(id);
+    const params = new URL(window.location.href).searchParams;
+    if (params.get('skill_id') && params.get('version_id')) void load('version');
+    else if (params.get('draft_id')) void load(params.get('draft_id')!);
   }, [load]);
 
   const failed = useCallback((err: unknown) => {

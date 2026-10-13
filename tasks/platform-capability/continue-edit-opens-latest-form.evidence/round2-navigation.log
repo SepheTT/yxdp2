@@ -1,0 +1,18 @@
+skill-studio-navigation tests:
+  ✓ normalizeStudioReturnHref keeps valid studio paths
+  ✓ normalizeStudioReturnHref keeps safe skill return paths
+  ✓ normalizeStudioReturnHref rejects external and non-studio paths
+  ✓ normalizeStudioEditorHref allows prompt, flow, chart, and generic editor paths for same skill
+  ✓ normalizeStudioEditorHref falls back to generic editor when no explicit studio fallback is supplied
+  ✓ normalizeStudioEditorHref keeps an explicit per-surface fallback when provided
+  ✓ withStudioReturnTo injects sanitized returnTo into local hrefs
+  ✓ product profile deep links use the editor that owns the product tab
+  ✓ legacy editor deep links preserve supported cross-editor tabs
+  ✓ buildEvalWorkbenchHref carries sanitized returnTo and editorHref
+  ✓ buildEvalWorkbenchHref falls back to generic editor when editorHref is missing or invalid
+  ✓ withStudioEvalContext preserves the target path while adding sanitized params
+  ✓ withStudioEvalContext preserves existing target query params
+  ✓ buildStudioReturnView strips studio context params but keeps list controls
+  ✓ getSkillStudioEditorHref routes workflow, chart, and prompt skills
+
+15 passed, 0 failed

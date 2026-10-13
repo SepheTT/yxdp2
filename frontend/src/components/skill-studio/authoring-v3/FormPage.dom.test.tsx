@@ -119,6 +119,7 @@ mock("@/lib/api", { ...api,
     stored = { ...stored, revision: stored.revision + 1, form: clone(serverForm(args[1].form)), generation: undefined }; return clone(stored);
   },
   getAuthoringForm: async (...args: any[]) => { calls.push({ name: "get", args }); if (loadError) throw loadError; return clone(stored); },
+  reopenAuthoringForm: async (...args: any[]) => { calls.push({ name: 'reopen', args: clone(args) }); if (loadError) throw loadError; return clone(stored); },
   prepareAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "prepare", args: clone(args) });
     if (delayedPrepare) return delayedPrepare();
@@ -193,6 +194,31 @@ test("workflow draft opens cards and cannot enter ability trial or publication",
   assert.equal(screen.queryByRole("button", { name: "开始试跑" }), null);
   assert.equal(screen.queryByRole("button", { name: "发布" }), null);
   assert.equal(calls.some(call => ["update", "generate", "publish"].includes(call.name)), false);
+});
+test('existing version reopens exact form and revision generates on that form, not create', async () => {
+  stored = draft({ ...emptyForm, name: '原能力', purpose: '原用途', input: '原输入', output: '原输出', notes: '版本原文' });
+  stored.last_applied_generation = { ...prepared(), apply_result: { skill_id: 'skill-one', version_id: 'published-version', editor_url: '/skills/skill-one/edit' } };
+  window.history.replaceState(null, '', '/skill-studio/create?skill_id=skill-one&version_id=published-version');
+  render(<FormPage />); await settle();
+  assert.equal(input('notes').value, '版本原文');
+  assert.equal(calls.find(c => c.name === 'reopen')!.args[0].version_id, 'published-version');
+  assert.ok(screen.getByRole('heading', { name: '编辑能力' }));
+  assert.ok(screen.getByText(/生成会创建新版本/));
+  edit('notes', '新的原文'); await click('保存草稿'); await click('核对并准备草稿'); await click('生成草稿');
+  assert.equal(calls.some(c => c.name === 'create'), false);
+  assert.equal(calls.find(c => c.name === 'generate')!.args[0], 'draft-one');
+  assert.equal(calls.some(c => c.name === 'publish'), false);
+});
+test('failed version recovery blocks writes and retries the same reopen request', async () => {
+  loadError = new api.ApiRequestError(404, 'missing');
+  window.history.replaceState(null, '', '/skill-studio/create?skill_id=skill-one&version_id=version-old');
+  render(<FormPage />); await settle();
+  assert.equal((button('保存草稿') as HTMLButtonElement).disabled, true);
+  assert.equal(calls.some(c => c.name === 'create' || c.name === 'update'), false);
+  const request = calls.find(c => c.name === 'reopen')!.args[0]; loadError = null;
+  await click('重新加载填写内容');
+  assert.deepEqual(calls.filter(c => c.name === 'reopen')[1].args[0], request);
+  assert.equal(new URL(window.location.href).searchParams.get('draft_id'), 'draft-one');
 });
 
 test("seven raw fields round-trip exactly, only purpose/input/output are required", async () => {
@@ -422,7 +448,7 @@ test("generate uses confirmed hashes; trial sends real text and exact saved vers
   assert.deepEqual(runnerProps.inputs, { input: "  真实正文\n " }); assert.deepEqual(runnerProps.inputFiles, ["sample"]);
   assert.ok(screen.getByText("实际试跑答案")); assert.ok(screen.getByText("期望的样例正文"));
   assert.ok(screen.getByTestId("trial-compare").className.includes("lg:grid-cols-2"));
-  assert.equal(screen.getByRole("link", { name: "在专业编辑器中打开" }).getAttribute("href"), "/skills/skill-one/edit?version_id=version-one");
+  assert.equal(screen.getByRole("link", { name: "高级配置与试跑核对（专业编辑器）" }).getAttribute("href"), "/skills/skill-one/edit?version_id=version-one&tab=advanced");
 });
 test("no sample renders only real results; binary output sample stays file preview and download", async () => {
   await generate(); await click("开始试跑"); assert.equal(screen.queryByRole("region", { name: "输出样例" }), null);

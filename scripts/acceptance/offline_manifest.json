@@ -544,5 +544,9 @@
   ],
   "对话入口同名能力、失败重试与专属会话边界": [
     "tests.unit.test_entry_audit_chat_frontend"
+  ],
+  "能力继续编辑回最新表单": [
+    "tests.unit.test_continue_edit_form_entry",
+    "tests.unit.test_continue_edit_form_pg"
   ]
 }

@@ -1,0 +1,107 @@
+
+> pharmacy-review-mvp-frontend@0.1.0 test:capability-center
+> npm run test:ability-details && npm run test:route-ledger && tsx src/lib/product-capabilities.test.ts && tsx src/lib/feature-flag-policies.test.ts && tsx src/lib/capability-library-presenter.test.ts && tsx src/lib/capability-route-compat.test.ts && tsx src/lib/home-capability-links.test.ts && tsx src/lib/capability-target-copy.test.ts && tsx src/components/capabilities/CapabilityLibraryPage.test.tsx && tsx src/components/capabilities/CapabilityLibraryPage.actions.dom.test.tsx && tsx "src/app/(admin)/platform-config/ManagementCenterSections.dom.test.tsx" && tsx "src/app/(admin)/library/LibraryGovernanceActions.dom.test.tsx" && tsx "src/app/(admin)/skill-studio/SkillStudioAdminActions.dom.test.tsx" && tsx src/components/layout/sidebar-data.test.ts && tsx src/components/layout/nav-group.test.ts && tsx src/lib/skill-launch.test.ts && tsx src/lib/agent-catalog-presenter.test.ts && npm run test:execution-view && tsx src/components/capabilities/CapabilityLibraryPage.delete.dom.test.tsx
+
+
+> pharmacy-review-mvp-frontend@0.1.0 test:ability-details
+> tsx src/components/skills/SkillDetailPage.dom.test.tsx
+
+✔ three primary tabs, readonly text and manifest-only binary (85.378708ms)
+✔ copied binary displays exact-version hash and origin without a source-file preview (22.998542ms)
+✔ same-name version options include distinct times and publication states in both selectors (46.742708ms)
+✔ same-name versions saved within one minute remain distinguishable in both selectors (13.293084ms)
+✔ version switching ignores late resource and run responses, resets page and preview (56.229042ms)
+✔ exact selected version is downloaded; unpublished directory has no false download (20.751166ms)
+✔ professional edit is exact-version and route/role/flag aware (24.053167ms)
+✔ form and managed detail entries consume the common backend contract (22.848208ms)
+✔ nonowner summary has no text preview or export; runs retain permission error (12.212833ms)
+✔ versions use table, switch files, and compare the two exact published snapshots (16.027167ms)
+✔ production requests filter exact IDs with pagination and result links preserve return (14.031791ms)
+✔ trial is separate, exact, owner-bound and renders the persisted failure (18.428417ms)
+✔ trial permission failure and missing files are explicit empty states (16.22925ms)
+✔ invalid version and detail load failure never substitute a different version (6.599292ms)
+✔ legacy edit forwards only version, supported tab and safe return for general/clinical/workflow (216.151667ms)
+✔ studio has one default ability card, separate professional mode and unchanged workflow deep link (9.976125ms)
+✔ empty production records are explicit and do not offer fabricated results (12.943333ms)
+✔ real frontend clients serialize both exact resource and run filters (0.534875ms)
+✔ workflow detail uses fixed display, exact trial and unchanged exact formal history (25.904125ms)
+✔ workflow public reader gets minimal fixed dependency display without private trials (9.175292ms)
+✔ workflow trial wrong version is refused without borrowing another result (16.2715ms)
+✔ real general-category workflow defaults to readonly steps and reads durable trial without form pointer (23.361792ms)
+✔ general-category workflow public reader sees steps but never private studio history (10.79ms)
+✔ workflow trial access failure is explicit without borrowing a result (22.024583ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 727.142709
+
+> pharmacy-review-mvp-frontend@0.1.0 test:route-ledger
+> node --import tsx scripts/check-product-capability-registry.ts
+
+Phase 0 capability registry gate passed: 77 physical = 77 tracked = 77 registered routes.
+product capability registry tests passed (77 routes)
+feature flag policy tests passed (25 audited flags)
+capability library presenter tests passed
+capability route compatibility tests passed
+home capability link tests passed
+capability target copy tests passed
+capability library page contract tests passed
+CapabilityLibraryPage actions DOM test: passed
+ManagementCenterSections DOM test: passed
+LibraryManagementMenu DOM test: passed
+SkillStudioAdminActions DOM test: passed
+sidebar target-state tests passed
+query-aware navigation tests passed
+skill-launch tests:
+  ✓ chat shell resolves to chat entry href
+  ✓ case shell resolves to case entry href
+  ✓ legacy general run shell resolves to chat entry href
+  ✓ launch contract fallback resolves non-case skills to chat and case skills to case
+  ✓ entry shell label normalizes legacy shell and can fall back to launch contract
+
+5 passed, 0 failed
+agent catalog presenter tests passed
+
+> pharmacy-review-mvp-frontend@0.1.0 test:execution-view
+> tsx src/components/skill-run/runExecutionTimeline.test.ts && tsx "src/components/skill-run/RunWorkbench.dom.test.tsx" && tsx "src/components/skill-run/SkillRunDetailPage.summary.dom.test.tsx"
+
+runExecutionTimeline safe projection tests passed
+Run Workbench DOM tests passed
+PASS result-page Chinese warnings and historical report status with closed technical details
+PASS partial Excel download and retry error: execution_view_v1=false
+PASS partial Excel download and retry error: execution_view_v1=true
+PASS PPI page: execution_view_v1=false, counts/items/groups/export
+PASS PPI page: execution_view_v1=true, counts/items/groups/export
+PASS batch page: execution_view_v1=false, rows/counts/links/export/revoked access
+PASS batch page: execution_view_v1=true, rows/counts/links/export/revoked access
+PASS batch page: execution_view_v1=missing, rows/counts/links/export/revoked access
+PASS queued batch: summary visible before child reports/output exist
+PASS ordinary workflow: execution_view_v1=false, existing view retained
+PASS ordinary workflow: execution_view_v1=true, existing view retained
+PASS case run: existing case detail retained
+SkillRunDetailPage summary DOM: 12 scenarios passed
+Warning: Function components cannot be given refs. Attempts to access this ref will fail. Did you mean to use React.forwardRef()?
+
+Check the render method of `Primitive.div.SlotClone`.
+    at AlertDialogOverlay (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/frontend/src/components/ui/alert-dialog.tsx:29:3)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at AlertDialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-alert-dialog/src/alert-dialog.tsx:65:11)
+    at AlertDialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/frontend/src/components/ui/alert-dialog.tsx:21:6)
+    at AlertDialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/frontend/src/components/ui/alert-dialog.tsx:45:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at AlertDialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-alert-dialog/src/alert-dialog.tsx:27:11)
+    at AlertDialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/frontend/src/components/ui/alert-dialog.tsx:7:6)
+    at LifecycleConfirmDialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/frontend/src/components/capabilities/CapabilityLibraryPage.tsx:291:35)
+    at CapabilityLibraryPage (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/frontend/src/components/capabilities/CapabilityLibraryPage.tsx:334:20)
+published delete 409: real API parser and visible toast DOM passed

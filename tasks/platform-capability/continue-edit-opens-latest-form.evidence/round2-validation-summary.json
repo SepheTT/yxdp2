@@ -1,0 +1,28 @@
+{
+  "status": "READY",
+  "card_policy": "preserve main: no other-owner ordinary card editor; admin detail editor restored",
+  "related_backend": {
+    "tests": 797,
+    "seconds": 103.02,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "platform": {
+    "tests": 2941,
+    "seconds": 743.015,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "authoring_frontend_tests": 136,
+  "detail_dom_tests": 25,
+  "workflow_result_dom_tests": 11,
+  "navigation_tests": 15,
+  "capability_center": "passed",
+  "tsc": "passed",
+  "source_hashes_unchanged": true,
+  "git_write_operations": 0,
+  "model_calls": 0,
+  "dedicated_test_databases_removed": true
+}

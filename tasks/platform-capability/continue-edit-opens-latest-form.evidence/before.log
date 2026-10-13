@@ -1,0 +1,101 @@
+FFFFFFF..FF.
+======================================================================
+FAIL: test_all_form_processing_types_use_latest_form (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_all_form_processing_types_use_latest_form) (processing='material', published=0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_entry.py", line 26, in test_all_form_processing_types_use_latest_form
+    self.assertEqual(result['editor_kind'], 'form')
+AssertionError: 'chart_studio' != 'form'
+- chart_studio
++ form
+
+
+======================================================================
+FAIL: test_all_form_processing_types_use_latest_form (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_all_form_processing_types_use_latest_form) (processing='material', published=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_entry.py", line 26, in test_all_form_processing_types_use_latest_form
+    self.assertEqual(result['editor_kind'], 'form')
+AssertionError: 'chart_studio' != 'form'
+- chart_studio
++ form
+
+
+======================================================================
+FAIL: test_all_form_processing_types_use_latest_form (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_all_form_processing_types_use_latest_form) (processing='encounter', published=0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_entry.py", line 26, in test_all_form_processing_types_use_latest_form
+    self.assertEqual(result['editor_kind'], 'form')
+AssertionError: 'chart_studio' != 'form'
+- chart_studio
++ form
+
+
+======================================================================
+FAIL: test_all_form_processing_types_use_latest_form (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_all_form_processing_types_use_latest_form) (processing='encounter', published=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_entry.py", line 26, in test_all_form_processing_types_use_latest_form
+    self.assertEqual(result['editor_kind'], 'form')
+AssertionError: 'chart_studio' != 'form'
+- chart_studio
++ form
+
+
+======================================================================
+FAIL: test_all_form_processing_types_use_latest_form (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_all_form_processing_types_use_latest_form) (processing='table', published=0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_entry.py", line 26, in test_all_form_processing_types_use_latest_form
+    self.assertEqual(result['editor_kind'], 'form')
+AssertionError: 'chart_studio' != 'form'
+- chart_studio
++ form
+
+
+======================================================================
+FAIL: test_all_form_processing_types_use_latest_form (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_all_form_processing_types_use_latest_form) (processing='table', published=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_entry.py", line 26, in test_all_form_processing_types_use_latest_form
+    self.assertEqual(result['editor_kind'], 'form')
+AssertionError: 'chart_studio' != 'form'
+- chart_studio
++ form
+
+
+======================================================================
+FAIL: test_business_labels_do_not_make_ordinary_skill_chart_studio (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_business_labels_do_not_make_ordinary_skill_chart_studio)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_entry.py", line 38, in test_business_labels_do_not_make_ordinary_skill_chart_studio
+    self.assertEqual(self.contract()['editor_kind'], 'conversation')
+AssertionError: 'chart_studio' != 'conversation'
+- chart_studio
++ conversation
+
+
+======================================================================
+FAIL: test_managed_content_explains_source_environment_edit (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_managed_content_explains_source_environment_edit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_entry.py", line 53, in test_managed_content_explains_source_environment_edit
+    self.assertIsNone(result['editor_url'])
+AssertionError: '/skill-studio/chart/s?version_id=v' is not None
+
+======================================================================
+FAIL: test_published_form_without_unpublished_version_still_offers_revision (tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_published_form_without_unpublished_version_still_offers_revision)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-editentry/backend/tests/unit/test_continue_edit_form_entry.py", line 35, in test_published_form_without_unpublished_version_still_offers_revision
+    self.assertEqual(result['editor_kind'], 'form')
+AssertionError: 'none' != 'form'
+- none
++ form
+
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.005s
+
+FAILED (failures=9)
