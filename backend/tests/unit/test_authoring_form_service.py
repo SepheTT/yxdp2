@@ -111,3 +111,18 @@ class AuthoringFormReferenceTests(unittest.TestCase):
     def test_no_assets_requires_no_resolver(self):
         with patch.object(forms, 'get_file_or_raise', side_effect=AssertionError('unexpected call')):
             forms.validate_file_references(None, AuthoringFormInput(), user_id='u', is_admin=False)
+
+
+class AuthoringFormSummaryModeTests(unittest.TestCase):
+    def test_summary_exposes_mode_without_section_text_or_files(self):
+        from datetime import datetime, timezone
+        for mode in ('workflow', 'ability', None):
+            with self.subTest(mode=mode):
+                row = dict(form_draft_id='draft', schema_version='authoring_form_v1', revision=1,
+                           state='editing', created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc),
+                           form_json={'mode': mode, 'name': '填写原稿', 'purpose': '不在列表返回的原文', 'basis_file_ids': ['private-file']})
+                result = forms._project(row, detail=False)
+                self.assertEqual(result['mode'], mode or 'ability')
+                self.assertNotIn('form', result)
+                self.assertNotIn('basis_file_ids', result)
+                self.assertNotIn('不在列表返回的原文', str(result))

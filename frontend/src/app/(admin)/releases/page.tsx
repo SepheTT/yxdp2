@@ -294,7 +294,7 @@ export default function ReleasesPage(): JSX.Element {
                         <TableCell>{row.release_note}</TableCell>
                         <TableCell>{row.created_at}</TableCell>
                         <TableCell>
-                          <Link href={`/skills/${row.skill_id}/edit`} className="text-primary hover:underline">
+                          <Link href={`/skills/${row.skill_id}/edit?returnTo=%2Freleases`} className="text-primary hover:underline">
                             进入编辑器
                           </Link>
                         </TableCell>

@@ -46,7 +46,7 @@ const FILE_SOURCE_LABELS: Record<string, string> = {
   host_generated: "平台生成", content_release_bundle: "从内容发布包导入",
 };
 
-export function SkillDetailPage() {
+export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {}) {
   const { skillId } = useParams<{ skillId: string }>();
   const query = useSearchParams();
   const { user } = useAuth();
@@ -87,7 +87,7 @@ export function SkillDetailPage() {
   const canAuthor = !!skill && (user?.role === "admin" || (user?.role === "member" && (skill.owner_user_id || skill.updated_by) === user.user_id));
   const editorContract = editor?.versionId === versionId ? editor.contract : null;
   const editorEntry = editorContract?.editor_url ? matchProductCapability(editorContract.editor_url.split('?')[0]) : undefined;
-  const canEdit = canAuthor && studioEnabled && !!editorEntry && !!user && canAccessProductCapability(editorEntry, { role: user.role === "admin" ? "admin" : "member", accessProfile: user.access_profile, featureFlags: { skill_studio: studioEnabled } });
+  const canEdit = !readOnly && canAuthor && studioEnabled && !!editorEntry && !!user && canAccessProductCapability(editorEntry, { role: user.role === "admin" ? "admin" : "member", accessProfile: user.access_profile, featureFlags: { skill_studio: studioEnabled } });
   const canExport = !!skill && (user?.role === "admin" || (skill.owner_user_id || skill.updated_by) === user?.user_id);
   const canRead = !!skill && (user?.role === "admin" || (skill.updated_by || skill.owner_user_id) === user?.user_id);
 
@@ -201,10 +201,11 @@ export function SkillDetailPage() {
         <section className="flex min-w-0 flex-col gap-4 sm:flex-row sm:justify-between">
           <div className="min-w-0"><h1 className="break-words text-page-title">{skill.skill_name}</h1><p className="mt-2 text-sm text-muted-foreground">{isWorkflow ? '查看流程步骤、固定版本与运行记录。' : '查看能力文件、版本与运行记录。'}</p></div>
           <div className="flex flex-wrap items-start gap-2">
-            {(isWorkflow ? version?.is_published : versions.some(item => item.is_published)) && <Button asChild><Link href={isWorkflow ? `/skills/${encodeURIComponent(skillId)}/run?skill_version_id=${encodeURIComponent(versionId)}` : getSkillPrimaryRunHref(skillId, skill.preferred_entry_shell, skill.launch_contract)}>运行已发布能力</Link></Button>}
+            {user && user.role !== "viewer" && (isWorkflow ? version?.is_published : versions.some(item => item.is_published)) && <Button asChild><Link href={isWorkflow ? `/skills/${encodeURIComponent(skillId)}/run?skill_version_id=${encodeURIComponent(versionId)}` : getSkillPrimaryRunHref(skillId, skill.preferred_entry_shell, skill.launch_contract)}>运行已发布能力</Link></Button>}
             {canEdit && editorContract?.editor_url && <Button asChild variant="outline"><Link title={capabilityEditorLabel(editorContract)} href={withStudioReturnTo(editorContract.editor_url, selfHref)}>{editorContract.editor_kind === 'form' ? '继续编辑' : '专业编辑'}</Link></Button>}
           </div>
         </section>
+        {user?.role === "viewer" && <p role="status" className="text-sm">当前账号只能查看，不能运行能力。</p>}
         {editorError && <p role="alert" className="text-sm">{editorError}</p>}
         {capabilityEditorBlockedLabel(editorContract?.blocked_reason) && <p role="status" className="text-sm">{capabilityEditorBlockedLabel(editorContract?.blocked_reason)}</p>}
         <div className="flex flex-wrap items-center gap-3">

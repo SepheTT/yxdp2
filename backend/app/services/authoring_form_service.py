@@ -28,6 +28,7 @@ def _project(row: dict, *, detail: bool = True) -> dict:
     result['form_draft_id'] = str(row['form_draft_id'])
     data = row.get('form_json') or {}
     result['name'] = data.get('name') or ('未命名流程' if data.get('mode') == 'workflow' else '未命名能力')
+    result['mode'] = data.get('mode') or 'ability'
     result['processing'] = data.get('processing') or 'material'
     for key in ('created_at', 'updated_at'):
         result[key] = row[key].isoformat()

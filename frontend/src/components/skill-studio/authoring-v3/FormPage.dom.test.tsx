@@ -134,7 +134,7 @@ mock("@/lib/api", { ...api,
     const result = { skill_id: "skill-one", version_id: "version-one", editor_url: "/skills/skill-one/edit" };
     stored.generation = { ...prepared(), apply_result: result }; return result;
   },
-  getSkillDetail: async () => ({ visibility_scope: "user" }),
+  getSkillDetail: async () => { if (professionalReadFailure) throw new Error("unavailable"); return { skill_id: "skill-one", visibility_scope: "user" }; },
   listSkillVersions: async () => versionPublished ? [{ skill_version_id: "version-one", is_published: true }] : [],
   downloadChatArtifact: async (...args: any[]) => { calls.push({ name: "artifact", args }); },
   getSavedVersionPreview: async (...args: any[]) => { calls.push({ name: "preview", args }); if (previewFailure) throw previewFailure; return clone(preview); },
@@ -150,6 +150,9 @@ mock("@/lib/api", { ...api,
     files: [{ file_id: "uploaded", original_name: "sample.md" }], skipped: [], failed: [], summary: {},
   }; },
 });
+let professionalReadFailure = false;
+let trialRole = "admin";
+mock("@/lib/auth-context", { useAuth: () => ({ user: { role: trialRole, access_profile: "standard" } }) });
 mock("next/navigation", { useRouter: () => ({ push: (href: string) => calls.push({ name: 'navigate', args: [href] }) }) });
 mock("@/components/layout/header", { Header: () => <header>现有页头</header> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: (props: any) => {
@@ -178,7 +181,7 @@ function edit(key: string, value: string) { fireEvent.change(input(key), { targe
 function button(label: string) { return screen.getByRole("button", { name: label }); }
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
 afterEach(() => {
-  cleanup(); calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
+  cleanup(); professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
 });
 
@@ -844,4 +847,17 @@ test("material trial uses temporary chat upload and refuses an unreadable PDF", 
   assert.ok(calls.some(call => call.name === "chat-upload"));
   assert.ok(screen.getByRole("alert").textContent?.includes("PDF 暂时无法读取文字"));
   assert.deepEqual(runnerProps.inputFiles, []);
+});
+
+test('F06 members keep trial and publishing without unusable professional link', async () => {
+  trialRole = 'member'; await generate();
+  assert.equal(!!screen.queryByRole('link', { name: /专业编辑器/ }), false);
+  assert.ok(screen.getByText('专业编辑器仅供管理员使用；你可以在本页试跑与发布。'));
+  assert.ok(screen.getByRole('button', { name: '开始试跑' }));
+});
+
+test('F06 failed professional route read cannot expose an unchecked editor link', async () => {
+  professionalReadFailure = true; await generate();
+  assert.equal(!!screen.queryByRole('link', { name: /专业编辑器/ }), false);
+  assert.ok(screen.getByRole('button', { name: '开始试跑' }));
 });

@@ -1,0 +1,73 @@
+{
+  "baseline": "821200cfdd7a29d8265f1e9c0e5fc7c7ce3ecbfd",
+  "status": "PARTIAL",
+  "frontend": {
+    "authoring_forms": {
+      "tests": 142,
+      "failed": 0,
+      "skipped": 0
+    },
+    "skill_details": {
+      "tests": 29,
+      "failed": 0,
+      "skipped": 0
+    },
+    "capability_matrix": {
+      "tests": 4,
+      "failed": 0
+    },
+    "authoring_gaps": "passed including runtime references and request failure",
+    "capability_center": "exit 0",
+    "workflow": "exit 0; node:test subsections 164 passed, zero skipped; other harnesses report separately",
+    "tsc": "exit 0"
+  },
+  "backend": {
+    "related_modules": [
+      "tests.unit.test_ability_details",
+      "tests.unit.test_authoring_attachments_not_knowledge",
+      "tests.unit.test_authoring_binary_operations_pg",
+      "tests.unit.test_authoring_form_analysis_pg",
+      "tests.unit.test_authoring_form_compile_pg",
+      "tests.unit.test_authoring_form_frontend",
+      "tests.unit.test_authoring_form_pg",
+      "tests.unit.test_authoring_form_service",
+      "tests.unit.test_authoring_form_trial_pg",
+      "tests.unit.test_authoring_walkthrough_ux",
+      "tests.unit.test_continue_edit_form_entry",
+      "tests.unit.test_continue_edit_form_pg",
+      "tests.unit.test_workflow_form_page_frontend",
+      "tests.unit.test_workflow_form_pg",
+      "tests.unit.test_entry_audit_studio_frontend"
+    ],
+    "related_result": "bootstrap failed before discovery; authentication unavailable",
+    "platform_result": "bootstrap failed before discovery; no tests executed",
+    "isolated_pg_result": "initdb rejected by sandbox at shmget; mmap attempt also rejected"
+  },
+  "manifest": "one group appended, all old groups unchanged",
+  "tracked_change_sha256": {
+    "backend/app/services/authoring_form_service.py": "ef66e5a2bf6dfb5ffebd3ea74bd9468a979025950efd42f3f78284fd7c53eab9",
+    "backend/tests/unit/test_authoring_form_service.py": "105114b849bbfd3b6a961e3466f02c699d526f072382f5041a416ab44cdff54f",
+    "backend/tests/unit/test_workflow_form_page_frontend.py": "72db860bf59cb0676c94ace264ad7e6a8d727c9171027bb16dc88cf4c2dc6726",
+    "frontend/src/app/(admin)/releases/page.tsx": "7ef082aece40865f2b0d5f78e59c5487fc3a5b8017ba906cc540212aadf2fb43",
+    "frontend/src/app/(admin)/skill-platform/capabilities/CapabilityMatrixClient.tsx": "26426f020df0cf4949d6f0398082d7c3ee716149fbf257c3b8fb46013c8b7589",
+    "frontend/src/app/(admin)/skill-platform/capabilities/__tests__/CapabilityMatrixClient.test.tsx": "2f65214b6ba741e99fa59d069b918ed7c445855a3f7d3af83d53f59a5bb680bd",
+    "frontend/src/app/(admin)/skill-studio/chart/[skillId]/page.tsx": "ec3004c4a24f27e7a78f6b1929f5f728d49564d3e9512f820808325961bc4d41",
+    "frontend/src/app/(admin)/skill-studio/page.tsx": "28384993d0328fdbcaad0a57fa895ba0c1a29ad9d3d9a524b9782d6253bf0e92",
+    "frontend/src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx": "52d410b8a6eca872b4a18ec9ddd18195fc3c4a4cbab441d13bb8c9834c3ffd77",
+    "frontend/src/components/skill-studio/authoring-v3/ResumeFormsDialog.tsx": "cbbfe4baa8dd47cc76c6609e766d6459dd1f5dccc9ede82c2a62381ea6c074d6",
+    "frontend/src/components/skill-studio/authoring-v3/TrialCompare.tsx": "fd6b827995ac6c5d5561ab977f0a7969e5c0e5ebb3d7c876ef7068389214a2c5",
+    "frontend/src/components/skill-studio/authoring-v3/WorkflowFormPage.dom.test.tsx": "709a79f161c446d7c888a4d8d6ae2fbc51e89ba2d817c599b8676ae1eeda0025",
+    "frontend/src/components/skill-studio/authoring-v3/use-authoring-form.ts": "1abf695298be89932f556401aa59fe8bf9d6a83ed8d9d740de1f84b5b15a3f38",
+    "frontend/src/components/skill-studio/authoring-v3/workflow-cards/WorkflowSavedCardPage.tsx": "7a4e44f9009266b6add724e97b12772f24e4740acea5209046a818f03cc3a7d4",
+    "frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx": "4c27e0c1f063334b60a66e9e5676ebb61a1575075875ceb91b280f599d609755",
+    "frontend/src/components/skill-studio/authoring/authoring-gaps-batch1.dom.test.tsx": "07950ee755d1bde89e4fae18e741abe428c4a7d1bee10316bc47cb1645a1ff7d",
+    "frontend/src/components/skills/SkillDetailPage.dom.test.tsx": "ba3e29bd492f1b5a8f183f0dffdeb68d7ce39a400857b4d3561546c1c4cf12b5",
+    "frontend/src/components/skills/SkillDetailPage.tsx": "33b3b3ee0f90cdb83fbbe6554811d0023a8f9e1c4df3f13b8915bfd4bc0b0b38",
+    "frontend/src/lib/api.ts": "aa33d87970100932c7909ed8e05d720c85c5cc7ef05fd8624c03a1c0302eab0a",
+    "frontend/src/lib/skill-studio-navigation.ts": "dcf503d808406ef88ded3c7de4c53c615737a6d66a22a6c8e7b8f4a4210b7e16",
+    "scripts/acceptance/offline_manifest.json": "3ec38ea5fe53e4364aa23ae0a98364d17461a6870d3bee9a8766f3e4d6351edb"
+  },
+  "new_test_sha256": {
+    "backend/tests/unit/test_entry_audit_studio_frontend.py": "028f8b2dafa57a8f1f9265a21a8740156c4b6729501f4e2ae9ae9fd4666904ed"
+  }
+}

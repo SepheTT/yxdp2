@@ -236,7 +236,7 @@ export function CapabilityMatrixRow({
       <TableCell>
         {display.actionEnabled ? (
           <Button asChild variant="ghost" size="sm" title={display.actionTitle}>
-            <CreationLink href={item.canonical_creation_url}>
+            <CreationLink href="/skill-studio/create?returnTo=%2Fskill-platform%2Fcapabilities">
               <ExternalLink className="size-4" />
               {display.actionLabel}
             </CreationLink>
@@ -247,6 +247,7 @@ export function CapabilityMatrixRow({
             {display.actionLabel}
           </Button>
         )}
+        {display.actionEnabled && <p className="mt-1 text-xs text-muted-foreground">请在表单中选择处理类型</p>}
       </TableCell>
     </TableRow>
   );
