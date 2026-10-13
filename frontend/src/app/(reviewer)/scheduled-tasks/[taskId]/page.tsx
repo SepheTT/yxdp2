@@ -31,6 +31,7 @@ import {
   type WorkflowTraceStep,
 } from "@/lib/api";
 import { statusBadgeVariant } from "@/lib/badge-styles";
+import { getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -475,8 +476,8 @@ export default function ScheduledTaskDetailPage() {
                       <div className="flex flex-col gap-4 px-4 py-4 md:flex-row md:items-start md:justify-between">
                         <div className="space-y-3">
                           <div className="flex flex-wrap items-center gap-2">
-                            <Badge variant={statusBadgeVariant(run.status)}>
-                              {run.status === "success" ? "成功" : run.status === "failed" ? "失败" : run.status}
+                            <Badge variant={getSkillRunStatusMeta(run.status).badge}>
+                              {getSkillRunStatusMeta(run.status).label}
                             </Badge>
                             {run.runtime_mode === "workflow" ? (
                               <Badge variant="info" className="bg-background/80">
@@ -633,8 +634,8 @@ export default function ScheduledTaskDetailPage() {
                     {task.last_run_at ? `${relativeTime(task.last_run_at)} · ${formatDateTime(task.last_run_at)}` : "尚未执行"}
                   </div>
                   {task.last_run_status ? (
-                    <Badge variant={statusBadgeVariant(task.last_run_status)} className="mt-2">
-                      {task.last_run_status === "success" ? "成功" : "失败"}
+                    <Badge variant={getSkillRunStatusMeta(task.last_run_status).badge} className="mt-2">
+                      {getSkillRunStatusMeta(task.last_run_status).label}
                     </Badge>
                   ) : null}
                 </div>

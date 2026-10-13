@@ -3,12 +3,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { ReportSources } from "./ReportSources";
 import { ReportNotes } from "./ReportNotes";
 import Link from 'next/link';
+import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
 import { Button } from '@/components/ui/button';
 import { getBatchCheckSummary, continueBatchCheck, downloadBatchCheck } from '@/lib/api';
 import { downloadBlob } from '@/lib/artifact-export';
 import { type BatchSummary, batchStatusLabel, verificationLabel } from './batch-check-types';
 
 export function BatchCheckSummary({ runId }: { runId: string }) {
+  const { user } = useAuth();
   const [summary, setSummary] = useState<BatchSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -19,19 +21,23 @@ export function BatchCheckSummary({ runId }: { runId: string }) {
     catch { setError('无法读取批次详情，请核对当前病历访问权限。'); }
   }, [runId]);
   useEffect(() => { void refresh(); }, [refresh]);
+  const canExecute = canExecuteOwnedRun(user, summary?.owner_user_id);
+  const readOnlyReason = '你没有此批次的执行权限，只能查看和下载。';
   async function action(kind: 'continue' | 'export') {
+    if (busy || (kind === 'continue' && !canExecute)) return;
     setBusy(true); setError('');
     try {
       if (kind === 'continue') { await continueBatchCheck(runId); await refresh(); }
       else downloadBlob(await downloadBatchCheck(runId), '批量检查.xlsx');
-    } catch { setSummary(null); setError('操作未完成，请刷新并核对当前权限或批次状态。'); }
+    } catch { setSummary(null); setError(kind === 'continue' ? '继续检查没成功，请刷新结果，确认当前账号有操作权限后重试。' : '下载 Excel 没成功，请稍后重试，或联系管理员核对下载权限。'); }
     finally { setBusy(false); }
   }
   return <section className="space-y-4" data-testid="batch-check-summary">
     <div className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-base font-semibold">批量检查</h2>
       <Button variant="outline" disabled={busy} onClick={() => { setBusy(true); void refresh().finally(() => setBusy(false)); }}>刷新结果</Button>
-      <Button variant="outline" disabled={busy || !summary} onClick={() => void action('continue')}>继续检查</Button>
+      <Button variant="outline" disabled={busy || !summary || !canExecute} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>继续检查</Button>
       <Button variant="outline" disabled={busy || !summary} onClick={() => void action('export')}>下载 Excel</Button></div>
+    {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取批次…</p> : null}
     {summary ? <>

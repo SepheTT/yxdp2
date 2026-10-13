@@ -4,6 +4,31 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from app.schemas.auth import CurrentUser
+from app.core.database import fetch_one
+
+
+def installed_published_version_id(conn: Any, skill_id: str, *, user_id: str) -> str | None:
+    """An install grants read access to its exact published version, never a fallback."""
+    if user_id in {"system", "default"}:
+        return None
+    row = fetch_one(conn, """SELECT sv.skill_version_id
+        FROM skill_installs si JOIN skill_versions sv
+          ON sv.skill_version_id = si.installed_version_id
+         AND sv.skill_id = si.installed_skill_id
+        WHERE si.installed_skill_id = %s AND si.user_id = %s
+          AND si.status = 'active' AND sv.is_published = 1
+        ORDER BY si.installed_at DESC NULLS LAST LIMIT 1""", (skill_id, user_id))
+    return row['skill_version_id'] if row else None
+
+
+# Detail browsing needs identity, release state, launch information and the public
+# workflow snapshot. Authoring material and runtime code are not install grants.
+INSTALLED_VERSION_READ_FIELDS = {
+    'skill_version_id', 'skill_id', 'version_label', 'created_at', 'published_at',
+    'is_published', 'snapshot_digest', 'runtime_mode', 'runtime_adapter',
+    'workflow_cards_display_snapshot', 'launch_contract', 'preferred_entry_shell',
+    'entry_shell_policy', 'output_object_types',
+}
 
 # Fields to hide from non-owner non-admin users
 HIDDEN_SKILL_FIELDS = [

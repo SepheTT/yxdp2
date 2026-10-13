@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DocumentIdentitySection } from "@/components/library/DocumentIdentitySection";
 import { Download, Eye, Loader2 } from "lucide-react";
 import { statusBadgeVariant } from "@/lib/badge-styles";
@@ -188,6 +188,7 @@ export default function FileDetailPanel({
   const { user } = useAuth();
   const [refs, setRefs] = useState<FileReferences | null>(null);
   const [loadingRefs, setLoadingRefs] = useState(false);
+  const [refsError, setRefsError] = useState("");
   const [folders, setFolders] = useState<LibraryFolder[]>([]);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
@@ -206,21 +207,28 @@ export default function FileDetailPanel({
   const [sourceRunPending, setSourceRunPending] = useState<DocumentSourceRunPending | null>(null);
   const [sourceRunNotice, setSourceRunNotice] = useState<string | null>(null);
 
+  const refsRequest = useRef(0);
   const loadRefs = useCallback(async () => {
+    const request = ++refsRequest.current;
     setLoadingRefs(true);
+    setRefsError("");
     try {
       const r = await getFileReferences(file.file_id);
-      setRefs(r);
+      if (request === refsRequest.current) setRefs(r);
     } catch {
-      // ignore
+      if (request !== refsRequest.current) return;
+      setRefs(null);
+      setRefsError("加载整理状态失败，可能是权限已变化或网络异常，请重试。");
     } finally {
-      setLoadingRefs(false);
+      if (request === refsRequest.current) setLoadingRefs(false);
     }
   }, [file.file_id]);
 
   useEffect(() => {
+    setRefs(null);
     void loadRefs();
     void loadFolders();
+    return () => { refsRequest.current += 1; };
   }, [loadRefs]);
 
   useEffect(() => {
@@ -744,7 +752,9 @@ export default function FileDetailPanel({
           <p className="mb-2 text-xs leading-5 text-muted-foreground">
             用于按专项目标提取规则或方法，不影响上方的原文问答。
           </p>
-          {loadingRefs || !knowledgeAction ? (
+          {refsError ? (
+            <div role="alert" className="text-sm text-danger-fg">{refsError}<Button size="sm" variant="outline" onClick={() => void loadRefs()}>重试</Button></div>
+          ) : loadingRefs || !knowledgeAction ? (
             <span className="text-muted-foreground text-caption-light">正在确认整理状态…</span>
           ) : knowledgeReady ? (
             <Button

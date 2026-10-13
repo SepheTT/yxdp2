@@ -143,6 +143,8 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const [viewingVersion, setViewingVersion] = useState<number | null>(null);
   const [versions, setVersions] = useState<ArtifactVersionEntry[]>([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
+  const [versionsError, setVersionsError] = useState<string | null>(null);
+  const [versionsReload, setVersionsReload] = useState(0);
   const isViewingOld = viewingVersion != null && viewingVersion !== currentVersion;
   const canEditNewVersion = !isRichArtifact && isPersistedArtifact && (data.editable ?? false) && !isViewingOld;
   const liveReadOnly = isLiveArtifact;
@@ -224,13 +226,14 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     if (!isPersistedArtifact || !data.artifactId) return;
     let cancelled = false;
     setVersionsLoading(true);
+    setVersionsError(null);
     fetchArtifactVersions(data.artifactId, 1, 50)
       .then((resp) => {
         if (cancelled) return;
         setVersions(resp.versions);
       })
       .catch(() => {
-        /* silent — version list is auxiliary */
+        if (!cancelled) setVersionsError("加载结果版本列表失败，请重试");
       })
       .finally(() => {
         if (!cancelled) setVersionsLoading(false);
@@ -238,7 +241,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [data.artifactId, isPersistedArtifact, currentVersion]);
+  }, [data.artifactId, isPersistedArtifact, currentVersion, versionsReload]);
 
   // When the user picks a specific version, fetch its content and put it into the
   // source/edited state as read-only material.
@@ -276,12 +279,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
       setSourceContent(latest);
       setEditedContent(latest);
       setIsEditing(false);
-      // Refresh version list
-      if (data.artifactId) {
-        fetchArtifactVersions(data.artifactId, 1, 50)
-          .then((r) => setVersions(r.versions))
-          .catch(() => undefined);
-      }
+      // The version effect refreshes the list when currentVersion changes.
     } catch (err) {
       if (err instanceof ApiRequestError && err.status === 409) {
         toast.error("内容已被更新，请刷新后重试");
@@ -346,9 +344,14 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
       ? plateApiRef.current.serializeToMarkdown()
       : editedContent;
     if (!text) return;
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+      toast.error("复制结果失败，请重试或手动选中文字复制");
+    }
   }, [editedContent, isEditing, usePlateEdit]);
 
   const handleCopyRichArtifact = useCallback(async () => {
@@ -358,9 +361,14 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
       toast.error("暂无可复制内容");
       return;
     }
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+      toast.error("复制结果失败，请重试或手动选中文字复制");
+    }
   }, [data.richArtifact, sourceContent]);
 
   const handleDownloadRichFallback = useCallback(async () => {
@@ -489,10 +497,19 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="max-h-64 overflow-auto">
                   {versionsLoading && <DropdownMenuItem disabled>加载中...</DropdownMenuItem>}
-                  {!versionsLoading && versions.length === 0 && (
+                  {!versionsLoading && versionsError && (
+                    <>
+                      <DropdownMenuItem disabled>{versionsError}</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={(event) => {
+                        event.preventDefault();
+                        setVersionsReload((value) => value + 1);
+                      }}>重试加载版本</DropdownMenuItem>
+                    </>
+                  )}
+                  {!versionsLoading && !versionsError && versions.length === 0 && (
                     <DropdownMenuItem disabled>暂无历史版本</DropdownMenuItem>
                   )}
-                  {versions.map((v) => (
+                  {!versionsLoading && !versionsError && versions.map((v) => (
                     <DropdownMenuItem
                       key={v.version_number}
                       onClick={() => setViewingVersion(v.version_number === currentVersion ? null : v.version_number)}

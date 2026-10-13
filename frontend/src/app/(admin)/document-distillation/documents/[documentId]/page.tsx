@@ -268,8 +268,14 @@ export default function DocumentDistillationDocumentPage() {
   }
 
   async function openCurrentVersionChat() {
-    const next = await createCurrentDocumentChatSession(documentId);
-    router.push(`/chat/${next.session_id}`);
+    setBusyAction("open-chat");
+    setError("");
+    try {
+      const next = await createCurrentDocumentChatSession(documentId);
+      router.push(`/chat/${next.session_id}`);
+    } catch {
+      setError("创建文档问答失败，原文状态或权限可能已变化。请刷新文档后重试。");
+    } finally { setBusyAction(""); }
   }
 
   async function retrySourceIndex() {
@@ -473,7 +479,7 @@ export default function DocumentDistillationDocumentPage() {
             {tab === "review" && detail.current_source ? <p className="mt-1 text-xs text-muted-foreground" data-testid="document-review-source-identity">来源解析批次 {detail.current_source.parse_run_id}{detail.source_run?.updated_at ? ` · 更新于 ${formatDocumentDistillationTime(detail.source_run.updated_at)}` : ""}</p> : null}</div>
           {/* 审核页把目标选择交给左栏队列；这个紧凑下拉只服务其它标签。 */}
           {tab !== "review" && reviewTargets.length ? <div className="w-full lg:w-80" data-testid="document-target-queue"><div className="mb-1 text-xs text-muted-foreground">待审核目标（{reviewWorkspace.reviewPendingCount}）</div><Select value={reviewTargetRun?.run_id || ""} onValueChange={selectRun}><SelectTrigger aria-label="选择审核目标"><SelectValue placeholder="选择审核目标" /></SelectTrigger><SelectContent>{reviewTargets.map((target) => <SelectItem key={target.runId} value={target.runId}>{target.objectiveText} · {target.statusLabel} · 已审核 {target.reviewed}/{target.total}</SelectItem>)}</SelectContent></Select>{executionTargetRun ? <p className="mt-1 text-xs text-muted-foreground">{reviewWorkspace.createBlockReason}</p> : null}</div> : tab !== "review" && detail.runs.length > 1 ? <div className="w-full lg:w-64"><div className="mb-1 text-xs text-muted-foreground">处理批次</div><Select value={activeRun?.run_id || ""} onValueChange={selectRun}><SelectTrigger aria-label="选择处理批次"><SelectValue placeholder="选择处理批次" /></SelectTrigger><SelectContent>{detail.runs.map((run) => <SelectItem key={run.run_id} value={run.run_id}>{run.run_id === detail.current_version?.run_id ? `已发布 v${detail.current_version.version_number}` : "处理批次"} · {formatDocumentDistillationTime(run.updated_at)}</SelectItem>)}</SelectContent></Select></div> : null}
-          {detail.chat_status === "ready" ? <Button variant="outline" onClick={() => void openCurrentVersionChat()}><MessageSquareText className="size-4" />问这份文档</Button> : null}
+          {detail.chat_status === "ready" ? <Button variant="outline" disabled={busyAction === "open-chat"} onClick={() => void openCurrentVersionChat()}><MessageSquareText className="size-4" />问这份文档</Button> : null}
           {detail.chat_status !== "ready" && detail.source_run?.stage === "source_index_failed" ? <Button variant="outline" disabled={busyAction === "source-index"} onClick={() => void retrySourceIndex()}>重新建立索引</Button> : null}
           {/* 审核页的过期出口在左栏卡片里，页头不再重复。 */}
           {tab !== "review" && reviewTargetRun && reviewTargetIsStale ? <Button variant="outline" disabled={busyAction === "discard"} onClick={() => void discardStaleDraft(reviewTargetRun)}>放弃失效目标</Button> : null}

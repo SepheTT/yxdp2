@@ -13,7 +13,7 @@ function mock(path: string, exports: object) {
   const id = require.resolve(path);
   require.cache[id] = { id, filename: id, loaded: true, exports } as never;
 }
-const summary = { kind: "encounter_batch_summary_v1", run_id: "batch", status: "success", unfinished: false,
+const summary = { owner_user_id: 'test-owner', kind: "encounter_batch_summary_v1", run_id: "batch", status: "success", unfinished: false,
   counts: { total: 2, success: 0, not_applicable: 1, not_completed: 1, partial: 0, failed: 0, not_run: 0,
     issue_count: 0, blocked_issue_count: 0, not_checked_count: 16, class_confirmation_count: 3, ledger_not_applicable: 0, counts_unknown: 0 },
   items: [
@@ -28,6 +28,8 @@ const summary = { kind: "encounter_batch_summary_v1", run_id: "batch", status: "
 let denied = false;
 mock("@/lib/api", { getBatchCheckSummary: async () => { if (denied) throw new Error("revoked"); return summary; } });
 mock("next/link", { __esModule: true, default: ({ href, children }: any) => <a href={href}>{children}</a> });
+const { canExecuteOwnedRun } = require('@/lib/auth-context');
+mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'test-owner', role: 'member' } }), canExecuteOwnedRun });
 const { BatchCheckSummary } = require("./BatchCheckSummary");
 const { render, cleanup, waitFor, fireEvent } = require("@testing-library/react");
 void (async () => {
