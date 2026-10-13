@@ -113,6 +113,13 @@ class UpdateAuthoringFormRequest(BaseModel):
     preview_run_id: FileId | None = None
 
 
+class ReopenAuthoringFormRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    create_request_id: UUID
+    skill_id: FileId
+    version_id: FileId
+
+
 class PrepareAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)

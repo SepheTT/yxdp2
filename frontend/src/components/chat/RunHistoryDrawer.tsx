@@ -19,6 +19,7 @@ import {
   type WorkflowTraceStep,
   type SessionRun,
   type SessionRunsResponse,
+  ApiRequestError,
   getSessionRuns,
   getGeneralTask,
   downloadChatArtifact,
@@ -112,8 +113,10 @@ export function RunHistoryDrawer({
   const handleDownload = useCallback(async (runId: string, filename: string) => {
     try {
       await downloadChatArtifact(runId, filename, filename);
-    } catch {
-      // ignore
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError && (err.status === 403 || err.status === 404)
+        ? "该产物无法下载或不存在，请检查权限或重新生成"
+        : "下载产物失败，请重试");
     }
   }, []);
 
@@ -129,8 +132,12 @@ export function RunHistoryDrawer({
         title: `${skillName} — ${filename}`,
       });
       onClose(); // close drawer when opening artifact
-    } catch {
-      // ignore
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError && err.status === 403
+        ? "无权查看该产物，请联系管理员确认权限"
+        : err instanceof ApiRequestError && err.status === 404
+          ? "该产物不存在，请重新生成"
+          : "查看产物失败，请重试");
     }
   }, [onOpenArtifact, onClose]);
 

@@ -1,4 +1,5 @@
 "use client";
+import { capabilityEditorLabel, capabilityEditorBlockedLabel } from '@/lib/capability-editor';
 
 import Link from "next/link";
 import { Fragment, type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -214,19 +215,20 @@ function CapabilityCard({
   const editBlockedReason = item.authoring.blocked_reason
     && (item.ability_kind === "workflow" || !["not_owner", "no_editable_draft"].includes(item.authoring.blocked_reason))
     ? item.authoring.blocked_reason : null;
-  const editBlockedLabel = editBlockedReason ? ({
+  const editBlockedLabel = capabilityEditorBlockedLabel(editBlockedReason) || (editBlockedReason ? ({
     fixed_workflow_read_only: "这是固定流程，当前编辑器无法完整修改其步骤，只能查看。",
     not_owner: "仅创建者或管理员可以编辑。",
     admin_editor_only: "该类型需管理员编辑。",
     no_editable_draft: "暂无可编辑版本。",
     workflow_format_unsupported: "当前编辑器不支持此流程格式。",
-  }[editBlockedReason] ?? "当前无法编辑此能力。") : null;
+  }[editBlockedReason] ?? "当前无法编辑此能力。") : null);
   const showEditorAction = Boolean(
     item.authoring.editor_url
-    && (!item.lifecycle.has_published_version || item.lifecycle.has_unpublished_changes),
+    && (!item.lifecycle.has_published_version || item.lifecycle.has_unpublished_changes || item.authoring.editor_kind === 'form'),
   );
   const showEditMenuItem = Boolean(
     item.authoring.editor_url
+    && item.authoring.editor_kind !== 'form'
     && item.lifecycle.has_published_version
     && !item.lifecycle.has_unpublished_changes,
   );
@@ -244,7 +246,7 @@ function CapabilityCard({
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="-mr-1 size-7 text-muted-foreground" aria-label={`管理 ${item.display.name}`}><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {showEditMenuItem && item.authoring.editor_url ? <DropdownMenuItem asChild><Link href={item.authoring.editor_url} onClick={storeScroll}><Pencil className="mr-2 size-4" />编辑</Link></DropdownMenuItem> : null}
+              {showEditMenuItem && item.authoring.editor_url ? <DropdownMenuItem asChild><Link href={item.authoring.editor_url} title={capabilityEditorLabel(item.authoring)} onClick={storeScroll}><Pencil className="mr-2 size-4" />编辑</Link></DropdownMenuItem> : null}
               {item.lifecycle.can_share ? <DropdownMenuItem onSelect={() => onShare(item)}><Share2 className="mr-2 size-4" />{item.relations.shared ? "取消分享" : "分享"}</DropdownMenuItem> : null}
               {item.lifecycle.status === "archived" ? <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("restore", item), 0)}><RotateCcw className="mr-2 size-4" />恢复</DropdownMenuItem> : null}
               {item.lifecycle.can_archive ? <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("archive", item), 0)}><Archive className="mr-2 size-4" />归档</DropdownMenuItem> : null}
@@ -272,7 +274,7 @@ function CapabilityCard({
           ) : null}
           {item.authoring.view_url ? <Button asChild size="sm" variant="outline" className="h-8 px-3 text-xs"><Link href={item.authoring.view_url} onClick={storeScroll}>查看</Link></Button> : null}
           {showEditorAction && item.authoring.editor_url ? (
-            <Button asChild size="sm" variant="outline" className="h-8 rounded-md bg-transparent px-3 text-xs text-foreground shadow-none"><Link href={item.authoring.editor_url} onClick={storeScroll}><Pencil className="size-3.5" />继续编辑</Link></Button>
+            <Button asChild size="sm" variant="outline" className="h-8 rounded-md bg-transparent px-3 text-xs text-foreground shadow-none"><Link href={item.authoring.editor_url} title={capabilityEditorLabel(item.authoring)} onClick={storeScroll}><Pencil className="size-3.5" />继续编辑</Link></Button>
           ) : null}
           {!item.availability.can_launch && !showEditorAction ? (
             <span className="rounded-sm bg-surface-subtle px-2.5 py-1.5 text-xs text-muted-foreground">

@@ -60,6 +60,7 @@ function FormEntryPage() {
   const formRef = useRef(form); formRef.current = form;
   const disabled = loading || conflict || !!state.loadFailedId || publishing || returning.busy;
   const workflow = form.mode === "workflow";
+  const revising = !workflow && !!state.draft?.last_applied_generation?.apply_result;
   useEffect(() => {
     if (state.generated && !workflow) {
       trialRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
@@ -129,10 +130,10 @@ function FormEntryPage() {
   const missing = workflow ? [] : sections.filter(item => item.required && !form[item.key].trim());
 
   return <>
-    <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: "创建能力" }]} />
+    <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: revising ? '编辑能力' : "创建能力" }]} />
     <Main className="min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="text-xl font-semibold">{workflow ? "把几个能力串成流程" : "创建能力"}</h1><p className="mt-1 text-sm text-muted-foreground">把你的工作方法写下来，随时保存、回来继续。</p></div>
+        <div><h1 className="text-xl font-semibold">{workflow ? "把几个能力串成流程" : revising ? '编辑能力' : "创建能力"}</h1><p className="mt-1 text-sm text-muted-foreground">{revising ? '修改后重新核对、生成、试跑与发布；生成会创建新版本，已发布版本保持不变。' : '把你的工作方法写下来，随时保存、回来继续。'}</p></div>
         <div className="flex flex-wrap gap-2"><Button asChild variant="ghost"><Link href={returnTo}>返回</Link></Button><Button variant="outline" disabled={busy || loading || uploading || pending.length > 0 || publishing} onClick={() => setResumeOpen(true)}>继续填写</Button></div>
       </div>
       {loading && <p role="status">正在加载保存的填写内容…</p>}

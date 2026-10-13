@@ -66,7 +66,7 @@ from app.services.general_workflow_v2_service import (
     workflow_v2_enabled,
 )
 from app.services.managed_external_connection_service import build_operation_catalog
-from app.schemas.authoring_form import (CreateAuthoringFormRequest, UpdateAuthoringFormRequest,
+from app.schemas.authoring_form import (CreateAuthoringFormRequest, UpdateAuthoringFormRequest, ReopenAuthoringFormRequest,
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
     BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest)
 from app.services import authoring_form_compile_service as form_compile
@@ -100,6 +100,14 @@ def create_form_endpoint(payload: CreateAuthoringFormRequest, conn=Depends(get_d
 def list_forms_endpoint(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
                         conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
     return _form_call(forms.list_forms, conn, current_user, page=page, page_size=page_size)
+
+
+@router.post('/forms/reopen')
+def reopen_form_endpoint(payload: ReopenAuthoringFormRequest, conn=Depends(get_db),
+                         current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.reopen_version_form, conn, current_user, skill_id=payload.skill_id,
+                      version_id=payload.version_id, create_request_id=str(payload.create_request_id),
+                      is_admin=current_user.role == 'admin')
 
 
 @router.get("/forms/{form_draft_id}")

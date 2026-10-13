@@ -1,0 +1,397 @@
+{
+  "main_sha": "4b4f025c8589df751f7ef7cb29351c7613211aaf",
+  "sources": {
+    "backend/app/services/capability_library_service.py": [
+      {
+        "line": 103,
+        "text": "        status_sql = \"(s.status = 'archived' OR NULLIF(BTRIM(COALESCE(s.archived_at, '')), '') IS NOT NULL)\""
+      },
+      {
+        "line": 104,
+        "text": "    else:"
+      },
+      {
+        "line": 105,
+        "text": "        status_sql = \"s.status IN ('draft', 'published') AND NULLIF(BTRIM(COALESCE(s.archived_at, '')), '') IS NULL\""
+      },
+      {
+        "line": 106,
+        "text": "        if role == \"admin\":"
+      },
+      {
+        "line": 107,
+        "text": "            # /my-skills is not a governance surface: admins see all published"
+      },
+      {
+        "line": 108,
+        "text": "            # capabilities plus only their own drafts."
+      },
+      {
+        "line": 109,
+        "text": "            entitlement_sql = f\"(s.status = 'published' OR (s.status = 'draft' AND {owner_sql} = %s))\""
+      },
+      {
+        "line": 110,
+        "text": "            params.append(user_id)"
+      },
+      {
+        "line": 431,
+        "text": "    }"
+      },
+      {
+        "line": 432,
+        "text": "    skill_ids = list(skill_map)"
+      },
+      {
+        "line": 433,
+        "text": "    user_id = str(subject.get(\"user_id\") or \"\")"
+      },
+      {
+        "line": 434,
+        "text": "    editable_skill_ids = ["
+      },
+      {
+        "line": 435,
+        "text": "        skill_id for skill_id, skill in skill_map.items()"
+      },
+      {
+        "line": 436,
+        "text": "        if _owner_id(skill) == user_id"
+      },
+      {
+        "line": 437,
+        "text": "        or str(subject.get(\"role\") or \"\") == \"admin\""
+      },
+      {
+        "line": 438,
+        "text": "    ]"
+      },
+      {
+        "line": 439,
+        "text": "    # Ordinary members only hydrate their own drafts. Workflow admins may"
+      },
+      {
+        "line": 440,
+        "text": "    # resume drafts of visible workflows, matching the existing edit API ACL."
+      },
+      {
+        "line": 441,
+        "text": "    editable_versions = _latest_unpublished_version_map(conn, editable_skill_ids)"
+      },
+      {
+        "line": 459,
+        "text": "        runnable_version = runtime.get(\"version\") or {}"
+      },
+      {
+        "line": 460,
+        "text": "        editable_version = editable_versions.get(skill_id)"
+      },
+      {
+        "line": 461,
+        "text": "        # Preserve the existing Skill projection; the newly exposed admin draft"
+      },
+      {
+        "line": 462,
+        "text": "        # entry only applies to workflows, including legacy runtime_mode rows."
+      },
+      {
+        "line": 463,
+        "text": "        if _owner_id(skill) != user_id and derive_ability_kind("
+      },
+      {
+        "line": 464,
+        "text": "            skill, editable_version=editable_version, runnable_version=runnable_version,"
+      },
+      {
+        "line": 465,
+        "text": "        ) != \"workflow\":"
+      },
+      {
+        "line": 466,
+        "text": "            editable_version = None"
+      },
+      {
+        "line": 544,
+        "text": "        can_manage = role != \"viewer\" and (role == \"admin\" or relations[\"created_by_me\"])"
+      },
+      {
+        "line": 545,
+        "text": "        published_version_count = int(skill.get(\"published_version_count\") or 0)"
+      },
+      {
+        "line": 546,
+        "text": "        ability_kind = derive_ability_kind("
+      },
+      {
+        "line": 547,
+        "text": "            skill,"
+      },
+      {
+        "line": 548,
+        "text": "            editable_version=editable_version,"
+      },
+      {
+        "line": 549,
+        "text": "            runnable_version=runnable_version,"
+      },
+      {
+        "line": 550,
+        "text": "        )"
+      },
+      {
+        "line": 551,
+        "text": "        authoring = derive_editor_contract("
+      },
+      {
+        "line": 552,
+        "text": "            skill,"
+      },
+      {
+        "line": 553,
+        "text": "            ability_kind=ability_kind,"
+      },
+      {
+        "line": 554,
+        "text": "            editable_version=editable_version,"
+      },
+      {
+        "line": 555,
+        "text": "            role=role,"
+      },
+      {
+        "line": 556,
+        "text": "            can_manage=can_manage,"
+      },
+      {
+        "line": 557,
+        "text": "            runnable_version=runnable_version or None,"
+      },
+      {
+        "line": 558,
+        "text": "        )"
+      }
+    ],
+    "frontend/src/components/skills/SkillDetailPage.tsx": [
+      {
+        "line": 81,
+        "text": "    const label = versionLabel(item);"
+      },
+      {
+        "line": 82,
+        "text": "    return versions.some(other => other.skill_version_id !== item.skill_version_id && versionLabel(other) === label)"
+      },
+      {
+        "line": 83,
+        "text": "      ? `${label} · ${item.skill_version_id}` : label;"
+      },
+      {
+        "line": 84,
+        "text": "  };"
+      },
+      {
+        "line": 85,
+        "text": "  const canAuthor = !!skill && (user?.role === \"admin\" || (user?.role === \"member\" && (skill.owner_user_id || skill.updated_by) === user.user_id));"
+      },
+      {
+        "line": 86,
+        "text": "  const editorEntry = skill ? matchProductCapability(getLegacySkillStudioEntryHref(skill, null).split(\"?\")[0]) : undefined;"
+      },
+      {
+        "line": 87,
+        "text": "  const canEdit = canAuthor && studioEnabled && !!editorEntry && !!user && canAccessProductCapability(editorEntry, { role: user.role === \"admin\" ? \"admin\" : \"member\", accessProfile: user.access_profile, featureFlags: { skill_studio: studioEnabled } });"
+      },
+      {
+        "line": 193,
+        "text": "            {canEdit && versionId && <Button asChild variant=\"outline\"><Link href={withStudioReturnTo(`/skills/${encodeURIComponent(skillId)}/edit?version_id=${encodeURIComponent(versionId)}`, selfHref)}>专业编辑</Link></Button>}"
+      },
+      {
+        "line": 194,
+        "text": "          </div>"
+      },
+      {
+        "line": 195,
+        "text": "        </section>"
+      },
+      {
+        "line": 196,
+        "text": "        <div className=\"flex flex-wrap items-center gap-3\">"
+      },
+      {
+        "line": 197,
+        "text": "          <label htmlFor=\"ability-version\" className=\"text-sm\">当前版本</label>"
+      },
+      {
+        "line": 198,
+        "text": "          <select id=\"ability-version\" aria-label=\"当前版本\" className=\"h-9 max-w-full min-w-0 rounded-md border bg-surface px-3 text-sm\" value={versionId} onChange={event => selectVersion(event.target.value)}>"
+      },
+      {
+        "line": 199,
+        "text": "            {versions.map(item => <option key={item.skill_version_id} value={item.skill_version_id}>{versionOptionLabel(item)}</option>)}"
+      },
+      {
+        "line": 200,
+        "text": "          </select>"
+      },
+      {
+        "line": 201,
+        "text": "          {canExport && versionId && skill.execution_profile === \"general_flexible\" && !isWorkflow && <Button variant=\"outline\" disabled={downloading || !version?.snapshot_digest} title={!version?.snapshot_digest ? \"发布并保存目录后可下载\" : undefined} onClick={() => void download()}>{downloading ? \"正在下载…\" : \"下载目录包\"}</Button>}"
+      },
+      {
+        "line": 202,
+        "text": "        </div>"
+      }
+    ],
+    "frontend/src/components/capabilities/CapabilityLibraryPage.tsx": [
+      {
+        "line": 224,
+        "text": "  const showEditorAction = Boolean("
+      },
+      {
+        "line": 225,
+        "text": "    item.authoring.editor_url"
+      },
+      {
+        "line": 226,
+        "text": "    && (!item.lifecycle.has_published_version || item.lifecycle.has_unpublished_changes),"
+      },
+      {
+        "line": 227,
+        "text": "  );"
+      },
+      {
+        "line": 228,
+        "text": "  const showEditMenuItem = Boolean("
+      },
+      {
+        "line": 229,
+        "text": "    item.authoring.editor_url"
+      },
+      {
+        "line": 230,
+        "text": "    && item.lifecycle.has_published_version"
+      },
+      {
+        "line": 231,
+        "text": "    && !item.lifecycle.has_unpublished_changes,"
+      },
+      {
+        "line": 232,
+        "text": "  );"
+      }
+    ],
+    "backend/app/services/general_authoring_session_service.py": [
+      {
+        "line": 907,
+        "text": "def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: str, is_admin: bool) -> dict[str, Any]:"
+      },
+      {
+        "line": 908,
+        "text": "    \"\"\"Project an exact existing Version into an editable candidate snapshot.\"\"\""
+      },
+      {
+        "line": 909,
+        "text": "    row = fetch_one("
+      },
+      {
+        "line": 910,
+        "text": "        conn,"
+      },
+      {
+        "line": 911,
+        "text": "        \"\"\""
+      },
+      {
+        "line": 912,
+        "text": "        SELECT s.skill_id, s.skill_name, s.execution_profile, s.owner_user_id, s.updated_by,"
+      },
+      {
+        "line": 913,
+        "text": "               s.visibility_scope, s.status,"
+      },
+      {
+        "line": 914,
+        "text": "               sv.skill_version_id, sv.runtime_mode, sv.execution_protocol, sv.is_published,"
+      },
+      {
+        "line": 915,
+        "text": "               sv.clinical_intent, sv.logic_notes, sv.input_schema_json, sv.output_schema_json,"
+      },
+      {
+        "line": 916,
+        "text": "               sv.compiled_dsl_json, sv.bundle_root_path, sv.package_id, sv.agent_policy_json,"
+      },
+      {
+        "line": 917,
+        "text": "               sv.authoring_meta_json, sv.skill_config_json, sv.tool_runtime_tools_json"
+      },
+      {
+        "line": 918,
+        "text": "        FROM skills s"
+      },
+      {
+        "line": 919,
+        "text": "        JOIN skill_versions sv ON sv.skill_id = s.skill_id"
+      },
+      {
+        "line": 920,
+        "text": "        WHERE s.skill_id = %s AND sv.skill_version_id = %s"
+      },
+      {
+        "line": 921,
+        "text": "        \"\"\","
+      },
+      {
+        "line": 922,
+        "text": "        (skill_id, version_id),"
+      },
+      {
+        "line": 923,
+        "text": "    )"
+      },
+      {
+        "line": 924,
+        "text": "    if not row:"
+      },
+      {
+        "line": 925,
+        "text": "        raise AuthoringError(\"base_version_conflict\", \"baseline version not found\")"
+      },
+      {
+        "line": 926,
+        "text": "    if str(row.get(\"execution_profile\") or \"\") != \"general_flexible\":"
+      },
+      {
+        "line": 927,
+        "text": "        raise AuthoringError(\"unsupported_runtime_capability\", \"only general_flexible can be revised\")"
+      },
+      {
+        "line": 928,
+        "text": "    owner = str(row.get(\"owner_user_id\") or row.get(\"updated_by\") or \"\")"
+      },
+      {
+        "line": 929,
+        "text": "    if not (is_admin or owner == user_id):"
+      },
+      {
+        "line": 930,
+        "text": "        raise AuthoringError(\"resource_access_denied\", \"baseline is not owned by the caller\")"
+      },
+      {
+        "line": 931,
+        "text": ""
+      },
+      {
+        "line": 932,
+        "text": "    runtime_mode = str(row.get(\"runtime_mode\") or \"default\")"
+      },
+      {
+        "line": 933,
+        "text": "    input_schema = loads_json(row.get(\"input_schema_json\"), {}) or {}"
+      },
+      {
+        "line": 934,
+        "text": "    output_schema = loads_json(row.get(\"output_schema_json\"), {}) or {}"
+      }
+    ]
+  }
+}
