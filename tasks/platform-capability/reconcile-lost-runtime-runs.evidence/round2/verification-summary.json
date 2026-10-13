@@ -1,0 +1,48 @@
+{
+  "verdict": "READY",
+  "pg": {
+    "mode": "pg",
+    "modules": 2,
+    "executed": 37,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "success": true,
+    "duration_seconds": 0.316
+  },
+  "unit": {
+    "mode": "unit",
+    "modules": 21,
+    "executed": 281,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "success": true,
+    "duration_seconds": 3.628
+  },
+  "acceptance": {
+    "mode": "acceptance",
+    "modules": 293,
+    "executed": 3041,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "success": true,
+    "groups": 141,
+    "duration_seconds": 863.305
+  },
+  "frontend": {
+    "files": 7,
+    "tests": 37,
+    "failures": 0,
+    "skipped": 0
+  },
+  "checks": {
+    "unchanged_existing_groups": 140,
+    "appended_groups": [
+      "lost_runtime_runs_stale_closure"
+    ],
+    "source_hashes_unchanged": 8
+  },
+  "diff_check": true
+}

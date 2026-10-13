@@ -1,0 +1,500 @@
+流程精确调用合同与显式JSON文本交接：19 项
+普通能力内容发布契约与二进制保真：35 项
+创建助手资格题现行平台合法性与六项门禁：11 项
+文字结果交付与内部错误隔离：9 项
+文字答案引用与零依据底线：17 项
+解析页覆盖：20 项
+实体属性检索：36 项
+工具循环与收尾输出上限：77 项
+逐对象分组与失败隔离：23 项
+子运行依据权威：9 项
+两类依据与伪引用：58 项
+导出软截断与中文表头：13 项
+绑定写入读回：22 项
+统一逐项调度与新流程边界：54 项
+病历默认材料与同一智能体补读：140 项
+创建助手资料与表格关联：22 项
+绑定文档整理与章节续读：50 项
+运行心跳不阻塞运行：1 项
+最后回复必须是完整结果：1 项
+总体逐项一致与委派审核者发布绑定：11 项
+表题页眉过滤与跨页续表：4 项
+空批恢复与审计字段导出回归：7 项
+新增真实验收场景 mock 自测：5 项
+文档按章节独立整理与宿主汇总：53 项
+病历逐项合同与唯一依据出口：70 项
+范围附注与对象单元格引用：64 项
+病历逐药独立调用、草稿试跑与父子收尾：53 项
+父调度统一失败隔离与病历工具参数修正：8 项
+中间机运行期DDL、StateGraph、路由与问答契约回归：17 项
+表格逐项合同冻结交付与封存投影：32 项
+中间机复测范围冻结、核查政策、自包含合同与合格路由：23 项
+病历医嘱覆盖冲突与一次具体纠正：10 项
+聊天恢复身份边界与旧行停止后台重派发：10 项
+流程目录投影与空工具名执行前纠正：10 项
+不可信表格修复入口与解析提示一致：56 项
+院内快照原件与读入：48 项
+旧 PDF 原件身份转录事实运行及来源隔离回归：318 项
+院内快照查阅与扫描：12 项
+逐项未见问题依据选择与结论理由标签校验：9 项
+逐项依据缺口与引用拒绝一次纠正：8 项
+院内快照字段与用药覆盖：25 项
+院内快照绑定与引用闭环：43 项
+院内病案叙述抽取启用与同版升级：5 项
+院内 full 叙述用药字段来源与消费闭环：5 项
+持久创作表单 PR1 owner CAS 文件引用与幂等迁移：37 项
+启动DDL与鉴权事务锁链：18 项
+流程卡片DTO与确定性编译及平台问题映射：35 项
+内容发布普通能力PR2精确版本导出与闭包：33 项
+创建能力批注合同、UTF-16定位与宿主固定规则：74 项
+内容发布普通能力PR3草稿安装知识复用与安全升级：40 项
+用户原文确定性编译 PR2 与三类处理合同幂等恢复：31 项
+创建能力样例表头、三类输入合同与依赖分层：44 项
+流程模式PR3共用持久表单Apply元数据可逆投影与精确版本往返：29 项
+二进制继承 PR1 宿主完整清单冻结与原 bytes 合并：22 项
+普通能力精确版本目录下载与两处界面展示：12 项
+创建能力填写页 PR3 DOM 保存恢复和清单核对：1 项
+创建能力填写页脚本原文件上传边界 PR3：7 项
+创建能力PR3精确目标分析、临时CAS状态与取消审计：40 项
+资料问答六分钟时限与分原因失败提示：9 项
+AI批注PR4已保存表单API与确定性生成复查：29 项
+全文检索泛词候选粗筛、300份范围性能与阶段失败：13 项
+二进制继承 PR2 精确基线完整继承与正式Apply故障恢复：22 项
+内容发布普通能力PR4目标证明正式发布批量重绑与恢复：43 项
+创建能力PR4试跑指针精确版本恢复与既有发布门和离线DOM：6 项
+创建能力PR5精确版本详情运行权限与默认入口：16 项
+一份材料对象原文逐字依据与资料引用边界：17 项
+流程模式 PR4 共用填写页卡片设计稿与精确发布返回 DOM：1 项
+内容发布普通能力PR5页面接线与验证机验收脚本：16 项
+病历合并第4步只读迁移准备与运行版本冻结：10 项
+深度检索动作越界恢复、受控反馈与证据审查：5 项
+模型容量、规模预算、三类收尾和完成度：25 项
+额度审查修复：病历全量分页与旧材料容量钳制：28 项
+AI批注PR5能力模式原文高亮安全与离线前端：1 项
+说明书标题结构、章节召回与顺序补读：23 项
+说明书章节审查修复：9 项
+AI批注真实模型输出安全分类与失败文案：6 项
+AI批注越栏逐条丢弃与引文校验边界：7 项
+深度检索解释后隔离复核出站契约回归：1 项
+内部轮询日志降噪与生产日志保留：8 项
+性能计时预热三次最小值与原阈值失败保护：5 项
+深度检索生成器投影PR2冻结表示与独立复核保真：12 项
+深度检索Query复核预留执行复用与字节等价：3 项
+深度检索A4泛指范围与具体来源边界：9 项
+PACK-PR1逐项小包声明内容纯校验与内部冻结默认不执行：139 项
+逐对象并发预算上下文与冻结派发同源：11 项
+深度检索复核预留形状精确字节分解：6 项
+流程模式 PR5 真实分步结果精确快照发布确认与离线DOM：14 项
+BIN-PR3表单原bytes落目录、显式文件操作及离线DOM：14 项
+深度检索父级继续补证据收尾：3 项
+深度检索工具截止后的技术收尾与完成收据：4 项
+PACK-PR2a 范围合同、有界原文批判、旧fanout与恢复：21 项
+深度检索 Find 文档相关性前置与续查推进：6 项
+Deep retrieval Host partial closeout with open tasks：11 项
+深度检索宿主结束后任务未完成展示与离线DOM：2 项
+范围原文行与实际发送窗接线回归：9 项
+AI批注用户可见栏目引用与中文正文及离线DOM：11 项
+流程发布后详情精确记录输入说明与发布反馈：6 项
+创建流程桌面走查：合法接线、流程输入和发布时刻读取：6 项
+能力随附文件原字节上传、不自动入库与资料库中性状态：7 项
+OCR页批有界并发、持久化进度、取消与桌面显示：11 项
+模型前缀复用审计：11 项
+ocr_call_timing_and_resource_copy：1 项
+PACK-PR2 executor and source-bound packets：31 项
+ocr_table_repair_concurrency：10 项
+PACK-PR2 submission containers and frozen object ownership：5 项
+逐项小包宿主资料检索与实际交付：11 项
+packet-pr3b-query-cite-prefix：5 项
+packet-plain-original-query：5 项
+聊天能力选用校验失败恢复与资料问答隔离：7 项
+packet-record-context-originals：12 项
+聊天能力输入绑定原始请求：9 项
+packet-issue-partial-reference-gate：7 项
+packet-table-headers-context-query：8 项
+PPI现行循环宿主结束回归：5 项
+聊天贴入内容直接问答：5 项
+chat_pasted_content_matrix：3 项
+BIN-PR4文件发布详情挂载与内容导出一致性：21 项
+chat_pasted_content_followups：12 项
+内容发布表单配置默认值与真实目标安装：8 项
+批量表格普通用户体验与旧PPI导出回归：22 项
+title_selection_and_child_runs：46 项
+本院规则接现行逐项点评：17 项
+测试稳定性与样板管理员归档保持：31 项
+明确点名章节的归属复核与整章覆盖：33 项
+skill-trial-defects：13 项
+selected_skill_deterministic_run：12 项
+ui_walkthrough_create_use：6 项
+library_file_picker_folder_list：5 项
+资料库批量资料类型修改与依据选择提示：10 项
+能力专属对话流式运行状态与附件接收清理：5 项
+能力入口首条发送与未接收草稿保留：1 项
+多运行实例域任务归属与旧任务兼容：12 项
+深度检索稳定性：原样修订安全部分交付与点名多文档Find无进展：12 项
+入口权限与安装版本读取：9 项
+资料库与管理入口定位及失败反馈：1 项
+对话入口同名能力、失败重试与专属会话边界：3 项
+能力继续编辑回最新表单：14 项
+创作编辑入口收尾回归：2 项
+内容发布增量改名与备份恢复脚本：23 项
+运行时丢失轮次的实例归属宽限终态与日志收敛：21 项
+test_bad_encoding_target_key_shape_and_resource_sources (tests.unit.test_workflow_v2_call_contract.EncodingValidation.test_bad_encoding_target_key_shape_and_resource_sources) ... ok
+test_encoding_changes_semantic_hash_and_normalization_preserves_it (tests.unit.test_workflow_v2_call_contract.EncodingValidation.test_encoding_changes_semantic_hash_and_normalization_preserves_it) ... ok
+test_explicit_object_and_known_list_pass (tests.unit.test_workflow_v2_call_contract.EncodingValidation.test_explicit_object_and_known_list_pass) ... ok
+test_known_object_requires_declaration (tests.unit.test_workflow_v2_call_contract.EncodingValidation.test_known_object_requires_declaration) ... ok
+test_source_type_bridge_is_narrow (tests.unit.test_workflow_v2_call_contract.EncodingValidation.test_source_type_bridge_is_narrow) ... ok
+test_unknown_path_passes_but_bad_ref_does_not (tests.unit.test_workflow_v2_call_contract.EncodingValidation.test_unknown_path_passes_but_bad_ref_does_not) ... ok
+test_encounter_branch_encodes_only_declared_text_and_keeps_resource_native (tests.unit.test_workflow_v2_call_contract.EncounterTextEncoding.test_encounter_branch_encodes_only_declared_text_and_keeps_resource_native) ... ok
+test_discovery_refusal_exposes_no_version_content (tests.unit.test_workflow_v2_call_contract.ExactContract.test_discovery_refusal_exposes_no_version_content) ... ok
+test_exact_resolver_refusal_has_stable_code_without_details (tests.unit.test_workflow_v2_call_contract.ExactContract.test_exact_resolver_refusal_has_stable_code_without_details) ... ok
+test_exact_version_label_raw_type_and_nullable_public_outputs (tests.unit.test_workflow_v2_call_contract.ExactContract.test_exact_version_label_raw_type_and_nullable_public_outputs) ... ok
+test_missing_contract_is_not_invented (tests.unit.test_workflow_v2_call_contract.ExactContract.test_missing_contract_is_not_invented) ... ok
+test_wrong_pin_and_external_write_rejected (tests.unit.test_workflow_v2_call_contract.ExactContract.test_wrong_pin_and_external_write_rejected) ... ok
+test_exact_unpublished_acl_not_ready_and_wrong_profile_rejected (tests.unit.test_workflow_v2_call_contract.ResolverGates.test_exact_unpublished_acl_not_ready_and_wrong_profile_rejected) ... ok
+test_executor_uses_exact_child_text_and_preserves_resolved_value (tests.unit.test_workflow_v2_call_contract.RuntimeEncoding.test_executor_uses_exact_child_text_and_preserves_resolved_value) ... ok
+test_json_raw_values_and_source_metadata_unchanged (tests.unit.test_workflow_v2_call_contract.RuntimeEncoding.test_json_raw_values_and_source_metadata_unchanged) ... ok
+test_null_scalar_and_nested_resources_rejected (tests.unit.test_workflow_v2_call_contract.RuntimeEncoding.test_null_scalar_and_nested_resources_rejected) ... ok
+test_old_pin_and_latest_contract_never_mix (tests.unit.test_workflow_v2_call_contract_pg.ExactContractPG.test_old_pin_and_latest_contract_never_mix) ... ok
+test_unready_exact_pin_is_not_replaced_by_ready_latest (tests.unit.test_workflow_v2_call_contract_pg.ExactContractPG.test_unready_exact_pin_is_not_replaced_by_ready_latest) ... ok
+test_withdrawn_exact_version_and_current_acl_changes_refuse (tests.unit.test_workflow_v2_call_contract_pg.ExactContractPG.test_withdrawn_exact_version_and_current_acl_changes_refuse) ... ok
+test_archive_quotas (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_archive_quotas) ... ok
+test_binary_pdf_xlsx_png_and_null_bytes_roundtrip (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_binary_pdf_xlsx_png_and_null_bytes_roundtrip) ... ok
+test_bundle_forbidden_declaration_rejected (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_bundle_forbidden_declaration_rejected) ... ok
+test_capability_required_and_target_advertises_complete_pr4_owner (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_capability_required_and_target_advertises_complete_pr4_owner) ... ok
+test_deep_header_requires_matching_original_bundle (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_deep_header_requires_matching_original_bundle) ... ok
+test_dependency_version_mismatch_and_missing_packaged_dependency (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_dependency_version_mismatch_and_missing_packaged_dependency) ... ok
+test_environment_file_and_literal_credential_are_rejected (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_environment_file_and_literal_credential_are_rejected) ... ok
+test_extra_missing_or_changed_original_bundle_rejected (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_extra_missing_or_changed_original_bundle_rejected) ... ok
+test_inner_hash_checked_even_with_valid_outer_checksums (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_inner_hash_checked_even_with_valid_outer_checksums) ... ok
+test_missing_inner_files_bad_json_unknown_field_and_prefix_overlap (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_missing_inner_files_bad_json_unknown_field_and_prefix_overlap) ... ok
+test_offline_and_backend_use_identical_rules_in_standalone_delivery (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_offline_and_backend_use_identical_rules_in_standalone_delivery) ... ok
+test_paths_symlink_duplicates_and_transport_tampering (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_paths_symlink_duplicates_and_transport_tampering) ... ok
+test_repo_validator_never_imports_code_from_supplied_delivery_data (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_repo_validator_never_imports_code_from_supplied_delivery_data) ... ok
+test_selection_schema_and_old_family_are_unchanged (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_selection_schema_and_old_family_are_unchanged) ... ok
+test_source_provenance_rejects_paths_credentials_and_old_proof (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_source_provenance_rejects_paths_credentials_and_old_proof) ... ok
+test_arbitrary_frontmatter_and_uuids_in_body_remain_content (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_arbitrary_frontmatter_and_uuids_in_body_remain_content) ... ok
+test_batch_intent_entry_map_without_erasing_dependency_version (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_batch_intent_entry_map_without_erasing_dependency_version) ... ok
+test_behavior_changes_always_change_hash (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_behavior_changes_always_change_hash) ... ok
+test_binding_semantics_and_order (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_binding_semantics_and_order) ... ok
+test_default_shell_never_normalizes_and_missing_proof_preserves_it (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_default_shell_never_normalizes_and_missing_proof_preserves_it) ... ok
+test_exact_deep_agent_shell_is_removed_once_with_proof (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_exact_deep_agent_shell_is_removed_once_with_proof) ... ok
+test_forbidden_model_provider_credentials_and_external_dependencies (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_forbidden_model_provider_credentials_and_external_dependencies) ... ok
+test_host_ids_times_and_derived_patterns_do_not_drift (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_host_ids_times_and_derived_patterns_do_not_drift) ... ok
+test_incomplete_or_unrelated_batch_dependency_is_rejected (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_incomplete_or_unrelated_batch_dependency_is_rejected) ... ok
+test_known_kb_references_map_and_dependency_content_is_versioned (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_known_kb_references_map_and_dependency_content_is_versioned) ... ok
+test_logical_reference_does_not_rewrite_body_or_unknown_config (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_logical_reference_does_not_rewrite_body_or_unknown_config) ... ok
+test_missing_fields_and_unsupported_profiles_fail (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_missing_fields_and_unsupported_profiles_fail) ... ok
+test_only_terminal_lf_is_normalized (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_only_terminal_lf_is_normalized) ... ok
+test_unknown_fields_including_false_and_skill_meta_are_not_erased (tests.unit.test_general_skill_release_codec.GeneralSkillProjectionTests.test_unknown_fields_including_false_and_skill_meta_are_not_erased) ... ok
+test_hashes_are_deterministic_and_asset_order_independent (tests.unit.test_content_release_contract.ContentReleaseContractTests.test_hashes_are_deterministic_and_asset_order_independent) ... ok
+test_manifest_rejects_dependency_that_is_not_a_packaged_asset (tests.unit.test_content_release_contract.ContentReleaseContractTests.test_manifest_rejects_dependency_that_is_not_a_packaged_asset) ... ok
+test_rejects_compression_bomb (tests.unit.test_content_release_contract.ContentReleaseContractTests.test_rejects_compression_bomb) ... ok
+test_rejects_unsupported_family_and_duplicate_asset_key (tests.unit.test_content_release_contract.ContentReleaseContractTests.test_rejects_unsupported_family_and_duplicate_asset_key) ... ok
+test_rejects_zip_slip_unknown_files_symlink_and_tamper (tests.unit.test_content_release_contract.ContentReleaseContractTests.test_rejects_zip_slip_unknown_files_symlink_and_tamper) ... ok
+test_valid_archive_extracts_with_private_permissions (tests.unit.test_content_release_contract.ContentReleaseContractTests.test_valid_archive_extracts_with_private_permissions) ... ok
+test_baseline_is_accepted_by_current_session_and_compiler (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_baseline_is_accepted_by_current_session_and_compiler) ... ok
+test_create_and_revise_branch_shape_is_accepted (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_create_and_revise_branch_shape_is_accepted) ... ok
+test_dry_run_never_writes_attempt_audit (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_dry_run_never_writes_attempt_audit) ... ok
+test_frozen_six_case_suite_and_manual_failure_record_are_unchanged (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_frozen_six_case_suite_and_manual_failure_record_are_unchanged) ... ok
+test_inventory_selection_uses_selectable_exact_published_text_skill (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_inventory_selection_uses_selectable_exact_published_text_skill) ... ok
+test_only_explicit_refusal_counts_as_conversation_rejection (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_only_explicit_refusal_counts_as_conversation_rejection) ... ok
+test_record_mode_preserves_attempt_audit (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_record_mode_preserves_attempt_audit) ... ok
+test_retired_reasoning_node_is_still_rejected (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_retired_reasoning_node_is_still_rejected) ... ok
+test_skill_case_uses_production_owner_and_validator (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_skill_case_uses_production_owner_and_validator) ... ok
+test_skill_without_finalize_still_fails (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_skill_without_finalize_still_fails) ... ok
+test_unknown_published_dependency_is_rejected (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_unknown_published_dependency_is_rejected) ... ok
+test_backend_lost_after_advertising_does_not_send_internal_error_to_model (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_backend_lost_after_advertising_does_not_send_internal_error_to_model) ... ok
+test_dispatch_rejects_unadvertised_file_call_without_starting_backend (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_dispatch_rejects_unadvertised_file_call_without_starting_backend) ... ok
+test_empty_tool_list_never_falls_back_to_file_tools (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_empty_tool_list_never_falls_back_to_file_tools) ... ok
+test_exact_version_result_declaration_reaches_runtime (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_exact_version_result_declaration_reaches_runtime) ... ok
+test_file_delivery_retains_tools_and_artifact (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_file_delivery_retains_tools_and_artifact) ... ok
+test_shared_general_prompt_constrains_source_based_judgments (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_shared_general_prompt_constrains_source_based_judgments) ... ok
+test_text_delivery_has_only_host_tools_with_or_without_backend (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_text_delivery_has_only_host_tools_with_or_without_backend) ... ok
+test_text_v3_completion_also_restricts_tools (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_text_v3_completion_also_restricts_tools) ... ok
+test_unavailable_backend_removes_file_tools_and_keeps_diagnostics_out_of_body (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_unavailable_backend_removes_file_tools_and_keeps_diagnostics_out_of_body) ... ok
+test_captured_after_answer_zero_citations_is_manual (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_captured_after_answer_zero_citations_is_manual) ... ok
+test_captured_before_answer_preserves_verified_finding (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_captured_before_answer_preserves_verified_finding) ... ok
+test_declared_evidence_requirement_applies_even_without_search_tool (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_declared_evidence_requirement_applies_even_without_search_tool) ... ok
+test_default_agent_does_not_acquire_skill_qa_floor (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_default_agent_does_not_acquire_skill_qa_floor) ... ok
+test_file_token_contract_is_unchanged (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_file_token_contract_is_unchanged) ... ok
+test_greeting_or_gap_notice_cannot_hide_a_substantive_answer (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_greeting_or_gap_notice_cannot_hide_a_substantive_answer) ... ok
+test_inline_prompt_requires_title_page_verbatim_and_source_marker (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_inline_prompt_requires_title_page_verbatim_and_source_marker) ... ok
+test_marker_or_locator_without_verbatim_text_is_not_enough (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_marker_or_locator_without_verbatim_text_is_not_enough) ... ok
+test_original_question_cannot_support_uncited_positive_answer (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_original_question_cannot_support_uncited_positive_answer) ... ok
+test_positive_answer_with_verbatim_quote_uses_shared_matcher (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_positive_answer_with_verbatim_quote_uses_shared_matcher) ... ok
+test_record_only_table_findings_keep_existing_semantics (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_record_only_table_findings_keep_existing_semantics) ... ok
+test_runtime_verbatim_answer_is_verified_without_files (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_runtime_verbatim_answer_is_verified_without_files) ... ok
+test_short_greetings_and_no_answer_statuses_are_not_judgments (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_short_greetings_and_no_answer_statuses_are_not_judgments) ... ok
+test_structured_result_keeps_item_semantics (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_structured_result_keeps_item_semantics) ... ok
+test_ten_successful_searches_without_visible_quotes_is_manual (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_ten_successful_searches_without_visible_quotes_is_manual) ... ok
+test_unbound_general_answer_keeps_existing_semantics (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_unbound_general_answer_keeps_existing_semantics) ... ok
+test_wrong_page_and_fabricated_quote_remain_manual (tests.unit.test_text_answer_citation_floor.TextAnswerCitationFloorTests.test_wrong_page_and_fabricated_quote_remain_manual) ... ok
+test_native_parse_retains_every_nonblank_fixture_page (tests.unit.test_platform_acceptance.SyntheticDocumentAcceptance.test_native_parse_retains_every_nonblank_fixture_page) ... ok
+test_repository_table_fixture_groups_preserve_source_coordinates (tests.unit.test_platform_acceptance.SyntheticDocumentAcceptance.test_repository_table_fixture_groups_preserve_source_coordinates) ... ok
+test_audit_reports_blank_missing_and_cross_page_table_without_body (tests.unit.test_kb_page_coverage.PageCoverageAuditTests.test_audit_reports_blank_missing_and_cross_page_table_without_body) ... ok
+test_real_test_database_page_failure_upsert (tests.unit.test_kb_page_coverage.PageCoverageAuditTests.test_real_test_database_page_failure_upsert) ... ok
+test_current_admission_keeps_source_bound_table_despite_native_text_difference (tests.unit.test_kb_page_coverage.PageCoverageTests.test_current_admission_keeps_source_bound_table_despite_native_text_difference) ... ok
+test_empty_provider_slot_is_failed_but_true_blank_is_not (tests.unit.test_kb_page_coverage.PageCoverageTests.test_empty_provider_slot_is_failed_but_true_blank_is_not) ... PDF page coverage retry failed: page=2
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/document_parse_orchestrator_service.py", line 817, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: empty response
+ok
+test_failed_page_receipt_is_persisted (tests.unit.test_kb_page_coverage.PageCoverageTests.test_failed_page_receipt_is_persisted) ... PDF page coverage retry failed: page=2
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/document_parse_orchestrator_service.py", line 817, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: still lost
+ok
+test_fast_strategy_never_transmits_for_page_repair (tests.unit.test_kb_page_coverage.PageCoverageTests.test_fast_strategy_never_transmits_for_page_repair) ... ok
+test_final_ir_loss_is_warned_even_when_raw_parse_had_content (tests.unit.test_kb_page_coverage.PageCoverageTests.test_final_ir_loss_is_warned_even_when_raw_parse_had_content) ... PDF page coverage retry failed: page=2
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/document_parse_orchestrator_service.py", line 817, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: still lost
+ok
+test_image_content_unit_does_not_require_text (tests.unit.test_kb_page_coverage.PageCoverageTests.test_image_content_unit_does_not_require_text) ... ok
+test_legacy_alignment_quarantine_is_detected_after_filtering (tests.unit.test_kb_page_coverage.PageCoverageTests.test_legacy_alignment_quarantine_is_detected_after_filtering) ... PDF page coverage retry failed: page=2
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/document_parse_orchestrator_service.py", line 817, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: no recovery
+ok
+test_merged_table_counts_every_physical_fragment (tests.unit.test_kb_page_coverage.PageCoverageTests.test_merged_table_counts_every_physical_fragment) ... ok
+test_nearly_blank_scan_is_blank_but_nonempty_image_vector_and_annotation_are_not (tests.unit.test_kb_page_coverage.PageCoverageTests.test_nearly_blank_scan_is_blank_but_nonempty_image_vector_and_annotation_are_not) ... ok
+test_ocr_page_limit_cannot_be_bypassed_by_coverage_repair (tests.unit.test_kb_page_coverage.PageCoverageTests.test_ocr_page_limit_cannot_be_bypassed_by_coverage_repair) ... ok
+test_pdf_page_omitted_entirely_is_retried_without_page_shift (tests.unit.test_kb_page_coverage.PageCoverageTests.test_pdf_page_omitted_entirely_is_retried_without_page_shift) ... ok
+test_post_ir_repair_rebuilds_all_derived_layers (tests.unit.test_kb_page_coverage.PageCoverageTests.test_post_ir_repair_rebuilds_all_derived_layers) ... ok
+test_retry_recovers_text_structure_and_original_page_mapping_together (tests.unit.test_kb_page_coverage.PageCoverageTests.test_retry_recovers_text_structure_and_original_page_mapping_together) ... ok
+test_text_only_retry_does_not_claim_structured_recovery (tests.unit.test_kb_page_coverage.PageCoverageTests.test_text_only_retry_does_not_claim_structured_recovery) ... ok
+test_total_ir_content_loss_is_failed_instead_of_partial_success (tests.unit.test_kb_page_coverage.PageCoverageTests.test_total_ir_content_loss_is_failed_instead_of_partial_success) ... PDF page coverage retry failed: page=1
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/document_parse_orchestrator_service.py", line 817, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: all lost
+PDF page coverage retry failed: page=2
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/document_parse_orchestrator_service.py", line 817, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/document_parse_orchestrator_service.py", line 817, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: all lost
+ok
+test_unconfigured_ocr_records_failure_without_remote_attempt (tests.unit.test_kb_page_coverage.PageCoverageTests.test_unconfigured_ocr_records_failure_without_remote_attempt) ... ok
+test_entity_attribute_top_k_uses_real_postgres_ranking (tests.unit.test_platform_acceptance.RetrievalAcceptance.test_entity_attribute_top_k_uses_real_postgres_ranking) ... ok
+test_committed_closeout_is_source_safe_and_does_not_overclaim (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledHybridCloseoutTest.test_committed_closeout_is_source_safe_and_does_not_overclaim) ... ok
+test_cross_context_semantic_hit_is_filtered_but_lexical_survives (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledHybridRoutingTest.test_cross_context_semantic_hit_is_filtered_but_lexical_survives) ... ok
+test_distilled_and_ordinary_docs_use_separate_semantic_paths (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledHybridRoutingTest.test_distilled_and_ordinary_docs_use_separate_semantic_paths) ... ok
+test_linearrag_enrichment_drops_non_searchable_distilled_doc (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledHybridRoutingTest.test_linearrag_enrichment_drops_non_searchable_distilled_doc) ... ok
+test_linearrag_graph_hits_pass_through_shared_strict_filter (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledHybridRoutingTest.test_linearrag_graph_hits_pass_through_shared_strict_filter) ... ok
+test_semantic_failure_degrades_to_lexical_results (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledHybridRoutingTest.test_semantic_failure_degrades_to_lexical_results) ... ok
+test_v2_hit_without_projection_asset_fails_closed_but_legacy_survives (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledHybridRoutingTest.test_v2_hit_without_projection_asset_fails_closed_but_legacy_survives) ... ok
+test_generic_kb_semantic_search_excludes_distilled_projection_points (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledSemanticSearchTest.test_generic_kb_semantic_search_excludes_distilled_projection_points) ... ok
+test_qdrant_is_only_a_locator_and_hits_are_hydrated_from_pg (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledSemanticSearchTest.test_qdrant_is_only_a_locator_and_hits_are_hydrated_from_pg) ... ok
+test_superseded_doc_ids_are_rejected_before_qdrant (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledSemanticSearchTest.test_superseded_doc_ids_are_rejected_before_qdrant) ... ok
+test_embedding_identity_requires_revision_and_changes_with_revision (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledVectorContractTest.test_embedding_identity_requires_revision_and_changes_with_revision) ... ok
+test_health_counts_only_current_identity (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledVectorContractTest.test_health_counts_only_current_identity) ... ok
+test_identity_aware_count_filters_projection_kind_and_identity (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledVectorContractTest.test_identity_aware_count_filters_projection_kind_and_identity) ... ok
+test_strict_upsert_rejects_bad_vector_shapes_and_non_finite_values (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledVectorContractTest.test_strict_upsert_rejects_bad_vector_shapes_and_non_finite_values) ... ok
+test_strict_upsert_rejects_non_remote_embedding_statuses (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledVectorContractTest.test_strict_upsert_rejects_non_remote_embedding_statuses) ... ok
+test_strict_upsert_writes_identity_bound_deterministic_point (tests.unit.test_distilled_skill_hybrid_retrieval.DistilledVectorContractTest.test_strict_upsert_writes_identity_bound_deterministic_point) ... ok
+test_collection_scope_filters_readable_docs (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_collection_scope_filters_readable_docs) ... ok
+test_default_agent_augments_query_from_frozen_user_message (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_default_agent_augments_query_from_frozen_user_message) ... ok
+test_default_agent_degraded_hits_remain_grounded_success (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_default_agent_degraded_hits_remain_grounded_success) ... Building prefix dict from the default dictionary ...
+Loading model from cache /var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/jieba.cache
+Loading model cost 0.214 seconds.
+Prefix dict has been built successfully.
+ok
+test_default_agent_freezes_90_18_10_5_and_mints_only_visible_hits (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_default_agent_freezes_90_18_10_5_and_mints_only_visible_hits) ... ok
+test_default_agent_returns_raw_candidates_and_allows_one_search (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_default_agent_returns_raw_candidates_and_allows_one_search) ... ok
+test_default_agent_timeout_is_error_not_empty_success (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_default_agent_timeout_is_error_not_empty_success) ... ok
+test_dispatch_caps_top_k_and_formats_hits (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_dispatch_caps_top_k_and_formats_hits) ... ok
+test_dispatch_citation_and_token_use_gateway_authoritative_renamed_title (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_dispatch_citation_and_token_use_gateway_authoritative_renamed_title) ... ok
+test_display_copy_is_tier_aware_only_for_default_agent_dual_layer_search (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_display_copy_is_tier_aware_only_for_default_agent_dual_layer_search) ... ok
+test_empty_query_returns_empty_payload (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_empty_query_returns_empty_payload) ... ok
+test_gateway_result_is_not_replaced_by_local_rescue (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_gateway_result_is_not_replaced_by_local_rescue) ... ok
+test_hybrid_delivery_mints_host_receipts_and_floor_uses_only_served_span (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_hybrid_delivery_mints_host_receipts_and_floor_uses_only_served_span) ... ok
+test_local_lexical_and_table_rescue_symbols_are_removed (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_local_lexical_and_table_rescue_symbols_are_removed) ... ok
+test_no_readable_docs_returns_none (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_no_readable_docs_returns_none) ... ok
+test_non_dual_layer_search_keeps_recall_budget_but_caps_model_evidence (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_non_dual_layer_search_keeps_recall_budget_but_caps_model_evidence) ... ok
+test_non_dual_layer_search_preserves_smaller_top_k (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_non_dual_layer_search_preserves_smaller_top_k) ... ok
+test_resolves_readable_docs_with_user_and_scope (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_resolves_readable_docs_with_user_and_scope) ... ok
+test_retrieval_exception_returns_error_payload (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_retrieval_exception_returns_error_payload) ... ok
+test_skill_searches_use_native_loop_budget_instead_of_hidden_three_search_cap (tests.unit.test_search_skill_kb_tool_builder.TestSearchSkillKbToolBuilder.test_skill_searches_use_native_loop_budget_instead_of_hidden_three_search_cap) ... ok
+test_duplicate_reads_fit_and_model_copies_retained_original_in_closing (tests.unit.test_tool_loop_repeat_finalize.ClosingContractTests.test_duplicate_reads_fit_and_model_copies_retained_original_in_closing) ... ok
+test_envelope_feedback_repairs_once_and_preserves_evidence_floor (tests.unit.test_tool_loop_repeat_finalize.ClosingContractTests.test_envelope_feedback_repairs_once_and_preserves_evidence_floor) ... ok
+test_short_original_compaction_never_grows_and_latest_stays_visible (tests.unit.test_tool_loop_repeat_finalize.ClosingContractTests.test_short_original_compaction_never_grows_and_latest_stays_visible) ... ok
+test_two_rejections_then_host_marks_missing_without_a_third_call (tests.unit.test_tool_loop_repeat_finalize.ClosingContractTests.test_two_rejections_then_host_marks_missing_without_a_third_call) ... ok
+test_different_queries_do_not_trigger_repeat_warning_or_guard (tests.unit.test_tool_loop_repeat_finalize.RepeatRuntimeTests.test_different_queries_do_not_trigger_repeat_warning_or_guard) ... ok
+test_no_submissions_remain_not_checked (tests.unit.test_tool_loop_repeat_finalize.RepeatRuntimeTests.test_no_submissions_remain_not_checked) ... ok
+test_repeat_guard_drains_checked_item_and_host_fills_rest (tests.unit.test_tool_loop_repeat_finalize.RepeatRuntimeTests.test_repeat_guard_drains_checked_item_and_host_fills_rest) ... ok
+test_compaction_keeps_cited_original_and_every_locator (tests.unit.test_skill_tool_loop_budget.BudgetTests.test_compaction_keeps_cited_original_and_every_locator) ... ok
+test_compression_keeps_prior_quote_and_token_original (tests.unit.test_skill_tool_loop_budget.BudgetTests.test_compression_keeps_prior_quote_and_token_original) ... ok
+test_protected_evidence_over_limit_fails_without_sending (tests.unit.test_skill_tool_loop_budget.BudgetTests.test_protected_evidence_over_limit_fails_without_sending) ... ok
+test_schemas_and_complete_transport_payload_are_admitted (tests.unit.test_skill_tool_loop_budget.BudgetTests.test_schemas_and_complete_transport_payload_are_admitted) ... ok
+test_time_reserve_closes_without_tools (tests.unit.test_skill_tool_loop_budget.BudgetTests.test_time_reserve_closes_without_tools) ... ok
+test_failed_finalization_has_explicit_failure_and_trace (tests.unit.test_skill_tool_loop_budget.DeepLoopTests.test_failed_finalization_has_explicit_failure_and_trace) ... ok
+test_finalized_and_normal_answers_use_same_evidence_floor (tests.unit.test_skill_tool_loop_budget.DeepLoopTests.test_finalized_and_normal_answers_use_same_evidence_floor) ... ok
+test_large_schema_stops_before_first_call (tests.unit.test_skill_tool_loop_budget.DeepLoopTests.test_large_schema_stops_before_first_call) ... ok
+test_round_limit_finalizes_instead_of_raising (tests.unit.test_skill_tool_loop_budget.DeepLoopTests.test_round_limit_finalizes_instead_of_raising) ... ok
+test_tool_limit_finalizes_and_keeps_task_trace (tests.unit.test_skill_tool_loop_budget.DeepLoopTests.test_tool_limit_finalizes_and_keeps_task_trace) ... ok
+test_final_citations_only_adopt_this_runs_host_receipt (tests.unit.test_skill_tool_loop_budget.NativeLoopTests.test_final_citations_only_adopt_this_runs_host_receipt) ... ok
+test_finalization_compacts_large_newest_result_preserving_receipt (tests.unit.test_skill_tool_loop_budget.NativeLoopTests.test_finalization_compacts_large_newest_result_preserving_receipt) ... ok
+test_finalization_failures_are_explicit_failed_nonempty_results (tests.unit.test_skill_tool_loop_budget.NativeLoopTests.test_finalization_failures_are_explicit_failed_nonempty_results) ... ok
+test_finalization_raises_small_round_output_cap (tests.unit.test_skill_tool_loop_budget.NativeLoopTests.test_finalization_raises_small_round_output_cap) ... ok
+test_finalized_and_normal_answers_have_same_validated_result (tests.unit.test_skill_tool_loop_budget.NativeLoopTests.test_finalized_and_normal_answers_have_same_validated_result) ... ok
+test_input_cap_mid_batch_closes_pairs_without_executing_more_tools (tests.unit.test_skill_tool_loop_budget.NativeLoopTests.test_input_cap_mid_batch_closes_pairs_without_executing_more_tools) ... ok
+test_input_cap_stops_tools_and_finalizes (tests.unit.test_skill_tool_loop_budget.NativeLoopTests.test_input_cap_stops_tools_and_finalizes) ... ok
+test_normal_empty_answer_is_never_success (tests.unit.test_skill_tool_loop_budget.NativeLoopTests.test_normal_empty_answer_is_never_success) ... ok
+test_round_cap_requires_a_toolless_final_answer (tests.unit.test_skill_tool_loop_budget.NativeLoopTests.test_round_cap_requires_a_toolless_final_answer) ... ok
+test_time_reserve_stops_native_loop_after_one_tool (tests.unit.test_skill_tool_loop_budget.NativeLoopTests.test_time_reserve_stops_native_loop_after_one_tool) ... ok
+test_tool_schema_is_counted_and_oversized_base_is_not_sent (tests.unit.test_skill_tool_loop_budget.NativeLoopTests.test_tool_schema_is_counted_and_oversized_base_is_not_sent) ... ok
+test_complete_serialized_payload_checked_before_post (tests.unit.test_skill_tool_loop_budget.TransportBudgetTests.test_complete_serialized_payload_checked_before_post) ... ok
+test_finalization_does_not_retry_a_provider_failure (tests.unit.test_skill_tool_loop_budget.TransportBudgetTests.test_finalization_does_not_retry_a_provider_failure) ... ok
+test_normal_request_timeout_preserves_finalization_reserve (tests.unit.test_skill_tool_loop_budget.TransportBudgetTests.test_normal_request_timeout_preserves_finalization_reserve) ... ok
+test_request_timeout_at_reserve_becomes_host_time_cap (tests.unit.test_skill_tool_loop_budget.TransportBudgetTests.test_request_timeout_at_reserve_becomes_host_time_cap) ... ok
+test_accumulator_acknowledges_replay_and_rejects_invalid_batch_atomically (tests.unit.test_table_output_truncation.TableOutputRecoveryTests.test_accumulator_acknowledges_replay_and_rejects_invalid_batch_atomically) ... ok
+test_broken_json_only_delivers_whole_rows_and_preserves_steps (tests.unit.test_table_output_truncation.TableOutputRecoveryTests.test_broken_json_only_delivers_whole_rows_and_preserves_steps) ... ok
+test_empty_invalid_schema_and_invalid_rows_remain_reviewable (tests.unit.test_table_output_truncation.TableOutputRecoveryTests.test_empty_invalid_schema_and_invalid_rows_remain_reviewable) ... ok
+test_failed_execution_keeps_its_failure_and_original_trace (tests.unit.test_table_output_truncation.TableOutputRecoveryTests.test_failed_execution_keeps_its_failure_and_original_trace) ... ok
+test_later_delivery_cannot_validate_an_earlier_undelivered_claim (tests.unit.test_table_output_truncation.TableOutputRecoveryTests.test_later_delivery_cannot_validate_an_earlier_undelivered_claim) ... ok
+test_36_pages_180_long_rows_fully_delivered_without_final_replay (tests.unit.test_table_output_truncation.TableOutputTruncationPG.test_36_pages_180_long_rows_fully_delivered_without_final_replay) ... ok
+test_budget_finalization_truncation_and_provider_error_preserve_batches (tests.unit.test_table_output_truncation.TableOutputTruncationPG.test_budget_finalization_truncation_and_provider_error_preserve_batches) ... ok
+test_budget_legacy_truncated_json_recovers_whole_rows (tests.unit.test_table_output_truncation.TableOutputTruncationPG.test_budget_legacy_truncated_json_recovers_whole_rows) ... ok
+test_invalid_and_truncated_final_keep_all_saved_rows (tests.unit.test_table_output_truncation.TableOutputTruncationPG.test_invalid_and_truncated_final_keep_all_saved_rows) ... Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Traceback (most recent call last):
+  File "<stdin>", line 12, in <module>
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/runner.py", line 217, in run
+    test(result)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/suite.py", line 84, in __call__
+    return self.run(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/suite.py", line 122, in run
+    test(result)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/suite.py", line 84, in __call__
+    return self.run(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/suite.py", line 122, in run
+    test(result)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/suite.py", line 84, in __call__
+    return self.run(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/suite.py", line 122, in run
+    test(result)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/case.py", line 678, in __call__
+    return self.run(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/case.py", line 623, in run
+    self._callTestMethod(testMethod)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/case.py", line 579, in _callTestMethod
+    if method() is not None:
+       ^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/tests/unit/test_table_output_truncation.py", line 203, in test_invalid_and_truncated_final_keep_all_saved_rows
+    result, _, book = self.run_book(final=final)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/tests/unit/test_table_output_truncation.py", line 178, in run_book
+    result = runtime.run_tool_runtime_agent(run_id=run,system_prompt=version['system_prompt'],
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/deep_agent_tool_runtime_service.py", line 5391, in run_tool_runtime_agent
+    batch_stop = loop_budget.stop_reason(messages, round_tool_schemas, llm_kwargs)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/tool_loop_budget.py", line 101, in stop_reason
+    if estimate_tokens(self.payload(messages, tools, kwargs)) > self.max_input:
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/material_blocks/run_budget.py", line 27, in estimate_tokens
+    return math.ceil(len(json.dumps(payload, ensure_ascii=False)) * 0.5) + 512
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/json/__init__.py", line 238, in dumps
+    **kw).encode(obj)
+          ^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/json/encoder.py", line 200, in encode
+    chunks = self.iterencode(o, _one_shot=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/json/encoder.py", line 258, in iterencode
+    return _iterencode(o, 0)
+           ^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/tests/support/isolated_redis.py", line 56, in handler
+    _previous(received, frame)
+KeyboardInterrupt
+Traceback (most recent call last):
+  File "<stdin>", line 4, in <module>
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/subprocess.py", line 550, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/subprocess.py", line 1201, in communicate
+    self.wait()
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/subprocess.py", line 1264, in wait
+    return self._wait(timeout=timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/subprocess.py", line 2053, in _wait
+    (pid, sts) = self._try_wait(0)
+                 ^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/subprocess.py", line 2011, in _try_wait
+    (pid, sts) = os.waitpid(self.pid, wait_flags)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/tests/support/isolated_redis.py", line 56, in handler
+    _previous(received, frame)
+KeyboardInterrupt

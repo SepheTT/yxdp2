@@ -1,0 +1,20 @@
+{
+  "referencing_modules": [
+    "tests.unit.test_agent_authoring_experimental_api",
+    "tests.unit.test_agent_controlled_excerpt_native_service",
+    "tests.unit.test_agent_runtime_phase6_chat_adapter",
+    "tests.unit.test_reconcile_lost_runtime_runs_pg",
+    "tests.unit.test_reconcile_stale_runtime_runs_pg",
+    "tests.unit.test_runtime_instance_job_ownership",
+    "tests.unit.test_runtime_reconciler_identity_pg",
+    "tests.unit.test_selected_skill_deterministic_run",
+    "tests.unit.test_source_continuation_freeze"
+  ],
+  "missing": [],
+  "launch_recovery": {
+    "cause": "multiprocessing spawn re-executed unguarded test launcher",
+    "fix": "guarded main entry",
+    "final_database": "fresh isolated *_test database",
+    "earlier_acceptance": "interrupted, not counted as passed"
+  }
+}

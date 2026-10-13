@@ -1,0 +1,28 @@
+test_active_start_lease_defers (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_active_start_lease_defers) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_exact_ten_minute_boundary_is_eligible (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_exact_ten_minute_boundary_is_eligible) ... ok
+test_foreign_instance_is_untouched (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_foreign_instance_is_untouched) ... ok
+test_heartbeat_changed_after_selection_is_rechecked_under_lock (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_heartbeat_changed_after_selection_is_rechecked_under_lock) ... ok
+test_host_attempt_mismatch_is_untouched (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_host_attempt_mismatch_is_untouched) ... ok
+test_missing_local_schema_is_unknown_ownership (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_missing_local_schema_is_unknown_ownership) ... ok
+test_missing_operation_index_row_does_not_infer_from_public_attempt (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_missing_operation_index_row_does_not_infer_from_public_attempt) ... ok
+test_new_owned_missing_turn_joins_background_retry_until_grace_expires (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_new_owned_missing_turn_joins_background_retry_until_grace_expires) ... ok
+test_normal_running_run_is_unchanged (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_normal_running_run_is_unchanged) ... ok
+test_not_found_during_message_projection_does_not_mean_run_lost (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_not_found_during_message_projection_does_not_mean_run_lost) ... ok
+test_owned_old_not_found_closes_turn_host_binding_and_stops_selection (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_owned_old_not_found_closes_turn_host_binding_and_stops_selection) ... ok
+test_previously_failed_binding_stays_failed_and_turn_converges (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_previously_failed_binding_stays_failed_and_turn_converges) ... ok
+test_real_terminal_projection_still_uses_committed_messages (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_real_terminal_projection_still_uses_committed_messages) ... ok
+test_recent_binding_start_defers (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_recent_binding_start_defers) ... ok
+test_recent_host_heartbeat_defers (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_recent_host_heartbeat_defers) ... ok
+test_recent_turn_heartbeat_defers (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_recent_turn_heartbeat_defers) ... ok
+test_recent_updated_at_defers_then_converges_without_failed_poll_refresh (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_recent_updated_at_defers_then_converges_without_failed_poll_refresh) ... ok
+test_terminal_message_failure_rolls_back_binding_host_and_turn (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_terminal_message_failure_rolls_back_binding_host_and_turn) ... ok
+test_unknown_exception_and_rejection_keep_full_traceback (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_unknown_exception_and_rejection_keep_full_traceback) ... ok
+test_unreachable_and_5xx_retry_without_tracebacks_or_activity_refresh (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_unreachable_and_5xx_retry_without_tracebacks_or_activity_refresh) ... ok
+test_wrong_session_membership_is_untouched (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_wrong_session_membership_is_untouched) ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 0.213s
+
+OK

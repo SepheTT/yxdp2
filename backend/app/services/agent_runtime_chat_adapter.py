@@ -18,9 +18,12 @@ from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
 from app.services.agent_model_gateway_service import ensure_route_binding
-from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
+from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError
 from app.services.agent_runtime_readiness_service import agent_runtime_readiness
-from app.services.agent_session_binding_service import provision_run, provision_session
+from app.services.agent_session_binding_service import (
+    provision_run, provision_session, lost_runtime_run_binding, log_runtime_run_deferred,
+    clear_runtime_run_deferred,
+)
 from app.services.default_agent_model_governance import (
     list_qualified_models,
     resolve_qualified_model,
@@ -978,12 +981,23 @@ def _reconcile_failed_host_run(
     )
 
 
-def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRuntimeNodeClient) -> dict[str, Any]:
+def _lost_runtime_run_binding(conn, *, turn: dict[str, Any], run_id: str) -> tuple[dict[str, Any], str] | None:
+    """Check live identity and both inactivity thresholds under row locks."""
+    if str(turn.get("runtime_run_id") or "") != run_id:
+        return None
+    session_id = str(turn.get("runtime_session_id") or "")
+    return lost_runtime_run_binding(conn, run_id=run_id, session_id=session_id, turns=[turn], now=_utc())
+
+
+def project_terminal_turn(
+    *, turn_id: str, lookup: dict[str, Any], node: AgentRuntimeNodeClient,
+    lost_runtime_run_id: str | None = None,
+) -> dict[str, Any]:
     with get_conn() as conn:
         turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
     if turn is None:
         raise AgentChatAdapterError("agent_chat_turn_not_found", status_code=404)
-    outcome = str(lookup.get("terminal_outcome") or "failed")
+    outcome = "failed" if lost_runtime_run_id else str(lookup.get("terminal_outcome") or "failed")
     runtime_run_id = str(turn.get("runtime_run_id") or "")
     runtime_session_id = str(turn.get("runtime_session_id") or "")
     attempt_id = str(lookup.get("attempt_id") or "")
@@ -1007,16 +1021,18 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
             )
             conn.commit()
             return result
-    epoch, committed = _all_committed_messages(node, runtime_session_id)
+    # A lost run/session cannot supply committed messages. Only a failed
+    # receipt is possible, with ownership/grace rechecked before any write.
+    epoch, committed = (int(turn.get("last_cursor_epoch") or 1), []) if lost_runtime_run_id else _all_committed_messages(node, runtime_session_id)
     final_item: dict[str, Any] | None = None
     completion: dict[str, Any] | None = None
-    error_code = ""
+    error_code = "agent_runtime_run_lost" if lost_runtime_run_id else ""
     if outcome == "succeeded":
         with get_conn() as conn:
             final_item, completion, error_code = _qualified_default_agent_projection(
                 conn, runtime_run_id=runtime_run_id, committed=committed,
             )
-    elif outcome == "failed":
+    elif outcome == "failed" and not lost_runtime_run_id:
         with get_conn() as conn:
             error_code = _controlled_protocol_incomplete_error(
                 conn, runtime_run_id=runtime_run_id,
@@ -1056,6 +1072,27 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
             )
             conn.commit()
             return result
+        if lost_runtime_run_id:
+            if str(locked.get("runtime_session_id") or "") != runtime_session_id:
+                return {"deferred": True}
+            eligible = _lost_runtime_run_binding(conn, turn=locked, run_id=lost_runtime_run_id)
+            if eligible is None:
+                # Keep a bound, newly observed failure eligible for the
+                # existing background projection retry, without extending grace.
+                if str(locked.get("runtime_run_id") or "") == lost_runtime_run_id:
+                    execute(conn, """UPDATE chat_agent_turns
+                        SET state='projection_failed',error_code='agent_chat_reconcile_failed'
+                        WHERE turn_id=%s""", (turn_id,))
+                    conn.commit()
+                return {"deferred": True}
+            binding, lost_reason = eligible
+            attempt_id = str(binding.get("attempt_id") or "")
+            execute(
+                conn,
+                """UPDATE agent_run_bindings SET state='failed',failed_at=COALESCE(failed_at,%s)
+                     WHERE run_id=%s AND state='active'""",
+                (_utc(), runtime_run_id),
+            )
         _reconcile_failed_host_run(
             conn,
             runtime_run_id=runtime_run_id,
@@ -1128,6 +1165,9 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
             ),
         )
         conn.commit()
+    if lost_runtime_run_id:
+        clear_runtime_run_deferred(runtime_run_id)
+        logger.info("agent_runtime_run_lost run_id=%s turn_id=%s reason=%s", runtime_run_id, turn_id, lost_reason)
     from app.services.chat_artifact_service import validate_knowledge_grounding
 
     grounding = validate_knowledge_grounding(
@@ -1192,7 +1232,23 @@ def reconcile_session(
                     lookup = dict(dispatched.get("node") or {})
                     counts["dispatched"] += 1
                 else:
-                    lookup = client.lookup_run(str(turn["runtime_run_id"]))
+                    try:
+                        lookup = client.lookup_run(str(turn["runtime_run_id"]))
+                    except AgentRuntimeNodeError as exc:
+                        if exc.code != "agent_runtime_node_not_found" or exc.status_code != 404 or not exc.reachable:
+                            raise
+                        result = project_terminal_turn(
+                            turn_id=str(turn["turn_id"]), lookup={}, node=client,
+                            lost_runtime_run_id=str(turn["runtime_run_id"]),
+                        )
+                        if not result.get("deferred"):
+                            counts["projected"] += 1
+                        else:
+                            counts["failed"] += 1
+                            log_runtime_run_deferred(logger, run_id=str(turn["runtime_run_id"]),
+                                turn_id=str(turn["turn_id"]), error_code=exc.code, state="missing")
+                        continue
+                clear_runtime_run_deferred(str(turn.get("runtime_run_id") or ""))
                 if lookup.get("engine_state") == "terminal":
                     project_terminal_turn(turn_id=str(turn["turn_id"]), lookup=lookup, node=client)
                     counts["projected"] += 1
@@ -1209,14 +1265,21 @@ def reconcile_session(
                         )
                         conn.commit()
                     counts["running"] += 1
-            except Exception:
-                logger.exception(
-                    "agent_chat_turn_projection_failed",
-                    extra={
-                        "turn_id": str(turn.get("turn_id") or ""),
-                        "runtime_run_id": str(turn.get("runtime_run_id") or ""),
-                    },
-                )
+            except Exception as exc:
+                known_failure = isinstance(exc, AgentRuntimeNodeError) and exc.code in {
+                    "agent_runtime_node_not_found", "agent_runtime_node_unreachable", "agent_runtime_node_server_error",
+                }
+                if known_failure:
+                    log_runtime_run_deferred(logger, run_id=str(turn.get("runtime_run_id") or ""),
+                        turn_id=turn.get("turn_id"), error_code=exc.code, state="projection_failed")
+                else:
+                    logger.exception(
+                        "agent_chat_turn_projection_failed",
+                        extra={
+                            "turn_id": str(turn.get("turn_id") or ""),
+                            "runtime_run_id": str(turn.get("runtime_run_id") or ""),
+                        },
+                    )
                 counts["failed"] += 1
                 with get_conn() as conn:
                     execute(
@@ -1226,9 +1289,9 @@ def reconcile_session(
                         # row, not the stale pre-dispatch snapshot. Unbound
                         # ordinary turns have no legal failed/terminal state.
                         """UPDATE chat_agent_turns SET state='projection_failed',error_code='agent_chat_reconcile_failed',
-                                  updated_at=%s WHERE turn_id=%s AND state<>'terminal'
+                                  updated_at=CASE WHEN %s THEN updated_at ELSE %s END WHERE turn_id=%s AND state<>'terminal'
                                   AND runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL""",
-                        (_utc(), turn["turn_id"]),
+                        (known_failure, _utc(), turn["turn_id"]),
                     )
                     conn.commit()
         return counts

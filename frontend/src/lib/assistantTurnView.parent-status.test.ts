@@ -112,6 +112,7 @@ for (const history of [false, true]) {
 
 for (const history of [false, true]) {
   for (const [code, hint] of [
+    ["agent_runtime_run_lost", "这次运行已中断，请重新发送"],
     ["agent_tool_deadline_expired_after_dispatch", "查资料超时"],
     ["agent_source_read_consumption_unknown", "资料读取未完成"],
     ["agent_finalizer_host_state_invalid", "资料读取未完成"],
