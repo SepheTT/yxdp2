@@ -215,6 +215,8 @@ export default function ContentReleasePage() {
   const [recoveryFiles, setRecoveryFiles] = useState<Record<string, Record<string, unknown> | null>>({ handoff: null, backup_receipt: null, restore_result: null });
 
   const [candidates, setCandidates] = useState<ContentReleaseCandidates | null>(null);
+  const [candidateError, setCandidateError] = useState("");
+  const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [selectedAssets, setSelectedAssets] = useState<Set<string>>(new Set());
   const [sourceQuery, setSourceQuery] = useState("");
   const [targetEnvironment, setTargetEnvironment] = useState("");
@@ -236,16 +238,31 @@ export default function ContentReleasePage() {
     }
   }, [deployment]);
 
+  async function loadCandidates() {
+    setLoadingCandidates(true); setCandidateError("");
+    try {
+      const value = await getContentReleaseCandidates();
+      setCandidates(value);
+      setTargetCommit((previous) => previous || value.suggested_target_git_commit || "");
+    } catch {
+      setCandidates(null);
+      setCandidateError("加载资产候选失败，可能是权限已变化或网络异常，请刷新重试。");
+    } finally { setLoadingCandidates(false); }
+  }
+
+  async function downloadAsset(path: string, filename: string, method?: "POST") {
+    setError(null);
+    try { await downloadContentAsset(path, filename, method); }
+    catch { setError("下载文件失败，可能是权限已变化或网络异常，请点击原下载按钮重试。"); }
+  }
+
   useEffect(() => {
     void refreshDeployment();
     const releaseId = localStorage.getItem(RELEASE_STORAGE_KEY);
     if (releaseId) {
       import("@/lib/api").then(({ getContentRelease }) => getContentRelease(releaseId).then(setSourceRelease).catch(() => localStorage.removeItem(RELEASE_STORAGE_KEY)));
     }
-    void getContentReleaseCandidates().then((value) => {
-      setCandidates(value);
-      setTargetCommit(value.suggested_target_git_commit || "");
-    }).catch(() => undefined);
+    void loadCandidates();
     // Initial hydration only; later refreshes are explicit or status-polled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -456,6 +473,7 @@ export default function ContentReleasePage() {
               <div className="border-b border-border px-5 py-4"><h2 className="font-semibold">选择本次完整资产</h2><p className="mt-1 text-sm text-muted-foreground">每次都生成完整目标状态；导回上次院内回执后，系统自动形成增量链。</p></div>
               <div className="space-y-5 p-5">
                 <div><Label htmlFor="source-asset-query">查找资产</Label><Input id="source-asset-query" className="mt-1.5" value={sourceQuery} onChange={(event) => setSourceQuery(event.target.value)} placeholder="输入名称、code 或资产标识；已选资产始终保留" /></div>
+                {loadingCandidates ? <p role="status">正在加载资产候选…</p> : candidateError ? <div role="alert" className="text-sm text-danger-fg">{candidateError}<Button variant="outline" size="sm" onClick={() => void loadCandidates()}>刷新资产候选</Button></div> : candidates && !candidates.groups.some((group) => group.items.length) ? <p className="text-sm text-muted-foreground">没有符合发布条件的资产。</p> : null}
                 {visibleCandidateGroups.map((group) => (
                   <div key={group.family}>
                     <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-medium">{FAMILY_LABELS[group.family] || group.label}</h3><span className="text-xs text-muted-foreground">可选 {group.items.length}</span></div>
@@ -487,8 +505,8 @@ export default function ContentReleasePage() {
                   <div className="rounded-md bg-muted/45 px-3 py-2 text-sm">已选 <strong>{selectedCandidates.length}</strong> 项 · 来源 {candidates?.source_environment_key || "-"}</div>
                   {selectedCandidates.filter(i => i.family === "general_skill").map(item => <details key={item.asset_key} className="rounded-md border p-3 text-xs"><summary>{item.label}：核对随包资料和自动批量（{item.dependencies?.length || 0} 项）</summary><p className="mt-2 break-all">发布快照校验值：{item.snapshot_digest}</p>{item.dependencies?.map(dep => <p className="mt-2 break-all" key={dep.asset_key}>{dep.label} · {dep.source_refs.skill_version_id || dep.source_refs.doc_id} · 校验值 {dep.source_sha256 || dep.content_hash}</p>)}</details>)}
                   {selectedCandidates.some(i => i.family === "general_skill") ? <p className="text-xs text-muted-foreground">目标环境须支持普通能力内容发布；自动检查会核对是否兼容。</p> : null}
-                  <Button className="w-full" onClick={() => void buildSourceRelease()} disabled={Boolean(busy)}>{busy === "source-export" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileCheck2 className="mr-2 size-4" />}生成完整发布包</Button>
-                  {sourceRelease?.download_ready ? <div className="grid grid-cols-2 gap-2"><Button variant="outline" onClick={() => void downloadContentAsset(`/skill-assets/content-releases/${sourceRelease.release_id}/download`, `yxdp2-content-release-${sourceRelease.release_id}.zip`)}><Download className="mr-2 size-4" />ZIP</Button><Button variant="outline" onClick={() => void downloadContentAsset(`/skill-assets/content-releases/${sourceRelease.release_id}/checksum`, `yxdp2-content-release-${sourceRelease.release_id}.zip.sha256`)}><Download className="mr-2 size-4" />SHA256</Button></div> : null}
+                  <Button className="w-full" onClick={() => void buildSourceRelease()} disabled={Boolean(busy) || loadingCandidates || !candidates}>{busy === "source-export" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileCheck2 className="mr-2 size-4" />}生成完整发布包</Button>
+                  {sourceRelease?.download_ready ? <div className="grid grid-cols-2 gap-2"><Button variant="outline" onClick={() => void downloadAsset(`/skill-assets/content-releases/${sourceRelease.release_id}/download`, `yxdp2-content-release-${sourceRelease.release_id}.zip`)}><Download className="mr-2 size-4" />ZIP</Button><Button variant="outline" onClick={() => void downloadAsset(`/skill-assets/content-releases/${sourceRelease.release_id}/checksum`, `yxdp2-content-release-${sourceRelease.release_id}.zip.sha256`)}><Download className="mr-2 size-4" />SHA256</Button></div> : null}
                 </div>
               </section>
               <section className="rounded-lg border border-border bg-card p-5">
@@ -538,8 +556,8 @@ export default function ContentReleasePage() {
                       {currentAction === "prepare_batch" && deployment ? <Button className="w-full" disabled={Boolean(busy)} onClick={() => void run("prepare-batch", () => prepareContentGeneralBatch(deployment.deployment_id))}>发布单对象并准备批量</Button> : null}
                       {currentAction === "activate" && deployment ? <Button className="w-full" onClick={() => void run("activate", () => activateContentDeployment(deployment.deployment_id))} disabled={Boolean(busy)}>{busy === "activate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <CheckCircle2 className="mr-2 size-4" />}正式启用</Button> : null}
                       {currentAction === "smoke" && deployment ? <Button className="w-full" onClick={() => void run("smoke", () => retryContentDeploymentSmoke(deployment.deployment_id))} disabled={Boolean(busy)}><RefreshCw className="mr-2 size-4" />重试启用后检查</Button> : null}
-                      {deployment?.allowed_actions.includes("restore_handoff") ? <Button className="w-full" variant="destructive" onClick={() => void downloadContentAsset(`/skill-assets/content-deployments/${deployment.deployment_id}/restore-handoff`, "restore-handoff.json", "POST")}><RotateCcw className="mr-2 size-4" />下载恢复交接文件</Button> : null}
-                      {currentAction === "receipt" && deployment ? <><Button className="w-full" onClick={() => void downloadContentAsset(`/skill-assets/content-deployments/${deployment.deployment_id}/receipt`, "content-deployment-receipt.json")}><Download className="mr-2 size-4" />下载部署回执</Button><Button className="w-full" variant="outline" onClick={() => void downloadContentAsset(`/skill-assets/content-environments/${encodeURIComponent(deployment.target_environment_key)}/state-receipt`, "content-state-receipt.json")}><Download className="mr-2 size-4" />下载增量备份锚点</Button></> : null}
+                      {deployment?.allowed_actions.includes("restore_handoff") ? <Button className="w-full" variant="destructive" onClick={() => void downloadAsset(`/skill-assets/content-deployments/${deployment.deployment_id}/restore-handoff`, "restore-handoff.json", "POST")}><RotateCcw className="mr-2 size-4" />下载恢复交接文件</Button> : null}
+                      {currentAction === "receipt" && deployment ? <><Button className="w-full" onClick={() => void downloadAsset(`/skill-assets/content-deployments/${deployment.deployment_id}/receipt`, "content-deployment-receipt.json")}><Download className="mr-2 size-4" />下载部署回执</Button><Button className="w-full" variant="outline" onClick={() => void downloadAsset(`/skill-assets/content-environments/${encodeURIComponent(deployment.target_environment_key)}/state-receipt`, "content-state-receipt.json")}><Download className="mr-2 size-4" />下载增量备份锚点</Button></> : null}
                       {currentAction === "wait" ? <Button className="w-full" variant="secondary" disabled><Loader2 className="mr-2 size-4 animate-spin" />等待后台任务完成</Button> : null}
                     </div>
                   )}

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import {
+  ApiRequestError,
   createScheduledTask,
   updateScheduledTask,
   listSelectableScheduledSkills,
@@ -89,6 +90,11 @@ export function TaskDialog({
 
   // Cron preview
   const [cronPreviewRuns, setCronPreviewRuns] = useState<string[]>([]);
+  const [cronError, setCronError] = useState("");
+  const [cronRetry, setCronRetry] = useState(0);
+  const [skillsError, setSkillsError] = useState("");
+  const [skillsLoading, setSkillsLoading] = useState(false);
+  const [skillsRetry, setSkillsRetry] = useState(0);
 
   // UI state
   const [loading, setLoading] = useState(false);
@@ -96,10 +102,16 @@ export function TaskDialog({
 
   // Load skills
   useEffect(() => {
-    if (open) {
-      listSelectableScheduledSkills().then(setSkills).catch(() => {});
-    }
-  }, [open]);
+    if (!open) return;
+    let cancelled = false;
+    setSkills([]); setSkillsLoading(true); setSkillsError("");
+    void listSelectableScheduledSkills().then((items) => {
+      if (!cancelled) setSkills(items);
+    }).catch(() => {
+      if (!cancelled) setSkillsError("加载能力列表失败，可能是权限已变化或网络异常，请重试。");
+    }).finally(() => { if (!cancelled) setSkillsLoading(false); });
+    return () => { cancelled = true; };
+  }, [open, skillsRetry]);
 
   // Reset form when dialog opens
   useEffect(() => {
@@ -167,15 +179,25 @@ export function TaskDialog({
 
   // Preview cron (debounced)
   useEffect(() => {
-    if (triggerType !== "cron" || !cronExpression) {
-      setCronPreviewRuns([]);
+    if (!open) return;
+    let cancelled = false;
+    setCronPreviewRuns([]); setCronError("");
+    if (triggerType !== "cron") return;
+    if (!cronExpression.trim()) {
+      setCronError("Cron 表达式不能为空，请填写后重试。");
       return;
     }
     const t = setTimeout(() => {
-      previewCron(cronExpression).then((r) => setCronPreviewRuns(r.next_runs)).catch(() => setCronPreviewRuns([]));
+      void previewCron(cronExpression).then((r) => {
+        if (!cancelled) setCronPreviewRuns(r.next_runs);
+      }).catch((cause) => {
+        if (!cancelled) setCronError(cause instanceof ApiRequestError && cause.status === 422
+          ? "Cron 表达式无效，请检查后重试。"
+          : "加载 Cron 预览失败，可能是权限已变化或网络异常，请重试。");
+      });
     }, 500);
-    return () => clearTimeout(t);
-  }, [cronExpression, triggerType]);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [open, cronExpression, triggerType, cronRetry]);
 
   const handleSubmit = async () => {
     setError("");
@@ -245,6 +267,7 @@ export function TaskDialog({
                 ))}
               </SelectContent>
             </Select>
+            {skillsLoading ? <p role="status" className="text-sm text-muted-foreground">正在加载能力列表…</p> : skillsError ? <div role="alert" className="text-sm text-danger-fg">{skillsError}<Button variant="outline" size="sm" onClick={() => setSkillsRetry((value) => value + 1)}>重试加载能力</Button></div> : !skills.length ? <p className="text-sm text-muted-foreground">暂无可选能力，请先发布可定时执行的能力，或联系管理员确认权限。</p> : null}
           </div>
 
           {/* Input Text */}
@@ -285,6 +308,7 @@ export function TaskDialog({
                 {cronPreset === "自定义" && (
                   <Input value={cronExpression} onChange={(e) => setCronExpression(e.target.value)} placeholder="0 8 * * *" className="h-9" />
                 )}
+                {cronError ? <div role="alert" className="text-sm text-danger-fg">{cronError}<Button size="sm" variant="outline" onClick={() => setCronRetry((value) => value + 1)}>重试 Cron 预览</Button></div> : null}
                 {cronPreviewRuns.length > 0 && (
                   <p className="text-xs text-muted-foreground">
                     接下来：{cronPreviewRuns.map((r) => new Date(r).toLocaleString("zh-CN")).join("、")}
@@ -358,7 +382,7 @@ export function TaskDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
-          <Button onClick={handleSubmit} disabled={loading}>
+          <Button onClick={handleSubmit} disabled={loading || skillsLoading || Boolean(skillsError) || !skills.length}>
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {isEdit ? "保存" : "创建任务"}
           </Button>

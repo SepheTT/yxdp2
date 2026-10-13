@@ -144,7 +144,7 @@ const EXPECTED_SECTIONS = ["管理与交付", "诊断与高级治理"];
 const EXPECTED_ITEMS: [string, string][] = [
   ["能力管理", "/skills"],
   ["市场管理", "/admin-market"],
-  ["能力资产", "/skill-assets"],
+  ["内容发布", "/skill-assets"],
   ["能力包", "/skill-packages"],
   ["发布中心", "/releases"],
   ["沙箱测试", "/sandbox"],
