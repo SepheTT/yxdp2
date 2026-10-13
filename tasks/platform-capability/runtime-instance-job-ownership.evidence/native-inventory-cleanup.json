@@ -1,0 +1,68 @@
+{
+  "instances": [
+    {
+      "temporary_storage_removed": true,
+      "instance": "A",
+      "schema_dropped": true,
+      "domain_jobs": 1,
+      "nonterminal_jobs": 0,
+      "redis_remaining_keys": 0
+    },
+    {
+      "temporary_storage_removed": true,
+      "instance": "B",
+      "schema_dropped": true,
+      "domain_jobs": 2,
+      "nonterminal_jobs": 0,
+      "redis_remaining_keys": 0
+    }
+  ],
+  "processes": [
+    {
+      "name": "backend-A",
+      "pid": 16593,
+      "exit_code": -15
+    },
+    {
+      "name": "runtime-A",
+      "pid": 16611,
+      "exit_code": 0
+    },
+    {
+      "name": "worker-A",
+      "pid": 16622,
+      "exit_code": 0
+    },
+    {
+      "name": "backend-B",
+      "pid": 16625,
+      "exit_code": -15
+    },
+    {
+      "name": "runtime-B",
+      "pid": 16632,
+      "exit_code": 0
+    },
+    {
+      "name": "worker-B",
+      "pid": 16634,
+      "exit_code": 0
+    }
+  ],
+  "main_services_after": {
+    "8000": {
+      "listeners": [
+        "87172",
+        "87179"
+      ],
+      "http_status": 200
+    },
+    "3000": {
+      "listeners": [
+        "87451"
+      ],
+      "http_status": 200
+    }
+  },
+  "main_listeners_unchanged": true
+}

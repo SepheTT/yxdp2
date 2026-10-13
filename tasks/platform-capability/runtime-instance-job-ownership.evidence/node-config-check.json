@@ -1,0 +1,7 @@
+{
+  "valid": true,
+  "allowed_fields": [
+    "AGENT_RUNTIME_PYTHON_SERVICE_TOKEN",
+    "AGENT_RUNTIME_SERVICE_TOKEN"
+  ]
+}

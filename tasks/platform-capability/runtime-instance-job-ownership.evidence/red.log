@@ -1,0 +1,145 @@
+test_default_schema_and_invalid_identifier (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_default_schema_and_invalid_identifier) ... ok
+test_enqueue_filters_foreign_ids_and_keeps_input_order (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_enqueue_filters_foreign_ids_and_keeps_input_order) ... FAIL
+test_foreign_cancel_and_expiry_leave_job_untouched (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_foreign_cancel_and_expiry_leave_job_untouched) ... FAIL
+test_foreign_job_is_not_locked (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_foreign_job_is_not_locked) ... FAIL
+test_foreign_recovery_states_and_hosts_are_untouched (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_foreign_recovery_states_and_hosts_are_untouched) ... FAIL
+test_foreign_single_enqueue_does_not_open_redis (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_foreign_single_enqueue_does_not_open_redis) ... FAIL
+test_misrouted_queue_delivery_never_dispatches_or_writes_receipt (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_misrouted_queue_delivery_never_dispatches_or_writes_receipt) ... ERROR
+test_missing_runtime_or_wrong_session_never_falls_back_to_default (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_missing_runtime_or_wrong_session_never_falls_back_to_default) ... FAIL
+test_own_never_replay_still_blocks (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_own_never_replay_still_blocks) ... ok
+test_single_instance_legacy_rows_need_no_owner_field_or_causal_entry (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_single_instance_legacy_rows_need_no_owner_field_or_causal_entry) ... FAIL
+test_two_instances_recover_only_own_jobs_before_limit (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_two_instances_recover_only_own_jobs_before_limit) ... FAIL
+test_workers_claim_only_own_jobs (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_workers_claim_only_own_jobs) ... FAIL
+
+======================================================================
+ERROR: test_misrouted_queue_delivery_never_dispatches_or_writes_receipt (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_misrouted_queue_delivery_never_dispatches_or_writes_receipt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/tests/unit/test_runtime_instance_job_ownership.py", line 124, in test_misrouted_queue_delivery_never_dispatches_or_writes_receipt
+    result = executor.execute_agent_runtime_tool_job_sync(self.ib, worker_id='A')
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "backend/app/services/agent_default_tool_executor_service.py", line 735, in execute_agent_runtime_tool_job_sync
+    evidence_refs=sorted(set([
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.ProgrammingError: cannot adapt type 'MagicMock' using placeholder '%s' (format: AUTO)
+
+======================================================================
+FAIL: test_enqueue_filters_foreign_ids_and_keeps_input_order (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_enqueue_filters_foreign_ids_and_keeps_input_order)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/tests/unit/test_runtime_instance_job_ownership.py", line 143, in test_enqueue_filters_foreign_ids_and_keeps_input_order
+    self.assertEqual(1, asyncio.run(executor.enqueue_agent_runtime_tool_jobs([self.ib, self.ia])))
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_foreign_cancel_and_expiry_leave_job_untouched (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_foreign_cancel_and_expiry_leave_job_untouched)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/tests/unit/test_runtime_instance_job_ownership.py", line 179, in test_foreign_cancel_and_expiry_leave_job_untouched
+    with self.assertRaises(async_tools.AgentAsyncToolError) as caught:
+AssertionError: AgentAsyncToolError not raised
+
+======================================================================
+FAIL: test_foreign_job_is_not_locked (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_foreign_job_is_not_locked)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/tests/unit/test_runtime_instance_job_ownership.py", line 132, in test_foreign_job_is_not_locked
+    self.assertIsNone(executor.claim_agent_runtime_tool_job(self.conn, invocation_id=self.ib, worker_id='A'))
+[synthetic identity payload omitted]
+
+======================================================================
+FAIL: test_foreign_recovery_states_and_hosts_are_untouched (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_foreign_recovery_states_and_hosts_are_untouched)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/tests/unit/test_runtime_instance_job_ownership.py", line 104, in test_foreign_recovery_states_and_hosts_are_untouched
+    self.assertEqual([self.ia], async_tools.reconcile_async_tool_jobs(self.conn, now=self.now))
+AssertionError: Lists differ: ['69485f77-f9ac-4e2f-9401-75fa70e127e7'] != ['0e08dc18-c690-4a43-bb8d-b6796757b1a5', '6[72 chars]7e7']
+
+First differing element 0:
+'69485f77-f9ac-4e2f-9401-75fa70e127e7'
+'0e08dc18-c690-4a43-bb8d-b6796757b1a5'
+
+Second list contains 2 additional elements.
+First extra element 1:
+'6344b9e6-2157-4800-8e13-6172dc3bcf3f'
+
++ ['0e08dc18-c690-4a43-bb8d-b6796757b1a5',
++  '6344b9e6-2157-4800-8e13-6172dc3bcf3f',
+- ['69485f77-f9ac-4e2f-9401-75fa70e127e7']
+? ^
+
++  '69485f77-f9ac-4e2f-9401-75fa70e127e7']
+? ^
+
+
+======================================================================
+FAIL: test_foreign_single_enqueue_does_not_open_redis (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_foreign_single_enqueue_does_not_open_redis)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/tests/unit/test_runtime_instance_job_ownership.py", line 150, in test_foreign_single_enqueue_does_not_open_redis
+    self.assertFalse(asyncio.run(executor.enqueue_agent_runtime_tool_job(self.ib)))
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_missing_runtime_or_wrong_session_never_falls_back_to_default (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_missing_runtime_or_wrong_session_never_falls_back_to_default)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/tests/unit/test_runtime_instance_job_ownership.py", line 171, in test_missing_runtime_or_wrong_session_never_falls_back_to_default
+    self.assertEqual([], async_tools.reconcile_async_tool_jobs(self.conn, now=self.now))
+AssertionError: Lists differ: [] != ['6225cbd1-923f-4d18-bce1-67f81176cbb6', '[73 chars]929']
+
+Second list contains 3 additional elements.
+First extra element 0:
+'6225cbd1-923f-4d18-bce1-67f81176cbb6'
+
+- []
++ ['6225cbd1-923f-4d18-bce1-67f81176cbb6',
++  '6ddf1e8e-c354-4f32-91e0-dfc46c4fc2f5',
++  'ce1ba01f-7d00-4c49-8f05-f83bcbe80929']
+
+======================================================================
+FAIL: test_single_instance_legacy_rows_need_no_owner_field_or_causal_entry (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_single_instance_legacy_rows_need_no_owner_field_or_causal_entry)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/tests/unit/test_runtime_instance_job_ownership.py", line 156, in test_single_instance_legacy_rows_need_no_owner_field_or_causal_entry
+    self.assertEqual([self.ia], async_tools.reconcile_async_tool_jobs(self.conn, now=self.now))
+AssertionError: Lists differ: ['00a041c4-2b84-49ef-8bf7-18904c3b1454'] != ['00a041c4-2b84-49ef-8bf7-18904c3b1454', '5677bcc1-9bec-4874-8d17-54f2b918d175']
+
+Second list contains 1 additional elements.
+First extra element 1:
+'5677bcc1-9bec-4874-8d17-54f2b918d175'
+
+- ['00a041c4-2b84-49ef-8bf7-18904c3b1454']
++ ['00a041c4-2b84-49ef-8bf7-18904c3b1454', '5677bcc1-9bec-4874-8d17-54f2b918d175']
+
+======================================================================
+FAIL: test_two_instances_recover_only_own_jobs_before_limit (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_two_instances_recover_only_own_jobs_before_limit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/tests/unit/test_runtime_instance_job_ownership.py", line 95, in test_two_instances_recover_only_own_jobs_before_limit
+    self.assertEqual([self.ib], async_tools.reconcile_async_tool_jobs(self.conn, now=self.now, limit=1))
+AssertionError: Lists differ: ['bbb00848-2793-4b9d-91f9-2ce6b2b332d9'] != ['b7d2f46e-ec88-4704-909a-116bf023f28a']
+
+First differing element 0:
+'bbb00848-2793-4b9d-91f9-2ce6b2b332d9'
+'b7d2f46e-ec88-4704-909a-116bf023f28a'
+
+- ['bbb00848-2793-4b9d-91f9-2ce6b2b332d9']
++ ['b7d2f46e-ec88-4704-909a-116bf023f28a']
+
+======================================================================
+FAIL: test_workers_claim_only_own_jobs (tests.unit.test_runtime_instance_job_ownership.RuntimeInstanceJobOwnershipTests.test_workers_claim_only_own_jobs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/tests/unit/test_runtime_instance_job_ownership.py", line 111, in test_workers_claim_only_own_jobs
+    self.assertIsNone(executor.claim_agent_runtime_tool_job(self.conn, invocation_id=self.ib, worker_id='A', now=self.now))
+[synthetic identity payload omitted]
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.189s
+
+FAILED (failures=9, errors=1)

@@ -1,0 +1,9 @@
+live startup gate A 27
+isolated instance ready A
+live startup gate B 26
+isolated instance ready B
+real question started I_A A
+real question completed I_A tools 1 own_success True qualified True
+real question started I_B B
+real question completed I_B tools 2 own_success False qualified True
+live cleanup complete

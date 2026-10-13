@@ -1,0 +1,10 @@
+agent-runtime phase6a listening on 127.0.0.1:8118
+{"event":"agent_runtime_http","request_id":"node-mv63oj6p","method":"GET","route":"/readyz","status":200,"duration_ms":1}
+{"event":"agent_runtime_http","request_id":"node-mv63ojh2","method":"POST","route":"/internal/v1/sessions","status":200,"duration_ms":11}
+{"event":"agent_runtime_http","request_id":"node-mv63ojlf","session_id":"agent_chat_31397093ca585000819fa364febce3e3","method":"POST","route":"/internal/v1/sessions/agent_chat_31397093ca585000819fa364febce3e3/runs/prepare","status":200,"duration_ms":39}
+{"event":"agent_runtime_http","request_id":"node-mv63ojmk","run_id":"agent_run_51e98cbcc67e804fd71a502d79a059c1e65fa4d46c7dfe83","method":"POST","route":"/internal/v1/runs/agent_run_51e98cbcc67e804fd71a502d79a059c1e65fa4d46c7dfe83/start","status":200,"duration_ms":9}
+{"event":"agent_runtime_http","request_id":"node-mv63okfa","session_id":"agent_chat_31397093ca585000819fa364febce3e3","method":"GET","route":"/internal/v1/sessions/agent_chat_31397093ca585000819fa364febce3e3/messages","status":200,"duration_ms":1}
+{"event":"agent_runtime_http","request_id":"node-mv63oqia","method":"POST","route":"/internal/v1/sessions","status":200,"duration_ms":9}
+{"event":"agent_runtime_http","request_id":"node-mv63oqkg","session_id":"agent_chat_2723ac3a40ff5ae89f9adb3797cbea2c","method":"POST","route":"/internal/v1/sessions/agent_chat_2723ac3a40ff5ae89f9adb3797cbea2c/runs/prepare","status":200,"duration_ms":22}
+{"event":"agent_runtime_http","request_id":"node-mv63oql4","run_id":"agent_run_0fea365f990cc1a067fba1cfbc09334c496305ac2772d678","method":"POST","route":"/internal/v1/runs/agent_run_0fea365f990cc1a067fba1cfbc09334c496305ac2772d678/start","status":200,"duration_ms":8}
+{"event":"agent_runtime_http","request_id":"node-mv63oqzx","session_id":"agent_chat_2723ac3a40ff5ae89f9adb3797cbea2c","method":"GET","route":"/internal/v1/sessions/agent_chat_2723ac3a40ff5ae89f9adb3797cbea2c/messages","status":200,"duration_ms":1}

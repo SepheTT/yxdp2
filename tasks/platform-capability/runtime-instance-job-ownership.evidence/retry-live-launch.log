@@ -1,0 +1,11 @@
+live startup gate A 35
+live cleanup complete
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/tasks/platform-capability/runtime-instance-job-ownership.evidence/run-live.py", line 199, in <module>
+    launch('A', 8018, 8118, 12)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/tasks/platform-capability/runtime-instance-job-ownership.evidence/run-live.py", line 132, in launch
+    ready(node_port, 'readyz')
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/tasks/platform-capability/runtime-instance-job-ownership.evidence/run-live.py", line 70, in ready
+    if any(p.poll() is not None for _, p in procs): raise RuntimeError('isolated service exited before ready')
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: isolated service exited before ready

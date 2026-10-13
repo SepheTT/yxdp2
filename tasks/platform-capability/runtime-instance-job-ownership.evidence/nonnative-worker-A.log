@@ -1,0 +1,4 @@
+11:25:07: Starting worker for 1 functions: run_agent_runtime_tool_job
+11:25:07: redis_version=8.8.0 mem_usage=1.88M clients_connected=19 db_keys=0
+11:25:12: job source-qa:chat_turn_d79f688b557a743a476e7bb120722344166aa3233c63db28, function 'run_source_qa_job' not found
+11:25:37: shutdown on SIGTERM ◆ 0 jobs complete ◆ 1 failed ◆ 0 retries ◆ 0 ongoing to cancel

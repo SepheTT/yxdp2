@@ -541,5 +541,8 @@
   ],
   "能力入口首条发送与未接收草稿保留": [
     "tests.unit.test_pinned_chat_first_send_frontend"
+  ],
+  "多运行实例域任务归属与旧任务兼容": [
+    "tests.unit.test_runtime_instance_job_ownership"
   ]
 }

@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from app.core.database import fetch_all, fetch_one
+from app.services.agent_runtime_job_ownership_service import owned_tool_invocation_sql
 from app.services.agent_capability_grant_service import AgentGrantError, verify_tool_grant
 from app.services.agent_default_tool_spec_service import (
     controlled_document_source_tool_spec,
@@ -250,6 +251,15 @@ def get_async_tool_status(conn, *, invocation_id: str) -> tuple[int, dict[str, A
 
 
 def request_async_tool_cancel(conn, *, invocation_id: str, now: datetime | None = None) -> dict[str, Any]:
+    invocation = fetch_one(
+        conn,
+        f"""SELECT invocation.run_id,invocation.tool_name
+             FROM domain_tool_invocations invocation
+            WHERE invocation.invocation_id=%s AND {owned_tool_invocation_sql()}""",
+        (invocation_id,),
+    )
+    if invocation is None:
+        raise AgentAsyncToolError("agent_tool_invocation_not_found", status_code=404)
     from app.services.agent_default_tool_executor_service import expire_safe_read_tool
     settled = expire_safe_read_tool(conn, invocation_id=invocation_id, now=now)
     if settled is not None:
@@ -257,13 +267,6 @@ def request_async_tool_cancel(conn, *, invocation_id: str, now: datetime | None 
             "schema_version": "agent-runtime.v1", "invocation_id": invocation_id,
             "cancel_requested": False, "status": "terminal", "child_run_ids": [],
         }
-    invocation = fetch_one(
-        conn,
-        "SELECT run_id,tool_name FROM domain_tool_invocations WHERE invocation_id=%s",
-        (invocation_id,),
-    )
-    if invocation is None:
-        raise AgentAsyncToolError("agent_tool_invocation_not_found", status_code=404)
     lock_agent_tool_child_cancel_binding(conn, invocation_id)
     row = fetch_one(
         conn,
@@ -308,15 +311,15 @@ def request_async_tool_cancel(conn, *, invocation_id: str, now: datetime | None 
 def reconcile_async_tool_jobs(conn, *, now: datetime | None = None, limit: int = 100) -> list[str]:
     rows = fetch_all(
         conn,
-        """SELECT job.*,invocation.run_id,invocation.attempt_id,invocation.replay_policy,
+        f"""SELECT job.*,invocation.run_id,invocation.attempt_id,invocation.replay_policy,
                   receipt.receipt_id
              FROM domain_tool_jobs job
              JOIN domain_tool_invocations invocation ON invocation.invocation_id=job.invocation_id
              LEFT JOIN domain_tool_receipts receipt ON receipt.invocation_id=job.invocation_id
-            WHERE (
+             WHERE {owned_tool_invocation_sql()} AND ((
                     job.state IN ('accepted','running')
                     AND (job.lease_expires_at IS NULL OR job.lease_expires_at <= %s)
-                  ) OR (job.state='terminal' AND receipt.receipt_id IS NULL)
+                   ) OR (job.state='terminal' AND receipt.receipt_id IS NULL))
             ORDER BY job.updated_at,job.invocation_id FOR UPDATE OF job SKIP LOCKED LIMIT %s""",
         (_utc(now), limit),
     )

@@ -1,0 +1,9 @@
+{
+  "read_only": true,
+  "default_schema_legacy_jobs_selected": [
+    {
+      "state": "terminal",
+      "existing_owned_jobs": 502
+    }
+  ]
+}

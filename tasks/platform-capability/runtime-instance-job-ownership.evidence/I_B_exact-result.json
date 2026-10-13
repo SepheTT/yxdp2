@@ -1,0 +1,56 @@
+{
+  "case": "I_B_exact",
+  "instance": "B",
+  "session_id": "c69b6916-59e5-483d-a59c-8dd22ba8fee8",
+  "run_id": "agent_run_416b55c389aa1f82f9b8b059256ae897f0cf072cf7d03b96",
+  "state": "terminal",
+  "error_code": "agent_model_stream_error",
+  "seconds": 19.295839,
+  "tools": [
+    {
+      "invocation_id": "01a13362-d14e-75f6-8689-c2b6441df23d",
+      "tool_name": "list_skills",
+      "action": null,
+      "state": "terminal",
+      "started_at": "2026-10-13 11:51:19.177806+08:00",
+      "terminal_at": "2026-10-13 11:51:19.190466+08:00",
+      "error_code": "AgentDefaultToolExecutionError",
+      "status": "failed",
+      "effect_committed": false
+    }
+  ],
+  "calls": [
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 3463
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1318
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 6653
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1360
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": null,
+      "elapsed_ms": 9
+    }
+  ],
+  "completion_receipts": [],
+  "final_message": [],
+  "local_runtime_run_count": 1,
+  "own_worker_outcomes": [],
+  "all_tools_owned": false,
+  "all_tools_owned_and_succeeded": false,
+  "qualified": false
+}

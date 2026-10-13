@@ -1,0 +1,5 @@
+11:39:35: Starting worker for 1 functions: run_agent_runtime_tool_job
+11:39:35: redis_version=8.8.0 mem_usage=1.88M clients_connected=19 db_keys=0
+11:39:49:   0.40s → agent-tool:01a13358-3f05-72ad-841f-8dc8de2eee9f:run_agent_runtime_tool_job('01a13358-3f05-72ad-841f-8dc8de2eee9f')
+11:39:50:   0.87s ← agent-tool:01a13358-3f05-72ad-841f-8dc8de2eee9f:run_agent_runtime_tool_job ● {'schema_version': 'agent-runtime.v1', 'receipt_id': 'tool_receipt_a26aa5bf3b72…
+11:40:24: shutdown on SIGTERM ◆ 1 jobs complete ◆ 0 failed ◆ 0 retries ◆ 0 ongoing to cancel

@@ -1,0 +1,1 @@
+exact owned expiry/cancel cleanup: [{'expiry_settled': True, 'cancel_requested': False}, {'retained_instance_domain_states': [{'state': 'terminal', 'count': 10}], 'remaining_nonterminal': 0, 'schema_dropped': True}]

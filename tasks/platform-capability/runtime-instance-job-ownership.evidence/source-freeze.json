@@ -1,0 +1,12 @@
+{
+  "head": "3a2cba529536811f268c3b7bf286f311e84ce809",
+  "branch": "fix/runtime-instance-job-ownership",
+  "origin_main": "1fc08871e890d4b489c64b74118b17cf2222e8c2",
+  "files": {
+    "backend/app/services/agent_runtime_job_ownership_service.py": "e3b2d85f35aa79d87375b9c8550a6f47d2c503ba5a7773254cedfd98982cc0e1",
+    "backend/app/services/agent_runtime_async_tool_service.py": "e0e5bf49ac348714c6779e89d38439e14b9b1eef7bc4a66523987d88a16832a9",
+    "backend/app/services/agent_default_tool_executor_service.py": "cd8f5b4e45d6c5ba8c9b43c5f857345db8f881f7102e461144a623e665cd7797",
+    "backend/tests/unit/test_runtime_instance_job_ownership.py": "4e5f26d7bcd56b0e354cafe880403a79323e02068bc533bda51496a66de7ba95",
+    "scripts/acceptance/offline_manifest.json": "6807b380a2af6683edf8bcb7e7c54ef766f09cf0b7d42f7245be9df41fc8dbc6"
+  }
+}
