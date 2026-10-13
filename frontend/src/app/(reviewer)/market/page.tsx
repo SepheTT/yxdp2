@@ -98,10 +98,12 @@ function HeroMetricCard({
 function ListingCard({
   item,
   installed,
+  installDisabled = false,
   onInstall,
 }: {
   item: MarketListing;
   installed: boolean;
+  installDisabled?: boolean;
   onInstall: (listingId: string) => void;
 }) {
   const categoryLabel = skillCategoryLabel(item.skill_category);
@@ -160,7 +162,7 @@ function ListingCard({
             size="sm"
             className="h-7 px-2.5 text-[11px]"
             variant={installed ? "outline" : "default"}
-            disabled={installed}
+            disabled={installed || installDisabled}
             onClick={() => onInstall(item.listing_id)}
           >
             {installed ? "已安装" : "安装"}
@@ -247,6 +249,8 @@ export default function MarketPage(): JSX.Element {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [tag, setTag] = useState("");
+  const [installsLoading, setInstallsLoading] = useState(false);
+  const [installsError, setInstallsError] = useState<string | null>(null);
   const [installedIds, setInstalledIds] = useState<Set<string>>(new Set());
   const [marketEnabled, setMarketEnabled] = useState<boolean | null>(null);
   const lastLoadedListingsKeyRef = useRef<string | null>(null);
@@ -300,13 +304,17 @@ export default function MarketPage(): JSX.Element {
   }
 
   async function loadInstalls(): Promise<void> {
+    setInstallsLoading(true);
+    setInstallsError(null);
     try {
       const result = await listMyInstalls();
       setInstalls(result);
       const idSet = new Set(result.map((i) => i.listing_id));
       setInstalledIds(idSet);
     } catch {
-      // Silently ignore — installs tab may just be empty
+      setInstallsError("加载已安装能力列表失败，请重试");
+    } finally {
+      setInstallsLoading(false);
     }
   }
 
@@ -373,7 +381,7 @@ export default function MarketPage(): JSX.Element {
 
               <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4 xl:min-w-[608px]">
                 <HeroMetricCard label="广场能力" value={listings.length} />
-                <HeroMetricCard label="我的安装" value={installs.length} />
+                <HeroMetricCard label="我的安装" value={installsLoading ? "加载中" : installsError ? "加载失败" : installs.length} />
                 <HeroMetricCard label="标签筛选" value={tag || "全部"} />
                 <HeroMetricCard label="操作方式" value="安装" tone="success" />
               </div>
@@ -381,6 +389,12 @@ export default function MarketPage(): JSX.Element {
           </div>
 
           <div className="bg-surface px-[20px] py-[16px]">
+            {installsError && (
+              <div role="alert" className="mb-3 flex items-center gap-3 text-sm text-danger-fg">
+                <span>{installsError}</span>
+                <Button variant="outline" size="sm" onClick={() => void loadInstalls()}>重试加载已安装能力</Button>
+              </div>
+            )}
             <Tabs defaultValue="browse" className="space-y-3.5">
               <TabsList className="gap-3">
                 <TabsTrigger value="browse">市场浏览</TabsTrigger>
@@ -430,6 +444,7 @@ export default function MarketPage(): JSX.Element {
                         key={item.listing_id}
                         item={item}
                         installed={installedIds.has(item.listing_id)}
+                        installDisabled={installsLoading || !!installsError}
                         onInstall={handleInstall}
                       />
                     ))}
@@ -444,7 +459,9 @@ export default function MarketPage(): JSX.Element {
               </TabsContent>
 
               <TabsContent value="installed">
-                {installs.length > 0 ? (
+                {installsLoading ? (
+                  <p role="status" className="text-sm text-muted-foreground">正在加载已安装能力…</p>
+                ) : installsError ? null : installs.length > 0 ? (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {installs.map((item) => (
                       <InstalledCard key={item.install_id} item={item} onUninstall={handleUninstall} />
