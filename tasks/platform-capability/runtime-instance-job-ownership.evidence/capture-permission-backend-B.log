@@ -1,0 +1,190 @@
+[10/13/26 11:07:27] INFO     MCP endpoint mounted at /mcp            main.py:169
+INFO:     Started server process [67350]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+[10/13/26 11:07:28] INFO     PG connection pool initialized       database.py:51
+                             (min=1, max=2)                                     
+INFO:     Uvicorn running on http://127.0.0.1:8019 (Press CTRL+C to quit)
+INFO:     127.0.0.1:64299 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64307 - "GET /internal/agent-runtime/v1/recovery-ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64327 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64307 - "GET /internal/agent-runtime/v1/sessions/agent_chat_631bcb99354658b28a5a484f6c786a4b/execution-profile HTTP/1.1" 200 OK
+[10/13/26 11:07:30] INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8119/internal/v1/s                
+                             essions "HTTP/1.1 200 OK"                          
+INFO:     127.0.0.1:64327 - "POST /api/v1/chat/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64327 - "POST /api/v1/chat/sessions/80d4a099-eb47-4ff3-b5d0-cec9f58ca4ad/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64307 - "GET /internal/agent-runtime/v1/sessions/agent_chat_631bcb99354658b28a5a484f6c786a4b/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64307 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64307 - "GET /internal/agent-runtime/v1/sessions/agent_chat_631bcb99354658b28a5a484f6c786a4b/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8119/internal/v1/s                
+                             essions/agent_chat_631bcb99354658b2                
+                             8a5a484f6c786a4b/runs/prepare                      
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:64307 - "GET /internal/agent-runtime/v1/sessions/agent_chat_631bcb99354658b28a5a484f6c786a4b/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64343 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8119/internal/v1/r                
+                             uns/agent_run_25ce97cb7f1926e92f76b                
+                             01ae02edbb32c22365468705b64/start                  
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:64307 - "POST /internal/agent-runtime/v1/runs/agent_run_25ce97cb7f1926e92f76b01ae02edbb32c22365468705b64/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64307 - "GET /internal/agent-runtime/v1/runs/agent_run_25ce97cb7f1926e92f76b01ae02edbb32c22365468705b64/finalization-context?attempt_id=01a1333a-bf9a-7104-8104-8c58a0728a14 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64343 - "POST /internal/agent-runtime/v1/runs/agent_run_25ce97cb7f1926e92f76b01ae02edbb32c22365468705b64/host/rounds/1/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64307 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+ERROR:    Exception in ASGI application
+  + Exception Group Traceback (most recent call last):
+  |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/_utils.py", line 81, in collapse_excgroups
+  |     yield
+  |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/responses.py", line 270, in __call__
+  |     async with anyio.create_task_group() as task_group:
+  |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/anyio/_backends/_asyncio.py", line 783, in __aexit__
+  |     raise BaseExceptionGroup(
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/uvicorn/protocols/http/httptools_impl.py", line 416, in run_asgi
+    |     result = await app(  # type: ignore[func-returns-value]
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/uvicorn/middleware/proxy_headers.py", line 60, in __call__
+    |     return await self.app(scope, receive, send)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/fastapi/applications.py", line 1160, in __call__
+    |     await super().__call__(scope, receive, send)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/applications.py", line 107, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    |     raise exc
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/cors.py", line 87, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/base.py", line 198, in __call__
+    |     raise app_exc
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/base.py", line 144, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/routing.py", line 716, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/routing.py", line 736, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/routing.py", line 290, in handle
+    |     await self.app(scope, receive, send)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/fastapi/routing.py", line 130, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/fastapi/routing.py", line 117, in app
+    |     await response(scope, receive, send)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/responses.py", line 269, in __call__
+    |     with collapse_excgroups():
+    |   File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    |     self.gen.throw(typ, value, traceback)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/_utils.py", line 87, in collapse_excgroups
+    |     raise exc
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/responses.py", line 273, in wrap
+    |     await func()
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/responses.py", line 253, in stream_response
+    |     async for chunk in self.body_iterator:
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/app/api/internal/agent_runtime.py", line 104, in _sse
+    |     async for event in events:
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/app/services/agent_model_gateway_service.py", line 509, in stream_model
+    |     _write_evaluation_capture(capture_path, capture)
+    |   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/app/services/agent_model_gateway_service.py", line 78, in _write_evaluation_capture
+    |     temporary.write_text(
+    |   File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/pathlib.py", line 1078, in write_text
+    |     with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/pathlib.py", line 1044, in open
+    |     return io.open(self, mode, buffering, encoding, errors, newline)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    | PermissionError: [Errno 1] Operation not permitted: '/Users/ryan/Documents/Codex/releases/yxdp2-host-replay-freeze-20260923/daily-model-capture/81e9bd80-b70e-4e8e-8336-84b7b0718c07.json.tmp'
+    +------------------------------------
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/uvicorn/protocols/http/httptools_impl.py", line 416, in run_asgi
+    result = await app(  # type: ignore[func-returns-value]
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/uvicorn/middleware/proxy_headers.py", line 60, in __call__
+    return await self.app(scope, receive, send)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/fastapi/applications.py", line 1160, in __call__
+    await super().__call__(scope, receive, send)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/applications.py", line 107, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    raise exc
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/cors.py", line 87, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/base.py", line 198, in __call__
+    raise app_exc
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/base.py", line 144, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/routing.py", line 716, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/routing.py", line 736, in app
+    await route.handle(scope, receive, send)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/routing.py", line 290, in handle
+    await self.app(scope, receive, send)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/fastapi/routing.py", line 130, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/fastapi/routing.py", line 117, in app
+    await response(scope, receive, send)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/responses.py", line 269, in __call__
+    with collapse_excgroups():
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/_utils.py", line 87, in collapse_excgroups
+    raise exc
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/responses.py", line 273, in wrap
+    await func()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/starlette/responses.py", line 253, in stream_response
+    async for chunk in self.body_iterator:
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/app/api/internal/agent_runtime.py", line 104, in _sse
+    async for event in events:
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/app/services/agent_model_gateway_service.py", line 509, in stream_model
+    _write_evaluation_capture(capture_path, capture)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/backend/app/services/agent_model_gateway_service.py", line 78, in _write_evaluation_capture
+    temporary.write_text(
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/pathlib.py", line 1078, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/pathlib.py", line 1044, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '/Users/ryan/Documents/Codex/releases/yxdp2-host-replay-freeze-20260923/daily-model-capture/81e9bd80-b70e-4e8e-8336-84b7b0718c07.json.tmp'
+[10/13/26 11:07:31] INFO     HTTP Request: GET                   _client.py:1025
+                             http://127.0.0.1:8119/internal/v1/s                
+                             essions/agent_chat_631bcb99354658b2                
+                             8a5a484f6c786a4b/messages?after_seq                
+                             =0&limit=200 "HTTP/1.1 200 OK"                     
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [67350]

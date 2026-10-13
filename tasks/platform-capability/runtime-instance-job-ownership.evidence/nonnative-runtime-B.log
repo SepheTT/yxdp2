@@ -1,0 +1,3 @@
+agent-runtime phase6a listening on 127.0.0.1:8119
+{"event":"agent_runtime_http","request_id":"node-mv64bfq6","method":"GET","route":"/readyz","status":200,"duration_ms":1}
+{"event":"agent_runtime_http","request_id":"node-mv64bpc9","method":"POST","route":"/internal/v1/sessions","status":200,"duration_ms":16}

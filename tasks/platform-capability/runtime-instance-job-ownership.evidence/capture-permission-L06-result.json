@@ -1,0 +1,18 @@
+{
+  "case": "L06",
+  "instance": "B",
+  "session_id": "80d4a099-eb47-4ff3-b5d0-cec9f58ca4ad",
+  "run_id": "agent_run_25ce97cb7f1926e92f76b01ae02edbb32c22365468705b64",
+  "state": "terminal",
+  "error_code": "agent_runtime_gateway_terminal_missing",
+  "seconds": 0.672218,
+  "tools": [],
+  "calls": [],
+  "completion_receipts": [],
+  "final_message": [],
+  "local_runtime_run_count": 1,
+  "own_worker_outcomes": [],
+  "all_tools_owned": false,
+  "all_tools_owned_and_succeeded": false,
+  "qualified": false
+}

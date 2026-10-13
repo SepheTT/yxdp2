@@ -1,0 +1,5 @@
+live startup gate B 30
+isolated instance ready B
+real question started I_B_exact B
+real question completed I_B_exact tools 1 own_success False qualified False
+live cleanup complete

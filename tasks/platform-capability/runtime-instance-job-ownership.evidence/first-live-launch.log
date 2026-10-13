@@ -1,0 +1,9 @@
+live startup gate A 40
+live cleanup complete
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/tasks/platform-capability/runtime-instance-job-ownership.evidence/run-live.py", line 184, in <module>
+    launch('A', 8018, 8118, 12)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/tasks/platform-capability/runtime-instance-job-ownership.evidence/run-live.py", line 89, in launch
+    if transport.dbsize(): raise RuntimeError('private Redis DB already contains data')
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: private Redis DB already contains data

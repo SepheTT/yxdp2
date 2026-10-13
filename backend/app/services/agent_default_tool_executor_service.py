@@ -10,6 +10,10 @@ from typing import Any, Callable
 from app.services import source_read_lifecycle_service as source_lifecycle
 from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one, get_conn
+from app.services.agent_runtime_job_ownership_service import (
+    owned_tool_invocation_ids,
+    owned_tool_invocation_sql,
+)
 from app.services.agent_runtime_contracts import canonical_sha256, validate_contract
 from app.services.agent_tool_result_projection_service import (
     normalize_public_tool_result_control,
@@ -67,7 +71,7 @@ def _load_job(conn, invocation_id: str, *, lock: bool) -> dict[str, Any] | None:
               JOIN agent_run_bindings run ON run.run_id=invocation.run_id
               JOIN agent_session_bindings session ON session.session_id=run.session_id
               JOIN agent_host_runs host ON host.runtime_run_id=run.run_id
-             WHERE job.invocation_id=%s{suffix}""",
+              WHERE job.invocation_id=%s AND {owned_tool_invocation_sql()}{suffix}""",
         (invocation_id,),
     )
 
@@ -200,7 +204,9 @@ def claim_agent_runtime_tool_job(
 ) -> dict[str, Any] | None:
     row = _load_job(conn, invocation_id, lock=True)
     if row is None:
-        raise AgentDefaultToolExecutionError("agent_tool_invocation_not_found", status_code=404)
+        # A stale/misrouted queue delivery is transport noise. Leave the shared
+        # job untouched for its owner; in particular, do not write a failure.
+        return None
     receipt = get_tool_receipt(
         conn, invocation_id=invocation_id, run_id=str(row["run_id"]), attempt_id=str(row["attempt_id"]),
         allow_default_agent=True,
@@ -588,7 +594,7 @@ def execute_agent_runtime_tool_job_sync(
     with get_conn() as conn:
         current = _load_job(conn, invocation_id, lock=True)
         if current is None:
-            raise AgentDefaultToolExecutionError("agent_tool_invocation_not_found", status_code=404)
+            return {"invocation_id": invocation_id, "claimed": False, "result_discarded": True}
         existing = get_tool_receipt(
             conn, invocation_id=invocation_id, run_id=str(current["run_id"]),
             attempt_id=str(current["attempt_id"]),
@@ -750,21 +756,14 @@ async def execute_agent_runtime_tool_job(ctx: dict[str, Any], invocation_id: str
 
 async def enqueue_agent_runtime_tool_job(invocation_id: str) -> bool:
     """Best-effort transport enqueue; Postgres remains the recovery truth."""
-
-    from arq import create_pool
-    from app.services.sandbox_arq_utils import get_arq_redis_settings
-
-    redis = await create_pool(get_arq_redis_settings())
-    try:
-        job = await redis.enqueue_job(
-            "run_agent_runtime_tool_job", invocation_id, _job_id=f"agent-tool:{invocation_id}"
-        )
-        return job is not None
-    finally:
-        await redis.close()
+    return bool(await enqueue_agent_runtime_tool_jobs([invocation_id]))
 
 
 async def enqueue_agent_runtime_tool_jobs(invocation_ids: list[str]) -> int:
+    if not invocation_ids:
+        return 0
+    with get_conn() as conn:
+        invocation_ids = owned_tool_invocation_ids(conn, invocation_ids)
     if not invocation_ids:
         return 0
     from arq import create_pool

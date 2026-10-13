@@ -1,0 +1,17 @@
+[
+  {
+    "case": "L05",
+    "validation": "valid",
+    "mismatched_field_names": []
+  },
+  {
+    "case": "L06",
+    "validation": "valid",
+    "mismatched_field_names": []
+  },
+  {
+    "case": "L07",
+    "validation": "valid",
+    "mismatched_field_names": []
+  }
+]

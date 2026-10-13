@@ -1,0 +1,45 @@
+{
+  "case": "L07",
+  "instance": "A",
+  "session_id": "7f896d88-0fa0-44b0-ad09-3b50b6a5a77f",
+  "run_id": "agent_run_001f2763feefd5d53f64b68c59b84489f5450cde48588937",
+  "state": "terminal",
+  "error_code": "agent_controlled_tool_pending",
+  "seconds": 8.001148,
+  "tools": [
+    {
+      "invocation_id": "01a1333f-6ff9-7157-a7ec-916eee129834",
+      "tool_name": "document_source_quote",
+      "action": "query",
+      "state": "terminal",
+      "started_at": "2026-10-13 11:12:43.173163+08:00",
+      "terminal_at": "2026-10-13 11:12:43.644495+08:00",
+      "error_code": "agent_host_tool_snapshot_stale",
+      "status": "failed",
+      "effect_committed": false
+    }
+  ],
+  "calls": [
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1807
+    }
+  ],
+  "completion_receipts": [],
+  "final_message": [],
+  "local_runtime_run_count": 1,
+  "own_worker_outcomes": [
+    {
+      "instance": "A",
+      "pid": 76164,
+      "invocation_id": "01a1333f-6ff9-7157-a7ec-916eee129834",
+      "status": "failed",
+      "receipt_written": true,
+      "claimed": null
+    }
+  ],
+  "all_tools_owned": true,
+  "all_tools_owned_and_succeeded": false,
+  "qualified": false
+}

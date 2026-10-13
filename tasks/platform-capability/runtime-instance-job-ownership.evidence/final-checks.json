@@ -1,0 +1,30 @@
+{
+  "task_domain_jobs": 15,
+  "nonterminal_jobs": 0,
+  "remaining_task_runtime_schemas": 0,
+  "test_database_exists": false,
+  "exact_private_redis_keys_removed": 1,
+  "old_task_storage_directories_removed": 1,
+  "temporary_port_listeners": {
+    "8018": false,
+    "8118": false,
+    "8019": false,
+    "8119": false
+  },
+  "main_services": {
+    "8000": {
+      "http_status": 200,
+      "listeners_unchanged": false
+    },
+    "3000": {
+      "http_status": 200,
+      "listeners_unchanged": false
+    }
+  },
+  "head_and_scope_hashes_unchanged": true,
+  "budget": {
+    "requests": 30,
+    "chat": 28,
+    "other_model_http": 2
+  }
+}

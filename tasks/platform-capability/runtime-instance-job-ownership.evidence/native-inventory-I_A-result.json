@@ -1,0 +1,75 @@
+{
+  "case": "I_A",
+  "instance": "A",
+  "session_id": "925bd1c0-b7e6-4511-be99-19db5bb10f29",
+  "run_id": "agent_run_c7e52701366640c3225275c30bf23c278a40fc8853431900",
+  "state": "terminal",
+  "error_code": null,
+  "seconds": 17.264324,
+  "tools": [
+    {
+      "invocation_id": "01a13358-3f05-72ad-841f-8dc8de2eee9f",
+      "tool_name": "list_skills",
+      "action": null,
+      "state": "terminal",
+      "started_at": "2026-10-13 11:39:49.372686+08:00",
+      "terminal_at": "2026-10-13 11:39:50.033106+08:00",
+      "error_code": null,
+      "status": "succeeded",
+      "effect_committed": true
+    }
+  ],
+  "calls": [
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 3180
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1377
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1317
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1445
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 2826
+    }
+  ],
+  "completion_receipts": [
+    {
+      "qualified": true,
+      "failure_codes": [],
+      "completion_kind": "default_agent_turn_v1"
+    }
+  ],
+  "final_message": [
+    {
+      "answer_characters": 94
+    }
+  ],
+  "local_runtime_run_count": 1,
+  "own_worker_outcomes": [
+    {
+      "instance": "A",
+      "pid": 16622,
+      "invocation_id": "01a13358-3f05-72ad-841f-8dc8de2eee9f",
+      "status": "succeeded",
+      "receipt_written": true,
+      "claimed": null
+    }
+  ],
+  "all_tools_owned": true,
+  "all_tools_owned_and_succeeded": true,
+  "qualified": true
+}

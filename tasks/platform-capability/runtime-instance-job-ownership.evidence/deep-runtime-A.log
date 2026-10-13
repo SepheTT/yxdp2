@@ -1,0 +1,11 @@
+agent-runtime phase6a listening on 127.0.0.1:8118
+{"event":"agent_runtime_http","request_id":"node-mv63tapm","method":"GET","route":"/readyz","status":200,"duration_ms":4}
+{"event":"agent_runtime_http","request_id":"node-mv63taz7","method":"POST","route":"/internal/v1/sessions","status":200,"duration_ms":13}
+{"event":"agent_runtime_http","request_id":"node-mv63tb4p","session_id":"agent_chat_f76878155cbb5e9687e71a21293bd2f2","method":"POST","route":"/internal/v1/sessions/agent_chat_f76878155cbb5e9687e71a21293bd2f2/runs/prepare","status":200,"duration_ms":53}
+{"event":"agent_runtime_http","request_id":"node-mv63tb69","run_id":"agent_run_5d64e0cff305c6b81d718932ec2d32918b457d338ff58666","method":"POST","route":"/internal/v1/runs/agent_run_5d64e0cff305c6b81d718932ec2d32918b457d338ff58666/start","status":200,"duration_ms":10}
+{"event":"agent_runtime_http","request_id":"node-mv63uwni","session_id":"agent_chat_f76878155cbb5e9687e71a21293bd2f2","method":"GET","route":"/internal/v1/sessions/agent_chat_f76878155cbb5e9687e71a21293bd2f2/messages","status":200,"duration_ms":3}
+{"event":"agent_runtime_http","request_id":"node-mv63v87i","method":"POST","route":"/internal/v1/sessions","status":200,"duration_ms":13}
+{"event":"agent_runtime_http","request_id":"node-mv63v8a8","session_id":"agent_chat_4d59bedb881a5719a826afa8f230c2f5","method":"POST","route":"/internal/v1/sessions/agent_chat_4d59bedb881a5719a826afa8f230c2f5/runs/prepare","status":200,"duration_ms":34}
+{"event":"agent_runtime_http","request_id":"node-mv63v8b9","run_id":"agent_run_001f2763feefd5d53f64b68c59b84489f5450cde48588937","method":"POST","route":"/internal/v1/runs/agent_run_001f2763feefd5d53f64b68c59b84489f5450cde48588937/start","status":200,"duration_ms":9}
+{"event":"agent_runtime_http","request_id":"node-mv63veff","session_id":"agent_chat_4d59bedb881a5719a826afa8f230c2f5","method":"GET","route":"/internal/v1/sessions/agent_chat_4d59bedb881a5719a826afa8f230c2f5/messages","status":200,"duration_ms":1}
+{"event":"agent_runtime_http","request_id":"node-mv63vek1","run_id":"agent_run_001f2763feefd5d53f64b68c59b84489f5450cde48588937","method":"POST","route":"/internal/v1/runs/agent_run_001f2763feefd5d53f64b68c59b84489f5450cde48588937/measure-next-input","status":409,"duration_ms":4}

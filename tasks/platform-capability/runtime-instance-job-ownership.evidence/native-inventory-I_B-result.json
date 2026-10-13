@@ -1,0 +1,96 @@
+{
+  "case": "I_B",
+  "instance": "B",
+  "session_id": "c8530ce1-04af-4ce7-bf63-1a0065827c2a",
+  "run_id": "agent_run_320431f1968f3509c6f8cacd9fbc188871672f0931c1fa56",
+  "state": "terminal",
+  "error_code": null,
+  "seconds": 24.071346,
+  "tools": [
+    {
+      "invocation_id": "01a13358-81f5-748a-838c-1ac8c0593027",
+      "tool_name": "list_skills",
+      "action": null,
+      "state": "terminal",
+      "started_at": "2026-10-13 11:40:03.998739+08:00",
+      "terminal_at": "2026-10-13 11:40:04.007271+08:00",
+      "error_code": "AgentDefaultToolExecutionError",
+      "status": "failed",
+      "effect_committed": false
+    },
+    {
+      "invocation_id": "01a13358-a0c3-748a-838c-1ad91dc63475",
+      "tool_name": "list_skills",
+      "action": null,
+      "state": "terminal",
+      "started_at": "2026-10-13 11:40:14.210220+08:00",
+      "terminal_at": "2026-10-13 11:40:14.845058+08:00",
+      "error_code": "Matched capabilities are not currently executable by the Default Agent. Use the corresponding dedicated entry point or try again later.",
+      "status": "failed",
+      "effect_committed": false
+    }
+  ],
+  "calls": [
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1324
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1338
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1309
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1392
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1386
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 1453
+    },
+    {
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "elapsed_ms": 3635
+    }
+  ],
+  "completion_receipts": [
+    {
+      "qualified": true,
+      "failure_codes": [],
+      "completion_kind": "default_agent_turn_v1"
+    }
+  ],
+  "final_message": [
+    {
+      "answer_characters": 58
+    }
+  ],
+  "local_runtime_run_count": 1,
+  "own_worker_outcomes": [
+    {
+      "instance": "B",
+      "pid": 16634,
+      "invocation_id": "01a13358-a0c3-748a-838c-1ad91dc63475",
+      "status": "failed",
+      "receipt_written": true,
+      "claimed": null
+    }
+  ],
+  "all_tools_owned": false,
+  "all_tools_owned_and_succeeded": false,
+  "qualified": true
+}

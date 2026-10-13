@@ -1,0 +1,11 @@
+live startup gate A 29
+isolated instance ready A
+live cleanup complete
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/tasks/platform-capability/runtime-instance-job-ownership.evidence/run-live.py", line 204, in <module>
+    first = run_case('A', 'L05', '《06_头孢噻肟钠_东瑞_说明书.pdf》的【禁忌】章节写了什么？')
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rtisolation/tasks/platform-capability/runtime-instance-job-ownership.evidence/run-live.py", line 174, in run_case
+    client.headers['Authorization'] = 'Bearer ' + body['access_token']
+                                                  ~~~~^^^^^^^^^^^^^^^^
+KeyError: 'access_token'

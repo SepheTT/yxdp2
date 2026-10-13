@@ -1,0 +1,5 @@
+{
+  "checks": 23,
+  "max_pg_stat_activity": 43,
+  "threshold_wait_checks": 0
+}

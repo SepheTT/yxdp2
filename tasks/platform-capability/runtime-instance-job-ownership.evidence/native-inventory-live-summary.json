@@ -1,0 +1,29 @@
+{
+  "cases": [
+    {
+      "case": "I_A",
+      "instance": "A",
+      "tools": 1,
+      "all_tools_owned": true,
+      "own_success": true,
+      "qualified": true,
+      "seconds": 17.264324,
+      "model_audit_calls": 5
+    },
+    {
+      "case": "I_B",
+      "instance": "B",
+      "tools": 2,
+      "all_tools_owned": false,
+      "own_success": false,
+      "qualified": true,
+      "seconds": 24.071346,
+      "model_audit_calls": 7
+    }
+  ],
+  "request_budget": {
+    "requests": 26,
+    "chat": 24,
+    "other_model_http": 2
+  }
+}
