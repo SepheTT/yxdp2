@@ -53,6 +53,7 @@ class CapabilityLifecycle(BaseModel):
 
 class CapabilityAuthoring(BaseModel):
     editor_kind: Literal[
+        "form",
         "conversation",
         "workflow_v2",
         "workflow_legacy",

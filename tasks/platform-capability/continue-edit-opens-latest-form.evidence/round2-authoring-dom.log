@@ -1,0 +1,180 @@
+
+> pharmacy-review-mvp-frontend@0.1.0 test:authoring-forms
+> tsx src/lib/authoring-form-api.test.ts && tsx src/lib/authoring-form-analysis-api.test.ts && tsx src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/WorkflowFormPage.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/AnnotatedField.test.ts
+
+✔ create transports partial raw form and six asset roles without model or owner fields (21.555333ms)
+✔ list is paginated and reads do not use browser cache or session ids (0.599ms)
+✔ update preserves raw strings and sends expected_revision (0.170917ms)
+✔ 409 and 422 propagate without retrying or changing caller input (0.423625ms)
+✔ archive transports CAS and never targets library deletion (0.169ms)
+✔ prepare and generate bind the saved revision, checks review and explicit mode (0.255625ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33.354084
+✔ initialization sends only saved revision, request and selected ability sections (20.311ms)
+✔ target/manual retry sends exact attempt without chaining targets (0.331375ms)
+✔ query bypasses cache and cancellation calls the server lifecycle (0.266ms)
+✔ stale and ability/workflow boundary remain explicit (0.163208ms)
+✔ 409, expiry, platform and service errors do not cause automatic model retries (0.615625ms)
+✔ workflow refusal never silently changes the requested mode (0.578ms)
+✔ annotation contract preserves quote, UTF16 coordinates and host authority (0.089459ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31.659875
+✔ workflow draft opens cards and cannot enter ability trial or publication (113.757791ms)
+✔ existing version reopens exact form and revision generates on that form, not create (92.250792ms)
+✔ failed version recovery blocks writes and retries the same reopen request (29.688708ms)
+✔ seven raw fields round-trip exactly, only purpose/input/output are required (39.100458ms)
+✔ restored CRLF is sent unchanged when another field changes (28.092583ms)
+✔ examples switch among three writing references without replacing the seven fields (57.274792ms)
+✔ processing switch invalidates server preview and checklist confirmation (51.779166ms)
+✔ all three processing choices persist and record report choice is explicit (71.410958ms)
+✔ table checklist uses server quotes, per-item basis setting and resets confirmation (41.788417ms)
+✔ organizing failure keeps raw text; table cannot confirm a fabricated list (39.915667ms)
+✔ six asset roles restore with the correct planned paths, without declaring binary materialized (112.308833ms)
+✔ upload goes through library then explicit role confirmation before saving (52.509417ms)
+✔ asset role dialog uses the existing Select and displays all six landing paths (143.999583ms)
+✔ basis picker is restricted to reference documents and selected IDs persist separately (80.742334ms)
+✔ partial form autosaves with stable draft ID and manual save uses the latest revision (1676.181541ms)
+✔ server-normalized form (mode added, other key order) is not a change and does not autosave in a loop (5064.825583ms)
+✔ save failure preserves original text and explicit retry reuses create request ID (42.379959ms)
+✔ 409 never overwrites local text; server reload requires user choice (33.5465ms)
+✔ continue lists saved forms and restores seven fields and server generation with confirmation reset (43.404292ms)
+✔ SKILL preview uses the server response only (24.668458ms)
+✔ late save preserves edits made while the request was pending (19.406666ms)
+✔ late prepare is discarded after a processing change (27.213792ms)
+✔ failed initial restore cannot silently create a different draft (19.423542ms)
+✔ dirty form warns on close and cancelling internal navigation keeps raw text (5.866666ms)
+✔ ability name is a placeholder and legacy unnamed values do not prefix typing (31.918125ms)
+✔ ability generation stays on the form and exposes trial and publish as before (35.169208ms)
+✔ processing cards align left and resume identifies name, type and save time (28.012834ms)
+✔ confirmed asset landing paths are consistent before save and after resume and truncate filenames (59.503583ms)
+✔ generate uses confirmed hashes; trial sends real text and exact saved version then compares sample (81.579167ms)
+✔ no sample renders only real results; binary output sample stays file preview and download (88.955375ms)
+✔ table trial renders existing per-item report with row, conclusion, evidence and actions (45.89275ms)
+✔ every raw field, processing choice, assets and basis changes expire prior trial even after save (695.75975ms)
+✔ publish confirmation requires review and gate refusal preserves actual reason and original text (96.823ms)
+✔ failed, cancelled, in-flight and wrong-version trials never enable publish (214.970292ms)
+✔ missing run ID or disconnected stream does not authorize publish (51.218417ms)
+✔ resume fetches persisted exact-version preview and resets human confirmation (22.263667ms)
+✔ publication re-reads current run; a changed persisted verdict blocks the API call (61.537166ms)
+✔ optional empty headings are absent from the server body shown in the preview (20.105459ms)
+✔ regeneration resets the trial even if an idempotent generate returns the same version (68.435708ms)
+✔ result sources and artifacts reuse their owners with the persisted preview run ID (45.494958ms)
+✔ material trial with an evidence object renders as normal output and stays publishable (41.087291ms)
+✔ encounter trial sends the fixed record version and keeps the existing patient report renderer (52.137667ms)
+✔ changing trial input expires review and a fresh trial restores eligibility (55.942375ms)
+✔ publication freezes editing and restored published versions do not offer another publish (78.400542ms)
+✔ return_to is sanitized and survives saved draft recovery alongside continue filling (22.630917ms)
+✔ analysis sequentially drives seven saved targets with progress and no raw text edits (19.263959ms)
+✔ unsaved draft has disabled analysis and explains save first (13.522084ms)
+✔ workflow mode never exposes analysis (18.208334ms)
+✔ empty optional fields skip calls and never claim AI found no problems (20.22775ms)
+✔ empty required field shows deterministic must change and prohibits generation (27.254042ms)
+✔ unique emoji newline quote uses UTF16 and list and highlight locate each other (44.064209ms)
+✔ overlap retains both annotations and highlighter click cycles their IDs (43.241667ms)
+✔ ambiguous quote falls back without false highlight (27.063083ms)
+✔ missing quote falls back without false highlight (28.557625ms)
+✔ field_only quote falls back without false highlight (26.427542ms)
+✔ invalid server unique offset falls back without highlighting wrong characters (19.097167ms)
+✔ IME composition and textarea scrolling retain raw text and annotations never replace text (21.891625ms)
+✔ ignore suggestion only changes presentation and may restore without saving (54.7865ms)
+✔ model supplied must fix cannot become a platform hard block (30.705125ms)
+✔ verified platform issue cannot be ignored and disables prepared generation (43.473333ms)
+✔ partial transport failure continues remaining fields and retries only failed field (35.611625ms)
+✔ server target failure retains previous annotations and gets fresh retry attempt (31.466709ms)
+✔ cancel responds immediately and late in-flight result cannot continue or appear (29.971792ms)
+✔ cancel before initialization settles still cancels initialized session without targets (26.482208ms)
+✔ unsaved edit invalidates highlighting immediately and saved edit remains stale (49.337667ms)
+✔ edit during target call rejects late output and stops further calls (18.739792ms)
+✔ processing choice invalidates existing analysis (24.034875ms)
+✔ expired server analysis on focus retains raw text and marks old annotations stale (25.259ms)
+✔ server dependency freshness change is reflected on focus (30.473208ms)
+✔ server rejects generate even when AI was unused and raw text stays intact (28.538416ms)
+✔ selected basis and file role edits invalidate annotations without replacing text (63.338291ms)
+✔ cancelled analysis may restart with new request ID and stale old result stays rejected (41.102834ms)
+✔ late initialization after edit is cancelled and cannot start model targets (16.487375ms)
+✔ unknown data comparison is shown as ignorable suggestion and never a clean analysis (39.485042ms)
+✔ unavailable platform checks are explicitly unverified without claiming cannot do or clean (17.19025ms)
+✔ BIN-PR3 directory uses host binary manifest and does not offer binary text preview (24.596833ms)
+✔ BIN-PR3 deletion confirms exact target and hash, invalidates trial and retains operation on conflict (40.867ms)
+✔ BIN-PR3 replacement target survives saved revision and stores explicit old hash (31.167625ms)
+✔ no-basis notice is visible before and after generation without blocking creation (48.242416ms)
+✔ walkthrough: draft completion locates trial; uploaded runtime file and Markdown result (52.625917ms)
+✔ material trial uses temporary chat upload and refuses an unreadable PDF (28.786541ms)
+ℹ tests 81
+ℹ suites 0
+ℹ pass 81
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10959.715458
+✔ workflow name is a placeholder for new and legacy unnamed drafts, typing replaces it (109.628542ms)
+✔ each and all keep legal input binding and child delivery and clear only removed final port (163.637083ms)
+✔ published version choices display supplied publication times and exclude drafts (68.341ms)
+✔ workflow cards restore exact raw design after refresh without an authoring session (52.999583ms)
+✔ mode switch saves two separate drafts and restores both raw texts (47.401292ms)
+✔ failed mode save keeps current text and does not open another draft (11.834167ms)
+✔ add delete and keyboard-operable reorder preserve identities and dependent sources (104.793666ms)
+✔ incomplete design saves but missing capability cannot generate executable draft (69.764416ms)
+✔ fixed version selector uses business name publication time and excludes unpublished versions (30.787334ms)
+✔ changing exact version clears previous mapping and delivery and reads new requirements (66.704083ms)
+✔ required input source encoding and actual delivery are explicit choices (92.653333ms)
+✔ switching to all clears the obsolete object list and explains the change at this step (81.528292ms)
+✔ shared reference picker samples and role dialog remain in workflow form (100.81ms)
+✔ prepare response edited in flight cannot certify the newer revision (45.053208ms)
+✔ revision conflict blocks writes without replacing the workflow raw design (54.605792ms)
+✔ expired generation retains saved design and allows prepare again (94.332292ms)
+✔ restored saved workflow offers exact version without another generate or ability publication (24.96775ms)
+✔ stale restored prepared draft is not executable and still restores text (25.50725ms)
+✔ create child saves parent first and uses durable server seed context for navigation (44.723667ms)
+✔ cancel child after refresh returns without assigning or publishing an ability (52.582333ms)
+✔ Apply result alone cannot fill original workflow without publication (53.041458ms)
+✔ published child restores exact version returns and duplicate callback does not overwrite another step (63.941667ms)
+✔ actual publish callback fills exact version and failed return leaves successful publication recoverable (94.353959ms)
+✔ deleted card and parent changes refuse callback without losing newly published child (52.158416ms)
+✔ capability catalog failures preserve editing and retry reads available versions (58.746708ms)
+✔ two upstream source picker and final output preserve explicit delivery refs (88.146625ms)
+✔ late contract for previous version is discarded after a pin change (44.223166ms)
+✔ saved exact graph cards are authoritative and writes use both host hashes without historical form writes (28.1395ms)
+✔ unreversible graph displays all nodes read-only and cannot be simplified or overwritten (2.910042ms)
+✔ published exact version is read-only in card editing surface (1.532708ms)
+✔ saved graph conflict retains local text and requires reload with current graph (35.87325ms)
+✔ pure version selection retains four raw fields and discards old typed choices (0.098875ms)
+✔ pure field source choices contain only upstream results and current object for each handling (0.067417ms)
+✔ field paths accept intermediate typing and persist only explicit complete choices (65.979459ms)
+✔ server ability defaults and field ordering do not leave saved raw text dirty (30.363958ms)
+✔ server workflow options and null transform defaults do not prevent generation after save (77.796708ms)
+ℹ tests 36
+ℹ suites 0
+ℹ pass 36
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2044.645791
+✔ UTF16 offsets preserve emoji CRLF and whitespace (1.070292ms)
+✔ overlap is segmented with all annotation identities intact (0.083083ms)
+✔ ambiguous repeated quotes never select first occurrence (0.069625ms)
+✔ invalid missing empty fractional and out-of-bounds anchors fail closed (0.05775ms)
+✔ editing text invalidates previously correct coordinate (0.052833ms)
+✔ identical spans preserve multiple annotations and long lines remain exact (0.064292ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7.83475

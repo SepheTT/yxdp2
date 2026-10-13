@@ -144,7 +144,7 @@ const EXPECTED_SECTIONS = ["管理与交付", "诊断与高级治理"];
 const EXPECTED_ITEMS: [string, string][] = [
   ["能力管理", "/skills"],
   ["市场管理", "/admin-market"],
-  ["能力资产", "/skill-assets"],
+  ["内容发布", "/skill-assets"],
   ["能力包", "/skill-packages"],
   ["发布中心", "/releases"],
   ["沙箱测试", "/sandbox"],
@@ -317,6 +317,11 @@ async function run() {
     });
 
     capabilityItems = [
+      { ...item({ id: 'form-published', name: '表单已发布能力', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true }),
+        authoring: { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=form-published&version_id=published', blocked_reason: null } },
+      { ...item({ id: 'form-draft', name: '表单草稿能力', hasPublishedVersion: false, hasUnpublishedChanges: false, canLaunch: false }),
+        authoring: { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=form-draft&version_id=draft', blocked_reason: null } },
+      item({ id: 'managed', name: '受管能力', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, blockedReason: 'content_release_managed' }),
       item({ id: "published", name: "普通已发布能力", hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, editorUrl: "/edit/published" }),
       item({ id: "changed", name: "存在未发布修改", hasPublishedVersion: true, hasUnpublishedChanges: true, canLaunch: true, editorUrl: "/edit/changed" }),
       item({ id: "draft", name: "个人草稿能力", hasPublishedVersion: false, hasUnpublishedChanges: false, canLaunch: false, editorUrl: "/edit/draft" }),
@@ -333,6 +338,12 @@ async function run() {
       assert.ok(element, `${name} card`);
       return within(element as HTMLElement);
     };
+    for (const [name, href] of [['表单已发布能力', '/skill-studio/create?skill_id=form-published&version_id=published'], ['表单草稿能力', '/skill-studio/create?skill_id=form-draft&version_id=draft']]) {
+      const link = card(name).getByText('继续编辑').closest('a')!;
+      assert.equal(link.getAttribute('href'), href); assert.equal(link.title, '创建能力表单');
+    }
+    assert.ok(card('受管能力').getByText('该能力由内容发布管理，请在来源环境修改后重新发布。'));
+    assert.equal(card('受管能力').queryByText('继续编辑'), null);
     assert.equal(card("普通已发布能力").queryByText("继续编辑"), null, "plain published capability keeps editing in its management menu");
     assert.ok(card("普通已发布能力").getByText("运行"));
     assert.ok(card("存在未发布修改").getByText("运行"));
@@ -348,6 +359,16 @@ async function run() {
     assert.ok(card("共享流程").getByText("仅创建者或管理员可以编辑。"));
     assert.ok(card("本人临床能力").getByText("该类型需管理员编辑。"), "edit restriction is visible even when runnable");
     assert.equal(card("普通已发布能力").queryByText(/编辑|可编辑/), null, "ordinary Skill cards stay free of routine edit notes");
+    cleanup();
+    capabilityItems = [{
+      ...item({ id: 'other-author-form', name: '他人表单能力', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true }),
+      relations: { created_by_me: false, installed_by_me: false, system_provided: false, shared_with_me: true },
+      authoring: { editor_kind: 'none', editor_url: null, blocked_reason: 'no_editable_draft' },
+    }];
+    const adminView = await mount('admin', true);
+    await waitFor(() => assert.ok(adminView.getByText('他人表单能力')));
+    assert.equal(adminView.queryByText('继续编辑'), null, 'main has no other-owner ordinary card edit entry');
+    assert.ok(adminView.getByText('查看详情').closest('a'));
     capabilityItems = [];
     cleanup();
   }

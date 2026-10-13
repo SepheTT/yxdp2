@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import quote
 
 from app.core.config import get_settings
-from app.core.database import fetch_all, loads_json
+from app.core.database import fetch_all, fetch_one, loads_json
 from app.services.agent_product_profile_service import validate_agent_product_profile
 from app.services.default_agent_substrate_marker import default_agent_substrate_exclusion_sql
 from app.services.default_agent_capability_service import (
@@ -79,6 +79,30 @@ def _owner_id(skill: dict[str, Any]) -> str:
     return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
 
 
+def content_edit_managed_sql(skill_id_sql: str) -> str:
+    """Same installed-metadata/managed-asset boundary as skill_test PATCH (#896)."""
+    return f"""(EXISTS (SELECT 1 FROM skill_versions managed_version
+        WHERE managed_version.skill_id = {skill_id_sql}
+          AND managed_version.authoring_meta_json::jsonb #>> '{{content_release,schema_version}}' = 'content_release_general_install/v1')
+        OR EXISTS (SELECT 1 FROM content_managed_assets managed_asset
+        WHERE managed_asset.asset_type IN ('skill', 'workflow')
+          AND managed_asset.target_refs_json::jsonb ->> 'skill_id' = {skill_id_sql}))"""
+
+
+def _version_object(version: dict[str, Any] | None, field: str) -> dict[str, Any]:
+    value = (version or {}).get(field)
+    if not isinstance(value, dict):
+        value = loads_json((version or {}).get(field + '_json'), {})
+    return value if isinstance(value, dict) else {}
+
+
+def form_version_source(version: dict[str, Any] | None) -> dict[str, Any] | None:
+    meta = _version_object(version, 'authoring_meta')
+    source = meta.get('form_source')
+    return source if (meta.get('schema_version') == 'general_authoring_apply_v1'
+                      and isinstance(source, dict) and source.get('form_draft_id')) else None
+
+
 def _candidate_rows(
     conn: Any,
     *,
@@ -131,7 +155,7 @@ def _candidate_rows(
 
     return list(fetch_all(
         conn,
-        f"""SELECT s.*,
+        f"""SELECT s.*, {content_edit_managed_sql('s.skill_id')} AS content_edit_managed,
                    (SELECT COUNT(*) FROM skill_versions published_count
                      WHERE published_count.skill_id = s.skill_id
                        AND published_count.is_published = 1) AS published_version_count
@@ -231,17 +255,19 @@ def derive_ability_kind(
 
 
 def _is_chart_studio_skill(skill: dict[str, Any], version: dict[str, Any] | None) -> bool:
+    # Input labels (case/record) describe the user's material, not its editor.
+    if form_version_source(version):
+        return False
     runtime_adapter = str((version or {}).get("runtime_adapter") or "").strip()
-    capability_type = str(skill.get("capability_type") or "").strip()
     execution_profile = str(skill.get("execution_profile") or "").strip()
+    source = (_version_object(version, 'runtime_bundle').get('compatibility') or {}).get('source')
     return bool(
-        str(skill.get("skill_scope") or "").strip() == "case"
+        source in {'chart_studio', 'legacy_chart_studio_create', 'legacy_chart_studio_update',
+                   'clinical_event_studio_create', 'clinical_event_studio_update'}
         or (
             execution_profile == "medical_strict"
             and runtime_adapter in {"clinical_case", "clinical_event", "clinical_table_batch"}
         )
-        or capability_type in {"chart_qc", "clinical_event"}
-        or str(skill.get("skill_category") or "").strip() in {"record", "药学点评", "医疗质控"}
     )
 
 
@@ -289,6 +315,8 @@ def derive_editor_contract(
     can_manage: bool,
     runnable_version: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    if can_manage and skill.get('content_edit_managed'):
+        return {'editor_kind': 'none', 'editor_url': None, 'blocked_reason': 'content_release_managed'}
     if ability_kind == "workflow":
         # Version browsing currently accepts owners/admins or shared/system
         # visibility. An install alone does not grant the versions API access.
@@ -312,6 +340,12 @@ def derive_editor_contract(
 
     if not can_manage:
         return {"editor_kind": "none", "editor_url": None, "blocked_reason": "not_owner"}
+    form_version = editable_version or runnable_version
+    if form_version_source(form_version):
+        return {'editor_kind': 'form', 'editor_url': '/skill-studio/create'
+                f"?skill_id={quote(str(skill.get('skill_id') or ''), safe='')}"
+                f"&version_id={quote(str(form_version.get('skill_version_id') or ''), safe='')}",
+                'blocked_reason': None}
     if not editable_version:
         return {"editor_kind": "none", "editor_url": None, "blocked_reason": "no_editable_draft"}
 
@@ -334,6 +368,24 @@ def derive_editor_contract(
         ),
         "blocked_reason": None,
     }
+
+
+def get_capability_editor(conn: Any, *, skill_id: str, version_id: str, subject: dict[str, Any]) -> dict[str, Any]:
+    """Exact-version detail entry uses the same projection as the library cards."""
+    skill = fetch_one(conn, f"SELECT s.*, {content_edit_managed_sql('s.skill_id')} AS content_edit_managed FROM skills s WHERE s.skill_id=%s", (skill_id,))
+    if not skill:
+        raise ValueError('skill_not_found')
+    owner = _owner_id(skill) == subject.get('user_id')
+    role = str(subject.get('role') or 'viewer')
+    # Nonowners must not get private version/editor information.
+    if not owner and role != 'admin':
+        return {'editor_kind': 'none', 'editor_url': None, 'blocked_reason': 'not_owner'}
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
+    if not version:
+        raise ValueError('version_not_found')
+    kind = derive_ability_kind(skill, editable_version=version, runnable_version=None)
+    return derive_editor_contract(skill, ability_kind=kind, editable_version=version, role=role,
+                                  can_manage=role != 'viewer')
 
 
 def _matches_query(item: dict[str, Any], query: str) -> bool:
@@ -436,8 +488,8 @@ def list_capability_library(
         if _owner_id(skill) == user_id
         or str(subject.get("role") or "") == "admin"
     ]
-    # Ordinary members only hydrate their own drafts. Workflow admins may
-    # resume drafts of visible workflows, matching the existing edit API ACL.
+    # Ordinary members only hydrate their own drafts. Admins may edit visible
+    # capabilities owned by others, matching the existing revise API ACL.
     editable_versions = _latest_unpublished_version_map(conn, editable_skill_ids)
     runtime_map = batch_resolve_runtime_policies(
         conn,
@@ -554,7 +606,10 @@ def list_capability_library(
             editable_version=editable_version,
             role=role,
             can_manage=can_manage,
-            runnable_version=runnable_version or None,
+            # main never offered other authors' ordinary Skill card editors.
+            # Preserve that boundary when falling back to a published form;
+            # admins can still edit its exact version through the detail page.
+            runnable_version=(runnable_version or None) if relations['created_by_me'] or ability_kind == 'workflow' else None,
         )
         lifecycle_status = (
             "archived"

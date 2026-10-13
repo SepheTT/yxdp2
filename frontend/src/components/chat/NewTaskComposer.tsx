@@ -94,6 +94,26 @@ export function NewTaskComposer() {
   const [models, setModels] = useState<ChatModel[]>([]);
   const [runtimeUnavailable, setRuntimeUnavailable] = useState<string | null>(null);
   const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [skillsLoading, setSkillsLoading] = useState(true);
+  const [skillsError, setSkillsError] = useState<string | null>(null);
+  const [skillsReload, setSkillsReload] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSkillsLoading(true);
+    setSkillsError(null);
+    listSkills({ active_published: true })
+      .then((items) => {
+        if (!cancelled) setSkills(filterActivePublishedSkills(items));
+      })
+      .catch(() => {
+        if (!cancelled) setSkillsError("加载能力列表失败，请重试");
+      })
+      .finally(() => {
+        if (!cancelled) setSkillsLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [skillsReload]);
   const [selectedModelId, setSelectedModelId] = useState("");
   const [requestedSkillId, setRequestedSkillId] = useState<string | undefined>(handoffSkillId);
   // The pin only survives while the pre-selected capability is still the chosen
@@ -111,8 +131,7 @@ export function NewTaskComposer() {
       listChatModels()
         .then((catalog) => ({ catalog, error: null as string | null }))
         .catch((error) => ({ catalog: null, error: chatRuntimeErrorMessage(error) })),
-      listSkills({ active_published: true }).catch(() => [] as SkillItem[]),
-    ]).then(([modelResult, skillList]) => {
+    ]).then(([modelResult]) => {
       if (cancelled) return;
       setRuntimeUnavailable(modelResult.error);
       setSourceQaEnabled(Boolean(modelResult.catalog?.source_qa_enabled));
@@ -122,12 +141,6 @@ export function NewTaskComposer() {
       setSelectedModelId(
         modelList.find((model) => model.default)?.id || modelList[0]?.id || "",
       );
-      const seen = new Set<string>();
-      setSkills(filterActivePublishedSkills(skillList).filter((skill) => {
-        if (seen.has(skill.skill_name)) return false;
-        seen.add(skill.skill_name);
-        return true;
-      }));
     });
     return () => {
       cancelled = true;
@@ -415,6 +428,10 @@ export function NewTaskComposer() {
             if (phase === "idle") setSelectedModelId(modelId);
           }}
           skills={skills}
+          skillsLoading={skillsLoading}
+          skillsError={skillsError}
+          onRetrySkills={() => setSkillsReload((value) => value + 1)}
+          currentUserId={user?.user_id}
           onSkillSelect={(prompt, skillId) => {
             if (phase !== "idle") return;
             setInput(prompt);

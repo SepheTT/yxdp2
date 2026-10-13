@@ -281,7 +281,7 @@ export default function ExternalTenantsPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "API 调用方" }]} />
+      <Header breadcrumbs={[{ label: "管理", href: "/platform-config" }, { label: "API 调用方" }]} />
       <Main>
         <div className="flex flex-col gap-6">
           <PageSectionCard

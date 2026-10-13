@@ -189,6 +189,27 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertIsNone(item["lifecycle"]["editable_version_id"])
         self.assertEqual(item["authoring"]["editor_url"], "/skill-studio/flow/wf-published?format=general_workflow_v2&version_id=version-wf-published")
 
+    def test_admin_other_owner_ordinary_cards_keep_main_boundary(self):
+        for form_source in (False, True):
+            for published_only in (False, True):
+                with self.subTest(form_source=form_source, published_only=published_only):
+                    row = skill('admin-other', scope='shared')
+                    policy = runtime(row['skill_id'], relationship='shared')
+                    draft = draft_version(row['skill_id'])
+                    if form_source:
+                        meta = {'schema_version': 'general_authoring_apply_v1',
+                                'form_source': {'form_draft_id': 'f', 'source_revision': 0}}
+                        draft['authoring_meta'] = meta
+                        policy['version']['authoring_meta'] = meta
+                    result, _, _ = self.call(subject={'role': 'admin', 'user_id': 'admin-1'},
+                        candidates=[row], runtimes={row['skill_id']: policy},
+                        editables={} if published_only else {row['skill_id']: draft})
+                    contract = result['items'][0]['authoring']
+                    # main has can_manage=True but hides other authors' ordinary
+                    # draft versions, so no card editor is added in this closure.
+                    self.assertEqual(contract['blocked_reason'], 'no_editable_draft')
+                    self.assertIsNone(contract['editor_url'])
+
     def test_workflow_admin_gets_visible_other_owner_draft(self):
         row = skill("wf-admin", scope="system", skill_kind="workflow")
         draft = draft_version("wf-admin", runtime_mode="workflow", fmt="general_workflow_v2")
@@ -289,7 +310,7 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         contract = derive_editor_contract(
             row,
             ability_kind="skill",
-            editable_version=draft_version("chart"),
+            editable_version={**draft_version("chart"), 'runtime_adapter': 'clinical_case'},
             role="member",
             can_manage=True,
         )

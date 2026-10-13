@@ -23,7 +23,7 @@ import {
   type ExternalExposureReadiness,
 } from "@/lib/api";
 import { ExternalRunResultView } from "@/components/external-runs/ExternalRunResultView";
-import { externalReadinessLabel, filePolicySummary } from "@/lib/external-facade";
+import { externalReadinessLabel, filePolicySummary, internalRunHref } from "@/lib/external-facade";
 import { getStatusLabel } from "@/lib/i18n/status-map";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -126,15 +126,6 @@ function fieldText(value: unknown): string {
   if (value === null || value === undefined || value === "") return "-";
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
   return JSON.stringify(value);
-}
-
-function internalRunHref(internal: Record<string, unknown> | null | undefined): string | null {
-  const kind = String(internal?.kind || "");
-  const runId = String(internal?.run_id || "");
-  if (!runId) return null;
-  if (kind === "review_run") return `/reviews/${encodeURIComponent(runId)}`;
-  if (kind === "general_run") return `/skill-runs/${encodeURIComponent(runId)}`;
-  return null;
 }
 
 function parseJsonObject(value: string, label: string): Record<string, unknown> {
@@ -494,7 +485,7 @@ export default function ExternalApisPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "外部 API" }]} />
+      <Header breadcrumbs={[{ label: "管理", href: "/platform-config" }, { label: "外部 API" }]} />
       <Main>
         <div className="flex flex-col gap-6">
           <PageSectionCard

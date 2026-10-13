@@ -1,0 +1,9 @@
+{
+  "backend/app/services/capability_library_service.py": "5a17c1dfce3737c0d01b78ab74a521f3440eb398881c446d0e269fbcb64aa3e2",
+  "backend/app/services/authoring_form_service.py": "644899184307dbc25b8bf6f6f708e05e89a76cd2bd5381614b61f427f7185b07",
+  "backend/tests/unit/test_continue_edit_form_entry.py": "eeb4c9c3615a706d4881d49cf3ea0515cbc039bf359e3474505c8cddd23ad0bc",
+  "backend/tests/unit/test_continue_edit_form_pg.py": "7cff4cbe45ff9589ee69db8ec2ff2c5158d953d2743d4990bbe8ea9c47620e2b",
+  "backend/tests/unit/test_capability_library_service.py": "d1cf4134c05342a82fa7e1e21fbfb10f80caf01f7941fd933ee3b0b75c7bb086",
+  "frontend/src/components/skills/SkillDetailPage.dom.test.tsx": "26dd8cfc515586ea51bcef2241338497ebc00808345b7877074a04c7d7d8b393",
+  "frontend/src/components/capabilities/CapabilityLibraryPage.actions.dom.test.tsx": "ecb1d6536392c1f67fd4946345aad54b5383ee1e92d82fcc14334f3f168f39f4"
+}

@@ -53,6 +53,26 @@ export default function ChatSessionPage() {
   const [modelSelectionLocked, setModelSelectionLocked] = useState(false);
   const [modelCatalogError, setModelCatalogError] = useState<string | null>(null);
   const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [skillsLoading, setSkillsLoading] = useState(true);
+  const [skillsError, setSkillsError] = useState<string | null>(null);
+  const [skillsReload, setSkillsReload] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSkillsLoading(true);
+    setSkillsError(null);
+    listSkills({ active_published: true })
+      .then((items) => {
+        if (!cancelled) setSkills(filterActivePublishedSkills(items));
+      })
+      .catch(() => {
+        if (!cancelled) setSkillsError("加载能力列表失败，请重试");
+      })
+      .finally(() => {
+        if (!cancelled) setSkillsLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [skillsReload]);
   const [runHistoryOpen, setRunHistoryOpen] = useState(false);
   const [documents, setDocuments] = useState<DistilledDocument[]>([]);
   const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
@@ -76,10 +96,9 @@ export default function ChatSessionPage() {
       listChatModels({ sessionId })
         .then((catalog) => ({ catalog, error: null as string | null }))
         .catch((error) => ({ catalog: null, error: chatRuntimeErrorMessage(error) })),
-      listSkills({ active_published: true }).catch(() => [] as SkillItem[]),
       listDistilledDocuments(true).catch(() => ({ documents: [] as DistilledDocument[] })),
     ])
-      .then(([data, modelResult, skillList, documentList]) => {
+      .then(([data, modelResult, documentList]) => {
         if (cancelled) return;
         setSession(data);
         setInitialMessages(toInitialMessages(data.messages));
@@ -87,13 +106,6 @@ export default function ChatSessionPage() {
         setModels(modelResult.catalog?.models ?? []);
         setModelSelectionLocked(modelResult.catalog?.selection_locked ?? false);
         setModelCatalogError(modelResult.error);
-        const seen = new Set<string>();
-        const uniqueSkills = filterActivePublishedSkills(skillList).filter((s) => {
-          if (seen.has(s.skill_name)) return false;
-          seen.add(s.skill_name);
-          return true;
-        });
-        setSkills(uniqueSkills);
         setDocuments(documentList.documents);
       })
       .catch((err) => {
@@ -294,6 +306,9 @@ export default function ChatSessionPage() {
             models={models}
             modelSelectionLocked={modelSelectionLocked}
             skills={skills}
+            skillsLoading={skillsLoading}
+            skillsError={skillsError}
+            onRetrySkills={() => setSkillsReload((value) => value + 1)}
             readOnly={residualLegacyOrdinary}
             readOnlyNotice="这是本地旧测试会话，现为只读；历史内容仍可查看、清理或删除。"
             submitBlockedReason={session?.runtime_kind === "pi_v1" ? modelCatalogError : null}

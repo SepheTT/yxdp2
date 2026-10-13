@@ -113,7 +113,7 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   const seenRun = useRef<string | null>(null);
   const record = useRef(recordPreview); record.current = recordPreview;
   const valid = !obsolete && !disabled && !active && !linking && trialCanPublish(detail, version);
-  const editorUrl = `/skills/${encodeURIComponent(version.skill_id)}/edit?version_id=${encodeURIComponent(version.version_id)}${onPublished ? `&returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}` : ""}`;
+  const editorUrl = `/skills/${encodeURIComponent(version.skill_id)}/edit?version_id=${encodeURIComponent(version.version_id)}&tab=advanced${onPublished ? `&returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}` : ""}`;
   const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : { input };
   const inputFiles = form.processing === "encounter" || !inputFile ? [] : [inputFile];
   const outputSamples = form.assets.filter(a => a.role === "output_sample");
@@ -184,7 +184,7 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   }
   return <Card className="min-w-0" data-testid="authoring-trial"><CardHeader><CardTitle className="text-base">试跑与发布</CardTitle>
     <p className="text-sm text-muted-foreground">草稿已保存。使用实际输入试跑，对照结果后再发布。</p>
-    <a className="text-sm text-primary underline" href={editorUrl}>在专业编辑器中打开</a></CardHeader>
+    <a className="text-sm text-primary underline" href={editorUrl}>高级配置与试跑核对（专业编辑器）</a></CardHeader>
     <CardContent className="min-w-0 space-y-4">
       {obsolete && <p role="status" className="rounded-md border p-3 text-sm">已过期，需重新生成并试跑</p>}
       {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}

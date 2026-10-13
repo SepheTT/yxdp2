@@ -283,12 +283,19 @@ function scopePreview() {
   };
 }
 
+let currentChatFailure = false;
+let currentChatCalls = 0;
 Object.defineProperty(globalThis, "fetch", {
   configurable: true,
   value: async (input: string | URL | Request, init?: RequestInit) => {
     const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const url = new URL(raw, "http://127.0.0.1/");
     const method = (init?.method || "GET").toUpperCase();
+    if (url.pathname.endsWith("/documents/doc-1/chat-session")) {
+      currentChatCalls += 1;
+      return currentChatFailure ? errorResponse(403, "FORBIDDEN") : envelope({ session_id: "recovered-chat" });
+    }
+
 
     if (url.pathname.endsWith("/documents/doc-1/source-chunks")) {
       sourceChunkRequests.push(url.search);
@@ -855,6 +862,22 @@ async function run() {
     await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
     assert.ok(view.queryByTestId("document-source-chunk-error") === null, "the stale index error must be gone");
     assert.ok(view.queryByTestId("document-source-chunk-retry") === null, "no second click on 重试 may be required");
+    cleanup();
+  }
+
+  // B06: header chat failure has feedback; retry uses the same document.
+  resetPageState();
+  {
+    workspaceDetail = detail(); currentChatFailure = true; currentChatCalls = 0;
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.ok(view.getByRole("button", { name: "问这份文档" })));
+    fireEvent.click(view.getByRole("button", { name: "问这份文档" }));
+    await waitFor(() => assert.ok(view.getByText(/创建文档问答失败/)));
+    assert.equal(pushedUrls.length, 0);
+    currentChatFailure = false;
+    fireEvent.click(view.getByRole("button", { name: "问这份文档" }));
+    await waitFor(() => assert.ok(pushedUrls.includes("/chat/recovered-chat")));
+    assert.equal(currentChatCalls, 2);
     cleanup();
   }
 

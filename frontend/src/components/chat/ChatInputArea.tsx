@@ -43,6 +43,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { toast } from "sonner";
 import type { ChatModel, SkillItem } from "@/lib/api";
 import { filterActivePublishedSkills } from "@/lib/skills";
 import {
@@ -79,6 +80,10 @@ type ChatInputAreaProps = {
   currentModel: string;
   onModelChange: (modelId: string) => Promise<void>;
   skills: SkillItem[];
+  skillsLoading?: boolean;
+  skillsError?: string | null;
+  onRetrySkills?: () => void;
+  currentUserId?: string;
   onSkillSelect: (prompt: string, skillId: string) => void;
   attachedFiles: AttachedFile[];
   onFileSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -114,6 +119,10 @@ const ChatInputArea = React.memo(function ChatInputArea({
   currentModel,
   onModelChange,
   skills,
+  skillsLoading = false,
+  skillsError = null,
+  onRetrySkills,
+  currentUserId,
   onSkillSelect,
   attachedFiles,
   onFileSelect,
@@ -138,6 +147,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
 }: ChatInputAreaProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [modelChanging, setModelChanging] = useState(false);
   const [skillSearch, setSkillSearch] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const activeSkills = useMemo(() => filterActivePublishedSkills(skills), [skills]);
@@ -149,8 +159,8 @@ const ChatInputArea = React.memo(function ChatInputArea({
     return activeSkills.filter(
       (skill) =>
         skill.skill_name.toLocaleLowerCase().includes(query) ||
-        skill.skill_code.toLocaleLowerCase().includes(query) ||
-        skill.skill_category.toLocaleLowerCase().includes(query)
+        (skill.skill_code || "").toLocaleLowerCase().includes(query) ||
+        (skill.skill_category || "").toLocaleLowerCase().includes(query)
     );
   }, [activeSkills, skillSearch]);
 
@@ -163,10 +173,18 @@ const ChatInputArea = React.memo(function ChatInputArea({
 
   const handleModelSelect = useCallback(
     async (modelId: string) => {
-      await onModelChange(modelId);
-      setToolsOpen(false);
+      if (modelSelectionLocked || modelChanging) return;
+      setModelChanging(true);
+      try {
+        await onModelChange(modelId);
+        setToolsOpen(false);
+      } catch {
+        toast.error("切换模型失败，仍使用当前模型，请重试");
+      } finally {
+        setModelChanging(false);
+      }
     },
-    [onModelChange]
+    [onModelChange, modelSelectionLocked, modelChanging]
   );
 
   const handleSkillClick = useCallback(
@@ -380,7 +398,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                 </Popover>
               )}
 
-              {!documentMode && (models.length > 0 || activeSkills.length > 0) && (
+              {!documentMode && (models.length > 0 || activeSkills.length > 0 || skillsLoading || skillsError || onRetrySkills) && (
                 <Popover open={toolsOpen} onOpenChange={setToolsOpen}>
                   <PopoverTrigger asChild>
                     <Button
@@ -408,7 +426,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                               type="button"
                               className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-subtle"
                               onClick={() => void handleModelSelect(model.id)}
-                              disabled={modelSelectionLocked}
+                              disabled={modelSelectionLocked || modelChanging}
                             >
                               <span className="truncate">{model.name}</span>
                               {model.default && (
@@ -423,39 +441,59 @@ const ChatInputArea = React.memo(function ChatInputArea({
                       </div>
                     )}
 
-                    {activeSkills.length > 0 && (
+                    {(skillsLoading || skillsError || onRetrySkills || activeSkills.length > 0) && (
                       <div className={models.length > 0 ? "mt-2 border-t border-faint pt-2" : ""}>
                         <div className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                           插入能力提示
                         </div>
-                        <input
-                          type="search"
-                          placeholder="搜索能力"
-                          value={skillSearch}
-                          onChange={(event) => setSkillSearch(event.target.value)}
-                          aria-label="搜索能力"
-                          className="mb-1.5 h-8 w-full rounded-lg border border-border bg-surface px-2.5 text-xs outline-none focus:border-ring"
-                        />
-                        <div className="max-h-52 space-y-0.5 overflow-y-auto">
-                          {filteredSkills.length === 0 && (
-                            <div className="px-2 py-4 text-center text-xs text-muted-foreground">
-                              无匹配能力
-                            </div>
-                          )}
-                          {filteredSkills.map((skill) => (
-                            <button
-                              key={skill.skill_id}
-                              type="button"
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-subtle"
-                              onClick={() => handleSkillClick(skill)}
-                            >
-                              <span className="min-w-0 flex-1 truncate">{skill.skill_name}</span>
-                              <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
-                                {skill.execution_profile === "general_flexible" ? "通用" : "分析"}
-                              </Badge>
-                            </button>
-                          ))}
-                        </div>
+                        {skillsLoading ? (
+                          <p className="px-2 py-3 text-xs text-muted-foreground" role="status">正在加载能力列表…</p>
+                        ) : skillsError ? (
+                          <div className="px-2 py-3 text-xs text-danger-fg" role="alert">
+                            <p>{skillsError}</p>
+                            <Button type="button" variant="outline" size="sm" className="mt-2" onClick={onRetrySkills}>重试加载能力</Button>
+                          </div>
+                        ) : activeSkills.length === 0 ? (
+                          <p className="px-2 py-3 text-xs text-muted-foreground">暂无可用能力</p>
+                        ) : null}
+                        {!skillsLoading && !skillsError && activeSkills.length > 0 && <>
+                          <input
+                            type="search"
+                            placeholder="搜索能力"
+                            value={skillSearch}
+                            onChange={(event) => setSkillSearch(event.target.value)}
+                            aria-label="搜索能力"
+                            className="mb-1.5 h-8 w-full rounded-lg border border-border bg-surface px-2.5 text-xs outline-none focus:border-ring"
+                          />
+                          <div className="max-h-52 space-y-0.5 overflow-y-auto">
+                            {filteredSkills.length === 0 && (
+                              <div className="px-2 py-4 text-center text-xs text-muted-foreground">
+                                无匹配能力
+                              </div>
+                            )}
+                            {filteredSkills.map((skill) => (
+                              <button
+                                key={skill.skill_id}
+                                type="button"
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-subtle"
+                                onClick={() => handleSkillClick(skill)}
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate">{skill.skill_name}</span>
+                                  <span className="block text-[11px] text-muted-foreground">
+                                    {skill.owner_user_id === currentUserId && currentUserId ? "我的能力 · " : ""}
+                                    {skill.runnable_version_label || skill.published_version || skill.current_version || "版本未标注"}
+                                    {skill.updated_at ? ` · 更新于 ${skill.updated_at.slice(0, 10)}` : ""}
+                                  </span>
+                                  <span className="block break-all text-[10px] text-muted-foreground">编号：{skill.skill_id}</span>
+                                </span>
+                                <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
+                                  {skill.execution_profile === "general_flexible" ? "通用" : "分析"}
+                                </Badge>
+                              </button>
+                            ))}
+                          </div>
+                        </>}
                       </div>
                     )}
                   </PopoverContent>
