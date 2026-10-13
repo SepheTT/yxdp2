@@ -1,0 +1,22 @@
+{
+  "case": "I_A",
+  "instance": "A",
+  "session_id": "f055439e-820b-423e-acdb-4889522aceb1",
+  "run_id": null,
+  "state": "terminal",
+  "error_code": null,
+  "seconds": 9.74041,
+  "tools": [],
+  "calls": [],
+  "completion_receipts": [],
+  "final_message": [
+    {
+      "answer_characters": 215
+    }
+  ],
+  "local_runtime_run_count": 0,
+  "own_worker_outcomes": [],
+  "all_tools_owned": false,
+  "all_tools_owned_and_succeeded": false,
+  "qualified": false
+}

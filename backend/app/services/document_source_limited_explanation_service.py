@@ -1512,6 +1512,36 @@ def review_allows_publication(review: dict[str, Any]) -> bool:
     )
 
 
+def review_for_partial_delivery(review_context: dict[str, Any], review: Any) -> dict[str, Any]:
+    """Preserve valid per-segment decisions; an unbound supported row is not approval.
+
+    Used only when an unchanged candidate exhausts revision. Full wire/hash
+    validation precedes this downgrade, and overall vetoes are never removed.
+    """
+    raw = copy.deepcopy(review)
+    try:
+        checked = validate_isolated_review_response(review_context, raw)
+    except ReviewUnboundSegmentRefsError as exc:
+        if (raw.get("support_assessment") not in {"complete", "partial"}
+                or raw.get("applicability_boundary") not in {"within_source_scope", "not_applicable", "unknown"}
+                or raw.get("answer_support", "direct") not in {"direct", "partial"}):
+            raise ValueError("limited_explanation_partial_veto") from None
+        rejected_ids = {row["segment_id"] for row in exc.diagnostic["segments"]}
+        for row in raw["segment_reviews"]:
+            if row["segment_id"] in rejected_ids:
+                row.update(verdict="unknown", evidence_refs=[])
+        # These are conservative Host summaries of the surviving original
+        # decisions, not new model approval or a change to the frozen candidate.
+        raw.update(support_assessment="partial", task_completeness="partial")
+        if "answer_support" in raw:
+            raw["answer_support"] = "partial"
+        checked = validate_isolated_review_response(review_context, raw)
+    if (review_publication_outcome(checked) != "published_with_notice"
+            or not any(row["verdict"] == "supported" for row in checked["segment_reviews"])):
+        raise ValueError("limited_explanation_no_supported_partial")
+    return raw
+
+
 def review_publication_outcome(review: dict[str, Any]) -> str:
     """Classify an already validated review; never normalize protocol errors."""
     # Partial answer coverage is already publishable when every claim is
@@ -1541,7 +1571,7 @@ def review_publication_outcome(review: dict[str, Any]) -> str:
     return "published_with_notice"
 
 
-def publication_issues(review: dict[str, Any], diagnostics: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+def publication_issues(review: dict[str, Any], diagnostics: list[dict[str, Any]] | None = None, *, withhold_unverified: bool = False) -> list[dict[str, Any]]:
     if review_publication_outcome(review) != "published_with_notice":
         return []
     issues = copy.deepcopy(review.get("section_attribution_issues") or [])
@@ -1561,6 +1591,11 @@ def publication_issues(review: dict[str, Any], diagnostics: list[dict[str, Any]]
         issues.append({"segment_id": row["segment_id"], "verdict": row["verdict"],
                        "reason": detail.get("message") or reasons[row["verdict"]],
                        "missing_evidence": detail.get("missing_evidence") or "审核未说明具体缺失依据，请结合所引原文核实。"})
+    if withhold_unverified:
+        rejected = {row["segment_id"] for row in review.get("segment_reviews") or [] if row["verdict"] != "supported"}
+        for item in issues:
+            if item.get("segment_id") in rejected:
+                item["withheld"] = True
     return issues
 
 
@@ -1571,13 +1606,13 @@ def publication_notice_text(issues: list[dict[str, Any]], segment_id: str | None
     if segment_id is not None:
         selected = [item for item in selected if item["verdict"] in {"unsupported", "unknown"}]
         return "".join(f"\n\n【未经核实：{item['reason']}】" for item in selected)
-    lines = [f"{item['segment_id'] or '整体'}：{('未显示：' if item.get('section_attribution') else '与原文矛盾，未显示：' if item['verdict'] == 'conflict' else '')}{item['reason']}；{item['missing_evidence']}" for item in selected]
+    lines = [f"{item['segment_id'] or '整体'}：{('未能核实、未发布：' if item.get('withheld') else '未显示：' if item.get('section_attribution') else '与原文矛盾，未显示：' if item['verdict'] == 'conflict' else '')}{item['reason']}；{item['missing_evidence']}" for item in selected]
     return "\n\n【部分内容未经核实】\n" + "\n".join(lines)
 
 
 def _publication_body_segments(segments: list[dict[str, Any]], issues: list[dict[str, Any]]) -> str:
     segments = [segment for segment in segments if not any(
-        item["segment_id"] == segment["segment_id"] and item["verdict"] == "conflict"
+        item["segment_id"] == segment["segment_id"] and (item["verdict"] == "conflict" or item.get("withheld"))
         for item in issues)]
     return "资料解释" + publication_notice_text(issues) + "\n\n" + "\n\n".join(
         segment["text"] + publication_notice_text(issues, segment["segment_id"]) for segment in segments)
@@ -1593,6 +1628,7 @@ def build_limited_explanation_result(
     reading_trace: dict[str, Any],
     review_context: dict[str, Any] | None = None,
     diagnostics: list[dict[str, Any]] | None = None,
+    withhold_unverified_segments: bool = False,
 ) -> dict[str, Any]:
     workset_evidence = (
         review_context.get("evidence")
@@ -1633,7 +1669,7 @@ def build_limited_explanation_result(
     outcome = review_publication_outcome(checked_review)
     if outcome == "withheld":
         raise ValueError("limited_explanation_not_supported")
-    issues = publication_issues(checked_review, diagnostics)
+    issues = publication_issues(checked_review, diagnostics, withhold_unverified=withhold_unverified_segments)
     by_ref = {
         str(unit.get("candidate_id") or ""): unit
         for unit in selected_candidates
@@ -1687,7 +1723,8 @@ def build_limited_explanation_result(
             ],
         }
         for segment, review_row in zip(candidate["segments"], checked_review["segment_reviews"])
-        if outcome != "published_with_notice" or review_row["verdict"] != "conflict"
+        if (review_row["verdict"] == "supported" if withhold_unverified_segments
+            else outcome != "published_with_notice" or review_row["verdict"] != "conflict")
     ]
     # The reviewer may select a sufficient subset of each segment's citations.
     # Support links use only that subset, never diagnostic refs. Keep the
@@ -1698,7 +1735,7 @@ def build_limited_explanation_result(
     # Retain the candidate sources for inspection of disputed paragraphs.
     # Only supported reviewer refs are represented as evidence_source_refs.
     excerpts = [excerpt for ref, excerpt in zip(cited_refs, excerpts)
-                if outcome == "published_with_notice" or ref in published_refs]
+                if outcome == "published_with_notice" and not withhold_unverified_segments or ref in published_refs]
     statuses = {excerpt["source_ref"]: statuses[excerpt["source_ref"]]
                 for excerpt in excerpts if excerpt["source_ref"] in statuses}
     body = _publication_body_segments(public_segments, issues)
@@ -1753,6 +1790,7 @@ def build_limited_explanation_result(
             "publication_issues": issues,
             "publication_diagnostics": diagnostics or []}
            if outcome == "published_with_notice" else {}),
+        **({"withhold_unverified_segments": True} if withhold_unverified_segments else {}),
         "segments": public_segments,
         "excerpts": excerpts,
         "sources": _source_rows(document, excerpts),
@@ -1810,6 +1848,12 @@ def validate_limited_explanation_publication(
         "excerpts", "sources", "review", "medical_support",
         "answer_completeness", "patient_applicability", "publication_hash",
     }
+    withhold_unverified = publication.get("withhold_unverified_segments") is True
+    if "withhold_unverified_segments" in publication:
+        expected_keys.add("withhold_unverified_segments")
+        if (not withhold_unverified or publication.get("publication_outcome") != "published_with_notice"
+                or not any(r.get("verdict") == "supported" for r in (publication.get("review") or {}).get("segment_reviews", []))):
+            raise ValueError("limited_explanation_publication_invalid")
     if "publication_outcome" in publication:
         expected_keys.update({"publication_outcome", "publication_issues", "publication_diagnostics"})
     if "host_notice" in publication:
@@ -1960,7 +2004,8 @@ def validate_limited_explanation_publication(
             )
         )
         or [row.get("segment_id") for row in review.get("segment_reviews") or []
-            if row.get("verdict") != "conflict" or publication.get("publication_outcome") != "published_with_notice"]
+            if (row.get("verdict") == "supported" if withhold_unverified
+                 else row.get("verdict") != "conflict" or publication.get("publication_outcome") != "published_with_notice")]
             != [segment.get("segment_id") for segment in segments]
         or (publication.get("publication_outcome") != "published_with_notice"
             and any(row.get("verdict") != "supported" for row in review.get("segment_reviews") or []))
@@ -1971,7 +2016,8 @@ def validate_limited_explanation_publication(
         for excerpt in excerpts
     }
     public_review_rows = [row for row in review["segment_reviews"]
-                          if row["verdict"] != "conflict" or publication.get("publication_outcome") != "published_with_notice"]
+                          if (row["verdict"] == "supported" if withhold_unverified
+                              else row["verdict"] != "conflict" or publication.get("publication_outcome") != "published_with_notice")]
     for segment, review_row in zip(segments, public_review_rows):
         if (
             not isinstance(review_row, dict)
@@ -1990,7 +2036,7 @@ def validate_limited_explanation_publication(
             raise ValueError("limited_explanation_publication_invalid")
     issues = []
     if "publication_outcome" in publication:
-        issues = publication_issues(review, publication.get("publication_diagnostics"))
+        issues = publication_issues(review, publication.get("publication_diagnostics"), withhold_unverified=withhold_unverified)
         if (publication["publication_outcome"] != review_publication_outcome(review)
                 or publication.get("publication_issues") != issues):
             raise ValueError("limited_explanation_publication_invalid")

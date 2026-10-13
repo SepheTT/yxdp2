@@ -1,0 +1,16 @@
+[
+  {
+    "expiry_settled": true,
+    "cancel_requested": false
+  },
+  {
+    "retained_instance_domain_states": [
+      {
+        "state": "terminal",
+        "count": 10
+      }
+    ],
+    "remaining_nonterminal": 0,
+    "schema_dropped": true
+  }
+]

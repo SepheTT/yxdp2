@@ -1,0 +1,11 @@
+live startup gate A 35
+isolated instance ready A
+real question started L05 A
+real question completed L05 tools 0 own_success False qualified False
+live startup gate B 39
+isolated instance ready B
+real question started L06 B
+real question completed L06 tools 0 own_success False qualified False
+real question started L07 A
+real question completed L07 tools 0 own_success False qualified False
+live cleanup complete

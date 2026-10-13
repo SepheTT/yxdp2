@@ -1,0 +1,73 @@
+[10/13/26 11:12:24] INFO     MCP endpoint mounted at /mcp            main.py:169
+INFO:     Started server process [79532]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+                    INFO     PG connection pool initialized       database.py:51
+                             (min=1, max=2)                                     
+INFO:     Uvicorn running on http://127.0.0.1:8019 (Press CTRL+C to quit)
+INFO:     127.0.0.1:58442 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58469 - "GET /internal/agent-runtime/v1/recovery-ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58500 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58469 - "GET /internal/agent-runtime/v1/sessions/agent_chat_e4c2500bdac75f95a78799e89c939db4/execution-profile HTTP/1.1" 200 OK
+[10/13/26 11:12:26] INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8119/internal/v1/s                
+                             essions "HTTP/1.1 200 OK"                          
+INFO:     127.0.0.1:58500 - "POST /api/v1/chat/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58500 - "POST /api/v1/chat/sessions/89953d47-3ac1-4eee-8f84-780a5cd1ed63/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58469 - "GET /internal/agent-runtime/v1/sessions/agent_chat_e4c2500bdac75f95a78799e89c939db4/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58469 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58469 - "GET /internal/agent-runtime/v1/sessions/agent_chat_e4c2500bdac75f95a78799e89c939db4/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8119/internal/v1/s                
+                             essions/agent_chat_e4c2500bdac75f95                
+                             a78799e89c939db4/runs/prepare                      
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:58469 - "GET /internal/agent-runtime/v1/sessions/agent_chat_e4c2500bdac75f95a78799e89c939db4/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58526 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8119/internal/v1/r                
+                             uns/agent_run_23a022046996f0d412dc9                
+                             572842be8b40b26ae170e5c4a62/start                  
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:58469 - "POST /internal/agent-runtime/v1/runs/agent_run_23a022046996f0d412dc9572842be8b40b26ae170e5c4a62/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58469 - "GET /internal/agent-runtime/v1/runs/agent_run_23a022046996f0d412dc9572842be8b40b26ae170e5c4a62/finalization-context?attempt_id=01a1333f-43e3-73b6-8d88-390e4c864c57 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58526 - "POST /internal/agent-runtime/v1/runs/agent_run_23a022046996f0d412dc9572842be8b40b26ae170e5c4a62/host/rounds/1/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58469 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/13/26 11:12:28] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:58469 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:59394 - "GET /internal/agent-runtime/v1/tool-invocations/01a1333f-4c6f-73b6-8d88-391c73a99cc1/receipt?run_id=agent_run_23a022046996f0d412dc9572842be8b40b26ae170e5c4a62&attempt_id=01a1333f-43e3-73b6-8d88-390e4c864c57 HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:58469 - "POST /internal/agent-runtime/v1/runs/agent_run_23a022046996f0d412dc9572842be8b40b26ae170e5c4a62/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58469 - "GET /internal/agent-runtime/v1/runs/agent_run_23a022046996f0d412dc9572842be8b40b26ae170e5c4a62/finalization-context?attempt_id=01a1333f-43e3-73b6-8d88-390e4c864c57 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59394 - "POST /internal/agent-runtime/v1/runs/agent_run_23a022046996f0d412dc9572842be8b40b26ae170e5c4a62/host/rounds/2/start HTTP/1.1" 409 Conflict
+[10/13/26 11:12:33] INFO     HTTP Request: GET                   _client.py:1025
+                             http://127.0.0.1:8119/internal/v1/s                
+                             essions/agent_chat_e4c2500bdac75f95                
+                             a78799e89c939db4/messages?after_seq                
+                             =0&limit=200 "HTTP/1.1 200 OK"                     
+[10/13/26 11:12:35] INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8119/internal/v1/r                
+                             uns/agent_run_23a022046996f0d412dc9                
+                             572842be8b40b26ae170e5c4a62/measure                
+                             -next-input "HTTP/1.1 409 Conflict"                
+                    WARNING  agent_runtime_reque agent_runtime_node_client.py:53
+                             st_failed                                          
+                             method=POST                                        
+                             route=/internal/v1/                                
+                             runs/:id/measure-ne                                
+                             xt-input status=409                                
+                             error_type=None                                    
+                    INFO     agent_input_measurement_relay  agent_runtime.py:134
+                             run=agent_run_23a022046996f0d4                     
+                             12dc9572842be8b40b26ae170e5c4a                     
+                             62                                                 
+                             invocation=01a1333f-4c6f-73b6-                     
+                             8d88-391c73a99cc1                                  
+                             started_at_ms=1791861155200                        
+                             elapsed_ms=33 status=409                           
+INFO:     127.0.0.1:59423 - "POST /internal/agent-runtime/v1/runs/agent_run_23a022046996f0d412dc9572842be8b40b26ae170e5c4a62/measure-next-input HTTP/1.1" 409 Conflict
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [79532]

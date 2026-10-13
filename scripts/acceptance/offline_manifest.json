@@ -542,6 +542,12 @@
   "能力入口首条发送与未接收草稿保留": [
     "tests.unit.test_pinned_chat_first_send_frontend"
   ],
+  "多运行实例域任务归属与旧任务兼容": [
+    "tests.unit.test_runtime_instance_job_ownership"
+  ],
+  "深度检索稳定性：原样修订安全部分交付与点名多文档Find无进展": [
+    "backend.tests.unit.test_deep_retrieval_stability"
+  ],
   "入口权限与安装版本读取": [
     "tests.unit.test_entry_audit_permissions"
   ],

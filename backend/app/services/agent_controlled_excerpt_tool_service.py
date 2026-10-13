@@ -1234,13 +1234,22 @@ def _completion_action_costs(state: dict[str, Any], policy: dict[str, Any]) -> d
         review_attempts = max(1, review_attempts - used)
     excerpt = policy.get("delivery_mode_bound") and state.get("delivery_mode") == "excerpt"
     finish_tools, finish_models = (1, 1) if excerpt else (2, 1 + attempts)
-    return {
+    costs = {
         "query": (1 + finish_tools, 1 + finish_models, 1),
         "find": (2 + finish_tools, 2 + finish_models, 2),
         "read": (1 + finish_tools, 1 + finish_models, 1),
         "explain": (2, 1 + attempts, 0), "revise": (2, 1 + attempts, 0),
         "review": (1, review_attempts, 0), "select": (1, 1, 0), "stop": (1, 1, 0),
     }
+
+    if (state.get("comparison_find_progress") and policy.get("full_candidate_revision")
+            and not excerpt):
+        # Named comparisons need the existing Revise + Review chain when the
+        # first review rejects a binding. Do not spend that room on more reading.
+        for action in ("query", "find", "read"):
+            tools, models, reads = costs[action]
+            costs[action] = (tools + 2, models + 1 + attempts, reads)
+    return costs
 
 
 def _parent_finish_reserve(invocation: dict[str, Any]) -> int:
@@ -1301,6 +1310,8 @@ def _allowed_actions_for_state(
             and not state.get("reading_closed_for_input_budget")
             and int(state.get("query_no_progress_count") or 0) < 2):
         actions.add("query")
+    if int(state.get("comparison_find_no_progress_count") or 0) >= 2:
+        actions.discard("find")
     counts = _completion_loop_budget(state, resolved)
     if isinstance(state.get("rejected_explanation"), dict):
         actions -= {"select", "explain"}
@@ -2535,6 +2546,16 @@ def _budgeted_result(
                 "for an evidence-bound candidate and the existing Review. State unresolved gaps; "
                 "do not infer absence from a failed lookup. Stop if no supported answer is possible."
             )
+        if host_state.get("comparison_find_progress"):
+            public["comparison_documents"] = list(host_state["comparison_find_progress"].values())
+            public["reading_guidance"] = public.get("reading_guidance", "") + (
+                " Named-document comparison: each document's targeted Find status is listed separately. "
+                "A literal no_match or only general/reference material cannot support a disease-specific regimen. "
+                "Read relevant unread handles from each document; then Explain supported facts and explicit gaps. "
+                "When a targeted lookup did not establish relevant content, report only that this lookup did not find it "
+                "(该资料在本次针对性检索中未见相关内容); never infer whole-document absence. "
+                + ("Find is closed after two calls without new complete evidence. Use Read or Explain/Review; do not repeat Find."
+                   if int(host_state.get("comparison_find_no_progress_count") or 0) >= 2 else "Do not accumulate Find previews instead of reading."))
         if isinstance(host_state.get("rejected_explanation"), dict):
             public["rejected_candidate"] = host_state["rejected_explanation"]
             public["revision_guidance"] = candidate_revision_guidance(host_state, policy)
@@ -2935,7 +2956,8 @@ def _base_continuable_state(
                 "pending_review_start_parent_round", "qfo_closed_for_parent_turn",
                 "task_question", "source_availability",
                 "request_scope", "local_task_start_index", "unrelated_parent_rounds", "query_no_progress_count",
-                "json_review_enabled",
+                "json_review_enabled", "rejected_review_context", "rejected_review_response",
+                "comparison_find_progress", "comparison_find_no_progress_count",
                 "reading_converged_after_no_progress",
                 "reading_closed_for_input_budget",
                 "rejected_host_check",
@@ -3461,6 +3483,58 @@ def _begin_scoped_action(budget: ReadingBudget) -> None:
     budget.begin()
 
 
+def _comparison_document_contexts(
+    context: dict[str, Any], contexts: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    requirement = context.get("delivery_requirement") or {}
+    ids = list(dict.fromkeys(requirement.get("target_document_ids") or []))
+    by_doc = {str(item["source_document_id"]): item for item in contexts}
+    if (requirement.get("needs_clarification") or not 2 <= len(ids) <= MAX_FIND_UNITS
+            or any(doc_id not in by_doc for doc_id in ids)):
+        return []
+    return [by_doc[doc_id] for doc_id in ids]
+
+
+def _find_comparison_units(
+    conn: Any, *, contexts: list[dict[str, Any]], authorization_context: Any,
+    keyword: str, budget: ReadingBudget, session_binding_id: str | None,
+    supported_source_types: set[str], ranking_query: str, exclude_chunk_ids: list[str],
+) -> dict[str, Any]:
+    """One targeted scan per named document, sharing the existing Find limits."""
+    budget.begin()
+    results, documents = [], []
+    # Fixed reservations preserve the total unit/preview limits even when one
+    # document has no matches. No model/semantic call or larger read is added.
+    remaining_units = MAX_FIND_UNITS
+    remaining_bytes = min(budget.remaining_bytes, MAX_FIND_PREVIEW_BYTES)
+    for index, item in enumerate(contexts):
+        count = len(contexts) - index
+        unit_limit = remaining_units // count
+        byte_limit = remaining_bytes // count
+        from app.services.source_read_lifecycle_service import scoped_budget
+        scoped = scoped_budget(ReadingBudget(max_total_bytes=byte_limit, max_actions=1))
+        found = find_bound_units(
+            conn, context=item, authorization_context=authorization_context, keyword=keyword,
+            budget=scoped, authorization_binding_id=session_binding_id,
+            supported_source_types=supported_source_types, max_units=unit_limit,
+            ranking_query=ranking_query, exclude_chunk_ids=exclude_chunk_ids,
+        )
+        for descriptor in found.get("matches") or []:
+            descriptor["_document_context"] = item
+        _merge_scoped_budget(budget, scoped)
+        remaining_units -= unit_limit
+        remaining_bytes -= byte_limit
+        documents.append({"document_id": item["source_document_id"],
+            "document_title": item.get("document_title") or "", "literal_keyword": keyword,
+            "status": found["status"], "match_count": len(found.get("matches") or []),
+            "has_more": bool(found.get("has_more")), "truncated": bool(found.get("truncated")),
+            "absence_inference_allowed": False})
+        results.append(found)
+    result = _aggregate_find_results(results)
+    result["comparison_documents"] = documents
+    return result
+
+
 def _find_query_document_ids(prior: list[dict[str, Any]]) -> list[str]:
     # Query's frozen candidate order, not the growing set of Find discoveries.
     for result in reversed(prior):
@@ -3753,6 +3827,64 @@ def _repeated_read_instruction(actions: list[str]) -> str:
     )
 
 
+def _partial_after_unchanged_revision(
+    conn: Any, *, invocation: dict[str, Any], context: dict[str, Any],
+    prior: list[dict[str, Any]], budget: ReadingBudget, policy: dict[str, Any],
+    model_input_bytes: int,
+) -> dict[str, Any] | None:
+    """Close an unchanged candidate using only its original supported decisions."""
+    from app.services.document_source_limited_explanation_service import review_for_partial_delivery
+
+    previous = prior[-1].get("_host_state") or {}
+    candidate = previous.get("rejected_explanation")
+    review_context = previous.get("rejected_review_context")
+    response = previous.get("rejected_review_response")
+    if (not policy.get("review_workset_v2") or not isinstance(candidate, dict)
+            or not isinstance(review_context, dict) or not isinstance(response, dict)):
+        return None
+    try:
+        verified_all = _revalidate_scoped_candidates(
+            conn, context=context, authorization_context=_authorization(invocation),
+            selected_candidates=list(previous.get("read_units") or []),
+        )
+        rebuilt = build_isolated_review_context(
+            context=context, question=review_context["question"], candidate=candidate,
+            read_units=verified_all, revision_index=int(previous.get("revision_index") or 0),
+            include_read_workset=True, include_execution_contract=bool(policy.get("review_execution_v1")),
+            tool_contract_version=str(policy["tool_contract_version"]),
+            conversation_record=_frozen_conversation_record(invocation, policy),
+            source_coverage=source_coverage(previous, delivery_requirement=context.get("delivery_requirement"))
+                if policy.get("delivery_obligation") else None,
+            table_selection_context=previous.get("table_result")
+                if context.get("table_routing_policy") == "controlled-single-table-routing/v1" else None,
+            segment_bound_refs=(review_context.get("review_contract") or {}).get("tool_shape_version") in {
+                "segment-bound-review-tool/v1", "host-bound-uniform-review-tool/v2",
+                "host-bound-review-decisions/v2", "host-bound-review-decisions/v3"},
+        )
+        if "json_review" in review_context:
+            rebuilt = with_json_review(rebuilt)
+        if rebuilt != review_context:
+            return None
+        raw = review_for_partial_delivery(review_context, response)
+        by_ref = {u["candidate_id"]: u for u in verified_all}
+        result = build_limited_explanation_result(
+            context=context, candidate=candidate, review=raw,
+            selected_candidates=[by_ref[ref] for ref in candidate["cited_unit_refs"]],
+            candidate_count=int(previous.get("candidate_count") or 0),
+            reading_trace=_reading_trace(prior, budget, model_input_bytes=model_input_bytes, policy=policy),
+            review_context=review_context,
+            diagnostics=(previous.get("rejected_review_issues") or {}).get("issues", []),
+            withhold_unverified_segments=True,
+        )
+    except (ValueError, KeyError):
+        return None  # Drift, veto or malformed wire data stays on the original failure path.
+    state = _base_continuable_state(prior, phase="review", budget=budget, model_input_bytes=model_input_bytes)
+    state["publication_hash"] = result["publication"]["publication_hash"]
+    result["retrieval_meta"]["failure_kind"] = "agent_controlled_revision_no_progress"
+    return _terminal(phase="review", publication_result=result, host_state=state,
+                     contract_version=str(policy["tool_contract_version"]))
+
+
 def _recoverable_protocol_result(
     conn: Any,
     *,
@@ -3773,6 +3905,11 @@ def _recoverable_protocol_result(
     unissued_reference = failure_kind == "agent_controlled_candidate_ref_not_issued"
     if ((unchanged_revision or unissued_reference) and prior_error.get("code") == failure_kind
             and (prior_error.get("details") or {}) == failure_details):
+        if unchanged_revision:
+            partial = _partial_after_unchanged_revision(conn, invocation=invocation, context=context,
+                prior=prior, budget=budget, policy=policy, model_input_bytes=model_input_bytes)
+            if partial is not None:
+                return partial
         return _fixed_terminal(
             context=context, phase=str(previous.get("phase") or "revise"),
             publication_status=STATUS_SELECTION_INVALID,
@@ -4430,6 +4567,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 merged["read_units"] = old_units + fresh_units
                 for key in ("open_descriptors", "browse_cursors"):
                     merged[key] = list(previous.get(key) or []) + list(state.get(key) or [])
+                if fresh_units and merged.get("comparison_find_progress") and int(merged.get("comparison_find_no_progress_count") or 0) < 2:
+                    merged["comparison_find_no_progress_count"] = 0
                 merged["query_no_progress_count"] = 0 if fresh_units else int(previous.get("query_no_progress_count") or 0) + 1
                 state = merged
             diagnostics["unit_validation_elapsed_ms"] = round((time.monotonic() - validation_started) * 1000, 1)
@@ -4515,7 +4654,15 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             excluded = list(find_progress.get("scanned_chunk_ids") or [])
             found_results: list[dict[str, Any]] = []
             find_contexts = scope_contexts
-            if str(context.get("scope_kind") or "") == "knowledge_base" and len(scope_contexts) > 1:
+            comparison_contexts = _comparison_document_contexts(context, scope_contexts) if policy.get("completion_loop") else []
+            if comparison_contexts:
+                found_results.append(_find_comparison_units(conn, contexts=comparison_contexts,
+                    authorization_context=auth, keyword=keyword, budget=budget,
+                    session_binding_id=binding_id,
+                    supported_source_types=_supported_source_types(policy), ranking_query=question,
+                    exclude_chunk_ids=excluded))
+                find_contexts = []
+            elif str(context.get("scope_kind") or "") == "knowledge_base" and len(scope_contexts) > 1:
                 found_results.append(_find_knowledge_base_units(
                     conn, invocation=invocation, contexts=scope_contexts,
                     authorization_context=auth, keyword=keyword, budget=budget,
@@ -4546,6 +4693,17 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     _merge_scoped_budget(budget, target_budget)
                 found_results.append(scoped_found)
             found = _aggregate_find_results(found_results)
+            comparison_documents = found_results[0].get("comparison_documents", []) if comparison_contexts else []
+            if comparison_documents:
+                progress = dict(state.get("comparison_find_progress") or {})
+                for document in comparison_documents:
+                    doc_id = document["document_id"]
+                    progress[doc_id] = {**document, "attempts": int(progress.get(doc_id, {}).get("attempts") or 0) + 1}
+                state["comparison_find_progress"] = progress
+                # New navigation is not new evidence. New reading may reset a
+                # first stall, but two stalls close Find for this local task.
+                # Read cannot reopen the failed navigation loop.
+                state["comparison_find_no_progress_count"] = int(previous.get("comparison_find_no_progress_count") or 0) + 1
             if policy["continuable_reading"]:
                 if found.get("_scanned_chunk_ids") or found.get("_scanned_document_ids"):
                     state["find_progress"][keyword] = {
@@ -4616,6 +4774,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "absence_inference_allowed": False,
             }
             find_public: dict[str, Any] = {}
+            if comparison_documents:
+                find_public["comparison_documents"] = comparison_documents
             if found_results and "keyword_discovery" in found_results[0]:
                 find_public["keyword_discovery"] = found_results[0]["keyword_discovery"]
             if policy.get("evidence_gap_required"):
@@ -4862,6 +5022,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     navigation=([opened["next_cursor"]] if isinstance(opened.get("next_cursor"), dict) else []),
                     known_limits=read_incomplete,
                 )
+                if (read_public["workset_progress"]["new_complete_unit_refs"] and state.get("comparison_find_progress")
+                        and int(state.get("comparison_find_no_progress_count") or 0) < 2):
+                    state["comparison_find_no_progress_count"] = 0
                 if policy.get("delivery_obligation") and read_public["workset_progress"]["new_complete_unit_refs"]:
                     state["query_no_progress_count"] = 0
             return _budgeted_result(
@@ -4999,6 +5162,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             state["rejected_review"] = None
             state["rejected_review_diagnostic"] = None
             state.pop("citation_binding_revision_pending", None)
+            state.pop("rejected_review_context", None)
+            state.pop("rejected_review_response", None)
             state.pop("rejected_host_check", None)
             state.pop("rejected_review_issues", None)
             state["rejected_workset_hash"] = ""
@@ -5208,6 +5373,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     state["pending_explanation"] = None
                     state["pending_review_context"] = None
                     state["json_review_enabled"] = "json_review" in (pending_review_context or {})
+                    state["rejected_review_context"] = pending_review_context
+                    state["rejected_review_response"] = review
                     state["rejected_explanation"] = dict(candidate)
                     state["rejected_review"] = (
                         dict(checked_review) if checked_review is not None else None

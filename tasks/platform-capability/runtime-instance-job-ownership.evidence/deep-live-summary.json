@@ -1,0 +1,39 @@
+{
+  "cases": [
+    {
+      "case": "L05",
+      "instance": "A",
+      "tools": 9,
+      "all_tools_owned": false,
+      "own_success": false,
+      "qualified": false,
+      "seconds": 74.666846,
+      "model_audit_calls": 10
+    },
+    {
+      "case": "L06",
+      "instance": "B",
+      "tools": 1,
+      "all_tools_owned": false,
+      "own_success": false,
+      "qualified": false,
+      "seconds": 7.4829,
+      "model_audit_calls": 1
+    },
+    {
+      "case": "L07",
+      "instance": "A",
+      "tools": 1,
+      "all_tools_owned": true,
+      "own_success": false,
+      "qualified": false,
+      "seconds": 8.001148,
+      "model_audit_calls": 1
+    }
+  ],
+  "request_budget": {
+    "requests": 14,
+    "chat": 12,
+    "other_model_http": 2
+  }
+}

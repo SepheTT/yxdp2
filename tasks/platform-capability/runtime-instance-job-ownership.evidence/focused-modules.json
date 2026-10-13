@@ -1,0 +1,12 @@
+[
+  "tests.unit.test_agent_capability_selection_control",
+  "tests.unit.test_agent_controlled_excerpt_native_service",
+  "tests.unit.test_agent_default_policy",
+  "tests.unit.test_agent_kb_search_invocation_ordinal",
+  "tests.unit.test_composable_tool_execution_failure",
+  "tests.unit.test_deep_retrieval_tool_deadline_closeout",
+  "tests.unit.test_host_bound_review_decisions",
+  "tests.unit.test_runtime_instance_job_ownership",
+  "tests.unit.test_source_read_lifecycle",
+  "tests.unit.test_agent_runtime_reconciler"
+]
