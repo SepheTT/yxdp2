@@ -9,6 +9,8 @@ BACKUP_TRACK_FILE="$STATE_DIR/last_backup_path.txt"
 
 # shellcheck source=lib/agent-runtime-production.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/agent-runtime-production.sh"
+# shellcheck source=lib/backup-restore-compose.sh
+source "$ROOT_DIR/scripts/lib/backup-restore-compose.sh"
 
 DB_ONLY=false
 RETENTION=7
@@ -26,13 +28,6 @@ warn() {
 die() {
   printf '[backup][error] %s\n' "$*" >&2
   exit 1
-}
-
-compose() {
-  (
-    cd "$ROOT_DIR"
-    docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
-  )
 }
 
 env_true() {
