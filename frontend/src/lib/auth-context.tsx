@@ -12,6 +12,7 @@ import {
 import { useRouter, usePathname } from "next/navigation";
 import {
   clearReviewDocumentSourceMetaCache,
+  getFeatureFlagsResult,
   getAuthToken,
   setAuthToken,
   setUserId,
@@ -259,10 +260,23 @@ export function isMemberRoute(pathname: string): boolean {
   );
 }
 
+/** Matches cancel/continue/retry: member role plus owner, or administrator. */
+export function canExecuteOwnedRun(user: AuthUser | null, ownerUserId?: string | null): boolean {
+  return !!user && (user.role === "admin" || (user.role === "member" && !!ownerUserId && ownerUserId === user.user_id));
+}
+
 export function AuthGuard({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const [featureFlags, setFeatureFlags] = useState<Record<string, boolean> | null>(null);
+  useEffect(() => {
+    let active = true;
+    void getFeatureFlagsResult().then(result => {
+      if (active) setFeatureFlags(Object.fromEntries(Object.entries(result.flags).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")));
+    }).catch(() => { if (active) setFeatureFlags({}); });
+    return () => { active = false; };
+  }, []);
   const routeCapability = matchProductCapability(pathname);
   const patientRecordsDenied = pathname === "/patient-records" || pathname.startsWith("/patient-records/");
   const routeAllowed = !routeCapability || !user || canAccessProductCapability(routeCapability, {
@@ -270,6 +284,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     accessProfile: user.access_profile,
     isDepartmentHead: user.is_department_head,
     isClinicalReviewer: user.is_clinical_reviewer,
+    featureFlags: featureFlags ?? {},
   });
   const chatFirstOffChat =
     user?.access_profile === "chat_first" && !pathname.startsWith("/chat");
@@ -280,17 +295,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       router.replace("/login");
       return;
     }
-    // chat_first users are locked to /chat; any other route bounces back.
-    if (chatFirstOffChat && !patientRecordsDenied) {
-      router.replace("/chat");
-      return;
-    }
-    // Registry visibility improves the direct-route experience only. Every API
-    // request still passes the independent backend role/resource policy.
-    if (!routeAllowed && !(patientRecordsDenied && chatFirstOffChat)) {
-      router.replace(user ? "/" : "/login");
-    }
-  }, [chatFirstOffChat, loading, pathname, patientRecordsDenied, routeAllowed, router, user]);
+  }, [loading, router, user]);
 
   if (loading) {
     return (
@@ -304,22 +309,19 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     return <main className="mx-auto max-w-xl p-8"><h1 className="text-xl font-semibold">无权访问病历</h1><p className="mt-2 text-muted-foreground">当前账号不能使用病历中心。</p></main>;
   }
 
-  if (!routeAllowed) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
-  }
-
-  // chat_first users momentarily off /chat: show loader while the redirect
-  // above reroutes them. Prevents flashing the workbench UI.
-  if (chatFirstOffChat) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
+  if (user && (!routeAllowed || chatFirstOffChat)) {
+    const context = { role: user.role as ProductRole, accessProfile: user.access_profile,
+      isDepartmentHead: user.is_department_head, isClinicalReviewer: user.is_clinical_reviewer };
+    const permissionDenied = chatFirstOffChat || (routeCapability && !canAccessProductCapability(routeCapability, context));
+    const waiting = !permissionDenied && featureFlags === null;
+    const returnRoute = user.access_profile === "chat_first" ? "/chat" : "/";
+    const returnCapability = matchProductCapability(returnRoute);
+    const canReturn = !!returnCapability && canAccessProductCapability(returnCapability, { ...context, featureFlags: featureFlags ?? {} });
+    return <main className="mx-auto max-w-xl p-8" aria-live="polite">
+      <h1 className="text-xl font-semibold">{permissionDenied ? "无权访问" : waiting ? "正在确认功能是否开启" : "功能未开启"}</h1>
+      <p className="mt-2 text-muted-foreground">{permissionDenied ? "当前账号不能使用此页面，请返回可用入口。" : waiting ? "请稍候，正在读取功能状态。" : "此功能暂未开启或状态读取失败，请稍后刷新重试。"}</p>
+      {canReturn ? <a className="mt-4 inline-block underline" href={returnRoute}>{returnRoute === "/chat" ? "返回任务" : "返回首页"}</a> : <button className="mt-4 underline" onClick={() => router.replace("/login")}>返回登录</button>}
+    </main>;
   }
 
   // Allow through if user hydrated OR any credential exists (debug/admin-token/etc)

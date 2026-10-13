@@ -987,6 +987,20 @@ def update_agent_product_profile_item(
     return ok(result)
 
 
+def _skill_install_read_version(conn, skill: dict, current_user: CurrentUser) -> str | None:
+    from app.services.skill_access_policy import is_skill_owner_or_admin, installed_published_version_id
+    if is_skill_owner_or_admin(skill, current_user):
+        return None
+    is_dept_visible = (current_user.is_department_head and current_user.department
+                       and current_user.department == skill.get("department_id"))
+    if is_dept_visible or skill.get("visibility_scope") in {"shared", "system"}:
+        return None
+    version_id = installed_published_version_id(conn, skill["skill_id"], user_id=current_user.user_id) if current_user.role == "member" else None
+    if not version_id:
+        raise HTTPException(404, "skill not found")
+    return version_id
+
+
 @router.get("/{skill_id}")
 def get_skill_item(
     skill_id: str,
@@ -996,29 +1010,19 @@ def get_skill_item(
     item = get_skill_detail(conn, skill_id)
     if not item:
         raise HTTPException(status_code=404, detail="skill not found")
-    # Enforce visibility: non-admin non-owner can only see shared/system/same-department skills
-    skill_owner = item.get("updated_by") or item.get("owner_user_id", "system")
-    skill_vis = item.get("visibility_scope") or "user"
-    if current_user.role != "admin" and skill_owner != current_user.user_id:
-        from app.services.skill_runtime_policy import has_active_user_install
-
-        has_install_entitlement = (
-            current_user.role == "member"
-            and has_active_user_install(
-                conn,
-                skill_id,
-                user_id=current_user.user_id,
-            )
-        )
-        # Department head can see same-department skills
-        is_dept_visible = (
-            current_user.is_department_head
-            and current_user.department
-            and item.get("department_id")
-            and current_user.department == item["department_id"]
-        )
-        if not has_install_entitlement and not is_dept_visible and skill_vis not in ("shared", "system"):
+    installed_version_id = _skill_install_read_version(conn, item, current_user)
+    if installed_version_id:
+        item = get_skill_detail(conn, skill_id, version_id=installed_version_id)
+        if not item:
             raise HTTPException(404, "skill not found")
+        # Do not expose raw authoring/profile metadata through an install.
+        item = {key: value for key, value in item.items() if key in {
+            "skill_id", "skill_name", "description", "status", "owner_user_id", "updated_by",
+            "visibility_scope", "skill_kind", "skill_category", "skill_scope", "capability_type",
+            "execution_profile", "domain_engine", "capability_family", "current_version",
+            "published_version", "launch_contract", "entry_shell_policy", "preferred_entry_shell",
+            "runtime_adapter", "output_object_types",
+        }}
     return ok(item)
 
 
@@ -1115,27 +1119,21 @@ def get_skill_versions(
     skill = get_skill_detail(conn, skill_id)
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
-    # Enforce visibility: non-admin non-owner can only see shared/system/same-department skills
-    skill_owner = skill.get("updated_by") or skill.get("owner_user_id", "system")
-    skill_vis = skill.get("visibility_scope") or "user"
-    if current_user.role != "admin" and skill_owner != current_user.user_id:
-        is_dept_visible = (
-            current_user.is_department_head
-            and current_user.department
-            and skill.get("department_id")
-            and current_user.department == skill["department_id"]
-        )
-        if not is_dept_visible and skill_vis not in ("shared", "system"):
-            raise HTTPException(404, "skill not found")
+    installed_version_id = _skill_install_read_version(conn, skill, current_user)
     try:
         items = list_skill_versions(
             conn,
             skill_id,
             viewer_user_id=current_user.user_id,
             is_admin=current_user.role == "admin",
+            **({"version_id": installed_version_id} if installed_version_id else {}),
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
+    if installed_version_id:
+        from app.services.skill_access_policy import INSTALLED_VERSION_READ_FIELDS
+        items = [{k: v for k, v in item.items() if k in INSTALLED_VERSION_READ_FIELDS}
+                 for item in items if item.get("skill_version_id") == installed_version_id and item.get("is_published")]
     items = [filter_skill_version_fields(v, current_user, skill) for v in items]
     return ok(items)
 

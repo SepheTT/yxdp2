@@ -27,6 +27,8 @@ import {
   getCapabilityHref,
   useUnifiedSearch,
 } from "@/components/search/useUnifiedSearch";
+import { useAuth } from "@/lib/auth-context";
+import { canAccessProductCapability, matchProductCapability, type ProductRole } from "@/lib/product-capabilities";
 import { OPEN_GLOBAL_SEARCH_EVENT } from "@/components/search/global-search-events";
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -43,11 +45,13 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 export function GlobalSearchCommand() {
+  const { user } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const {
+    featureFlags,
     chatBucket,
     fileBucket,
     capabilityBucket,
@@ -127,31 +131,24 @@ export function GlobalSearchCommand() {
         {!hasTypedQuery ? (
           <>
             <CommandGroup heading="快捷入口">
-              <CommandItem value="open-full-search" onSelect={() => navigateTo("/search")}>
-                <Search className="size-4" />
-                打开完整搜索页
-                <CommandShortcut>Enter</CommandShortcut>
-              </CommandItem>
-              <CommandItem value="go-chat" onSelect={() => navigateTo("/chat")}>
-                <MessageSquare className="size-4" />
-                开始新任务
-              </CommandItem>
-              <CommandItem value="go-library" onSelect={() => navigateTo("/library")}>
-                <FolderOpen className="size-4" />
-                打开资料库
-              </CommandItem>
-              <CommandItem value="go-capability-center" onSelect={() => navigateTo("/my-skills")}>
-                <Sparkles className="size-4" />
-                打开能力中心
-              </CommandItem>
-              <CommandItem value="go-agents" onSelect={() => navigateTo("/my-skills?presentation=agent")}>
-                <Bot className="size-4" />
-                查看智能体
-              </CommandItem>
-              <CommandItem value="go-skills" onSelect={() => navigateTo("/my-skills?presentation=skill")}>
-                <Wrench className="size-4" />
-                查看技能
-              </CommandItem>
+              {[
+                { href: '/search', label: '打开完整搜索页', Icon: Search },
+                { href: '/chat', label: '开始新任务', Icon: MessageSquare },
+                { href: '/library', label: '打开资料库', Icon: FolderOpen },
+                { href: '/my-skills', label: '打开能力中心', Icon: Sparkles },
+                { href: '/my-skills?presentation=agent', label: '查看智能体', Icon: Bot },
+                { href: '/my-skills?presentation=skill', label: '查看技能', Icon: Wrench },
+              ].filter(({ href }) => {
+                const entry = matchProductCapability(href);
+                return !!user && !!entry && canAccessProductCapability(entry, {
+                  role: user.role as ProductRole, accessProfile: user.access_profile,
+                  isDepartmentHead: user.is_department_head, isClinicalReviewer: user.is_clinical_reviewer,
+                  featureFlags,
+                });
+              }).map(({ href, label, Icon }) => <CommandItem key={href} value={href} onSelect={() => navigateTo(href)}>
+                <Icon className="size-4" />{label}
+                {href === '/search' ? <CommandShortcut>Enter</CommandShortcut> : null}
+              </CommandItem>)}
             </CommandGroup>
           </>
         ) : (

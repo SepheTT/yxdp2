@@ -18,7 +18,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth } from "@/lib/auth-context";
+import { useAuth, canExecuteOwnedRun } from "@/lib/auth-context";
 import {
   type ReviewListItem,
   type ReviewQuery,
@@ -32,6 +32,7 @@ import {
   reviewTypeLabel,
   getFeatureFlagsResult,
 } from "@/lib/api";
+import { canAccessProductCapability, matchProductCapability, type ProductRole } from "@/lib/product-capabilities";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
@@ -302,7 +303,7 @@ export function SkillRunsBoardPage(): JSX.Element {
   useEffect(() => {
     let active = true;
     void getFeatureFlagsResult().then((result) => {
-      if (active) setSchedulerEnabled(result.flags.scheduler);
+      if (active) setSchedulerEnabled(!result.statusUnknown && result.flags.scheduler);
     });
     return () => { active = false; };
   }, []);
@@ -441,9 +442,10 @@ export function SkillRunsBoardPage(): JSX.Element {
         <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
           <nav aria-label="任务分类" className="flex flex-wrap items-center gap-2 rounded-md border border-faint bg-card p-2">
             <Button size="sm" aria-current="page">运行记录</Button>
-            {schedulerEnabled ? <Button variant="ghost" size="sm" asChild><Link href="/scheduled-tasks">计划执行</Link></Button> : null}
+            {schedulerEnabled && authUser && canAccessProductCapability(matchProductCapability("/scheduled-tasks")!, { role: authUser.role as ProductRole, accessProfile: authUser.access_profile, featureFlags: { scheduler: schedulerEnabled } }) ? <Button variant="ghost" size="sm" asChild><Link href="/scheduled-tasks">计划执行</Link></Button> : null}
             <span className="ml-auto px-2 text-caption-light text-muted-foreground">运行记录展示实际执行；计划执行继续使用现有计划任务页面。</span>
           </nav>
+          {authUser?.role !== "admin" ? <p className="text-sm text-muted-foreground">{authUser?.role === "viewer" ? "当前账号只能查看和下载运行结果，不能取消、重跑或计划执行。" : "只能取消或重跑自己的运行；其他运行可查看和下载。"}</p> : null}
           <PageSectionCard
             title="运行记录"
             description="按状态、类型与时间范围筛选实际运行，并快速回到结果或导出报告。"
@@ -586,9 +588,9 @@ export function SkillRunsBoardPage(): JSX.Element {
                     const displayTitle = getSkillRunDisplayTitle(record);
                     const displaySubtitle = getSkillRunDisplaySubtitle(record);
                     const canRetry =
-                      isCaseRun && (authUser?.role === "admin" || record.operator === authUser?.user_id);
+                      isCaseRun && canExecuteOwnedRun(authUser, record.operator);
                     const canCancel =
-                      (authUser?.role === "admin" || record.operator === authUser?.user_id) &&
+                      canExecuteOwnedRun(authUser, record.operator) &&
                       isCancellableSkillRunStatus(record.status);
                     const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
                     const isTableBatchPilot = isTableBatchPilotSchema(record.result_schema_version);
@@ -705,9 +707,9 @@ export function SkillRunsBoardPage(): JSX.Element {
                         const displayTitle = getSkillRunDisplayTitle(record);
                         const displaySubtitle = getSkillRunDisplaySubtitle(record);
                         const canRetry =
-                          isCaseRun && (authUser?.role === "admin" || record.operator === authUser?.user_id);
+                          isCaseRun && canExecuteOwnedRun(authUser, record.operator);
                         const canCancel =
-                          (authUser?.role === "admin" || record.operator === authUser?.user_id) &&
+                          canExecuteOwnedRun(authUser, record.operator) &&
                           isCancellableSkillRunStatus(record.status);
                         const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
                         const isTableBatchPilot = isTableBatchPilotSchema(record.result_schema_version);

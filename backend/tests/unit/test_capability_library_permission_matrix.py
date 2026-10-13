@@ -79,7 +79,7 @@ class CapabilityLibraryPermissionMatrixTests(unittest.TestCase):
         actor = CurrentUser(user_id="installer", role="member", display_name="Installer", auth_method="test")
         with (
             patch("app.api.v1.skills.get_skill_detail", return_value=item),
-            patch("app.services.skill_runtime_policy.has_active_user_install", return_value=True),
+            patch("app.services.skill_access_policy.installed_published_version_id", return_value="installed"),
         ):
             result = get_skill_item("private-skill", conn=object(), current_user=actor)
         self.assertEqual(result["data"]["skill_id"], "private-skill")

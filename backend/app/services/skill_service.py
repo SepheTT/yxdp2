@@ -1620,13 +1620,15 @@ def list_skills(
     return rows
 
 
-def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
+def get_skill_detail(conn, skill_id: str, *, version_id: str | None = None) -> Optional[dict]:
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         return None
+    version_clause = " AND sv.skill_version_id = %s AND sv.is_published = 1" if version_id else ""
+    version_params = (skill_id, version_id) if version_id else (skill_id,)
     best_version = fetch_one(
         conn,
-        """
+        f"""
         SELECT skill_id, version_label, is_published, clinical_intent,
                runtime_mode, runtime_adapter, output_object_types_json,
                launch_contract_json, reasoning_schema_json, entry_shell_policy,
@@ -1640,12 +1642,14 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
                p.pack_format AS package_pack_format
         FROM skill_versions sv
         LEFT JOIN skill_packages p ON p.package_id = sv.package_id
-        WHERE sv.skill_id = %s
+        WHERE sv.skill_id = %s{version_clause}
         ORDER BY sv.is_published DESC, sv.created_at DESC
         LIMIT 1
         """,
-        (skill_id,),
+        version_params,
     )
+    if version_id and not best_version:
+        return None
     skill = _apply_skill_canonical_fields(skill, version=best_version)
     skill = _apply_skill_package_summary(skill, version=best_version)
     raw_product_profile = skill.get("agent_product_profile_json")
@@ -1655,28 +1659,31 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
         else loads_json(raw_product_profile, None)
     )
 
-    published = fetch_one(
-        conn,
-        """
-        SELECT version_label
-        FROM skill_versions
-        WHERE skill_id = %s AND is_published = 1
-        ORDER BY created_at DESC
-        LIMIT 1
-        """,
-        (skill_id,),
-    )
-    latest = fetch_one(
-        conn,
-        """
-        SELECT version_label
-        FROM skill_versions
-        WHERE skill_id = %s
-        ORDER BY created_at DESC
-        LIMIT 1
-        """,
-        (skill_id,),
-    )
+    if version_id:
+        published = latest = best_version
+    else:
+        published = fetch_one(
+            conn,
+            """
+            SELECT version_label
+            FROM skill_versions
+            WHERE skill_id = %s AND is_published = 1
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            (skill_id,),
+        )
+        latest = fetch_one(
+            conn,
+            """
+            SELECT version_label
+            FROM skill_versions
+            WHERE skill_id = %s
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            (skill_id,),
+        )
 
     skill["current_version"] = published["version_label"] if published else (latest["version_label"] if latest else None)
     skill["published_version"] = published["version_label"] if published else None
@@ -1714,13 +1721,15 @@ def list_skill_versions(
     *,
     viewer_user_id: Optional[str] = None,
     is_admin: bool = False,
+    version_id: str | None = None,
 ) -> list[dict]:
     if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
         raise ValueError("skill not found")
 
+    version_clause = " AND sv.skill_version_id = %s AND sv.is_published = 1" if version_id else ""
     rows = fetch_all(
         conn,
-        """
+        f"""
         SELECT sv.*, s.skill_name, s.status AS skill_status, s.archived_at, s.replaced_by_skill_id,
                s.skill_scope, s.capability_type, s.execution_profile,
                s.skill_kind, s.domain_engine, s.capability_family,
@@ -1741,10 +1750,10 @@ def list_skill_versions(
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
         LEFT JOIN skill_packages p ON p.package_id = sv.package_id
-        WHERE sv.skill_id = %s
+        WHERE sv.skill_id = %s{version_clause}
         ORDER BY sv.created_at DESC
         """,
-        (skill_id,),
+        (skill_id, version_id) if version_id else (skill_id,),
     )
     items = [_hydrate_version(row, conn=conn) for row in rows]
     if is_admin or not viewer_user_id:

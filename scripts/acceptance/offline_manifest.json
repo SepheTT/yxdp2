@@ -541,5 +541,8 @@
   ],
   "能力入口首条发送与未接收草稿保留": [
     "tests.unit.test_pinned_chat_first_send_frontend"
+  ],
+  "入口权限与安装版本读取": [
+    "tests.unit.test_entry_audit_permissions"
   ]
 }
