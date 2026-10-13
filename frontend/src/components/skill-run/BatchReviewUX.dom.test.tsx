@@ -16,9 +16,11 @@ dom.window.HTMLAnchorElement.prototype.click=function(){downloaded=this.download
 mock('next/navigation',{useRouter:()=>({push:()=>{}})});
 mock('@/lib/api',{
  uploadFiles:async()=>['file'],inspectTableReview:async()=>inspection,
- getTableReviewSummary:async()=>{reads++;if(slowRead) await new Promise<void>(resolve=>{releaseRead=resolve;});if(failRead) throw new Error('temporary');return {status:currentStatus,counts:{total:3},completion:{notice:'完成 0/16 项，未完成原因：该检查项尚未交付结论'},items:[{item_index:0,group_key:'SYN-001',row_indices:[2],status:'合理',execution_status:'success',result:{verdict:'合理',findings:[]},child_run:{run_id:'child',skill_version_id:'version'},tool_calls:[],deliveries:[]},{item_index:1,group_key:'SYN-002',row_indices:[3],status:'pending',execution_status:currentStatus==='success'?'failed':'running',tool_calls:[],deliveries:[]},{item_index:2,group_key:null,row_indices:[4],status:'pending',execution_status:'pending',tool_calls:[],deliveries:[]}]};},
+ getTableReviewSummary:async()=>{reads++;if(slowRead) await new Promise<void>(resolve=>{releaseRead=resolve;});if(failRead) throw new Error('temporary');return {owner_user_id:'test-owner',status:currentStatus,counts:{total:3},completion:{notice:'完成 0/16 项，未完成原因：该检查项尚未交付结论'},items:[{item_index:0,group_key:'SYN-001',row_indices:[2],status:'合理',execution_status:'success',result:{verdict:'合理',findings:[]},child_run:{run_id:'child',skill_version_id:'version'},tool_calls:[],deliveries:[]},{item_index:1,group_key:'SYN-002',row_indices:[3],status:'pending',execution_status:currentStatus==='success'?'failed':'running',tool_calls:[],deliveries:[]},{item_index:2,group_key:null,row_indices:[4],status:'pending',execution_status:'pending',tool_calls:[],deliveries:[]}]};},
  downloadTableReview:async()=>Object.assign(new Blob(['test']),{downloadFilename:backendFilename}),cancelSkillRun:async()=>({}),continueBatchCheck:async()=>({}),
 });
+const { canExecuteOwnedRun } = require('@/lib/auth-context');
+mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'test-owner', role: 'member' } }), canExecuteOwnedRun });
 const {render,fireEvent,waitFor,cleanup,act}=require('@testing-library/react') as typeof import('@testing-library/react');
 const {TableReviewPrepare}=require('./TableReviewPrepare');
 const {UserTableReviewSummary,tableReviewDownloadName}=require('./UserTableReviewSummary');

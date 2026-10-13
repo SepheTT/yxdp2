@@ -222,7 +222,12 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
 test("external api management page uses batch list readiness instead of per-row resolver calls", () => {
   const source = readFileSync(new URL("../app/(admin)/external-apis/page.tsx", import.meta.url), "utf8");
   assert.match(source, /listExternalExposureReadiness/);
-  assert.doesNotMatch(source, /getExternalExposureReadiness\(/);
+  // Rows come from the batch list. The single resolver is allowed once, only for
+  // the version handed off from the editor, never inside a per-row loop.
+  const singleCalls = source.match(/getExternalExposureReadiness\(/g) ?? [];
+  assert.ok(singleCalls.length <= 1, "single readiness resolver must not be called per row");
+  if (singleCalls.length) assert.match(source, /getExternalExposureReadiness\(skillId, versionId/);
+  assert.doesNotMatch(source, /\.map\([^;]*getExternalExposureReadiness\(/);
   assert.match(source, /tab=external-api/);
   assert.match(source, /外部 API/);
 });

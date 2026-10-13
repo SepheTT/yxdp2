@@ -12,6 +12,8 @@ import {
   type LaunchContract,
   type PreferredEntryShell,
 } from "@/lib/api";
+import { getFileHref } from "@/lib/library-file-navigation";
+export { getFileCategory, getFileHref } from "@/lib/library-file-navigation";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -44,30 +46,6 @@ export function emptyBucket<T>(): SearchBucket<T> {
 
 export function normalizeQuery(value: string): string {
   return value.trim().toLowerCase();
-}
-
-export function getFileCategory(file: LibraryFile): "my_files" | "chat_attachments" | "ai_generated" | "system_knowledge_base" {
-  if (file.source_channel === "system_kb_upload") {
-    return "system_knowledge_base";
-  }
-  if (file.source_channel === "chat_upload") {
-    return "chat_attachments";
-  }
-  if (file.source_channel === "chat_artifact") {
-    return "ai_generated";
-  }
-  return "my_files";
-}
-
-export function getFileHref(file: LibraryFile): string {
-  const category = getFileCategory(file);
-  const params = new URLSearchParams();
-  params.set("q", file.original_name);
-  params.set("category", category);
-  if (category === "my_files") {
-    params.set("scope", file.visibility_scope);
-  }
-  return `/library?${params.toString()}`;
 }
 
 export function getCapabilityHref(skill: CapabilityLibraryItem): string {

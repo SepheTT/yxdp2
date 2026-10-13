@@ -1,0 +1,6 @@
+{
+  "task_created_test_database_removed": true,
+  "application_databases_touched": false,
+  "application_services_restarted": false,
+  "real_model_calls": 0
+}

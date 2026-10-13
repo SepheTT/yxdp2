@@ -2,14 +2,23 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.deps import get_current_user, get_db
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
-from app.services.capability_library_service import list_capability_library
+from app.services.capability_library_service import list_capability_library, get_capability_editor
 
 router = APIRouter(prefix="/capability-library", tags=["capability-library"])
+
+
+@router.get('/{skill_id}/editor')
+def get_capability_editor_endpoint(skill_id: str, version_id: str = Query(..., min_length=1),
+                                  conn=Depends(get_db), current_user: CurrentUser = Depends(get_current_user)):
+    try:
+        return ok(get_capability_editor(conn, skill_id=skill_id, version_id=version_id, subject=_subject(current_user)))
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 def _subject(current_user: CurrentUser) -> dict:

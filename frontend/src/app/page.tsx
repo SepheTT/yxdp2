@@ -55,7 +55,7 @@ const QUICK_LINK_ICONS = {
 const ADMIN_SHORTCUTS = [
   { label: "沙箱测试", href: "/sandbox", icon: FlaskConical },
   { label: "发布中心", href: "/releases", icon: Rocket },
-  { label: "能力资产", href: "/skill-assets", icon: ArchiveRestore },
+  { label: "内容发布", href: "/skill-assets", icon: ArchiveRestore },
   { label: "运行审计", href: "/audits", icon: Activity },
 ];
 
@@ -198,7 +198,7 @@ export default function HomePage() {
                 title="还没有最近任务"
                 description="创建首个任务后，这里会展示最近的运行记录。"
                 action={
-                  ROLE_LEVELS[role] >= ROLE_LEVELS.member ? (
+                  ROLE_LEVELS[role] >= ROLE_LEVELS.member && featureFlags.chat ? (
                       <Button variant="accent" size="sm" asChild>
                       <Link href="/chat">直接说需求</Link>
                     </Button>

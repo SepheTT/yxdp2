@@ -1,5 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
+import { isCancellableSkillRunStatus, isTerminalSkillRunStatus } from './skillRunStatus';
 import { Button } from '@/components/ui/button';
 import { getTableReviewSummary, downloadTableReview, cancelSkillRun, continueBatchCheck } from '@/lib/api';
 import { CheckItemsReport, type CheckItemsReportValue } from './CheckItemsReport';
@@ -7,7 +9,7 @@ import { FindingEvidence } from './EvidenceFloorPanel';
 type Basis = { kind: 'record'; row: number; column_name: string; value: string; quote: string } | { kind?: 'kb'; source_ref: string; document_name: string; page_no: number; quote: string };
 type Finding = { verdict: string; reason: string; basis: Basis[]; [key: string]: unknown };
 type Item = { item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; error_code?: string; result?: { verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] }; tool_calls: unknown[]; deliveries: unknown[] };
-type Summary = { completion?: {notice:string}; status: string; counts: Record<string, number>; items: Item[] };
+type Summary = { owner_user_id?: string; completion?: {notice:string}; status: string; counts: Record<string, number>; items: Item[] };
 const executionLabels: Record<string, string> = { running:'审核中', pending:'排队中', queued:'排队中', failed:'技术失败', technical_failures:'技术失败', cancelled:'已停止', success:'已完成' };
 function objectStatus(item: Item, status: string) {
   if (item.result) return item.result.verdict || item.result.check_items_report?.overall_verdict || item.status;
@@ -20,6 +22,11 @@ export function tableReviewDownloadName(date = new Date()) {
   return `表格审核结果-${date.getFullYear()}${pad(date.getMonth()+1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}.xlsx`;
 }
 export function UserTableReviewSummary({ runId, runStatus }: { runId: string; runStatus?: string }) {
+  const { user } = useAuth();
+  const [stopPhase,setStopPhase]=useState<'idle' | 'requesting' | 'waiting'>('idle');
+  const stopRequest = useRef<string | null>(null);
+  const stopInFlight = useRef(false);
+  const [actionError,setActionError]=useState('');
   const [summary,setSummary]=useState<Summary | null>(null);
   const [updatedAt,setUpdatedAt]=useState<Date | null>(null);
   const [error,setError]=useState('');
@@ -35,29 +42,48 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
       const value = await getTableReviewSummary(runId) as unknown as Summary;
       if (currentRun.current !== runId || request !== requestNumber.current) return;
       setSummary(value); setUpdatedAt(new Date()); setError('');
+      if (isTerminalSkillRunStatus(value.status) && !stopInFlight.current) { setStopPhase('idle'); stopRequest.current = null; }
     } catch {
       if (currentRun.current === runId && request === requestNumber.current) setError('读取结果失败，请稍后重试。');
     } finally {
       inFlight.current.set(runId,(inFlight.current.get(runId) || 1)-1);
     }
   },[runId]);
-  useEffect(()=>{ setSummary(null); setUpdatedAt(null); void refresh(); return () => { requestNumber.current++; }; },[refresh]);
-  const active = ['queued','running'].includes(summary?.status || runStatus || '');
+  useEffect(()=>{ setSummary(null); setUpdatedAt(null); setStopPhase('idle'); stopRequest.current = null; stopInFlight.current = false; setActionError(''); void refresh(); return () => { requestNumber.current++; }; },[refresh]);
+  const status = summary?.status || runStatus || '';
+  const active = isCancellableSkillRunStatus(status);
+  const stopping = stopPhase !== 'idle' || status === 'cancel_requested';
+  const canExecute = canExecuteOwnedRun(user, summary?.owner_user_id);
+  const readOnlyReason = user?.role === 'viewer' ? '当前账号只能查看和下载，不能停止或重跑审核。' : '你没有此运行的执行权限，只能查看和下载。';
   useEffect(()=>{
-    if (!active) return;
+    if (!active && stopPhase === 'idle') return;
     const interval = window.setInterval(()=>{ if (!inFlight.current.get(runId)) void refresh(); },5000);
     return () => window.clearInterval(interval);
-  },[active,refresh,runId]);
+  },[active,stopPhase,refresh,runId]);
   async function download() {
-    setBusy(true);
+    setActionError(''); setBusy(true);
     try {
       const blob = await downloadTableReview(runId);
       const url = URL.createObjectURL(blob);
       try { const a=document.createElement('a'); a.href=url; a.download=blob.downloadFilename || tableReviewDownloadName(); a.click(); }
       finally { URL.revokeObjectURL(url); }
-    } catch { setError('导出失败，请核对权限。'); } finally { setBusy(false); }
+    } catch { setActionError('导出失败，请核对权限后重试。'); } finally { setBusy(false); }
   }
-  async function retry() { setBusy(true); try { await continueBatchCheck(runId); await refresh(); } catch { setError('暂不能重跑，请确认子运行已结束且未超过三次尝试。'); } finally { setBusy(false); } }
+  async function retry() { if (!canExecute || busy) return; setActionError(''); setBusy(true); try { await continueBatchCheck(runId); await refresh(); } catch { setActionError('重跑失败对象没成功，请刷新结果确认审核已结束后重试；每个对象最多尝试三次。'); } finally { setBusy(false); } }
+  async function stop() {
+    if (!canExecute || stopping || stopRequest.current === runId) return;
+    stopRequest.current = runId; stopInFlight.current = true; setStopPhase('requesting'); setActionError('');
+    try {
+      await cancelSkillRun(runId);
+      if (currentRun.current !== runId) return;
+      stopInFlight.current = false; setStopPhase('waiting');
+      await refresh();
+    } catch {
+      if (currentRun.current !== runId) return;
+      stopRequest.current = null; stopInFlight.current = false; setStopPhase('idle');
+      setActionError('停止审核没成功，请稍后重试；也可以刷新结果确认当前状态。');
+    }
+  }
   const counts: Record<string, number> = {合理:0,不合理:0,需人工:0,审核中:0,排队中:0,技术失败:0};
   for (const item of summary?.items || []) {
     const label = objectStatus(item, summary!.status);
@@ -65,8 +91,10 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
   }
   const completed = summary?.items.filter(i => !!i.result || (i.execution_status || i.status) === 'success').length || 0;
   return <section className="space-y-4" data-testid="user-table-summary"><h2 className="font-semibold">表格审核结果</h2>
-    <div className="flex gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button><Button disabled={!summary || busy} onClick={()=>void download()}>下载 Excel</Button>{active ? <Button variant="outline" onClick={()=>void cancelSkillRun(runId).then(refresh)}>停止审核</Button> : summary?.counts.technical_failures ? <Button disabled={busy} onClick={()=>void retry()}>重跑失败对象</Button> : null}</div>
-    {error ? <p role="alert">{error}</p> : null}
+    <div className="flex gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button><Button disabled={!summary || busy} onClick={()=>void download()}>下载 Excel</Button>{active || stopPhase !== 'idle' ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止审核'}</Button> : summary?.counts.technical_failures && isTerminalSkillRunStatus(status) ? <Button disabled={busy || !canExecute} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void retry()}>重跑失败对象</Button> : null}</div>
+    {error || actionError ? <p role="alert">{actionError || error}</p> : null}
+    {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
+    {stopPhase === 'waiting' ? <p role="status">已请求停止，正在等待审核结束；结果会自动刷新。</p> : null}
     {active && <p className="text-sm" role="status">自动刷新中 · {updatedAt ? `上次更新 ${updatedAt.toLocaleTimeString('zh-CN',{hour12:false})}` : '正在读取首个结果'}</p>}
     <p className="text-sm">结果待人工核对；缺依据、引用未核实或输入有缺口的判断列为需人工。重跑保留成功对象，每个对象最多尝试三次。</p>
     {summary ? <>

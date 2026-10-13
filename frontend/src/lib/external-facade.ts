@@ -140,3 +140,12 @@ export function buildExternalCurlExample(params: Parameters<typeof buildExternal
     `  -d '${requestJson}'`,
   ].join("\n");
 }
+
+export function internalRunHref(internal: Record<string, unknown> | null | undefined): string | null {
+  const kind = String(internal?.kind || "");
+  const runId = String(internal?.run_id || "");
+  if (!runId) return null;
+  if (kind === "review_run") return `/skill-runs/${encodeURIComponent(runId)}`;
+  if (kind === "general_run") return `/skill-runs/${encodeURIComponent(runId)}`;
+  return null;
+}
