@@ -64,6 +64,7 @@ type Refs = {
 };
 
 let currentRefs: Refs;
+let referencesFailure = false;
 let currentRole = "admin";
 let parsedTableDetailMode: "empty" | "known_cell" | "unknown_dimensions" = "empty";
 const parsedContentUrls: string[] = [];
@@ -72,6 +73,7 @@ const askedFileIds: string[] = [];
 Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown) => {
     const url = String(input);
+    if (referencesFailure && url.includes("/references")) return { ok: false, status: 403, statusText: "Forbidden", json: async () => ({ detail: "FORBIDDEN" }) } as Response;
     if (url.includes("/parsed-content")) parsedContentUrls.push(url);
     const body = url.includes("/document-structure")
       ? {
@@ -229,6 +231,19 @@ async function run() {
       latest_ingest_request_status: "running", latest_ingest_stage: "request_created",
       parse_progress: { total_pages: 24, processed_pages: 8, recognized_pages: 8, failed_pages: 0 } }), NO_KNOWLEDGE);
     assert.equal(view.getByTestId("file-detail-parse-progress").textContent?.trim(), "已识别 8/24 页");
+    cleanup();
+  }
+
+  // B05: references denial ends loading and can recover without reopening detail.
+  {
+    referencesFailure = true;
+    const view = await mount(makeFile(), NO_KNOWLEDGE);
+    await waitFor(() => assert.ok(view.getByText(/加载整理状态失败/)));
+    assert.equal(view.queryByText("正在确认整理状态…"), null);
+    referencesFailure = false;
+    fireEvent.click(view.getByRole("button", { name: "重试" }));
+    await waitFor(() => assert.ok(view.getByTestId("document-knowledge-action")));
+    assert.equal(view.queryByText(/加载整理状态失败/), null);
     cleanup();
   }
 

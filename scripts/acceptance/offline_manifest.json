@@ -542,6 +542,9 @@
   "能力入口首条发送与未接收草稿保留": [
     "tests.unit.test_pinned_chat_first_send_frontend"
   ],
+  "资料库与管理入口定位及失败反馈": [
+    "tests.unit.test_entry_audit_library_admin_frontend"
+  ],
   "对话入口同名能力、失败重试与专属会话边界": [
     "tests.unit.test_entry_audit_chat_frontend"
   ],

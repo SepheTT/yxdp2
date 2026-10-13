@@ -13,6 +13,7 @@ function mock(path:string,exports:object){const id=require.resolve(path);require
 mock('next/navigation',{useRouter:()=>({push:()=>{}})});
 mock('@/components/layout/header',{Header:()=>null});mock('@/components/layout/main',{Main:({children}:any)=><main>{children}</main>});
 mock('sonner',{toast:{success:()=>{},error:()=>{}}});
+let candidatesFailure=false;let candidatesEmpty=false;let downloadFailure=false;let restoreAllowed=false;
 let phase='installed';let validationMode='success';const calls:any[]=[];let previewStarted=0;
 const single=()=>({family:'general_skill',asset_type:'skill',asset_key:'skill:ppi',content_hash:'hash',required:true,
   status:['prepared','ready','activated','batch-failed'].includes(phase)?'validated':'installed',target_refs:{skill_id:'single',skill_version_id:'target-single',
@@ -22,18 +23,18 @@ const batch=()=>({family:'general_workflow_v2',asset_type:'workflow',asset_key:'
   status:['ready','activated'].includes(phase)?'validated':'installed',target_refs:{source_payload:{},install_stage:phase==='installed'||phase==='single-validated'?'awaiting_single_publish':'content_verified',
     ...(phase==='installed'||phase==='single-validated'?{}:{skill_id:'batch',skill_version_id:'target-batch'})},proof_refs:{}});
 function deployment(){const s=single();if(phase==='single-validated')s.status='validated';return {deployment_id:'dep',release_id:'release',status:phase==='activated'?'activated':phase==='ready'?'ready_to_activate':phase==='publish-failed'||phase==='batch-failed'?'validation_failed':'validation_required',ui_step:phase==='activated'?5:4,
-  allowed_actions:phase==='activated'?['download_receipt']:phase==='ready'?['activate']:['validate',...(phase==='installed'||phase==='single-validated'||phase==='publish-failed'?['prepare_batch']:[])],
+  allowed_actions:restoreAllowed?['restore_handoff']:phase==='activated'?['download_receipt']:phase==='ready'?['activate']:['validate',...(phase==='installed'||phase==='single-validated'||phase==='publish-failed'?['prepare_batch']:[])],
   items:[s,batch(),{family:'uploaded_knowledge',asset_type:'knowledge',asset_key:'kb:doc',status:'validated',target_refs:{kb_doc_id:'target-doc'},proof_refs:{}}],blockers:[],target_environment_key:'test',
   error_code:phase==='publish-failed'?'publish_failed':phase==='batch-failed'?'batch_prepare_failed':null,error_detail:phase==='publish-failed'?'正式发布被拒绝':null};}
 mock('@/lib/api',{
   ApiRequestError:class extends Error {},
-  getContentReleaseCandidates:async()=>({source_environment_key:'source',suggested_target_git_commit:'a'.repeat(40),groups:[{family:'general_skill',label:'普通能力',items:[{family:'general_skill',asset_key:'skill:ppi',label:'PPI通用逐项',detail:'v7',content_hash:'hash',snapshot_digest:'snapshot',selection:{family:'general_skill',skill_id:'source',skill_version_id:'exact',required:true},
-    dependencies:[{family:'uploaded_knowledge',asset_key:'kb:doc',label:'所需指南',source_refs:{doc_id:'source-doc'},source_sha256:'doc-hash',content_hash:'hash'},{family:'general_workflow_v2',asset_key:'skill:batch',label:'PPI自动批量',source_refs:{skill_version_id:'source-batch'},content_hash:'batch-hash'}]}]}]}),
+  getContentReleaseCandidates:async()=>{if(candidatesFailure)throw new Error('403');if(candidatesEmpty)return {groups:[]};return ({source_environment_key:'source',suggested_target_git_commit:'a'.repeat(40),groups:[{family:'general_skill',label:'普通能力',items:[{family:'general_skill',asset_key:'skill:ppi',label:'PPI通用逐项',detail:'v7',content_hash:'hash',snapshot_digest:'snapshot',selection:{family:'general_skill',skill_id:'source',skill_version_id:'exact',required:true},
+    dependencies:[{family:'uploaded_knowledge',asset_key:'kb:doc',label:'所需指南',source_refs:{doc_id:'source-doc'},source_sha256:'doc-hash',content_hash:'hash'},{family:'general_workflow_v2',asset_key:'skill:batch',label:'PPI自动批量',source_refs:{skill_version_id:'source-batch'},content_hash:'batch-hash'}]}]}]});},
   getContentDeployment:async()=>deployment(),uploadContentDeployment:async()=>{calls.push('upload');return {...deployment(),status:'uploaded',ui_step:1,allowed_actions:['preflight']};},
   preflightContentDeployment:async()=>{calls.push('preflight');return {...deployment(),status:'preflight_passed',ui_step:2,allowed_actions:['install']};},
   installContentDeployment:async()=>{calls.push('install');return deployment();},
   createContentRelease:async(p:any)=>{calls.push(p);return {release_id:'release',status:'draft'};},preflightContentRelease:async()=>({release_id:'release',blockers:[]}),exportContentRelease:async()=>({release_id:'release',status:'exported',download_ready:true}),
-  downloadContentAsset:async(p:string)=>{calls.push(p);},
+  downloadContentAsset:async(p:string)=>{calls.push(p);if(downloadFailure)throw new Error('403');},
   uploadFiles:async()=>['file'],inspectTableReview:async()=>({sheets:['CSV'],fields:{编号:'编号'},columns:[{column:'A',label:'编号'}],mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{编号:'A'},group_key_field:null,mapping_version:'user-table-coordinates/v1'}}),
   previewTableReview:async(p:any)=>{calls.push(p);return {counts:{objects:3,rows:3,missing_group_keys:0},ready:true,material_hash:'table-hash',samples:[]};},
   runContentGeneralValidation:async(s:string,v:string,inputs:any,opts:any)=>{calls.push({s,v,inputs,opts});if(!opts.runId){previewStarted++;opts.onRunId('run-'+s);}if(validationMode==='timeout')throw new Error('等待超时，运行编号已保留');return opts.runId||'run-'+s;},
@@ -46,7 +47,7 @@ mock('@/lib/api',{
 const {render,fireEvent,waitFor,cleanup}=require('@testing-library/react');
 const Page=require('@/app/(admin)/skill-assets/page').default;
 const {ContentGeneralValidation}=require('./ContentGeneralValidation');
-afterEach(()=>{cleanup();localStorage.clear();phase='installed';validationMode='success';calls.length=0;previewStarted=0;});
+afterEach(()=>{candidatesFailure=candidatesEmpty=downloadFailure=restoreAllowed=false;cleanup();localStorage.clear();phase='installed';validationMode='success';calls.length=0;previewStarted=0;});
 async function load(){localStorage.setItem('yxdp2:last-content-deployment','dep');const view=render(<Page/>);await waitFor(()=>assert.ok(view.getByRole('button',{name:'开始单对象验证'})));fireEvent.click(view.getByRole('button',{name:'院内验证'}));return view;}
 test('source selection exports the pinned general version with capability and automatic dependency review',async()=>{
   const v=render(<Page/>);fireEvent.click(v.getByRole('button',{name:'测试平台导出'}));fireEvent.change(v.getByLabelText('查找资产'),{target:{value:'PPI'}});
@@ -105,4 +106,34 @@ test('ambiguous repeat cannot leave the previous failed ID as the active proof p
     await waitFor(()=>assert.ok(v.getByLabelText('恢复运行编号')));assert.equal(localStorage.getItem(key),null);assert.equal(localStorage.getItem(key+':previous'),'previous-failed');
     assert.equal((v.getByRole('button',{name:'开始单对象验证'}) as HTMLButtonElement).disabled,true);
   } finally {api.runContentGeneralValidation=original;api.getSavedVersionPreview=originalDetail;}
+});
+
+
+test('B09 candidate denial is visible and refresh recovers, without pretending nothing was selected',async()=>{
+  candidatesFailure=true;const v=render(<Page/>);fireEvent.click(v.getByRole('button',{name:'测试平台导出'}));
+  await waitFor(()=>assert.ok(v.getByText(/加载资产候选失败/)));
+  assert.equal((v.getByRole('button',{name:'生成完整发布包'}) as HTMLButtonElement).disabled,true);
+  assert.equal(v.queryByText('请至少选择一项要发布的资产'),null);
+  candidatesFailure=false;fireEvent.click(v.getByRole('button',{name:'刷新资产候选'}));
+  await waitFor(()=>assert.equal(v.queryByText(/加载资产候选失败/),null));
+  assert.equal((v.getByRole('button',{name:'生成完整发布包'}) as HTMLButtonElement).disabled,false);
+});
+test('B09 valid empty candidates have a normal empty state',async()=>{
+  candidatesEmpty=true;const v=render(<Page/>);fireEvent.click(v.getByRole('button',{name:'测试平台导出'}));
+  await waitFor(()=>assert.ok(v.getByText('没有符合发布条件的资产。')));
+  assert.equal(v.queryByText(/加载资产候选失败/),null);
+});
+for(const label of ['ZIP','SHA256'])test(`B08 ${label} denial reaches existing error region and original button retries`,async()=>{
+  const v=render(<Page/>);fireEvent.click(v.getByRole('button',{name:'测试平台导出'}));fireEvent.change(v.getByLabelText('查找资产'),{target:{value:'PPI'}});
+  await waitFor(()=>assert.ok(v.getByText('PPI通用逐项')));fireEvent.click(v.getByRole('checkbox'));
+  fireEvent.change(v.getByLabelText('院内环境标识'),{target:{value:'verification'}});fireEvent.click(v.getByRole('button',{name:'生成完整发布包'}));
+  await waitFor(()=>assert.ok(v.getByRole('button',{name:label})));downloadFailure=true;fireEvent.click(v.getByRole('button',{name:label}));
+  await waitFor(()=>assert.ok(v.getByText(/下载文件失败/)));downloadFailure=false;fireEvent.click(v.getByRole('button',{name:label}));
+  await waitFor(()=>assert.equal(v.queryByText(/下载文件失败/),null));
+});
+for(const label of ['下载部署回执','下载增量备份锚点','下载恢复交接文件'])test(`B08 ${label} failure is visible and can retry`,async()=>{
+  phase='activated';restoreAllowed=label==='下载恢复交接文件';localStorage.setItem('yxdp2:last-content-deployment','dep');
+  const v=render(<Page/>);await waitFor(()=>assert.ok(v.getByRole('button',{name:'回到当前第 5 步'})));fireEvent.click(v.getByRole('button',{name:'回到当前第 5 步'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:label})));
+  downloadFailure=true;fireEvent.click(v.getByRole('button',{name:label}));await waitFor(()=>assert.ok(v.getByText(/下载文件失败/)));
+  downloadFailure=false;fireEvent.click(v.getByRole('button',{name:label}));await waitFor(()=>assert.equal(v.queryByText(/下载文件失败/),null));
 });

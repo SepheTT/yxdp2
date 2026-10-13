@@ -159,7 +159,17 @@ export function DocumentFeedbackWorkspace({
     }
   }
 
-  if (cases.length === 0) return <div className="flex flex-col items-center gap-3 px-5 py-14 text-center text-sm text-muted-foreground"><p>尚未收到问答反馈。</p>{hasCurrentVersion ? <Button variant="outline" onClick={async () => { const next = await createCurrentDocumentChatSession(documentId); router.push(`/chat/${next.session_id}`); }}><MessageSquareText className="size-4" />测试问答</Button> : null}</div>;
+  async function openCurrentChat() {
+    setBusy("open-chat"); setNotice(null);
+    try {
+      const next = await createCurrentDocumentChatSession(documentId);
+      router.push(`/chat/${next.session_id}`);
+    } catch {
+      setNotice({ tone: "danger", message: "创建文档问答失败，原文状态或权限可能已变化。请刷新文档后重试。" });
+    } finally { setBusy(""); }
+  }
+
+  if (cases.length === 0) return <div className="flex flex-col items-center gap-3 px-5 py-14 text-center text-sm text-muted-foreground"><p>尚未收到问答反馈。</p>{hasCurrentVersion ? <Button variant="outline" disabled={busy === "open-chat"} onClick={() => void openCurrentChat()}><MessageSquareText className="size-4" />测试问答</Button> : null}{notice ? <p role="alert" className="text-danger-fg">{notice.message}</p> : null}</div>;
 
   return <div>
     <div className="grid gap-3 border-b px-5 py-4 lg:grid-cols-[minmax(220px,0.7fr)_minmax(260px,1fr)_auto] lg:items-end">

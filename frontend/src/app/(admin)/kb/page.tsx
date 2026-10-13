@@ -284,7 +284,7 @@ export default function KbPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "知识库" }]} />
+      <Header breadcrumbs={[{ label: "管理", href: "/platform-config" }, { label: "知识库" }]} />
       <Main className="space-y-6">
         <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
           <div className="bg-card px-4 py-3">
@@ -292,7 +292,7 @@ export default function KbPage(): JSX.Element {
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h1 className="text-[23px] font-semibold tracking-tight text-foreground">知识库文档中心</h1>
                 <Badge variant="secondary" className="bg-background/80">
-                  默认引擎 {engineInfo ? STRATEGY_LABELS[engineInfo.default_engine] || engineInfo.default_engine : "读取中"}
+                  病例 / 沙箱默认 {engineInfo ? STRATEGY_LABELS[engineInfo.default_engine] || engineInfo.default_engine : "读取中"}
                 </Badge>
                 {selectedFiles.length > 0 ? (
                   <Badge variant="warning" className="bg-background/80">待上传 {selectedFiles.length} 份</Badge>
@@ -461,13 +461,13 @@ export default function KbPage(): JSX.Element {
           <div className="space-y-6">
             {engineInfo ? (
               <PageSectionCard
-                title="PDF 解析配置"
-                description="这里展示当前生效设置；默认策略请在系统设置中统一维护。"
+                title="病例分析 / 沙箱 PDF 默认配置"
+                description="以下默认策略仅用于病例分析与沙箱；不影响本页通过资料库上传的 PDF。"
               >
                 <div className="space-y-4 px-6 py-5">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">
-                      默认 {STRATEGY_LABELS[engineInfo.default_engine] || engineInfo.default_engine}
+                      病例 / 沙箱默认 {STRATEGY_LABELS[engineInfo.default_engine] || engineInfo.default_engine}
                     </Badge>
                     <Badge variant={engineInfo.ocr_adapter_ready ? "success" : "secondary"}>
                       {engineInfo.ocr_provider_label || "未知 OCR provider"}
@@ -477,7 +477,7 @@ export default function KbPage(): JSX.Element {
                     </Badge>
                   </div>
                   <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-caption-light leading-6 text-muted-foreground">
-                    Fast 只读取 PDF 文本层；选择性 OCR 只将低文本页发送给当前 provider；强制全页 OCR 会把每一页都发送给当前 provider。已有文档若要切换策略，仍需在文档表里手动触发重解析。
+                    本页上传通过统一资料库入库，PDF 固定使用 MinerU 精确解析（表格优先），不随病例 / 沙箱默认策略切换。已有文档不会因更改默认设置自动重解析；需要更新原文时，请到资料库查看文件的解析状态和可用恢复操作。
                   </div>
                   <Button variant="outline" size="sm" asChild>
                     <Link href="/admin-settings">
@@ -488,7 +488,7 @@ export default function KbPage(): JSX.Element {
                 </div>
               </PageSectionCard>
             ) : (
-              <PageSectionCard title="PDF 解析配置" description="读取设置接口中。">
+              <PageSectionCard title="病例分析 / 沙箱 PDF 默认配置" description="读取设置接口中。">
                 <SectionSkeleton rows={3} variant="list" />
               </PageSectionCard>
             )}
