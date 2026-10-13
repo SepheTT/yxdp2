@@ -18,11 +18,11 @@ from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
 from app.services.agent_model_gateway_service import ensure_route_binding
-from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError
+from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError, reconcile_lookup_logging
 from app.services.agent_runtime_readiness_service import agent_runtime_readiness
 from app.services.agent_session_binding_service import (
     provision_run, provision_session, lost_runtime_run_binding, log_runtime_run_deferred,
-    clear_runtime_run_deferred,
+    clear_runtime_run_deferred, runtime_reconcile_log_batch,
 )
 from app.services.default_agent_model_governance import (
     list_qualified_models,
@@ -1185,6 +1185,7 @@ def project_terminal_turn(
     }
 
 
+@runtime_reconcile_log_batch(logger)
 def reconcile_session(
     *,
     chat_session_id: str,
@@ -1233,7 +1234,8 @@ def reconcile_session(
                     counts["dispatched"] += 1
                 else:
                     try:
-                        lookup = client.lookup_run(str(turn["runtime_run_id"]))
+                        with reconcile_lookup_logging():
+                            lookup = client.lookup_run(str(turn["runtime_run_id"]))
                     except AgentRuntimeNodeError as exc:
                         if exc.code != "agent_runtime_node_not_found" or exc.status_code != 404 or not exc.reachable:
                             raise

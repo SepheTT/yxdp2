@@ -1,0 +1,46 @@
+{
+  "status": "READY",
+  "verified_at": "2026-10-13T15:49:39.924836+00:00",
+  "head": "964fb7aed9dad84de2644ed5a0ca0c893c5041dc",
+  "branch": "fix/reconcile-quiet-and-skip-finished",
+  "results": {
+    "pg": {
+      "mode": "pg",
+      "modules": 3,
+      "executed": 52,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 1.84,
+      "success": true
+    },
+    "unit": {
+      "mode": "unit",
+      "modules": 73,
+      "executed": 794,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 62.969,
+      "success": true
+    },
+    "acceptance": {
+      "mode": "acceptance",
+      "modules": 294,
+      "executed": 3056,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 844.764,
+      "success": true,
+      "groups": 142
+    }
+  },
+  "frozen_file_count": 8,
+  "source_hashes_unchanged": true,
+  "manifest_original_groups_unchanged": true,
+  "manifest_original_groups": 141,
+  "manifest_final_groups": 142,
+  "diff_check_exit_code": 0,
+  "git_write_operations": false
+}

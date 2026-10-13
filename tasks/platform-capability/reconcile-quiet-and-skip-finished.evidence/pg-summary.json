@@ -1,0 +1,10 @@
+{
+  "mode": "pg",
+  "modules": 3,
+  "executed": 52,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "seconds": 1.84,
+  "success": true
+}

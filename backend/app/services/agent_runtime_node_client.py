@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 import re
 from typing import Any, Literal
@@ -14,6 +16,26 @@ from app.core.config import get_settings
 
 
 logger = logging.getLogger(__name__)
+_reconcile_lookup: ContextVar[bool] = ContextVar("agent_runtime_reconcile_lookup", default=False)
+
+
+@contextmanager
+def reconcile_lookup_logging():
+    """Only known failures of batch GET lookups belong to the reconcile summary."""
+    context = _reconcile_lookup.set(True)
+    try:
+        yield
+    finally:
+        _reconcile_lookup.reset(context)
+
+
+def _is_summarized_lookup(method: str, path: str, *, status=None, error=None) -> bool:
+    return (
+        _reconcile_lookup.get() and method == "GET"
+        and re.fullmatch(r"/internal/v1/(?:runs|sessions)/[^/?]+", path) is not None
+        and (status == 404 or (status is not None and status >= 500)
+             or isinstance(error, (httpx.TimeoutException, httpx.NetworkError)))
+    )
 
 
 class SuccessfulPollingFilter(logging.Filter):
@@ -33,6 +55,9 @@ class SuccessfulPollingFilter(logging.Filter):
                 or not isinstance(record.args, tuple) or len(record.args) != 5):
             return True
         method, url, _, status, _ = record.args
+        if (method == "GET" and isinstance(status, int)
+                and _is_summarized_lookup(method, str(url).removeprefix(self.base_url), status=status)):
+            return False
         return not (
             method == "GET" and isinstance(status, int) and 200 <= status < 300
             and self.route.fullmatch(str(url).split("?", 1)[0]) is not None
@@ -48,6 +73,8 @@ def _install_polling_filter(base_url: str) -> None:
 
 def _log_request_failure(method: str, path: str, *, status: int | None = None,
                          error: BaseException | None = None) -> None:
+    if _is_summarized_lookup(method, path, status=status, error=error):
+        return
     # Do not include URL, query, credentials, response body or exception text.
     route = re.sub(r"(/(?:runs|sessions)/)[^/]+", r"\1:id", path.split("?", 1)[0])
     logger.warning("agent_runtime_request_failed method=%s route=%s status=%s error_type=%s",

@@ -9,7 +9,7 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
-from app.services.agent_session_binding_service import reconcile_once
+from app.services.agent_session_binding_service import reconcile_once, runtime_reconcile_log_batch
 from app.services.agent_runtime_async_tool_service import reconcile_async_tool_jobs
 from app.services.agent_session_lifecycle_service import (
     purge_lifecycle_tombstones,
@@ -23,6 +23,7 @@ _last_phase6_purge_day: str | None = None
 logger = logging.getLogger(__name__)
 
 
+@runtime_reconcile_log_batch(logging.getLogger(reconcile_session.__module__))
 def _reconcile_projection_failed_chat_turns(node: AgentRuntimeNodeClient) -> dict[str, int]:
     """Re-project Chat turns whose stream owner died during Runtime recovery.
 
@@ -57,6 +58,7 @@ def _reconcile_projection_failed_chat_turns(node: AgentRuntimeNodeClient) -> dic
     return counts
 
 
+@runtime_reconcile_log_batch(logger)
 def reconcile_agent_runtime_sync() -> dict[str, int]:
     global _last_phase6_purge_day
     settings = get_settings()

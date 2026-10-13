@@ -574,6 +574,9 @@
   "lost_runtime_runs_stale_closure": [
     "tests.unit.test_reconcile_stale_runtime_runs_pg"
   ],
+  "对账暂时不可达汇总与已确认终态退出轮询": [
+    "tests.unit.test_reconcile_quiet_and_skip_finished_pg"
+  ],
   "首次启动生成的管理员密码只写入仅所有者可读文件": [
     "tests.unit.test_bootstrap_initial_admin_password"
   ]
