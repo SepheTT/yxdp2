@@ -86,8 +86,9 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
               absence_observed_at TIMESTAMPTZ, prepare_attempt_count INTEGER NOT NULL DEFAULT 0,
               last_prepare_attempt_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
               activated_at TIMESTAMPTZ, start_owner_id TEXT, start_lease_expires_at TIMESTAMPTZ,
-              started_at TIMESTAMPTZ, failed_at TIMESTAMPTZ
+              started_at TIMESTAMPTZ, terminal_confirmed_at TIMESTAMPTZ, failed_at TIMESTAMPTZ
             );
+            CREATE TABLE chat_agent_turns (runtime_run_id TEXT PRIMARY KEY, state TEXT NOT NULL);
             CREATE TABLE agent_run_prepare_envelopes (
               run_id TEXT PRIMARY KEY REFERENCES agent_run_bindings(run_id) ON DELETE CASCADE,
               request_id TEXT NOT NULL UNIQUE, prepare_request_hash TEXT NOT NULL,

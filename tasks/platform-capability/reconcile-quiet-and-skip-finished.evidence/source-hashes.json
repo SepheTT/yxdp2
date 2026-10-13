@@ -1,0 +1,10 @@
+{
+  "backend/app/core/database_pg.py": "6e72bb93039d96d45ea2d711d861a54903984ca3394dd8c001356305d2236d00",
+  "backend/app/services/agent_runtime_chat_adapter.py": "b6425be5d51e359a947a57d984cb7d7f92fab5876efbb26635a5aabe64bdd7e9",
+  "backend/app/services/agent_runtime_node_client.py": "8e72d0e3c8330466f9ca0d81894f0582c7031b59d79e0651edc6aa39328abdd3",
+  "backend/app/services/agent_runtime_reconciler.py": "11977c2b4db6ce83810c61579c7b80ae43bde4c9e3516c1e760060aafa7790e7",
+  "backend/app/services/agent_session_binding_service.py": "6ce625e98f53b91c70edc6cc5ce275c2f2258032f384f73ad8fd4170b8b1df2d",
+  "backend/tests/integration/test_agent_runtime_phase3_pg.py": "c9a1489c651465a5c59e79ebe608df51fa58fc877704c7f91fd2ae7f841abc78",
+  "backend/tests/unit/test_reconcile_quiet_and_skip_finished_pg.py": "c7fe17f55de1bd047b7e1687c5da3df0719a9bf38ef8dc724dbe11135a106dff",
+  "scripts/acceptance/offline_manifest.json": "40787c7b98532039f33d05c08ea54dc899e4cb11522172cf3caa90aa38d972b1"
+}

@@ -1,0 +1,11 @@
+{
+  "mode": "acceptance",
+  "modules": 294,
+  "executed": 3056,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "seconds": 844.764,
+  "success": true,
+  "groups": 142
+}

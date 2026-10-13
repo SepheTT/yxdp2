@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from collections import OrderedDict
+from contextvars import ContextVar
+from functools import wraps
 import logging
 import time
 import uuid
@@ -24,7 +26,7 @@ from app.services.agent_runtime_contracts import (
     canonical_sha256,
     resume_request_id,
 )
-from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError
+from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError, reconcile_lookup_logging
 from app.services.agent_runtime_job_ownership_service import owns_runtime_run
 from app.services.agent_prepare_envelope_service import (
     AgentPrepareEnvelopeError,
@@ -39,6 +41,41 @@ LOST_RUNTIME_RUN_GRACE = timedelta(minutes=10)
 LOST_RUNTIME_RUN_STALE_GRACE = timedelta(hours=24)
 logger = logging.getLogger(__name__)
 _deferred_logs: OrderedDict[str, tuple[tuple[str, str], float]] = OrderedDict()
+_reconcile_deferred: ContextVar[dict[str, set[str]] | None] = ContextVar("reconcile_deferred", default=None)
+_summary_logs: dict[str, tuple[tuple[tuple[str, int], ...], float]] = {}
+_TRANSIENT_CODES = {"agent_runtime_node_unreachable", "agent_runtime_node_server_error"}
+
+
+def runtime_reconcile_log_batch(log):
+    """Nested binding/projection owners share one per-pass, distinct-run summary."""
+    def decorate(function):
+        @wraps(function)
+        def wrapped(*args, **kwargs):
+            if _reconcile_deferred.get() is not None:
+                return function(*args, **kwargs)
+            deferred: dict[str, set[str]] = {}
+            context = _reconcile_deferred.set(deferred)
+            try:
+                return function(*args, **kwargs)
+            finally:
+                _reconcile_deferred.reset(context)
+                if not any(deferred.get(code) for code in _TRANSIENT_CODES):
+                    _summary_logs.pop(log.name, None)
+                else:
+                    signature = tuple(sorted((code, len(ids)) for code, ids in deferred.items()))
+                    current = time.monotonic()
+                    previous = _summary_logs.get(log.name)
+                    if not previous or previous[0] != signature or current - previous[1] >= 600:
+                        _summary_logs[log.name] = (signature, current)
+                        log.warning(
+                            "agent_runtime_reconcile_deferred unreachable=%d server_error=%d not_found_waiting=%d error_codes=%s",
+                            len(deferred.get("agent_runtime_node_unreachable", ())),
+                            len(deferred.get("agent_runtime_node_server_error", ())),
+                            len(deferred.get("agent_runtime_node_not_found", ())),
+                            ",".join(code for code, _ in signature),
+                        )
+        return wrapped
+    return decorate
 
 
 def clear_runtime_run_deferred(run_id: str) -> None:
@@ -46,7 +83,12 @@ def clear_runtime_run_deferred(run_id: str) -> None:
 
 
 def log_runtime_run_deferred(log, *, run_id: str, turn_id: str | None, error_code: str, state: str) -> None:
-    """One warning per run/error/state, with bounded ten-minute reminders."""
+    """Summarize transient failures; retain bounded per-run 404 reminders."""
+    batch = _reconcile_deferred.get()
+    if batch is not None and (error_code != "agent_runtime_node_not_found" or state == "missing"):
+        batch.setdefault(error_code, set()).add(run_id)
+    if error_code in _TRANSIENT_CODES and batch is not None:
+        return
     signature = (error_code, state)
     current = time.monotonic()
     previous = _deferred_logs.get(run_id)
@@ -885,6 +927,7 @@ def _start_bound_run(
 PrepareBodyLoader = Callable[[dict[str, Any]], dict[str, Any] | None]
 
 
+@runtime_reconcile_log_batch(logger)
 def reconcile_once(
     *,
     node: AgentRuntimeNodeClient,
@@ -917,17 +960,26 @@ def reconcile_once(
             """
             SELECT * FROM agent_run_bindings
             WHERE (state = 'provisioning' AND provisioning_lease_expires_at < %s)
-               OR (state = 'active' AND started_at IS NULL AND (start_lease_expires_at IS NULL OR start_lease_expires_at < %s))
-               OR (state = 'active' AND started_at IS NOT NULL AND (start_lease_expires_at IS NULL OR start_lease_expires_at < %s))
+               OR (state = 'active' AND terminal_confirmed_at IS NULL AND started_at IS NULL AND (start_lease_expires_at IS NULL OR start_lease_expires_at < %s))
+               OR (state = 'active' AND started_at IS NOT NULL
+                   AND (terminal_confirmed_at IS NULL OR EXISTS (
+                       SELECT 1 FROM chat_agent_turns t
+                       WHERE t.runtime_run_id = agent_run_bindings.run_id AND t.state <> 'terminal'
+                   ))
+                   AND (start_lease_expires_at IS NULL OR start_lease_expires_at < %s))
             """,
             (current, current, current),
         )
     for binding in sessions:
         try:
-            lookup = node.lookup_session(str(binding["session_id"]))
+            with reconcile_lookup_logging():
+                lookup = node.lookup_session(str(binding["session_id"]))
         except AgentRuntimeNodeError as exc:
             if not (exc.reachable and exc.status_code == 404):
                 counts["deferred"] += 1
+                if exc.code in _TRANSIENT_CODES:
+                    log_runtime_run_deferred(logger, run_id=str(binding["session_id"]), turn_id=None,
+                                             error_code=exc.code, state="provisioning")
                 continue
             with get_conn() as conn:
                 marker = binding.get("absence_observed_at")
@@ -947,7 +999,8 @@ def reconcile_once(
         counts["sessions_activated"] += 1
     for binding in runs:
         try:
-            lookup = node.lookup_run(str(binding["run_id"]))
+            with reconcile_lookup_logging():
+                lookup = node.lookup_run(str(binding["run_id"]))
         except AgentRuntimeNodeError as exc:
             if not (exc.reachable and exc.status_code == 404):
                 counts["deferred"] += 1
@@ -1069,6 +1122,20 @@ def reconcile_once(
             continue
         clear_runtime_run_deferred(str(binding["run_id"]))
         engine_state = str(lookup.get("engine_state") or "")
+        if engine_state == "terminal":
+            # A terminal engine cannot be resumed. This is not a projection receipt.
+            # Validate the returned identity before persisting a durable poll stop.
+            if all(str(lookup.get(key) or "") == str(binding.get(key) or "")
+                   and binding.get(key) for key in ("run_id", "session_id", "attempt_id")):
+                with get_conn() as conn:
+                    execute(conn, """UPDATE agent_run_bindings
+                        SET terminal_confirmed_at=COALESCE(terminal_confirmed_at,%s),
+                            started_at=COALESCE(started_at,%s)
+                        WHERE run_id=%s AND session_id=%s AND attempt_id=%s AND state='active'
+                          AND (start_lease_expires_at IS NULL OR start_lease_expires_at < %s)""",
+                        (current, current, binding["run_id"], binding["session_id"], binding["attempt_id"], current))
+                    conn.commit()
+            continue
         if binding.get("started_at") is not None:
             if engine_state in {"terminal", "waiting_authorization", "suspended_manual"}:
                 continue

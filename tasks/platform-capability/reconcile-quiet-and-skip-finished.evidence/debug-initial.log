@@ -1,0 +1,28 @@
+test_production_reconciler_owns_started_run_recovery_by_grant_state (tests.integration.test_agent_runtime_phase3_pg.AgentRuntimePhase3PostgresTests.test_production_reconciler_owns_started_run_recovery_by_grant_state) ... ERROR
+
+======================================================================
+ERROR: test_production_reconciler_owns_started_run_recovery_by_grant_state (tests.integration.test_agent_runtime_phase3_pg.AgentRuntimePhase3PostgresTests.test_production_reconciler_owns_started_run_recovery_by_grant_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-reconquiet/backend/tests/integration/test_agent_runtime_phase3_pg.py", line 971, in test_production_reconciler_owns_started_run_recovery_by_grant_state
+    counts = reconcile_once(node=node, now=self.now + timedelta(seconds=2))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-reconquiet/backend/app/services/agent_session_binding_service.py", line 59, in wrapped
+    return function(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-reconquiet/backend/app/services/agent_session_binding_service.py", line 958, in reconcile_once
+    runs = fetch_all(
+           ^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-reconquiet/backend/app/core/database.py", line 142, in fetch_all
+    rows = conn.execute(query, params).fetchall()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.UndefinedColumn: column "terminal_confirmed_at" does not exist
+LINE 4:                OR (state = 'active' AND terminal_confirmed_a...
+                                                ^
+
+----------------------------------------------------------------------
+Ran 1 test in 0.094s
+
+FAILED (errors=1)

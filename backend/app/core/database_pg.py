@@ -2697,6 +2697,7 @@ agent_run_bindings = Table(
     Column("start_owner_id", String),
     Column("start_lease_expires_at", DateTime(timezone=True)),
     Column("started_at", DateTime(timezone=True)),
+    Column("terminal_confirmed_at", DateTime(timezone=True)),
     Column("failed_at", DateTime(timezone=True)),
     CheckConstraint("state IN ('provisioning','active','failed')", name="ck_agent_run_binding_state"),
     CheckConstraint("prepare_attempt_count >= 0 AND prepare_attempt_count <= 3", name="ck_agent_run_prepare_attempt_count"),
@@ -5348,6 +5349,7 @@ def init_pg_tables() -> None:
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        "ALTER TABLE agent_run_bindings ADD COLUMN IF NOT EXISTS terminal_confirmed_at TIMESTAMPTZ",
         "ALTER TABLE llm_model_registry ADD COLUMN IF NOT EXISTS model_capacity JSONB",
         """UPDATE llm_model_registry SET model_capacity = jsonb_build_object(
            'accepted_input_tokens',191239,'effective_input_tokens',100000,
