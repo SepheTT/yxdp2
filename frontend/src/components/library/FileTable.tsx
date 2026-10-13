@@ -151,6 +151,22 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
+/**
+ * 筛选下拉的「已改动」高亮（用户口径 2026-10-13）：
+ * "知识库页面，下拉筛选，如果选中的情况下，就是在非全部的情况下，我希望它的字体可以变色，就是变蓝，
+ *  然后边框也变蓝，目的就是为了让人知道这个地方被改变了"。
+ *
+ * 判据用「值 ≠ 该筛选的默认值」，而不是「值 ≠ 全部」：生命周期默认就是"活跃"、可用性默认就是"可用"，
+ * 一进页面按"非全部"判会把这两项直接标蓝，看着像页面被筛过；按默认值比则**初始全灰、任何改动即蓝**。
+ * 要改成"只要不是全部就蓝"：把各调用处的判据换成 value !== "all" 即可。
+ *
+ * `!` 是必须的：SelectTrigger 基类带 `border-input`，各处又都写了 `text-[#7C8A9E]`，同权重下要靠 `!` 才压得住。
+ * 「更多筛选」那颗 Popover 触发器也用它 —— 索引状态藏在那层里，不标出来用户根本不知道里面被改过。
+ */
+function filterTone(active: boolean): string {
+  return active ? "!border-[#1677ff] !text-[#1677ff]" : "";
+}
+
 /* 「文档知识 / 处理状态」两列的标签胶囊见 `document-knowledge-chip.tsx`（单一来源）。 */
 
 /** One row's 文档知识 cell. Structure is fixed so the two lines never jump. */
@@ -541,7 +557,7 @@ export default function FileTable({
           value={documentKnowledgeFilter ?? "all"}
           onValueChange={(v) => setDocumentKnowledgeFilter(v === "all" ? undefined : (v as DocumentKnowledgeFilter))}
         >
-          <SelectTrigger className="h-[30px] w-[114px] gap-1 px-2 text-[11px] font-medium text-[#7C8A9E]" data-testid="library-document-knowledge-filter">
+          <SelectTrigger className={`h-[30px] w-[114px] gap-1 px-2 text-[11px] font-medium text-[#7C8A9E] ${filterTone(Boolean(documentKnowledgeFilter))}`} data-testid="library-document-knowledge-filter">
             <span>文档知识：</span>
             <SelectValue placeholder="全部" />
           </SelectTrigger>
@@ -555,7 +571,7 @@ export default function FileTable({
           value={lifecycleFilter}
           onValueChange={setLifecycleFilter}
         >
-          <SelectTrigger className="h-[30px] w-[92px] gap-1 px-2 text-[11px] font-medium text-[#7C8A9E]" data-testid="library-lifecycle-filter">
+          <SelectTrigger className={`h-[30px] w-[92px] gap-1 px-2 text-[11px] font-medium text-[#7C8A9E] ${filterTone(lifecycleFilter !== "active")}`} data-testid="library-lifecycle-filter">
             <span>状态：</span>
             <SelectValue placeholder="全部" />
           </SelectTrigger>
@@ -570,7 +586,7 @@ export default function FileTable({
           value={storageStatusFilter}
           onValueChange={setStorageStatusFilter}
         >
-          <SelectTrigger className="h-[30px] w-[108px] gap-1 px-2 text-[11px] font-medium text-[#7C8A9E]" data-testid="library-storage-filter">
+          <SelectTrigger className={`h-[30px] w-[108px] gap-1 px-2 text-[11px] font-medium text-[#7C8A9E] ${filterTone(storageStatusFilter !== "usable")}`} data-testid="library-storage-filter">
             <span>可用性：</span>
             <SelectValue placeholder="全部" />
           </SelectTrigger>
@@ -587,7 +603,7 @@ export default function FileTable({
           value={docTypeFilter ?? "__all__"}
           onValueChange={(v) => setDocTypeFilter(v === "__all__" ? undefined : v)}
         >
-          <SelectTrigger className="h-[30px] w-[112px] gap-1 px-2 text-[11px] font-medium text-[#7C8A9E]" data-testid="library-doc-type-filter">
+          <SelectTrigger className={`h-[30px] w-[112px] gap-1 px-2 text-[11px] font-medium text-[#7C8A9E] ${filterTone(Boolean(docTypeFilter))}`} data-testid="library-doc-type-filter">
             <span>文件类型：</span>
             <SelectValue placeholder="全部" />
           </SelectTrigger>
@@ -602,7 +618,7 @@ export default function FileTable({
             （state 与查询参数 identityFilter/identity_state 都还在）。 */}
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="outline" className="h-[30px] w-[105px] justify-center gap-1 px-2 text-[11px] font-medium text-[#7C8A9E]">
+            <Button variant="outline" className={`h-[30px] w-[105px] justify-center gap-1 px-2 text-[11px] font-medium text-[#7C8A9E] ${filterTone(Boolean(indexFilter))}`}>
               <Filter className="size-3.5" aria-hidden="true" />
               更多筛选
             </Button>
@@ -613,7 +629,7 @@ export default function FileTable({
               value={indexFilter ?? "__all__"}
               onValueChange={(v) => setIndexFilter(v === "__all__" ? undefined : v)}
             >
-              <SelectTrigger className="h-8 w-full text-caption-light" data-testid="library-index-filter">
+              <SelectTrigger className={`h-8 w-full text-caption-light ${filterTone(Boolean(indexFilter))}`} data-testid="library-index-filter">
                 <SelectValue placeholder="全部" />
               </SelectTrigger>
               <SelectContent>
