@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from collections import OrderedDict
+import logging
 import time
 import uuid
 from typing import Any, Callable
@@ -23,6 +25,7 @@ from app.services.agent_runtime_contracts import (
     resume_request_id,
 )
 from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError
+from app.services.agent_runtime_job_ownership_service import owns_runtime_run
 from app.services.agent_prepare_envelope_service import (
     AgentPrepareEnvelopeError,
     delete_prepare_envelope,
@@ -31,6 +34,82 @@ from app.services.agent_prepare_envelope_service import (
 )
 
 MAX_PREPARE_ATTEMPTS = 3
+# Local reconciliation policy, not a model/deployment setting.
+LOST_RUNTIME_RUN_GRACE = timedelta(minutes=10)
+LOST_RUNTIME_RUN_STALE_GRACE = timedelta(hours=24)
+logger = logging.getLogger(__name__)
+_deferred_logs: OrderedDict[str, tuple[tuple[str, str], float]] = OrderedDict()
+
+
+def clear_runtime_run_deferred(run_id: str) -> None:
+    _deferred_logs.pop(run_id, None)
+
+
+def log_runtime_run_deferred(log, *, run_id: str, turn_id: str | None, error_code: str, state: str) -> None:
+    """One warning per run/error/state, with bounded ten-minute reminders."""
+    signature = (error_code, state)
+    current = time.monotonic()
+    previous = _deferred_logs.get(run_id)
+    if previous and previous[0] == signature and current - previous[1] < 600:
+        return
+    _deferred_logs[run_id] = (signature, current)
+    _deferred_logs.move_to_end(run_id)
+    if len(_deferred_logs) > 4096:
+        _deferred_logs.popitem(last=False)
+    log.warning("agent_runtime_run_deferred run_id=%s turn_id=%s error_code=%s state=%s",
+                run_id, turn_id, error_code, state)
+
+
+def lost_runtime_run_binding(conn, *, run_id: str, session_id: str,
+                             turns: list[dict[str, Any]], now: datetime) -> tuple[dict[str, Any], str] | None:
+    """Caller locks turns first; recheck binding/Host/activity in this transaction."""
+    binding = fetch_one(conn, "SELECT * FROM agent_run_bindings WHERE run_id=%s FOR UPDATE", (run_id,))
+    if binding is None or binding["session_id"] != session_id or binding["state"] not in {"active", "failed"}:
+        return None
+    host = fetch_one(conn, "SELECT * FROM agent_host_runs WHERE runtime_run_id=%s FOR UPDATE", (run_id,))
+    if host and (host["attempt_id"] != binding.get("attempt_id") or host["runtime_session_id"] != session_id):
+        return None
+    activity = [binding.get(field) for field in
+                ("created_at", "activated_at", "started_at", "last_prepare_attempt_at", "absence_observed_at")]
+    if not binding.get("created_at"):
+        return None
+    for turn in turns:
+        if turn.get("runtime_run_id") != run_id or turn.get("runtime_session_id") != session_id or not turn.get("updated_at"):
+            return None
+        activity += [turn.get(field) for field in ("created_at", "updated_at", "last_heartbeat_at")]
+    if host:
+        activity += [host.get(field) for field in ("created_at", "updated_at", "last_heartbeat_at")]
+    if any(not isinstance(value, datetime) or value.tzinfo is None for value in activity if value is not None):
+        return None
+    if any(binding.get(field) and (not isinstance(binding[field], datetime)
+           or binding[field].tzinfo is None or binding[field] > now)
+           for field in ("provisioning_lease_expires_at", "start_lease_expires_at")):
+        return None
+    # Unknown instance membership may converge only after a full day of inactivity.
+    if all(value < now - LOST_RUNTIME_RUN_STALE_GRACE for value in activity if value is not None):
+        return binding, "run_lost_stale"
+    if all(value <= now - LOST_RUNTIME_RUN_GRACE for value in activity if value is not None) and owns_runtime_run(
+        conn, run_id=run_id, session_id=session_id,
+    ):
+        return binding, "run_lost_owned"
+    return None
+
+
+def _close_missing_active_binding(*, run_id: str, session_id: str, now: datetime) -> bool:
+    with get_conn() as conn:
+        # The turn projector owns runs with turns. Preserve its atomic receipt.
+        turns = fetch_all(conn, "SELECT * FROM chat_agent_turns WHERE runtime_run_id=%s FOR UPDATE", (run_id,))
+        if turns:
+            return False
+        eligible = lost_runtime_run_binding(conn, run_id=run_id, session_id=session_id, turns=[], now=now)
+        if eligible is None or eligible[0]["state"] != "active":
+            return False
+        execute(conn, "UPDATE agent_run_bindings SET state='failed',failed_at=COALESCE(failed_at,%s) WHERE run_id=%s AND state='active'",
+                (now, run_id))
+        conn.commit()
+    clear_runtime_run_deferred(run_id)
+    logger.info("agent_runtime_run_lost run_id=%s turn_id=%s reason=%s", run_id, None, eligible[1])
+    return True
 _PREPARE_KEYS = frozenset({
     "run_id",
     "session_id",
@@ -872,9 +951,19 @@ def reconcile_once(
         except AgentRuntimeNodeError as exc:
             if not (exc.reachable and exc.status_code == 404):
                 counts["deferred"] += 1
+                if exc.code in {"agent_runtime_node_unreachable", "agent_runtime_node_server_error"}:
+                    log_runtime_run_deferred(logger, run_id=str(binding["run_id"]), turn_id=None,
+                                             error_code=exc.code, state="projection_failed" if binding["state"] == "active" else str(binding["state"]))
                 continue
             if binding.get("state") != "provisioning":
-                counts["deferred"] += 1
+                if (exc.code == "agent_runtime_node_not_found" and
+                    _close_missing_active_binding(run_id=str(binding["run_id"]),
+                        session_id=str(binding["session_id"]), now=current)):
+                    counts["failed"] += 1
+                else:
+                    counts["deferred"] += 1
+                    log_runtime_run_deferred(logger, run_id=str(binding["run_id"]), turn_id=None,
+                                             error_code=exc.code, state="missing")
                 continue
             marker = binding.get("absence_observed_at")
             with get_conn() as conn:
@@ -978,6 +1067,7 @@ def reconcile_once(
             counts["runs_activated"] += 1
         if binding.get("state") != "active":
             continue
+        clear_runtime_run_deferred(str(binding["run_id"]))
         engine_state = str(lookup.get("engine_state") or "")
         if binding.get("started_at") is not None:
             if engine_state in {"terminal", "waiting_authorization", "suspended_manual"}:

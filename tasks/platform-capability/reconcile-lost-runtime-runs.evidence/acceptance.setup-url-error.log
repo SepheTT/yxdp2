@@ -1,0 +1,32 @@
+Traceback (most recent call last):
+  File "<stdin>", line 4, in <module>
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/tests/__init__.py", line 13, in <module>
+    from .support import test_env as _test_env  # noqa: F401  Initialize before app imports.
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/tests/support/test_env.py", line 256, in <module>
+    bootstrap()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/tests/support/test_env.py", line 248, in bootstrap
+    init_db()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/core/database.py", line 86, in init_db
+    init_pg_tables()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/core/database_pg.py", line 5335, in initialize
+    initializer()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/core/database_pg.py", line 5347, in init_pg_tables
+    engine = get_engine()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/core/database_pg.py", line 4627, in get_engine
+    return create_engine(
+           ^^^^^^^^^^^^^^
+  File "<string>", line 2, in create_engine
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/sqlalchemy/util/deprecations.py", line 281, in warned
+    return fn(*args, **kwargs)  # type: ignore[no-any-return]
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/create.py", line 564, in create_engine
+    u = _url.make_url(url)
+        ^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/url.py", line 856, in make_url
+    return _parse_url(name_or_url)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/url.py", line 922, in _parse_url
+    raise exc.ArgumentError(
+sqlalchemy.exc.ArgumentError: Could not parse SQLAlchemy URL from given URL string

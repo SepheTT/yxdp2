@@ -567,5 +567,11 @@
   "内容发布增量改名与备份恢复脚本": [
     "tests.unit.test_content_release_rename",
     "tests.unit.test_backup_restore_scripts"
+  ],
+  "运行时丢失轮次的实例归属宽限终态与日志收敛": [
+    "tests.unit.test_reconcile_lost_runtime_runs_pg"
+  ],
+  "lost_runtime_runs_stale_closure": [
+    "tests.unit.test_reconcile_stale_runtime_runs_pg"
   ]
 }

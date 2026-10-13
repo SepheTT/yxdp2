@@ -1,0 +1,8 @@
+{
+  "backend/app/services/agent_runtime_chat_adapter.py": "5f6fa923aadc334583534288183936840e3aa199ebdaf7d42dd0283ea0d7d32b",
+  "backend/app/services/agent_runtime_job_ownership_service.py": "cf4c0054ca8fd09d27bbb05b8163a600a1909506cb149718a6f99defb09acaea",
+  "backend/tests/unit/test_reconcile_lost_runtime_runs_pg.py": "9548046469cecb98c94f5538e46a8d19ca5b4e5e9032cae41eb67f37c337683a",
+  "frontend/src/lib/chat-review-failure.ts": "1380fffe896a12bd5fc104f7daadae4face3e345c805332d4054eeacd57cba4d",
+  "frontend/src/lib/assistantTurnView.parent-status.test.ts": "950973c51cc00e222654724ee6d4fb12187ff9bb074f27c206cb9da91be16e7a",
+  "scripts/acceptance/offline_manifest.json": "4903293bf097a25f2190d8c87f780f8abd45d2c2f1ea3439ecdba27aab89b9cf"
+}

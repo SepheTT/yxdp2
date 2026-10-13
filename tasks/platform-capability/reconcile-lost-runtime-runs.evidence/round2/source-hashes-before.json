@@ -1,0 +1,10 @@
+{
+  "backend/app/services/agent_runtime_chat_adapter.py": "316819df15099ad631ffc3a9539f876f374a956fa9e362fb2bedf487755dc089",
+  "backend/app/services/agent_runtime_job_ownership_service.py": "cf4c0054ca8fd09d27bbb05b8163a600a1909506cb149718a6f99defb09acaea",
+  "backend/app/services/agent_session_binding_service.py": "3a721c840d88527e13be3f7206ff92addaf6fa0c313b779dee30365f6fb50172",
+  "backend/tests/unit/test_reconcile_lost_runtime_runs_pg.py": "f048ec7d8116efd59b7cf746c5c3023050c39e13a6a95c6f4030e37ab308554c",
+  "backend/tests/unit/test_reconcile_stale_runtime_runs_pg.py": "35065e9d7dc240af9a21bbc077046a7d1bcf4e2663241cfdc071662e769bec75",
+  "frontend/src/lib/chat-review-failure.ts": "1380fffe896a12bd5fc104f7daadae4face3e345c805332d4054eeacd57cba4d",
+  "frontend/src/lib/assistantTurnView.parent-status.test.ts": "950973c51cc00e222654724ee6d4fb12187ff9bb074f27c206cb9da91be16e7a",
+  "scripts/acceptance/offline_manifest.json": "dff25fc312f265f833db550049671efa64d9de9a995dc6e41681f50e0c2e6ceb"
+}

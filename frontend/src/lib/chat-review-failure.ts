@@ -1,6 +1,7 @@
 /** Only Host/runtime-owned review failure codes; never inspect answer text. */
 export function chatReviewFailureMessage(code: unknown, inputCapacityChars?: unknown): string | undefined {
   if (typeof code !== "string") return undefined;
+  if (code === "agent_runtime_run_lost") return "这次运行已中断，请重新发送。";
   if (["agent_chat_input_too_large", "agent_composable_parent_single_model_input_exhausted", "agent_controlled_publication_single_model_input_exhausted", "agent_runtime_request_too_large"].includes(code)) {
     const limit = typeof inputCapacityChars === "number" && Number.isSafeInteger(inputCapacityChars) && inputCapacityChars > 0
       ? `当前完整请求的大致上限为 ${inputCapacityChars.toLocaleString("zh-CN")} 字符，包含历史、系统提示和工具定义，实际可发送正文更少。`

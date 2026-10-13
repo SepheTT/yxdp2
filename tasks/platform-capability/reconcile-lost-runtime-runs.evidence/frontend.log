@@ -1,0 +1,100 @@
+AssistantTurnCard tests:
+  ✓ success chrome stays quiet and keeps primary result entry
+  ✓ generic result titles and terminal activity summaries stay hidden
+  ✓ warning summary stays compact while details remain behind process entry
+  ✓ capability selection is the single primary surface and asks once
+  ✓ one result surface keeps multiple distinct files
+  ✓ file rows show each filename once while keeping an accessible download action
+  ✓ session files action is visible in Chat and opens the file panel
+
+7 passed, 0 failed
+✔ src/components/chat/AssistantTurnCard.test.tsx (1735.811875ms)
+Pi Chat runtime DOM tests passed
+✔ src/components/chat/ChatView.pi-runtime.dom.test.tsx (2229.442334ms)
+Pinned stream DOM: live wire running→success, terminal failure, accepted chip cleanup, rejection retention passed
+✔ src/components/chat/ChatView.pinned-stream.dom.test.tsx (2863.675125ms)
+assistant turn artifact auto-open tests passed
+✔ src/lib/assistantTurnArtifactAutoOpen.test.ts (337.998916ms)
+✔ parent running survives intermediate error; history=false (5.298542ms)
+✔ parent running survives intermediate error; history=true (0.536ms)
+✔ child error is not the active parent terminal (0.247ms)
+✔ child blocked is not the active parent terminal (0.136791ms)
+✔ child cancelled is not the active parent terminal (0.138709ms)
+✔ authoritative failed is not hidden by stale call/streaming state (0.231875ms)
+✔ authoritative cancelled is not hidden by stale call/streaming state (0.314083ms)
+✔ authoritative degraded is not hidden by stale call/streaming state (0.253417ms)
+✔ successful terminal retains one canonical body and intermediate diagnostics (0.939542ms)
+✔ late earlier running snapshot cannot revert a final failed activity (0.402625ms)
+✔ compact failed terminal arriving before activity refresh is not shown running (0.453875ms)
+✔ review failure is specific, unpublished and consistent; history=false, code=agent_review_output_truncated (0.389708ms)
+✔ review failure is specific, unpublished and consistent; history=false, code=agent_review_incomplete (0.215041ms)
+✔ review failure is specific, unpublished and consistent; history=false, code=agent_review_incomplete:provider_stream_failed (0.120417ms)
+✔ review failure is specific, unpublished and consistent; history=true, code=agent_review_output_truncated (0.089625ms)
+✔ review failure is specific, unpublished and consistent; history=true, code=agent_review_incomplete (0.073375ms)
+✔ review failure is specific, unpublished and consistent; history=true, code=agent_review_incomplete:provider_stream_failed (0.073333ms)
+✔ source failure terminal keeps plain Chinese hint; history=false, code=agent_runtime_run_lost (0.095208ms)
+✔ source failure terminal keeps plain Chinese hint; history=false, code=agent_tool_deadline_expired_after_dispatch (0.055917ms)
+✔ source failure terminal keeps plain Chinese hint; history=false, code=agent_source_read_consumption_unknown (0.057ms)
+✔ source failure terminal keeps plain Chinese hint; history=false, code=agent_finalizer_host_state_invalid (0.05325ms)
+✔ source failure terminal keeps plain Chinese hint; history=false, code=completion_default_tasks_open (0.055167ms)
+✔ source failure terminal keeps plain Chinese hint; history=true, code=agent_runtime_run_lost (0.047209ms)
+✔ source failure terminal keeps plain Chinese hint; history=true, code=agent_tool_deadline_expired_after_dispatch (0.05325ms)
+✔ source failure terminal keeps plain Chinese hint; history=true, code=agent_source_read_consumption_unknown (0.048917ms)
+✔ source failure terminal keeps plain Chinese hint; history=true, code=agent_finalizer_host_state_invalid (0.04325ms)
+✔ source failure terminal keeps plain Chinese hint; history=true, code=completion_default_tasks_open (0.044166ms)
+✔ legacy Default Agent without activity keeps its existing fallback (0.061416ms)
+✔ direct Skill uses the run lifecycle despite child errors; history=false (0.100125ms)
+✔ direct Skill uses the run lifecycle despite child errors; history=true (0.0805ms)
+✔ activity from a different run is not parent authority (0.044375ms)
+assistantTurnView tests:
+  ✓ plain is only pure text without tools, warnings, artifacts, or activity
+  ✓ default agent chat_inline keeps full body and does not promote artifact payload
+  ✓ Pi compact terminal promotes the unique following Markdown text without summary or duplication
+  ✓ successful Pi terminal owns the turn after intermediate tool failures
+  ✓ Pi compact terminal fails closed when canonical text ownership is ambiguous
+  ✓ Pi compact terminal never promotes adjacent text beside artifact or panel surfaces
+  ✓ Pi compact terminal failure or incomplete receipts never expose adjacent assistant text
+  ✓ short default agent chat_inline text renders once without a derived summary
+  ✓ registered child file keeps chat text and adds a session-files action
+  ✓ short structured chat_inline markdown does not add a stripped list summary
+  ✓ legacy default agent short reply stays inline without result or diagnostics chrome
+  ✓ default agent artifact with trace warning becomes partial success and consumes text/tool
+  ✓ artifact summary does not repeat a full structured markdown body
+  ✓ inactive historical stale running is cleared before terminal failed status
+  ✓ active stale running does not override terminal failed trace
+  ✓ short text with failed tool event is text_result instead of plain
+  ✓ run_skill formatted text without artifact keeps full output in turn body
+  ✓ hidden pinned downloads are consumed by stable run/path keys
+  ✓ hidden pinned producer result prevents compact adjacent text promotion
+  ✓ running live preview can produce a live auto-open candidate
+  ✓ finalized live preview replaces the currently open live panel
+  ✓ finalized live preview does not auto-open persisted panel when live panel was not open
+  ✓ single artifact with open download and save actions remains artifact_result
+  ✓ rich artifact panel and same fallback file count as one result unit
+  ✓ result unit key priority is stable across panel artifact and run file identities
+  ✓ generic artifact display titles are suppressed
+  ✓ cancelled with a usable result is partial_success with cancelled flag
+  ✓ unknown tools are consumed into the single diagnostics projection
+  ✓ inline artifact is consumed as the only result-group primary content
+  ✓ distinct files remain visible while matching panel and fallback identities merge
+  ✓ failed without usable content becomes the failure primary content
+  ✓ terminal capability unavailability is shown as one terminal summary, not partial-step failure
+  ✓ a recovered protocol incident keeps the turn successful and shows one neutral detail
+  ✓ an exact failed tool retry that later succeeds does not mark the final result partial
+  ✓ a later success with different tool arguments does not hide the earlier failure
+  ✓ two protocol incidents keep only the unrecovered one red
+  ✓ a legacy protocol incident without an id stays a reported partial success
+  ✓ a recovered incident and a legacy no-id incident together stay reported
+  ✓ legacy round-counter copy never reaches Chat activity details
+  ✓ capacity rejection renders actionable notice from live or reloaded compact receipt
+40 passed, 0 failed
+✔ src/lib/assistantTurnView.test.ts (400.113375ms)
+✔ src/lib/chat-review-failure.test.ts (333.085333ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2870.87875

@@ -1,0 +1,21 @@
+[
+  "tests.unit.test_agent_controlled_excerpt_native_service",
+  "tests.unit.test_agent_runtime_phase6_chat_adapter",
+  "tests.unit.test_chat_model_reference",
+  "tests.unit.test_chat_reference_retrieval",
+  "tests.unit.test_library_document_chat_service",
+  "tests.unit.test_patient_record_p2m1",
+  "tests.unit.test_patient_record_p2m1_pg",
+  "tests.unit.test_patient_record_p2m2",
+  "tests.unit.test_reconcile_lost_runtime_runs_pg",
+  "tests.unit.test_runtime_instance_job_ownership",
+  "tests.unit.test_runtime_reconciler_identity_pg",
+  "tests.unit.test_selected_skill_deterministic_run",
+  "tests.unit.test_skill_input_binds_original_request",
+  "tests.unit.test_skill_trial_defects",
+  "tests.unit.test_source_continuation_freeze",
+  "tests.unit.test_source_qa_deadline_failure",
+  "tests.unit.test_source_qa_progress",
+  "tests.unit.test_source_recognition_admission",
+  "tests.unit.test_agent_runtime_reconciler"
+]

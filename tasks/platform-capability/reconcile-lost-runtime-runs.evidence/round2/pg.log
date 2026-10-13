@@ -1,0 +1,101 @@
+test_active_start_lease_defers (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_active_start_lease_defers) ... ok
+test_exact_ten_minute_boundary_is_eligible (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_exact_ten_minute_boundary_is_eligible) ... ok
+test_foreign_instance_is_untouched (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_foreign_instance_is_untouched) ... ok
+test_heartbeat_changed_after_selection_is_rechecked_under_lock (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_heartbeat_changed_after_selection_is_rechecked_under_lock) ... ok
+test_host_attempt_mismatch_is_untouched (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_host_attempt_mismatch_is_untouched) ... ok
+test_missing_local_schema_is_unknown_ownership (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_missing_local_schema_is_unknown_ownership) ... ok
+test_missing_operation_index_row_does_not_infer_from_public_attempt (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_missing_operation_index_row_does_not_infer_from_public_attempt) ... ok
+test_new_owned_missing_turn_joins_background_retry_until_grace_expires (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_new_owned_missing_turn_joins_background_retry_until_grace_expires) ... ok
+test_normal_running_run_is_unchanged (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_normal_running_run_is_unchanged) ... ok
+test_not_found_during_message_projection_does_not_mean_run_lost (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_not_found_during_message_projection_does_not_mean_run_lost) ... ok
+test_owned_old_not_found_closes_turn_host_binding_and_stops_selection (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_owned_old_not_found_closes_turn_host_binding_and_stops_selection) ... ok
+test_previously_failed_binding_stays_failed_and_turn_converges (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_previously_failed_binding_stays_failed_and_turn_converges) ... ok
+test_real_terminal_projection_still_uses_committed_messages (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_real_terminal_projection_still_uses_committed_messages) ... ok
+test_recent_binding_start_defers (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_recent_binding_start_defers) ... ok
+test_recent_host_heartbeat_defers (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_recent_host_heartbeat_defers) ... ok
+test_recent_turn_heartbeat_defers (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_recent_turn_heartbeat_defers) ... ok
+test_recent_updated_at_defers_then_converges_without_failed_poll_refresh (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_recent_updated_at_defers_then_converges_without_failed_poll_refresh) ... ok
+test_terminal_message_failure_rolls_back_binding_host_and_turn (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_terminal_message_failure_rolls_back_binding_host_and_turn) ... ok
+test_unknown_exception_and_rejection_keep_full_traceback (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_unknown_exception_and_rejection_keep_full_traceback) ... ok
+test_unreachable_and_5xx_retry_without_tracebacks_or_activity_refresh (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_unreachable_and_5xx_retry_without_tracebacks_or_activity_refresh) ... ok
+test_wrong_session_membership_is_untouched (tests.unit.test_reconcile_lost_runtime_runs_pg.ReconcileLostRuntimeRunsPGTests.test_wrong_session_membership_is_untouched) ... ok
+test_all_recent_turn_binding_host_activity_blocks_stale_closure (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_all_recent_turn_binding_host_activity_blocks_stale_closure) ... agent_runtime_run_deferred run_id=run-identity-chat-8cdc2eec78cc4f518eabf9454ceb85f6 turn_id=lost-identity-chat-8cdc2eec78cc4f518eabf9454ceb85f6 error_code=agent_runtime_node_not_found state=missing
+ok
+test_binding_only_missing_index_old_fails_and_next_round_never_queries (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_binding_only_missing_index_old_fails_and_next_round_never_queries) ... ok
+test_binding_only_recent_host_heartbeat_blocks (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_binding_only_recent_host_heartbeat_blocks) ... agent_runtime_run_deferred run_id=run-identity-chat-d5371884215d4cf8b82e4d43b88b376a turn_id=None error_code=agent_runtime_node_not_found state=missing
+ok
+test_binding_owned_ten_minute_fast_path_preserved (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_binding_owned_ten_minute_fast_path_preserved) ... ok
+test_binding_reconcile_defers_to_atomic_turn_projection (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_binding_reconcile_defers_to_atomic_turn_projection) ... agent_runtime_run_deferred run_id=run-identity-chat-9219188e0bd540e68547c40faf73d2e8 turn_id=None error_code=agent_runtime_node_not_found state=missing
+ok
+test_both_reconcilers_share_warning_throttle_for_same_missing_run (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_both_reconcilers_share_warning_throttle_for_same_missing_run) ... ok
+test_concurrent_binding_activity_after_lookup_prevents_closure (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_concurrent_binding_activity_after_lookup_prevents_closure) ... agent_runtime_run_deferred run_id=run-identity-chat-591036f504604d9b936329b5fc3dffa8 turn_id=None error_code=agent_runtime_node_not_found state=missing
+ok
+test_concurrent_turn_heartbeat_after_lookup_prevents_closure (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_concurrent_turn_heartbeat_after_lookup_prevents_closure) ... agent_runtime_run_deferred run_id=run-identity-chat-0953504a09634925ac4c1c26d028ecd8 turn_id=lost-identity-chat-0953504a09634925ac4c1c26d028ecd8 error_code=agent_runtime_node_not_found state=missing
+ok
+test_missing_index_old_turn_closes_receipt_host_binding_and_stops_query (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_missing_index_old_turn_closes_receipt_host_binding_and_stops_query) ... ok
+test_recent_and_exact_24h_turn_stay_then_naturally_converge (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_recent_and_exact_24h_turn_stay_then_naturally_converge) ... agent_runtime_run_deferred run_id=run-identity-chat-ada100c9f57940bf9d6b6e73dd5b0b0e turn_id=lost-identity-chat-ada100c9f57940bf9d6b6e73dd5b0b0e error_code=agent_runtime_node_not_found state=missing
+ok
+test_recent_binding_only_stays_without_mutating_absence_then_converges (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_recent_binding_only_stays_without_mutating_absence_then_converges) ... ok
+test_recovered_run_then_missing_logs_new_state_immediately (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_recovered_run_then_missing_logs_new_state_immediately) ... ok
+test_stale_receipt_failure_rolls_back_turn_host_binding (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_stale_receipt_failure_rolls_back_turn_host_binding) ... agent_chat_turn_projection_failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/agent_runtime_chat_adapter.py", line 1236, in reconcile_session
+    lookup = client.lookup_run(str(turn["runtime_run_id"]))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+app.services.agent_runtime_node_client.AgentRuntimeNodeError: agent_runtime_node_not_found
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/agent_runtime_chat_adapter.py", line 1240, in reconcile_session
+    result = project_terminal_turn(
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/agent_runtime_chat_adapter.py", line 1125, in project_terminal_turn
+    _insert_message(
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: synthetic receipt failure
+ok
+test_transient_errors_never_close_old_turn_or_binding (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_transient_errors_never_close_old_turn_or_binding) ... agent_runtime_run_deferred run_id=run-identity-chat-17fba85451ae454aaca16799342a1381 turn_id=lost-identity-chat-17fba85451ae454aaca16799342a1381 error_code=agent_runtime_node_unreachable state=projection_failed
+agent_runtime_run_deferred run_id=run-identity-chat-17fba85451ae454aaca16799342a1381 turn_id=lost-identity-chat-17fba85451ae454aaca16799342a1381 error_code=agent_runtime_node_server_error state=projection_failed
+agent_runtime_run_deferred run_id=run-identity-chat-17fba85451ae454aaca16799342a1381 turn_id=lost-identity-chat-17fba85451ae454aaca16799342a1381 error_code=agent_runtime_node_not_found state=projection_failed
+agent_chat_turn_projection_failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-runlost/backend/app/services/agent_runtime_chat_adapter.py", line 1236, in reconcile_session
+    lookup = client.lookup_run(str(turn["runtime_run_id"]))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+app.services.agent_runtime_node_client.AgentRuntimeNodeError: agent_runtime_node_request_rejected
+agent_runtime_run_deferred run_id=run-identity-chat-17fba85451ae454aaca16799342a1381 turn_id=None error_code=agent_runtime_node_unreachable state=projection_failed
+agent_runtime_run_deferred run_id=run-identity-chat-17fba85451ae454aaca16799342a1381 turn_id=None error_code=agent_runtime_node_server_error state=projection_failed
+agent_runtime_run_deferred run_id=run-identity-chat-17fba85451ae454aaca16799342a1381 turn_id=None error_code=agent_runtime_node_request_rejected state=missing
+ok
+test_unowned_running_turn_enters_existing_retry_and_closes_after_24h (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_unowned_running_turn_enters_existing_retry_and_closes_after_24h) ... agent_runtime_run_deferred run_id=run-identity-chat-65d221c804034e9a9578777a5daacfe2 turn_id=lost-identity-chat-65d221c804034e9a9578777a5daacfe2 error_code=agent_runtime_node_not_found state=missing
+ok
+test_warning_logs_throttle_and_error_changes_log_immediately (tests.unit.test_reconcile_stale_runtime_runs_pg.ReconcileStaleRuntimeRunsPGTests.test_warning_logs_throttle_and_error_changes_log_immediately) ... ok
+
+----------------------------------------------------------------------
+Ran 37 tests in 0.316s
+
+OK
