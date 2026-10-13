@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from uuid import uuid4
+from copy import deepcopy
 
 from psycopg.types.json import Jsonb
 
@@ -43,9 +44,9 @@ def _project(row: dict, *, detail: bool = True) -> dict:
     return result
 
 
-def _owned(conn, form_draft_id: str, user_id: str) -> dict:
+def _owned(conn, form_draft_id: str, user_id: str, *, for_update: bool = False) -> dict:
     row = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
-        WHERE form_draft_id=%s AND owner_user_id=%s''', (form_draft_id, user_id))
+        WHERE form_draft_id=%s AND owner_user_id=%s''' + (' FOR UPDATE' if for_update else ''), (form_draft_id, user_id))
     if row is None:
         raise AuthoringFormError('form_not_found', 404)
     return row
@@ -109,6 +110,65 @@ def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) 
             result.pop('generation', None)
             result['recovery_reason'] = 'form_source_changed'
     return result
+
+
+def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_id: str,
+                        user_id: str, is_admin: bool = False) -> dict:
+    """Resume current work or fork the exact saved source, using existing apply anchors."""
+    from app.services.capability_library_service import content_edit_managed_sql, form_version_source
+    from app.services.authoring_form_compile_service import _generation, _result
+    skill = fetch_one(conn, f"SELECT s.*, {content_edit_managed_sql('s.skill_id')} AS content_edit_managed FROM skills s WHERE s.skill_id=%s", (skill_id,))
+    if not skill or not (is_admin or (skill.get('owner_user_id') or skill.get('updated_by')) == user_id):
+        raise AuthoringFormError('form_not_found', 404)
+    if skill.get('content_edit_managed'):
+        raise AuthoringFormError('content_release_managed', 409)
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
+    source = form_version_source(version)
+    if not source or source.get('mode', 'ability') != 'ability':
+        raise AuthoringFormError('form_version_source_unavailable', 409)
+    # Skill ACL authorizes reading provenance, never editing another user's draft.
+    row = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s FOR UPDATE',
+                    (source['form_draft_id'],))
+    if not row or (row['owner_user_id'] != user_id and not is_admin):
+        raise AuthoringFormError('form_not_found', 404)
+    generation = _generation(row, source.get('source_revision'))
+    exact = _result(conn, generation, user_id=row['owner_user_id'], is_admin=is_admin) if generation else None
+    if not exact or exact['skill_id'] != skill_id or exact['version_id'] != version_id:
+        raise AuthoringFormError('form_version_source_unavailable', 409)
+    applied = [g for g in (row.get('generation_json') or {}).get('generations', []) if g.get('started') and not g.get('failed')]
+    latest = max(applied, key=lambda g: g['source_revision']) if applied else generation
+    latest_result = _result(conn, latest, user_id=row['owner_user_id'], is_admin=is_admin)
+    if row['owner_user_id'] == user_id and row['state'] != 'archived' and (not latest_result or latest_result['version_id'] == version_id):
+        # Includes editing/generated work that has not yet produced a new version.
+        return get_form(conn, form_draft_id=source['form_draft_id'], user_id=user_id, is_admin=is_admin)
+    # A different owner or an advanced/archived form needs a private revision.
+    # Only the exact generation's source_form is copied; unfinished prose stays
+    # with its author. prepare_form already knows how to revise this baseline.
+    existing = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE owner_user_id=%s AND create_request_id=%s',
+                         (user_id, create_request_id))
+    if existing:
+        anchors = (existing.get('generation_json') or {}).get('generations', [])
+        if not anchors or anchors[0].get('session_id') != generation['session_id']:
+            raise AuthoringFormError('form_revision_conflict', 409)
+        return get_form(conn, form_draft_id=str(existing['form_draft_id']), user_id=user_id, is_admin=is_admin)
+    snapshot = parse_form(generation['source_form'])
+    anchor = deepcopy(generation)
+    anchor['apply_result'] = exact
+    # This copied generation is a baseline anchor, not executable current work.
+    # Resolve it through the admin-aware exact-session revise lookup even when
+    # the original generation created the skill under a different user.
+    anchor['base'] = {k: exact[k] for k in ('skill_id', 'version_id')}
+    anchor['started'] = True
+    anchor.pop('preview_run_id', None)
+    fork = fetch_one(conn, '''INSERT INTO authoring_form_drafts
+        (form_draft_id,owner_user_id,create_request_id,schema_version,form_json,revision,generation_json)
+        VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_user_id,create_request_id)
+        DO NOTHING RETURNING *''', (str(uuid4()), user_id, create_request_id, FORM_SCHEMA_VERSION,
+        Jsonb(snapshot.model_dump()), generation['source_revision'] + 1, Jsonb({'generations': [anchor]})))
+    if fork is None:
+        return reopen_version_form(conn, skill_id=skill_id, version_id=version_id, create_request_id=create_request_id,
+                                   user_id=user_id, is_admin=is_admin)
+    return _project(fork)
 
 
 def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dict:

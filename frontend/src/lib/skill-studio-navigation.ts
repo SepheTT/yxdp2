@@ -113,20 +113,10 @@ export function isWorkflowStudioSkill(skill: SkillItem): boolean {
 }
 
 export function isChartStudioSkill(skill: SkillItem): boolean {
-  return (
-    skill.skill_scope === "case"
-    || (skill.execution_profile === "medical_strict"
+  return (skill.execution_profile === "medical_strict"
       && (skill.runtime_adapter === "clinical_case"
         || skill.runtime_adapter === "clinical_event"
-        || skill.runtime_adapter === "clinical_table_batch"
-        || skill.capability_type === "chart_qc"
-        || skill.capability_type === "clinical_event"))
-    || skill.capability_type === "chart_qc"
-    || skill.capability_type === "clinical_event"
-    || skill.skill_category === "record"
-    || skill.skill_category === "药学点评"
-    || skill.skill_category === "医疗质控"
-  );
+        || skill.runtime_adapter === "clinical_table_batch"));
 }
 
 export function getSkillStudioEditorHref(skill: SkillItem): string {
