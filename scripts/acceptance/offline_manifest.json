@@ -314,7 +314,8 @@
     "tests.unit.test_material_object_original_basis"
   ],
   "流程模式 PR4 共用填写页卡片设计稿与精确发布返回 DOM": [
-    "tests.unit.test_workflow_form_page_frontend"
+    "tests.unit.test_workflow_form_page_frontend",
+    "tests.unit.test_node_test_result"
   ],
   "内容发布普通能力PR5页面接线与验证机验收脚本": [
     "tests.unit.test_content_release_general_pr5"
@@ -608,5 +609,13 @@
   ],
   "library_delete_references": [
     "tests.unit.test_library_delete_references_dom"
+  ],
+  "CI 存储接口防漂移回归": [
+    "tests.unit.test_ci_storage_paths",
+    "tests.unit.test_database_pool_lifecycle",
+    "tests.unit.test_content_deployment_service",
+    "tests.unit.test_upload_service.TestRegisterCopiedFile",
+    "tests.unit.test_storage_guard",
+    "tests.unit.test_storage_phase1"
   ]
 }

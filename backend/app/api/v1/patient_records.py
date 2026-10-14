@@ -91,7 +91,7 @@ def _version_view(row: dict, *, page_count: int | None = None, conn=None, defaul
         result['processing'] = versioning.processing_view(conn, row)
         result['processing_status'] = result['processing']['recognition']['status']
         if row.get('source_kind')=='mda_medcase':
-            result['is_readable']=result['processing']['recognition']['is_readable']
+            result['is_readable']=result['processing']['recognition'].get('is_readable',False)
         if row["encounter_id"]:
             result["identifier_summary"] = identity.identifier_summary(conn, version_id=row["version_id"])
         else:
@@ -207,7 +207,7 @@ def upload_record(
             check_extension=True,
         )
         file_row = result.uploaded[0]
-        saved_path = Path(file_row["stored_path"])
+        saved_path = require_local_path(file_row)
         page_count = _page_count(saved_path)
         document_id = str(uuid.uuid4())
         version_id = str(uuid.uuid4())
@@ -528,7 +528,12 @@ def _set_version_status(conn, version_id: str, body: RevisionBody, user: Current
                   affected=[version_id], action=action, actor_id=user.user_id,
                   before={version_id: {"status": row["status"], "revision": row["revision"]}},
                   after={version_id: {"status": target, "revision": row["revision"] + 1}})
-    return ok(_version_view(_version(conn, version_id, user), conn=conn))
+    # State, pointers and audit are atomic. Commit before building the response;
+    # lifecycle writes never depend on processing or artifact recomputation.
+    conn.commit()
+    result=_version_view({**row, 'status':target, 'revision':row['revision']+1})
+    result['is_valid']=target=='active'
+    return ok(result)
 
 
 @router.post("/versions/{version_id}/void")

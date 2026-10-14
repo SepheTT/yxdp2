@@ -1,0 +1,24 @@
+name: Set up CI Python tests
+description: Install declared backend dependencies and the private Redis fixture binary
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+    - name: Install Redis 7 fixture binary
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends redis-server
+        redis-server --version | grep -E 'v=7\.'
+    - name: Install backend dependencies with CPU-only PyTorch
+      shell: bash
+      run: |
+        python -m pip install --upgrade pip
+        # OCR/embedding dependencies are declared in pyproject too. Keep their
+        # transitive PyTorch install on CPU: no CUDA wheels on a hosted runner.
+        python -m pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
+        python -m pip freeze | sed -n '/^torch==/p; /^torchvision==/p' > "$RUNNER_TEMP/ci-torch-constraints.txt"
+        python -m pip install --no-cache-dir -c "$RUNNER_TEMP/ci-torch-constraints.txt" -e ./backend
+        python -m pip check

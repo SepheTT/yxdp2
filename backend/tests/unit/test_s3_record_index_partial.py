@@ -200,6 +200,16 @@ class S3RecordIndexPartialTests(unittest.TestCase):
                     tool_set=tools,registry=self.registry,loop_budget=ToolLoopBudget(SimpleNamespace()),prompt='system',user_input='check')
                 index = reader.record_index
                 self.assertLessEqual(size(index), INDEX_CHARS)
+                payload = json.loads(reader.message()['content'])
+                pages = [payload['record_index']] + payload.get('record_index_continuations', [])
+                all_rows = [row for page in pages for row in page['items']]
+                self.assertTrue(all(size(page) <= INDEX_CHARS for page in pages))
+                self.assertEqual(len(all_rows), index['total_count'])
+                self.assertEqual(len({row['read_ref'] for row in all_rows}), index['total_count'])
+                page_rows = [row for row in all_rows if row['block'] == 'record.original_pages']
+                self.assertEqual(len(page_rows), shape['original_pages'])
+                self.assertEqual({p for row in page_rows for p in row['pages']}, set(range(1, shape['original_pages'] + 1)))
+                self.assertFalse(pages[-1]['has_more'])
                 rows = index['items']
                 for block,count in [('record.diagnoses',shape['diagnoses']),('record.procedures',shape['procedures'])]:
                     selected = [r for r in rows if r['block']==block]
@@ -217,6 +227,17 @@ class S3RecordIndexPartialTests(unittest.TestCase):
                 reader.returned('patient_record_read_original',payload)
                 reader.input_sent([dict(role='tool',content=json.dumps(payload,ensure_ascii=False))])
                 self.assertTrue(reader.delivery.ranges)
+
+    def test_all_navigation_pages_are_budgeted_before_material_selection(self):
+        from app.services.material_blocks import skill_input
+        self.add_rows('diagnosis', 209)
+        with patch.object(skill_input, 'select_materials', wraps=skill_input.select_materials) as select:
+            reader = self.make()
+        budgeted = json.loads(select.call_args.kwargs['extra'][0]['content'])
+        sent = json.loads(reader.message()['content'])
+        self.assertEqual(budgeted, {k: sent[k] for k in reader.navigation()})
+        self.assertGreater(len(budgeted['record_index_continuations']), 0)
+        self.assertFalse(reader.delivery.ranges)
 
     def test_catalogue_cap_lossless_paging_and_navigation_never_evidence(self):
         objects = [dict(block_id='record.diagnoses',object_id=f'o{n}',name='合成诊断'*100,date='2026-10-01',

@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import multiprocessing
 from pathlib import Path
 import time
 import uuid
@@ -14,6 +13,8 @@ from app.services import patient_record_processing as parsing
 from app.services import patient_record_structure as structure
 from app.services.patient_record_models import call_model
 from app.services.document_ir_repository_service import parse_run_dir
+
+from app.services import patient_record_job_process as jobs
 
 LEASE_SECONDS=parsing.LEASE_SECONDS
 
@@ -74,38 +75,50 @@ def schedule_run(conn,run):
         schedule(conn,v)
 
 
-def pending():
+def pending_versions(*, after=''):
+    with jobs.dispatch_connection(get_conn) as conn:
+        return jobs.scan(conn,"""SELECT v.version_id FROM encounter_versions v
+            JOIN document_parse_runs r ON r.parse_run_id=v.parse_run_id
+            WHERE v.status='active' AND (
+                (v.source_kind='mda_medcase' AND r.parse_status='success' AND NOT EXISTS
+                    (SELECT 1 FROM patient_record_structures s WHERE s.version_id=v.version_id)) OR
+                (v.source_kind='pdf' AND r.parse_status IN ('success','partial','failed') AND NOT EXISTS
+                    (SELECT 1 FROM patient_record_structures s WHERE s.version_id=v.version_id
+                        AND s.parse_run_id=v.parse_run_id AND s.state_json::jsonb->>'ruleset'=%s)))""",
+            (structure.RULESET,),key='version_id',after=after)
+
+
+def prepare_structure(version_id):
     with get_conn() as conn:
-        snapshots=fetch_all(conn,"""SELECT v.*,f.stored_path,f.storage_backend,f.storage_key FROM encounter_versions v
-            JOIN files f ON f.file_id=v.file_id JOIN document_parse_runs r ON r.parse_run_id=v.parse_run_id
-            WHERE v.source_kind='mda_medcase' AND v.status='active' AND r.parse_status='success'
-            AND NOT EXISTS (SELECT 1 FROM patient_record_structures s WHERE s.version_id=v.version_id) LIMIT 10""")
-        for v in snapshots:
-            fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(v['parse_run_id'],))
-            try: schedule(conn,v)
-            except (OSError,ValueError,KeyError):
-                # Corrupt frozen materials stay unreadable; never enqueue a model.
-                import logging
-                logging.getLogger(__name__).warning('SNAPSHOT_DIRECTORY_INPUT_CORRUPT')
-        # Catch previously completed M2 uploads after deployment. No model work here.
-        versions=fetch_all(conn,"""SELECT v.* FROM encounter_versions v JOIN document_parse_runs r ON r.parse_run_id=v.parse_run_id
-            WHERE v.source_kind='pdf' AND r.parse_status IN ('success','partial','failed') AND NOT EXISTS
-            (SELECT 1 FROM patient_record_structures s WHERE s.version_id=v.version_id AND s.parse_run_id=v.parse_run_id
-             AND s.state_json::jsonb->>'ruleset'=%s)
-            ORDER BY v.created_at LIMIT 10""",(structure.RULESET,))
-        for v in versions:
-            fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(v['parse_run_id'],))
-            schedule(conn,v)
-        execute(conn,"""UPDATE patient_record_structures SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'pending' END,
-            error_code='STRUCTURE_WORKER_INTERRUPTED',lease_token=NULL,updated_at=%s
-            WHERE status='running' AND lease_until<%s""",(utc_now_iso(),time.time()))
-        rows=fetch_all(conn,"SELECT structure_id FROM patient_record_structures WHERE status='pending' ORDER BY updated_at LIMIT 100")
+        version=jobs.locked_version(conn,version_id)
+        if not version: return
+        existing=current_row(conn,version_id,version['parse_run_id'])
+        if existing and (version.get('source_kind')=='mda_medcase' or
+                json.loads(existing['state_json']).get('ruleset')==structure.RULESET): return
+        schedule(conn,version)
         conn.commit()
-        return rows
+
+
+async def run_schedule_structure(ctx,version_id):
+    await jobs.run_child(prepare_structure,(version_id,),seconds=ctx.get('record_job_seconds',parsing.JOB_SECONDS))
+
+
+def pending(*, after=''):
+    with jobs.dispatch_connection(get_conn) as conn:
+        return jobs.scan(conn,"""SELECT s.structure_id FROM patient_record_structures s
+            JOIN encounter_versions v ON v.version_id=s.version_id WHERE v.status='active'
+            AND (s.status='pending' OR (s.status='running' AND s.lease_until<%s))""",(time.time(),),
+            key='structure_id',after=after,limit=jobs.JOB_LIMIT)
 
 
 def claim(sid):
     with get_conn() as conn:
+        locked=fetch_one(conn,"SELECT structure_id FROM patient_record_structures WHERE structure_id=%s FOR UPDATE SKIP LOCKED",(sid,))
+        if not locked: return None
+        execute(conn,"""UPDATE patient_record_structures SET
+            status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'pending' END,
+            error_code='STRUCTURE_WORKER_INTERRUPTED',lease_token=NULL,updated_at=%s
+            WHERE structure_id=%s AND status='running' AND lease_until<%s""",(utc_now_iso(),sid,time.time()))
         row=fetch_one(conn,"""UPDATE patient_record_structures SET status='running',lease_token=%s,
             lease_until=%s,attempts=attempts+1,updated_at=%s WHERE structure_id=%s AND status='pending' RETURNING *""",
             (uuid.uuid4().hex,time.time()+LEASE_SECONDS,utc_now_iso(),sid))
@@ -305,27 +318,16 @@ def document_content(conn,version,run,document_id):
 
 
 async def run_structure(ctx,sid):
-    # A killable child prevents timeout/cancelled executor threads making late requests.
-    process=multiprocessing.get_context('spawn').Process(target=process_step,args=(sid,))
-    process.start()
-    try:
-        while process.is_alive(): await asyncio.sleep(.1)
-    finally:
-        if process.is_alive(): process.terminate()
-        process.join(timeout=5)
-        if process.is_alive(): process.kill(); process.join(timeout=5)
-        process.close()
+    await jobs.run_child(process_step,(sid,),seconds=ctx.get('record_job_seconds',parsing.JOB_SECONDS))
 
 
 async def dispatch(ctx):
     try:
-        jobs=await asyncio.to_thread(pending)
-    except UndefinedTable:
-        # Connection context rolls the failed transaction back before retrying.
-        return
-    for job in jobs:
-        await ctx['redis'].enqueue_job('run_structure',job['structure_id'],_queue_name=parsing.QUEUE,
-                                       _job_id='patient-structure:'+job['structure_id'])
+        await jobs.enqueue_scan(ctx,pending_versions,cursor='structure_versions_after',key='version_id',
+            function='run_schedule_structure',queue=parsing.QUEUE,prefix='patient-structure-schedule:')
+        await jobs.enqueue_scan(ctx,pending,cursor='structures_after',key='structure_id',
+            function='run_structure',queue=parsing.QUEUE,prefix='patient-structure:')
+    except UndefinedTable: return
 
 
 def main():

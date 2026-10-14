@@ -198,7 +198,7 @@ export function ChatSessionListContent({
       </div>
 
       <div className="flex items-center justify-between px-3 pb-1 pl-4 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        <span>最近任务</span>
+        <span>{searchQuery.trim() ? `搜索结果（${filteredSessions.length}）` : "最近任务"}</span>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button

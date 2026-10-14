@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from app.core.database import fetch_all, fetch_one, utc_now_iso
+from app.core.storage import require_local_path
 from app.schemas.auth import CurrentUser
 from app.services import patient_record_access as access, terminology_store as vocabulary
 from app.services.terminology_vocabulary import match_key, match_term
@@ -168,7 +169,8 @@ def scan_patient(conn, inv, request, user):
     inv.coverage['requested_versions'] += 1
     base = {'version_id': version_id, 'parse_run_id': request.get('parse_run_id') or v['parse_run_id']}
     try:
-        if not v['stored_path'] or file_hash(v['stored_path']) != v['file_sha256']:
+        path = require_local_path(v)
+        if file_hash(path) != v['file_sha256']:
             raise ValueError('source_file_hash_mismatch')
         run = fetch_one(conn, """SELECT * FROM document_parse_runs WHERE parse_run_id=%s
             AND source_document_id=%s AND source_file_id=%s AND source_file_sha256=%s
@@ -186,7 +188,7 @@ def scan_patient(conn, inv, request, user):
     pages = fetch_all(conn, 'SELECT * FROM document_parse_pages WHERE parse_run_id=%s ORDER BY page_no', (run['parse_run_id'],))
     good_pages = set()
     import fitz
-    with fitz.open(v['stored_path']) as pdf:
+    with fitz.open(path) as pdf:
         expected_pages = pdf.page_count
     inv.coverage['requested_pages'] += expected_pages
     for p in pages:

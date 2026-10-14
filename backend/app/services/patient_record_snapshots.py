@@ -18,7 +18,8 @@ from fastapi import HTTPException
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso, get_conn
 from app.core.private_file_sources import PATIENT_RECORD_SNAPSHOT
-from app.core.storage import require_local_path
+from app.core.storage import build_storage_key, get_storage, require_local_path
+from app.services.upload_service import register_stored_file
 from app.schemas.patient_record_snapshots import (
     MAPPING_VERSION, SEGMENT_VERSION, SnapshotPayload, SourceLocator, normalized_rows,
 )
@@ -174,7 +175,8 @@ def import_snapshot(conn, actor_id, source_id, key):
             ORDER BY created_at DESC,version_id DESC LIMIT 1""", (actor_id,payload.source.inst_id,source_id))
         metadata = {'source':payload.source.model_dump(), 'raw_sha256':raw_hash,
                     'mapping_version':MAPPING_VERSION,'segment_version':SEGMENT_VERSION,
-                    'processing_mode':'full','directory_types_version':'mda-source-types/v2','imported_at':utc_now_iso()}
+                    'processing_mode':'full','directory_types_version':'mda-source-types/v2','imported_at':utc_now_iso(),
+                    'detail_count':len(payload.data)}
         if latest and latest['source_metadata_json']['raw_sha256'] == raw_hash:
             version_id = latest['version_id']
             execute(conn, """UPDATE patient_record_snapshot_imports SET request_hash=%s,source_identity_json=%s::jsonb,
@@ -182,15 +184,17 @@ def import_snapshot(conn, actor_id, source_id, key):
                 (raw_hash,encode(identity),version_id,completed,op['operation_id']))
         else:
             version_id, document_id, file_id, run_id = [str(uuid.uuid4()) for _ in range(4)]
-            saved = get_settings().storage_root/'patient_record_snapshots'/version_id/'original.json'
+            storage_key = build_storage_key('patient_record_snapshots', version_id, 'original.json')
+            saved = get_storage().local_path(storage_key)
             original_hash = atomic_json(saved, raw)
             metadata.update(snapshot_sha256=original_hash,normalized_sha256=digest(payload.model_dump()))
             now = utc_now_iso()
-            execute(conn, """INSERT INTO files(file_id,original_name,stored_path,storage_backend,storage_key,storage_status,
-                file_sha256,file_size_bytes,uploaded_by,created_at,visibility_scope,owner_user_id,source_channel,lifecycle_status)
-                VALUES(%s,'hospital-record.json',%s,'local',%s,'available',%s,%s,%s,%s,'user',%s,%s,'active')""",
-                (file_id,str(saved),str(saved.relative_to(get_settings().storage_root)),original_hash,saved.stat().st_size,
-                 actor_id,now,actor_id,PATIENT_RECORD_SNAPSHOT))
+            register_stored_file(
+                conn, file_id=file_id, storage_key=storage_key, original_name='hospital-record.json',
+                file_sha256=original_hash, file_size_bytes=saved.stat().st_size,
+                user_id=actor_id, owner_user_id=actor_id, source_channel=PATIENT_RECORD_SNAPSHOT,
+                visibility_scope='user', created_at=now,
+            )
             execute(conn, "INSERT INTO documents(document_id,owner_kind,created_by,created_at) VALUES(%s,'encounter',%s,%s)", (document_id,actor_id,now))
             execute(conn, """INSERT INTO encounter_versions(version_id,document_id,file_id,file_sha256,uploaded_by,
                 upload_sequence,idempotency_key,created_at,source_kind,source_metadata_json)
@@ -355,7 +359,8 @@ def process_snapshot(conn, job, version, payload):
                 unit['source']['locator']=SourceLocator.model_validate(unit['source']['locator']).model_dump()
                 writer.write_row((version['parse_run_id'],unit['unit_id'],None,unit['order_index'],unit['unit_type'],unit['full_text'],
                     None,None,'{}','[]',encode(unit['source']),encode(unit['content'])))
-    paths={'normalized':{'path':str(normalized),'sha256':normalized_hash},'manifest':{'path':str(manifest_path),'sha256':manifest_hash}}
+    paths={'normalized':{'path':str(normalized),'sha256':normalized_hash},'manifest':{'path':str(manifest_path),'sha256':manifest_hash},
+           'summary':{k:manifest[k] for k in ('detail_count','unit_count','empty_count')}}
     execute(conn,"""UPDATE document_parse_runs SET parse_status='success',artifact_paths_json=%s,updated_at=%s
         WHERE parse_run_id=%s""", (encode(paths),utc_now_iso(),version['parse_run_id']))
     publish_directory(conn, {**version, **live}, load_snapshot(conn, {**version, **live}))
@@ -406,7 +411,8 @@ def run_snapshot_sync(operation_id):
 
 
 async def run_snapshot(ctx, operation_id):
-    await asyncio.to_thread(run_snapshot_sync,operation_id)
+    from app.services.patient_record_job_process import run_child
+    await run_child(run_snapshot_sync,(operation_id,),seconds=ctx.get('record_job_seconds',900))
 
 
 async def dispatch_snapshots(ctx):
@@ -430,31 +436,61 @@ def retry_snapshot(conn,operation_id,actor_id,*,admin=False):
     return operation_view(conn,operation_id,actor_id,admin=admin)
 
 
-def progress(conn,run):
-    version=fetch_one(conn,'SELECT source_metadata_json FROM encounter_versions WHERE parse_run_id=%s',(run['parse_run_id'],))
-    op=fetch_one(conn,"SELECT * FROM patient_record_snapshot_imports WHERE version_id=(SELECT version_id FROM encounter_versions WHERE parse_run_id=%s) AND request_hash IS NOT NULL ORDER BY started_at LIMIT 1",(run['parse_run_id'],))
-    count=0; complete=run['parse_status']=='success'
+def presentation_summary(conn, version, run):
+    """Persisted display status, not an integrity check or runtime admission.
+
+    Legacy rows obtain counts from the published directory's small coverage
+    projection in SQL. No original, manifest, units or directory artifact is read.
+    Actual content reads continue to use load_snapshot/snapshot_readiness.
+    """
     paths=json.loads(run['artifact_paths_json'] or '{}')
-    if complete:
-        item=paths['manifest']; path=Path(item['path'])
-        if file_hash(path)!=item['sha256']:
-            raise ValueError('SNAPSHOT_MANIFEST_CORRUPT')
-        manifest=json.loads(path.read_text()); count=manifest['detail_count']
-    else:
-        info=fetch_one(conn,'SELECT f.* ,v.* FROM encounter_versions v JOIN files f ON f.file_id=v.file_id WHERE v.parse_run_id=%s',(run['parse_run_id'],))
-        count=len(read_original(info).data)
-    info=fetch_one(conn,'SELECT v.*,f.stored_path,f.storage_backend,f.storage_key FROM encounter_versions v JOIN files f ON f.file_id=v.file_id WHERE v.parse_run_id=%s',(run['parse_run_id'],))
-    directory=snapshot_directory(conn,info)['document_structure'] if complete else {'status':'waiting'}
-    readable=snapshot_readiness(conn,info) if complete else False
+    summary=paths.get('summary') or {}
+    directory={'status':'waiting'}
+    coverage={}
+    if run['parse_status']=='success' and paths.get('manifest',{}).get('sha256'):
+        input_hash=digest({'snapshot':version['file_sha256'],'manifest':paths['manifest']['sha256'],
+                           'ruleset':DIRECTORY_RULESET,'mapping':MAPPING_VERSION,'segments':SEGMENT_VERSION})
+        row=fetch_one(conn,"""SELECT result_json::json->'coverage' AS coverage
+            FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s
+            AND input_hash=%s AND status='complete'""",
+            (version['version_id'],run['parse_run_id'],input_hash))
+        if row:
+            coverage=row['coverage'] or {}
+            directory={'status':'complete','label':'整理文书目录','completed_windows':1,'total_windows':1}
+    count=summary.get('detail_count', version['source_metadata_json'].get('detail_count',coverage.get('detail_count')))
+    unit_count=summary.get('unit_count',coverage.get('covered'))
+    if unit_count is None and run['parse_status']=='success':
+        unit_count=fetch_one(conn,'SELECT count(*) AS n FROM document_content_units WHERE parse_run_id=%s',
+                             (run['parse_run_id'],))['n']
+    return {'total_details':count,'unit_count':unit_count or 0,'document_structure':directory,
+            'is_readable':directory['status']=='complete' and bool(coverage.get('covered'))}
+
+
+def presentation_readiness(conn, version):
+    from app.services.patient_record_processing import bound_run
+    try:
+        run=bound_run(conn,version)
+    except ValueError:
+        return False
+    return presentation_summary(conn,version,run)['is_readable']
+
+
+def progress(conn,run):
+    version=fetch_one(conn,'SELECT version_id,file_sha256,source_metadata_json FROM encounter_versions WHERE parse_run_id=%s',(run['parse_run_id'],))
+    op=fetch_one(conn,"SELECT operation_id,status,error_code FROM patient_record_snapshot_imports WHERE version_id=%s AND request_hash IS NOT NULL ORDER BY started_at LIMIT 1",(version['version_id'],))
+    summary=presentation_summary(conn,version,run)
+    count=summary['total_details']; complete=run['parse_status']=='success'
+    directory=summary['document_structure']; readable=summary['is_readable']
     from app.services.patient_record_facts_storage import progress as facts_progress
-    return {'source_kind':'mda_medcase','parse_run_id':run['parse_run_id'],'total_details':count,
-            'processed_details':count if complete else 0,'unit_count':manifest['unit_count'] if complete else 0,
+    return {'source_kind':'mda_medcase','parse_run_id':run['parse_run_id'],
+            **({'total_details':count,'processed_details':count if complete else 0,'empty_source':count==0} if count is not None else {}),
+            'unit_count':summary['unit_count'] if complete else 0,
             'total_pages':0,'processed_pages':0,'success_pages':0,'failed_pages':0,'pending_pages':0,
             'low_confidence_pages':0,'needs_review_pages':0,'suspected_blank_pages':0,
-            'operation_id':op['operation_id'],'operation_status':op['status'],'error_code':op['error_code'],
+            'operation_id':op['operation_id'] if op else None,'operation_status':op['status'] if op else None,'error_code':op['error_code'] if op else None,
             'read_at':version['source_metadata_json']['source']['source_read_completed_at'],
             'recognition_status':'complete' if complete or run['parse_status']=='failed' else 'running',
-            'document_structure':directory,'facts':facts_progress(conn,run['parse_run_id']),'empty_source':count==0,
+            'document_structure':directory,'facts':facts_progress(conn,run['parse_run_id']),
             'stage':'empty' if count==0 else 'readable' if readable else 'transcribed' if complete else 'failed' if run['parse_status']=='failed' else 'received',
             'updated_at':run['updated_at'],'is_readable':readable}
 
@@ -470,16 +506,15 @@ def build_directory(payload, version, units, structure_id):
     if isinstance(metadata,str):metadata=json.loads(metadata)
     source_types=SOURCE_TYPES if metadata.get('directory_types_version')=='mda-source-types/v2' else LEGACY_SOURCE_TYPES
     by_detail = {d['id']:d for d in payload.data}
-    ordered_ids = list(dict.fromkeys(u['source']['locator']['detail_id'] for u in units))
-    represented=set(ordered_ids)
-    ordered_ids += [d['id'] for d in payload.data if d['id'] not in represented]
-    from collections import defaultdict
-    unit_ids=defaultdict(list)
-    for u in units: unit_ids[u['source']['locator']['detail_id']].append(u['unit_id'])
+    unit_ids_by_detail = {}
+    for unit in units:
+        unit_ids_by_detail.setdefault(unit['source']['locator']['detail_id'], []).append(unit['unit_id'])
+    ordered_ids = list(unit_ids_by_detail)
+    ordered_ids += [d['id'] for d in payload.data if d['id'] not in unit_ids_by_detail]
     nodes=[]
     for did in ordered_ids:
         detail=by_detail[did]; code=detail['data_source']
-        ids=unit_ids[did]
+        ids=list(unit_ids_by_detail.get(did, ()))
         if nodes and code in CATEGORY_SOURCES and nodes[-1]['source_code']==code:
             node=nodes[-1]; node['unit_ids']+=ids; node['detail_ids'].append(did)
             node['end_unit_id']=node['unit_ids'][-1] if node['unit_ids'] else None

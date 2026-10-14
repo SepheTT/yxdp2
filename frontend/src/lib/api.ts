@@ -44,6 +44,13 @@ export type ApiError = {
 
 // Structured error for API responses — preserves status, error_code, and detail
 // so callers can branch on error_code (e.g. "runtime_upgrade_required")
+export function userFacingApiMessage(message: string, status: number): string {
+  if (/[\u3400-\u9fff]/.test(message)) return message;
+  const known: Record<string,string> = { 'entry_shell_required': '请先补全能力入口，再发布版本。', 'Failed to clear messages': '清空对话消息失败，请重试。', 'Failed to update session': '更新对话失败，请重试。', 'Failed to delete session': '删除对话失败，请重试。', 'Failed to clear sessions': '清空任务失败，请重试。' };
+  if (known[message]) return known[message];
+  return status === 403 ? '你没有权限执行此操作。' : status === 404 ? '内容不存在、已删除或当前账号无权查看。' : status === 401 ? '登录已失效，请重新登录。' : status === 409 ? '当前状态不允许此操作，请刷新后重试。' : status === 422 ? '填写的信息不符合要求，请核对后重试。' : '操作未完成，请稍后重试。';
+}
+
 export class ApiRequestError extends Error {
   status: number;
   error_code?: string;
@@ -51,11 +58,11 @@ export class ApiRequestError extends Error {
   raw_detail?: unknown;
 
   constructor(status: number, message: string, error_code?: string, detail?: string, raw_detail?: unknown) {
-    super(message);
+    super(userFacingApiMessage(message, status));
     this.name = "ApiRequestError";
     this.status = status;
-    this.error_code = error_code;
-    this.detail = detail;
+    this.error_code = error_code || (/^[a-zA-Z][a-zA-Z0-9_]*$/.test(message) ? message : undefined);
+    this.detail = detail ?? message;
     this.raw_detail = raw_detail;
   }
 }
@@ -3126,7 +3133,7 @@ export function getPatientRecordVersion(id: string) {
 }
 export type PatientRecordRefresh = {
   status: 'not_needed' | 'fresh' | 'refreshed' | 'updated' | 'failed';
-  version_id: string; read_at?: string; new_version_id?: string;
+  version_id: string; read_at?: string; new_version_id?: string; reason?: 'owner_required' | 'source_unavailable';
 };
 export function refreshPatientRecordBeforeRun(id: string) {
   return requestJson<PatientRecordRefresh>(patientRecordPath(`versions/${recordId(id)}/prerun-refresh`), { method: 'POST' });
@@ -3854,7 +3861,7 @@ export async function downloadReviewArtifactMarkdown(artifactId: string): Promis
     { headers: userHeaders() },
   );
   if (!response.ok) {
-    throw new Error(`download failed: ${response.status}`);
+    throw new ApiRequestError(response.status, "下载失败，请稍后重试。");
   }
   return response.blob();
 }
@@ -4339,7 +4346,7 @@ export async function downloadReviewReport(runId: string, format: "pdf" | "markd
     headers: userHeaders(),
   });
   if (!response.ok) {
-    throw new Error(`download failed: ${response.status}`);
+    throw new ApiRequestError(response.status, "下载失败，请稍后重试。");
   }
   return response.blob();
 }
@@ -8481,7 +8488,7 @@ const CHAT_FEATURE_UNAVAILABLE_MESSAGES: Record<
 async function fetchFeatureFlagsFromApi(): Promise<FeatureFlags> {
   const resp = await fetch(`${API_BASE}/features`, { cache: "no-store" });
   if (!resp.ok) {
-    throw new Error(`failed to load feature flags: ${resp.status}`);
+    throw new ApiRequestError(resp.status, "无法读取功能设置，请刷新后重试。");
   }
   const payload = await resp.json();
   return { ...DEFAULT_FLAGS, ...payload };
@@ -8983,7 +8990,7 @@ export async function getChatSession(
   const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`, {
     headers: userHeaders(),
   });
-  if (!resp.ok) throw new Error("Failed to get session");
+  if (!resp.ok) throw new ApiRequestError(resp.status, resp.status === 403 ? "你没有权限查看此对话，请切换账号或联系对话所有者。" : resp.status === 404 ? "此对话不存在或已删除。" : "加载对话失败，请稍后重试。");
   return resp.json();
 }
 
@@ -9079,7 +9086,7 @@ export async function clearChatMessages(
     method: "DELETE",
     headers: { ...userHeaders(), "Idempotency-Key": idempotencyKey },
   });
-  if (!resp.ok) throw new Error("Failed to clear messages");
+  if (!resp.ok) throw new ApiRequestError(resp.status, "Failed to clear messages");
   return resp.status === 202 ? resp.json() : null;
 }
 
@@ -9092,7 +9099,7 @@ export async function updateChatSession(
     headers: { "Content-Type": "application/json", ...userHeaders() },
     body: JSON.stringify(data),
   });
-  if (!resp.ok) throw new Error("Failed to update session");
+  if (!resp.ok) throw new ApiRequestError(resp.status, "Failed to update session");
   return resp.json();
 }
 
@@ -9104,7 +9111,7 @@ export async function deleteChatSession(
     method: "DELETE",
     headers: { ...userHeaders(), "Idempotency-Key": idempotencyKey },
   });
-  if (!resp.ok) throw new Error("Failed to delete session");
+  if (!resp.ok) throw new ApiRequestError(resp.status, "Failed to delete session");
   return resp.status === 202 ? resp.json() : null;
 }
 
@@ -9122,7 +9129,7 @@ export async function clearChatSessions(
     method: "DELETE",
     headers: { ...userHeaders(), "Idempotency-Key": idempotencyKey },
   });
-  if (!resp.ok) throw new Error("Failed to clear sessions");
+  if (!resp.ok) throw new ApiRequestError(resp.status, "Failed to clear sessions");
   return resp.json();
 }
 
@@ -9914,7 +9921,7 @@ export async function patchLibraryFile(
   });
 }
 
-export type FileDeleteBlocker = { reference_type: string; skill_name?: string; count: number; reason: string };
+export type FileDeleteBlocker = { reference_type: string; skill_id?: string; skill_name?: string; count: number; reason: string };
 export type FileDeleteCheck = { file_id: string; can_delete: boolean; code?: string; message?: string; delete_blockers?: FileDeleteBlocker[] };
 
 export function libraryFileDeleteFailure(error: unknown): string {
@@ -13782,8 +13789,8 @@ export const previewVocabularyImport = (id: string, file: File) => {
   return requestFormData<VocabularyImportPreview>(`/vocabulary/scopes/${encodeURIComponent(id)}/import/preview`, body, userHeaders());
 };
 export const confirmVocabularyImport = (id: string, preview: VocabularyImportPreview, adopt_rows: number[]) => requestJson<VocabularyImportResult>(`/vocabulary/scopes/${encodeURIComponent(id)}/import/confirm`, { method: 'POST', body: JSON.stringify({ revision: preview.revision, rows: preview.rows, adopt_rows }) });
-export async function exportVocabulary(id: string, format: 'xlsx' | 'csv') {
-  const response = await fetch(`${API_BASE}/vocabulary/scopes/${encodeURIComponent(id)}/export?format=${format}`, { headers: userHeaders(), cache: 'no-store' });
+export async function exportVocabulary(id: string, format: 'xlsx' | 'csv', template = false) {
+  const response = await fetch(`${API_BASE}/vocabulary/scopes/${encodeURIComponent(id)}/export?format=${format}${template ? "&template=true" : ""}`, { headers: userHeaders(), cache: 'no-store' });
   if (!response.ok) throw new Error(response.status === 403 ? '您没有导出词库的权限。' : '词库导出失败，请刷新后重试。');
   return response.blob();
 }
@@ -14033,7 +14040,7 @@ export async function batchUpdateLibraryDocType(body: {
 
 export type SkillRunControls = {
   status: string; can_stop: boolean; stop_requested: boolean; can_rerun: boolean;
-  stop_reason?: string | null; rerun_reason?: string | null;
+  stop_reason?: string | null; rerun_reason?: string | null; chat_session_id?: string | null;
 };
 export function getSkillRunControls(runId: string): Promise<SkillRunControls> {
   return requestJson(`/skill-runs/${encodeURIComponent(runId)}/controls`, { cache: 'no-store' });

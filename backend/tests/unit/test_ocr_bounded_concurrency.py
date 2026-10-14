@@ -35,7 +35,7 @@ class OcrBoundedConcurrencyTests(unittest.TestCase):
                 doc.new_page().insert_text((30, 30), f"PAGE_{i+1}")
             doc.save(self.path)
         self.state = {"inflight": 0, "maximum": 0, "calls": [], "finished": [], "retry": False,
-                      "fail": False, "delay": 0.12, "retry_seen": False}
+                      "fail": False, "delay": 0.12, "retry_seen": False, "first_wave_barrier": None}
         state = self.state
         lock = threading.Lock()
 
@@ -51,9 +51,12 @@ class OcrBoundedConcurrencyTests(unittest.TestCase):
                     state["inflight"] += 1
                     state["maximum"] = max(state["maximum"], state["inflight"])
                     state["calls"].append(texts)
+                    first_wave = len(state["calls"]) <= 3
                     retry = state["retry"] and texts[0] == "PAGE_3" and not state["retry_seen"]
                     state["retry_seen"] |= retry
                 try:
+                    if first_wave and state["first_wave_barrier"] is not None:
+                        state["first_wave_barrier"].wait()
                     time.sleep(state["delay"] * (4 if texts[0] == "PAGE_1" else 1))
                     failed = state["fail"] and texts[0] == "PAGE_3"
                     if failed or retry:
@@ -97,6 +100,11 @@ class OcrBoundedConcurrencyTests(unittest.TestCase):
         return parser.parse_pdf_with_vlm(self.path, force_all_pages=True, **kwargs)
 
     def test_bound_order_and_monotonic_progress_with_out_of_order_completion(self):
+        # Hold the first requests until all three spawned workers arrive. A short
+        # sleep alone measures interpreter startup speed, not dispatch capacity.
+        barrier = threading.Barrier(3, timeout=5)
+        self.addCleanup(barrier.abort)
+        self.state["first_wave_barrier"] = barrier
         progress = []
         with self.assertLogs(parser.logger, level="INFO") as capture:
             result = self.parse(progress_callback=progress.append)

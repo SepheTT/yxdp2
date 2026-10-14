@@ -94,7 +94,7 @@ const STATUS_META: Record<
   active: { variant: "success", label: "已启用", description: "会按计划持续调度" },
   paused: { variant: "secondary", label: "已暂停", description: "任务被手动停用" },
   executing: { variant: "info", label: "本次执行中", description: "当前有一次任务实例正在运行" },
-  error: { variant: "danger", label: "配置异常", description: "技能版本或运行条件异常" },
+  error: { variant: "danger", label: "配置异常", description: "能力版本或运行条件异常" },
 };
 
 const RUN_BADGE: Record<string, "success" | "danger" | "info"> = {
@@ -285,7 +285,7 @@ export default function ScheduledTasksPage() {
         <Header breadcrumbs={[{ label: "工作台" }, { label: "定时任务" }]}>
           <Button size="sm" disabled>
             <Plus className="mr-1 h-4 w-4" />
-            新建任务
+            新建定时任务
           </Button>
         </Header>
         <Main className="space-y-6">
@@ -306,7 +306,7 @@ export default function ScheduledTasksPage() {
               </div>
             </div>
           </section>
-          <PageSectionCard title="任务列表">
+          <PageSectionCard title="定时任务列表">
             <SectionSkeleton rows={6} variant="table" />
           </PageSectionCard>
         </Main>
@@ -322,14 +322,14 @@ export default function ScheduledTasksPage() {
     try {
       if (task.is_active) {
         await pauseScheduledTask(task.task_id);
-        toast.success("任务已暂停");
+        toast.success("定时任务已暂停");
       } else {
         await resumeScheduledTask(task.task_id);
-        toast.success("任务已恢复");
+        toast.success("定时任务已恢复");
       }
       await fetchData();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "切换任务状态失败");
+      toast.error(error instanceof Error ? error.message : "切换定时任务状态失败");
     }
   };
 
@@ -337,7 +337,7 @@ export default function ScheduledTasksPage() {
     try {
       const res = await triggerScheduledTask(task.task_id);
       if (res.status === "skipped") {
-        toast.info(res.reason || "任务本次执行已跳过");
+        toast.info(res.reason || "定时任务本次执行已跳过");
       } else {
         toast.success("已触发一次手动执行");
       }
@@ -352,10 +352,10 @@ export default function ScheduledTasksPage() {
     try {
       await deleteScheduledTask(deleteTarget.task_id);
       setDeleteTarget(null);
-      toast.success("任务已删除");
+      toast.success("定时任务已删除");
       await fetchData();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "删除任务失败");
+      toast.error(error instanceof Error ? error.message : "删除定时任务失败");
     }
   };
 
@@ -363,7 +363,7 @@ export default function ScheduledTasksPage() {
     <>
       <Header breadcrumbs={[{ label: "工作台" }, { label: "定时任务" }]}>
         <Button size="sm" onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
-          <Plus className="h-4 w-4 mr-1" /> 新建任务
+          <Plus className="h-4 w-4 mr-1" /> 新建定时任务
         </Button>
       </Header>
       <Main className="space-y-6">
@@ -371,7 +371,7 @@ export default function ScheduledTasksPage() {
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(720px,auto)] xl:items-center">
             <div className="space-y-3">
               <h1 className="text-section-heading text-foreground">
-                定时任务中心
+                定时任务
               </h1>
               <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
                 <Badge variant="secondary" className="bg-background/80">
@@ -381,7 +381,7 @@ export default function ScheduledTasksPage() {
                   本页运行中 {pageStats.active + pageStats.executing} 条
                 </Badge>
                 <Badge variant="secondary" className="bg-background/80">
-                  已启用技能筛选 {distinctSkills.length} 项
+                  已启用能力筛选 {distinctSkills.length} 项
                 </Badge>
                 {activeFilterCount > 0 ? (
                   <Badge variant="warning" className="bg-background/80">
@@ -419,7 +419,7 @@ export default function ScheduledTasksPage() {
         </section>
 
         <PageSectionCard
-          title="任务列表"
+          title="定时任务列表"
           action={(
             <Button variant="outline" size="sm" onClick={() => void fetchData()} disabled={loading}>
               {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCcw className="mr-2 h-4 w-4" />}
@@ -445,7 +445,7 @@ export default function ScheduledTasksPage() {
                 </Button>
                 <Button size="sm" onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
                   <Plus className="mr-2 h-4 w-4" />
-                  新建任务
+                  新建定时任务
                 </Button>
               </>
             )}
@@ -478,13 +478,13 @@ export default function ScheduledTasksPage() {
               </Select>
             </ToolbarField>
 
-            <ToolbarField label="技能">
+            <ToolbarField label="能力">
               <Select value={skillFilter} onValueChange={(v) => { setSkillFilter(v); setPage(0); }}>
                 <SelectTrigger className="h-10 w-[180px]">
-                  <SelectValue placeholder="技能" />
+                  <SelectValue placeholder="能力" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">全部技能</SelectItem>
+                  <SelectItem value="all">全部能力</SelectItem>
                   {distinctSkills.map((skill) => (
                     <SelectItem key={skill.skill_id} value={skill.skill_id}>
                       {skill.skill_name}
@@ -499,7 +499,7 @@ export default function ScheduledTasksPage() {
             <div className="px-6 pt-4">
               <Alert variant="destructive">
                 <ShieldAlert className="h-4 w-4" />
-                <AlertTitle>任务列表加载失败</AlertTitle>
+                <AlertTitle>定时任务列表加载失败</AlertTitle>
                 <AlertDescription className="flex flex-wrap items-center gap-3">
                   <span>{error}</span>
                   <Button variant="outline" size="sm" onClick={() => void fetchData()}>
@@ -521,7 +521,7 @@ export default function ScheduledTasksPage() {
                 action={(
                   <Button onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
                     <Plus className="mr-2 h-4 w-4" />
-                    创建第一个任务
+                    创建第一个定时任务
                   </Button>
                 )}
               />
@@ -532,9 +532,9 @@ export default function ScheduledTasksPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-[220px]">任务</TableHead>
+                      <TableHead className="w-[220px]">定时任务</TableHead>
                       <TableHead className="w-[130px]">状态</TableHead>
-                      <TableHead className="w-[180px]">技能</TableHead>
+                      <TableHead className="w-[180px]">能力</TableHead>
                       <TableHead className="w-[220px]">调度规则</TableHead>
                       <TableHead className="w-[190px]">下次执行</TableHead>
                       <TableHead className="w-[220px]">最近一次</TableHead>
@@ -567,17 +567,17 @@ export default function ScheduledTasksPage() {
                           <TableCell>
                             <div className="space-y-2">
                               <Badge variant={statusMeta.variant}>
-                                {task.config_error_reason === "skill_archived" ? "技能已下线" : statusMeta.label}
+                                {task.config_error_reason === "skill_archived" ? "能力已下线" : statusMeta.label}
                               </Badge>
                               <p className="text-badge leading-relaxed text-muted-foreground">
-                                {task.config_error_reason === "skill_archived" ? "关联的技能已被管理员下线" : statusMeta.description}
+                                {task.config_error_reason === "skill_archived" ? "关联的能力已被管理员下线" : statusMeta.description}
                               </p>
                             </div>
                           </TableCell>
                           <TableCell>
                             <div className="space-y-2">
                               <div className={task.skill_name ? "text-caption font-medium text-foreground" : "text-caption font-medium text-danger-fg"}>
-                                {task.skill_name || "技能已下线"}
+                                {task.skill_name || "能力已下线"}
                               </div>
                               <div className="text-badge text-muted-foreground">
                                 时区 {task.timezone || "UTC"}

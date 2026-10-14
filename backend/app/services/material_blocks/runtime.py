@@ -86,7 +86,7 @@ def first_messages(prompt, user_input, materials, control=None):
     return messages
 
 
-def select_materials(materials, prompt, user_input, schemas, budget, extra=(), gap_code='first_input_budget', reserve_tokens=0, required_only=False):
+def select_materials(materials, prompt, user_input, schemas, budget, extra=(), gap_code='first_input_budget', reserve_tokens=0, required_only=False, facts_first=False):
     """Fit one request under the per-call cap; `extra` is the rest of that round and
     `reserve_tokens` keeps room for content that a later round will add."""
     selected = deepcopy(materials)
@@ -99,10 +99,10 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
     attached = lambda m: m['block_id'].startswith('supplementation.')
     order = [m for m in reversed(selected) if not attached(m)] + [m for m in reversed(selected) if attached(m)]
     def required_indices(material):
-        if material['block_id'] == 'record.basics':
+        if material['block_id'] == 'record.basics' or (facts_first and material['block_id'] in ('record.diagnoses','record.procedures')):
             first = {}
             for n, item in enumerate(material['items']):
-                first.setdefault(str((item.get('fields') or {}).get('name') or item.get('fact_id')), n)
+                first.setdefault(encoded(item.get('fields') or item.get('fact_id')) if facts_first else str((item.get('fields') or {}).get('name') or item.get('fact_id')), n)
             return set(first.values())
         return {n for n, item in enumerate(material['items'])
                 if item.get('fact_id') in material.get('required_fact_ids', [])}
