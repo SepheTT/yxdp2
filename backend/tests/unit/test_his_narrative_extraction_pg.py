@@ -45,7 +45,7 @@ class NarrativeExtractionPGTests(legacy.HisFactsPGTests):
             self.drain(gid)
             call.assert_not_called()
         result=self.client().get(self.endpoint(v).replace('organize-narrative','summary')).json()['data']
-        self.assertEqual(result['narrative_status'],'complete')
+        self.assertEqual(result['narrative_status'],'not_started')
         self.assertEqual(result['dimensions']['basic_info']['count'],1)
         self.assertEqual(result['dimensions']['diagnosis']['count'],1)
         self.assertEqual(result['dimensions']['medication_order']['count'],1)

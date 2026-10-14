@@ -248,7 +248,7 @@ test("HIS eight dimensions show exact detail sources, gaps and closed runtime en
   render(<RecordFacts versionId="v" onLocate={s => locations.push(s.locator)} onPage={() => assert.fail("HIS must not open page")} />);
   await waitFor(() => assert.ok(screen.getByText(/完整用药来源与缺口/)));
   assert.equal(screen.getByRole("navigation", { name: "分类维度" }).querySelectorAll("button").length, 8);
-  assert.ok(screen.getByText(/叙述内容：尚未整理/));
+  assert.ok(screen.getByText(/叙述内容：等待后台补充/));
   assert.ok(screen.getByText(/未提供出院带药资料/));
   assert.ok(screen.getByText(/每日展开关联：多条基础医嘱可匹配/));
   fireEvent.click(screen.getAllByText(/长期医嘱单 · 明细/)[0]);
@@ -271,7 +271,7 @@ test("legacy narrative upgrade retries submission and keeps published facts whil
   await waitFor(() => assert.ok(screen.getByRole("alert")));
   organizeFails = false;
   fireEvent.click(screen.getByRole("button", { name: "整理叙述内容" }));
-  await waitFor(() => assert.ok(screen.getByText(/叙述内容：整理中/)));
+  await waitFor(() => assert.ok(screen.getByText(/叙述内容：后台补充中/)));
   assert.equal(organizeCalls, 2);
   assert.equal(screen.queryByRole("button", { name: "整理叙述内容" }), null);
   await waitFor(() => assert.ok(screen.getByText("已整理字段")));
@@ -301,5 +301,31 @@ test("HIS JSON-only frequency is visible as unbound, not source absence", async 
   fireEvent.click(screen.getByRole("button", { name: /医嘱／用药/ }));
   await waitFor(() => assert.ok(screen.getByText("原始字段（待核对）：频次 临时")));
   assert.ok(screen.getByText("频次：待核对（原始字段有值）"));
+  cleanup();
+});
+
+test("HIS facts distinguish structured fields, model extraction and original prose and refresh after supplementation", async () => {
+  const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  structureStatus = "complete";
+  const locator = { kind: "snapshot_detail" as const, version_id: "v", parse_run_id: "r", snapshot_sha256: "a".repeat(64),
+    manifest_sha256: "b".repeat(64), record_document_id: "d", detail_id: "detail", unit_id: "u", segment_index: 0,
+    field: "data_content" as const, start: 0, end: 3, detail_start: 2, detail_end: 5, json_pointer: null };
+  const hisSource = { ...source, page_no: null, locator, source_role: "structured_record" };
+  const structured = fact("basic_info", { name: "结构化年龄", value: "45" }, { sources: [hisSource] });
+  data = { basic_info: [structured] };
+  currentSummary = { ...baseSummary, source_kind: "mda_medcase", narrative_status: "not_started",
+    dimensions: { ...baseSummary.dimensions, basic_info: { count: 1, needs_review: 0 } } };
+  render(<RecordFacts versionId="v" onLocate={() => {}} onPage={() => {}} />);
+  await waitFor(() => assert.ok(screen.getByText("结构化字段")));
+  data = { basic_info: [structured,
+    fact("basic_info", { name: "补充年龄", value: "45" }, { sources: [{ ...hisSource, extraction_method: "narrative_model" }] }),
+    fact("basic_info", { name: "入院原文", value: "合成文本" }, { sources: [{ ...hisSource, source_role: "narrative_mention" }], his_metadata: { narrative_only: true } })] };
+  currentSummary = { ...currentSummary, narrative_status: "complete",
+    dimensions: { ...currentSummary.dimensions, basic_info: { count: 3, needs_review: 0 } } };
+  await waitFor(() => assert.ok(screen.getByText("补充年龄")), { timeout: 5000 });
+  assert.ok(screen.getByText("文书提取"));
+  assert.ok(screen.getByText("原文片段"));
+  assert.ok(screen.getByText("结构化字段"));
   cleanup();
 });

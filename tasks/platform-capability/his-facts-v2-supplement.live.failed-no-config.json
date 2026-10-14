@@ -1,0 +1,466 @@
+{
+  "verdict": "BLOCKED",
+  "model_name": "qwen3.8-27b",
+  "routes_verified": [
+    {
+      "task_name": "patient_record_fact_clinical_v1",
+      "model_name": "qwen3.8-27b",
+      "model_status": "enabled",
+      "provider_status": "enabled",
+      "banned_endpoint": false
+    },
+    {
+      "task_name": "patient_record_fact_observations_v1",
+      "model_name": "qwen3.8-27b",
+      "model_status": "enabled",
+      "provider_status": "enabled",
+      "banned_endpoint": false
+    },
+    {
+      "task_name": "patient_record_fact_admin_v1",
+      "model_name": "qwen3.8-27b",
+      "model_status": "enabled",
+      "provider_status": "enabled",
+      "banned_endpoint": false
+    }
+  ],
+  "cases": [
+    {
+      "case_label": "H2000",
+      "version_id": "7e68b798-26d6-4bb7-a74d-20d61f598da9",
+      "base_generation_id": "8801702554dc4058b421b2db9c042a8e",
+      "supplement_generation_id": "d47fa78e9db946938126b6534fa7d452",
+      "before": {
+        "generation_id": "8801702554dc4058b421b2db9c042a8e",
+        "status": "published",
+        "current_generation": "8801702554dc4058b421b2db9c042a8e",
+        "mapping_version": "mda-structured-facts/v2",
+        "ruleset": "patient_record_facts/34",
+        "attempts": 1,
+        "dimensions": {
+          "basic_info": 19,
+          "diagnosis": 9,
+          "medication_order": 49
+        },
+        "allergy_records": 1,
+        "weight_records": 0,
+        "height_records": 0,
+        "details": 173,
+        "fingerprint": {
+          "facts_hash": "bd781845521048acf4dc61f1f484154c",
+          "sources_hash": "02c7fa7b65e46f99139bda48ce6156f1"
+        },
+        "snapshot_sha256": "12df3c46a34fd806051e03c9abe87d44303f0fd815e231e99a70b064504f0d36",
+        "version_revision": 2,
+        "source_metadata_sha256": "9929a4e38df6e5c76a5b75c6a38181748293bf8386be80ab8d2f6ab97f6c14a0",
+        "consumers": {
+          "run_bindings": 4,
+          "qa_contexts": 148,
+          "chat_bindings": 14,
+          "sha256": "f6560e01af9f28cbc1c10c2d437845e0926715b09ba685ea580b3ac60d6b14a3"
+        },
+        "coverage": {
+          "model_calls": 0,
+          "uncovered": 0,
+          "expected_detail_count": 173,
+          "accounted_details": 173
+        },
+        "pinned_medication_facts": 49,
+        "provenance": {
+          "sources": 98,
+          "field_bindings": 510,
+          "validated": true,
+          "immutable_original_units_manifest_directory_verified": true
+        }
+      },
+      "after": {
+        "generation_id": "8801702554dc4058b421b2db9c042a8e",
+        "status": "published",
+        "current_generation": "8801702554dc4058b421b2db9c042a8e",
+        "mapping_version": "mda-structured-facts/v2",
+        "ruleset": "patient_record_facts/34",
+        "attempts": 1,
+        "dimensions": {
+          "basic_info": 19,
+          "diagnosis": 9,
+          "medication_order": 49
+        },
+        "allergy_records": 1,
+        "weight_records": 0,
+        "height_records": 0,
+        "details": 173,
+        "fingerprint": {
+          "facts_hash": "bd781845521048acf4dc61f1f484154c",
+          "sources_hash": "02c7fa7b65e46f99139bda48ce6156f1"
+        },
+        "snapshot_sha256": "12df3c46a34fd806051e03c9abe87d44303f0fd815e231e99a70b064504f0d36",
+        "version_revision": 2,
+        "source_metadata_sha256": "9929a4e38df6e5c76a5b75c6a38181748293bf8386be80ab8d2f6ab97f6c14a0",
+        "consumers": {
+          "run_bindings": 4,
+          "qa_contexts": 148,
+          "chat_bindings": 14,
+          "sha256": "f6560e01af9f28cbc1c10c2d437845e0926715b09ba685ea580b3ac60d6b14a3"
+        },
+        "coverage": {
+          "model_calls": 0,
+          "uncovered": 0,
+          "expected_detail_count": 173,
+          "accounted_details": 173
+        },
+        "pinned_medication_facts": 49,
+        "provenance": {
+          "sources": 98,
+          "field_bindings": 510,
+          "validated": true,
+          "immutable_original_units_manifest_directory_verified": true
+        }
+      },
+      "legacy": {
+        "available": true,
+        "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+        "dimensions": {
+          "basic_info": 92,
+          "diagnosis": 20,
+          "exam_report": 4,
+          "lab_result": 1,
+          "medication_order": 77,
+          "vital_sign": 11
+        },
+        "narrative_dimensions": {
+          "basic_info": 92,
+          "diagnosis": 20,
+          "exam_report": 4,
+          "lab_result": 1,
+          "medication_order": 7,
+          "vital_sign": 11
+        }
+      },
+      "requested_dimensions": {
+        "basic_info": "structured_identity_or_allergy_incomplete",
+        "diagnosis": "diagnoses_not_established_outside_cover",
+        "exam_report": "no_structured_exam_report",
+        "lab_result": "laboratory_source_absent_or_incomplete",
+        "medication_order": "orders_do_not_cover_narrative_medications",
+        "procedure": "no_structured_procedure",
+        "vital_sign": "no_structured_measurements"
+      },
+      "dispatch_seconds": 0.287878,
+      "wall_seconds": 0.940238,
+      "child": {
+        "status": "failed",
+        "state": {
+          "decision": "failed",
+          "failure_type": "EncryptionKeyMissing",
+          "model_call_attempts": 2,
+          "model_calls": 0,
+          "reserved_transport_attempts": 6,
+          "seconds_used": 0.149901,
+          "failure_class": "environment",
+          "failure_code": "FACT_STEP_FAILED",
+          "retry_attempts": 2,
+          "retry_exhausted": false,
+          "next_retry_at": 1791983943.2589529
+        },
+        "seconds": 0.087707
+      },
+      "actual_provider_audit_attempts": 0,
+      "deduplicated": true,
+      "model_entry_attempts_this_execution": 1,
+      "legacy_dimension_delta": {
+        "basic_info": -73,
+        "diagnosis": -11,
+        "medication_order": -28,
+        "lab_result": -1,
+        "exam_report": -4,
+        "vital_sign": -11,
+        "procedure": 0,
+        "billing": 0
+      },
+      "existing_receipt_reused": true,
+      "frozen_base_and_consumer_hashes_unchanged": true,
+      "published_new_generation": false,
+      "verdict": "BLOCKED"
+    },
+    {
+      "case_label": "C00061",
+      "version_id": "0407486c-adc5-44be-8690-04e2b2171341",
+      "base_generation_id": "df9f36705e3b408e855bc3dac972ea3e",
+      "supplement_generation_id": "95b68a60e6dc44cbb08a8d3d7ac91319",
+      "before": {
+        "generation_id": "df9f36705e3b408e855bc3dac972ea3e",
+        "status": "published",
+        "current_generation": "df9f36705e3b408e855bc3dac972ea3e",
+        "mapping_version": "mda-structured-facts/v2",
+        "ruleset": "patient_record_facts/34",
+        "attempts": 0,
+        "dimensions": {
+          "basic_info": 21,
+          "diagnosis": 9,
+          "lab_result": 50,
+          "medication_order": 21,
+          "procedure": 2,
+          "vital_sign": 2
+        },
+        "allergy_records": 1,
+        "weight_records": 1,
+        "height_records": 1,
+        "details": 129,
+        "fingerprint": {
+          "facts_hash": "f5d9f9c719063733cdc2d469f1f57574",
+          "sources_hash": "44891e1d3400fda952dfeecdaca91eff"
+        },
+        "snapshot_sha256": "02807f70088ac11421b57d0eca3dc0304a8b652ce933273f1c7e35ad3a145615",
+        "version_revision": 1,
+        "source_metadata_sha256": "677cdca60275f3f3f4b75d944329586c7301cef99708409e1ec41d1a72d24385",
+        "consumers": {
+          "run_bindings": 0,
+          "qa_contexts": 0,
+          "chat_bindings": 0,
+          "sha256": "f865256c77f3fc9fb80d7c6a2cdc9716f594a132d8ed568eff51d23dc252eb20"
+        },
+        "coverage": {
+          "model_calls": 0,
+          "uncovered": 0,
+          "expected_detail_count": 129,
+          "accounted_details": 129
+        },
+        "pinned_medication_facts": null,
+        "medication_scope": "not_applicable_unconfirmed_import",
+        "provenance": {
+          "sources": 106,
+          "field_bindings": 464,
+          "validated": true,
+          "immutable_original_units_manifest_directory_verified": true
+        }
+      },
+      "after": {
+        "generation_id": "df9f36705e3b408e855bc3dac972ea3e",
+        "status": "published",
+        "current_generation": "df9f36705e3b408e855bc3dac972ea3e",
+        "mapping_version": "mda-structured-facts/v2",
+        "ruleset": "patient_record_facts/34",
+        "attempts": 0,
+        "dimensions": {
+          "basic_info": 21,
+          "diagnosis": 9,
+          "lab_result": 50,
+          "medication_order": 21,
+          "procedure": 2,
+          "vital_sign": 2
+        },
+        "allergy_records": 1,
+        "weight_records": 1,
+        "height_records": 1,
+        "details": 129,
+        "fingerprint": {
+          "facts_hash": "f5d9f9c719063733cdc2d469f1f57574",
+          "sources_hash": "44891e1d3400fda952dfeecdaca91eff"
+        },
+        "snapshot_sha256": "02807f70088ac11421b57d0eca3dc0304a8b652ce933273f1c7e35ad3a145615",
+        "version_revision": 1,
+        "source_metadata_sha256": "677cdca60275f3f3f4b75d944329586c7301cef99708409e1ec41d1a72d24385",
+        "consumers": {
+          "run_bindings": 0,
+          "qa_contexts": 0,
+          "chat_bindings": 0,
+          "sha256": "f865256c77f3fc9fb80d7c6a2cdc9716f594a132d8ed568eff51d23dc252eb20"
+        },
+        "coverage": {
+          "model_calls": 0,
+          "uncovered": 0,
+          "expected_detail_count": 129,
+          "accounted_details": 129
+        },
+        "pinned_medication_facts": null,
+        "medication_scope": "not_applicable_unconfirmed_import",
+        "provenance": {
+          "sources": 106,
+          "field_bindings": 464,
+          "validated": true,
+          "immutable_original_units_manifest_directory_verified": true
+        }
+      },
+      "legacy": {
+        "available": false,
+        "reason": "no_persisted_v1_generation"
+      },
+      "requested_dimensions": {
+        "exam_report": "no_structured_exam_report",
+        "medication_order": "orders_do_not_cover_narrative_medications"
+      },
+      "dispatch_seconds": 0.293864,
+      "wall_seconds": 0.916472,
+      "child": {
+        "status": "failed",
+        "state": {
+          "decision": "failed",
+          "failure_type": "EncryptionKeyMissing",
+          "model_call_attempts": 2,
+          "model_calls": 0,
+          "reserved_transport_attempts": 6,
+          "seconds_used": 0.123944,
+          "failure_class": "environment",
+          "failure_code": "FACT_STEP_FAILED",
+          "retry_attempts": 2,
+          "retry_exhausted": false,
+          "next_retry_at": 1791984003.688409
+        },
+        "seconds": 0.075301
+      },
+      "actual_provider_audit_attempts": 0,
+      "deduplicated": true,
+      "model_entry_attempts_this_execution": 1,
+      "legacy_dimension_delta": null,
+      "existing_receipt_reused": true,
+      "frozen_base_and_consumer_hashes_unchanged": true,
+      "published_new_generation": false,
+      "verdict": "BLOCKED"
+    },
+    {
+      "case_label": "C00011",
+      "version_id": "d4ef0dc2-3fd9-4d67-a348-3f7a2311a16a",
+      "base_generation_id": "1a64e3904676480d9ae25271c990cf09",
+      "supplement_generation_id": "10f5b194dc894589bc0d032059b83112",
+      "before": {
+        "generation_id": "1a64e3904676480d9ae25271c990cf09",
+        "status": "published",
+        "current_generation": "1a64e3904676480d9ae25271c990cf09",
+        "mapping_version": "mda-structured-facts/v2",
+        "ruleset": "patient_record_facts/34",
+        "attempts": 0,
+        "dimensions": {
+          "basic_info": 20,
+          "diagnosis": 5,
+          "lab_result": 73,
+          "medication_order": 11,
+          "procedure": 1,
+          "vital_sign": 2
+        },
+        "allergy_records": 1,
+        "weight_records": 1,
+        "height_records": 1,
+        "details": 152,
+        "fingerprint": {
+          "facts_hash": "8b1e1526b0fd7554a1ae13635c3b40a2",
+          "sources_hash": "f6e63d2ea6ef95509c5035b626fcaa0e"
+        },
+        "snapshot_sha256": "989d6d6f4371ea45e8d1c838118bc0ace8ee56fb3d9bdb1f3ac021c12bb91aa8",
+        "version_revision": 1,
+        "source_metadata_sha256": "fbfecee99b7fb417fdf3ce083f8034e7ee37c7222ba7d51f792c404c042546f3",
+        "consumers": {
+          "run_bindings": 0,
+          "qa_contexts": 0,
+          "chat_bindings": 0,
+          "sha256": "f865256c77f3fc9fb80d7c6a2cdc9716f594a132d8ed568eff51d23dc252eb20"
+        },
+        "coverage": {
+          "model_calls": 0,
+          "uncovered": 0,
+          "expected_detail_count": 152,
+          "accounted_details": 152
+        },
+        "pinned_medication_facts": null,
+        "medication_scope": "not_applicable_unconfirmed_import",
+        "provenance": {
+          "sources": 118,
+          "field_bindings": 589,
+          "validated": true,
+          "immutable_original_units_manifest_directory_verified": true
+        }
+      },
+      "after": {
+        "generation_id": "1a64e3904676480d9ae25271c990cf09",
+        "status": "published",
+        "current_generation": "1a64e3904676480d9ae25271c990cf09",
+        "mapping_version": "mda-structured-facts/v2",
+        "ruleset": "patient_record_facts/34",
+        "attempts": 0,
+        "dimensions": {
+          "basic_info": 20,
+          "diagnosis": 5,
+          "lab_result": 73,
+          "medication_order": 11,
+          "procedure": 1,
+          "vital_sign": 2
+        },
+        "allergy_records": 1,
+        "weight_records": 1,
+        "height_records": 1,
+        "details": 152,
+        "fingerprint": {
+          "facts_hash": "8b1e1526b0fd7554a1ae13635c3b40a2",
+          "sources_hash": "f6e63d2ea6ef95509c5035b626fcaa0e"
+        },
+        "snapshot_sha256": "989d6d6f4371ea45e8d1c838118bc0ace8ee56fb3d9bdb1f3ac021c12bb91aa8",
+        "version_revision": 1,
+        "source_metadata_sha256": "fbfecee99b7fb417fdf3ce083f8034e7ee37c7222ba7d51f792c404c042546f3",
+        "consumers": {
+          "run_bindings": 0,
+          "qa_contexts": 0,
+          "chat_bindings": 0,
+          "sha256": "f865256c77f3fc9fb80d7c6a2cdc9716f594a132d8ed568eff51d23dc252eb20"
+        },
+        "coverage": {
+          "model_calls": 0,
+          "uncovered": 0,
+          "expected_detail_count": 152,
+          "accounted_details": 152
+        },
+        "pinned_medication_facts": null,
+        "medication_scope": "not_applicable_unconfirmed_import",
+        "provenance": {
+          "sources": 118,
+          "field_bindings": 589,
+          "validated": true,
+          "immutable_original_units_manifest_directory_verified": true
+        }
+      },
+      "legacy": {
+        "available": false,
+        "reason": "no_persisted_v1_generation"
+      },
+      "requested_dimensions": {
+        "basic_info": "structured_identity_or_allergy_incomplete",
+        "exam_report": "no_structured_exam_report",
+        "medication_order": "orders_do_not_cover_narrative_medications"
+      },
+      "dispatch_seconds": 0.364989,
+      "wall_seconds": 1.017209,
+      "child": {
+        "status": "failed",
+        "state": {
+          "decision": "failed",
+          "failure_type": "EncryptionKeyMissing",
+          "model_call_attempts": 2,
+          "model_calls": 0,
+          "reserved_transport_attempts": 6,
+          "seconds_used": 0.109072,
+          "failure_class": "environment",
+          "failure_code": "FACT_STEP_FAILED",
+          "retry_attempts": 2,
+          "retry_exhausted": false,
+          "next_retry_at": 1791984062.555893
+        },
+        "seconds": 0.081255
+      },
+      "actual_provider_audit_attempts": 0,
+      "deduplicated": true,
+      "model_entry_attempts_this_execution": 1,
+      "legacy_dimension_delta": null,
+      "existing_receipt_reused": true,
+      "frozen_base_and_consumer_hashes_unchanged": true,
+      "published_new_generation": false,
+      "verdict": "BLOCKED"
+    }
+  ],
+  "measurement": "existing_versions_real_dispatch_and_spawn_serial_no_main_stack_queue",
+  "limits": {
+    "max_transport_attempts_per_version": 128,
+    "soft_seconds": 840,
+    "child_hard_seconds": 900,
+    "max_execution_attempts": 3,
+    "retry_base_seconds": 300
+  },
+  "mode": "live"
+}
