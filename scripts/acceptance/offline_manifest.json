@@ -502,13 +502,13 @@
     "tests.unit.test_ppi_review_s5"
   ],
   "title_selection_and_child_runs": [
-      "tests.unit.test_selected_copy_title",
-      "tests.unit.test_composable_review_fix_scope",
-      "tests.unit.test_agent_runtime_contract_inventory",
-      "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_cancelled_terminates_parent_without_continuation",
-      "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_failure_is_observed_and_locks_native_side_effects",
-      "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_success_is_observed_and_parent_continues",
-      "tests.unit.test_title_selection_and_child_runs"
+    "tests.unit.test_selected_copy_title",
+    "tests.unit.test_composable_review_fix_scope",
+    "tests.unit.test_agent_runtime_contract_inventory",
+    "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_cancelled_terminates_parent_without_continuation",
+    "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_failure_is_observed_and_locks_native_side_effects",
+    "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_success_is_observed_and_parent_continues",
+    "tests.unit.test_title_selection_and_child_runs"
   ],
   "本院规则接现行逐项点评": [
     "tests.unit.test_local_rules_current_mode"
@@ -580,6 +580,14 @@
   ],
   "首次启动生成的管理员密码只写入仅所有者可读文件": [
     "tests.unit.test_bootstrap_initial_admin_password"
+  ],
+  "创建表单按处理类型与流程模式展示完整写法例子": [
+    "tests.unit.test_authoring_form_frontend",
+    "tests.unit.test_workflow_form_page_frontend"
+  ],
+  "对话全文搜索与统一页面不存在页": [
+    "tests.unit.test_entry_chat_search_pg",
+    "tests.unit.test_entry_chat_search_frontend"
   ],
   "CI 存储接口防漂移回归": [
     "tests.unit.test_ci_storage_paths",

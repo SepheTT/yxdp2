@@ -8589,6 +8589,9 @@ export type ArtifactMeta = {
 };
 
 export type ChatSession = {
+  matched_message_id?: string | null;
+  match_snippet?: string;
+  matched_at?: string | null;
   source_qa_enabled?: boolean;
   source_qa_preferences?: { default?: string } | null;
   session_id: string;
@@ -8955,13 +8958,14 @@ export async function updateSessionDefaultSkill(
 
 export async function listChatSessions(
   limit = 50,
-  offset = 0
-): Promise<{ items: ChatSession[]; total: number }> {
+  offset = 0,
+  q?: string,
+): Promise<{ items: ChatSession[]; total: number; has_more?: boolean }> {
   const resp = await fetch(
-    `${API_BASE}/chat/sessions?limit=${limit}&offset=${offset}`,
+    `${API_BASE}/chat/sessions?limit=${limit}&offset=${offset}${q === undefined ? "" : `&q=${encodeURIComponent(q)}`}`,
     { headers: userHeaders() }
   );
-  if (!resp.ok) throw new Error("Failed to list sessions");
+  if (!resp.ok) throw await buildApiError(resp);
   return resp.json();
 }
 

@@ -32,11 +32,11 @@ import {
 } from "@/components/chat/chat-session-events";
 import {
   CHAT_SESSION_PAGE_SIZE,
-  filterRecentChatSessionTitles,
-  isChatSessionSearchLimited,
   mergeChatSessionPages,
   visibleTaskSessions,
 } from "@/components/chat/chat-session-list";
+import { ChatSearchMatch, SearchHighlight, getChatSearchHref } from "@/components/search/chat-search-result";
+import { useChatSessionSearch } from "@/components/search/useChatSessionSearch";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import {
@@ -81,7 +81,7 @@ function formatSessionTime(value?: string | null): string {
 }
 
 function getChatSessionHref(session: ChatSession): string {
-  return `/chat/${session.session_id}`;
+  return getChatSearchHref(session);
 }
 
 type ChatSessionListContentProps = {
@@ -93,6 +93,9 @@ type ChatSessionListContentProps = {
   pathname: string;
   loading: boolean;
   loadingMore: boolean;
+  searchLoading?: boolean;
+  searchError?: string | null;
+  onSearchRetry?: () => void;
   searchQuery: string;
   editingSessionId: string | null;
   editingTitle: string;
@@ -120,6 +123,9 @@ export function ChatSessionListContent({
   pathname,
   loading,
   loadingMore,
+  searchLoading = false,
+  searchError = null,
+  onSearchRetry,
   searchQuery,
   editingSessionId,
   editingTitle,
@@ -137,7 +143,6 @@ export function ChatSessionListContent({
   onDelete,
   onRequestClearAll,
 }: ChatSessionListContentProps) {
-  const searchLimited = isChatSessionSearchLimited(searchQuery, rawTotal);
 
   return (
     <div className={cn(
@@ -183,11 +188,12 @@ export function ChatSessionListContent({
               )}
             />
           </div>
-          {searchLimited ? (
-            <p className="px-2 pt-1.5 text-[11px] leading-4 text-muted-foreground" role="status">
-              当前搜索范围为最近 {CHAT_SESSION_PAGE_SIZE} 个任务。
-            </p>
-          ) : null}
+          {searchQuery.trim() ? <p className="mt-2 text-[10px] text-muted-foreground" role="status">
+            {searchLoading ? "正在搜索…" : "搜索全部可见任务的标题和消息，最多显示 50 条。"}
+          </p> : null}
+          {searchError ? <div role="alert" className="mt-2 text-xs text-red-600">
+            {searchError}<Button variant="ghost" size="sm" onClick={onSearchRetry}>重试搜索</Button>
+          </div> : null}
         </div>
       </div>
 
@@ -239,7 +245,7 @@ export function ChatSessionListContent({
             </div>
           ) : null}
 
-          {!loading && sessions.length === 0 ? (
+          {!loading && !searchQuery.trim() && sessions.length === 0 ? (
             <EmptyState
               icon={<MessageSquare className="size-8" />}
               title="还没有任务"
@@ -248,7 +254,7 @@ export function ChatSessionListContent({
             />
           ) : null}
 
-          {filteredSessions.length === 0 && sessions.length > 0 && searchQuery.trim() ? (
+          {!searchLoading && !searchError && filteredSessions.length === 0 && searchQuery.trim() ? (
             <EmptyState
               icon={<Search className="size-8" />}
               title="没有匹配的任务"
@@ -312,10 +318,11 @@ export function ChatSessionListContent({
                       )}
                       onDoubleClick={(event) => onStartRename(event, session)}
                     >
-                      {session.title}
+                      <SearchHighlight text={session.title} query={searchQuery} />
                     </div>
                   )}
-                  {!isEditing ? (
+                  {!isEditing && searchQuery.trim() ? <ChatSearchMatch session={session} query={searchQuery} /> : null}
+                  {!isEditing && !searchQuery.trim() ? (
                     <div
                       className={cn(
                         "mt-0.5 flex items-center gap-1 text-[10px]",
@@ -422,7 +429,7 @@ export function ChatSessionListContent({
             );
           })}
 
-          {loadedSessionCount < rawTotal ? (
+          {!searchQuery.trim() && loadedSessionCount < rawTotal ? (
             <div className="px-1 py-3">
               <Button
                 type="button"
@@ -487,10 +494,8 @@ export function ChatSessionSidebarNav({
     () => visibleTaskSessions(loadedSessions, showOnlyPersistedTasks),
     [loadedSessions, showOnlyPersistedTasks],
   );
-  const filteredSessions = useMemo(
-    () => filterRecentChatSessionTitles(taskSessions, searchQuery),
-    [taskSessions, searchQuery],
-  );
+  const search = useChatSessionSearch(searchQuery, enabled === true);
+  const filteredSessions = searchQuery.trim() ? search.items : taskSessions;
 
   const loadSessions = useCallback(async () => {
     try {
@@ -583,16 +588,19 @@ export function ChatSessionSidebarNav({
               if (current.state === "succeeded") return;
               if (current.state === "lifecycle_failed") {
                 await loadSessions();
+                search.retry();
                 toast.error(current.error_code || "删除会话失败");
                 return;
               }
               await new Promise((resolve) => window.setTimeout(resolve, 500));
             }
             await loadSessions();
+            search.retry();
             toast.error("删除仍在进行，请稍后重试");
           })();
         }
         await loadSessions();
+        search.retry();
         if (activeSessionId === sessionId || pathname.includes(sessionId)) {
           router.push(activeSessionFallbackHref);
         }
@@ -600,7 +608,7 @@ export function ChatSessionSidebarNav({
         toast.error(error instanceof Error ? error.message : "删除会话失败");
       }
     },
-    [activeSessionFallbackHref, activeSessionId, loadSessions, pathname, router],
+    [activeSessionFallbackHref, activeSessionId, loadSessions, pathname, router, search.retry],
   );
 
   const handleStartRename = useCallback((event: React.MouseEvent, session: ChatSession) => {
@@ -716,6 +724,9 @@ export function ChatSessionSidebarNav({
     pathname,
     loading,
     loadingMore,
+    searchLoading: search.loading,
+    searchError: search.error,
+    onSearchRetry: search.retry,
     searchQuery,
     editingSessionId,
     editingTitle,
