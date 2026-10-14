@@ -1,6 +1,7 @@
 """Facts-first consumption regressions, synthetic transport and real gates."""
 from tests.support import test_env  # noqa: F401
 import copy
+import json
 import unittest
 from app.services.material_blocks.skill_input import skill_report_prompt
 from app.services.material_blocks.record_index import catalogue
@@ -82,11 +83,21 @@ class FactsFirstTests(unittest.TestCase):
         self.assertFalse(reader.delivery.ranges)
 
     def test_complete_initial_navigation_over_200_objects(self):
+        from app.services.patient_record_output_budget import size
+        from app.services.material_blocks.record_index import INDEX_CHARS
         self.add_rows('diagnosis', 209)
         reader = self.make()
-        self.assertEqual(len(reader.record_index['items']), 209)
-        self.assertFalse(reader.record_index['has_more'])
-        self.assertTrue(all(i['read_ref'] for i in reader.record_index['items']))
+        payload = json.loads(reader.message()['content'])
+        pages = [payload['record_index']] + payload['record_index_continuations']
+        rows = [row for page in pages for row in page['items']]
+        self.assertEqual(len(rows), 209)
+        self.assertEqual(len({row['read_ref'] for row in rows}), 209)
+        self.assertTrue(all(i['read_ref'] for i in rows))
+        self.assertTrue(all(size(page) <= INDEX_CHARS for page in pages))
+        self.assertTrue(pages[0]['has_more'])
+        self.assertFalse(pages[-1]['has_more'])
+        for before, after in zip(pages, pages[1:]):
+            self.assertEqual(before['next_cursor'], after['cursor'])
 
     def test_same_schema_pdf_and_his_locator_actual_send_and_forgery(self):
         from unittest.mock import patch

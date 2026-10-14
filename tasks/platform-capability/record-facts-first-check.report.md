@@ -350,3 +350,65 @@ s1额外notes含自行估算“约25分钟”及追加指征可能性描述，no
 配套 `tasks/platform-capability/record-facts-first-check-stage4-evidence.json` 保存两份run、逐轮token/HTTP/输入构成、actual-send与引用独立核验、来源规范化根因证明、前后发布/草稿核对、测试结果与hash；不保存请求正文、病历整段原文、患者姓名或秘密。执行、测试、取证包装器在/tmp。本报告本节与新evidence行数见终端末尾汇总。
 
 **最终 verdict：BLOCKED。**
+
+
+## 合并前修复（2026-10-14）
+
+**verdict：BLOCKED。目录上限缺陷已修复；指定相关全集 548 项，547 通过、1 跳过、0 失败/错误。新的 s1/s4 真实复核尚未执行，不能以历史 replay 代替业务/耗时验收。**
+
+### 目标与根因证据
+
+目标冻结为：每个交付目录页 ≤ `INDEX_CHARS=24000`；本次首轮请求交付全部必需导航，诊断、操作与完整药表不丢项；完成前四段相关组、目录/材料回归及条件触发的 s1/s4 真实复核。没有调整模型、证据门、发布或 S/C/T。
+
+失败日志第 4231–4241 行及本轮红测一致：`test_s3_record_index_partial` 执行 11 项，仅 s4 子用例失败，`size(index)=34458 > 24000`（日志 `/private/tmp/record-merge-red.log`）。
+
+根因是装配层跨过分页边界：`record_index.catalogue` 的 `paginate` 在 24000 输出预算内生成各页；旧 `RecordSkillInput.__init__` 的 facts-first 分支逐页 `extend(items)`，并用最后一页覆盖 `has_more/next_cursor/page`，随后 `message()` 将拼接对象原样序列化。**超过上限时是“先分页生成、再重拼、原样交付”，没有截断，也没有让模型逐页取完的交付过程。** 单次请求还有原来的输入准入，但不会重新执行目录页字符检查；最后的 `has_more=false` 不能证明字符上限合格。
+
+本轮通过本地 Unix socket、`SET TRANSACTION READ ONLY` 直接读取六份原始 `general_runs.agent_trace_json`，没有加载秘密文件或连接串。以下位置为 `steps` 数组的零基下标；与原 stage2/3/4 actual-send 包装器记录交叉核对。
+
+| 段/样本 | run id | 原始 trace 位置 | 目录字符数 | 首轮目录 |
+|---|---|---|---:|---|
+| 第二段 s1 | `7677fc04-35f2-48c5-a197-ac277c496e53` | `steps[7]` / record_initial_input_composition | 11373 | 83/83 |
+| 第二段 s4 | `4fff90f0-8a20-4c50-bbec-26c3e2b389b4` | `steps[7]` / record_initial_input_composition | 16638 | 123/123 |
+| 第三段 s1 | `33948bc4-1f20-4413-a759-31580b1b3959` | `steps[5]` / record_initial_input_composition | 11373 | 83/83 |
+| 第三段 s4 | `13a157be-a269-4c49-9695-4260f73ff57b` | `steps[7]` / record_initial_input_composition | 16638 | 123/123 |
+| 第四段 s1 | `2929dd9b-5d14-49bc-a981-f915afa780af` | `steps[5]` / record_initial_input_composition | 11373 | 83/83 |
+| 第四段 s4 | `d3b1de17-165e-4fc8-9204-d91c2a08a98a` | `steps[6]` / record_initial_input_composition | 16638 | 123/123 |
+
+六份真实目录均未超过 24000。第三/四段还用冻结 object snapshot 与 actual-send `read_refs` 重建完整目录，顺序、数量、字符数完全相等，均仅一页、`has_more=false`。第四段对象快照在 s1 `steps[7]`、s4 `steps[8]`，首轮 actual-send 宿主回执分别在 `steps[9]`、`steps[10]`；stage4 evidence 的 `measurements[0]`、`measurements[5]` 保存对应请求的导航 refs，组合证据不是仅看宿主准备计数。
+
+夹具名字里的“real”仅表示借用了旧运行的计数/区间形状，不是当前声明材料的精确目录。s4 夹具枚举 **90 诊断 + 28 操作 + 122 原文页 = 240** 个入口，另交付 8 药；真实 s4 为 **89 诊断 + 22 操作 + 6 基本字段 + 6 原文页 = 123**，另交付 8 药。夹具把 overview 中整段 1–122 页都设为“手术记录”；真实声明只冻结选中的 6 页。s1 夹具为 48+22+96=166，真实为 48+24+7+4=83。没有为消除失败而改夹具形状。
+
+因此历史“导航完整”对当次声明和冻结快照成立；它不证明全部 PDF 页、全部原文或所有业务结论完整。这个真实单页结果也不能证明更大输入的字符安全。
+
+### 修复与上限关系
+
+- `backend/app/services/material_blocks/skill_input.py`：保存第一页及独立 continuation 页，保留 `has_more/next_cursor/cursor` 边界；全部页在首轮通过 `record_index` + `record_index_continuations` 交付，不追加模型轮次或原文读取。多页时明确全部目录页已随消息交付，无须重复取目录；单页模型输入保持原样。trace 额外保存逐页字符数与交付条数。
+- 同一文件的 `select_materials(extra=...)` 改为计入全部页和分页说明；模型调用仍通过原单轮 S、累计 C、执行时间 T 准入。没有只预算第一页、把 continuation 藏在预算外。
+- `backend/tests/unit/test_s3_record_index_partial.py`：原 `size(index)<=INDEX_CHARS`、首目录全部诊断/操作字段、完整药表断言原样保留；增加每页上限、全消息导航数量/唯一 refs、全部原文页码及末页结束断言，新增所有页进入材料选择预算的回归。
+- `backend/tests/unit/test_record_facts_first_check.py`：209 对象完整性按模型收到的所有目录页核验，仍要求 209 个唯一可读入口；增加每页字符上限与连续 cursor 检查，不要求拼成一个超限对象。
+
+| 离线形状 | 旧拼接字符数 | 修复后各页字符数 | 所有页入口 | 诊断/操作/原文页 | 完整药表 |
+|---|---:|---|---:|---|---:|
+| s1 | 23915 | 23345 / 936 | 166/166 | 48/22/96 | 21/21 |
+| s4 | 34458 | 23357 / 11467 | 240/240 | 90/28/122 | 8/8 |
+
+`INDEX_CHARS` 仍是每页上限，未改为首轮总量上限。全部导航首次仍必须交付，分页元数据带来约 494 字符的增量：s4 导航 envelope 从 34476 到 34970（约 1.43%）；s1 从 23933 到 24427。所有页总和可以超过 24000，但每页独立满足生产上限，且首轮总输入仍受原 S 约束，累计受 C、时间受 T 约束。没有提高任何预算、删掉导航或复制患者原文来通过测试。重建的真实 s1/s4 均为单页，目录模型字节和 hash 与修复前相同；这只证明这些冻结输入的目录不变，不是新的真实运行。
+
+### 测试与真实复核边界
+
+- 红测：11 项，1 失败，精确复现 34458。
+- 定向绿测：24 项全通过（`test_s3_record_index_partial` 当前 12 项 + `test_record_facts_first_check` 12 项）。
+- 最终相关全集：**548 项，547 通过、1 跳过、0 失败/错误，96.972 秒**。前四段列出的组在当前合入 main 后的代码上共 405 项；另外 143 项覆盖 S3 index/budget/JSON、patient_record_output_budget、material_scope_ledger、material_object_original_basis、material_host_normalize、material_large_record_batches、general_authoring_material_templates 与 material_blocks_pg。完整模块名与计数见本节 evidence 的 `tests.modules`。
+- 全集第一轮曾因包装器 `logging.disable(CRITICAL)` 使日志捕获测试失败；仅修正临时包装器为 NullHandler，完整重跑通过。定向绿测第一次另有新增测试漏 import json 的错误，补齐测试 import 后 24 项通过。没有将失败尝试计为通过。
+- 命令：`PYTHONDONTWRITEBYTECODE=1 PYTHONPYCACHEPREFIX=/private/tmp/record-merge-pycache PYTHONPATH=backend /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /private/tmp/record-merge-tests.py`；最终日志 `/private/tmp/record-merge-tests-final.log`。`git diff --check` 通过。
+
+分页交付行为改变，按本次要求准备了 `/private/tmp/record-merge-live.py`：沿用 saved-version Studio preview、原 actor/事实代次、`qwen3.8-27b`、S/C/T=100000/360000/1500；每样本一次，消费到宿主终态。执行器禁止加载 .env 与秘密文件，本地数据库走 Unix socket，不登录、不读取口令或连接串。当前进程没有已配置的注册表模型执行环境，前置检查返回 **LIVE_ENV_NOT_PROVISIONED**，在创建 run 前停止：**新增 run=0、模型调用=0**。已请求由拥有现成配置的执行进程补跑，不能改用默认路由或 mock 代替。
+
+本轮没有新实测表；第四段的 82.693 / 152.187 秒、s1 2/2、s4 两个问题仍 partial 与首剂/剂量人工缺口是历史事实，不能当本轮“不回退、≤300秒”的验收结果。
+
+Now：完成已有执行器的 s1/s4 各一次真实复核并审查业务/耗时，才可重新判断 READY。Later：分页元数据进一步压缩可另议。Not needed：提高 INDEX_CHARS/S/C/T、新服务、全局模型政策、专用样本逻辑或扩大 benchmark。
+
+本轮基线 HEAD `2909c535a5108e80cc77c2db8cd70e582586e73d`。只修改上述一个生产 owner、两个测试及本报告，新增 `record-facts-first-merge-fix-evidence.json`。原 `.codex-out/` 保留，无 Git 写操作、发布、重启服务、浏览器、SSH/SCP、禁用模型/端点或系统资源命令。
+
+配套证据：`tasks/platform-capability/record-facts-first-merge-fix-evidence.json`，仅含 run/trace 位置、计数、字符数、hash、测试模块与执行阻断原因，不含病历正文、秘密或连接串。

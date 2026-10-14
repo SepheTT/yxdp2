@@ -141,14 +141,17 @@ class RecordSkillInput:
         from app.services.material_blocks.record_index import catalogue
         self.index_snapshot = deepcopy(self.index_objects())
         self.record_index = catalogue(self.index_snapshot)
+        self.record_index_pages = [self.record_index]
         if self.delivery.facts_first:
-            # Assemble all bounded navigation pages before the first request.
-            # No original reads and no increase to model/transport budgets.
-            while self.record_index.get('has_more'):
-                page = catalogue(self.index_snapshot, cursor=self.record_index['next_cursor'])
-                self.record_index['items'].extend(page['items'])
-                self.record_index.update({k:v for k,v in page.items() if k != 'items'})
             self.record_index['cursor'] = 0
+            # Deliver every bounded page in the first request. Flattening pages
+            # into one catalogue bypasses INDEX_CHARS and falsifies its paging
+            # metadata. All pages still share the existing request/run budgets.
+            while self.record_index_pages[-1].get('has_more'):
+                cursor = self.record_index_pages[-1]['next_cursor']
+                page = catalogue(self.index_snapshot, cursor=cursor)
+                page['cursor'] = cursor
+                self.record_index_pages.append(page)
         # Receipt excerpts are host state. Sending them beside a narrowed text
         # leaked the enclosing unread interval and duplicated the largest text.
         for material in self.materials:
@@ -169,7 +172,7 @@ class RecordSkillInput:
                                 original.pop(key, None)
         self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget,
             reserve_tokens=min(12000, loop_budget.max_input // 4),
-            facts_first=self.delivery.facts_first, extra=[dict(role='user', content=encoded(dict(record_index=self.record_index)))])
+            facts_first=self.delivery.facts_first, extra=[dict(role='user', content=encoded(self.navigation()))])
         if self.delivery.facts_first:
             from app.services.material_blocks.consistency import prepare_order_durations
             prepare_order_durations(self.materials)
@@ -199,7 +202,9 @@ class RecordSkillInput:
             prompt_chars=len(prompt), user_input_chars=len(user_input),
             tool_schema_chars=len(encoded(tool_set.schemas)),
             material_blocks=[dict(block_id=m['block_id'], chars=len(encoded(m))) for m in self.materials],
-            catalogue_chars=len(encoded(self.record_index)),
+            catalogue_chars=sum(len(encoded(page)) for page in self.record_index_pages),
+            catalogue_page_chars=[len(encoded(page)) for page in self.record_index_pages],
+            catalogue_delivered_count=sum(len(page['items']) for page in self.record_index_pages),
             model_message_chars=len(self.message()['content']),
             estimate_policy='ceil(serialized_request_chars * 0.5) + 512; provider usage is authoritative'))
         self.steps.append(dict(step='material_prefetch', execution_owner='python_skill_tool_loop',
@@ -372,9 +377,16 @@ class RecordSkillInput:
                 'facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。')
         return result
 
+    def navigation(self):
+        result = dict(record_index=self.record_index)
+        if len(self.record_index_pages) > 1:
+            result['record_index_continuations'] = self.record_index_pages[1:]
+            result['record_index_delivery'] = '目录所有分页已随本消息完整交付；各页has_more/next_cursor描述分页边界，不必重复取目录。目录仅导航，不能当证据。'
+        return result
+
     def message(self):
         return dict(role='user', content=encoded(dict(prepared_materials=self.materials,
-            record_index=self.record_index,
+            **self.navigation(),
             instruction='默认材料为完整药表、整理字段、字段证据片段、来源绑定起止计算与目录；不代表整份病历已读。facts引用fact_id、计算引用calc_的fact_id、ledger引用entry_id；时长/间隔/剂量换算只能引用平台计算结果，禁止自行算术。已有起止结果不重复读取或计算；缺新的出处才按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。')))
 
     def _install_tools(self):
