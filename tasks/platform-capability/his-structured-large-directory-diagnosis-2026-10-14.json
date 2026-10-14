@@ -1,0 +1,48 @@
+{
+  "version_id": "5d9a8e1a-d759-48f0-a8b6-15d53c12243e",
+  "snapshot_verified": true,
+  "artifact_top_key_differences": [
+    "directory"
+  ],
+  "artifact_non_directory_changed_keys": [],
+  "result_changed_keys": [
+    "items"
+  ],
+  "stored_node_count": 934,
+  "rebuilt_node_count": 934,
+  "stored_coverage": {
+    "covered": 128754,
+    "detail_count": 128754,
+    "empty_count": 0,
+    "monotonic": true,
+    "overlaps": 0,
+    "raw_units_accounted": 128754,
+    "role_units": 0,
+    "uncovered": 0
+  },
+  "rebuilt_coverage": {
+    "covered": 128754,
+    "uncovered": 0,
+    "overlaps": 0,
+    "monotonic": true,
+    "role_units": 0,
+    "raw_units_accounted": 128754,
+    "detail_count": 128754,
+    "empty_count": 0
+  },
+  "artifact_directory_matches_result": true,
+  "state_ruleset_matches": true,
+  "node_changed_field_counts": {
+    "document_type": 914,
+    "type_status": 914
+  },
+  "metadata_versions": {
+    "mapping_version": "mda-rows/v1",
+    "directory_types_version": null,
+    "segment_version": "mda-segments/v1",
+    "detail_count": null,
+    "fact_mapping_version": null
+  },
+  "seconds": 52.922,
+  "script_peak_rss_mib": 3692.2
+}

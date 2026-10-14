@@ -42,7 +42,14 @@ def load_medication_snapshot(conn, scope: MedicationScope):
                 frozen.get('manifest_ref')!=scope.manifest_ref or frozen.get('expected_detail_count')!=scope.expected_detail_count):
             raise ValueError('medication_frozen_transcription_unavailable')
         live=his.load_snapshot(conn,version); directory=his.snapshot_directory(conn,version,live)
-        if (live['units']!=[{**u,'source':{**u['source'],'locator':{**u['source']['locator'],'record_document_id':None}}} for u in frozen['units']]
+        # v2's fact input omits the redundant row payload in unit.content. The
+        # immutable original, every live unit, details and manifest are still
+        # fully verified. This adapts source reading, not medication reasoning.
+        live_units=live['units']
+        if frozen.get('mapping_version')=='mda-structured-facts/v2' and frozen.get('unit_payload_policy')=='text_locator_only/v1':
+            if any('content' in u for u in frozen['units']):raise ValueError('medication_source_scope_mismatch')
+            live_units=[{k:v for k,v in u.items() if k!='content'} for u in live_units]
+        if (live_units!=[{**u,'source':{**u['source'],'locator':{**u['source']['locator'],'record_document_id':None}}} for u in frozen['units']]
                 or his.canonical_directory_items(directory['items'])!=his.canonical_directory_items(frozen['documents'])
                 or live['payload'].data!=frozen.get('details') or live['manifest']!=frozen.get('source_manifest')):
             raise ValueError('medication_source_scope_mismatch')

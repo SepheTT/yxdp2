@@ -1,0 +1,72 @@
+{
+  "mode": "in_process_member_routes_existing_versions",
+  "new_versions": [],
+  "cases": [
+    {
+      "case_id": "C00132",
+      "version_id": "877e2fe3-ee49-46db-9d2c-ebec84188a6e",
+      "dimensions": {
+        "diagnosis": 9,
+        "basic_info": 16,
+        "procedure": 2,
+        "vital_sign": 2,
+        "lab_result": 44,
+        "medication_order": 15
+      },
+      "states": {
+        "allergy_missing": false,
+        "allergen_visible_payload": false,
+        "clock_missing": true,
+        "detail_navigation_verified": true
+      },
+      "uncovered": 0,
+      "source_bindings_verified": 91,
+      "field_bindings_verified": 424,
+      "other_member_status": 404
+    },
+    {
+      "case_id": "C00011",
+      "version_id": "d4ef0dc2-3fd9-4d67-a348-3f7a2311a16a",
+      "dimensions": {
+        "diagnosis": 5,
+        "basic_info": 20,
+        "procedure": 1,
+        "vital_sign": 2,
+        "lab_result": 73,
+        "medication_order": 11
+      },
+      "states": {
+        "allergy_missing": true,
+        "allergen_visible_payload": false,
+        "clock_missing": true,
+        "detail_navigation_verified": true
+      },
+      "uncovered": 0,
+      "source_bindings_verified": 118,
+      "field_bindings_verified": 589,
+      "other_member_status": 404
+    },
+    {
+      "case_id": "C00061",
+      "version_id": "0407486c-adc5-44be-8690-04e2b2171341",
+      "dimensions": {
+        "diagnosis": 9,
+        "basic_info": 21,
+        "procedure": 2,
+        "vital_sign": 2,
+        "lab_result": 50,
+        "medication_order": 21
+      },
+      "states": {
+        "allergy_missing": false,
+        "allergen_visible_payload": true,
+        "clock_missing": true,
+        "detail_navigation_verified": true
+      },
+      "uncovered": 0,
+      "source_bindings_verified": 106,
+      "field_bindings_verified": 464,
+      "other_member_status": 404
+    }
+  ]
+}
