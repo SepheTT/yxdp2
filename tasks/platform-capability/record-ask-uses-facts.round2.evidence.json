@@ -1,0 +1,1185 @@
+[
+  {
+    "scene": "pdf",
+    "session_id": "bd032d9d-00f2-4eea-a00c-225fb51687e2",
+    "qa_run_id": "1a7293c8-cb6b-43f4-b12c-c0f729ea4008",
+    "generation_id": "e32dc15e6203486ab3f52c77312e910c",
+    "status": "complete",
+    "publication": "verified",
+    "semantic": "passed",
+    "elapsed_seconds": 30.842,
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 3,
+        "p": 20444,
+        "c": 1040,
+        "total": 21484
+      }
+    ],
+    "calls": 3,
+    "publication_issue_count": 0,
+    "review_failure_count": 0,
+    "source_count": 3,
+    "fact_count": 8,
+    "computed_count": 2,
+    "matched_platform_displays": 2,
+    "matched_dimensions": {
+      "record.medications": 2
+    },
+    "medications": [
+      {
+        "name": "0.9%氯化钠注射液",
+        "start_time": "2026-02-26 09:00",
+        "stop_time": "2026-02-28 08:28",
+        "entry_id": "8b9944f951b5cd6d0095ab87",
+        "classification": "drug",
+        "citations": [
+          "S1"
+        ],
+        "mentioned": false,
+        "fact_id": "m_8b9944f951b5cd6d0095ab87"
+      },
+      {
+        "name": "注射用头孢噻肟钠（国采）",
+        "start_time": "2026-02-26 09:00",
+        "stop_time": "2026-02-28 08:28",
+        "entry_id": "dfd8bc86de2d41c67fa36cc0",
+        "classification": "drug",
+        "citations": [
+          "S1"
+        ],
+        "mentioned": true,
+        "fact_id": "m_dfd8bc86de2d41c67fa36cc0"
+      },
+      {
+        "name": "0.9%氯化钠注射液",
+        "start_time": "2026-02-24 15:32",
+        "entry_id": "40cb94ad1dedd95f1da6fa59",
+        "classification": "drug",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": false,
+        "fact_id": "m_40cb94ad1dedd95f1da6fa59"
+      },
+      {
+        "name": "碘海醇注射液",
+        "start_time": "2026-02-24 15:32",
+        "entry_id": "2556a3b2c49bd18379c9c68f",
+        "classification": "drug",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": false,
+        "fact_id": "m_2556a3b2c49bd18379c9c68f"
+      },
+      {
+        "name": "葡萄糖氯化钠注射液",
+        "start_time": "2026-02-25 14:04",
+        "entry_id": "c8d88d3a089706a7f4fb45cf",
+        "classification": "drug",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": false,
+        "fact_id": "m_c8d88d3a089706a7f4fb45cf"
+      },
+      {
+        "name": "0.9%氯化钠注射液",
+        "start_time": "2026-02-25 14:13",
+        "entry_id": "adf42241fbbbc18ff5787ce1",
+        "classification": "drug",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": false,
+        "fact_id": "m_adf42241fbbbc18ff5787ce1"
+      },
+      {
+        "name": "注射用头孢噻肟钠（国采）",
+        "start_time": "2026-02-25 14:13",
+        "entry_id": "7ee31afcdbdde4585e8cfcb9",
+        "classification": "drug",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": true,
+        "fact_id": "m_7ee31afcdbdde4585e8cfcb9"
+      },
+      {
+        "name": "葡萄糖氯化钠钾注射液",
+        "start_time": "2026-02-25 18:52",
+        "entry_id": "3bfdb391325d2a42d72c0b6f",
+        "classification": "drug",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": false,
+        "fact_id": "m_3bfdb391325d2a42d72c0b6f"
+      }
+    ],
+    "calculations": [
+      {
+        "display": "47.5 小时（跨 2 个日期）",
+        "status": "computed",
+        "fact_id": "calc_26118b9fe9fc25e6ab60d7f6",
+        "start": "2026-02-26 09:00",
+        "stop": "2026-02-28 08:28",
+        "entry_id": "8b9944f951b5cd6d0095ab87",
+        "fact_ids": [
+          "m_8b9944f951b5cd6d0095ab87"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S1"
+        ],
+        "missing": [],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": true
+      },
+      {
+        "display": "47.5 小时（跨 2 个日期）",
+        "status": "computed",
+        "fact_id": "calc_12be2bd0db5a283f550b3415",
+        "start": "2026-02-26 09:00",
+        "stop": "2026-02-28 08:28",
+        "entry_id": "dfd8bc86de2d41c67fa36cc0",
+        "fact_ids": [
+          "m_dfd8bc86de2d41c67fa36cc0"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S1"
+        ],
+        "missing": [],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": true
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_70ac606ed0861d85b4fc5b63",
+        "start": "2026-02-24 15:32",
+        "stop": null,
+        "entry_id": "40cb94ad1dedd95f1da6fa59",
+        "fact_ids": [
+          "m_40cb94ad1dedd95f1da6fa59"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_70793294cff6888213012aed",
+        "start": "2026-02-24 15:32",
+        "stop": null,
+        "entry_id": "2556a3b2c49bd18379c9c68f",
+        "fact_ids": [
+          "m_2556a3b2c49bd18379c9c68f"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_fd6bf68b6d212630423ef113",
+        "start": "2026-02-25 14:04",
+        "stop": null,
+        "entry_id": "c8d88d3a089706a7f4fb45cf",
+        "fact_ids": [
+          "m_c8d88d3a089706a7f4fb45cf"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_aec457b23763e072739126f6",
+        "start": "2026-02-25 14:13",
+        "stop": null,
+        "entry_id": "adf42241fbbbc18ff5787ce1",
+        "fact_ids": [
+          "m_adf42241fbbbc18ff5787ce1"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_6297cb1e7f5581605c7c85c2",
+        "start": "2026-02-25 14:13",
+        "stop": null,
+        "entry_id": "7ee31afcdbdde4585e8cfcb9",
+        "fact_ids": [
+          "m_7ee31afcdbdde4585e8cfcb9"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_6425d56ae3630719c7b884d0",
+        "start": "2026-02-25 18:52",
+        "stop": null,
+        "entry_id": "3bfdb391325d2a42d72c0b6f",
+        "fact_ids": [
+          "m_3bfdb391325d2a42d72c0b6f"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      }
+    ],
+    "gap_count": 0,
+    "review_failure_types": [],
+    "step_statuses": [
+      {
+        "role": "answerability",
+        "status": "completed"
+      },
+      {
+        "role": "generation",
+        "status": "completed"
+      },
+      {
+        "role": "semantic_review",
+        "status": "completed"
+      }
+    ],
+    "unverified_segments": 0
+  },
+  {
+    "scene": "his_med",
+    "session_id": "10ab304a-57dd-4ed3-8a22-dbc9204f3848",
+    "qa_run_id": "ee1e2128-d763-4811-8c06-e6dc131ce57d",
+    "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+    "status": "partial",
+    "publication": "unverified_with_notice",
+    "semantic": "error",
+    "elapsed_seconds": 42.939,
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 2,
+        "p": 26475,
+        "c": 514,
+        "total": 26989
+      }
+    ],
+    "calls": 2,
+    "publication_issue_count": 0,
+    "review_failure_count": 1,
+    "source_count": 40,
+    "fact_count": 29,
+    "computed_count": 3,
+    "matched_platform_displays": 0,
+    "matched_dimensions": {
+      "record.medications": 29
+    },
+    "medications": [
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "1b994805fb2b296e5798dde1",
+        "classification": "drug",
+        "citations": [
+          "S1"
+        ],
+        "mentioned": true,
+        "fact_id": "m_1b994805fb2b296e5798dde1"
+      },
+      {
+        "name": "丁苯酞氯化钠注射液",
+        "start_time": "2026-08-14",
+        "stop_time": "2026-08-20",
+        "entry_id": "48f0745cd06617240627711d",
+        "classification": "drug",
+        "citations": [
+          "S2"
+        ],
+        "mentioned": true,
+        "fact_id": "m_48f0745cd06617240627711d"
+      },
+      {
+        "name": "丁苯酞氯化钠注射液",
+        "entry_id": "ff04fa822a630eded620f35b",
+        "classification": "drug",
+        "citations": [
+          "S3",
+          "S4"
+        ],
+        "mentioned": true,
+        "fact_id": "m_ff04fa822a630eded620f35b"
+      },
+      {
+        "name": "甘露醇注射液",
+        "entry_id": "3f7641cd5bd7c6f58fe8d3e9",
+        "classification": "drug",
+        "citations": [
+          "S5",
+          "S6"
+        ],
+        "mentioned": true,
+        "fact_id": "m_3f7641cd5bd7c6f58fe8d3e9"
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "2029c38b7da1451419b6f101",
+        "classification": "drug",
+        "citations": [
+          "S7",
+          "S8"
+        ],
+        "mentioned": true,
+        "fact_id": "m_2029c38b7da1451419b6f101"
+      },
+      {
+        "name": "依折麦布片",
+        "entry_id": "02458668b772e01f1c76d332",
+        "classification": "drug",
+        "citations": [
+          "S9"
+        ],
+        "mentioned": true,
+        "fact_id": "m_02458668b772e01f1c76d332"
+      },
+      {
+        "name": "维生素C注射液",
+        "entry_id": "882a3a2d68f227cfce1a38c6",
+        "classification": "drug",
+        "citations": [
+          "S10"
+        ],
+        "mentioned": true,
+        "fact_id": "m_882a3a2d68f227cfce1a38c6"
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "3baa2584ead84234ee0bda7c",
+        "classification": "drug",
+        "citations": [
+          "S11",
+          "S12"
+        ],
+        "mentioned": true,
+        "fact_id": "m_3baa2584ead84234ee0bda7c"
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "6434e9392f6ec76566a8ff39",
+        "classification": "drug",
+        "citations": [
+          "S13",
+          "S14"
+        ],
+        "mentioned": true,
+        "fact_id": "m_6434e9392f6ec76566a8ff39"
+      },
+      {
+        "name": "依达拉奉注射液",
+        "start_time": "2026-08-14",
+        "stop_time": "2026-08-25",
+        "entry_id": "7035bed4c322b7aad817d6ec",
+        "classification": "drug",
+        "citations": [
+          "S15"
+        ],
+        "mentioned": true,
+        "fact_id": "m_7035bed4c322b7aad817d6ec"
+      },
+      {
+        "name": "那屈肝素钙注射液",
+        "start_time": "2026-08-14",
+        "stop_time": "2026-08-25",
+        "entry_id": "7bdc50500ded023c7e81bc51",
+        "classification": "drug",
+        "citations": [
+          "S16"
+        ],
+        "mentioned": true,
+        "fact_id": "m_7bdc50500ded023c7e81bc51"
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "1c48d8a3f282e7b8f4146f2a",
+        "classification": "drug",
+        "citations": [
+          "S17",
+          "S18"
+        ],
+        "mentioned": true,
+        "fact_id": "m_1c48d8a3f282e7b8f4146f2a"
+      },
+      {
+        "name": "阿托伐他汀钙片",
+        "entry_id": "6322f45ec07fa5c8f40cc48d",
+        "classification": "drug",
+        "citations": [
+          "S19"
+        ],
+        "mentioned": true,
+        "fact_id": "m_6322f45ec07fa5c8f40cc48d"
+      },
+      {
+        "name": "依达拉奉注射液",
+        "entry_id": "8e38ccf4774d4f90f77271dd",
+        "classification": "drug",
+        "citations": [
+          "S20"
+        ],
+        "mentioned": true,
+        "fact_id": "m_8e38ccf4774d4f90f77271dd"
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "9171e8d16ab3d5c38968752b",
+        "classification": "drug",
+        "citations": [
+          "S21",
+          "S22"
+        ],
+        "mentioned": true,
+        "fact_id": "m_9171e8d16ab3d5c38968752b"
+      },
+      {
+        "name": "葡萄糖氯化钠注射液",
+        "entry_id": "2cae87d33467d36b682b9f54",
+        "classification": "drug",
+        "citations": [
+          "S23"
+        ],
+        "mentioned": true,
+        "fact_id": "m_2cae87d33467d36b682b9f54"
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "c7d690e2ae157aa84f29f8db",
+        "classification": "drug",
+        "citations": [
+          "S24",
+          "S25"
+        ],
+        "mentioned": true,
+        "fact_id": "m_c7d690e2ae157aa84f29f8db"
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "47ad368d3a76470ff5f3aa0d",
+        "classification": "drug",
+        "citations": [
+          "S26",
+          "S27"
+        ],
+        "mentioned": true,
+        "fact_id": "m_47ad368d3a76470ff5f3aa0d"
+      },
+      {
+        "name": "海博麦布片",
+        "entry_id": "4105e7d70a604f68a33dc0a7",
+        "classification": "drug",
+        "citations": [
+          "S28"
+        ],
+        "mentioned": true,
+        "fact_id": "m_4105e7d70a604f68a33dc0a7"
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "5dea82f0374fdc524c2b0c5c",
+        "classification": "drug",
+        "citations": [
+          "S29",
+          "S30"
+        ],
+        "mentioned": true,
+        "fact_id": "m_5dea82f0374fdc524c2b0c5c"
+      },
+      {
+        "name": "呋塞米注射液",
+        "entry_id": "9d1dceb363eaf3106643f5b6",
+        "classification": "drug",
+        "citations": [
+          "S31"
+        ],
+        "mentioned": true,
+        "fact_id": "m_9d1dceb363eaf3106643f5b6"
+      },
+      {
+        "name": "那屈肝素钙注射液",
+        "entry_id": "93a4b64fb4e91d64259bc228",
+        "classification": "drug",
+        "citations": [
+          "S32",
+          "S33"
+        ],
+        "mentioned": true,
+        "fact_id": "m_93a4b64fb4e91d64259bc228"
+      },
+      {
+        "name": "中/长链脂肪乳注射液",
+        "entry_id": "894a9c0e5cbd93f979a27182",
+        "classification": "drug",
+        "citations": [
+          "S34"
+        ],
+        "mentioned": true,
+        "fact_id": "m_894a9c0e5cbd93f979a27182"
+      },
+      {
+        "name": "盐酸倍他司汀注射液",
+        "entry_id": "73b51041900fbee4df0e3951",
+        "classification": "drug",
+        "citations": [
+          "S35"
+        ],
+        "mentioned": true,
+        "fact_id": "m_73b51041900fbee4df0e3951"
+      },
+      {
+        "name": "地塞米松磷酸钠注射液",
+        "entry_id": "54b434e8beeefbdebfee2c34",
+        "classification": "drug",
+        "citations": [
+          "S36"
+        ],
+        "mentioned": true,
+        "fact_id": "m_54b434e8beeefbdebfee2c34"
+      },
+      {
+        "name": "依达拉奉注射液",
+        "entry_id": "22e6332d6c62363b3a0d1c93",
+        "classification": "drug",
+        "citations": [
+          "S37"
+        ],
+        "mentioned": true,
+        "fact_id": "m_22e6332d6c62363b3a0d1c93"
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "52ea3a63b9b5fa973570b0e9",
+        "classification": "drug",
+        "citations": [
+          "S38"
+        ],
+        "mentioned": true,
+        "fact_id": "m_52ea3a63b9b5fa973570b0e9"
+      },
+      {
+        "name": "利伐沙班片",
+        "entry_id": "d62978b83d65358d4c2dc75a",
+        "classification": "drug",
+        "citations": [
+          "S39"
+        ],
+        "mentioned": true,
+        "fact_id": "m_d62978b83d65358d4c2dc75a"
+      },
+      {
+        "name": "维生素B6注射液",
+        "entry_id": "7162231f21159470805e9586",
+        "classification": "drug",
+        "citations": [
+          "S40"
+        ],
+        "mentioned": true,
+        "fact_id": "m_7162231f21159470805e9586"
+      }
+    ],
+    "calculations": [
+      {
+        "status": "missing",
+        "fact_id": "calc_89d14b84dff6783151805393",
+        "start": null,
+        "stop": null,
+        "entry_id": "1b994805fb2b296e5798dde1",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "display": "6 天",
+        "status": "computed",
+        "fact_id": "calc_ea77fb95fae158b18bfd99fa",
+        "start": "2026-08-14",
+        "stop": "2026-08-20",
+        "entry_id": "48f0745cd06617240627711d",
+        "fact_ids": [
+          "m_48f0745cd06617240627711d"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S2"
+        ],
+        "missing": [],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_f8300ed40add24e35aa6df4c",
+        "start": null,
+        "stop": null,
+        "entry_id": "ff04fa822a630eded620f35b",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_2ab0e9436e0fdc74c5f2776f",
+        "start": null,
+        "stop": null,
+        "entry_id": "3f7641cd5bd7c6f58fe8d3e9",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_d9ed94303f23ff003f17395d",
+        "start": null,
+        "stop": null,
+        "entry_id": "2029c38b7da1451419b6f101",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_a402a1a64ba82c69868824ec",
+        "start": null,
+        "stop": null,
+        "entry_id": "02458668b772e01f1c76d332",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_db2f3180be246560866d3a76",
+        "start": null,
+        "stop": null,
+        "entry_id": "882a3a2d68f227cfce1a38c6",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_4cdcd8db17c740f8986cc519",
+        "start": null,
+        "stop": null,
+        "entry_id": "3baa2584ead84234ee0bda7c",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_3c9717f8c72a090dc9fa96fd",
+        "start": null,
+        "stop": null,
+        "entry_id": "6434e9392f6ec76566a8ff39",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "display": "11 天",
+        "status": "computed",
+        "fact_id": "calc_eccf8b9275814ca515a92fd6",
+        "start": "2026-08-14",
+        "stop": "2026-08-25",
+        "entry_id": "7035bed4c322b7aad817d6ec",
+        "fact_ids": [
+          "m_7035bed4c322b7aad817d6ec"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S15"
+        ],
+        "missing": [],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "display": "11 天",
+        "status": "computed",
+        "fact_id": "calc_14ad1adbf9ad971ebca51a34",
+        "start": "2026-08-14",
+        "stop": "2026-08-25",
+        "entry_id": "7bdc50500ded023c7e81bc51",
+        "fact_ids": [
+          "m_7bdc50500ded023c7e81bc51"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S16"
+        ],
+        "missing": [],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_761aa07d2e57469d051c0a1d",
+        "start": null,
+        "stop": null,
+        "entry_id": "1c48d8a3f282e7b8f4146f2a",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_b7ffd3bb2c9b97659ee51459",
+        "start": null,
+        "stop": null,
+        "entry_id": "6322f45ec07fa5c8f40cc48d",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_dfcab7846837862549d14c3d",
+        "start": null,
+        "stop": null,
+        "entry_id": "8e38ccf4774d4f90f77271dd",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_b8cf408ec80a0c9b74235cb1",
+        "start": null,
+        "stop": null,
+        "entry_id": "9171e8d16ab3d5c38968752b",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_5c9d5b300a6838020771562f",
+        "start": null,
+        "stop": null,
+        "entry_id": "2cae87d33467d36b682b9f54",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_c227bbd7da9639a8bf9cd28b",
+        "start": null,
+        "stop": null,
+        "entry_id": "c7d690e2ae157aa84f29f8db",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_8e34db27434cd62ad019e9ec",
+        "start": null,
+        "stop": null,
+        "entry_id": "47ad368d3a76470ff5f3aa0d",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_b4e27973eb0d3a1595909ccf",
+        "start": null,
+        "stop": null,
+        "entry_id": "4105e7d70a604f68a33dc0a7",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_575161307c7b25bee609e908",
+        "start": null,
+        "stop": null,
+        "entry_id": "5dea82f0374fdc524c2b0c5c",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_5dbf6ece66731e3742720295",
+        "start": null,
+        "stop": null,
+        "entry_id": "9d1dceb363eaf3106643f5b6",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_b793f36e51d0097ef0f3c416",
+        "start": null,
+        "stop": null,
+        "entry_id": "93a4b64fb4e91d64259bc228",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_e9a1a48a0e2b6a777902f8f5",
+        "start": null,
+        "stop": null,
+        "entry_id": "894a9c0e5cbd93f979a27182",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_b757dc9dc4fdcba4e14eda38",
+        "start": null,
+        "stop": null,
+        "entry_id": "73b51041900fbee4df0e3951",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_e8612485c2ea1b5d9783e783",
+        "start": null,
+        "stop": null,
+        "entry_id": "54b434e8beeefbdebfee2c34",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_797294f23c9924c4f940c01f",
+        "start": null,
+        "stop": null,
+        "entry_id": "22e6332d6c62363b3a0d1c93",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_952156168a60b7d071f99ae5",
+        "start": null,
+        "stop": null,
+        "entry_id": "52ea3a63b9b5fa973570b0e9",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_b845a183974d976de7f70e0c",
+        "start": null,
+        "stop": null,
+        "entry_id": "d62978b83d65358d4c2dc75a",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_125ffbe94f810da0fac4db37",
+        "start": null,
+        "stop": null,
+        "entry_id": "7162231f21159470805e9586",
+        "fact_ids": [],
+        "kind": "order_duration",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "display_in_answer": false
+      }
+    ],
+    "gap_count": 1,
+    "review_failure_types": [
+      "semantic_review"
+    ],
+    "step_statuses": [
+      {
+        "role": "answerability",
+        "status": "completed"
+      },
+      {
+        "role": "generation",
+        "status": "completed"
+      }
+    ],
+    "unverified_segments": 10
+  },
+  {
+    "scene": "his_dx",
+    "session_id": "4d80f65f-4e46-4a1c-83f8-de47828c7f05",
+    "qa_run_id": "be4763dd-4f3a-4e6c-b0be-18e85f6d8fdf",
+    "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+    "status": "partial",
+    "publication": "verified",
+    "semantic": "revised",
+    "elapsed_seconds": 46.918,
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 5,
+        "p": 53174,
+        "c": 1619,
+        "total": 54793
+      }
+    ],
+    "calls": 5,
+    "publication_issue_count": 0,
+    "review_failure_count": 0,
+    "source_count": 13,
+    "fact_count": 20,
+    "computed_count": 0,
+    "matched_platform_displays": 0,
+    "matched_dimensions": {
+      "record.diagnoses": 4
+    },
+    "medications": [],
+    "calculations": [],
+    "gap_count": 1,
+    "review_failure_types": [],
+    "step_statuses": [
+      {
+        "role": "answerability",
+        "status": "completed"
+      },
+      {
+        "role": "generation",
+        "status": "completed"
+      },
+      {
+        "role": "semantic_review",
+        "status": "completed"
+      },
+      {
+        "role": "revision",
+        "status": "completed"
+      },
+      {
+        "role": "semantic_recheck",
+        "status": "completed"
+      }
+    ],
+    "unverified_segments": 0
+  }
+]

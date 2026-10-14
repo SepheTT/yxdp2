@@ -1,0 +1,25 @@
+{
+  "qa_run_id": "e3e96041-2661-46ea-8e9e-ea830cb8cae4",
+  "generation_id": "8801702554dc4058b421b2db9c042a8e",
+  "offline_only": true,
+  "initial_observed_input_bytes": 135150,
+  "final_input_bytes": 95481,
+  "max_input_bytes": 96000,
+  "fits": true,
+  "fact_count": 49,
+  "original_packet_fact_count": 49,
+  "source_count": 70,
+  "all_fact_ids_retained": true,
+  "all_source_texts_unchanged": true,
+  "computed_count": 4,
+  "all_computed_fields_unchanged": true,
+  "all_missing_reasons_retained": true,
+  "target_delivered": true,
+  "medication_coverage": {
+    "complete": false,
+    "delivered_count": 49
+  },
+  "all_facts_bound": true,
+  "packet_authority_unchanged": true,
+  "input_hash": "c31c1c07b40140ff5ecf6a9dddcd2a64b446b411ff01c8916163d5f94b12c384"
+}

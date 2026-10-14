@@ -1,0 +1,202 @@
+[
+  {
+    "scene": "H2000",
+    "qa_run_id": "0b10e58a-86df-450b-b1b7-88a7b6df277b",
+    "issues": [
+      {
+        "round": 1,
+        "segment_id": "segment-2",
+        "terms": [
+          "疗程",
+          "停止",
+          "开始",
+          "起止",
+          "缺",
+          "无法",
+          "引用",
+          "原文"
+        ],
+        "sha256": "e696c14eb742c7af2ac7a045f8af226b6531e99882ec62d168e188ee3d95067e"
+      },
+      {
+        "round": 2,
+        "segment_id": "segment-2",
+        "terms": [
+          "疗程",
+          "停止",
+          "开始",
+          "缺",
+          "无法",
+          "完整",
+          "推断",
+          "引用",
+          "原文",
+          "连续"
+        ],
+        "sha256": "9a795a5c1116d4943dcea5a354b1b0182a64b5f7924aa082f5c671e01aa646b8"
+      }
+    ],
+    "segments": [
+      {
+        "segment_id": "segment-1",
+        "terms": [
+          "抗菌"
+        ],
+        "medication_names": [
+          "注射用头孢哌酮钠舒巴坦钠"
+        ],
+        "citation_refs": [
+          "S1"
+        ],
+        "date_expression_count": 0,
+        "duration_expression_count": 0,
+        "sha256": "5206d51ebd254864aa3c316e1abe6000b3cfb87668dabe692374c05a04b4ab56"
+      },
+      {
+        "segment_id": "segment-2",
+        "terms": [
+          "抗菌",
+          "时长",
+          "疗程",
+          "停止",
+          "开始",
+          "执行",
+          "日期",
+          "缺",
+          "无法",
+          "覆盖",
+          "其他",
+          "未记载",
+          "未使用",
+          "推断",
+          "引用",
+          "原文",
+          "连续",
+          "边界"
+        ],
+        "medication_names": [],
+        "citation_refs": [
+          "S1"
+        ],
+        "date_expression_count": 0,
+        "duration_expression_count": 0,
+        "sha256": "d3e332dc8818de9de04446dd87c91e4ab4dedf79a80acc6c47a843833f741e50"
+      }
+    ]
+  },
+  {
+    "scene": "PDF_s4",
+    "qa_run_id": "ebf5336c-72b4-4859-af8e-f01194704e2a",
+    "issues": [],
+    "segments": [
+      {
+        "segment_id": "segment-1",
+        "terms": [
+          "抗菌",
+          "时长",
+          "停止",
+          "起止",
+          "执行",
+          "日期",
+          "实际",
+          "连续"
+        ],
+        "medication_names": [
+          "注射用头孢噻肟钠（国采）",
+          "注射用头孢噻肟钠（国采）"
+        ],
+        "citation_refs": [
+          "S2",
+          "S2",
+          "S3",
+          "S1",
+          "S1",
+          "S1"
+        ],
+        "date_expression_count": 3,
+        "duration_expression_count": 2,
+        "sha256": "566ac20ffc41409d6303ee34e3b8bfd66bf155c8adafcf7274f84d07edbff282"
+      },
+      {
+        "segment_id": "segment-2",
+        "terms": [
+          "抗菌",
+          "清单",
+          "覆盖",
+          "完整",
+          "其他"
+        ],
+        "medication_names": [],
+        "citation_refs": [
+          "S1",
+          "S2",
+          "S3",
+          "S1",
+          "S2",
+          "S3"
+        ],
+        "date_expression_count": 0,
+        "duration_expression_count": 0,
+        "sha256": "ed42ff02858f5d2258a4a3304f6047fa8f717c7f8ced58b8d338c23bbb971749"
+      }
+    ]
+  },
+  {
+    "scene": "H2000_anticoagulant",
+    "qa_run_id": "f11523f5-3777-44bb-8bf3-b6c5ee4424de",
+    "issues": [
+      {
+        "round": 1,
+        "segment_id": null,
+        "terms": [
+          "抗凝",
+          "执行",
+          "无法",
+          "排除",
+          "完整",
+          "其他",
+          "原文"
+        ],
+        "sha256": "2fb0ebeb97260a17578f1a03fd0149d46eec5e1ed7a56a4528aa2f71bd63a99b"
+      },
+      {
+        "round": 2,
+        "segment_id": "segment-1",
+        "terms": [
+          "抗凝",
+          "分类",
+          "执行",
+          "日期",
+          "完整",
+          "引用",
+          "原文"
+        ],
+        "sha256": "7f9eacfdf7a30a65def9fe3737a1c72d82cef51f787d3c8e9c55eafc5f619664"
+      }
+    ],
+    "segments": [
+      {
+        "segment_id": "segment-1",
+        "terms": [
+          "抗凝",
+          "时长",
+          "执行",
+          "日期",
+          "清单",
+          "完整",
+          "原文",
+          "实际"
+        ],
+        "medication_names": [
+          "利伐沙班片"
+        ],
+        "citation_refs": [
+          "S1"
+        ],
+        "date_expression_count": 1,
+        "duration_expression_count": 0,
+        "sha256": "38622d9d174bb79fa1549c9bf8ce13ed4cef3a012d4397156dc2aaf49814571a"
+      }
+    ]
+  }
+]

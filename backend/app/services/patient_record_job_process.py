@@ -1,6 +1,7 @@
 """Small killable boundary and bounded, fair metadata scans for record jobs."""
 from __future__ import annotations
 import asyncio
+import hashlib
 import multiprocessing
 import os
 import time
@@ -9,6 +10,19 @@ from app.core.database import fetch_all, fetch_one
 
 SCAN_LIMIT = 10
 JOB_LIMIT = 100
+
+
+def preparation_lock(conn, version_id, *, kind):
+    """Nonblocking job ownership without locking a version used by QA readers.
+
+    Transaction ownership is released on commit/rollback, including child death.
+    The namespace is separate from metadata row locks and other job families.
+    """
+    if conn is None:  # Offline adapters only.
+        return True
+    key = int.from_bytes(hashlib.sha256(f'record-job:{kind}:{version_id}'.encode()).digest()[:8],
+                         'big', signed=True)
+    return bool(conn.execute('SELECT pg_try_advisory_xact_lock(%s) AS acquired', (key,)).fetchone()['acquired'])
 
 
 def scan(conn, sql, params=(), *, key, after='', limit=SCAN_LIMIT):

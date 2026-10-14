@@ -41,36 +41,29 @@ class ReviewWorkset(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await runtime.assess({'body':'引用原文[S1]','source_ids':['S1']},
                                                  sources, time.monotonic()+10, 'semantic_review'))
 
-    async def test_over_capacity_publishes_with_notice_and_failed_review_steps(self):
-        runtime = self.runtime()
-        sources = {'S1': unit('S1', '引用原文'), 'S2': unit('S2', '未引用但已读'*100)}
-        answer = {'body':'引用原文[S1]','source_ids':['S1']}
-        captured = {}
-        async def capture(role, task, messages, deadline):
-            captured['messages'] = messages
-            raise RuntimeError('captured')
-        with patch.object(runtime, 'call', side_effect=capture), self.assertRaisesRegex(RuntimeError, 'captured'):
-            await runtime.assess(answer, sources, time.monotonic()+10, 'semantic_review')
-        cited_only = json.loads(captured['messages'][1]['content'])
-        cited_only['evidence'] = cited_only['evidence'][:1]
-        reduced_messages = [captured['messages'][0], {'role':'user','content':json.dumps(cited_only,ensure_ascii=False)}]
-        runtime.frozen['max_input_bytes'] = len(json.dumps(reduced_messages,ensure_ascii=False).encode())
-        self.assertGreater(len(json.dumps(captured['messages'],ensure_ascii=False).encode()),
-                           runtime.frozen['max_input_bytes'])
-        with patch('app.llm.chat_stream.stream_chat_completion_to_target') as stream:
-            result = await runtime.finalize({'body':'引用原文[S1]','source_ids':['S1']},
-                                            sources, time.monotonic()+10)
-        stream.assert_not_called()
-        self.assertEqual(result['body'], '引用原文[S1]')
-        self.assertEqual(runtime.receipt['semantic_review'], 'error')
-        self.assertEqual(runtime.receipt['publication_outcome'], 'unverified_with_notice')
-        self.assertEqual(len(runtime.receipt['review_failures']), 2)
-        self.assertIn('source_qa_input_capacity_exceeded', runtime.receipt['review_failures'][0]['reason'])
+    async def test_over_capacity_uncited_workset_is_cropped_before_real_transport(self):
+        runtime = self.runtime(limit=10000)
+        sources = {'S1': unit('S1', '引用原文'), 'S2': unit('S2', '未引用但已读'*1000)}
+        async def stream(target, **kwargs):
+            payload = json.loads(kwargs['messages'][1]['content'])
+            self.assertEqual([u['citation'] for u in payload['evidence']], ['S1'])
+            self.assertEqual(payload['evidence'][0]['text'], sources['S1']['text'])
+            self.assertLessEqual(len(json.dumps(kwargs['messages'],ensure_ascii=False).encode()),10000)
+            yield SimpleNamespace(type='tool_call_done', data={
+                'name':'submit_patient_sourceqa_semantic_review', 'args': {
+                    'support_assessment':'complete', 'answer_support':'direct', 'task_completeness':'complete',
+                    'applicability_boundary':'within_source_scope',
+                    'segment_reviews':[{'segment_id':'segment-1','verdict':'supported','evidence_refs':['S1']}]}})
+            yield SimpleNamespace(type='terminal_receipt', data={'stop_reason':'toolUse'})
+        with patch('app.llm.chat_stream.stream_chat_completion_to_target',stream):
+            result = await runtime.finalize({'body':'引用原文[S1]','source_ids':['S1']},sources,time.monotonic()+10)
+        self.assertEqual(result['body'],'引用原文[S1]')
+        self.assertEqual(runtime.receipt['publication_outcome'],'verified')
+        self.assertEqual(len(runtime.receipt['review_batches']),1)
         step = runtime.receipt['steps'][0]
-        self.assertEqual((step['role'],step['status']), ('semantic_review','failed'))
+        self.assertEqual((step['role'],step['status']),('semantic_review','completed'))
         self.assertEqual((step['model'],step['thinking'],step['thinking_source']),
                          ('qwen3.8-27b','disabled',CONFIG_SOURCE))
-        self.assertGreaterEqual(step['elapsed_seconds'],0)
 
 
 class GenerationAudit(unittest.TestCase):

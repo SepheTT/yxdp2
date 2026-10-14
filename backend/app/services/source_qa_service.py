@@ -219,7 +219,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
     # Preserve the patient reader's independent budget and trace contract.
     if frozen.get("patient_record_context"):
         from app.services.patient_record_sourceqa_reading import retrieve as patient_retrieve
-        return patient_retrieve(frozen, query, budget, deadline, check_execution, previously_read, progress)
+        return patient_retrieve(frozen, query, budget, deadline, check_execution, previously_read, progress, supplement=supplement)
     # A phase budget is smaller than the turn budget, never additional credit.
     # Every reader (including optional expansion) sees the same phase ceiling.
     # Charge consumed actions/bytes even when a reader raises or is cancelled.
@@ -532,12 +532,91 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
                     and t.get("model_reading_scope_omitted"))], "feedback": feedback}
     if answerability is not None:
         payload["answerability"] = answerability
+    from app.services.patient_record_sourceqa_facts import navigation_from_traces
+    navigation = navigation_from_traces(traces)
+    if frozen.get('patient_record_context') and (navigation or any('_record_fact_packet' in u for u in sources.values())):
+        from app.services.patient_record_sourceqa_facts import model_materials
+        payload['record_materials'] = model_materials(sources, question=frozen['question'], navigation=navigation)
     system = generation_system(frozen["version"], frozen.get("operation_notice_policy"),
         frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"), frozen.get("self_contained_policy"))
     payload = compact_model_payload(frozen, payload, system)
     messages = [{"role": "system", "content": system},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
     return messages, len(json.dumps(messages, ensure_ascii=False).encode())
+
+
+def initial_fact_delivery(frozen, sources, traces, *, answerability=None):
+    """Defer complete target facts, without truncating originals or computations."""
+    from copy import deepcopy
+    from app.services.patient_record_sourceqa_facts import navigation_from_traces, SELECTION_POLICY
+    navigation = navigation_from_traces(traces)
+    if navigation is None:
+        return {}
+    limit = int(frozen['max_input_bytes'] * .70)
+    _, size = generation_messages(frozen, sources, traces, None, True, answerability=answerability)
+    if size <= limit:
+        return {}
+    medication_chunks, other_chunks = set(), set()
+    for unit in sources.values():
+        packet = unit.get('_record_fact_packet', {})
+        if packet.get('selection_policy') != SELECTION_POLICY:
+            continue
+        for fact in packet.get('facts', []):
+            (medication_chunks if fact.get('dimension') == 'record.medications' else other_chunks).update(fact['source_chunks'])
+    deferred = {sid: deepcopy(u) for sid, u in sources.items() if u['chunk_id'] in medication_chunks - other_chunks}
+    if deferred:
+        # The packet carrier may be a shared/non-medication unit.
+        packet = next(u['_record_fact_packet'] for u in sources.values()
+            if u.get('_record_fact_packet', {}).get('selection_policy') == SELECTION_POLICY)
+        next(iter(deferred.values()))['_record_fact_packet'] = deepcopy(packet)
+    if medication_chunks:
+        for sid in deferred:
+            del sources[sid]
+        for unit in sources.values():
+            if unit.get('_record_fact_packet', {}).get('selection_policy') == SELECTION_POLICY:
+                packet = deepcopy(unit['_record_fact_packet'])
+                packet['facts'] = [f for f in packet.get('facts', []) if f.get('dimension') != 'record.medications']
+                packet['calculations'] = []
+                unit['_record_fact_packet'] = packet
+        # No model has seen source numbers yet. Keep admission's contiguous IDs.
+        remaining = list(sources.values())
+        sources.clear()
+        sources.update((f'S{i}', u) for i, u in enumerate(remaining, 1))
+        # All certain entries use the same citation-free lookup index as unknown entries.
+        rows = [*navigation.get('medication_index', []), *navigation.get('target_medication_index', [])]
+        navigation['medication_index'] = list({r['entry_id']: r for r in rows}.values())
+        navigation['medication_coverage'] = {**navigation['medication_coverage'],
+            'category_complete': False, 'target_facts_complete': False, 'delivered_count': 0}
+        navigation['initial_delivery_degraded'] = 'target_facts_to_index'
+    _, compact_size = generation_messages(frozen, sources, traces, None, True, answerability=answerability)
+    navigation['initial_delivery_budget'] = dict(before_bytes=size, after_bytes=compact_size, target_bytes=limit)
+    if compact_size > limit:
+        raise ValueError('patient_record_initial_delivery_target_exceeded')
+    return deferred
+
+
+def deferred_fact_lookup(query, deferred):
+    """Reuse already read originals; deferred units acquire citations only on lookup."""
+    from copy import deepcopy
+    from app.services.patient_record_sourceqa_facts import lookup_entry_ids
+    requested = lookup_entry_ids(query)
+    packets = [u.get('_record_fact_packet', {}) for u in deferred.values()]
+    facts = [f for p in packets for f in p.get('facts', [])
+        if f.get('dimension') == 'record.medications' and f.get('entry_id') in requested]
+    if not requested or requested != {f.get('entry_id') for f in facts}:
+        return None  # Unknown IDs still go through the original frozen reader.
+    chunks = {cid for f in facts for cid in f['source_chunks']}
+    units = [deepcopy(u) for u in deferred.values() if u['chunk_id'] in chunks]
+    for unit in units:
+        unit.pop('_record_fact_packet', None)
+    packet = deepcopy(next(p for p in packets if p.get('facts')))
+    packet['facts'] = facts
+    packet['calculations'] = [c for p in packets for c in p.get('calculations', []) if c.get('entry_id') in requested]
+    units[0]['_record_fact_packet'] = packet
+    return units, {'retrieval': {'status': 'deferred_facts_lookup'}, 'query': query,
+        'reads': [{'kind': 'patient_record_facts', 'complete': True,
+            'delivered_chunk_ids': [u['chunk_id'] for u in units],
+            'scope': '按编号交付先前已读取的完整事实原文；不证明全文穷尽'}]}
 
 
 def admit_supplement(frozen, sources, units, traces, feedback, *, answerability=None):
@@ -794,10 +873,17 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             trace["elapsed_seconds"] = time.monotonic() - retrieval_started
         traces.append(trace)
         admit_units(frozen, sources, units)
+        deferred_facts = initial_fact_delivery(frozen, sources, traces)
+        if enhanced is not None:
+            enhanced.set_navigation(traces)
         checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
         if enhanced is not None:
             checkpoint(turn_id, token, stage="verifying")
         answerability = await enhanced.before_generate(sources, deadline) if enhanced is not None else None
+        deferred_facts.update(initial_fact_delivery(frozen, sources, traces, answerability=answerability))
+        if enhanced is not None:
+            enhanced.set_navigation(traces)
+        checkpoint(turn_id, token, sources=sources, traces=traces, deferred_fact_sources=deferred_facts)
         checkpoint(turn_id, token, stage="generating")
         target = resolve_target(task_name="default_agent_turn_v1", source_context={
             "source_kind": "chat_session", "source_id": frozen["chat_session_id"],
@@ -821,8 +907,13 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES:
                 can_lookup, lookup_reason = lookup_capacity(budget, deadline,
                     supplemented=supplemented, call_index=index)
+                if deferred_facts and lookup_reason in {'reading_actions_exhausted', 'reading_bytes_exhausted'}:
+                    can_lookup = True  # Cached originals require no additional reading credit.
             can_lookup = can_lookup and has_documents
             messages, input_bytes = generation_messages(frozen, sources, traces, feedback, can_lookup, answerability=answerability)
+            if index == 0 and any(t.get('record_facts_audit', {}).get('selection_policy') for t in traces):
+                if input_bytes > int(frozen['max_input_bytes'] * .70):
+                    raise ValueError('patient_record_initial_delivery_target_exceeded')
             if input_bytes > frozen["max_input_bytes"]:
                 raise ValueError("source_qa_input_capacity_exceeded")
             checkpoint(turn_id, token, calls=index+1, input_bytes=input_bytes, progress={"label": "生成回答中", "detail": f"第 {index+1} 次生成调用；使用本次已读取资料。"})  # reserve before outbound
@@ -878,9 +969,12 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             if answer["kind"] == "lookup":
                 if not has_documents:
                     raise ValueError("source_qa_lookup_unavailable")
+                cached = deferred_fact_lookup(answer['query'], deferred_facts)
                 if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES:
                     available, reason = lookup_capacity(budget, deadline,
                         supplemented=supplemented, call_index=index)
+                    if cached is not None and reason in {'reading_actions_exhausted', 'reading_bytes_exhausted'}:
+                        available = True
                     if not available or query_key(answer["query"]) in attempted_queries:
                         traces.append({"lookup_not_executed": reason or "same_query_already_retrieved",
                             "budget": vars(budget).copy()})
@@ -896,7 +990,12 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                 supplemented = True
                 checkpoint(turn_id, token, stage="supplementing", progress={"label":"开始补充检索与读取"})
                 retrieval_started = time.monotonic()
-                new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token), list(sources.values()), progress=progress, supplement=True)
+                if cached is not None:
+                    new_units, trace = cached
+                    with get_conn() as conn:
+                        revalidate(conn, frozen, {str(i):u for i,u in enumerate(new_units)}, deadline=deadline)
+                else:
+                    new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token), list(sources.values()), progress=progress, supplement=True)
                 if enhanced is not None:
                     trace["elapsed_seconds"] = time.monotonic() - retrieval_started
                 traces.append(trace)

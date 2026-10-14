@@ -5,12 +5,14 @@ import json
 import hashlib
 import time
 import uuid
+import logging
 from app.llm.provider_quota import find_quota_error, CODE as QUOTA_CODE, MESSAGE as QUOTA_MESSAGE
 from pathlib import Path
 from queue import Queue, Empty
 from threading import Thread, Event
 from app.core.config import get_settings
 from psycopg.errors import UndefinedTable
+from psycopg import Error as DatabaseError
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.services import patient_record_processing as parsing
 from app.services import patient_record_structure_storage as structures
@@ -29,7 +31,7 @@ QUEUE = 'arq:patient_record_facts'
 JOB_SECONDS = parsing.JOB_SECONDS
 
 
-def manifest(conn,version,*,pinned=None,_encoded=None):
+def manifest(conn,version,*,pinned=None,_encoded=None,mapping_version=None):
     run=parsing.bound_run(conn,version)
     if version.get('source_kind')=='mda_medcase':
         from app.services import patient_record_snapshots as his
@@ -40,7 +42,9 @@ def manifest(conn,version,*,pinned=None,_encoded=None):
     if not row or row['status']!='complete': return None,None,None
     # HIS snapshot_directory already checked this exact immutable artifact.
     if version.get('source_kind')!='mda_medcase': structures.read_artifact(row)
-    snapshot=dict(load_input(conn,version,row,**({'frozen':frozen,'directory':directory} if version.get('source_kind')=='mda_medcase' else {})))
+    snapshot=dict(load_input(conn,version,row,**({'frozen':frozen,'directory':directory,
+        'mapping_version':pinned.get('mapping_version') if pinned is not None else mapping_version}
+        if version.get('source_kind')=='mda_medcase' else {})))
     if pinned is None:
         selected=vocabulary.select_for_version(conn,version['version_id'])
         snapshot['terminology_context']=terms.freeze(selected['snapshot'],selected['identity'])
@@ -52,6 +56,13 @@ def manifest(conn,version,*,pinned=None,_encoded=None):
     else:
         # Historical generations keep their pre-S3 input and lexical behaviour.
         snapshot.pop('terminology_context',None)
+    if pinned and pinned.get('narrative_supplement'):
+        snapshot['narrative_supplement']=pinned['narrative_supplement']
+    if pinned is not None and pinned.get('mapping_version')=='mda-structured-facts/v2':
+        # Early v2 imports predate this provenance marker. Frozen verification
+        # must not inject a later metadata field and change their input hash.
+        if 'structured_fields_revision' not in pinned:snapshot.pop('structured_fields_revision',None)
+        else:snapshot['structured_fields_revision']=pinned['structured_fields_revision']
     serialized=facts.encode(snapshot)
     if _encoded is not None:_encoded.append(serialized)
     return row,facts.digest({'snapshot_hash':hashlib.sha256(serialized.encode()).hexdigest(),'version':version['version_id'],'run':run['parse_run_id'],
@@ -59,7 +70,7 @@ def manifest(conn,version,*,pinned=None,_encoded=None):
         'ruleset':facts.RULESET,'model':MODEL}),snapshot
 
 
-def load_input(conn,version,row,*,frozen=None,directory=None):
+def load_input(conn,version,row,*,frozen=None,directory=None,mapping_version=None):
     if version.get('source_kind')=='mda_medcase':
         from app.services import patient_record_snapshots as his
         from app.services.patient_record_his_mapping import MAPPING_VERSION
@@ -68,21 +79,22 @@ def load_input(conn,version,row,*,frozen=None,directory=None):
         if any(not d['document_id'].startswith(row['structure_id']+':') for d in directory['items']): raise ValueError('COVERAGE_INVALID')
         metadata=version['source_metadata_json']
         if isinstance(metadata,str): metadata=json.loads(metadata)
+        mapping_version=mapping_version or metadata.get('fact_mapping_version',MAPPING_VERSION)
         mode=metadata.get('processing_mode')
         if mode not in ('readable_only','full'): raise ValueError('PROCESSING_MODE_INVALID')
         owners={uid:d['document_id'] for d in directory['items'] for uid in d['unit_ids']}
         units=[]
         for u in frozen['units']:
             unit={**u,'source':{**u['source'],'locator':{**u['source']['locator'],'record_document_id':owners[u['unit_id']]}}}
-            if metadata.get('fact_mapping_version',MAPPING_VERSION)==MAPPING_VERSION:
+            if mapping_version==MAPPING_VERSION:
                 # Raw row JSON is already in details and the immutable original.
                 # Atoms use unit text/locator; retaining a second row copy here
                 # exhausted memory on the 128,754-detail acceptance case.
                 unit.pop('content',None)
             units.append(unit)
         return dict(version_id=version['version_id'],parse_run_id=row['parse_run_id'],structure_id=row['structure_id'],
-            source_kind='mda_medcase',mapping_version=metadata.get('fact_mapping_version',MAPPING_VERSION),processing_mode=mode,
-            **({'structured_fields_revision':'2026-10-14/1','unit_payload_policy':'text_locator_only/v1'} if metadata.get('fact_mapping_version',MAPPING_VERSION)==MAPPING_VERSION else {}),
+            source_kind='mda_medcase',mapping_version=mapping_version,processing_mode=mode,
+            **({'structured_fields_revision':'2026-10-14/1','unit_payload_policy':'text_locator_only/v1'} if mapping_version==MAPPING_VERSION else {}),
             **({'narrative_retry':metadata['narrative_retry']} if 'narrative_retry' in metadata else {}),
             manifest_ref=frozen['units'][0]['source']['locator']['manifest_sha256'] if frozen['units'] else his.digest(frozen['manifest']),
             source_manifest=frozen['manifest'],expected_detail_count=len(frozen['payload'].data),details=frozen['payload'].data,
@@ -110,28 +122,38 @@ def load_input(conn,version,row,*,frozen=None,directory=None):
             'documents':json.loads(row['result_json'])['items'],'failed_pages':snapshot['failed_pages']}
 
 
-def schedule(conn,version):
+def schedule(conn,version,*,preparation=None):
     if version.get('source_kind') == 'mda_medcase':
         live=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE',(version['version_id'],))
         if not live or live['status']!='active': return None
         version={**version,**live}
         if parsing.bound_run(conn,version)['parse_status']!='success': return None
     serialized=[]
-    row,digest,snapshot=manifest(conn,version,**({'_encoded':serialized} if version.get('source_kind')=='mda_medcase' else {}))
+    row,digest,snapshot=manifest(conn,version,**({'_encoded':serialized,
+        **({'mapping_version':json.loads(preparation['state_json'])['mapping_version']} if preparation else {})}
+        if version.get('source_kind')=='mda_medcase' else {}))
     if not row: return None
     existing=fetch_one(conn,'SELECT generation_id FROM encounter_fact_generations WHERE version_id=%s AND input_hash=%s',
                        (version['version_id'],digest))
-    if existing: return existing['generation_id']
+    if existing:
+        if preparation:
+            execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE generation_id=%s",(preparation['generation_id'],))
+        return existing['generation_id']
     work=facts.build_work(snapshot)
-    gid=uuid.uuid4().hex; now=utc_now_iso()
-    inserted=fetch_one(conn,"""INSERT INTO encounter_fact_generations
-        (generation_id,version_id,parse_run_id,structure_id,input_hash,ruleset,model_name,snapshot_json,created_at,updated_at)
-        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(version_id,input_hash) DO NOTHING RETURNING generation_id""",
-        (gid,version['version_id'],row['parse_run_id'],row['structure_id'],digest,facts.RULESET,MODEL,serialized[0] if serialized else facts.encode(snapshot),now,now))
-    if not inserted:
-        return fetch_one(conn,'SELECT generation_id FROM encounter_fact_generations WHERE version_id=%s AND input_hash=%s',
-                         (version['version_id'],digest))['generation_id']
-    if snapshot.get('source_kind')=='mda_medcase' and snapshot.get('mapping_version')=='mda-structured-facts/v2':
+    gid=preparation['generation_id'] if preparation else uuid.uuid4().hex; now=utc_now_iso()
+    if preparation:
+        execute(conn,'UPDATE encounter_fact_generations SET input_hash=%s,snapshot_json=%s WHERE generation_id=%s',
+            (digest,serialized[0],gid))
+    else:
+        inserted=fetch_one(conn,"""INSERT INTO encounter_fact_generations
+            (generation_id,version_id,parse_run_id,structure_id,input_hash,ruleset,model_name,snapshot_json,created_at,updated_at)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(version_id,input_hash) DO NOTHING RETURNING generation_id""",
+            (gid,version['version_id'],row['parse_run_id'],row['structure_id'],digest,facts.RULESET,MODEL,serialized[0] if serialized else facts.encode(snapshot),now,now))
+        if not inserted:
+            return fetch_one(conn,'SELECT generation_id FROM encounter_fact_generations WHERE version_id=%s AND input_hash=%s',
+                             (version['version_id'],digest))['generation_id']
+    from app.services.patient_record_his_mapping import MAPPING_VERSION
+    if snapshot.get('source_kind')=='mda_medcase' and snapshot.get('mapping_version')==MAPPING_VERSION:
         from app.services.patient_record_his_facts_publish import publish as publish_his
         publish_his(conn,version,gid,snapshot,work)
         execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE version_id=%s AND generation_id<>%s AND status IN ('pending','running','failed')",(version['version_id'],gid))
@@ -183,27 +205,56 @@ def schedule_version(conn,version_id):
     return schedule(conn,version)
 
 
+def preparation_filter():
+    # Published HIS generations carry the mapping in small coverage metadata;
+    # queued preparations carry it in state. Never parse the large snapshot here.
+    return """NOT EXISTS (SELECT 1 FROM encounter_fact_generations g
+        WHERE g.structure_id=s.structure_id AND g.version_id=v.version_id AND
+        ((v.source_kind='mda_medcase' AND COALESCE(g.state_json::jsonb->>'mapping_version',
+            g.coverage_json::jsonb->>'mapping_version')=%s) OR
+         (v.source_kind<>'mda_medcase' AND g.ruleset=%s)))"""
+
+
+def preparation_params():
+    from app.services.patient_record_his_mapping import MAPPING_VERSION
+    return (MAPPING_VERSION,facts.RULESET)
+
+
 def pending_versions(*, after=''):
     with jobs.dispatch_connection(get_conn) as conn:
         return jobs.scan(conn, """SELECT DISTINCT v.version_id FROM encounter_versions v
             JOIN patient_record_structures s ON s.version_id=v.version_id
                 AND s.parse_run_id=v.parse_run_id AND s.status='complete'
-            WHERE v.status='active' AND NOT EXISTS (SELECT 1 FROM encounter_fact_generations g
-                WHERE g.structure_id=s.structure_id AND g.ruleset=%s)""",
-            (facts.RULESET,), key='version_id', after=after)
+            WHERE v.status='active' AND """+preparation_filter(),
+            preparation_params(), key='version_id', after=after)
 
 
 def prepare_facts(version_id):
     with get_conn() as conn:
         version=jobs.locked_version(conn,version_id)
         if not version: return
-        # Recheck after the lock: a peer may have scheduled while this ID queued.
-        if not fetch_one(conn, """SELECT s.structure_id FROM patient_record_structures s
+        row=fetch_one(conn, """SELECT s.structure_id FROM patient_record_structures s
+            JOIN encounter_versions v ON v.version_id=s.version_id
             WHERE s.version_id=%s AND s.parse_run_id=%s AND s.status='complete'
-            AND NOT EXISTS (SELECT 1 FROM encounter_fact_generations g
-                WHERE g.structure_id=s.structure_id AND g.ruleset=%s)""",
-            (version_id,version['parse_run_id'],facts.RULESET)): return
-        schedule(conn,version)
+            AND """+preparation_filter(),
+            (version_id,version['parse_run_id'],*preparation_params()))
+        if not row:
+            from app.services.patient_record_his_supplement import prepare
+            prepare(conn,version,manifest)
+            conn.commit();return
+        if version.get('source_kind')=='mda_medcase':
+            # Reuse generation leases/attempts for heavy deterministic mapping.
+            # This committed small receipt survives child failure/timeout; a
+            # failed generation is not recreated on every dispatch round.
+            mapping_version=preparation_params()[0];now=utc_now_iso()
+            state=facts.encode({'his_mapping_preparation':True,'mapping_version':mapping_version})
+            digest=facts.digest(['his_mapping_preparation',version_id,version['parse_run_id'],row['structure_id'],mapping_version])
+            execute(conn,"""INSERT INTO encounter_fact_generations
+                (generation_id,version_id,parse_run_id,structure_id,input_hash,ruleset,model_name,snapshot_json,state_json,created_at,updated_at)
+                VALUES(%s,%s,%s,%s,%s,%s,%s,'{}',%s,%s,%s)
+                ON CONFLICT(version_id,input_hash) DO NOTHING""",
+                (uuid.uuid4().hex,version_id,version['parse_run_id'],row['structure_id'],digest,facts.RULESET,MODEL,state,now,now))
+        else: schedule(conn,version)
         conn.commit()
 
 
@@ -222,10 +273,14 @@ def pending(*, after=''):
 
 def claim(gid):
     with get_conn() as conn:
-        row=fetch_one(conn,"""SELECT g.generation_id FROM encounter_fact_generations g
+        row=fetch_one(conn,"""SELECT g.* FROM encounter_fact_generations g
             JOIN encounter_versions v ON v.version_id=g.version_id
             WHERE g.generation_id=%s AND v.status='active' FOR UPDATE OF g SKIP LOCKED""",(gid,))
         if not row: return None
+        if (json.loads(row['state_json']).get('supplement_revision') and row['status']=='running'
+                and row['lease_until']<time.time()):
+            from app.services.patient_record_his_supplement import recover_interrupted
+            recover_interrupted(conn,row);conn.commit();return None
         execute(conn,"""UPDATE encounter_fact_generations SET
             status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'pending' END,
             lease_token=NULL,error_code='FACT_WORKER_INTERRUPTED',updated_at=%s
@@ -319,7 +374,24 @@ def process_step(gid):
     job=claim(gid)
     if not job: return
     try:
+        if json.loads(job['state_json']).get('supplement_revision'):
+            from app.services.patient_record_his_supplement import process
+            process(job,get_conn,manifest,call_model)
+            return
         with get_conn() as conn:
+            if json.loads(job['state_json']).get('his_mapping_preparation'):
+                version=jobs.locked_version(conn,job['version_id'])
+                if not version:
+                    # A busy version has not consumed mapping work.
+                    execute(conn,"UPDATE encounter_fact_generations SET status='pending',attempts=attempts-1,lease_token=NULL WHERE generation_id=%s AND lease_token=%s",(gid,job['lease_token']))
+                    conn.commit();return
+                leased=fetch_one(conn,"SELECT generation_id FROM encounter_fact_generations WHERE generation_id=%s AND lease_token=%s AND status='running' AND lease_until>%s FOR UPDATE SKIP LOCKED",(gid,job['lease_token'],time.time()))
+                if not leased:return
+                if not schedule(conn,version,preparation=job):raise ValueError('COVERAGE_INVALID')
+                execute(conn,'UPDATE encounter_fact_generations SET lease_token=NULL WHERE generation_id=%s',(gid,))
+                # Publication, facts and pointer must all roll back on expiry.
+                if job['lease_until']<=time.time():raise ValueError('FACT_WORKER_INTERRUPTED')
+                conn.commit();return
             version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s',(job['version_id'],))
             _,digest,_=manifest(conn,version,pinned=json.loads(job['snapshot_json']))
             if digest!=job['input_hash']:
@@ -387,6 +459,17 @@ def process_step(gid):
         publish(job,cache=cache)
 
     except Exception as exc:
+        if json.loads(job['state_json']).get('supplement_revision'):
+            from app.services.patient_record_his_supplement import failed_state, _leased
+            with get_conn() as conn:
+                live=_leased(conn,job)
+                if live:
+                    state=json.loads(live['state_json']);code=failed_state(state,job['attempts'],exc=exc)
+                    execute(conn,"""UPDATE encounter_fact_generations SET status='failed',state_json=%s,
+                        error_code=%s,lease_token=NULL,updated_at=%s WHERE generation_id=%s""",
+                        (facts.encode(state),code,utc_now_iso(),gid))
+                    conn.commit()
+            return
         # Configuration errors fail at once (the published batch stays current);
         # other step errors retry, since claim counts consecutive attempts.
         quota_error=find_quota_error(exc)
@@ -406,7 +489,7 @@ def progress(conn,run):
     counts=fetch_one(conn,"""SELECT count(*) AS total,count(*) FILTER(WHERE status<>'pending') AS completed,
         count(*) FILTER(WHERE status='failed') AS failed FROM encounter_fact_work_items WHERE generation_id=%s""",(row['generation_id'],))
     coverage=json.loads(row['coverage_json'] or '{}')
-    if coverage.get('mapping_version')=='mda-structured-facts/v2':
+    if coverage.get('mapping_version')=='mda-structured-facts/v2' and not coverage.get('narrative_supplement'):
         counts={'total':coverage['expected_detail_count'],'completed':coverage['accounted_details'],'failed':0}
     return {'status':row['status'],'label':'整理分类信息','error_code':row['error_code'],**counts}
 
@@ -443,7 +526,16 @@ def summary(conn,version,run):
             from app.services.patient_record_snapshots import load_snapshot
             load_snapshot(conn,version)
             extra['can_organize_narrative']=False
-            extra['narrative_status']='complete'
+            coverage=json.loads(row['coverage_json'])
+            extra['narrative_status']=coverage.get('narrative_status',
+                'partial' if stage['status']=='failed' else 'running' if stage['status'] in ('pending','running') else 'not_started')
+            if extra['narrative_status']=='not_started':
+                from app.services.patient_record_his_supplement import REVISION
+                skipped=fetch_one(conn,"""SELECT generation_id FROM encounter_fact_generations
+                    WHERE version_id=%s AND structure_id=%s AND state_json::jsonb->>'supplement_revision'=%s
+                    AND state_json::jsonb->>'decision'='no_missing_dimensions_or_narrative'""",
+                    (version['version_id'],row['structure_id'],REVISION))
+                if skipped:extra['narrative_status']='complete'
         if row and version.get('encounter_id') and not deterministic:
             from app.services.patient_record_medication_service import compute_medication_list
             from app.services.patient_record_medication_projection import catalog_from_text
@@ -493,13 +585,25 @@ async def run_facts(ctx,gid):
     await jobs.run_child(process_step,(gid,),seconds=ctx.get('record_job_seconds',JOB_SECONDS))
 
 
+def pending_narrative_versions(*,after=''):
+    from app.services.patient_record_his_supplement import pending_versions
+    return pending_versions(get_conn,after=after)
+
+
 async def dispatch(ctx):
-    try:
-        await jobs.enqueue_scan(ctx,pending_versions,cursor='facts_versions_after',key='version_id',
-            function='run_schedule_facts',queue=QUEUE,prefix='patient-facts-schedule:')
-        await jobs.enqueue_scan(ctx,pending,cursor='facts_generations_after',key='generation_id',
-            function='run_facts',queue=QUEUE,prefix='patient-facts:')
-    except UndefinedTable: return
+    for scan,cursor,key,function,prefix in (
+        (pending_versions,'facts_versions_after','version_id','run_schedule_facts','patient-facts-schedule:'),
+        (pending_narrative_versions,'facts_narrative_after','version_id','run_schedule_facts','patient-facts-schedule:'),
+        (pending,'facts_generations_after','generation_id','run_facts','patient-facts:')):
+        try:
+            await jobs.enqueue_scan(ctx,scan,cursor=cursor,key=key,function=function,queue=QUEUE,prefix=prefix)
+        except UndefinedTable:
+            # Bootstrap without these tables remains a silent no-op per scan.
+            continue
+        except DatabaseError as exc:
+            # Exception bodies may contain SQL parameters; log metadata only.
+            logging.getLogger(__name__).warning('Fact dispatch scan skipped: scan=%s error_type=%s sqlstate=%s',
+                cursor,type(exc).__name__,exc.sqlstate)
 
 
 def main():

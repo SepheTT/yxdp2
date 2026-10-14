@@ -1,0 +1,464 @@
+[
+  {
+    "scene": "h2000",
+    "session_id": "f90f530d-c938-4236-9978-04e141927c47",
+    "qa_run_id": "529d6eef-12db-4012-8d6f-e59c3cbd56df",
+    "generation_id": "8801702554dc4058b421b2db9c042a8e",
+    "status": "partial",
+    "publication": "published_with_notice",
+    "semantic": "partial",
+    "elapsed_seconds": 31.772,
+    "answer_chars": 136,
+    "has_answer_body": true,
+    "inline_unverified_count": 0,
+    "publication_issue_count": 3,
+    "review_failure_count": 0,
+    "source_count": 1,
+    "fact_count": 1,
+    "computed_count": 0,
+    "matched_platform_displays": 0,
+    "step_statuses": [
+      {
+        "role": "generation",
+        "status": "completed",
+        "elapsed_seconds": 2.086412207921967
+      },
+      {
+        "role": "generation",
+        "status": "completed",
+        "elapsed_seconds": 4.744941416895017
+      },
+      {
+        "role": "semantic_review",
+        "status": "completed",
+        "elapsed_seconds": 8.171974249882624
+      },
+      {
+        "role": "revision",
+        "status": "completed",
+        "elapsed_seconds": 5.169927082955837
+      },
+      {
+        "role": "semantic_recheck",
+        "status": "completed",
+        "elapsed_seconds": 7.466461374890059
+      }
+    ],
+    "review_batches": [],
+    "review_verdicts": [
+      {
+        "evidence_unit_refs": [
+          "S1"
+        ],
+        "segment_id": "segment-1",
+        "verdict": "supported"
+      }
+    ],
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 5,
+        "prompt_tokens": 25398,
+        "completion_tokens": 972,
+        "total_tokens": 26370
+      }
+    ],
+    "segment_count": 1,
+    "medications": [
+      {
+        "name": "注射用头孢哌酮钠舒巴坦钠",
+        "entry_id": "0ab4d90304ad635dd7bfbedf",
+        "classification": "undetermined",
+        "fact_id": "m_0ab4d90304ad635dd7bfbedf",
+        "citations": [
+          "S1"
+        ],
+        "mentioned": true,
+        "matching_segments": [
+          "segment-1"
+        ],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      }
+    ],
+    "calculations": [
+      {
+        "status": "missing",
+        "fact_id": "calc_b72ff844388c26581fb49fd0",
+        "entry_id": "0ab4d90304ad635dd7bfbedf",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      }
+    ],
+    "segment_matches": [
+      {
+        "segment_id": "segment-1",
+        "chars": 136,
+        "citation_refs": [
+          "S1",
+          "S1"
+        ],
+        "medication_names": [
+          "注射用头孢哌酮钠舒巴坦钠"
+        ],
+        "contains_gap_statement": true,
+        "contains_order_not_administration_notice": false
+      }
+    ],
+    "safe_revision_error_codes": [],
+    "matched_platform_displays_ignoring_markdown_spaces": 0,
+    "matched_platform_displays_ignoring_markdown_only": 0,
+    "answer_numeric_durations": [],
+    "revision_citation": {
+      "formats": {
+        "canonical": 2,
+        "other": 0,
+        "page": 0,
+        "range": 0
+      },
+      "frozen_normalization": true,
+      "syntax_gate": "passed"
+    },
+    "failure_kind": null,
+    "actual_generator_fact_count": 0,
+    "runtime_code_stage": "question_selected_facts",
+    "generation_input_bytes": [
+      15815,
+      17614
+    ],
+    "lookup_queries_ids": [
+      [],
+      []
+    ],
+    "fact_audits": [
+      {
+        "facts": 0,
+        "selection_policy": "question_selected_facts/v1",
+        "medication_coverage": {
+          "category_complete": false,
+          "complete": false,
+          "delivered_count": 0,
+          "enumerated_count": 49,
+          "index_complete": false,
+          "target_count": 0,
+          "target_facts_complete": true
+        },
+        "lookup_requested_ids": null,
+        "lookup_delivered_ids": null
+      },
+      {
+        "facts": 1,
+        "selection_policy": "question_selected_facts/v1",
+        "medication_coverage": {
+          "category_complete": false,
+          "complete": false,
+          "delivered_count": 1,
+          "enumerated_count": 49,
+          "index_complete": false,
+          "target_count": 0,
+          "target_facts_complete": true
+        },
+        "lookup_requested_ids": [
+          "0ab4d90304ad635dd7bfbedf"
+        ],
+        "lookup_delivered_ids": [
+          "0ab4d90304ad635dd7bfbedf"
+        ]
+      }
+    ],
+    "review_batch_call_count": 2,
+    "first_delivery_bytes": 15815,
+    "first_delivery_fraction": 0.1647,
+    "unsupported_or_unknown_segment_count": 0,
+    "global_publication_issue_count": 3,
+    "canonical_lookup_ids": [
+      [
+        "0ab4d90304ad635dd7bfbedf"
+      ]
+    ],
+    "negative_class_claims_blocked": [],
+    "first_index_rows": 41,
+    "first_excluded_rows": 8,
+    "last_generator_fact_count": 1,
+    "model_visible_index_coverage_complete": false
+  },
+  {
+    "scene": "pdf_s4",
+    "session_id": "6622fc7a-15f2-4b54-9846-a16c6384cc33",
+    "qa_run_id": "70026309-57c9-4a51-aacb-eb714675aa3b",
+    "generation_id": "e32dc15e6203486ab3f52c77312e910c",
+    "status": "partial",
+    "publication": "verified",
+    "semantic": "passed",
+    "elapsed_seconds": 32.555,
+    "answer_chars": 560,
+    "has_answer_body": true,
+    "inline_unverified_count": 0,
+    "publication_issue_count": 0,
+    "review_failure_count": 0,
+    "source_count": 3,
+    "fact_count": 2,
+    "computed_count": 1,
+    "matched_platform_displays": 0,
+    "step_statuses": [
+      {
+        "role": "generation",
+        "status": "completed",
+        "elapsed_seconds": 2.0559782090131193
+      },
+      {
+        "role": "generation",
+        "status": "completed",
+        "elapsed_seconds": 8.75289195892401
+      },
+      {
+        "role": "semantic_review",
+        "status": "completed",
+        "elapsed_seconds": 9.493981084087864
+      }
+    ],
+    "review_batches": [],
+    "review_verdicts": [
+      {
+        "evidence_unit_refs": [
+          "S2"
+        ],
+        "segment_id": "segment-1",
+        "verdict": "supported"
+      },
+      {
+        "evidence_unit_refs": [
+          "S1"
+        ],
+        "segment_id": "segment-2",
+        "verdict": "supported"
+      },
+      {
+        "evidence_unit_refs": [
+          "S1",
+          "S2"
+        ],
+        "segment_id": "segment-3",
+        "verdict": "supported"
+      }
+    ],
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 3,
+        "prompt_tokens": 14223,
+        "completion_tokens": 855,
+        "total_tokens": 15078
+      }
+    ],
+    "segment_count": 3,
+    "medications": [
+      {
+        "name": "注射用头孢噻肟钠（国采）",
+        "start_time": "2026-02-26 09:00",
+        "stop_time": "2026-02-28 08:28",
+        "entry_id": "dfd8bc86de2d41c67fa36cc0",
+        "classification": "drug",
+        "fact_id": "m_dfd8bc86de2d41c67fa36cc0",
+        "citations": [
+          "S1"
+        ],
+        "mentioned": true,
+        "matching_segments": [
+          "segment-1"
+        ],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "注射用头孢噻肟钠（国采）",
+        "start_time": "2026-02-25 14:13",
+        "entry_id": "7ee31afcdbdde4585e8cfcb9",
+        "classification": "drug",
+        "fact_id": "m_7ee31afcdbdde4585e8cfcb9",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": true,
+        "matching_segments": [
+          "segment-1"
+        ],
+        "start_time_in_matching_segment": true,
+        "stop_time_in_matching_segment": false
+      }
+    ],
+    "calculations": [
+      {
+        "status": "computed",
+        "display": "47.5 小时（跨 2 个日期）",
+        "fact_id": "calc_d4f032b1b638178872f09de5",
+        "entry_id": "dfd8bc86de2d41c67fa36cc0",
+        "fact_ids": [
+          "m_dfd8bc86de2d41c67fa36cc0"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S1"
+        ],
+        "start": "2026-02-26 09:00",
+        "stop": "2026-02-28 08:28",
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "missing": [],
+        "display_with_bound_refs_in_segment": true,
+        "endpoints_and_display_bound_in_segment": true,
+        "display_normalized_in_answer": true,
+        "endpoint_start_in_answer": true,
+        "endpoint_stop_in_answer": true,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_8589f3df24e2155c30e34cb9",
+        "entry_id": "7ee31afcdbdde4585e8cfcb9",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      }
+    ],
+    "segment_matches": [
+      {
+        "segment_id": "segment-1",
+        "chars": 186,
+        "citation_refs": [
+          "S2",
+          "S2",
+          "S2"
+        ],
+        "medication_names": [
+          "注射用头孢噻肟钠（国采）",
+          "注射用头孢噻肟钠（国采）"
+        ],
+        "contains_gap_statement": false,
+        "contains_order_not_administration_notice": false
+      },
+      {
+        "segment_id": "segment-2",
+        "chars": 234,
+        "citation_refs": [
+          "S1",
+          "S1",
+          "S1",
+          "S1"
+        ],
+        "medication_names": [],
+        "contains_gap_statement": false,
+        "contains_order_not_administration_notice": true
+      },
+      {
+        "segment_id": "segment-3",
+        "chars": 140,
+        "citation_refs": [
+          "S1",
+          "S2"
+        ],
+        "medication_names": [],
+        "contains_gap_statement": true,
+        "contains_order_not_administration_notice": false
+      }
+    ],
+    "safe_revision_error_codes": [],
+    "matched_platform_displays_ignoring_markdown_spaces": 1,
+    "matched_platform_displays_ignoring_markdown_only": 1,
+    "answer_numeric_durations": [
+      "47.5 小时",
+      "2 个日期"
+    ],
+    "revision_citation": null,
+    "failure_kind": null,
+    "actual_generator_fact_count": 0,
+    "runtime_code_stage": "question_selected_facts",
+    "generation_input_bytes": [
+      10166,
+      19265
+    ],
+    "lookup_queries_ids": [
+      [],
+      []
+    ],
+    "fact_audits": [
+      {
+        "facts": 0,
+        "selection_policy": "question_selected_facts/v1",
+        "medication_coverage": {
+          "category_complete": false,
+          "complete": false,
+          "delivered_count": 0,
+          "enumerated_count": 10,
+          "index_complete": false,
+          "target_count": 0,
+          "target_facts_complete": true
+        },
+        "lookup_requested_ids": null,
+        "lookup_delivered_ids": null
+      },
+      {
+        "facts": 2,
+        "selection_policy": "question_selected_facts/v1",
+        "medication_coverage": {
+          "category_complete": false,
+          "complete": false,
+          "delivered_count": 2,
+          "enumerated_count": 10,
+          "index_complete": false,
+          "target_count": 0,
+          "target_facts_complete": true
+        },
+        "lookup_requested_ids": [
+          "7ee31afcdbdde4585e8cfcb9",
+          "dfd8bc86de2d41c67fa36cc0"
+        ],
+        "lookup_delivered_ids": [
+          "7ee31afcdbdde4585e8cfcb9",
+          "dfd8bc86de2d41c67fa36cc0"
+        ]
+      }
+    ],
+    "review_batch_call_count": 1,
+    "first_delivery_bytes": 10166,
+    "first_delivery_fraction": 0.1059,
+    "unsupported_or_unknown_segment_count": 0,
+    "global_publication_issue_count": 0,
+    "canonical_lookup_ids": [
+      [
+        "7ee31afcdbdde4585e8cfcb9",
+        "dfd8bc86de2d41c67fa36cc0"
+      ]
+    ],
+    "negative_class_claims_blocked": [],
+    "first_index_rows": 10,
+    "first_excluded_rows": 0,
+    "last_generator_fact_count": 2,
+    "model_visible_index_coverage_complete": false
+  }
+]
