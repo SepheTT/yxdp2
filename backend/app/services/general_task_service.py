@@ -2494,7 +2494,7 @@ def _sanitize_artifacts(artifacts: list[dict]) -> list[dict]:
     ]
 
 
-def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = False) -> Optional[dict]:
+def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = False, include_scheduled: bool = False) -> Optional[dict]:
     """Retrieve a general task run by run_id."""
     row = fetch_one(
         conn,
@@ -2524,9 +2524,11 @@ def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = Fals
           AND srv.runner_scope = 'general'
           AND (srv.run_purpose = 'production_review' OR
                (%s AND srv.run_purpose = 'pinned_skill_chat'
+                AND gr.runtime_origin = 'internal' AND gr.external_run_id IS NULL) OR
+               (%s AND srv.run_purpose = 'scheduled_task' AND gr.scheduled_task_id IS NOT NULL
                 AND gr.runtime_origin = 'internal' AND gr.external_run_id IS NULL))
         """,
-        (run_id, include_pinned_chat),
+        (run_id, include_pinned_chat, include_scheduled),
     )
     if not row:
         return None

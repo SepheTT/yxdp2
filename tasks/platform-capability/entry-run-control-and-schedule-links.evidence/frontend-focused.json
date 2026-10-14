@@ -1,0 +1,26 @@
+[
+  {
+    "file": "src/components/skill-run/RunControls.dom.test.tsx",
+    "exit": 0,
+    "tests": 8,
+    "skipped": 0
+  },
+  {
+    "file": "tests/entry-audit/home-scheduler.dom.test.tsx",
+    "exit": 0,
+    "tests": 17,
+    "skipped": 0
+  },
+  {
+    "file": "src/components/skill-run/SkillRunDetailPage.summary.dom.test.tsx",
+    "exit": 0,
+    "tests": 12,
+    "skipped": 0
+  },
+  {
+    "file": "src/lib/skill-studio-navigation.test.ts",
+    "exit": 0,
+    "tests": 16,
+    "skipped": 0
+  }
+]

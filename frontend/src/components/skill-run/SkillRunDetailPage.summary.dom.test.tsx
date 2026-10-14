@@ -34,7 +34,7 @@ mock("next/link", { __esModule: true, default: React.forwardRef<HTMLAnchorElemen
   ({ children, ...props }, ref) => <a ref={ref} {...props}>{children}</a>,
 ) });
 mock("@/components/layout/header", { Header: () => <header /> });
-mock("@/components/review-detail/ReviewDetailPageView", { ReviewDetailPageView: () => <div data-testid="case-detail" /> });
+mock("@/components/review-detail/ReviewDetailPageView", { ReviewDetailPageView: ({runControls}: any) => <div data-testid="case-detail">{runControls}</div> });
 mock("@/components/skill-run/ChartQc0603ResultPanel", { ChartQc0603ResultPanel: () => <div /> });
 
 const batchDetail = batchDetailFixture as SkillRunDetail;
@@ -66,6 +66,7 @@ mock("@/lib/api", { ...realApi,
     artifactDownloads.push({ runId, path, name });
     if (artifactDownloadError) throw new Error("文件下载失败");
   },
+  getSkillRunControls: async () => ({ status: detail.status, can_stop: false, can_rerun: false, stop_requested: false }),
   getUnifiedSkillRunDetail: async (runId: string) => { assert.equal(runId, detail.run_id); return detail; },
   getUnifiedSkillRunProgress: async () => ({ events: [], event_count: 0, technical_access: false }),
   getFeatureFlagsResult: async () => ({ flags: flagsAvailable ? { execution_view_v1: executionViewEnabled } : {} }),
@@ -215,6 +216,7 @@ void (async () => {
   const view = render(<SkillRunDetailPage runId={detail.run_id} />);
   await waitFor(() => assert.ok(view.queryByTestId("case-detail")));
   assert.equal(view.queryByTestId("batch-check-summary"), null);
+  assert.ok(view.getByRole("region", {name:"运行操作"}));
   cleanup();
   console.log("PASS case run: existing case detail retained");
   console.log("SkillRunDetailPage summary DOM: 12 scenarios passed");
