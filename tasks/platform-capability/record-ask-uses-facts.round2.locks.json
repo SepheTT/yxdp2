@@ -1,0 +1,59 @@
+{
+  "sample_interval_seconds": 0.1,
+  "samples": 2283,
+  "first_epoch": 1791975042.4308312,
+  "last_epoch": 1791975282.330909,
+  "blocking_observations": 0,
+  "holder_83985": [
+    {
+      "pid": 83985,
+      "application_name": "",
+      "state": "idle in transaction",
+      "xact_seconds": 243.620758,
+      "blocking_pids": [],
+      "locktype": "relation",
+      "mode": "AccessShareLock",
+      "granted": true,
+      "relation": "document_parse_runs",
+      "first_observed_epoch": 1791975042.4308312,
+      "last_observed_epoch": 1791975282.330909,
+      "max_xact_seconds": 243.620758
+    },
+    {
+      "pid": 83985,
+      "application_name": "",
+      "state": "idle in transaction",
+      "xact_seconds": 243.620778,
+      "blocking_pids": [],
+      "locktype": "relation",
+      "mode": "RowShareLock",
+      "granted": true,
+      "relation": "encounter_versions",
+      "first_observed_epoch": 1791975042.4308312,
+      "last_observed_epoch": 1791975282.330909,
+      "max_xact_seconds": 243.620778
+    },
+    {
+      "pid": 83985,
+      "application_name": "",
+      "state": "idle in transaction",
+      "xact_seconds": 243.62085,
+      "blocking_pids": [],
+      "locktype": "relation",
+      "mode": "AccessShareLock",
+      "granted": true,
+      "relation": "encounter_versions",
+      "first_observed_epoch": 1791975042.4308312,
+      "last_observed_epoch": 1791975282.330909,
+      "max_xact_seconds": 243.62085
+    }
+  ],
+  "worker_task_envelopes": [
+    "18:49:25:  14.02s → patient-sourceqa-schedule:5d9a8e1a-d759-48f0-a8b6-15d53c12243e:run_schedule_sourceqa_index('5d9a8e1a-d759-48f0-a8b6-15d53c12243e') delayed=14.02s",
+    "18:50:37:  72.67s ← patient-sourceqa-schedule:5d9a8e1a-d759-48f0-a8b6-15d53c12243e:run_schedule_sourceqa_index ● ",
+    "18:50:38:   0.47s → patient-sourceqa-index:5d9a8e1a-d759-48f0-a8b6-15d53c12243e:run_sourceqa_index('5d9a8e1a-d759-48f0-a8b6-15d53c12243e')",
+    "19:00:16:   6.51s → patient-sourceqa-schedule:5d9a8e1a-d759-48f0-a8b6-15d53c12243e:run_schedule_sourceqa_index('5d9a8e1a-d759-48f0-a8b6-15d53c12243e') delayed=6.51s",
+    "19:00:16:   0.41s ← patient-sourceqa-schedule:5d9a8e1a-d759-48f0-a8b6-15d53c12243e:run_schedule_sourceqa_index ● "
+  ],
+  "attribution": "Time correlation only; no observed blocker for PDF s4. First-round log predates restart and is unavailable."
+}

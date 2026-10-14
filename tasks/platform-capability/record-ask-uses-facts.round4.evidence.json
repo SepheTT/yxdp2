@@ -1,0 +1,2146 @@
+[
+  {
+    "scene": "h2000",
+    "session_id": "ba6baa4e-44d2-4283-a3ee-26826dd2556e",
+    "qa_run_id": "e3e96041-2661-46ea-8e9e-ea830cb8cae4",
+    "generation_id": "8801702554dc4058b421b2db9c042a8e",
+    "status": "failed",
+    "publication": "withheld",
+    "semantic": "not_performed",
+    "elapsed_seconds": 12.807,
+    "answer_chars": 0,
+    "has_answer_body": false,
+    "inline_unverified_count": 0,
+    "publication_issue_count": 0,
+    "review_failure_count": 0,
+    "source_count": 70,
+    "fact_count": 49,
+    "computed_count": 4,
+    "matched_platform_displays": 0,
+    "step_statuses": [
+      {
+        "role": "answerability",
+        "status": "completed",
+        "elapsed_seconds": 3.933762958040461,
+        "error": null,
+        "invalid_reason": null
+      }
+    ],
+    "review_batches": [],
+    "review_verdicts": [],
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 1,
+        "prompt_tokens": 3249,
+        "completion_tokens": 186,
+        "total_tokens": 3435
+      }
+    ],
+    "segment_count": 0,
+    "medications": [
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "4bdb9e86d6411b4bb5b0786a",
+        "classification": "drug",
+        "fact_id": "m_4bdb9e86d6411b4bb5b0786a",
+        "citations": [
+          "S1"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "丁苯酞氯化钠注射液",
+        "start_time": "2026-08-14",
+        "stop_time": "2026-08-20",
+        "entry_id": "a4a823fdf7ea1bf73a9510d5",
+        "classification": "drug",
+        "fact_id": "m_a4a823fdf7ea1bf73a9510d5",
+        "citations": [
+          "S2"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "丁苯酞氯化钠注射液",
+        "entry_id": "4e724a68d3cca27e7fb0b9a3",
+        "classification": "drug",
+        "fact_id": "m_4e724a68d3cca27e7fb0b9a3",
+        "citations": [
+          "S3",
+          "S4"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "甘露醇注射液",
+        "entry_id": "0c85036252df29d68214ccce",
+        "classification": "drug",
+        "fact_id": "m_0c85036252df29d68214ccce",
+        "citations": [
+          "S5",
+          "S6"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "d0b1f81ac8ba6b53039ef010",
+        "classification": "drug",
+        "fact_id": "m_d0b1f81ac8ba6b53039ef010",
+        "citations": [
+          "S7",
+          "S8"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "维生素C注射液",
+        "entry_id": "8e6cee0dc41b0c610e9ecfb1",
+        "classification": "drug",
+        "fact_id": "m_8e6cee0dc41b0c610e9ecfb1",
+        "citations": [
+          "S9"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "a25e1ab5ede397ddca37cc25",
+        "classification": "drug",
+        "fact_id": "m_a25e1ab5ede397ddca37cc25",
+        "citations": [
+          "S10",
+          "S11"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "f6e3a18fbac58a651ef0cac7",
+        "classification": "drug",
+        "fact_id": "m_f6e3a18fbac58a651ef0cac7",
+        "citations": [
+          "S12",
+          "S13"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "依达拉奉注射液",
+        "start_time": "2026-08-14",
+        "stop_time": "2026-08-25",
+        "entry_id": "af5bfba4d54ca68bfbb5921b",
+        "classification": "drug",
+        "fact_id": "m_af5bfba4d54ca68bfbb5921b",
+        "citations": [
+          "S14"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "那屈肝素钙注射液",
+        "start_time": "2026-08-14",
+        "stop_time": "2026-08-25",
+        "entry_id": "82fb805089cba36b598a4355",
+        "classification": "drug",
+        "fact_id": "m_82fb805089cba36b598a4355",
+        "citations": [
+          "S15"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "3aafea354aeceba837e33fd4",
+        "classification": "drug",
+        "fact_id": "m_3aafea354aeceba837e33fd4",
+        "citations": [
+          "S16",
+          "S17"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "依达拉奉注射液",
+        "entry_id": "c9366e3606a7cdf52994e463",
+        "classification": "drug",
+        "fact_id": "m_c9366e3606a7cdf52994e463",
+        "citations": [
+          "S18"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "bb2d7f0cbedc889530f1745e",
+        "classification": "drug",
+        "fact_id": "m_bb2d7f0cbedc889530f1745e",
+        "citations": [
+          "S19",
+          "S20"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "葡萄糖氯化钠注射液",
+        "entry_id": "2804d5b08724e110ad4e8a25",
+        "classification": "drug",
+        "fact_id": "m_2804d5b08724e110ad4e8a25",
+        "citations": [
+          "S21"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "51dde2b5b4c71af44cae177c",
+        "classification": "drug",
+        "fact_id": "m_51dde2b5b4c71af44cae177c",
+        "citations": [
+          "S22",
+          "S23"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "902d94317e46310aa3d878e3",
+        "classification": "drug",
+        "fact_id": "m_902d94317e46310aa3d878e3",
+        "citations": [
+          "S24",
+          "S25"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "海博麦布片",
+        "entry_id": "ecdee83a682e19d5eb4b64f8",
+        "classification": "drug",
+        "fact_id": "m_ecdee83a682e19d5eb4b64f8",
+        "citations": [
+          "S26"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "6138765d7ea53a173c5e1ce2",
+        "classification": "drug",
+        "fact_id": "m_6138765d7ea53a173c5e1ce2",
+        "citations": [
+          "S27",
+          "S28"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "那屈肝素钙注射液",
+        "entry_id": "385d1df5a47f94010282f99d",
+        "classification": "drug",
+        "fact_id": "m_385d1df5a47f94010282f99d",
+        "citations": [
+          "S29",
+          "S30"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "中/长链脂肪乳注射液",
+        "entry_id": "d82a35b6986f380839d21891",
+        "classification": "drug",
+        "fact_id": "m_d82a35b6986f380839d21891",
+        "citations": [
+          "S31"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "盐酸倍他司汀注射液",
+        "entry_id": "2e860b36b4f78ad4c4455da6",
+        "classification": "drug",
+        "fact_id": "m_2e860b36b4f78ad4c4455da6",
+        "citations": [
+          "S32"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "依达拉奉注射液",
+        "entry_id": "e549205e3b2626948bc0f338",
+        "classification": "drug",
+        "fact_id": "m_e549205e3b2626948bc0f338",
+        "citations": [
+          "S33"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "氯化钾注射液",
+        "entry_id": "30f881510cfdd2164b68ef94",
+        "classification": "drug",
+        "fact_id": "m_30f881510cfdd2164b68ef94",
+        "citations": [
+          "S34"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "维生素B6注射液",
+        "entry_id": "a430e02d245fdd121039678e",
+        "classification": "drug",
+        "fact_id": "m_a430e02d245fdd121039678e",
+        "citations": [
+          "S35"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "0.9%氯化钠注射液",
+        "entry_id": "a173a7d076ab52ee9d243af6",
+        "classification": "undetermined",
+        "fact_id": "m_a173a7d076ab52ee9d243af6",
+        "citations": [
+          "S36"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "0.9%氯化钠注射液",
+        "entry_id": "f2eada6a561260c4697682de",
+        "classification": "undetermined",
+        "fact_id": "m_f2eada6a561260c4697682de",
+        "citations": [
+          "S37",
+          "S38"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "15%氯化钾注射液",
+        "entry_id": "4609cd050f3441608350f72b",
+        "classification": "undetermined",
+        "fact_id": "m_4609cd050f3441608350f72b",
+        "citations": [
+          "S39",
+          "S40"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "15%氯化钾注射液",
+        "entry_id": "ef8f1e804090f696779d5a37",
+        "classification": "undetermined",
+        "fact_id": "m_ef8f1e804090f696779d5a37",
+        "citations": [
+          "S41",
+          "S42"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "0.9%氯化钠注射液",
+        "entry_id": "8acaa53643b95e86fff66c50",
+        "classification": "undetermined",
+        "fact_id": "m_8acaa53643b95e86fff66c50",
+        "citations": [
+          "S43"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "15%氯化钾注射液",
+        "entry_id": "aa1e769005e86082f9185eac",
+        "classification": "undetermined",
+        "fact_id": "m_aa1e769005e86082f9185eac",
+        "citations": [
+          "S44",
+          "S45"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "注射用复方维生素（3）",
+        "entry_id": "9f6fe1bc38ddb57f75b6264f",
+        "classification": "undetermined",
+        "fact_id": "m_9f6fe1bc38ddb57f75b6264f",
+        "citations": [
+          "S46"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "15%氯化钾注射液",
+        "entry_id": "74417dfd839e94b90fbbec1d",
+        "classification": "undetermined",
+        "fact_id": "m_74417dfd839e94b90fbbec1d",
+        "citations": [
+          "S47",
+          "S48"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "15%氯化钾注射液",
+        "entry_id": "df08588d4e89dd3038bb090c",
+        "classification": "undetermined",
+        "fact_id": "m_df08588d4e89dd3038bb090c",
+        "citations": [
+          "S49",
+          "S50"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "15%氯化钾注射液",
+        "entry_id": "e59fcae0bf4a6910016823fe",
+        "classification": "undetermined",
+        "fact_id": "m_e59fcae0bf4a6910016823fe",
+        "citations": [
+          "S51",
+          "S52"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "15%氯化钾注射液",
+        "entry_id": "662530056ed19897bd6f5853",
+        "classification": "undetermined",
+        "fact_id": "m_662530056ed19897bd6f5853",
+        "citations": [
+          "S53",
+          "S54"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "15%氯化钾注射液",
+        "entry_id": "8af1af96e6ba146122ad9983",
+        "classification": "undetermined",
+        "fact_id": "m_8af1af96e6ba146122ad9983",
+        "citations": [
+          "S55"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "15%氯化钾注射液",
+        "entry_id": "acb1eb5e82409a3063ac07f0",
+        "classification": "undetermined",
+        "fact_id": "m_acb1eb5e82409a3063ac07f0",
+        "citations": [
+          "S56",
+          "S57"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "注射用头孢哌酮钠舒巴坦钠",
+        "entry_id": "0ab4d90304ad635dd7bfbedf",
+        "classification": "undetermined",
+        "fact_id": "m_0ab4d90304ad635dd7bfbedf",
+        "citations": [
+          "S58"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "0.9%氯化钠注射液",
+        "start_time": "2026-08-14",
+        "stop_time": "2026-08-25",
+        "entry_id": "ddea0b9f39a2d98483c88b16",
+        "classification": "undetermined",
+        "fact_id": "m_ddea0b9f39a2d98483c88b16",
+        "citations": [
+          "S59"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "0.9%氯化钠注射液",
+        "entry_id": "123e0bfb35732253f4019873",
+        "classification": "undetermined",
+        "fact_id": "m_123e0bfb35732253f4019873",
+        "citations": [
+          "S60",
+          "S61"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "0.9%氯化钠注射液",
+        "entry_id": "a6b7dfd43a99692fd5dd5918",
+        "classification": "undetermined",
+        "fact_id": "m_a6b7dfd43a99692fd5dd5918",
+        "citations": [
+          "S62"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "依折麦布片",
+        "entry_id": "de3fdc95c6599e84a2acde22",
+        "classification": "drug",
+        "fact_id": "m_de3fdc95c6599e84a2acde22",
+        "citations": [
+          "S63"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "阿托伐他汀钙片",
+        "entry_id": "8086a09420a1338f99ee8dad",
+        "classification": "drug",
+        "fact_id": "m_8086a09420a1338f99ee8dad",
+        "citations": [
+          "S64"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "呋塞米注射液",
+        "entry_id": "c1f93c878ccbf5622ff8b594",
+        "classification": "drug",
+        "fact_id": "m_c1f93c878ccbf5622ff8b594",
+        "citations": [
+          "S65"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "地塞米松磷酸钠注射液",
+        "entry_id": "a9710e43488ac430f1fe8c36",
+        "classification": "drug",
+        "fact_id": "m_a9710e43488ac430f1fe8c36",
+        "citations": [
+          "S66"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "利伐沙班片",
+        "entry_id": "ee63636c4a640e9e6e7c7432",
+        "classification": "drug",
+        "fact_id": "m_ee63636c4a640e9e6e7c7432",
+        "citations": [
+          "S67"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "盐酸利多卡因注射液",
+        "entry_id": "cc8e9cdb8589210ca56adbce",
+        "classification": "undetermined",
+        "fact_id": "m_cc8e9cdb8589210ca56adbce",
+        "citations": [
+          "S68"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "琥珀酸美托洛尔缓释片",
+        "entry_id": "c8f00ae74fd8fe9a4d39050e",
+        "classification": "undetermined",
+        "fact_id": "m_c8f00ae74fd8fe9a4d39050e",
+        "citations": [
+          "S69"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "雷贝拉唑钠肠溶片",
+        "entry_id": "ee4ae4421b3825d6d4083760",
+        "classification": "undetermined",
+        "fact_id": "m_ee4ae4421b3825d6d4083760",
+        "citations": [
+          "S70"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      }
+    ],
+    "calculations": [
+      {
+        "status": "missing",
+        "fact_id": "calc_c4a660124968a2914726979a",
+        "entry_id": "4bdb9e86d6411b4bb5b0786a",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "computed",
+        "display": "6 天",
+        "fact_id": "calc_1884676d1734d3a5037911b7",
+        "entry_id": "a4a823fdf7ea1bf73a9510d5",
+        "fact_ids": [
+          "m_a4a823fdf7ea1bf73a9510d5"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S2"
+        ],
+        "start": "2026-08-14",
+        "stop": "2026-08-20",
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "missing": [],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_90d064c4e8995e75bedb90bf",
+        "entry_id": "4e724a68d3cca27e7fb0b9a3",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_22bbee861f210ae6624aed2b",
+        "entry_id": "0c85036252df29d68214ccce",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_11b8365a1196d365c21e6e30",
+        "entry_id": "d0b1f81ac8ba6b53039ef010",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_7271f6fc26712051814043c0",
+        "entry_id": "8e6cee0dc41b0c610e9ecfb1",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_5533d7baac33e430dd52ee88",
+        "entry_id": "a25e1ab5ede397ddca37cc25",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_986618fd20febce697b4f1e5",
+        "entry_id": "f6e3a18fbac58a651ef0cac7",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "computed",
+        "display": "11 天",
+        "fact_id": "calc_ae5b00b241b71872881975ea",
+        "entry_id": "af5bfba4d54ca68bfbb5921b",
+        "fact_ids": [
+          "m_af5bfba4d54ca68bfbb5921b"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S14"
+        ],
+        "start": "2026-08-14",
+        "stop": "2026-08-25",
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "missing": [],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "computed",
+        "display": "11 天",
+        "fact_id": "calc_c2f0be2675a5388975dd60e4",
+        "entry_id": "82fb805089cba36b598a4355",
+        "fact_ids": [
+          "m_82fb805089cba36b598a4355"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S15"
+        ],
+        "start": "2026-08-14",
+        "stop": "2026-08-25",
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "missing": [],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_02b45169a6c7dd21c14adb21",
+        "entry_id": "3aafea354aeceba837e33fd4",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_65041dd704b7e0d413329acb",
+        "entry_id": "c9366e3606a7cdf52994e463",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_6d5c41fe22a5aea61d7c565b",
+        "entry_id": "bb2d7f0cbedc889530f1745e",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_79f56e77fef63012a7ac70e1",
+        "entry_id": "2804d5b08724e110ad4e8a25",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_7cb05eef81dfc0e6beb0d53e",
+        "entry_id": "51dde2b5b4c71af44cae177c",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_967d5ae56782d2fab05d3045",
+        "entry_id": "902d94317e46310aa3d878e3",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_9131877c6a69715d54ca3e60",
+        "entry_id": "ecdee83a682e19d5eb4b64f8",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_61b622d506b1d3023e8b37f4",
+        "entry_id": "6138765d7ea53a173c5e1ce2",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_47d6497412e999a4349047ef",
+        "entry_id": "385d1df5a47f94010282f99d",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_cea3c75cbb75f6633183b87d",
+        "entry_id": "d82a35b6986f380839d21891",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_1c70db3094be4c19b773fe81",
+        "entry_id": "2e860b36b4f78ad4c4455da6",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_c4fc002405050c7dfc9de248",
+        "entry_id": "e549205e3b2626948bc0f338",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_d825b9fa6f6e79b305bbcfb1",
+        "entry_id": "30f881510cfdd2164b68ef94",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_5b2efc948bd7ea11dc44831b",
+        "entry_id": "a430e02d245fdd121039678e",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_e7d7f260232f4d13befc2b8b",
+        "entry_id": "a173a7d076ab52ee9d243af6",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_398e5df25449a5b87049abd8",
+        "entry_id": "f2eada6a561260c4697682de",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_f0e6fdf3669f7c904a232de5",
+        "entry_id": "4609cd050f3441608350f72b",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_759f8775cdfb2f128f73cb11",
+        "entry_id": "ef8f1e804090f696779d5a37",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_9f07019855e2df58468557df",
+        "entry_id": "8acaa53643b95e86fff66c50",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_c13aeb36646abe21627b1db3",
+        "entry_id": "aa1e769005e86082f9185eac",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_df8b7094d3da9e6d8a3e675e",
+        "entry_id": "9f6fe1bc38ddb57f75b6264f",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_e33261c9e8b5054ab10357c7",
+        "entry_id": "74417dfd839e94b90fbbec1d",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_1c9cabe2daac6a4c73075ca8",
+        "entry_id": "df08588d4e89dd3038bb090c",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_0d13955581c38598449f8e11",
+        "entry_id": "e59fcae0bf4a6910016823fe",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_3115c879c9619efdbb8f2236",
+        "entry_id": "662530056ed19897bd6f5853",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_33ef034a01d679529e87f219",
+        "entry_id": "8af1af96e6ba146122ad9983",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_8034a6df475bd652f9a7824b",
+        "entry_id": "acb1eb5e82409a3063ac07f0",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_b72ff844388c26581fb49fd0",
+        "entry_id": "0ab4d90304ad635dd7bfbedf",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "computed",
+        "display": "11 天",
+        "fact_id": "calc_71d84190e243daa9d2721e74",
+        "entry_id": "ddea0b9f39a2d98483c88b16",
+        "fact_ids": [
+          "m_ddea0b9f39a2d98483c88b16"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S59"
+        ],
+        "start": "2026-08-14",
+        "stop": "2026-08-25",
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "missing": [],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_ca582dd4e2f9f23abfbef44e",
+        "entry_id": "123e0bfb35732253f4019873",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_c3ef29e767c5800c83d103c9",
+        "entry_id": "a6b7dfd43a99692fd5dd5918",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_6565d0722ab8e65a6d381588",
+        "entry_id": "de3fdc95c6599e84a2acde22",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_0e38d110b989e482b8a86a08",
+        "entry_id": "8086a09420a1338f99ee8dad",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_5b6ce9c5965eaf9671f7f548",
+        "entry_id": "c1f93c878ccbf5622ff8b594",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_39678cd065f90f5d3549d8a0",
+        "entry_id": "a9710e43488ac430f1fe8c36",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_d1a41afb33387a91b57d1a43",
+        "entry_id": "ee63636c4a640e9e6e7c7432",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_9af3dea122f44127f7931a3a",
+        "entry_id": "cc8e9cdb8589210ca56adbce",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_e94dd99dc3cdf5891ca8780f",
+        "entry_id": "c8f00ae74fd8fe9a4d39050e",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_847d9c6c5343dc54b827382d",
+        "entry_id": "ee4ae4421b3825d6d4083760",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      }
+    ],
+    "segment_matches": [],
+    "safe_revision_error_codes": [],
+    "matched_platform_displays_ignoring_markdown_spaces": 0,
+    "matched_platform_displays_ignoring_markdown_only": 0,
+    "answer_numeric_durations": [],
+    "revision_citation": null,
+    "failure_kind": "background",
+    "actual_generator_fact_count": 0,
+    "runtime_code_stage": "before_lossless_material_compaction"
+  },
+  {
+    "scene": "pdf_s4",
+    "session_id": "a3057d4b-4fef-49f1-a52e-af291c11e450",
+    "qa_run_id": "42b410ff-11e5-4490-a9b0-17ad53e2a596",
+    "generation_id": "e32dc15e6203486ab3f52c77312e910c",
+    "status": "partial",
+    "publication": "published_with_notice",
+    "semantic": "partial",
+    "elapsed_seconds": 63.025,
+    "answer_chars": 695,
+    "has_answer_body": true,
+    "inline_unverified_count": 1,
+    "publication_issue_count": 4,
+    "review_failure_count": 0,
+    "source_count": 7,
+    "fact_count": 10,
+    "computed_count": 2,
+    "matched_platform_displays": 0,
+    "step_statuses": [
+      {
+        "role": "answerability",
+        "status": "completed",
+        "elapsed_seconds": 9.635828207945451,
+        "error": null,
+        "invalid_reason": null
+      },
+      {
+        "role": "generation",
+        "status": "completed",
+        "elapsed_seconds": 11.416948625119403,
+        "error": null,
+        "invalid_reason": null
+      },
+      {
+        "role": "semantic_review",
+        "status": "completed",
+        "elapsed_seconds": 12.059108666144311,
+        "error": null,
+        "invalid_reason": null
+      },
+      {
+        "role": "revision",
+        "status": "completed",
+        "elapsed_seconds": 10.024729707976803,
+        "error": null,
+        "invalid_reason": null
+      },
+      {
+        "role": "semantic_recheck",
+        "status": "completed",
+        "elapsed_seconds": 11.581497583072633,
+        "error": null,
+        "invalid_reason": null
+      }
+    ],
+    "review_batches": [],
+    "review_verdicts": [
+      {
+        "evidence_unit_refs": [
+          "S2"
+        ],
+        "segment_id": "segment-1",
+        "verdict": "supported"
+      },
+      {
+        "evidence_unit_refs": [
+          "S1"
+        ],
+        "segment_id": "segment-2",
+        "verdict": "supported"
+      },
+      {
+        "evidence_unit_refs": [
+          "S1",
+          "S2",
+          "S3"
+        ],
+        "segment_id": "segment-3",
+        "verdict": "unsupported"
+      }
+    ],
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 5,
+        "prompt_tokens": 50638,
+        "completion_tokens": 2279,
+        "total_tokens": 52917
+      }
+    ],
+    "segment_count": 3,
+    "medications": [
+      {
+        "name": "0.9%氯化钠注射液",
+        "start_time": "2026-02-26 09:00",
+        "stop_time": "2026-02-28 08:28",
+        "entry_id": "8b9944f951b5cd6d0095ab87",
+        "classification": "drug",
+        "fact_id": "m_8b9944f951b5cd6d0095ab87",
+        "citations": [
+          "S1"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "注射用头孢噻肟钠（国采）",
+        "start_time": "2026-02-26 09:00",
+        "stop_time": "2026-02-28 08:28",
+        "entry_id": "dfd8bc86de2d41c67fa36cc0",
+        "classification": "drug",
+        "fact_id": "m_dfd8bc86de2d41c67fa36cc0",
+        "citations": [
+          "S1"
+        ],
+        "mentioned": true,
+        "matching_segments": [
+          "segment-1"
+        ],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "0.9%氯化钠注射液",
+        "start_time": "2026-02-24 15:32",
+        "entry_id": "40cb94ad1dedd95f1da6fa59",
+        "classification": "drug",
+        "fact_id": "m_40cb94ad1dedd95f1da6fa59",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "碘海醇注射液",
+        "start_time": "2026-02-24 15:32",
+        "entry_id": "2556a3b2c49bd18379c9c68f",
+        "classification": "drug",
+        "fact_id": "m_2556a3b2c49bd18379c9c68f",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "葡萄糖氯化钠注射液",
+        "start_time": "2026-02-25 14:04",
+        "entry_id": "c8d88d3a089706a7f4fb45cf",
+        "classification": "drug",
+        "fact_id": "m_c8d88d3a089706a7f4fb45cf",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "0.9%氯化钠注射液",
+        "start_time": "2026-02-25 14:13",
+        "entry_id": "adf42241fbbbc18ff5787ce1",
+        "classification": "drug",
+        "fact_id": "m_adf42241fbbbc18ff5787ce1",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "注射用头孢噻肟钠（国采）",
+        "start_time": "2026-02-25 14:13",
+        "entry_id": "7ee31afcdbdde4585e8cfcb9",
+        "classification": "drug",
+        "fact_id": "m_7ee31afcdbdde4585e8cfcb9",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": true,
+        "matching_segments": [
+          "segment-1"
+        ],
+        "start_time_in_matching_segment": true,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "name": "葡萄糖氯化钠钾注射液",
+        "start_time": "2026-02-25 18:52",
+        "entry_id": "3bfdb391325d2a42d72c0b6f",
+        "classification": "drug",
+        "fact_id": "m_3bfdb391325d2a42d72c0b6f",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "entry_id": "e992dc425deb7f8e4001914e",
+        "classification": "undetermined",
+        "fact_id": "m_e992dc425deb7f8e4001914e",
+        "citations": [
+          "S4",
+          "S5"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      },
+      {
+        "entry_id": "bb4811a12d9fe06226517d9f",
+        "classification": "undetermined",
+        "fact_id": "m_bb4811a12d9fe06226517d9f",
+        "citations": [
+          "S6",
+          "S7"
+        ],
+        "mentioned": false,
+        "matching_segments": [],
+        "start_time_in_matching_segment": false,
+        "stop_time_in_matching_segment": false
+      }
+    ],
+    "calculations": [
+      {
+        "status": "computed",
+        "display": "47.5 小时（跨 2 个日期）",
+        "fact_id": "calc_ef086149c89a1f0fddbdbb07",
+        "entry_id": "8b9944f951b5cd6d0095ab87",
+        "fact_ids": [
+          "m_8b9944f951b5cd6d0095ab87"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S1"
+        ],
+        "start": "2026-02-26 09:00",
+        "stop": "2026-02-28 08:28",
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "missing": [],
+        "display_with_bound_refs_in_segment": true,
+        "endpoints_and_display_bound_in_segment": true,
+        "display_normalized_in_answer": true,
+        "endpoint_start_in_answer": true,
+        "endpoint_stop_in_answer": true,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "computed",
+        "display": "47.5 小时（跨 2 个日期）",
+        "fact_id": "calc_2c153b490fb565b5090150f7",
+        "entry_id": "dfd8bc86de2d41c67fa36cc0",
+        "fact_ids": [
+          "m_dfd8bc86de2d41c67fa36cc0"
+        ],
+        "kind": "order_duration",
+        "citations": [
+          "S1"
+        ],
+        "start": "2026-02-26 09:00",
+        "stop": "2026-02-28 08:28",
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "missing": [],
+        "display_with_bound_refs_in_segment": true,
+        "endpoints_and_display_bound_in_segment": true,
+        "display_normalized_in_answer": true,
+        "endpoint_start_in_answer": true,
+        "endpoint_stop_in_answer": true,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_345a90deffc3064db1bbe498",
+        "entry_id": "40cb94ad1dedd95f1da6fa59",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_007fa80fbb46d618600d2008",
+        "entry_id": "2556a3b2c49bd18379c9c68f",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_58c671c129b5e3cec7afa072",
+        "entry_id": "c8d88d3a089706a7f4fb45cf",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_dd458f40f763b7e467541ebf",
+        "entry_id": "adf42241fbbbc18ff5787ce1",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_b29f1ff3779be705976c9b23",
+        "entry_id": "7ee31afcdbdde4585e8cfcb9",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_2a53f80e601e24bba707e98d",
+        "entry_id": "3bfdb391325d2a42d72c0b6f",
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_115206c9c68f877b7ad4d82f",
+        "entry_id": "e992dc425deb7f8e4001914e",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      },
+      {
+        "status": "missing",
+        "fact_id": "calc_8a69f94a2027fd6a17381d6a",
+        "entry_id": "bb4811a12d9fe06226517d9f",
+        "citations": [],
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "display_with_bound_refs_in_segment": false,
+        "endpoints_and_display_bound_in_segment": false,
+        "display_normalized_in_answer": false,
+        "endpoint_start_in_answer": false,
+        "endpoint_stop_in_answer": false,
+        "display_in_answer": false,
+        "display_with_drug_and_all_bound_refs": false,
+        "endpoints_in_same_segment": false
+      }
+    ],
+    "segment_matches": [
+      {
+        "segment_id": "segment-1",
+        "chars": 191,
+        "citation_refs": [
+          "S2",
+          "S2",
+          "S2"
+        ],
+        "medication_names": [
+          "注射用头孢噻肟钠（国采）",
+          "注射用头孢噻肟钠（国采）"
+        ],
+        "contains_gap_statement": true,
+        "contains_order_not_administration_notice": false
+      },
+      {
+        "segment_id": "segment-2",
+        "chars": 181,
+        "citation_refs": [
+          "S1",
+          "S1",
+          "S1",
+          "S1"
+        ],
+        "medication_names": [],
+        "contains_gap_statement": false,
+        "contains_order_not_administration_notice": false
+      },
+      {
+        "segment_id": "segment-3",
+        "chars": 159,
+        "citation_refs": [
+          "S1",
+          "S1",
+          "S2",
+          "S3"
+        ],
+        "medication_names": [],
+        "contains_gap_statement": true,
+        "contains_order_not_administration_notice": true
+      }
+    ],
+    "safe_revision_error_codes": [],
+    "matched_platform_displays_ignoring_markdown_spaces": 2,
+    "matched_platform_displays_ignoring_markdown_only": 2,
+    "answer_numeric_durations": [
+      "47.5 小时",
+      "2 个日期"
+    ],
+    "revision_citation": {
+      "formats": {
+        "canonical": 11,
+        "other": 0,
+        "page": 0,
+        "range": 0
+      },
+      "frozen_normalization": true,
+      "syntax_gate": "passed"
+    },
+    "failure_kind": null,
+    "actual_generator_fact_count": 10,
+    "runtime_code_stage": "before_lossless_material_compaction"
+  }
+]

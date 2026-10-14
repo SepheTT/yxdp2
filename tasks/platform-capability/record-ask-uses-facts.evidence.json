@@ -1,0 +1,413 @@
+[
+  {
+    "session_id": "42d9a825-da79-4cb7-bfba-99bc3476c60c",
+    "run_id": "fafbb7b5-38fe-46ed-a9ce-3e33b043aac8",
+    "version_id": "7e68b798-26d6-4bb7-a74d-20d61f598da9",
+    "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+    "source_kind": "mda_medcase",
+    "question": "这次住院用了哪些抗菌药物？各用了多久？",
+    "status": "failed",
+    "publication": "withheld",
+    "semantic_review": "not_performed",
+    "unverified": 0,
+    "calls": 0,
+    "usage": [],
+    "source_chars": 0,
+    "source_bytes": 0,
+    "source_count": 0,
+    "fact_count": 0,
+    "computed_count": 0,
+    "material_chars": 0,
+    "answer_chars": 0,
+    "matched_fact_counts": {},
+    "matched_platform_displays": 0,
+    "citation_count": 0,
+    "issues_codes": [],
+    "error": "LockNotAvailable:canceling statement due to lock timeout\nCONTEXT:  while locking tuple (455,17) in relation \"patient_record_qa_runs\"",
+    "traces": [],
+    "http_elapsed_seconds": 2.665
+  },
+  {
+    "session_id": "73899995-b0d1-4738-a230-71de3c17667a",
+    "run_id": "70fb7ac1-02c5-45cd-a4fb-183164f40c1d",
+    "version_id": "7e68b798-26d6-4bb7-a74d-20d61f598da9",
+    "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+    "source_kind": "mda_medcase",
+    "question": "这次住院用了哪些抗菌药物？各用了多久？",
+    "status": "partial",
+    "publication": "published_with_notice",
+    "semantic_review": "partial",
+    "unverified": 4,
+    "calls": 6,
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 6,
+        "prompt_tokens": 67032,
+        "completion_tokens": 1753
+      }
+    ],
+    "source_chars": 10503,
+    "source_bytes": 23372,
+    "source_count": 8,
+    "fact_count": 0,
+    "computed_count": 0,
+    "material_chars": 0,
+    "answer_chars": 323,
+    "matched_fact_counts": {},
+    "matched_platform_displays": 0,
+    "citation_count": 8,
+    "issues_codes": [
+      "partial",
+      "partial",
+      "partial",
+      "unsupported"
+    ],
+    "error": null,
+    "traces": [
+      {
+        "facts": null,
+        "budget": {
+          "action_count": 1,
+          "consumed_bytes": 23372,
+          "max_actions": 3,
+          "max_total_bytes": 24000
+        },
+        "read_counts": [
+          {
+            "kind": "patient_record_units",
+            "complete": false,
+            "delivered": 8,
+            "omitted": 1
+          }
+        ]
+      },
+      {
+        "facts": null,
+        "budget": {
+          "action_count": 2,
+          "consumed_bytes": 23372,
+          "max_actions": 3,
+          "max_total_bytes": 24000
+        },
+        "read_counts": [
+          {
+            "kind": "patient_record_units",
+            "complete": false,
+            "delivered": 0,
+            "omitted": 1
+          }
+        ]
+      }
+    ],
+    "http_elapsed_seconds": 56.962
+  },
+  {
+    "session_id": "00563146-f069-4db5-800a-bf9511712db2",
+    "run_id": "46f3e585-439d-4301-b7f5-bf2127fe9135",
+    "version_id": "7e68b798-26d6-4bb7-a74d-20d61f598da9",
+    "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+    "source_kind": "mda_medcase",
+    "question": "主要诊断和手术是什么？",
+    "status": "partial",
+    "publication": "published_with_notice",
+    "semantic_review": "partial",
+    "unverified": 4,
+    "calls": 5,
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 5,
+        "prompt_tokens": 34238,
+        "completion_tokens": 1578
+      }
+    ],
+    "source_chars": 3225,
+    "source_bytes": 8407,
+    "source_count": 8,
+    "fact_count": 20,
+    "computed_count": 0,
+    "material_chars": 3930,
+    "answer_chars": 207,
+    "matched_fact_counts": {
+      "record.diagnoses": 4
+    },
+    "matched_platform_displays": 0,
+    "citation_count": 6,
+    "issues_codes": [
+      "partial",
+      "partial",
+      "partial",
+      "unsupported"
+    ],
+    "error": null,
+    "traces": [
+      {
+        "facts": {
+          "computed": 0,
+          "facts": 20,
+          "gaps": [
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_122-0"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_122-1"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_122-3"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_122-4"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_140-7"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_140-8"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_157-2"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_140-2"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_140-3"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_140-4"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_140-5"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_140-0"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_140-6"
+            },
+            {
+              "code": "original_label_absent",
+              "count": 1,
+              "item_id": "diagnoses_140-1"
+            },
+            {
+              "code": "material_empty"
+            }
+          ],
+          "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+          "original_chars": 3225,
+          "requested_dimensions": [
+            "diagnoses",
+            "procedures"
+          ]
+        },
+        "budget": {
+          "action_count": 1,
+          "consumed_bytes": 8407,
+          "max_actions": 3,
+          "max_total_bytes": 24000
+        },
+        "read_counts": [
+          {
+            "kind": "patient_record_facts",
+            "complete": true,
+            "delivered": 8,
+            "omitted": 0
+          }
+        ]
+      }
+    ],
+    "http_elapsed_seconds": 38.403
+  },
+  {
+    "session_id": "ef2d4897-1273-4377-ac2e-be8cb01e0215",
+    "run_id": "e7922359-351a-4c19-acf8-08a447f4df08",
+    "version_id": "7e68b798-26d6-4bb7-a74d-20d61f598da9",
+    "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+    "source_kind": "mda_medcase",
+    "question": "有哪些检验异常？",
+    "status": "insufficient",
+    "publication": "verified",
+    "semantic_review": "passed",
+    "unverified": 0,
+    "calls": 5,
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 5,
+        "prompt_tokens": 39097,
+        "completion_tokens": 957
+      }
+    ],
+    "source_chars": 10488,
+    "source_bytes": 23709,
+    "source_count": 10,
+    "fact_count": 0,
+    "computed_count": 0,
+    "material_chars": 0,
+    "answer_chars": 339,
+    "matched_fact_counts": {},
+    "matched_platform_displays": 0,
+    "citation_count": 6,
+    "issues_codes": [],
+    "error": null,
+    "traces": [
+      {
+        "facts": {
+          "computed": 0,
+          "delivered_dimensions": {
+            "key_labs": 0
+          },
+          "facts": 0,
+          "gaps": [
+            {
+              "code": "material_empty"
+            },
+            {
+              "code": "dimension_facts_missing",
+              "detail": "该维度未交付事实，退回原文读取；不代表病历无此记载。",
+              "dimension": "record.key_labs"
+            },
+            "对应维度事实缺失或原文未交付，退回原文读取；不能据此否认病历记载。"
+          ],
+          "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+          "original_chars": 0,
+          "requested_dimensions": [
+            "key_labs"
+          ]
+        },
+        "budget": {
+          "action_count": 2,
+          "consumed_bytes": 12725,
+          "max_actions": 3,
+          "max_total_bytes": 24000
+        },
+        "read_counts": [
+          {
+            "kind": "patient_record_units",
+            "complete": true,
+            "delivered": 5,
+            "omitted": 0
+          }
+        ]
+      },
+      {
+        "facts": null,
+        "budget": {
+          "action_count": 3,
+          "consumed_bytes": 23709,
+          "max_actions": 3,
+          "max_total_bytes": 24000
+        },
+        "read_counts": [
+          {
+            "kind": "patient_record_units",
+            "complete": false,
+            "delivered": 5,
+            "omitted": 1
+          }
+        ]
+      }
+    ],
+    "http_elapsed_seconds": 41.016
+  },
+  {
+    "session_id": "8c518745-6bcb-4c25-8ad7-826db77eafb7",
+    "run_id": "5b0e029c-9786-445b-8062-85e6e49576d2",
+    "version_id": "3ee31eea-2c07-4795-ab39-1b12b2ecb8c2",
+    "generation_id": "e32dc15e6203486ab3f52c77312e910c",
+    "source_kind": null,
+    "question": "这次住院用了哪些抗菌药物？各用了多久？",
+    "status": "failed",
+    "publication": "withheld",
+    "semantic_review": "partial",
+    "unverified": 0,
+    "calls": 5,
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 5,
+        "prompt_tokens": 37747,
+        "completion_tokens": 1995
+      }
+    ],
+    "source_chars": 1662,
+    "source_bytes": 2926,
+    "source_count": 3,
+    "fact_count": 8,
+    "computed_count": 2,
+    "material_chars": 8825,
+    "answer_chars": 0,
+    "matched_fact_counts": {},
+    "matched_platform_displays": 0,
+    "citation_count": 0,
+    "issues_codes": [],
+    "error": "LockNotAvailable:canceling statement due to lock timeout\nCONTEXT:  while locking tuple (0,27) in relation \"encounter_versions\"",
+    "traces": [
+      {
+        "facts": {
+          "computed": 2,
+          "delivered_dimensions": {
+            "medications": 8
+          },
+          "facts": 8,
+          "gaps": [
+            {
+              "code": "projection_partial"
+            },
+            {
+              "code": "undetermined_medications"
+            }
+          ],
+          "generation_id": "e32dc15e6203486ab3f52c77312e910c",
+          "original_chars": 1662,
+          "requested_dimensions": [
+            "medications"
+          ]
+        },
+        "budget": {
+          "action_count": 1,
+          "consumed_bytes": 2926,
+          "max_actions": 3,
+          "max_total_bytes": 24000
+        },
+        "read_counts": [
+          {
+            "kind": "patient_record_facts",
+            "complete": true,
+            "delivered": 3,
+            "omitted": 0
+          }
+        ]
+      }
+    ],
+    "http_elapsed_seconds": 56.395
+  }
+]
