@@ -1,0 +1,28 @@
+{
+  "status": "PARTIAL",
+  "full_offline_pass": false,
+  "full_related_pass": false,
+  "pg_other_connections_observed": 87,
+  "isolated_pg_init_error": "could not create shared memory segment: Operation not permitted",
+  "initial_related": {
+    "tests": 548,
+    "failures": 2,
+    "errors": 20,
+    "skipped": 0
+  },
+  "earlier_serial_sample": {
+    "modules": 30,
+    "tests": 361,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "complete": false
+  },
+  "annotation_correct_harness": {
+    "backend_tests": 1,
+    "frontend_tests": 2,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  }
+}

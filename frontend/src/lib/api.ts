@@ -44,6 +44,13 @@ export type ApiError = {
 
 // Structured error for API responses — preserves status, error_code, and detail
 // so callers can branch on error_code (e.g. "runtime_upgrade_required")
+export function userFacingApiMessage(message: string, status: number): string {
+  if (/[\u3400-\u9fff]/.test(message)) return message;
+  const known: Record<string,string> = { 'entry_shell_required': '请先补全能力入口，再发布版本。', 'Failed to clear messages': '清空对话消息失败，请重试。', 'Failed to update session': '更新对话失败，请重试。', 'Failed to delete session': '删除对话失败，请重试。', 'Failed to clear sessions': '清空任务失败，请重试。' };
+  if (known[message]) return known[message];
+  return status === 403 ? '你没有权限执行此操作。' : status === 404 ? '内容不存在、已删除或当前账号无权查看。' : status === 401 ? '登录已失效，请重新登录。' : status === 409 ? '当前状态不允许此操作，请刷新后重试。' : status === 422 ? '填写的信息不符合要求，请核对后重试。' : '操作未完成，请稍后重试。';
+}
+
 export class ApiRequestError extends Error {
   status: number;
   error_code?: string;
@@ -51,11 +58,11 @@ export class ApiRequestError extends Error {
   raw_detail?: unknown;
 
   constructor(status: number, message: string, error_code?: string, detail?: string, raw_detail?: unknown) {
-    super(message);
+    super(userFacingApiMessage(message, status));
     this.name = "ApiRequestError";
     this.status = status;
-    this.error_code = error_code;
-    this.detail = detail;
+    this.error_code = error_code || (/^[a-zA-Z][a-zA-Z0-9_]*$/.test(message) ? message : undefined);
+    this.detail = detail ?? message;
     this.raw_detail = raw_detail;
   }
 }
@@ -3331,7 +3338,7 @@ export function getPatientRecordVersion(id: string) {
 }
 export type PatientRecordRefresh = {
   status: 'not_needed' | 'fresh' | 'refreshed' | 'updated' | 'failed';
-  version_id: string; read_at?: string; new_version_id?: string;
+  version_id: string; read_at?: string; new_version_id?: string; reason?: 'owner_required' | 'source_unavailable';
 };
 export function refreshPatientRecordBeforeRun(id: string) {
   return requestJson<PatientRecordRefresh>(patientRecordPath(`versions/${recordId(id)}/prerun-refresh`), { method: 'POST' });
@@ -4059,7 +4066,7 @@ export async function downloadReviewArtifactMarkdown(artifactId: string): Promis
     { headers: userHeaders() },
   );
   if (!response.ok) {
-    throw new Error(`download failed: ${response.status}`);
+    throw new ApiRequestError(response.status, "下载失败，请稍后重试。");
   }
   return response.blob();
 }
@@ -4544,7 +4551,7 @@ export async function downloadReviewReport(runId: string, format: "pdf" | "markd
     headers: userHeaders(),
   });
   if (!response.ok) {
-    throw new Error(`download failed: ${response.status}`);
+    throw new ApiRequestError(response.status, "下载失败，请稍后重试。");
   }
   return response.blob();
 }
@@ -8731,7 +8738,7 @@ const CHAT_FEATURE_UNAVAILABLE_MESSAGES: Record<
 async function fetchFeatureFlagsFromApi(): Promise<FeatureFlags> {
   const resp = await fetch(`${API_BASE}/features`, { cache: "no-store" });
   if (!resp.ok) {
-    throw new Error(`failed to load feature flags: ${resp.status}`);
+    throw new ApiRequestError(resp.status, "无法读取功能设置，请刷新后重试。");
   }
   const payload = await resp.json();
   return { ...DEFAULT_FLAGS, ...payload };
@@ -8854,6 +8861,9 @@ export type ArtifactMeta = {
 };
 
 export type ChatSession = {
+  matched_message_id?: string | null;
+  match_snippet?: string;
+  matched_at?: string | null;
   source_qa_enabled?: boolean;
   source_qa_preferences?: { default?: string } | null;
   session_id: string;
@@ -9220,13 +9230,14 @@ export async function updateSessionDefaultSkill(
 
 export async function listChatSessions(
   limit = 50,
-  offset = 0
-): Promise<{ items: ChatSession[]; total: number }> {
+  offset = 0,
+  q?: string,
+): Promise<{ items: ChatSession[]; total: number; has_more?: boolean }> {
   const resp = await fetch(
-    `${API_BASE}/chat/sessions?limit=${limit}&offset=${offset}`,
+    `${API_BASE}/chat/sessions?limit=${limit}&offset=${offset}${q === undefined ? "" : `&q=${encodeURIComponent(q)}`}`,
     { headers: userHeaders() }
   );
-  if (!resp.ok) throw new Error("Failed to list sessions");
+  if (!resp.ok) throw await buildApiError(resp);
   return resp.json();
 }
 
@@ -9240,7 +9251,7 @@ export async function getChatSession(
   const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`, {
     headers: userHeaders(),
   });
-  if (!resp.ok) throw new Error("Failed to get session");
+  if (!resp.ok) throw new ApiRequestError(resp.status, resp.status === 403 ? "你没有权限查看此对话，请切换账号或联系对话所有者。" : resp.status === 404 ? "此对话不存在或已删除。" : "加载对话失败，请稍后重试。");
   return resp.json();
 }
 
@@ -9336,7 +9347,7 @@ export async function clearChatMessages(
     method: "DELETE",
     headers: { ...userHeaders(), "Idempotency-Key": idempotencyKey },
   });
-  if (!resp.ok) throw new Error("Failed to clear messages");
+  if (!resp.ok) throw new ApiRequestError(resp.status, "Failed to clear messages");
   return resp.status === 202 ? resp.json() : null;
 }
 
@@ -9349,7 +9360,7 @@ export async function updateChatSession(
     headers: { "Content-Type": "application/json", ...userHeaders() },
     body: JSON.stringify(data),
   });
-  if (!resp.ok) throw new Error("Failed to update session");
+  if (!resp.ok) throw new ApiRequestError(resp.status, "Failed to update session");
   return resp.json();
 }
 
@@ -9361,7 +9372,7 @@ export async function deleteChatSession(
     method: "DELETE",
     headers: { ...userHeaders(), "Idempotency-Key": idempotencyKey },
   });
-  if (!resp.ok) throw new Error("Failed to delete session");
+  if (!resp.ok) throw new ApiRequestError(resp.status, "Failed to delete session");
   return resp.status === 202 ? resp.json() : null;
 }
 
@@ -9379,7 +9390,7 @@ export async function clearChatSessions(
     method: "DELETE",
     headers: { ...userHeaders(), "Idempotency-Key": idempotencyKey },
   });
-  if (!resp.ok) throw new Error("Failed to clear sessions");
+  if (!resp.ok) throw new ApiRequestError(resp.status, "Failed to clear sessions");
   return resp.json();
 }
 
@@ -9992,6 +10003,7 @@ export type DocumentKnowledgeRelationshipStatus =
 export type FileReferences = {
   file_id: string;
   skill_count: number;
+  delete_blockers?: FileDeleteBlocker[];
   chat_count: number;
   review_count: number;
   document_knowledge_count: number;
@@ -10189,6 +10201,28 @@ export async function patchLibraryFile(
     headers: libraryHeaders(),
     body: JSON.stringify(payload),
   });
+}
+
+export type FileDeleteBlocker = { reference_type: string; skill_id?: string; skill_name?: string; count: number; reason: string };
+export type FileDeleteCheck = { file_id: string; can_delete: boolean; code?: string; message?: string; delete_blockers?: FileDeleteBlocker[] };
+
+export function libraryFileDeleteFailure(error: unknown): string {
+  const failure = error as { status?: number; error_code?: string; raw_detail?: { code?: string; message?: string } };
+  if (failure?.error_code === "FILE_REFERENCED" || failure?.raw_detail?.code === "FILE_REFERENCED") {
+    return failure.raw_detail?.message || "被能力引用，请先到能力中解除引用后再删除。";
+  }
+  const message = error instanceof Error ? error.message : "";
+  if (failure?.status === 404 || failure?.error_code === "FILE_NOT_FOUND" || message.includes("FILE_NOT_FOUND")) {
+    return "文件不存在或你无权查看";
+  }
+  if (failure?.status === 403 || failure?.error_code === "PERMISSION_DENIED" || message.includes("PERMISSION_DENIED")) {
+    return "没有删除权限";
+  }
+  return message || "删除失败，请刷新后重试";
+}
+
+export async function checkLibraryFileDelete(fileId: string): Promise<FileDeleteCheck> {
+  return requestJson(`/library/files/${fileId}/delete-check`, { headers: libraryHeaders() });
 }
 
 export async function deleteLibraryFile(
@@ -14070,6 +14104,19 @@ export const saveVocabularyDraft = (id: string, revision: number, draft: Vocabul
 export const reviewVocabularyCandidates = (payload: { items: { candidate_id: string; revision: number }[]; action: 'confirm' | 'reject' | 'ambiguous'; reason: string; scope_id?: string; scope_revision?: number; concept_id?: string; override_public?: boolean }) => requestJson<{ reviewed: number; scope_revision: number | null }>('/vocabulary/candidates/batch', { method: 'POST', body: JSON.stringify(payload) });
 export const publishVocabularyScope = (id: string, revision: number, draft_hash: string) => requestJson<{ release_id: string }>(`/vocabulary/scopes/${encodeURIComponent(id)}/publish`, { method: 'POST', body: JSON.stringify({ revision, draft_hash }) });
 
+export type VocabularyImportPreview = { revision: number; rows: string[][]; items: { row: number; values: string[]; status: 'new' | 'update' | 'conflict' | 'invalid'; reason: string; existing?: VocabularyAlias }[] };
+export type VocabularyImportResult = { success: number; skipped: number; failed: number; revision: number; failures: { row: number; values: string[]; reason: string }[] };
+export const previewVocabularyImport = (id: string, file: File) => {
+  const body = new FormData(); body.append('file', file);
+  return requestFormData<VocabularyImportPreview>(`/vocabulary/scopes/${encodeURIComponent(id)}/import/preview`, body, userHeaders());
+};
+export const confirmVocabularyImport = (id: string, preview: VocabularyImportPreview, adopt_rows: number[]) => requestJson<VocabularyImportResult>(`/vocabulary/scopes/${encodeURIComponent(id)}/import/confirm`, { method: 'POST', body: JSON.stringify({ revision: preview.revision, rows: preview.rows, adopt_rows }) });
+export async function exportVocabulary(id: string, format: 'xlsx' | 'csv', template = false) {
+  const response = await fetch(`${API_BASE}/vocabulary/scopes/${encodeURIComponent(id)}/export?format=${format}${template ? "&template=true" : ""}`, { headers: userHeaders(), cache: 'no-store' });
+  if (!response.ok) throw new Error(response.status === 403 ? '您没有导出词库的权限。' : '词库导出失败，请刷新后重试。');
+  return response.blob();
+}
+
 export type DocumentIdentityCard = {
   schema_version: number;
   source_snapshot: Record<string, string | null>;
@@ -14241,7 +14288,7 @@ export type AuthoringSampleStructure = {
   owner_ref: string;
 };
 export type AuthoringAnalysisInputContract = {
-  processing_kind: "material" | "table" | "encounter"; status: "verified" | "unknown"; owner_ref: string;
+  processing_kind: "material" | "table" | "encounter" | "workflow"; status: "verified" | "unknown"; owner_ref: string;
   fields: Array<{ key: string; label: string; type: string; required: boolean }>;
   required_columns: Array<{ key: string; label: string }>; validator_checks: AuthoringAnalysisRuleCheck[];
 };
@@ -14260,7 +14307,7 @@ export type AuthoringAnalysisDependencyProjection = {
 };
 export type AuthoringAnalysisProjection = {
   form_draft_id: string; revision: number; form_hash: string; snapshot_hash: string; dependency_hash: string;
-  target_id: AuthoringAnalysisSection;
+  target_id: string;
   platform_snapshot: { status: "verified" | "unavailable" | "unverified"; catalog_revision: string | null; checks: AuthoringAnalysisRuleCheck[] };
   route_provenance: { provider_id: string; model_id: string; config_version: number; api_base_fingerprint: string;
     model_name: string | null; technical_config_fingerprint: string | null; route_fingerprint: string | null } | null;
@@ -14269,20 +14316,20 @@ export type AuthoringAnalysisProjection = {
 };
 export type AuthoringFormAnalysis = {
   analysis_id: string; form_draft_id: string; revision: number; form_hash: string; snapshot_hash: string; dependency_hash: string;
-  mode: "ability"; available_modes: ["ability"]; workflow_analysis_available: false;
+  mode: "ability" | "workflow"; available_modes: Array<"ability" | "workflow">; workflow_analysis_available: boolean;
   status: "ready" | "running" | "completed" | "partial" | "cancelled" | "stale" | "failed";
-  scope: AuthoringAnalysisSection[]; full_scope: boolean; started_at: number; deadline: number; message: string | null;
+  scope: string[]; full_scope: boolean; started_at: number; deadline: number; message: string | null;
   platform_issues: AuthoringFormPrepared["issues"];
   targets: Array<{
-    target_id: AuthoringAnalysisSection; status: "pending" | "running" | "completed" | "failed" | "cancelled" | "stale";
+    target_id: string; status: "pending" | "running" | "completed" | "failed" | "cancelled" | "stale";
     reason_code: string | null; attempt_id: string | null; attempt_count: number; attempts_json: string; model_analyzed: boolean;
     envelope: { projection: AuthoringAnalysisProjection; dependencies: AuthoringAnalysisDependencyProjection; usage: AuthoringAnalysisUsage | null };
   }>;
 };
 export type BeginAuthoringFormAnalysisRequest = {
-  expected_revision: number; request_id: string; targets?: AuthoringAnalysisSection[]; mode?: "ability" | "workflow";
+  expected_revision: number; request_id: string; targets?: string[]; mode?: "ability" | "workflow";
 };
-export type AnalyzeAuthoringFormTargetRequest = { target_id: AuthoringAnalysisSection; attempt_id: string };
+export type AnalyzeAuthoringFormTargetRequest = { target_id: string; attempt_id: string };
 export function beginAuthoringFormAnalysis(formDraftId: string, payload: BeginAuthoringFormAnalysisRequest): Promise<AuthoringFormAnalysis> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses`, { method: "POST", body: JSON.stringify(payload) });
 }
@@ -14311,4 +14358,15 @@ export async function batchUpdateLibraryDocType(body: {
   return requestJson<BatchDocumentTypeResult>("/library/files/batch-doc-type", {
     method: "POST", headers: libraryHeaders(), body: JSON.stringify(body),
   });
+}
+
+export type SkillRunControls = {
+  status: string; can_stop: boolean; stop_requested: boolean; can_rerun: boolean;
+  stop_reason?: string | null; rerun_reason?: string | null; chat_session_id?: string | null;
+};
+export function getSkillRunControls(runId: string): Promise<SkillRunControls> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/controls`, { cache: 'no-store' });
+}
+export function rerunSkillRun(runId: string): Promise<SkillRunCreateResult> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/rerun`, { method: 'POST' });
 }

@@ -67,7 +67,7 @@ async function main() {
             <a href="/chat">任务</a>
             <a href="/my-skills">能力</a>
             <a href="/library">知识</a>
-            <a href="/scheduled-tasks">定时执行</a>
+            <a href="/scheduled-tasks">定时任务</a>
             <a href="/skill-runs">运行记录</a>
           </nav>
           <section aria-label="最近任务">最近任务</section>
@@ -84,7 +84,7 @@ async function main() {
   fireEvent.click(view.getByTestId("standard-chat-product-sidebar-trigger"));
   assert.ok(await view.findByRole("navigation", { name: "测试产品导航" }));
   assert.ok(view.getByRole("region", { name: "最近任务" }));
-  for (const label of ["任务", "能力", "知识", "定时执行", "运行记录"]) {
+  for (const label of ["任务", "能力", "知识", "定时任务", "运行记录"]) {
     assert.ok(view.getByRole("link", { name: label }));
   }
   cleanup();

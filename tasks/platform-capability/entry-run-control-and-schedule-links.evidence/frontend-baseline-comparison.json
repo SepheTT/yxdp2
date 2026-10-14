@@ -1,0 +1,62 @@
+[
+  {
+    "file": "src/components/document-distillation/DocumentDistillationProductUx.dom.test.tsx",
+    "tree": "baseline",
+    "exit": 1
+  },
+  {
+    "file": "src/components/document-distillation/DocumentDistillationProductUx.dom.test.tsx",
+    "tree": "current",
+    "exit": 1
+  },
+  {
+    "file": "src/components/skill-editor/PlatformAuthoringPanel.dom.test.tsx",
+    "tree": "baseline",
+    "exit": 1
+  },
+  {
+    "file": "src/components/skill-editor/PlatformAuthoringPanel.dom.test.tsx",
+    "tree": "current",
+    "exit": 1
+  },
+  {
+    "file": "src/lib/document-distillation-lifecycle.test.ts",
+    "tree": "baseline",
+    "exit": 1
+  },
+  {
+    "file": "src/lib/document-distillation-lifecycle.test.ts",
+    "tree": "current",
+    "exit": 1
+  },
+  {
+    "file": "src/lib/document-distillation-scope.test.ts",
+    "tree": "baseline",
+    "exit": 1
+  },
+  {
+    "file": "src/lib/document-distillation-scope.test.ts",
+    "tree": "current",
+    "exit": 1
+  },
+  {
+    "file": "src/lib/document-repair-workspace.test.ts",
+    "tree": "baseline",
+    "exit": 1
+  },
+  {
+    "file": "src/lib/document-repair-workspace.test.ts",
+    "tree": "current",
+    "exit": 1
+  },
+  {
+    "file": "src/lib/pdfjs-build-alignment.test.ts",
+    "tree": "baseline",
+    "exit": 1
+  },
+  {
+    "file": "src/lib/pdfjs-build-alignment.test.ts",
+    "tree": "current",
+    "exit": 1
+  }
+]

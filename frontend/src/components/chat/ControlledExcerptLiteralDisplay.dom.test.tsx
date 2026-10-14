@@ -23,7 +23,7 @@ Object.defineProperty(globalThis, "getComputedStyle", {
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 async function main() {
-  const { cleanup, render, waitFor } = await import("@testing-library/react");
+  const { cleanup, render, waitFor, fireEvent } = await import("@testing-library/react");
   const { DocumentGroundedAnswerCard } = await import("./DocumentGroundedAnswer");
   const { MarkdownRenderer } = await import("./MarkdownRenderer");
 
@@ -248,16 +248,21 @@ async function main() {
   assert.ok(!isControlledExcerptPublication({...marked,publication_issues:[]}));
   const markedAnswer={contract_version:'document-source-excerpt-answer/v1' as const,answer_status:'answered' as const,answerability:'not_evaluated' as const,answer_text:'',answer_markdown:marked.body_markdown,knowledge_citations:[],raw_block_matches:[],publication:marked};
   const markedCard=render(<DocumentGroundedAnswerCard sessionId="s" feedbackEnabled={false} envelope={{messageId:'marked',answer:markedAnswer}}/>);
-  assert.ok(markedCard.getByRole('alert').textContent?.includes('部分内容未经核实'));
+  const verification=markedCard.getByTestId('verification-details') as HTMLDetailsElement;
+  assert.equal(verification.open,false);
+  assert.ok(verification.textContent?.includes('部分内容未经核实'));
   const paragraphs=markedCard.getAllByTestId('controlled-source-explanation-segment');
-  assert.equal(paragraphs[0].querySelector('aside'),null);
+  assert.equal(paragraphs[0].querySelector('[data-segment-notice]'),null);
+  assert.ok(paragraphs[0].compareDocumentPosition(verification)&Node.DOCUMENT_POSITION_FOLLOWING);
+  fireEvent.click(verification.querySelector('summary')!);assert.equal(verification.open,true);
   assert.ok(paragraphs[1].textContent?.includes('保留第二段'));
-  assert.ok(paragraphs[1].querySelector('[data-segment-notice="segment-2"]')?.textContent?.includes('未经核实：该段未获支持'));
+  assert.ok(paragraphs[1].querySelector('[data-segment-notice="segment-2"]')?.textContent?.includes('该段未获支持'));
   cleanup();
   const composed=reviewedComposableAnswerBody({messageId:'composed',publications:[marked],answer:{...markedAnswer,answer_text:'## 资料结果\n\n'+marked.body_markdown}});
   assert.ok(composed);
   const composedCard=render(<>{composed}</>);
-  assert.ok(composedCard.getByRole('alert').textContent?.includes('部分内容未经核实'));
+  assert.equal((composedCard.getByTestId('verification-details') as HTMLDetailsElement).open,false);
+  assert.ok(composedCard.getByTestId('verification-details').textContent?.includes('部分内容未经核实'));
   assert.ok(composedCard.container.querySelector('[data-segment-notice="segment-2"]'));
   cleanup();
 
@@ -272,7 +277,7 @@ async function main() {
   const conflictAnswer={...markedAnswer,answer_markdown:withoutConflict.body_markdown,publication:withoutConflict};
   const conflictCard=render(<DocumentGroundedAnswerCard sessionId="s" feedbackEnabled={false} envelope={{messageId:'conflict',answer:conflictAnswer}}/>);
   assert.equal(conflictCard.getAllByTestId('controlled-source-explanation-segment').length,1);
-  assert.ok(conflictCard.getByRole('alert').textContent?.includes('与原文矛盾，未显示：与原文相反'));
+  assert.ok(conflictCard.getByTestId('verification-details').textContent?.includes('与原文矛盾，未显示：与原文相反'));
   assert.ok(!conflictCard.container.textContent?.includes('保留第二段'));
   cleanup();
 

@@ -1,0 +1,13 @@
+✔ host summary renders exact path size and hash with no binary text controls (7.022917ms)
+✔ delete confirmation binds exact target old hash and CAS (338.934375ms)
+✔ replace conflict keeps selection confirmation and replays identical operation (46.431459ms)
+✔ add uses only library identity and six-role selection; review follows asset revision (26.802333ms)
+✔ active or dirty session blocks all asset operations (3.956417ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 430.849625

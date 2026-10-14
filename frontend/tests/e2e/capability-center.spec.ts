@@ -166,6 +166,7 @@ async function mockProduct(page: Page, role: Role = "member", options: {
     chat: true,
     skill_studio: true,
     product_registry_v1: true,
+    agent_catalog_v1: true,
     execution_view_v1: options.executionView ?? true,
     general_workflow_v2: true,
   }));
@@ -291,9 +292,12 @@ test("Studio has exactly three equal primary entries and no recommended workflow
   await mockProduct(page);
   await page.goto("/skill-studio");
   await expect(page.getByRole("heading", { name: "创作中心" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /新建 Skill/ })).toHaveAttribute("href", "/skill-studio/ai-create?kind=skill");
-  await expect(page.getByRole("link", { name: /新建 Workflow/ })).toHaveAttribute("href", "/skill-studio/ai-create?kind=workflow");
-  await expect(page.getByRole("link", { name: /导入能力/ })).toHaveAttribute("href", "/skill-studio/import");
+  const start = page.getByRole("region", { name: "开始新工作" });
+  await expect(start.getByRole("link", { name: /创建能力/ })).toHaveAttribute("href", "/skill-studio/create?returnTo=%2Fskill-studio");
+  await expect(start.getByRole("link", { name: /创建流程/ })).toHaveAttribute("href", "/skill-studio/create?mode=workflow&returnTo=%2Fskill-studio");
+  await expect(start.getByRole("link", { name: /导入能力/ })).toHaveAttribute("href", "/skill-studio/import");
+  await expect(start.getByRole("link")).toHaveCount(4);
+  await expect(start.getByRole("link", { name: "专业模式", exact: true })).toHaveAttribute("href", "/skill-studio/ai-create?kind=skill&returnTo=%2Fskill-studio");
   await expect(page.getByText("推荐工作流")).toHaveCount(0);
   await expect(page.getByText("临床方法创建")).toHaveCount(0);
   await expect(page.getByText("只显示你最近创建或修改的内容，最多 6 条。")).toBeVisible();
@@ -419,7 +423,10 @@ test("viewer browses published abilities but cannot create, edit, run, or enter 
   await expect(page.getByRole("link", { name: "继续编辑" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "进入创作中心" })).toHaveCount(0);
   await page.goto("/skill-studio");
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/skill-studio$/);
+  await expect(page.getByRole("heading", { name: "无权访问", exact: true })).toBeVisible();
+  await expect(page.getByText("当前账号不能使用此页面，请返回可用入口。")).toBeVisible();
+  await expect(page.getByRole("link", { name: /创建能力|创建流程|导入能力/ })).toHaveCount(0);
 });
 
 test("admin keeps governance behind a shallow management menu", async ({ page }) => {

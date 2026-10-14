@@ -18,7 +18,7 @@ assert.ok(html.includes('与原文矛盾：与原文相反'));
 assert.ok(!html.includes('data-segment-notice="segment-1"'));
 const unsupported=[{segment_id:'segment-2',verdict:'unsupported',reason:'仅见于备注栏',missing_evidence:'麻醉记录'}];
 const localHtml=renderToStaticMarkup(<PatientRecordAnswer result={{...result,publication_issues:unsupported}} onPage={()=>{}}/>);
-assert.match(localHtml, /第二段[\s\S]*data-segment-notice="segment-2"[\s\S]*未经核实：仅见于备注栏/);
+assert.match(localHtml, /第二段[\s\S]*data-segment-notice="segment-2"[\s\S]*未核实[\s\S]*仅见于备注栏/);
 const chat=renderToStaticMarkup(<><PublicationNotice outcome="published_with_notice" issues={issues}/><p>第二段</p><SegmentPublicationNotice segmentId="segment-2" issues={issues}/></>);
 assert.ok(chat.includes('部分内容未经核实')&&chat.includes('与原文相反'));
 assert.equal(renderToStaticMarkup(<PublicationNotice outcome="verified" issues={[]}/>),'');

@@ -1,0 +1,15 @@
+✔ reading modes retain page and selected block; unsafe table markup stays inert; failed page retries (584.07075ms)
+✔ quality summary filters the page list without labelling reliable pages (54.396667ms)
+✔ a source returns to comparison, selects its block, and calls the location callback (83.007875ms)
+✔ directory starts at its first block; search stays open across hits and separates empty from failure (185.345417ms)
+✔ page list uses coverage grade and the reading view shows its hint (41.334084ms)
+✔ comparison and transcription both show the scan origin of a selected text block (18.5525ms)
+✔ snapshot workspace never mounts PDF page hooks or reader (8.941958ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 984.467667

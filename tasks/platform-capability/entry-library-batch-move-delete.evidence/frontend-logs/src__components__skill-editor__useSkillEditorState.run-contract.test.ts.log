@@ -1,0 +1,29 @@
+  ✓ new policy inherits host budgets and old explicit limits round-trip
+  ✓ versionToEditorDraft extracts run_contract from skill_config
+  ✓ versionToEditorDraft hydrates explicit launch_contract when present
+  ✓ versionToEditorDraft hydrates entry_shell_policy and normalizes it by scope
+  ✓ versionToEditorDraft maps legacy general_run entry shell policy to chat for general skills
+  ✓ versionToEditorDraft preserves _rawSkillConfig for merge-safe saves
+  ✓ versionToEditorDraft hydrates platform authoring fields as first-class draft state
+  ✓ versionToEditorDraft extracts required_case_views / required_assets / derived_views
+  ✓ versionToEditorDraft removes optional/required derived view overlaps
+  ✓ versionToEditorDraft hydrates empty config with safe defaults
+  ✓ editorDraftToPayload includes merged skill_config (run_contract + config fields + preserved fields)
+  ✓ editorDraftToPayload removes legacy meta keys from _rawSkillConfig passthrough
+  ✓ editorDraftToPayload reflects run_contract mutations from SET_RUN_CONTRACT
+  ✓ editorDraftToPayload omits brand-new platform fields when draft keeps them undefined
+  ✓ applySkillScopeToDraft normalizes incompatible entry_shell_policy values
+  ✓ editorDraftToPayload preserves explicit null platform fields from hydrated legacy versions
+  ✓ applySkillScopeToDraft('general') clears required_case_views and forces general run_contract flags
+  ✓ applySkillScopeToDraft('case') restores case run_contract flags
+  ✓ createDefaultRunContract('case'): needs_case=true, supports_case_upload=true
+  ✓ createDefaultRunContract('general'): needs_case=false, supports_case_upload=false
+  ✓ createDefaultRunContract('unknown') falls back to case-like (aligned with backend infer_skill_scope)
+  ✓ createDefaultLaunchContract('general') defaults to chat
+  ✓ createDefaultLaunchContract('case', 'deep_agent') defaults to workspace
+  ✓ versionToEditorDraft preserves undefined section_schema as undefined (carry-forward)
+  ✓ versionToEditorDraft preserves explicit null section_schema as null (explicit clear)
+  ✓ versionToEditorDraft preserves object section_schema as object (override)
+  ✓ editorDraftToPayload omits undefined fields, sends null fields, sends object fields
+
+27 passed, 0 failed

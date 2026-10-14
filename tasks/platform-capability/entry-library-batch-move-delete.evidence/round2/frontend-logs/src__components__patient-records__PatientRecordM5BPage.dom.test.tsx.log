@@ -1,0 +1,12 @@
+✔ rapid switches keep one version across the workspace and drop stale responses (417.69825ms)
+✔ failed switch preserves the old version and historical banner links to default (50.794208ms)
+✔ void and restore wording is version scoped; conflict refreshes count before reconfirmation (140.718ms)
+✔ old encounter link announces destination and offers navigation (14.982667ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 627.457667

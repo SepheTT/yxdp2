@@ -173,8 +173,10 @@ async function main() {
   fireEvent.change(view.getByRole("searchbox", { name: "搜索任务" }), {
     target: { value: "病例" },
   });
-  assert.ok(view.getByText("病例复盘"));
-  assert.ok(view.getByText("当前搜索范围为最近 50 个任务。"));
+  assert.ok(view.getByRole("link", { name: /病例\s*复盘/ }));
+  assert.equal((view.getByRole("link", { name: /病例\s*复盘/ }).textContent?.match(/(?:\d{4}\/)?\d{1,2}\/\d{1,2}\s+\d{2}:\d{2}(?::\d{2})?/g) ?? []).length, 1, "搜索结果只显示一处时间");
+  assert.ok(view.getByText("搜索全部可见任务的标题和消息，最多显示 50 条。"));
+  assert.ok(view.getByText("搜索结果（1）"));
   assert.equal(view.queryByText("资料整理"), null);
 
   fireEvent.change(view.getByRole("searchbox", { name: "搜索任务" }), {
@@ -238,11 +240,10 @@ async function main() {
   assert.match(source, /clearChatSessions\(\)/);
   assert.match(source, /<DropdownMenuContent align="end" className="w-44">/);
   assert.match(source, /className="whitespace-nowrap text-red-600/);
-  assert.match(
-    source,
-    // UI v2：历史区标题由「最近任务」改为「会话记录」
-    /<span>会话记录<\/span>\s*<DropdownMenu modal=\{false\}>/,
-  );
+  // 合并取舍：文案按本地 UI v2（「会话记录」，原来是「最近任务」）；
+  // 搜索时显示结果条数是上游新增的行为，两条都断言。
+  assert.match(source, /会话记录/);
+  assert.match(source, /搜索结果（\$\{filteredSessions.length\}）/);
 
   console.log("ChatSessionSidebarNav tests passed");
 }

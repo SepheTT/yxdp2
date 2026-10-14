@@ -22,10 +22,10 @@ for (const edit of [false, true]) {
     const v = mount(edit ? { task_id: "task", task_name: "任务", skill_id: "skill", trigger_type: "cron", cron_expression: "0 8 * * *" } : null);
     await waitFor(() => assert.match(document.body.textContent || "", /加载能力列表失败/));
     assert.equal(v.queryByText(/暂无可选能力/), null);
-    assert.equal(v.getByRole("button", { name: edit ? "保存" : "创建任务" }).disabled, true);
+    assert.equal(v.getByRole("button", { name: edit ? "保存" : "创建定时任务" }).disabled, true);
     skillsFailure = false; fireEvent.click(v.getByRole("button", { name: "重试加载能力" }));
     await waitFor(() => assert.equal(v.queryByText(/加载能力列表失败/), null));
-    assert.equal(v.getByRole("button", { name: edit ? "保存" : "创建任务" }).disabled, false);
+    assert.equal(v.getByRole("button", { name: edit ? "保存" : "创建定时任务" }).disabled, false);
   });
 }
 test("B10 normal empty list explains no selectable capability", async () => {

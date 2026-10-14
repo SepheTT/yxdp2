@@ -1698,10 +1698,12 @@ type ReviewDetailPageViewProps = {
   runId: string;
   breadcrumbs?: Array<{ label: string; href?: string }>;
   buildRetryHref?: (runId: string) => string;
+  runControls?: React.ReactNode;
 };
 
 export function ReviewDetailPageView({
   runId,
+  runControls,
   breadcrumbs = [{ label: "运行详情", href: "/skill-runs" }, { label: "分析详情" }],
   buildRetryHref = (nextRunId: string) => `/skill-runs/${nextRunId}`,
 }: ReviewDetailPageViewProps): JSX.Element {
@@ -1941,6 +1943,7 @@ export function ReviewDetailPageView({
     <>
       <Header breadcrumbs={breadcrumbs} />
       <Main>
+        {runControls}
         <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
           {loading ? (
             <Card>
@@ -2054,13 +2057,13 @@ export function ReviewDetailPageView({
                           确认放行
                         </Button>
                       ) : null}
-                      {(detail.can_retry ?? isOwnerOrAdmin) ? (
+                      {!runControls && (detail.can_retry ?? isOwnerOrAdmin) ? (
                         <Button variant="outline" onClick={() => void onRetry()}>
                           <RotateCcw className="size-4" />
                           重跑
                         </Button>
                       ) : null}
-                      {(detail.can_retry ?? isOwnerOrAdmin) &&
+                      {!runControls && (detail.can_retry ?? isOwnerOrAdmin) &&
                       isCancellableSkillRunStatus(detail.status) ? (
                         <Button
                           variant="outline"

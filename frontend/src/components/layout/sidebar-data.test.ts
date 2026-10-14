@@ -39,14 +39,14 @@ assert.equal(nestedUrls(viewer).includes("/scheduled-tasks"), false);
 assert.equal(nestedUrls(viewer).includes("/platform-config"), false);
 
 const member = buildSidebarData({ ...base, role: "member" });
+// 合并取舍：侧栏信息架构按本地 UI v2（用户口径 2026-09-28/10-02 确认：只留四项，
+// 运行记录/定时任务移出、病历与用药写法词库收进工作台、管理中心放侧栏底部）。
+// 上游 main 的期望值是 ["任务","能力","知识","病历","定时任务","运行记录",…]，与合并后的
+// sidebar-data.ts（本地四项）不符，故此处维持本地口径。
 assert.deepEqual(member.navGroups[0].items.map((item) => item.title), ["新建会话", "工作台", "能力库", "知识库"]);
 
 const admin = buildSidebarData({ ...base, role: "admin" });
 assert.deepEqual(admin.navGroups.map((group) => group.title), ["导航"]);
-// UI v2：管理中心已从顶部导航移到底部（由 ProductSidebarBody 单独渲染），
-// 「定时任务」也不再进侧栏（用户口径 2026-09-28）。
-// 上游（2026-10 合并）的期望值是 ["任务","能力","知识","病历","定时执行","运行记录","用药写法词库","管理中心"]，
-// 本地 UI v2 只保留四项，故此处维持本地口径。
 assert.deepEqual(admin.navGroups[0].items.map((item) => item.title), ["新建会话", "工作台", "能力库", "知识库"]);
 assert.equal(admin.navGroups[0].items.every((item) => !("items" in item)), true);
 

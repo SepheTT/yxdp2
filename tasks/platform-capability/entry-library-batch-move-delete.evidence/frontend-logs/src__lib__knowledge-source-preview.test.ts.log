@@ -1,0 +1,30 @@
+knowledge-source-preview tests:
+  ✓ chatKnowledgeSourceOwner rejects a missing session id
+  ✓ chatKnowledgeSourceOwner rejects a missing message id
+  ✓ chatKnowledgeSourceOwner rejects whitespace-only ids
+  ✓ chatKnowledgeSourceOwner rejects non-string ids
+  ✓ chatKnowledgeSourceOwner trims and accepts well-formed ids
+  ✓ generalRunKnowledgeSourceOwner rejects a missing run id
+  ✓ generalRunKnowledgeSourceOwner accepts a well-formed run id
+  ✓ skillRunKnowledgeSourceOwner rejects a missing run id
+  ✓ skillRunKnowledgeSourceOwner accepts a well-formed run id
+  ✓ runSkillResultKnowledgeSourceOwner is null for a missing result
+  ✓ runSkillResultKnowledgeSourceOwner is null when neither id is present
+  ✓ runSkillResultKnowledgeSourceOwner falls back to the result's own run id
+  ✓ runSkillResultKnowledgeSourceOwner prefers a named child run id
+  ✓ runSkillResultKnowledgeSourceOwner falls back when the child run id is blank
+  ✓ runSkillResultKnowledgeSourceOwner uses the child id alone when the run id is absent
+  ✓ knowledgeSourceDownloadUrl dispatches to the chat endpoint
+  ✓ knowledgeSourceDownloadUrl dispatches to the general-run endpoint
+  ✓ knowledgeSourceDownloadUrl dispatches to the skill-run endpoint
+  ✓ knowledgeSourceDownloadUrl encodes a source ref that needs escaping
+  ✓ fetchKnowledgeSourceMeta calls the chat meta endpoint for a chat owner
+  ✓ fetchKnowledgeSourceMeta calls the general-run meta endpoint for a general_run owner
+  ✓ fetchKnowledgeSourceMeta calls the skill-run meta endpoint for a skill_run owner
+  ✓ downloadKnowledgeSource calls the exact download URL for its owner
+  ✓ knowledgeSourceErrorText maps a 404 to the fixed unavailable copy
+  ✓ knowledgeSourceErrorText does not treat a non-404 status as unavailable
+  ✓ knowledgeSourceErrorText falls back to the fixed failure copy for a non-Error
+  ✓ fetchKnowledgeSourceMeta's 404 rejection maps to the unavailable copy
+
+27 passed, 0 failed

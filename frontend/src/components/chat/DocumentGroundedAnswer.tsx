@@ -1,6 +1,6 @@
 "use client";
 
-import {PublicationNotice, SegmentPublicationNotice} from "./PublicationNotice";
+import {PublicationNotice, SegmentPublicationNotice, VerificationStatus, VerificationDetails} from "./PublicationNotice";
 import {publicationNoticeText} from "@/lib/publication-notice";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -424,12 +424,12 @@ export function reviewedComposableAnswerBody(envelope: DocumentAnswerEnvelope): 
     <div className="space-y-5" data-testid="reviewed-composable-answer">
       {publications.map((p) => "segments" in p ? (
         <article key={p.publication_hash} data-publication-hash={p.publication_hash} className="min-w-0 space-y-5">
-          <PublicationNotice outcome={p.publication_outcome} issues={p.publication_issues}/>
+          <VerificationStatus outcome={p.publication_outcome} issues={p.publication_issues}/>
           {p.segments.filter(segment=>!p.publication_issues?.some(issue=>issue.segment_id===segment.segment_id&&issue.verdict==='conflict')).map((segment) => <div key={segment.segment_id}
             data-evidence-source-refs={JSON.stringify(segment.evidence_source_refs)}
             ><ReviewedAnswerText text={segment.text} /><SegmentPublicationNotice segmentId={segment.segment_id} issues={p.publication_issues}/></div>)}
-          {controlledHostNoticeText(p) ? <p data-testid="host-owned-notice" className="whitespace-pre-wrap text-sm leading-7">{controlledHostNoticeText(p).trim()}</p> : null}
-          {p.evidence_status_by_source_ref ? <p className="border-l-2 border-border pl-3 whitespace-pre-wrap text-xs leading-6 text-muted-foreground">{recognitionNote(p.evidence_status_by_source_ref, p.excerpts).trim()}</p> : null}
+          <VerificationDetails><PublicationNotice outcome={p.publication_outcome} issues={p.publication_issues}/>{controlledHostNoticeText(p) ? <p data-testid="host-owned-notice" className="whitespace-pre-wrap text-sm leading-7">{controlledHostNoticeText(p).trim()}</p> : null}
+          {p.evidence_status_by_source_ref ? <p className="border-l-2 border-border pl-3 whitespace-pre-wrap text-xs leading-6 text-muted-foreground">{recognitionNote(p.evidence_status_by_source_ref, p.excerpts).trim()}</p> : null}</VerificationDetails>
         </article>
       ) : null)}
       <p className="border-t border-faint pt-2 text-xs leading-5 text-muted-foreground">资料支持已复核；未判断医学安全性或患者适用性。</p>
@@ -818,14 +818,8 @@ export function DocumentGroundedAnswerCard({
           data-publication-hash={controlledExplanation.publication_hash}
           data-template-version={controlledExplanation.template_version}
         >
-          <div className="flex flex-wrap gap-2 text-xs">
-            <span className="rounded-full bg-success-bg px-2 py-1 text-success-fg">资料定位成功</span>
-            <span className={controlledExplanation.publication_outcome === "published_with_notice" ? "rounded-full bg-warning-bg px-2 py-1 text-warning-fg" : "rounded-full bg-success-bg px-2 py-1 text-success-fg"}>{controlledExplanation.publication_outcome === "published_with_notice" ? "部分内容未经核实" : "解释经模型核对"}</span>
-            <span className="rounded-full bg-warning-bg px-2 py-1 text-warning-fg">待医生评价</span>
-          </div>
-          <p className="mt-2 text-sm leading-7 text-muted-foreground">当前回答仅核对资料支持范围，未判断患者个体适用性。</p>
           <div className="mt-4 space-y-5">
-            <PublicationNotice outcome={controlledExplanation.publication_outcome} issues={controlledExplanation.publication_issues}/>
+            <VerificationStatus outcome={controlledExplanation.publication_outcome} issues={controlledExplanation.publication_issues}/>
             {controlledExplanation.segments.filter(segment=>!controlledExplanation.publication_issues?.some(issue=>issue.segment_id===segment.segment_id&&issue.verdict==='conflict')).map((segment) => (
               <div
                 key={segment.segment_id}
@@ -838,8 +832,8 @@ export function DocumentGroundedAnswerCard({
               </div>
             ))}
           </div>
-          {controlledHostNoticeText(controlledExplanation) ? <p data-testid="host-owned-notice" className="mt-3 whitespace-pre-wrap text-sm leading-7">{controlledHostNoticeText(controlledExplanation).trim()}</p> : null}
-          {controlledExplanation.evidence_status_by_source_ref ? <p className="mt-3 whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{recognitionNote(controlledExplanation.evidence_status_by_source_ref, controlledExplanation.excerpts).trim()}</p> : null}
+          <VerificationDetails><PublicationNotice outcome={controlledExplanation.publication_outcome} issues={controlledExplanation.publication_issues}/><p>当前回答仅核对资料支持范围，未判断患者个体适用性。</p>{controlledHostNoticeText(controlledExplanation) ? <p data-testid="host-owned-notice" className="mt-3 whitespace-pre-wrap text-sm leading-7">{controlledHostNoticeText(controlledExplanation).trim()}</p> : null}
+          {controlledExplanation.evidence_status_by_source_ref ? <p className="mt-3 whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{recognitionNote(controlledExplanation.evidence_status_by_source_ref, controlledExplanation.excerpts).trim()}</p> : null}</VerificationDetails>
           <details className="mt-4">
             <summary className="cursor-pointer text-sm font-medium text-primary">查看核验原文</summary>
             <div className="mt-3 space-y-4">

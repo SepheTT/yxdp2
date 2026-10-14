@@ -19,6 +19,9 @@ import {
   type ChatSession,
   type SkillItem,
 } from "@/lib/api";
+// 上游（合并 main 时带入）：加载失败的可读提示。Skeleton 上游虽也新增了 import，
+// 但本分支的加载态由本地 UI v2 重写过、页面里已不再使用它，故不保留以避免无用 import。
+import { ChatLoadError } from "@/components/chat/ChatLoadError";
 import type { RunProgressState } from "@/lib/run-progress";
 import { filterActivePublishedSkills } from "@/lib/skills";
 import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
@@ -196,9 +199,7 @@ export default function ChatSessionPage() {
 
   if (loadError) {
     return (
-      <div className="flex items-center justify-center h-full text-danger-fg">
-        {loadError}
-      </div>
+      <ChatLoadError message={loadError} />
     );
   }
 

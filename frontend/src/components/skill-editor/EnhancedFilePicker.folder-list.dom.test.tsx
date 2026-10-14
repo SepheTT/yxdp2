@@ -12,6 +12,9 @@ for (const [key,value] of Object.entries({window:dom.window,self:dom.window,docu
 }
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
 const {render,fireEvent,waitFor,cleanup,act} = require('@testing-library/react') as typeof import('@testing-library/react');
+// Paging through 247 rendered rows can exceed the default 1s wait on shared CI runners;
+// this only raises the upper bound for UI convergence, assertions are unchanged.
+(require('@testing-library/react') as typeof import('@testing-library/react')).configure({asyncUtilTimeout:5000});
 const apiPath = require.resolve('@/lib/api');
 const actual = require('@/lib/api');
 const queries: any[] = [];

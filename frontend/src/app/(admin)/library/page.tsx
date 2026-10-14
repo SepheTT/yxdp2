@@ -772,6 +772,7 @@ export default function LibraryPage() {
               selectedFileId={selectedFile?.file_id ?? null}
               onSelectFile={handleFileSelect}
               onRefreshSelectedFile={refreshSelectedFile}
+              onFilesChanged={handleFileChanged}
               initialSearchText={initialQuery}
               initialDocumentKnowledge={
                 initialDocumentKnowledge === "available" || initialDocumentKnowledge === "none"

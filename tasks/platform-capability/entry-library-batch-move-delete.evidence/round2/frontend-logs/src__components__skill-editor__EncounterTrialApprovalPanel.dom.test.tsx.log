@@ -1,0 +1,8 @@
+✓ catalog section shows encounter and all seven Python tool IDs
+✓ member sees report and permission copy, never an approval action
+✓ admin requires server permission and a valid trial
+✓ admin approval sends only exact skill/version/run IDs and shows receipt
+✓ optional admin note is sent and shown with the approved receipt
+✓ saved-version preview preserves encounter object in its request
+✓ approval API preserves old request shape and serializes optional trimmed note
+7 DOM contracts passed

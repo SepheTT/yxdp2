@@ -1,4 +1,5 @@
 """Original middle-retest failure shapes, with offline authority boundaries."""
+from tests.support.node_test_result import assert_node_tests_passed
 import asyncio
 import copy
 import json
@@ -145,9 +146,10 @@ class RecognitionPolicyContractTests(unittest.TestCase):
         completed = subprocess.run(['node', '--test', '--test-name-pattern=deduplicated',
             'dist/test/isolated-review-context.test.js'], cwd=root/'agent-runtime',
             capture_output=True, text=True, timeout=30)
-        self.assertEqual(completed.returncode, 0, completed.stdout+'\n'+completed.stderr)
-        for kind in ('table_row','paragraph','heading'):
-            self.assertIn('deduplicated '+kind+' review binds', completed.stdout)
+        assert_node_tests_passed(self, completed, expected_names=tuple(
+            'deduplicated '+kind+' review binds the single global policy without losing recognition status'
+            for kind in ('table_row', 'paragraph', 'heading')
+        ))
 
     def test_without_recognition_has_no_policy_binding(self):
         _, binding = explanation.evidence_model_view(self.authority(False), system_prompt='核查')

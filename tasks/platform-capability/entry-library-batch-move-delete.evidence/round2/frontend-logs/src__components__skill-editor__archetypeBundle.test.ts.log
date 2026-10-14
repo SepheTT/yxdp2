@@ -1,0 +1,7 @@
+Archetype bundle utility tests:
+  ✓ reads hydrated authoring_bundle first
+  ✓ falls back to raw authoring_bundle_json from version list responses
+  ✓ falls back to compiled_dsl archetype for tab visibility only
+  ✓ ignores invalid raw authoring bundle JSON
+
+4 passed, 0 failed

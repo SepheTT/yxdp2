@@ -126,7 +126,7 @@ assert.deepEqual(
 );
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "home.dashboard")?.showInGlobalSearch, false);
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "agents.chat")?.label, "任务");
-assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.scheduled")?.label, "定时执行");
+assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.scheduled")?.label, "定时任务");
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.runs")?.label, "运行记录");
 assert.deepEqual(
   [...new Set(getManagementCapabilities(admin).map((entry) => entry.managementGroup))].sort(),

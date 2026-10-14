@@ -1,0 +1,5 @@
+Task-only temporary PostgreSQL initdb attempt: /tmp/yxdp2-libbatch-round2-pg
+Arguments: trust auth, mmap shared memory, no locale
+FATAL: could not create shared memory segment: Operation not permitted
+Failed system call: shmget (56 bytes)
+Exit code: 1. initdb removed its incomplete task-only directory. No server started.

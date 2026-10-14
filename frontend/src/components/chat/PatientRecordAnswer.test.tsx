@@ -9,7 +9,7 @@ const result:PatientRecordResult={kind:'patient_record_qa',qa_run_id:'r',version
   gaps:[{reason:'原页未能搜索',page_no:9}],facts:[{id:'f',text:'不排除肺炎',notice:'扫描识别，关键内容请看原件',sources:[{source_ref:'s',version_id:'v',page_no:3,excerpt:'不排除肺炎'}]}],
   checklist:{counts:{classification:0,original:1,corrected:0},followup_rounds:1,skipped:[],terms:[{term:'肺炎',origins:['system','user'],hits:1,read_refs:['s']}]}};
 const html=renderToStaticMarkup(<PatientRecordAnswer result={result} onPage={()=>{}}/>);
-assert.ok(html.indexOf('原页未能搜索')<html.indexOf('不排除肺炎'));
+assert.ok(html.indexOf('不排除肺炎')<html.indexOf('原页未能搜索'));
 assert.ok(html.includes('第 2 版 · 第 3 页 · 看原页'));
 assert.ok(html.includes('扫描识别'));
 assert.ok(html.includes('系统展开、用户重点'));
@@ -27,7 +27,7 @@ const grouped:PatientRecordResult={...result,status:'partial_minor',gaps:[{reaso
   background:[{id:'bg',text:'手术日期为2026-02-25',notice:'',sources:[{source_ref:'c',version_id:'v',page_no:2,excerpt:'手术日期'}]}],
   other_related:[{id:'other',text:'监测记录待复核',notice:'',sources:[{source_ref:'d',version_id:'v',page_no:3,excerpt:'监测记录待复核'}]}]};
 const groupedHtml=renderToStaticMarkup(<PatientRecordAnswer result={grouped} onPage={()=>{}}/>);
-assert.ok(groupedHtml.indexOf('08:35')<groupedHtml.indexOf('局部肿物'));
+assert.ok(groupedHtml.indexOf('局部肿物')<groupedHtml.indexOf('08:35'));
 assert.ok(groupedHtml.includes('见于：第 1 页 门诊病历；第 11 页 术前小结'));
 assert.ok(groupedHtml.includes('第 2 版 · 第 1 页 · 看原页'));
 assert.ok(groupedHtml.includes('第 2 版 · 第 11 页 · 看原页'));
@@ -39,7 +39,7 @@ const trialHtml=renderToStaticMarkup(<PatientRecordAnswer result={{kind:'patient
   qa_run_id:'r',version_id:'v',binding_revision:1,upload_sequence:2,status:'complete',model_name:'qwen3.8-27b',
   answer_body:'不排除肺炎 [S1]',facts:[],citations:[{citation:'S1',source_ref:'s',version_id:'v',page_no:3,
     excerpt:'原文：不排除肺炎',document_title:'入院记录',notice:'扫描识别，关键内容请看原件'}]}} onPage={()=>{}}/>);
-assert.ok(trialHtml.includes('资料问答试验'));
+assert.ok(trialHtml.includes('资料问答'));
 assert.match(trialHtml,/不排除肺炎 <button[^>]*>\[S1\]<\/button>/);
 assert.ok(trialHtml.includes('原文：不排除肺炎'));
 assert.ok(trialHtml.includes('扫描识别'));
@@ -55,7 +55,7 @@ for (const [status,label] of Object.entries({passed:'语义核验通过',revised
     steps:[{role:'semantic_review',model:'qwen3.8-27b',thinking:'disabled',thinking_source:'沿用主系统配置（2026-09-28 核实）',elapsed_seconds:1.25}]}} onPage={()=>{}}/>);
   assert.ok(enhancedHtml.includes(label));
   assert.ok(enhancedHtml.includes('本次修订说明'));
-  assert.ok(enhancedHtml.includes('disabled'));
+  assert.ok(enhancedHtml.includes('关闭'));
   assert.ok(enhancedHtml.includes('1.25'));
   assert.ok(enhancedHtml.includes('沿用主系统配置'));
   assert.ok(!enhancedHtml.includes('未独立语义核查'));
@@ -78,8 +78,9 @@ const restored=JSON.parse(JSON.stringify({...result,engine:'source_qa',facts:[],
   citations:[{citation:'S1',source_ref:'s',version_id:'v',page_no:3,excerpt:'原文'}]}));
 const restoredHtml=renderToStaticMarkup(<PatientRecordAnswer result={restored} onPage={()=>{}}/>);
 assert.ok(restoredHtml.includes('本答案未经独立核验，请对照原文与原页'));
-assert.ok(restoredHtml.indexOf('本答案未经独立核验')<restoredHtml.indexOf('完整清单'));
-assert.ok(restoredHtml.includes('role="alert"'));
+assert.ok(restoredHtml.indexOf('完整清单')<restoredHtml.indexOf('本答案未经独立核验'));
+assert.ok(restoredHtml.includes('data-testid="verification-status"'));
+assert.ok(restoredHtml.includes('未经独立核验，请核对原文'));
 assert.ok(restoredHtml.includes('看原页'));
 assert.ok(restoredHtml.includes('引用原文含未识别的手写内容'));
 console.log('PatientRecordAnswer unverified history: passed');
@@ -110,9 +111,9 @@ const q10Html=renderToStaticMarkup(<PatientRecordAnswer result={q10} onPage={()=
 assert.equal((q10Html.match(/完整提示 A/g)||[]).length,1);
 assert.equal((q10Html.match(/完整提示 B/g)||[]).length,1);
 assert.equal((q10Html.match(/含手写，见上/g)||[]).length,2);
-assert.ok(q10Html.indexOf('部分内容未经核实')<q10Html.indexOf('第一段'));
-assert.ok(q10Html.indexOf('本答案引用的原文中有 2 处')<q10Html.indexOf('第一段'));
-assert.match(q10Html,/<details><summary[^>]*>核验与调用详情<\/summary>/);
+assert.ok(q10Html.indexOf('第一段')<q10Html.indexOf('核验详情'));
+assert.ok(q10Html.indexOf('本答案引用的原文中有 2 处')>q10Html.indexOf('第一段'));
+assert.match(q10Html,/<details[^>]*><summary[^>]*>核验详情<\/summary>/);
 const historical=JSON.parse(JSON.stringify({...q10,handwriting_summary:undefined,
   answer_segments:q10.answer_segments.map((segment:NonNullable<PatientRecordResult['answer_segments']>[number])=>({...segment,
     handwriting_notices:['完整提示 A（第 27 页）','完整提示 B（第 27 页）']}))}));
@@ -120,5 +121,5 @@ const historicalHtml=renderToStaticMarkup(<PatientRecordAnswer result={historica
 assert.equal((historicalHtml.match(/完整提示 A/g)||[]).length,1);
 assert.equal((historicalHtml.match(/完整提示 B/g)||[]).length,1);
 assert.equal((historicalHtml.match(/含手写，见上/g)||[]).length,2);
-assert.ok(historicalHtml.indexOf('本答案引用的原文中有 2 处')<historicalHtml.indexOf('第一段'));
+assert.ok(historicalHtml.indexOf('本答案引用的原文中有 2 处')>historicalHtml.indexOf('第一段'));
 console.log('PatientRecordAnswer display regressions: passed');

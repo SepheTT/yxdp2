@@ -1,0 +1,151 @@
+{
+  "delivery_status": "PARTIAL",
+  "base_commit": "160940d8934c300dae5cb1bae6bcc354d6c770da",
+  "branch": "feat/entry-recordqa",
+  "checks": {
+    "new_entry_dom": {
+      "tests": 25,
+      "passed": 25,
+      "failed": 0,
+      "skipped": 0
+    },
+    "referencing_dom_files": {
+      "files": 4,
+      "tests": 35,
+      "passed": 35,
+      "failed": 0,
+      "skipped": 0
+    },
+    "patient_records_frontend": {
+      "files": 28,
+      "exit_code": 0
+    },
+    "typescript": {
+      "command": "tsc --noEmit --incremental false",
+      "exit_code": 0
+    },
+    "pg_and_entry_acceptance": {
+      "tests": 9,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "platform_offline": {
+      "tests": 3060,
+      "failures": 8,
+      "errors": 5,
+      "skipped": 0,
+      "elapsed_seconds": 1888.251,
+      "exit_code": 1,
+      "new_entry_test_passed": true
+    },
+    "independent_failed_method_probe": {
+      "methods": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "platform_failure_records": [
+    {
+      "case": "ERROR: test_basis_correction_passes_in_budget_closing (tests.unit.test_table_check_items.TableItemsRuntimePG.test_basis_correction_passes_in_budget_closing)",
+      "observed_context": [
+        "postgres_connection_capacity"
+      ]
+    },
+    {
+      "case": "ERROR: test_basis_correction_reuses_submission_only_closing (tests.unit.test_table_check_items.TableItemsRuntimePG.test_basis_correction_reuses_submission_only_closing)",
+      "observed_context": [
+        "postgres_connection_capacity"
+      ]
+    },
+    {
+      "case": "ERROR: test_full_run_context_sourceqa_and_check_item_materials_keep_original_scope (tests.unit.test_his_narrative_medication_sources_pg.NarrativeMedicationSourcesPG.test_full_run_context_sourceqa_and_check_item_materials_keep_original_scope)",
+      "observed_context": [
+        "postgres_connection_capacity"
+      ]
+    },
+    {
+      "case": "ERROR: test_published_full_summary_frozen_readonly_list_and_literal_replay (tests.unit.test_his_narrative_medication_sources_pg.NarrativeMedicationSourcesPG.test_published_full_summary_frozen_readonly_list_and_literal_replay)",
+      "observed_context": [
+        "postgres_connection_capacity"
+      ]
+    },
+    {
+      "case": "ERROR: test_list_paginates_owner_summaries_and_filters_finished (tests.unit.test_authoring_form_pg.AuthoringFormPGTests.test_list_paginates_owner_summaries_and_filters_finished)",
+      "observed_context": [
+        "postgres_connection_capacity"
+      ]
+    },
+    {
+      "case": "FAIL: test_model_can_correct_tool_parameters_in_same_child (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child) (failure='tool_page')",
+      "observed_context": [
+        "postgres_connection_capacity"
+      ]
+    },
+    {
+      "case": "FAIL: test_model_can_correct_tool_parameters_in_same_child (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child) (failure='tool_cursor')",
+      "observed_context": [
+        "postgres_connection_capacity"
+      ]
+    },
+    {
+      "case": "FAIL: test_model_can_correct_tool_parameters_in_same_child (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child) (failure='tool_parameters_slim')",
+      "observed_context": [
+        "postgres_connection_capacity"
+      ]
+    },
+    {
+      "case": "FAIL: test_model_can_correct_tool_parameters_in_same_child (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child) (failure='tool_page_slim')",
+      "observed_context": []
+    },
+    {
+      "case": "FAIL: test_model_can_correct_tool_parameters_in_same_child (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child) (failure='tool_cursor_slim')",
+      "observed_context": [
+        "postgres_connection_capacity"
+      ]
+    },
+    {
+      "case": "FAIL: test_old_inherited_identity_stage_does_not_block_valid_parent_retry (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_old_inherited_identity_stage_does_not_block_valid_parent_retry)",
+      "observed_context": [
+        "postgres_connection_capacity"
+      ]
+    },
+    {
+      "case": "FAIL: test_node_consumer_contract_for_table_paragraph_and_heading (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_node_consumer_contract_for_table_paragraph_and_heading)",
+      "observed_context": [
+        "missing_node_dependency"
+      ]
+    },
+    {
+      "case": "FAIL: test_batched_provider_preserves_before_top12 (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_batched_provider_preserves_before_top12) (query='连续性肾替代治疗抗菌药物剂量调整表格')",
+      "observed_context": []
+    }
+  ],
+  "manifest": {
+    "append_only": true,
+    "existing_groups": 143,
+    "final_groups": 144
+  },
+  "cleanup": {
+    "new_test_databases_dropped": true,
+    "temporary_runtime_dependency_link_removed": true
+  },
+  "source_sha256": {
+    "frontend/src/app/(reviewer)/patient-records/page.tsx": "c7d99b3260204a4e352898e97d8283d32c307bbd1eec25ef9191476fd3c0a25a",
+    "frontend/src/app/(reviewer)/patient-records/[encounterId]/page.tsx": "82f599d5dee6ad474492bd7a9f9aac4fe6b37c4a7af36e240a45486a935cc8f2",
+    "frontend/src/components/patient-records/RecordAskEntry.tsx": "11f242a49296fcfa117eed1471391470e7ef911a323a5fc9da2ff4ae7bf1da21",
+    "frontend/src/components/patient-records/RecordAskEntry.dom.test.tsx": "da47b8d1ef2a74b1d7fece9e4e8cf3d3b0a6a4d3fddb66593a4ba74a0322bd1b",
+    "frontend/src/components/patient-records/PatientRecordsPage.dom.test.tsx": "ed5a8acb55f9f99a03d85f8bfb1084b00d4aadb0d9c8a077338e24feab777e45",
+    "frontend/src/components/patient-records/PatientRecordDetailPage.dom.test.tsx": "b6566d9b20fe74716f7a2db06f239c62bc55e5aaec459a67d90febca3f91cd0e",
+    "frontend/src/components/patient-records/PatientRecordM5BPage.dom.test.tsx": "180c8d4f44fabf5db917733b1fffc6abcef054c11b8f970883fb51600d8730d5",
+    "backend/tests/unit/test_entry_record_center_ask.py": "6ac27ed45229febb21bc70738554223756b1e02ca2b0ca55ad58e1c16225f11a",
+    "scripts/acceptance/offline_manifest.json": "a45a2d3bd65f9cc8468050f0e9bcaf13b9ad9a1b5eb5fcd86f249e0a723e491c"
+  },
+  "boundaries": {
+    "backend_production_changed": false,
+    "git_writes": false,
+    "real_model_calls": false,
+    "application_services_started_or_restarted": false
+  }
+}

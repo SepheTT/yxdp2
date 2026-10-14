@@ -1,5 +1,7 @@
 "use client";
 
+import { RunControls } from "./RunControls";
+import { normalizeRunReturnHref, skillRunDetailHref } from "@/lib/skill-studio-navigation";
 import { RunWarningContent } from "./RunWarningContent";
 import { patientRecordReportText } from "@/lib/patient-record-report";
 
@@ -53,7 +55,18 @@ type SkillRunDetailPageProps = {
   runId: string;
 };
 
-const DEFAULT_BREADCRUMBS = [{ label: "我的能力", href: "/my-skills" }, { label: "运行详情" }];
+function runBreadcrumbs() {
+  const query = typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search);
+  const href = normalizeRunReturnHref(query.get('returnTo') || query.get('return_to'));
+  const path = href.split('?')[0];
+  const label = path.startsWith('/my-skills') ? '我的能力' : path.startsWith('/chat') ? '任务' : path.startsWith('/scheduled-tasks') ? '定时任务' : path.startsWith('/patient-records') ? '病历中心' : path.startsWith('/skill-studio') ? '创建能力' : path.startsWith('/skills') ? '能力' : '运行记录';
+  return [{ label, href }, { label: '运行详情' }];
+}
+function RunDetailHeader() {
+  const [breadcrumbs, setBreadcrumbs] = useState([{ label: '运行记录', href: '/skill-runs' }, { label: '运行详情' }]);
+  useEffect(() => setBreadcrumbs(runBreadcrumbs()), []);
+  return <Header fixed breadcrumbs={breadcrumbs} />;
+}
 
 function formatDateTime(value?: string | null): string {
   if (!value) {
@@ -561,11 +574,13 @@ function FactsPane({
 }
 
 function ChartQc0603SkillRunDetailView({
+  controls,
   detail,
   events,
   refreshing,
   onRefresh,
 }: {
+  controls: React.ReactNode;
   detail: SkillRunDetail;
   events: SkillRunProgressEvent[];
   refreshing: boolean;
@@ -585,8 +600,9 @@ function ChartQc0603SkillRunDetailView({
 
   return (
     <>
-      <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
+      <RunDetailHeader />
       <Main>
+        {controls}
         <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
           <Card>
             <CardHeader className="pb-4">
@@ -646,11 +662,13 @@ function ChartQc0603SkillRunDetailView({
 }
 
 function GeneralSkillRunDetailView({
+  controls,
   detail,
   events,
   refreshing,
   onRefresh,
 }: {
+  controls: React.ReactNode;
   detail: SkillRunDetail;
   events: SkillRunProgressEvent[];
   refreshing: boolean;
@@ -687,8 +705,9 @@ function GeneralSkillRunDetailView({
 
   return (
     <>
-      <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
+      <RunDetailHeader />
       <Main>
+        {controls}
         <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
           <Card>
             <CardHeader className="pb-4">
@@ -876,6 +895,7 @@ function GeneralSkillRunDetailView({
 }
 
 function GeneralRunWorkbenchView({
+  controls,
   detail,
   events,
   refreshing,
@@ -883,6 +903,7 @@ function GeneralRunWorkbenchView({
   technicalAccess,
   eventCount,
 }: {
+  controls: React.ReactNode;
   detail: SkillRunDetail;
   events: SkillRunProgressEvent[];
   refreshing: boolean;
@@ -902,8 +923,9 @@ function GeneralRunWorkbenchView({
 
   return (
     <>
-      <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
+      <RunDetailHeader />
       <Main>
+        {controls}
         <div className="mx-auto max-w-[1180px]">
           <RunWorkbenchShell
             title={isWorkflow ? "工作流运行" : "能力运行"}
@@ -1000,13 +1022,13 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
     return () => window.clearInterval(timer);
   }, [detail, load]);
 
-  const caseRetryHref = useCallback((nextRunId: string) => `/skill-runs/${nextRunId}`, []);
-  const caseBreadcrumbs = useMemo(() => DEFAULT_BREADCRUMBS, []);
+  const caseRetryHref = useCallback((nextRunId: string) => skillRunDetailHref(nextRunId, new URLSearchParams(window.location.search).get("returnTo") || new URLSearchParams(window.location.search).get("return_to") || "/skill-runs"), []);
+  const caseBreadcrumbs = useMemo(() => runBreadcrumbs(), []);
 
   if (loading) {
     return (
       <>
-        <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
+        <RunDetailHeader />
         <Main>
           <div className="space-y-4">
             <Skeleton className="h-28 w-full rounded-[12px]" />
@@ -1020,7 +1042,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   if (error || !detail) {
     return (
       <>
-        <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
+        <RunDetailHeader />
         <Main>
           <Alert variant="destructive">
             <AlertDescription>{error || "运行详情加载失败"}</AlertDescription>
@@ -1030,10 +1052,12 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
     );
   }
 
+  const controls = <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} />;
   const chartQc0603 = chartQc0603Result(detail);
   if (detail.runner_scope === "case" && chartQc0603) {
     return (
       <ChartQc0603SkillRunDetailView
+        controls={controls}
         detail={detail}
         events={events}
         refreshing={refreshing}
@@ -1047,6 +1071,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   if (detail.runner_scope === "case") {
     return (
       <ReviewDetailPageView
+        runControls={controls}
         runId={runId}
         breadcrumbs={caseBreadcrumbs}
         buildRetryHref={caseRetryHref}
@@ -1061,6 +1086,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   if (executionViewEnabled || tableReview || batchCheck) {
     return (
       <GeneralRunWorkbenchView
+        controls={controls}
         detail={detail}
         events={events}
         refreshing={refreshing}
@@ -1075,6 +1101,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
 
   return (
     <GeneralSkillRunDetailView
+        controls={controls}
       detail={detail}
       events={events}
       refreshing={refreshing}
