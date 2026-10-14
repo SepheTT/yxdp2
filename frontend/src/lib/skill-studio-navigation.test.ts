@@ -9,6 +9,8 @@ import {
   getSkillStudioEditorHref,
   getSkillStudioEditorLabel,
   getSkillStudioProductProfileHref,
+  normalizeRunReturnHref,
+  skillRunDetailHref,
   normalizeStudioEditorHref,
   normalizeStudioReturnHref,
   withStudioEvalContext,
@@ -211,6 +213,13 @@ test("getSkillStudioEditorHref routes workflow, chart, and prompt skills", () =>
     getSkillStudioEditorLabel({ ...base, execution_profile: "medical_strict", runtime_adapter: "clinical_case" })
     === "工作台",
   );
+});
+
+
+test("run return destinations reuse local normalization and reject external paths", () => {
+  for (const path of ['/chat?session_id=one','/skill-runs?page=2','/scheduled-tasks/task','/skills/s?tab=runs','/external-apis?skill_id=s']) assert(normalizeRunReturnHref(path) === path);
+  for (const path of ['https://other.invalid/chat','//other.invalid/chat','/\\other.invalid/chat','/unknown','/chatty']) assert(normalizeRunReturnHref(path) === '/skill-runs');
+  assert(skillRunDetailHref('run/id','/chat?session_id=one') === '/skill-runs/run%2Fid?returnTo=%2Fchat%3Fsession_id%3Done');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

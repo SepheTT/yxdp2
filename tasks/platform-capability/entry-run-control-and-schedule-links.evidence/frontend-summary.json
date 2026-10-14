@@ -1,0 +1,2177 @@
+{
+  "files": 271,
+  "passed": 264,
+  "failed": 7,
+  "skipped": 0,
+  "node_tests": 428,
+  "results": [
+    {
+      "file": "src/app/(admin)/admin-settings/ModelConfigurationWorkspace.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.63,
+      "log": "/tmp/runctl-front/src__app__(admin)__admin-settings__ModelConfigurationWorkspace.dom.test.tsx.log"
+    },
+    {
+      "file": "src/app/(admin)/admin-settings/RerankerSettingsPanel.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.9,
+      "log": "/tmp/runctl-front/src__app__(admin)__admin-settings__RerankerSettingsPanel.test.tsx.log"
+    },
+    {
+      "file": "src/app/(admin)/library/LibraryDocumentKnowledgeEntry.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 14.34,
+      "log": "/tmp/runctl-front/src__app__(admin)__library__LibraryDocumentKnowledgeEntry.dom.test.tsx.log"
+    },
+    {
+      "file": "src/app/(admin)/library/LibraryGovernanceActions.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.19,
+      "log": "/tmp/runctl-front/src__app__(admin)__library__LibraryGovernanceActions.dom.test.tsx.log"
+    },
+    {
+      "file": "src/app/(admin)/platform-config/ManagementCenterSections.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.41,
+      "log": "/tmp/runctl-front/src__app__(admin)__platform-config__ManagementCenterSections.dom.test.tsx.log"
+    },
+    {
+      "file": "src/app/(admin)/skill-platform/capabilities/__tests__/CapabilityMatrixClient.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.32,
+      "log": "/tmp/runctl-front/src__app__(admin)__skill-platform__capabilities____tests____CapabilityMatrixClient.test.tsx.log"
+    },
+    {
+      "file": "src/app/(admin)/skill-studio/SkillStudioAdminActions.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.58,
+      "log": "/tmp/runctl-front/src__app__(admin)__skill-studio__SkillStudioAdminActions.dom.test.tsx.log"
+    },
+    {
+      "file": "src/app/(admin)/skills/agent-exposure/page.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.86,
+      "log": "/tmp/runctl-front/src__app__(admin)__skills__agent-exposure__page.test.tsx.log"
+    },
+    {
+      "file": "src/components/branding/BrandIdentity.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.39,
+      "log": "/tmp/runctl-front/src__components__branding__BrandIdentity.test.tsx.log"
+    },
+    {
+      "file": "src/components/capabilities/CapabilityLibraryPage.actions.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 7.2,
+      "log": "/tmp/runctl-front/src__components__capabilities__CapabilityLibraryPage.actions.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/capabilities/CapabilityLibraryPage.delete.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.74,
+      "log": "/tmp/runctl-front/src__components__capabilities__CapabilityLibraryPage.delete.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/capabilities/CapabilityLibraryPage.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.54,
+      "log": "/tmp/runctl-front/src__components__capabilities__CapabilityLibraryPage.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/AgentActivityCard.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.6,
+      "log": "/tmp/runctl-front/src__components__chat__AgentActivityCard.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/ArtifactPanel.entry-audit.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.72,
+      "log": "/tmp/runctl-front/src__components__chat__ArtifactPanel.entry-audit.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/ArtifactPanel.markdown.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.83,
+      "log": "/tmp/runctl-front/src__components__chat__ArtifactPanel.markdown.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/AssistantTurnCard.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.57,
+      "log": "/tmp/runctl-front/src__components__chat__AssistantTurnCard.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/ChatInputArea.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.97,
+      "log": "/tmp/runctl-front/src__components__chat__ChatInputArea.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/ChatSessionSidebarNav.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.69,
+      "log": "/tmp/runctl-front/src__components__chat__ChatSessionSidebarNav.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/ChatView.capabilitySelection.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.52,
+      "log": "/tmp/runctl-front/src__components__chat__ChatView.capabilitySelection.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/ChatView.copyAction.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.46,
+      "log": "/tmp/runctl-front/src__components__chat__ChatView.copyAction.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/ChatView.first-send.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 11.79,
+      "log": "/tmp/runctl-front/src__components__chat__ChatView.first-send.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/ChatView.pi-runtime.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 8.5,
+      "log": "/tmp/runctl-front/src__components__chat__ChatView.pi-runtime.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/ChatView.pinned-stream.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 9.34,
+      "log": "/tmp/runctl-front/src__components__chat__ChatView.pinned-stream.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/ChatView.skill-menu.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 8.32,
+      "log": "/tmp/runctl-front/src__components__chat__ChatView.skill-menu.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/ChatView.turnPresentation.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.4,
+      "log": "/tmp/runctl-front/src__components__chat__ChatView.turnPresentation.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/ChatWelcome.dom.test.tsx",
+      "exit": 0,
+      "tests": 5,
+      "skipped": 0,
+      "seconds": 3.01,
+      "log": "/tmp/runctl-front/src__components__chat__ChatWelcome.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/ControlledExcerptLiteralDisplay.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.82,
+      "log": "/tmp/runctl-front/src__components__chat__ControlledExcerptLiteralDisplay.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/DefaultAgentResultCard.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.3,
+      "log": "/tmp/runctl-front/src__components__chat__DefaultAgentResultCard.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/DocumentGroundedAnswer.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.48,
+      "log": "/tmp/runctl-front/src__components__chat__DocumentGroundedAnswer.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/EntryCapabilityMenus.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.21,
+      "log": "/tmp/runctl-front/src__components__chat__EntryCapabilityMenus.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/EntryMarketRunHistory.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.29,
+      "log": "/tmp/runctl-front/src__components__chat__EntryMarketRunHistory.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/MarkdownRanges.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.72,
+      "log": "/tmp/runctl-front/src__components__chat__MarkdownRanges.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/PartialPublication.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.43,
+      "log": "/tmp/runctl-front/src__components__chat__PartialPublication.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/PatientRecordAnswer.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.74,
+      "log": "/tmp/runctl-front/src__components__chat__PatientRecordAnswer.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/PatientRecordAnswer.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.28,
+      "log": "/tmp/runctl-front/src__components__chat__PatientRecordAnswer.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/PatientRecordChat.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.1,
+      "log": "/tmp/runctl-front/src__components__chat__PatientRecordChat.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/PatientRecordMessage.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.82,
+      "log": "/tmp/runctl-front/src__components__chat__PatientRecordMessage.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/PatientRecordPicker.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.35,
+      "log": "/tmp/runctl-front/src__components__chat__PatientRecordPicker.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/PatientRecordSnapshotAnswer.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.53,
+      "log": "/tmp/runctl-front/src__components__chat__PatientRecordSnapshotAnswer.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/PatientRecordSnapshotChat.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.97,
+      "log": "/tmp/runctl-front/src__components__chat__PatientRecordSnapshotChat.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/PiChatExecutionRail.revision.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.11,
+      "log": "/tmp/runctl-front/src__components__chat__PiChatExecutionRail.revision.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/PiChatExperience.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.63,
+      "log": "/tmp/runctl-front/src__components__chat__PiChatExperience.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/SourceQaProgress.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.67,
+      "log": "/tmp/runctl-front/src__components__chat__SourceQaProgress.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/SourceQaSources.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.87,
+      "log": "/tmp/runctl-front/src__components__chat__SourceQaSources.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/__tests__/detectExternalResources.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.72,
+      "log": "/tmp/runctl-front/src__components__chat____tests____detectExternalResources.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/__tests__/wrapHtmlArtifact.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.01,
+      "log": "/tmp/runctl-front/src__components__chat____tests____wrapHtmlArtifact.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/agentActivity.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.55,
+      "log": "/tmp/runctl-front/src__components__chat__agentActivity.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/artifact-panel-content.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.38,
+      "log": "/tmp/runctl-front/src__components__chat__artifact-panel-content.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/chat-session-list.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.43,
+      "log": "/tmp/runctl-front/src__components__chat__chat-session-list.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/first-turn.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.51,
+      "log": "/tmp/runctl-front/src__components__chat__first-turn.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/kb-answer-routing.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.45,
+      "log": "/tmp/runctl-front/src__components__chat__kb-answer-routing.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/parseArtifacts.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.44,
+      "log": "/tmp/runctl-front/src__components__chat__parseArtifacts.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/rich-artifacts/RichArtifactRenderers.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.54,
+      "log": "/tmp/runctl-front/src__components__chat__rich-artifacts__RichArtifactRenderers.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/source-qa-first-turn.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.43,
+      "log": "/tmp/runctl-front/src__components__chat__source-qa-first-turn.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/task-first-contract.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.51,
+      "log": "/tmp/runctl-front/src__components__chat__task-first-contract.test.ts.log"
+    },
+    {
+      "file": "src/components/chat/unified-kb-entry-p1.e2e.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.39,
+      "log": "/tmp/runctl-front/src__components__chat__unified-kb-entry-p1.e2e.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/chat/unified-kb-entry.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.64,
+      "log": "/tmp/runctl-front/src__components__chat__unified-kb-entry.test.ts.log"
+    },
+    {
+      "file": "src/components/content-release/ContentReleasePage.dom.test.tsx",
+      "exit": 0,
+      "tests": 14,
+      "skipped": 0,
+      "seconds": 8.78,
+      "log": "/tmp/runctl-front/src__components__content-release__ContentReleasePage.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/document-distillation/DocumentDistillationCoverageFlow.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.71,
+      "log": "/tmp/runctl-front/src__components__document-distillation__DocumentDistillationCoverageFlow.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/document-distillation/DocumentDistillationPhaseC.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.02,
+      "log": "/tmp/runctl-front/src__components__document-distillation__DocumentDistillationPhaseC.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/document-distillation/DocumentDistillationProductUx.dom.test.tsx",
+      "exit": 1,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 7.2,
+      "log": "/tmp/runctl-front/src__components__document-distillation__DocumentDistillationProductUx.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/document-distillation/DocumentReviewTargetQueue.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.93,
+      "log": "/tmp/runctl-front/src__components__document-distillation__DocumentReviewTargetQueue.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/document-distillation/DocumentSourceWorkspace.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 10.82,
+      "log": "/tmp/runctl-front/src__components__document-distillation__DocumentSourceWorkspace.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/document-distillation/LibraryDocumentOrganizationDialog.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.91,
+      "log": "/tmp/runctl-front/src__components__document-distillation__LibraryDocumentOrganizationDialog.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/kb/KbPreviewDrawer.diagnostics.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.28,
+      "log": "/tmp/runctl-front/src__components__kb__KbPreviewDrawer.diagnostics.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/kb/__tests__/classifyChunkContent.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.05,
+      "log": "/tmp/runctl-front/src__components__kb____tests____classifyChunkContent.test.ts.log"
+    },
+    {
+      "file": "src/components/knowledge-sources/AnswerSources.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.81,
+      "log": "/tmp/runctl-front/src__components__knowledge-sources__AnswerSources.test.tsx.log"
+    },
+    {
+      "file": "src/components/layout/nav-group.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.76,
+      "log": "/tmp/runctl-front/src__components__layout__nav-group.test.ts.log"
+    },
+    {
+      "file": "src/components/layout/page-scroll-layout.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.05,
+      "log": "/tmp/runctl-front/src__components__layout__page-scroll-layout.test.ts.log"
+    },
+    {
+      "file": "src/components/layout/sidebar-data.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.26,
+      "log": "/tmp/runctl-front/src__components__layout__sidebar-data.test.ts.log"
+    },
+    {
+      "file": "src/components/layout/sidebar-flag-wiring.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.5,
+      "log": "/tmp/runctl-front/src__components__layout__sidebar-flag-wiring.test.tsx.log"
+    },
+    {
+      "file": "src/components/layout/standard-chat-mobile-sidebar.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.65,
+      "log": "/tmp/runctl-front/src__components__layout__standard-chat-mobile-sidebar.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/layout/workspace-shell.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.07,
+      "log": "/tmp/runctl-front/src__components__layout__workspace-shell.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/DocumentIdentitySection.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.52,
+      "log": "/tmp/runctl-front/src__components__library__DocumentIdentitySection.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/DocumentParsedContentDrawer.failedTable.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.83,
+      "log": "/tmp/runctl-front/src__components__library__DocumentParsedContentDrawer.failedTable.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/DocumentParsedContentDrawer.structureRepair.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.45,
+      "log": "/tmp/runctl-front/src__components__library__DocumentParsedContentDrawer.structureRepair.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/DocumentParsedContentDrawer.structureRepair.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.59,
+      "log": "/tmp/runctl-front/src__components__library__DocumentParsedContentDrawer.structureRepair.test.ts.log"
+    },
+    {
+      "file": "src/components/library/DocumentParsedContentDrawer.untrustedTable.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.27,
+      "log": "/tmp/runctl-front/src__components__library__DocumentParsedContentDrawer.untrustedTable.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/DocumentSourceVersionSection.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.17,
+      "log": "/tmp/runctl-front/src__components__library__DocumentSourceVersionSection.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/FileDetailPanel.documentKnowledge.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.69,
+      "log": "/tmp/runctl-front/src__components__library__FileDetailPanel.documentKnowledge.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/FileDetailPanel.sourceRecovery.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.78,
+      "log": "/tmp/runctl-front/src__components__library__FileDetailPanel.sourceRecovery.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/FileTable.batchDocType.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.76,
+      "log": "/tmp/runctl-front/src__components__library__FileTable.batchDocType.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/FileTable.documentKnowledge.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.49,
+      "log": "/tmp/runctl-front/src__components__library__FileTable.documentKnowledge.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/FileTable.documentKnowledgeColumn.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 10.11,
+      "log": "/tmp/runctl-front/src__components__library__FileTable.documentKnowledgeColumn.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/LibraryFilePreviewDialog.initialPage.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 8.24,
+      "log": "/tmp/runctl-front/src__components__library__LibraryFilePreviewDialog.initialPage.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/UploadDialog.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.62,
+      "log": "/tmp/runctl-front/src__components__library__UploadDialog.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/library/document-table-matrix-editor.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.5,
+      "log": "/tmp/runctl-front/src__components__library__document-table-matrix-editor.test.ts.log"
+    },
+    {
+      "file": "src/components/patient-records/HisSourceList.dom.test.tsx",
+      "exit": 0,
+      "tests": 5,
+      "skipped": 0,
+      "seconds": 6.28,
+      "log": "/tmp/runctl-front/src__components__patient-records__HisSourceList.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/InlineImageText.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.77,
+      "log": "/tmp/runctl-front/src__components__patient-records__InlineImageText.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/PatientRecordDetailPage.dom.test.tsx",
+      "exit": 0,
+      "tests": 2,
+      "skipped": 0,
+      "seconds": 6.0,
+      "log": "/tmp/runctl-front/src__components__patient-records__PatientRecordDetailPage.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/PatientRecordM5BPage.dom.test.tsx",
+      "exit": 0,
+      "tests": 4,
+      "skipped": 0,
+      "seconds": 6.38,
+      "log": "/tmp/runctl-front/src__components__patient-records__PatientRecordM5BPage.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/PatientRecordUploadPage.dom.test.tsx",
+      "exit": 0,
+      "tests": 4,
+      "skipped": 0,
+      "seconds": 9.03,
+      "log": "/tmp/runctl-front/src__components__patient-records__PatientRecordUploadPage.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/PatientRecordsPage.dom.test.tsx",
+      "exit": 0,
+      "tests": 4,
+      "skipped": 0,
+      "seconds": 7.21,
+      "log": "/tmp/runctl-front/src__components__patient-records__PatientRecordsPage.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/RecordFacts.dom.test.tsx",
+      "exit": 0,
+      "tests": 9,
+      "skipped": 0,
+      "seconds": 4.01,
+      "log": "/tmp/runctl-front/src__components__patient-records__RecordFacts.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/RecordMergeDialog.dom.test.tsx",
+      "exit": 0,
+      "tests": 9,
+      "skipped": 0,
+      "seconds": 4.42,
+      "log": "/tmp/runctl-front/src__components__patient-records__RecordMergeDialog.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/RecordProgress.dom.test.tsx",
+      "exit": 0,
+      "tests": 6,
+      "skipped": 0,
+      "seconds": 3.59,
+      "log": "/tmp/runctl-front/src__components__patient-records__RecordProgress.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/RecordReader.dom.test.tsx",
+      "exit": 0,
+      "tests": 2,
+      "skipped": 0,
+      "seconds": 3.56,
+      "log": "/tmp/runctl-front/src__components__patient-records__RecordReader.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/RecordSearch.dom.test.tsx",
+      "exit": 0,
+      "tests": 1,
+      "skipped": 0,
+      "seconds": 3.64,
+      "log": "/tmp/runctl-front/src__components__patient-records__RecordSearch.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/RecordSnapshotReader.dom.test.tsx",
+      "exit": 0,
+      "tests": 2,
+      "skipped": 0,
+      "seconds": 3.29,
+      "log": "/tmp/runctl-front/src__components__patient-records__RecordSnapshotReader.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/RecordStatusBanner.dom.test.tsx",
+      "exit": 0,
+      "tests": 2,
+      "skipped": 0,
+      "seconds": 0.59,
+      "log": "/tmp/runctl-front/src__components__patient-records__RecordStatusBanner.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/RecordTableViewer.dom.test.tsx",
+      "exit": 0,
+      "tests": 1,
+      "skipped": 0,
+      "seconds": 2.58,
+      "log": "/tmp/runctl-front/src__components__patient-records__RecordTableViewer.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/RecordTranscript.dom.test.tsx",
+      "exit": 0,
+      "tests": 7,
+      "skipped": 0,
+      "seconds": 2.47,
+      "log": "/tmp/runctl-front/src__components__patient-records__RecordTranscript.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/RecordVersionPanel.dom.test.tsx",
+      "exit": 0,
+      "tests": 3,
+      "skipped": 0,
+      "seconds": 2.76,
+      "log": "/tmp/runctl-front/src__components__patient-records__RecordVersionPanel.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/patient-records/RecordWorkspace.dom.test.tsx",
+      "exit": 0,
+      "tests": 7,
+      "skipped": 0,
+      "seconds": 4.81,
+      "log": "/tmp/runctl-front/src__components__patient-records__RecordWorkspace.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/platform-config/external-connections/ConnectionOperationEditor.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.44,
+      "log": "/tmp/runctl-front/src__components__platform-config__external-connections__ConnectionOperationEditor.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/platform-config/external-connections/external-connections-view.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.6,
+      "log": "/tmp/runctl-front/src__components__platform-config__external-connections__external-connections-view.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/AgentExposureDiagnosticsPanel.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.64,
+      "log": "/tmp/runctl-front/src__components__skill-editor__AgentExposureDiagnosticsPanel.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/AgentProductProfilePanel.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.36,
+      "log": "/tmp/runctl-front/src__components__skill-editor__AgentProductProfilePanel.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/EncounterTrialApprovalPanel.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.34,
+      "log": "/tmp/runctl-front/src__components__skill-editor__EncounterTrialApprovalPanel.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/EnhancedFilePicker.folder-list.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 7.2,
+      "log": "/tmp/runctl-front/src__components__skill-editor__EnhancedFilePicker.folder-list.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/MedicationTemplateOverview.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.33,
+      "log": "/tmp/runctl-front/src__components__skill-editor__MedicationTemplateOverview.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/PlatformAuthoringPanel.dom.test.tsx",
+      "exit": 1,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.7,
+      "log": "/tmp/runctl-front/src__components__skill-editor__PlatformAuthoringPanel.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/PlatformAuthoringPanel.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.54,
+      "log": "/tmp/runctl-front/src__components__skill-editor__PlatformAuthoringPanel.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/SandboxGatePanel.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.46,
+      "log": "/tmp/runctl-front/src__components__skill-editor__SandboxGatePanel.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/SkillResourcePanel.bundle.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.37,
+      "log": "/tmp/runctl-front/src__components__skill-editor__SkillResourcePanel.bundle.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/TestRunner.externalWrite.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.77,
+      "log": "/tmp/runctl-front/src__components__skill-editor__TestRunner.externalWrite.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/TestRunner.supplements.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.43,
+      "log": "/tmp/runctl-front/src__components__skill-editor__TestRunner.supplements.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/archetypeBundle.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.39,
+      "log": "/tmp/runctl-front/src__components__skill-editor__archetypeBundle.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/clinicalOverlayPolicy.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.35,
+      "log": "/tmp/runctl-front/src__components__skill-editor__clinicalOverlayPolicy.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/external-operation-selection.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.62,
+      "log": "/tmp/runctl-front/src__components__skill-editor__external-operation-selection.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/external-write-test-state.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.7,
+      "log": "/tmp/runctl-front/src__components__skill-editor__external-write-test-state.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/regressionGateUtils.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.74,
+      "log": "/tmp/runctl-front/src__components__skill-editor__regressionGateUtils.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/runContractUiConfig.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.62,
+      "log": "/tmp/runctl-front/src__components__skill-editor__runContractUiConfig.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/saved-version-preview.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.87,
+      "log": "/tmp/runctl-front/src__components__skill-editor__saved-version-preview.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/skillOverview.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.8,
+      "log": "/tmp/runctl-front/src__components__skill-editor__skillOverview.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/use-external-write-run.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.33,
+      "log": "/tmp/runctl-front/src__components__skill-editor__use-external-write-run.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/useSkillEditorState.run-contract.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.01,
+      "log": "/tmp/runctl-front/src__components__skill-editor__useSkillEditorState.run-contract.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/useSkillEditorState.workflow-input.test.ts",
+      "exit": 0,
+      "tests": 2,
+      "skipped": 0,
+      "seconds": 0.84,
+      "log": "/tmp/runctl-front/src__components__skill-editor__useSkillEditorState.workflow-input.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/general-workflow-definition.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.98,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__general-workflow-definition.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/WorkflowPublishFeedback.dom.test.tsx",
+      "exit": 0,
+      "tests": 2,
+      "skipped": 0,
+      "seconds": 6.71,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__WorkflowPublishFeedback.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/WorkflowV2BusinessView.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.27,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__WorkflowV2BusinessView.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/WorkflowV2CallContract.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.75,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__WorkflowV2CallContract.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/WorkflowV2CanvasEmbedded.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.94,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__WorkflowV2CanvasEmbedded.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/WorkflowV2LibraryEntry.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 7.27,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__WorkflowV2LibraryEntry.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/table-review-call-skill.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.02,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__table-review-call-skill.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-autosave.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.67,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-autosave.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-canvas-stylesheet.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.6,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-canvas-stylesheet.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-catalog.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.52,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-catalog.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-copy.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.52,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-copy.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-definition.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.58,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-definition.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-diff.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.75,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-diff.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-history.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.57,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-history.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-layout.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.76,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-layout.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-publish.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.74,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-publish.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-reorder.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.67,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-reorder.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-run.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.65,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-run.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-test-scope.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.59,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-test-scope.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-test-surface.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.72,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-test-surface.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-workbench-detail.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.14,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__v2__workflow-v2-workbench-detail.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/workflow-canvas-focus.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.57,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__workflow-canvas-focus.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/workflow-definition.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.85,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__workflow-definition.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/workflow-format-dispatch.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.57,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__workflow-format-dispatch.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-editor/workflow-mode/workflow-reference-analysis.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.56,
+      "log": "/tmp/runctl-front/src__components__skill-editor__workflow-mode__workflow-reference-analysis.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-run/BatchCheckSummary.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.68,
+      "log": "/tmp/runctl-front/src__components__skill-run__BatchCheckSummary.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/BatchReviewUX.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.36,
+      "log": "/tmp/runctl-front/src__components__skill-run__BatchReviewUX.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/CheckItemsReport.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.8,
+      "log": "/tmp/runctl-front/src__components__skill-run__CheckItemsReport.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/DocumentSectionResult.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.91,
+      "log": "/tmp/runctl-front/src__components__skill-run__DocumentSectionResult.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/EntryPermissions.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.28,
+      "log": "/tmp/runctl-front/src__components__skill-run__EntryPermissions.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/EvidenceFloorPanel.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.97,
+      "log": "/tmp/runctl-front/src__components__skill-run__EvidenceFloorPanel.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/PatientRecordReport.classConfirmation.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.12,
+      "log": "/tmp/runctl-front/src__components__skill-run__PatientRecordReport.classConfirmation.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/PatientRecordReport.items.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.48,
+      "log": "/tmp/runctl-front/src__components__skill-run__PatientRecordReport.items.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/PatientRecordReport.notes.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.75,
+      "log": "/tmp/runctl-front/src__components__skill-run__PatientRecordReport.notes.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/PatientRecordRun.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 7.39,
+      "log": "/tmp/runctl-front/src__components__skill-run__PatientRecordRun.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/PinnedSkillInputPanel.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.43,
+      "log": "/tmp/runctl-front/src__components__skill-run__PinnedSkillInputPanel.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/ReportSources.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.87,
+      "log": "/tmp/runctl-front/src__components__skill-run__ReportSources.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/RunControls.dom.test.tsx",
+      "exit": 0,
+      "tests": 8,
+      "skipped": 0,
+      "seconds": 2.96,
+      "log": "/tmp/runctl-front/src__components__skill-run__RunControls.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/RunWarningContent.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.23,
+      "log": "/tmp/runctl-front/src__components__skill-run__RunWarningContent.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/RunWarningContent.material.dom.test.tsx",
+      "exit": 0,
+      "tests": 1,
+      "skipped": 0,
+      "seconds": 2.33,
+      "log": "/tmp/runctl-front/src__components__skill-run__RunWarningContent.material.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/RunWorkbench.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.0,
+      "log": "/tmp/runctl-front/src__components__skill-run__RunWorkbench.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/SkillRunDetailPage.summary.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 6.12,
+      "log": "/tmp/runctl-front/src__components__skill-run__SkillRunDetailPage.summary.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/SkillRunsBoardPage.permissions.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.87,
+      "log": "/tmp/runctl-front/src__components__skill-run__SkillRunsBoardPage.permissions.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/TableCheckItems.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.82,
+      "log": "/tmp/runctl-front/src__components__skill-run__TableCheckItems.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/UnifiedSkillRunPage.result-surface.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.11,
+      "log": "/tmp/runctl-front/src__components__skill-run__UnifiedSkillRunPage.result-surface.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-run/UnifiedSkillRunPage.workflowV2.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.36,
+      "log": "/tmp/runctl-front/src__components__skill-run__UnifiedSkillRunPage.workflowV2.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/UserTableReview.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.49,
+      "log": "/tmp/runctl-front/src__components__skill-run__UserTableReview.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-run/ruleCollectionFilters.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.6,
+      "log": "/tmp/runctl-front/src__components__skill-run__ruleCollectionFilters.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-run/runExecutionTimeline.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.43,
+      "log": "/tmp/runctl-front/src__components__skill-run__runExecutionTimeline.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-run/skillRunReportShell.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.54,
+      "log": "/tmp/runctl-front/src__components__skill-run__skillRunReportShell.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-run/skillRunStatus.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.72,
+      "log": "/tmp/runctl-front/src__components__skill-run__skillRunStatus.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-run/workflow-v2-run-form.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.59,
+      "log": "/tmp/runctl-front/src__components__skill-run__workflow-v2-run-form.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-studio/ProductTypeSelector.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.04,
+      "log": "/tmp/runctl-front/src__components__skill-studio__ProductTypeSelector.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-studio/RuntimeCapabilityCatalogSection.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.94,
+      "log": "/tmp/runctl-front/src__components__skill-studio__RuntimeCapabilityCatalogSection.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/AuthoringApplyDirtyGate.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.88,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__AuthoringApplyDirtyGate.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/AuthoringBundleAssets.dom.test.tsx",
+      "exit": 0,
+      "tests": 5,
+      "skipped": 0,
+      "seconds": 3.61,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__AuthoringBundleAssets.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/AuthoringCollectionPicker.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.92,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__AuthoringCollectionPicker.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/AuthoringOperationCatalogGate.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.15,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__AuthoringOperationCatalogGate.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/AuthoringWorkflowFlagGate.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.18,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__AuthoringWorkflowFlagGate.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/EvidenceRequirementsEditor.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.06,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__EvidenceRequirementsEditor.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/SkillBrief.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.04,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__SkillBrief.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/authoring-candidate-review.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.52,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__authoring-candidate-review.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/authoring-collection-selection.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.3,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__authoring-collection-selection.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/authoring-gaps-batch1.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 5.54,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__authoring-gaps-batch1.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/authoring-operation-catalog.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.59,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__authoring-operation-catalog.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/authoring-session-view.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.5,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__authoring-session-view.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/authoring-user-language.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.42,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__authoring-user-language.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/clinical-method-authoring-contract.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.69,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__clinical-method-authoring-contract.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/general-authoring-ui-state.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.83,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__general-authoring-ui-state.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults.dom.test.tsx",
+      "exit": 0,
+      "tests": 11,
+      "skipped": 0,
+      "seconds": 4.83,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__workflow-cards__WorkflowCardRunResults.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/workflow-cards/workflow-card-model.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 2.44,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__workflow-cards__workflow-card-model.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection.test.ts",
+      "exit": 0,
+      "tests": 11,
+      "skipped": 0,
+      "seconds": 1.06,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__workflow-cards__workflow-card-run-projection.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring/workflow-cards/workflow-return-adapter.dom.test.tsx",
+      "exit": 0,
+      "tests": 4,
+      "skipped": 0,
+      "seconds": 2.59,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring__workflow-cards__workflow-return-adapter.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring-v3/AnalysisFailureMessage.test.tsx",
+      "exit": 0,
+      "tests": 3,
+      "skipped": 0,
+      "seconds": 0.65,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring-v3__AnalysisFailureMessage.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring-v3/AnnotatedField.test.ts",
+      "exit": 0,
+      "tests": 6,
+      "skipped": 0,
+      "seconds": 0.58,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring-v3__AnnotatedField.test.ts.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring-v3/AnnotationList.dom.test.tsx",
+      "exit": 1,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.42,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring-v3__AnnotationList.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx",
+      "exit": 0,
+      "tests": 83,
+      "skipped": 0,
+      "seconds": 55.99,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring-v3__FormPage.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring-v3/TrialTransport.dom.test.tsx",
+      "exit": 0,
+      "tests": 5,
+      "skipped": 0,
+      "seconds": 5.54,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring-v3__TrialTransport.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring-v3/WorkflowFormPage.dom.test.tsx",
+      "exit": 0,
+      "tests": 40,
+      "skipped": 0,
+      "seconds": 35.12,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring-v3__WorkflowFormPage.dom.test.tsx.log"
+    },
+    {
+      "file": "src/components/skill-studio/authoring-v3/workflow-cards/workflow-form-model.test.ts",
+      "exit": 0,
+      "tests": 4,
+      "skipped": 0,
+      "seconds": 1.2,
+      "log": "/tmp/runctl-front/src__components__skill-studio__authoring-v3__workflow-cards__workflow-form-model.test.ts.log"
+    },
+    {
+      "file": "src/components/skills/SkillDetailPage.dom.test.tsx",
+      "exit": 0,
+      "tests": 29,
+      "skipped": 0,
+      "seconds": 12.17,
+      "log": "/tmp/runctl-front/src__components__skills__SkillDetailPage.dom.test.tsx.log"
+    },
+    {
+      "file": "src/lib/agent-catalog-presenter.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.45,
+      "log": "/tmp/runctl-front/src__lib__agent-catalog-presenter.test.ts.log"
+    },
+    {
+      "file": "src/lib/artifact-file-types.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.39,
+      "log": "/tmp/runctl-front/src__lib__artifact-file-types.test.ts.log"
+    },
+    {
+      "file": "src/lib/assistantTurnArtifactAutoOpen.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.45,
+      "log": "/tmp/runctl-front/src__lib__assistantTurnArtifactAutoOpen.test.ts.log"
+    },
+    {
+      "file": "src/lib/assistantTurnView.parent-status.test.ts",
+      "exit": 0,
+      "tests": 31,
+      "skipped": 0,
+      "seconds": 0.91,
+      "log": "/tmp/runctl-front/src__lib__assistantTurnView.parent-status.test.ts.log"
+    },
+    {
+      "file": "src/lib/assistantTurnView.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.05,
+      "log": "/tmp/runctl-front/src__lib__assistantTurnView.test.ts.log"
+    },
+    {
+      "file": "src/lib/authoring-form-analysis-api.test.ts",
+      "exit": 0,
+      "tests": 7,
+      "skipped": 0,
+      "seconds": 1.5,
+      "log": "/tmp/runctl-front/src__lib__authoring-form-analysis-api.test.ts.log"
+    },
+    {
+      "file": "src/lib/authoring-form-api.test.ts",
+      "exit": 0,
+      "tests": 6,
+      "skipped": 0,
+      "seconds": 1.25,
+      "log": "/tmp/runctl-front/src__lib__authoring-form-api.test.ts.log"
+    },
+    {
+      "file": "src/lib/branding-admin-state.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.2,
+      "log": "/tmp/runctl-front/src__lib__branding-admin-state.test.ts.log"
+    },
+    {
+      "file": "src/lib/branding.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.18,
+      "log": "/tmp/runctl-front/src__lib__branding.test.ts.log"
+    },
+    {
+      "file": "src/lib/capability-library-presenter.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.2,
+      "log": "/tmp/runctl-front/src__lib__capability-library-presenter.test.ts.log"
+    },
+    {
+      "file": "src/lib/capability-route-compat.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.02,
+      "log": "/tmp/runctl-front/src__lib__capability-route-compat.test.ts.log"
+    },
+    {
+      "file": "src/lib/capability-target-copy.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.88,
+      "log": "/tmp/runctl-front/src__lib__capability-target-copy.test.ts.log"
+    },
+    {
+      "file": "src/lib/chat-pi-runtime.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.05,
+      "log": "/tmp/runctl-front/src__lib__chat-pi-runtime.test.ts.log"
+    },
+    {
+      "file": "src/lib/chat-review-failure.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.92,
+      "log": "/tmp/runctl-front/src__lib__chat-review-failure.test.ts.log"
+    },
+    {
+      "file": "src/lib/chat-submit-key.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.7,
+      "log": "/tmp/runctl-front/src__lib__chat-submit-key.test.ts.log"
+    },
+    {
+      "file": "src/lib/clinical-reviewer-ui.test.ts",
+      "exit": 0,
+      "tests": 3,
+      "skipped": 0,
+      "seconds": 0.94,
+      "log": "/tmp/runctl-front/src__lib__clinical-reviewer-ui.test.ts.log"
+    },
+    {
+      "file": "src/lib/clinical-reviewer-update.test.ts",
+      "exit": 0,
+      "tests": 5,
+      "skipped": 0,
+      "seconds": 0.84,
+      "log": "/tmp/runctl-front/src__lib__clinical-reviewer-update.test.ts.log"
+    },
+    {
+      "file": "src/lib/content-validation.test.ts",
+      "exit": 0,
+      "tests": 6,
+      "skipped": 0,
+      "seconds": 3.48,
+      "log": "/tmp/runctl-front/src__lib__content-validation.test.ts.log"
+    },
+    {
+      "file": "src/lib/default-agent-activity.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.71,
+      "log": "/tmp/runctl-front/src__lib__default-agent-activity.test.ts.log"
+    },
+    {
+      "file": "src/lib/document-availability.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.83,
+      "log": "/tmp/runctl-front/src__lib__document-availability.test.ts.log"
+    },
+    {
+      "file": "src/lib/document-distillation-lifecycle.test.ts",
+      "exit": 1,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.14,
+      "log": "/tmp/runctl-front/src__lib__document-distillation-lifecycle.test.ts.log"
+    },
+    {
+      "file": "src/lib/document-distillation-scope.test.ts",
+      "exit": 1,
+      "tests": 2,
+      "skipped": 0,
+      "seconds": 1.33,
+      "log": "/tmp/runctl-front/src__lib__document-distillation-scope.test.ts.log"
+    },
+    {
+      "file": "src/lib/document-distillation-workbench.entry.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.01,
+      "log": "/tmp/runctl-front/src__lib__document-distillation-workbench.entry.test.ts.log"
+    },
+    {
+      "file": "src/lib/document-distillation-workbench.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.68,
+      "log": "/tmp/runctl-front/src__lib__document-distillation-workbench.test.ts.log"
+    },
+    {
+      "file": "src/lib/document-grounded-chat.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.52,
+      "log": "/tmp/runctl-front/src__lib__document-grounded-chat.test.ts.log"
+    },
+    {
+      "file": "src/lib/document-knowledge-file-action.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.15,
+      "log": "/tmp/runctl-front/src__lib__document-knowledge-file-action.test.ts.log"
+    },
+    {
+      "file": "src/lib/document-repair-workspace.test.ts",
+      "exit": 1,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.26,
+      "log": "/tmp/runctl-front/src__lib__document-repair-workspace.test.ts.log"
+    },
+    {
+      "file": "src/lib/entry-navigation.dom.test.tsx",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 4.98,
+      "log": "/tmp/runctl-front/src__lib__entry-navigation.dom.test.tsx.log"
+    },
+    {
+      "file": "src/lib/evidence-display-groups.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.22,
+      "log": "/tmp/runctl-front/src__lib__evidence-display-groups.test.ts.log"
+    },
+    {
+      "file": "src/lib/evidence-recognition.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.75,
+      "log": "/tmp/runctl-front/src__lib__evidence-recognition.test.ts.log"
+    },
+    {
+      "file": "src/lib/evidence-search-draft.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.2,
+      "log": "/tmp/runctl-front/src__lib__evidence-search-draft.test.ts.log"
+    },
+    {
+      "file": "src/lib/external-facade.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.94,
+      "log": "/tmp/runctl-front/src__lib__external-facade.test.ts.log"
+    },
+    {
+      "file": "src/lib/feature-flag-policies.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.07,
+      "log": "/tmp/runctl-front/src__lib__feature-flag-policies.test.ts.log"
+    },
+    {
+      "file": "src/lib/home-capability-links.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.73,
+      "log": "/tmp/runctl-front/src__lib__home-capability-links.test.ts.log"
+    },
+    {
+      "file": "src/lib/knowledge-grounding.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.98,
+      "log": "/tmp/runctl-front/src__lib__knowledge-grounding.test.ts.log"
+    },
+    {
+      "file": "src/lib/knowledge-source-preview.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.15,
+      "log": "/tmp/runctl-front/src__lib__knowledge-source-preview.test.ts.log"
+    },
+    {
+      "file": "src/lib/liveArtifactPreview.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.95,
+      "log": "/tmp/runctl-front/src__lib__liveArtifactPreview.test.ts.log"
+    },
+    {
+      "file": "src/lib/messageBlocks.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.87,
+      "log": "/tmp/runctl-front/src__lib__messageBlocks.test.ts.log"
+    },
+    {
+      "file": "src/lib/missing-required-inputs.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.75,
+      "log": "/tmp/runctl-front/src__lib__missing-required-inputs.test.ts.log"
+    },
+    {
+      "file": "src/lib/page-scroll.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 3.15,
+      "log": "/tmp/runctl-front/src__lib__page-scroll.test.ts.log"
+    },
+    {
+      "file": "src/lib/patient-record-qa-stream.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.2,
+      "log": "/tmp/runctl-front/src__lib__patient-record-qa-stream.test.ts.log"
+    },
+    {
+      "file": "src/lib/patient-record-reading.test.ts",
+      "exit": 0,
+      "tests": 2,
+      "skipped": 0,
+      "seconds": 3.09,
+      "log": "/tmp/runctl-front/src__lib__patient-record-reading.test.ts.log"
+    },
+    {
+      "file": "src/lib/patient-records.test.ts",
+      "exit": 0,
+      "tests": 10,
+      "skipped": 0,
+      "seconds": 1.52,
+      "log": "/tmp/runctl-front/src__lib__patient-records.test.ts.log"
+    },
+    {
+      "file": "src/lib/pdfjs-build-alignment.test.ts",
+      "exit": 1,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.53,
+      "log": "/tmp/runctl-front/src__lib__pdfjs-build-alignment.test.ts.log"
+    },
+    {
+      "file": "src/lib/pi-chat-activity.test.ts",
+      "exit": 0,
+      "tests": 7,
+      "skipped": 0,
+      "seconds": 0.68,
+      "log": "/tmp/runctl-front/src__lib__pi-chat-activity.test.ts.log"
+    },
+    {
+      "file": "src/lib/ppi-rule-dimensions.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.99,
+      "log": "/tmp/runctl-front/src__lib__ppi-rule-dimensions.test.ts.log"
+    },
+    {
+      "file": "src/lib/product-capabilities.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.1,
+      "log": "/tmp/runctl-front/src__lib__product-capabilities.test.ts.log"
+    },
+    {
+      "file": "src/lib/rich-artifact-ui.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.05,
+      "log": "/tmp/runctl-front/src__lib__rich-artifact-ui.test.ts.log"
+    },
+    {
+      "file": "src/lib/rich-artifacts.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.38,
+      "log": "/tmp/runctl-front/src__lib__rich-artifacts.test.ts.log"
+    },
+    {
+      "file": "src/lib/run-progress.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.38,
+      "log": "/tmp/runctl-front/src__lib__run-progress.test.ts.log"
+    },
+    {
+      "file": "src/lib/run-skill-artifacts.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.23,
+      "log": "/tmp/runctl-front/src__lib__run-skill-artifacts.test.ts.log"
+    },
+    {
+      "file": "src/lib/skill-assets.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.8,
+      "log": "/tmp/runctl-front/src__lib__skill-assets.test.ts.log"
+    },
+    {
+      "file": "src/lib/skill-card-copy.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.87,
+      "log": "/tmp/runctl-front/src__lib__skill-card-copy.test.ts.log"
+    },
+    {
+      "file": "src/lib/skill-launch.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.95,
+      "log": "/tmp/runctl-front/src__lib__skill-launch.test.ts.log"
+    },
+    {
+      "file": "src/lib/skill-run-display.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.93,
+      "log": "/tmp/runctl-front/src__lib__skill-run-display.test.ts.log"
+    },
+    {
+      "file": "src/lib/skill-studio-ai-create-visibility.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 1.08,
+      "log": "/tmp/runctl-front/src__lib__skill-studio-ai-create-visibility.test.ts.log"
+    },
+    {
+      "file": "src/lib/skill-studio-navigation.test.ts",
+      "exit": 0,
+      "tests": null,
+      "skipped": 0,
+      "seconds": 0.7,
+      "log": "/tmp/runctl-front/src__lib__skill-studio-navigation.test.ts.log"
+    },
+    {
+      "file": "tests/entry-audit/admin-entry.test.ts",
+      "exit": 0,
+      "tests": 7,
+      "skipped": 0,
+      "seconds": 0.64,
+      "log": "/tmp/runctl-front/tests__entry-audit__admin-entry.test.ts.log"
+    },
+    {
+      "file": "tests/entry-audit/document-failures.dom.test.tsx",
+      "exit": 0,
+      "tests": 8,
+      "skipped": 0,
+      "seconds": 4.35,
+      "log": "/tmp/runctl-front/tests__entry-audit__document-failures.dom.test.tsx.log"
+    },
+    {
+      "file": "tests/entry-audit/home-scheduler.dom.test.tsx",
+      "exit": 0,
+      "tests": 17,
+      "skipped": 0,
+      "seconds": 5.02,
+      "log": "/tmp/runctl-front/tests__entry-audit__home-scheduler.dom.test.tsx.log"
+    },
+    {
+      "file": "tests/entry-audit/library-routing.dom.test.tsx",
+      "exit": 0,
+      "tests": 10,
+      "skipped": 0,
+      "seconds": 4.07,
+      "log": "/tmp/runctl-front/tests__entry-audit__library-routing.dom.test.tsx.log"
+    },
+    {
+      "file": "tests/entry-audit/scheduler-failures.dom.test.tsx",
+      "exit": 0,
+      "tests": 6,
+      "skipped": 0,
+      "seconds": 8.09,
+      "log": "/tmp/runctl-front/tests__entry-audit__scheduler-failures.dom.test.tsx.log"
+    }
+  ]
+}

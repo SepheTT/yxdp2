@@ -1,4 +1,5 @@
 "use client";
+import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
 import { isChatSubmitKey } from "@/lib/chat-submit-key";
 
@@ -4068,6 +4069,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
               </Button>
             ) : null}
           </div>
+        ) : null}
+        {isComplete && inv.toolName === "run_skill" && resultRunId ? (
+          <div className="mx-3 mb-3 text-xs"><a className="text-primary underline" href={skillRunDetailHref(resultRunId, window.location.pathname + window.location.search)}>查看运行详情</a></div>
         ) : null}
         {isComplete && isRunSkillFormatted ? (
           <div className="mx-3 mb-3 rounded-[14px] bg-background/55 px-3 py-3">
