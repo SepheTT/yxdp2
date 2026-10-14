@@ -13986,3 +13986,14 @@ export async function batchUpdateLibraryDocType(body: {
     method: "POST", headers: libraryHeaders(), body: JSON.stringify(body),
   });
 }
+
+export type SkillRunControls = {
+  status: string; can_stop: boolean; stop_requested: boolean; can_rerun: boolean;
+  stop_reason?: string | null; rerun_reason?: string | null;
+};
+export function getSkillRunControls(runId: string): Promise<SkillRunControls> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/controls`, { cache: 'no-store' });
+}
+export function rerunSkillRun(runId: string): Promise<SkillRunCreateResult> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/rerun`, { method: 'POST' });
+}

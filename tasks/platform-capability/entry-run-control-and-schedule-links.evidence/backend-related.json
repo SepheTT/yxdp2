@@ -1,0 +1,23 @@
+{
+  "modules": 1,
+  "expected_modules": 34,
+  "tests": 35,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "failed_modules": 0,
+  "results": [
+    {
+      "module": "tests.unit.test_evidence_floors",
+      "exit": 0,
+      "seconds": 16.44,
+      "tests": 35,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ],
+  "complete": false,
+  "qualified": false,
+  "note": "interrupted broad checks; not an acceptance pass"
+}
