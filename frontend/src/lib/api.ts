@@ -13915,7 +13915,7 @@ export type AuthoringSampleStructure = {
   owner_ref: string;
 };
 export type AuthoringAnalysisInputContract = {
-  processing_kind: "material" | "table" | "encounter"; status: "verified" | "unknown"; owner_ref: string;
+  processing_kind: "material" | "table" | "encounter" | "workflow"; status: "verified" | "unknown"; owner_ref: string;
   fields: Array<{ key: string; label: string; type: string; required: boolean }>;
   required_columns: Array<{ key: string; label: string }>; validator_checks: AuthoringAnalysisRuleCheck[];
 };
@@ -13934,7 +13934,7 @@ export type AuthoringAnalysisDependencyProjection = {
 };
 export type AuthoringAnalysisProjection = {
   form_draft_id: string; revision: number; form_hash: string; snapshot_hash: string; dependency_hash: string;
-  target_id: AuthoringAnalysisSection;
+  target_id: string;
   platform_snapshot: { status: "verified" | "unavailable" | "unverified"; catalog_revision: string | null; checks: AuthoringAnalysisRuleCheck[] };
   route_provenance: { provider_id: string; model_id: string; config_version: number; api_base_fingerprint: string;
     model_name: string | null; technical_config_fingerprint: string | null; route_fingerprint: string | null } | null;
@@ -13943,20 +13943,20 @@ export type AuthoringAnalysisProjection = {
 };
 export type AuthoringFormAnalysis = {
   analysis_id: string; form_draft_id: string; revision: number; form_hash: string; snapshot_hash: string; dependency_hash: string;
-  mode: "ability"; available_modes: ["ability"]; workflow_analysis_available: false;
+  mode: "ability" | "workflow"; available_modes: Array<"ability" | "workflow">; workflow_analysis_available: boolean;
   status: "ready" | "running" | "completed" | "partial" | "cancelled" | "stale" | "failed";
-  scope: AuthoringAnalysisSection[]; full_scope: boolean; started_at: number; deadline: number; message: string | null;
+  scope: string[]; full_scope: boolean; started_at: number; deadline: number; message: string | null;
   platform_issues: AuthoringFormPrepared["issues"];
   targets: Array<{
-    target_id: AuthoringAnalysisSection; status: "pending" | "running" | "completed" | "failed" | "cancelled" | "stale";
+    target_id: string; status: "pending" | "running" | "completed" | "failed" | "cancelled" | "stale";
     reason_code: string | null; attempt_id: string | null; attempt_count: number; attempts_json: string; model_analyzed: boolean;
     envelope: { projection: AuthoringAnalysisProjection; dependencies: AuthoringAnalysisDependencyProjection; usage: AuthoringAnalysisUsage | null };
   }>;
 };
 export type BeginAuthoringFormAnalysisRequest = {
-  expected_revision: number; request_id: string; targets?: AuthoringAnalysisSection[]; mode?: "ability" | "workflow";
+  expected_revision: number; request_id: string; targets?: string[]; mode?: "ability" | "workflow";
 };
-export type AnalyzeAuthoringFormTargetRequest = { target_id: AuthoringAnalysisSection; attempt_id: string };
+export type AnalyzeAuthoringFormTargetRequest = { target_id: string; attempt_id: string };
 export function beginAuthoringFormAnalysis(formDraftId: string, payload: BeginAuthoringFormAnalysisRequest): Promise<AuthoringFormAnalysis> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses`, { method: "POST", body: JSON.stringify(payload) });
 }

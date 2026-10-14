@@ -579,5 +579,8 @@
   ],
   "首次启动生成的管理员密码只写入仅所有者可读文件": [
     "tests.unit.test_bootstrap_initial_admin_password"
+  ],
+  "workflow-form-ai-analysis": [
+    "tests.unit.test_workflow_form_analysis_pg"
   ]
 }

@@ -160,11 +160,12 @@ class BeginAuthoringFormAnalysisRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)
     request_id: str = Field(strict=True, min_length=1, max_length=128)
-    targets: list[str] | None = Field(default=None, min_length=1, max_length=7)
+    targets: list[str] | None = Field(default=None, min_length=1, max_length=26)
     mode: Literal['ability', 'workflow'] = 'ability'
 
 
 class AnalyzeAuthoringFormTargetRequest(BaseModel):
     model_config = {'extra': 'forbid'}
-    target_id: Literal['purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes']
+    target_id: str = Field(strict=True, min_length=1, max_length=128,
+        pattern=r'^(purpose|input|checks|steps|output|basis|notes|step:[A-Za-z][A-Za-z0-9_]{0,63})$')
     attempt_id: str = Field(strict=True, min_length=1, max_length=128)

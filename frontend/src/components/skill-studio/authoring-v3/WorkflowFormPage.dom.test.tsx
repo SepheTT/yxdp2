@@ -29,7 +29,26 @@ const calls: { name: string; args: any[] }[] = [];
 let stored = draft();
 const forms = new Map<string, AuthoringFormDraft>();
 const navigations: string[] = [];
+let analysisResult: any = null;
+let analysisFailure: string | null = null;
+let analysisDelay: (() => Promise<any>) | null = null;
 let catalogFailure = false;
+function analysisFixture() {
+  const form = stored.form as WorkflowAuthoringFormInput;
+  return { analysis_id: 'workflow-analysis', form_draft_id: stored.form_draft_id, revision: stored.revision,
+    mode: 'workflow', status: 'ready', platform_issues: [], targets: [
+      ...sections.filter(s => s.key !== 'steps').map(s => ({ target_id: s.key, status: form[s.key] ? 'pending' : 'completed', model_analyzed: false,
+        envelope: { projection: { annotations: [] }, dependencies: { comparisons: [] } } })),
+      ...form.cards.steps.map(s => ({ target_id: `step:${s.step_id}`, status: s.description || s.handoff_text ? 'pending' : 'completed', model_analyzed: false,
+        envelope: { projection: { annotations: [] }, dependencies: { comparisons: [] } } })),
+    ] };
+}
+function note(step = 'first', field = 'description', quote = '整理材料', extra = {}): any {
+  return { id: `note-${step}-${field}`, section: 'steps', step_id: step, field_key: field, quote,
+    kind: 'suggestion', category: 'other', source: 'model', rule_evidence: null, cannot_do_id: null,
+    problem: '请核对交接范围', advice: '请说明具体交出的内容', related_locations: [],
+    anchor: { status: 'unique', start_utf16: 0, end_utf16: quote.length, matches: [] }, ...extra };
+}
 let missingPublicationTime = false;
 let returnFailure: Error | null = null;
 let generateFailure: Error | null = null;
@@ -91,6 +110,16 @@ function mock(path: string, exports: unknown) {
   require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports } as never;
 }
 mock("@/lib/api", { ...api,
+  beginAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: 'analysis-begin', args }); analysisResult ||= analysisFixture(); return clone(analysisResult); },
+  analyzeAuthoringFormTarget: async (...args: any[]) => {
+    calls.push({ name: 'analysis-target', args }); if (analysisDelay) return analysisDelay();
+    if (args[2].target_id === analysisFailure) throw new Error('offline failure');
+    const next = clone(analysisResult); const target = next.targets.find((t: any) => t.target_id === args[2].target_id);
+    target.status = 'completed'; target.model_analyzed = true;
+    next.status = next.targets.every((t: any) => t.status === 'completed') ? 'completed' : 'partial'; analysisResult = next; return clone(next);
+  },
+  getAuthoringFormAnalysis: async () => clone(analysisResult),
+  cancelAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: 'analysis-cancel', args }); return { ...clone(analysisResult), status: 'cancelled' }; },
   getWorkflowVersionCards: async (...args: any[]) => { calls.push({ name: 'version-cards', args }); return clone(savedProjection); },
   getWorkflowV2Draft: async () => ({ is_published: savedPublished }),
   saveWorkflowVersionCards: async (...args: any[]) => { calls.push({ name: 'save-cards', args: clone(args) }); if (cardsSaveFailure) throw cardsSaveFailure; return { cards: clone(args[2].cards), cards_hash: 'new-cards-hash', draft_etag_hash: 'new-etag', step_node_map: {} }; },
@@ -227,7 +256,7 @@ function edit(key: string, value: string) { fireEvent.change(input(key), { targe
 function button(label: string) { return screen.getByRole("button", { name: label }); }
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
 afterEach(() => {
-  missingPublicationTime = false;
+  missingPublicationTime = false; analysisResult = null; analysisFailure = null; analysisDelay = null;
   cleanup(); calls.length = 0; stored = draft(); saveError = null; loadError = null; delayedSave = null;
   savedProjection = { reversible: true, cards: workflow().cards, step_node_map: {}, execution_definition_hash: 'execution', draft_etag_hash: 'etag', cards_hash: 'cards-hash' }; savedPublished = false; cardsSaveFailure = null;
   normalizeServer = false;
@@ -510,4 +539,93 @@ test('F17 resume workflow is labelled workflow rather than material', async () =
   install(workflow()); await mount(); await click('继续填写');
   assert.ok(screen.getByRole('button', { name: /处方处理流程 · 流程/ }));
   assert.equal(screen.queryByRole('button', { name: /处方处理流程 · 资料/ }), null);
+});
+
+async function mountAnalysis() {
+  const form = workflow(); form.cards.steps[0].description = '整理材料'; form.cards.steps[0].handoff_text = '交接摘要';
+  form.cards.steps[1].description = '生成报告'; form.cards.steps[1].handoff_text = '最终报告';
+  install(form); analysisResult = analysisFixture(); await mount(); return form;
+}
+function addNote(value: any) {
+  analysisResult.targets.find((t: any) => t.target_id === (value.step_id ? `step:${value.step_id}` : value.section)).envelope.projection.annotations.push(value);
+}
+test('workflow analysis uses saved workflow mode and six columns plus stable cards without writing form', async () => {
+  const before = await mountAnalysis(); await click('开始分析');
+  assert.deepEqual(calls.find(c => c.name === 'analysis-begin')!.args[1].mode, 'workflow');
+  assert.deepEqual(calls.filter(c => c.name === 'analysis-target').map(c => c.args[2].target_id), ['purpose', 'input', 'output', 'step:first', 'step:second']);
+  assert.ok(screen.getByText('分析已完成，请逐条核对批注。'));
+  assert.deepEqual(stored.form, before); assert.equal(calls.some(c => ['create', 'update', 'prepare', 'generate'].includes(c.name)), false);
+});
+test('workflow column and per-card notes appear in their exact originals', async () => {
+  await mountAnalysis(); addNote(note()); addNote(note('second', 'handoff_text', '最终报告', { problem: '核对最终结果' }));
+  addNote(note('', 'purpose', '不同能力协作', { id: 'purpose-note', step_id: null, section: 'purpose', problem: '核对用途' }));
+  await click('开始分析');
+  assert.ok(document.getElementById('annotations-purpose')!.textContent!.includes('核对用途'));
+  assert.ok(document.getElementById('step-first')!.textContent!.includes('请核对交接范围'));
+  assert.equal(document.getElementById('step-second')!.textContent!.includes('请核对交接范围'), false);
+  assert.ok(document.getElementById('step-second')!.textContent!.includes('核对最终结果'));
+});
+test('workflow card UTF16 navigation selects the exact field even when other card has same words', async () => {
+  const form = workflow(); form.cards.steps.forEach(s => s.description = '前言😀\r\n整理材料'); install(form);
+  analysisResult = analysisFixture(); addNote(note('second', 'description', '整理材料', { anchor: { status: 'unique', start_utf16: 6, end_utf16: 10, matches: [] } }));
+  await mount(); await click('开始分析'); await click('定位原文');
+  const editor = document.getElementById('step-second-description') as HTMLTextAreaElement;
+  assert.equal(editor.selectionStart, 5); assert.equal(editor.selectionEnd, 9);
+  assert.equal((document.getElementById('step-first-description') as HTMLTextAreaElement).selectionStart, 0);
+});
+test('ignoring and restoring workflow suggestion never alters prose or wiring', async () => {
+  const before = await mountAnalysis(); addNote(note()); await click('开始分析'); await click('忽略建议');
+  assert.ok(screen.getByText('已忽略')); assert.equal(document.querySelector('mark'), null);
+  assert.deepEqual(stored.form, before); assert.equal(calls.some(c => c.name === 'update'), false);
+  await click('恢复建议'); assert.ok(document.querySelector('mark')); assert.deepEqual(stored.form, before);
+});
+test('related workflow notes navigate to another card or a prose column', async () => {
+  await mountAnalysis(); addNote(note('first', 'description', '整理材料', { related_locations: [
+    { section: 'steps', step_id: 'second', field_key: 'description', quote: '生成报告' },
+    { section: 'output', step_id: null, field_key: 'output', quote: '报告' },
+  ] })); await click('开始分析');
+  let target = ''; dom.window.HTMLElement.prototype.scrollIntoView = function () { target = this.id; };
+  await click('另见原文：生成报告'); assert.equal(target, 'step-second-description');
+  await click('另见原文：报告'); assert.equal(target, 'form-output');
+  dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+});
+test('card failure can retry only that target and preserves the same failure copy', async () => {
+  await mountAnalysis(); analysisFailure = 'step:first'; await click('开始分析');
+  assert.ok(screen.getAllByText('本栏分析未完成。分析未能完成，可重试。').length);
+  const before = calls.filter(c => c.name === 'analysis-target').length; analysisFailure = null;
+  fireEvent.click(screen.getAllByRole('button', { name: '重试本栏' })[0]); await settle();
+  assert.equal(calls.filter(c => c.name === 'analysis-target').length, before + 1);
+  assert.equal(calls.filter(c => c.name === 'analysis-target').at(-1)!.args[2].target_id, 'step:first');
+});
+test('local card edit removes highlights and invalidates entire workflow analysis', async () => {
+  await mountAnalysis(); addNote(note()); await click('开始分析');
+  fireEvent.change(screen.getByLabelText('步骤 1 做什么'), { target: { value: '新的原文' } }); await settle();
+  assert.equal(document.querySelector('mark'), null); assert.ok(screen.getAllByText(/待重新分析/).length);
+  assert.equal((screen.getByLabelText('步骤 1 做什么') as HTMLTextAreaElement).value, '新的原文');
+});
+test('reordering cards marks analysis stale and card IDs keep annotations on the same card', async () => {
+  await mountAnalysis(); addNote(note()); await click('开始分析'); await click('步骤 2 上移');
+  assert.equal(document.querySelector('mark'), null);
+  assert.ok(document.getElementById('step-first')!.textContent!.includes('请核对交接范围'));
+  assert.equal(document.getElementById('step-second')!.textContent!.includes('请核对交接范围'), false);
+});
+test('cancelling in-flight workflow card discards late result and subsequent card calls', async () => {
+  await mountAnalysis(); let resolve!: (value: any) => void;
+  analysisResult.targets.filter((t: any) => !t.target_id.startsWith('step:')).forEach((t: any) => t.status = 'completed');
+  analysisDelay = () => new Promise(r => { resolve = r; }); await click('开始分析'); await click('取消分析');
+  const late = clone(analysisResult); late.targets.find((t: any) => t.target_id === 'step:first').envelope.projection.annotations.push(note());
+  await React.act(async () => resolve(late)); await settle();
+  assert.equal(screen.queryByText('请核对交接范围'), null); assert.equal(calls.filter(c => c.name === 'analysis-target').length, 1);
+  assert.ok(calls.some(c => c.name === 'analysis-cancel'));
+});
+test('empty workflow cards skip model calls and do not claim AI inspected their text', async () => {
+  install(workflow()); await mount(); await click('开始分析');
+  assert.equal(calls.filter(c => c.name === 'analysis-target').some(c => c.args[2].target_id.startsWith('step:')), false);
+  assert.equal(document.getElementById('step-first')!.textContent!.includes('AI 没发现明显问题'), false);
+});
+
+test('partly empty analyzed card does not label its blank field as AI checked', async () => {
+  const form = workflow(); form.cards.steps[0].description = '整理材料'; install(form); await mount(); await click('开始分析');
+  assert.ok(document.getElementById('annotations-step:first-description')!.textContent!.includes('AI 没发现明显问题'));
+  assert.ok(document.getElementById('annotations-step:first-handoff_text')!.textContent!.includes('本栏没有填写文字'));
 });
