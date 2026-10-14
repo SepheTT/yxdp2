@@ -2916,6 +2916,215 @@ export function authHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+// ── LOCAL（非上游）：统一登录（SSO）────────────────────────────────
+// 配置全部在管理后台「单点登录」页面（数据库），前端这里只问后端「开没开」。
+// 关闭时（默认）这些函数一律返回「未启用」，登录链路与本模块无关。
+
+export interface SsoStatus {
+  enabled: boolean;
+  login_url: string;
+  reason: string;
+}
+
+/** 问后端统一登录是否开启。失败/后端不支持时一律当作未开启，绝不影响现有登录。 */
+export async function getSsoStatus(): Promise<SsoStatus> {
+  const disabled: SsoStatus = { enabled: false, login_url: "", reason: "unavailable" };
+  if (typeof window === "undefined") return disabled;
+  try {
+    const resp = await fetch(`${API_BASE}/sso/status`, { headers: { Accept: "application/json" } });
+    if (!resp.ok) return disabled;
+    const json = await resp.json();
+    const data = (json?.data ?? json) as Partial<SsoStatus>;
+    if (!data?.enabled) return { ...disabled, reason: String(data?.reason ?? "disabled") };
+    return {
+      enabled: true,
+      login_url: String(data.login_url ?? `${API_BASE}/sso/start`),
+      reason: "",
+    };
+  } catch {
+    return disabled;
+  }
+}
+
+/** 站内路径白名单：只允许 / 开头的站内地址，防开放重定向。 */
+export function safeInternalPath(value: string | null | undefined, fallback = "/"): string {
+  const path = String(value ?? "").trim();
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return fallback;
+  return path.length > 500 ? fallback : path;
+}
+
+/** 开始统一登录的地址（带上要回跳的站内路径）。 */
+export function ssoStartUrl(next?: string | null): string {
+  const target = safeInternalPath(next, "/");
+  return `${API_BASE}/sso/start?next=${encodeURIComponent(target)}`;
+}
+
+/**
+ * 登出后要去的地方：统一登录开着就跳它的登出端点，否则回本系统登录页。
+ *
+ * `token` 必须由调用方在**清掉本地登录态之前**取好并传进来：带鉴权地问后端要地址，
+ * 后端才能把 `id_token_hint` 一起带上（对接文档 §6 —— 不带 hint 时 Keycloak 会先弹
+ * 「您确定要注销吗？」确认页、SSO 会话不结束，用户点退出后又被免密送回来）。
+ * 取不到就退回未鉴权的 `/sso/logout`（文档里的降级方式）。
+ */
+export async function resolveLogoutUrl(token?: string): Promise<string> {
+  const status = await getSsoStatus();
+  if (!status.enabled) return "/login";
+  const bearer = token || getAuthToken();
+  if (bearer) {
+    try {
+      const resp = await fetch(`${API_BASE}/sso/logout-url`, {
+        headers: { Accept: "application/json", Authorization: `Bearer ${bearer}` },
+      });
+      if (resp.ok) {
+        const json = await resp.json();
+        const url = String((json?.data ?? json)?.url ?? "");
+        if (url) return url;
+      }
+    } catch {
+      // 落到下面的降级路径
+    }
+  }
+  return `${API_BASE}/sso/logout`;
+}
+
+export interface SsoLoginUser {
+  token: string;
+  user_id: string;
+  username: string;
+  display_name: string | null;
+  role: string;
+  access_profile: string;
+  department: string | null;
+  is_department_head: boolean;
+  is_clinical_reviewer: boolean;
+  next?: string;
+}
+
+export class SsoCallbackError extends Error {
+  code: string;
+
+  constructor(message: string, code = "sso_failed") {
+    super(message);
+    this.name = "SsoCallbackError";
+    this.code = code;
+  }
+}
+
+// 管理后台「单点登录」页面用的三个接口（后端仅管理员可调）。
+export interface SsoSettingsView {
+  enabled: boolean;
+  app_base_url: string;
+  issuer: string;
+  client_id: string;
+  client_secret_configured: boolean;
+  jit_enabled: boolean;
+  jit_default_role: string;
+  allow_local_admin: boolean;
+  redirect_uri: string;
+  post_logout_redirect_uri: string;
+  missing_fields: string[];
+  ready: boolean;
+  version: number;
+  source: string;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export interface SsoSettingsUpdatePayload {
+  enabled: boolean;
+  app_base_url: string;
+  issuer: string;
+  client_id: string;
+  client_secret?: string;
+  /** 登出后落点；留空则按对外地址推导成 `<对外地址>/login`。必须在上游登记过。 */
+  post_logout_redirect_uri: string;
+  jit_enabled: boolean;
+  jit_default_role: string;
+  allow_local_admin: boolean;
+  version: number;
+}
+
+export interface SsoConnectionTest {
+  ok: boolean;
+  message: string;
+  code?: string;
+  issuer?: string;
+  authorization_endpoint?: string;
+  token_endpoint?: string;
+  jwks_uri?: string;
+  end_session_endpoint?: string;
+  scopes_supported?: string[];
+}
+
+/** 后端还没重建（镜像里没有 /sso/* 接口）时，别把裸的 "Not Found" 抛给管理员。 */
+function explainMissingSsoModule(error: unknown): never {
+  if (error instanceof ApiRequestError && error.status === 404) {
+    throw new Error("后端还没有部署单点登录模块（接口 /api/v1/sso/* 不存在）—— 需要先重建后端镜像");
+  }
+  throw error;
+}
+
+export async function getSsoSettings(): Promise<SsoSettingsView> {
+  try {
+    return await requestJson<SsoSettingsView>("/sso/settings");
+  } catch (error) {
+    explainMissingSsoModule(error);
+  }
+}
+
+export async function updateSsoSettings(payload: SsoSettingsUpdatePayload): Promise<SsoSettingsView> {
+  try {
+    return await requestJson<SsoSettingsView>("/sso/settings", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  } catch (error) {
+    explainMissingSsoModule(error);
+  }
+}
+
+export async function testSsoConnection(issuer: string): Promise<SsoConnectionTest> {
+  try {
+    return await requestJson<SsoConnectionTest>("/sso/settings/test", {
+      method: "POST",
+      body: JSON.stringify({ issuer }),
+    });
+  } catch (error) {
+    explainMissingSsoModule(error);
+  }
+}
+
+/**
+ * 回调：把统一登录回来的 code/state 交给后端换票，拿本系统自己的 JWT。
+ * `credentials: "include"` 是为了带上后端在 /sso/start 时下发的签名流程 cookie
+ * （Host 级作用域，端口无关）。失败时抛出带中文原因的 SsoCallbackError。
+ */
+export async function exchangeSsoCode(code: string, state: string): Promise<SsoLoginUser> {
+  let resp: Response;
+  try {
+    resp = await fetch(`${API_BASE}/sso/callback`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, state }),
+    });
+  } catch {
+    throw new SsoCallbackError("网络错误，请稍后重试", "network_error");
+  }
+  let json: { success?: boolean; data?: SsoLoginUser; error?: { code?: string; message?: string } } | null = null;
+  try {
+    json = await resp.json();
+  } catch {
+    json = null;
+  }
+  if (!resp.ok || !json || json.success === false || !json.data?.token) {
+    const message = json?.error?.message || "统一登录失败，请重试或联系信息中心";
+    throw new SsoCallbackError(message, json?.error?.code || `http_${resp.status}`);
+  }
+  return json.data;
+}
+
 export function userHeaders(): Record<string, string> {
   const headers = authHeaders();
   // Only send X-User-Id when no JWT exists (debug/legacy mode).
