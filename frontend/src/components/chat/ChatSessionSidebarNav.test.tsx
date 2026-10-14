@@ -240,7 +240,8 @@ async function main() {
   assert.match(source, /className="whitespace-nowrap text-red-600/);
   assert.match(
     source,
-    /<span>最近任务<\/span>\s*<DropdownMenu modal=\{false\}>/,
+    // UI v2：历史区标题由「最近任务」改为「会话记录」
+    /<span>会话记录<\/span>\s*<DropdownMenu modal=\{false\}>/,
   );
 
   console.log("ChatSessionSidebarNav tests passed");

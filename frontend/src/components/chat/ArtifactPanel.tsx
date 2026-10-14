@@ -727,7 +727,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             <div className="h-full overflow-y-auto overflow-x-hidden p-4">
               <MarkdownRenderer
                 content={displayCode}
-                className="prose prose-sm max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words"
+                className="prose max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-table:text-[13px] prose-th:px-3 prose-th:py-2.5 prose-td:px-3 prose-td:py-2.5 prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words"
               />
             </div>
           )

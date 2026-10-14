@@ -94,10 +94,33 @@ async function main() {
     "utf8",
   );
   const appSidebarSource = readFileSync(new URL("./app-sidebar.tsx", import.meta.url), "utf8");
+  const productSidebarSource = readFileSync(
+    new URL("./product-sidebar-body.tsx", import.meta.url),
+    "utf8",
+  );
   const navGroupSource = readFileSync(new URL("./nav-group.tsx", import.meta.url), "utf8");
   assert.match(chatLayoutSource, /data-testid="standard-chat-product-sidebar-trigger"/);
-  assert.match(chatLayoutSource, /aria-label="打开产品导航"/);
-  assert.match(appSidebarSource, /<ChatSessionSidebarNav[\s\S]*embedded[\s\S]*showOnlyPersistedTasks/);
+  // UI v2（2026-09-26）：手机端展开按钮抽成了**全站唯一实现** ProductMobileNavTrigger
+  // （标准：40×40 / 圆角 10 / 图标 26px / 只有新建会话页不带底色，其它页面带半透明底）。
+  // 所以 chat/layout 里不再有 aria-label 字面量，这里改断言"用了那个组件 + 新建会话页传 bare"，
+  // 并把标准本身断言在组件文件里（避免标准又散回各页）。
+  assert.match(chatLayoutSource, /ProductMobileNavTrigger/);
+  assert.match(chatLayoutSource, /bare=\{isNewSessionPage\}/);
+  const triggerSource = readFileSync(
+    new URL("./product-mobile-nav-trigger.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(triggerSource, /aria-label="打开产品导航"/);
+  assert.match(triggerSource, /h-\[40px\] w-\[40px\] rounded-\[10px\]/);
+  assert.match(triggerSource, /bg-white\/70/);
+  assert.match(triggerSource, /bg-transparent/);
+  // UI v2：侧栏里的会话列表换成设计稿那版简版列表（只有「会话记录」标题 + 会话条目），
+  // 原来的 ChatSessionSidebarNav（带搜索/清空/重命名/删除）只留在 /chat 页面自己那列。
+  // 这里守住两件事：侧栏用的还是真实会话接口；侧栏确实渲染了会话条目。
+  assert.match(appSidebarSource, /showHistory=\{showEmbeddedTasks\}/);
+  assert.match(productSidebarSource, /listChatSessions\(RECENT_SESSION_LIMIT, 0\)/);
+  assert.match(productSidebarSource, /'ps-history-item'/);
+  assert.match(productSidebarSource, /ps-history-head'>会话记录/);
   assert.match(navGroupSource, /selectionStyle === 'band' \? 'gap-1\.5'/);
   assert.match(navGroupSource, /selectionStyle === 'band' \? 'h-10 product-shell-nav-item'/);
 

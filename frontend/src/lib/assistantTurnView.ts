@@ -1404,7 +1404,9 @@ function deriveStatus(params: {
 }
 
 function statusTitle(status: TurnStatus): string {
-  if (status === "running") return "正在处理你的请求";
+  // UI 优化（本地）：运行中不再显示"正在处理你的请求"这行大字（用户口径：去掉）。
+  // 运行状态仍由"执行过程"卡片承载，这里只是去掉重复的一行标题。
+  if (status === "running") return "";
   if (status === "partial_success") return "已生成结果，部分步骤受限";
   if (status === "blocked") return "需要更多信息";
   if (status === "failed") return "未能完成";

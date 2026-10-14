@@ -26,17 +26,28 @@ const base = {
   accessProfile: "standard",
 };
 
+// UI v2：产品壳菜单改名为 新建会话/能力库/知识库/定时任务，并去掉「运行记录」。
+// 这些断言锁的就是侧栏可读文案，改文案必须同步改这里（有意为之的契约）。
+// 2026-09-28 变更：用户口径"把定时任务隐藏左侧栏的" —— 「定时任务」不再出现在侧栏
+//（入口改到新建会话页的快捷标签），所以下面三处期望列表里去掉了它。
+// 2026-10-02 变更：用户口径"把病例改成工作台，图标也要对应修改" →
+//   原「病历」改名「工作台」并指向新的工作台页 /workbench；
+//   同日又改："把侧边栏的工作台放到第二个吧，新建会话放在第一个" ⇒ 顺序 = 新建会话、工作台。 */
 const viewer = buildSidebarData({ ...base, role: "viewer" });
-assert.deepEqual(viewer.navGroups[0].items.map((item) => item.title), ["任务", "能力", "知识", "病历", "运行记录"]);
+assert.deepEqual(viewer.navGroups[0].items.map((item) => item.title), ["新建会话", "工作台", "能力库", "知识库"]);
 assert.equal(nestedUrls(viewer).includes("/scheduled-tasks"), false);
 assert.equal(nestedUrls(viewer).includes("/platform-config"), false);
 
 const member = buildSidebarData({ ...base, role: "member" });
-assert.deepEqual(member.navGroups[0].items.map((item) => item.title), ["任务", "能力", "知识", "病历", "定时执行", "运行记录"]);
+assert.deepEqual(member.navGroups[0].items.map((item) => item.title), ["新建会话", "工作台", "能力库", "知识库"]);
 
 const admin = buildSidebarData({ ...base, role: "admin" });
 assert.deepEqual(admin.navGroups.map((group) => group.title), ["导航"]);
-assert.deepEqual(admin.navGroups[0].items.map((item) => item.title), ["任务", "能力", "知识", "病历", "定时执行", "运行记录", "用药写法词库", "管理中心"]);
+// UI v2：管理中心已从顶部导航移到底部（由 ProductSidebarBody 单独渲染），
+// 「定时任务」也不再进侧栏（用户口径 2026-09-28）。
+// 上游（2026-10 合并）的期望值是 ["任务","能力","知识","病历","定时执行","运行记录","用药写法词库","管理中心"]，
+// 本地 UI v2 只保留四项，故此处维持本地口径。
+assert.deepEqual(admin.navGroups[0].items.map((item) => item.title), ["新建会话", "工作台", "能力库", "知识库"]);
 assert.equal(admin.navGroups[0].items.every((item) => !("items" in item)), true);
 
 const schedulerOff = buildSidebarData({ ...base, schedulerEnabled: false, role: "admin" });
@@ -44,7 +55,7 @@ assert.equal(nestedUrls(schedulerOff).includes("/scheduled-tasks"), false);
 
 const chatOff = buildSidebarData({ ...base, chatEnabled: false, role: "member" });
 assert.equal(nestedUrls(chatOff).includes("/chat"), false);
-assert.deepEqual(chatOff.navGroups[0].items.map((item) => item.title), ["能力", "知识", "病历", "定时执行", "运行记录"]);
+assert.deepEqual(chatOff.navGroups[0].items.map((item) => item.title), ["工作台", "能力库", "知识库"]);
 
 const chatFirst = buildSidebarData({ ...base, accessProfile: "chat_first", role: "member" });
 assert.equal(chatFirst.navGroups.some((group) => group.title === "实验室"), true);
@@ -56,7 +67,7 @@ assert.equal(nestedUrls(chatFirst).includes("/patient-records"), false);
 assert.equal(PRODUCT_CAPABILITY_ITEM.activeMatch, "capability_group");
 assert.equal(PRODUCT_KNOWLEDGE_ITEM.activeMatch, "knowledge_group");
 assert.equal(MANAGEMENT_CENTER_ITEM.activeMatch, "management_group");
-const productKnowledgeItem = admin.navGroups[0].items.find((item) => item.title === "知识");
+const productKnowledgeItem = admin.navGroups[0].items.find((item) => item.title === "知识库");
 assert.equal(productKnowledgeItem?.activeMatch, "knowledge_group");
 
 console.log("sidebar target-state tests passed");

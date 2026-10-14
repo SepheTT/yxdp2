@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Building2, Eye, ImageIcon, Loader2, Save, Upload } from "lucide-react";
+import { Building2, Eye, ImageIcon, Loader2, Save, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -16,6 +16,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useBranding } from "@/lib/branding-context";
+import { DEFAULT_PRODUCT_LOGO_SRC } from "@/lib/product-logo";
 import {
   reconcileBrandImageModesAfterUpload,
   type BrandImageSlot,
@@ -296,9 +297,9 @@ export default function BrandingConfigPage() {
                 uploading={uploadingSlot === "product"}
                 disabled={loading || uploadingSlot !== null}
                 defaultPreview={
-                  <div className="flex size-10 items-center justify-center rounded-sm bg-primary text-white">
-                    <Activity className="size-5" />
-                  </div>
+                  /* 默认产品标识的预览：与 ProductIdentity 的 default 分支同源，都用平台内置
+                     /portal-logo.svg（用户口径 2026-09-28："把默认logo图标换成我们现在的logo"）。 */
+                  <img src={DEFAULT_PRODUCT_LOGO_SRC} alt="" className="size-10 object-contain" />
                 }
                 onFileChange={(event) => handleImageChange("product", event)}
               />

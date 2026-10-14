@@ -4,7 +4,8 @@ import { afterEach, test } from "node:test";
 let chat = false;
 let role = "admin";
 let status = "cancelled";
-const router = { push() {}, replace() {} };
+const redirects: string[] = [];
+const router = { push() {}, replace(href: string) { redirects.push(href); } };
 mock("next/navigation", { useParams: () => ({ taskId: "task" }), useRouter: () => router });
 mock("next/link", { __esModule: true, default: ({ href, children, ...rest }: any) => <a href={href} {...rest}>{children}</a> });
 mock("@/lib/auth-context", { useAuth: () => ({ user: { role, user_id: "owner" } }) });
@@ -20,14 +21,24 @@ const { render, waitFor, cleanup } = require("@testing-library/react");
 const Home = require("@/app/page").default;
 const Task = require("@/app/(reviewer)/scheduled-tasks/[taskId]/page").default;
 const { getSkillRunStatusMeta } = require("@/components/skill-run/skillRunStatus");
-afterEach(() => { cleanup(); role = "admin"; chat = false; });
+afterEach(() => { cleanup(); role = "admin"; chat = false; redirects.length = 0; });
 for (const currentRole of ["admin", "member", "viewer"]) {
-  for (const enabled of [false, true]) test(`B15 ${currentRole} chat=${enabled}: all home chat entries follow the same gate`, async () => {
-    role = currentRole; chat = enabled; const v = render(<Home />);
-    await waitFor(() => assert.ok(v.getByText("还没有最近任务")));
-    const expected = enabled && role !== "viewer";
-    await waitFor(() => assert.equal(v.container.querySelectorAll('a[href="/chat"]').length > 0, expected));
-    if (!expected) assert.equal(v.queryByText("直接说需求"), null);
+  for (const enabled of [false, true]) test(`B15 ${currentRole} chat=${enabled}: / 收口与 chat 开关同源`, async () => {
+    role = currentRole; chat = enabled; redirects.length = 0; const v = render(<Home />);
+    // 改版后 / 是"入口收口页"（app/page.tsx:131-157）：chat 开关一开就直接 replace("/chat")，
+    // 老首页不再渲染（所以这里断言的是**跳转**，不再是首页上的 /chat 入口链接）。
+    // 判定谓词与 AuthGuard 同源（registry 里 agents.chat 的 audience 含 viewer），三种角色一致。
+    if (enabled) {
+      await waitFor(() => assert.ok(redirects.includes("/chat")));
+      assert.ok(redirects.every((href) => href === "/chat"));
+      assert.equal(v.queryByText("还没有最近任务"), null);
+      assert.equal(v.queryByText("直接说需求"), null);
+    } else {
+      await waitFor(() => assert.ok(v.getByText("还没有最近任务")));
+      assert.equal(redirects.length, 0);
+      assert.equal(v.container.querySelectorAll('a[href="/chat"]').length, 0);
+      assert.equal(v.queryByText("直接说需求"), null);
+    }
   });
 }
 test("B17 home content publication uses the actual destination title and is admin only", async () => {

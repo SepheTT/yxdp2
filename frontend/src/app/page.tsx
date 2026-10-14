@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Activity,
@@ -24,9 +25,11 @@ import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth-context";
+import { PortalLoading } from "@/components/portal/portal-loading";
 import { getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
 import { getSkillRunDisplaySubtitle, getSkillRunDisplayTitle } from "@/lib/skill-run-display";
 import { buildHomeCapabilityLinks, type HomeFeatureFlags } from "@/lib/home-capability-links";
+import { canAccessProductCapability, matchProductCapability } from "@/lib/product-capabilities";
 
 type AppRole = "viewer" | "member" | "admin";
 
@@ -72,8 +75,11 @@ function formatDateTime(value: string): string {
 }
 
 export default function HomePage() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  const router = useRouter();
   const role = (user?.role ?? "member") as AppRole;
+  // / 现在是"入口收口页"：判定完成前不渲染老首页，免得先闪一下 dashboard 再跳走
+  const [entryChecked, setEntryChecked] = useState(false);
   const [featureFlags, setFeatureFlags] = useState<HomeFeatureFlags>({ chat: false, skill_market: false, skill_studio: false });
   const visibleQuickLinks = buildHomeCapabilityLinks(role, featureFlags);
   const [recentItems, setRecentItems] = useState<ReviewListItem[]>([]);
@@ -121,6 +127,42 @@ export default function HomePage() {
     });
     return () => { active = false; };
   }, []);
+
+  // 打开应用的第一个页面统一是新的 /chat 初始页：这里是唯一的收口点。
+  // 判定刻意与 AuthGuard 同源（同一份 registry 谓词 + 同一个 chat 开关）：
+  // 只要开关没开、或 AuthGuard 不会放行 /chat，就老实留在老首页 ——
+  // 否则 / → /chat → 被 AuthGuard 弹回 / 会变成死循环。
+  useEffect(() => {
+    if (loading) return;
+    if (!user) {
+      setEntryChecked(true);
+      return;
+    }
+    let active = true;
+    void getFeatureFlagsResult().then((result) => {
+      if (!active) return;
+      const chatCapability = matchProductCapability("/chat");
+      const chatAllowed = result.flags.chat && (
+        !chatCapability || canAccessProductCapability(chatCapability, {
+          role,
+          accessProfile: user.access_profile,
+          isDepartmentHead: user.is_department_head,
+          isClinicalReviewer: user.is_clinical_reviewer,
+        })
+      );
+      if (chatAllowed) {
+        router.replace("/chat");
+        return;
+      }
+      setEntryChecked(true);
+    });
+    return () => { active = false; };
+  }, [loading, role, router, user]);
+
+  if (loading || !entryChecked) {
+    // 入口等待态同样用品牌加载动画（原来是一个 Tailwind 转圈）
+    return <PortalLoading />;
+  }
 
   return (
     <>

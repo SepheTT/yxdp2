@@ -32,13 +32,12 @@ assert.match(managementSections, /知识库、规则与文档/);
 assert.match(management, /管理中心/);
 assert.match(management, /组织、平台与运行管理/);
 assert.match(management, /<ManagementCenterSections/);
-// This is a source-level responsive class contract. Pixel behaviour is
-// verified separately in the 390 px browser acceptance check.
-assert.match(management, /<h1 className="shrink-0 whitespace-nowrap text-page-title">管理中心<\/h1>/);
-assert.match(
-  management,
-  /<span className="hidden whitespace-nowrap text-caption text-muted-foreground lg:inline">组织、平台与运行管理<\/span>/,
-);
+// 2026-09-28 用户口径："管理中心顶部栏去掉" —— 这一页整条 <Header>（连同它承载的侧栏收起按钮、
+// 新建任务、搜索）已删除，标题与副标题移到内容区顶部。所以这里从"顶栏标记契约"改成"内容区标题契约"：
+// 断言顶栏不再出现、标题/副标题仍由这个页面渲染。像素表现另在浏览器验收里看。
+assert.doesNotMatch(management, /<Header/);
+assert.match(management, /<h1[^>]*>管理中心<\/h1>/);
+assert.match(management, /<p[^>]*>组织、平台与运行管理<\/p>/);
 assert.match(writing, /redirect\(buildWritingRedirectHref\(\)\)/);
 
 console.log("capability target copy tests passed");

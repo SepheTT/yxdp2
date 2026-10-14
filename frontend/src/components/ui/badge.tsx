@@ -46,6 +46,10 @@ function Badge({
   return (
     <Comp
       data-slot='badge'
+      // UI v2 基础层按 variant 分别去灰（见 app/ui-base-v2.css），这里把 cva 解析后的
+      // 变体名显式输出成属性。cva 的 defaultVariants 只在生成类名时生效，原始 prop 仍是
+      // undefined，所以要 `?? 'default'` 补上。
+      data-variant={variant ?? 'default'}
       className={cn(badgeVariants({ variant }), className)}
       {...props}
     />

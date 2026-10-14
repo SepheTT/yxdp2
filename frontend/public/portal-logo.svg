@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- 默认产品标识：紫→蓝渐变圆角方块 + 白色心跳线。
+       页面通过 <img src="/portal-logo.svg"> 引用；后续可改为数据库/后台下发的图片 URL。 -->
+  <defs>
+    <linearGradient id="ppLogoFill" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#7f63f5"/>
+      <stop offset="1" stop-color="#2b81f0"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#ppLogoFill)"/>
+  <path
+    d="M22 12h-4l-3 9L9 3l-3 9H2"
+    fill="none"
+    stroke="#ffffff"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    transform="translate(13.5 13.5) scale(1.5417)"
+  />
+</svg>

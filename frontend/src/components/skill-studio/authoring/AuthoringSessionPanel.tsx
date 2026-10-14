@@ -219,7 +219,7 @@ export function AuthoringSessionPanel({
         </header>
         <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3" data-testid="authoring-conversation">
           {session.conversation.length === 0 ? (
-            <p className="text-xs text-muted-foreground">还没有对话记录。</p>
+            <p className="text-xs text-muted-foreground">还没有会话记录。</p>
           ) : (
             session.conversation.map((entry, index) => (
               <div key={`${entry.role}-${index}`} className="text-sm">

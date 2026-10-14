@@ -46,7 +46,8 @@ export function NavGroup({
   const query = useSearchParams().toString()
   return (
     <SidebarGroup>
-      <SidebarGroupLabel>{title}</SidebarGroupLabel>
+      {/* title 为空时不渲染分组标题：UI v2 用空标题的 NavGroup 渲染底部「管理中心」 */}
+      {title ? <SidebarGroupLabel>{title}</SidebarGroupLabel> : null}
       <SidebarMenu className={selectionStyle === 'band' ? 'gap-1.5' : undefined}>
         {items.map((item) => {
           const key = `${item.title}-${item.url}`
@@ -283,6 +284,10 @@ export function checkIsActive(pathname: string, query: string, item: NavItem, ma
   const presentation = params.get('presentation')
 
   switch (item.activeMatch) {
+    case 'chat_new':
+      // 「新建会话」只在 /chat 本页高亮：进入某个会话（/chat/{id}）后不能再保持选中，
+      // 否则左侧会同时"新建会话 + 该会话"两条都高亮。
+      return cleanPath === '/chat'
     case 'capability_group':
       return matchesRoute(cleanPath, CAPABILITY_GROUP_ROUTES)
     case 'knowledge_group':
@@ -299,6 +304,10 @@ export function checkIsActive(pathname: string, query: string, item: NavItem, ma
       return cleanPath === '/market' || cleanPath.startsWith('/market/')
     case 'capability_create':
       return cleanPath === '/skill-studio' || cleanPath.startsWith('/skill-studio/')
+    case 'workbench_group':
+      // 用户口径（2026-10-02）：侧栏第一项是「工作台」（/workbench），
+      // 病例入口在工作台页里点进去（/patient-records）—— 两者都算「工作台」这一项高亮。
+      return cleanPath === '/workbench' || cleanPath === '/patient-records' || cleanPath.startsWith('/patient-records/')
     case 'management_group':
       return matchesRoute(cleanPath, MANAGEMENT_GROUP_ROUTES)
     case 'management_home':
