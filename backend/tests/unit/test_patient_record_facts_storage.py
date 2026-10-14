@@ -78,8 +78,8 @@ class FactStorageTests(structure_tests.StructureStorageTests):
             with self.connection() as conn:
                 new=store.schedule_version(conn,v)
             self.assertNotEqual(old,new)
+            job=store.claim(new)
             with patch.object(store,'execute',side_effect=RuntimeError('transaction failure')):
-                job=store.claim(new)
                 with self.assertRaises(RuntimeError): store.publish(job)
             with self.connection() as conn:
                 version=conn.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()
@@ -111,7 +111,9 @@ class FactStorageTests(structure_tests.StructureStorageTests):
             conn.execute("UPDATE encounter_fact_generations SET status='pending' WHERE generation_id=%s",(gid,))
         self.assertEqual(self.drain_facts(gid)['status'],'published')
         with patch.object(facts,'RULESET','patient_record_facts/backfill'):
-            jobs=store.pending(); self.assertTrue(jobs)
+            versions=store.pending_versions(); self.assertTrue(versions)
+            for row in versions: store.prepare_facts(row['version_id'])
+            self.assertTrue(store.pending())
 
 for name in dir(structure_tests.StructureStorageTests):
     if name.startswith('test_'): setattr(FactStorageTests,name,None)
@@ -159,7 +161,7 @@ class PublicationBoundaryTests(FactStorageTests):
             self.assertEqual(self.drain(sid)['status'],'complete')
         response=self.client().get(f'/api/v1/patient-records/versions/{v}/documents')
         self.assertEqual(response.status_code,200); self.assertTrue(response.json()['data']['items'])
-        store.pending()
+        for row in store.pending_versions(): store.prepare_facts(row['version_id'])
         with self.connection() as conn:
             self.assertIsNotNone(conn.execute('SELECT generation_id FROM encounter_fact_generations WHERE version_id=%s',(v,)).fetchone())
 
@@ -216,7 +218,7 @@ class PublicationBoundaryTests(FactStorageTests):
         with self.connection() as conn:
             self.assertIsNone(conn.execute('SELECT 1 FROM encounter_fact_generations WHERE version_id=%s',(v,)).fetchone())
             conn.execute("UPDATE encounter_versions SET status='active' WHERE version_id=%s",(v,))
-        store.pending()
+        for row in store.pending_versions(): store.prepare_facts(row['version_id'])
         with self.connection() as conn:
             gid=conn.execute('SELECT generation_id FROM encounter_fact_generations WHERE version_id=%s',(v,)).fetchone()['generation_id']
             conn.execute("UPDATE encounter_versions SET status='voided' WHERE version_id=%s",(v,))

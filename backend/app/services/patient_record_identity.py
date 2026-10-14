@@ -391,7 +391,8 @@ def process_identity(version_id: str):
 
 
 async def run_patient_record_identity(ctx, version_id: str):
-    await asyncio.to_thread(process_identity, version_id)
+    from app.services.patient_record_job_process import run_child
+    await run_child(process_identity,(version_id,),seconds=ctx.get('record_job_seconds',1800))
 
 
 async def dispatch_patient_record_identities(ctx):

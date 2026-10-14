@@ -1,0 +1,10 @@
+Executed at repository root with PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest <modules> -v
+Selection: named facts/sourceqa/structure/identity/processing/HIS snapshot files + direct service references + compact-not-facts.
+Exact 75-module inventory: record-dispatch-light.test-modules.txt
+59 modules: Ran 654 tests in 80.168s; OK (skipped=28)
+16 additional modules: Ran 153 tests in 31.631s; OK (skipped=3)
+Late-added real 12-version prepare-and-publish test: Ran 1 test in 5.960s; OK
+Aggregate executed test cases: 808; passed 777; skipped 31; failures/errors 0.
+This is an execution count, not a de-duplicated count across imported fixture classes.
+Missing historical recordings account for skips; no claim that those recordings were verified.
+Final git diff --check: passed.

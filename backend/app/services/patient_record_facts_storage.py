@@ -2,7 +2,6 @@
 from __future__ import annotations
 import asyncio
 import json
-import multiprocessing
 import time
 import uuid
 from app.llm.provider_quota import find_quota_error, CODE as QUOTA_CODE, MESSAGE as QUOTA_MESSAGE
@@ -20,6 +19,8 @@ from app.services.patient_record_reading import page_reading_view
 from app.services.patient_record_fact_schema import DIMENSIONS
 from app.services import terminology_store as vocabulary, patient_record_terminology as terms
 
+
+from app.services import patient_record_job_process as jobs
 
 WORK_ATTEMPTS = 3
 QUEUE = 'arq:patient_record_facts'
@@ -161,26 +162,54 @@ def schedule_version(conn,version_id):
     return schedule(conn,version)
 
 
-def pending():
+def pending_versions(*, after=''):
+    with jobs.dispatch_connection(get_conn) as conn:
+        return jobs.scan(conn, """SELECT DISTINCT v.version_id FROM encounter_versions v
+            JOIN patient_record_structures s ON s.version_id=v.version_id
+                AND s.parse_run_id=v.parse_run_id AND s.status='complete'
+            WHERE v.status='active' AND NOT EXISTS (SELECT 1 FROM encounter_fact_generations g
+                WHERE g.structure_id=s.structure_id AND g.ruleset=%s)""",
+            (facts.RULESET,), key='version_id', after=after)
+
+
+def prepare_facts(version_id):
     with get_conn() as conn:
-        versions=fetch_all(conn,"""SELECT DISTINCT v.* FROM encounter_versions v JOIN patient_record_structures s
-            ON s.version_id=v.version_id AND s.parse_run_id=v.parse_run_id AND s.status='complete'
-            WHERE v.status='active' AND NOT EXISTS (SELECT 1 FROM encounter_fact_generations g WHERE g.structure_id=s.structure_id
-                AND g.ruleset=%s) ORDER BY v.created_at LIMIT 10""",(facts.RULESET,))
-        for v in versions:
-            fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(v['parse_run_id'],))
-            schedule(conn,v)
-        execute(conn,"""UPDATE encounter_fact_generations SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'pending' END,
-            lease_token=NULL,error_code='FACT_WORKER_INTERRUPTED',updated_at=%s WHERE status='running' AND lease_until<%s""",
-            (utc_now_iso(),time.time()))
-        # Voiding pauses queued work; restoring resumes it without a new generation.
-        rows=fetch_all(conn,"""SELECT g.generation_id FROM encounter_fact_generations g JOIN encounter_versions v
-            ON v.version_id=g.version_id WHERE g.status='pending' AND v.status='active' ORDER BY g.updated_at LIMIT 100""")
-        conn.commit(); return rows
+        version=jobs.locked_version(conn,version_id)
+        if not version: return
+        # Recheck after the lock: a peer may have scheduled while this ID queued.
+        if not fetch_one(conn, """SELECT s.structure_id FROM patient_record_structures s
+            WHERE s.version_id=%s AND s.parse_run_id=%s AND s.status='complete'
+            AND NOT EXISTS (SELECT 1 FROM encounter_fact_generations g
+                WHERE g.structure_id=s.structure_id AND g.ruleset=%s)""",
+            (version_id,version['parse_run_id'],facts.RULESET)): return
+        schedule(conn,version)
+        conn.commit()
+
+
+async def run_schedule_facts(ctx,version_id):
+    await jobs.run_child(prepare_facts,(version_id,),seconds=ctx.get('record_job_seconds',JOB_SECONDS))
+
+
+def pending(*, after=''):
+    with jobs.dispatch_connection(get_conn) as conn:
+        return jobs.scan(conn, """SELECT g.generation_id FROM encounter_fact_generations g
+            JOIN encounter_versions v ON v.version_id=g.version_id
+            WHERE v.status='active' AND (g.status='pending' OR
+                (g.status='running' AND g.lease_until<%s))""", (time.time(),),
+            key='generation_id', after=after, limit=jobs.JOB_LIMIT)
 
 
 def claim(gid):
     with get_conn() as conn:
+        row=fetch_one(conn,"""SELECT g.generation_id FROM encounter_fact_generations g
+            JOIN encounter_versions v ON v.version_id=g.version_id
+            WHERE g.generation_id=%s AND v.status='active' FOR UPDATE OF g SKIP LOCKED""",(gid,))
+        if not row: return None
+        execute(conn,"""UPDATE encounter_fact_generations SET
+            status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'pending' END,
+            lease_token=NULL,error_code='FACT_WORKER_INTERRUPTED',updated_at=%s
+            WHERE generation_id=%s AND status='running' AND lease_until<%s""",
+            (utc_now_iso(),gid,time.time()))
         row=fetch_one(conn,"""UPDATE encounter_fact_generations SET status='running',lease_token=%s,lease_until=%s,
             attempts=attempts+1,updated_at=%s WHERE generation_id=%s AND status='pending' RETURNING *""",
             (uuid.uuid4().hex,time.time()+parsing.LEASE_SECONDS,utc_now_iso(),gid))
@@ -431,25 +460,16 @@ def list_facts(conn,version,run,dimension=None,page=1,needs_review_only=False,pa
 
 
 async def run_facts(ctx,gid):
-    process=multiprocessing.get_context('spawn').Process(target=process_step,args=(gid,)); process.start()
-    deadline=time.monotonic()+JOB_SECONDS
-    try:
-        while process.is_alive():
-            if time.monotonic()>=deadline: raise TimeoutError('fact job timeout')
-            await asyncio.sleep(.1)
-    finally:
-        if process.is_alive(): process.terminate()
-        process.join(timeout=5)
-        if process.is_alive(): process.kill(); process.join(timeout=5)
-        process.close()
+    await jobs.run_child(process_step,(gid,),seconds=ctx.get('record_job_seconds',JOB_SECONDS))
 
 
 async def dispatch(ctx):
-    try: jobs=await asyncio.to_thread(pending)
+    try:
+        await jobs.enqueue_scan(ctx,pending_versions,cursor='facts_versions_after',key='version_id',
+            function='run_schedule_facts',queue=QUEUE,prefix='patient-facts-schedule:')
+        await jobs.enqueue_scan(ctx,pending,cursor='facts_generations_after',key='generation_id',
+            function='run_facts',queue=QUEUE,prefix='patient-facts:')
     except UndefinedTable: return
-    for job in jobs:
-        await ctx['redis'].enqueue_job('run_facts',job['generation_id'],_queue_name=QUEUE,
-                                      _job_id='patient-facts:'+job['generation_id'])
 
 
 def main():
