@@ -18,7 +18,8 @@ from fastapi import HTTPException
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso, get_conn
 from app.core.private_file_sources import PATIENT_RECORD_SNAPSHOT
-from app.core.storage import require_local_path
+from app.core.storage import build_storage_key, get_storage, require_local_path
+from app.services.upload_service import register_stored_file
 from app.schemas.patient_record_snapshots import (
     MAPPING_VERSION, SEGMENT_VERSION, SnapshotPayload, SourceLocator, normalized_rows,
 )
@@ -181,15 +182,17 @@ def import_snapshot(conn, actor_id, source_id, key):
                 (raw_hash,encode(identity),version_id,completed,op['operation_id']))
         else:
             version_id, document_id, file_id, run_id = [str(uuid.uuid4()) for _ in range(4)]
-            saved = get_settings().storage_root/'patient_record_snapshots'/version_id/'original.json'
+            storage_key = build_storage_key('patient_record_snapshots', version_id, 'original.json')
+            saved = get_storage().local_path(storage_key)
             original_hash = atomic_json(saved, raw)
             metadata.update(snapshot_sha256=original_hash,normalized_sha256=digest(payload.model_dump()))
             now = utc_now_iso()
-            execute(conn, """INSERT INTO files(file_id,original_name,stored_path,storage_backend,storage_key,storage_status,
-                file_sha256,file_size_bytes,uploaded_by,created_at,visibility_scope,owner_user_id,source_channel,lifecycle_status)
-                VALUES(%s,'hospital-record.json',%s,'local',%s,'available',%s,%s,%s,%s,'user',%s,%s,'active')""",
-                (file_id,str(saved),str(saved.relative_to(get_settings().storage_root)),original_hash,saved.stat().st_size,
-                 actor_id,now,actor_id,PATIENT_RECORD_SNAPSHOT))
+            register_stored_file(
+                conn, file_id=file_id, storage_key=storage_key, original_name='hospital-record.json',
+                file_sha256=original_hash, file_size_bytes=saved.stat().st_size,
+                user_id=actor_id, owner_user_id=actor_id, source_channel=PATIENT_RECORD_SNAPSHOT,
+                visibility_scope='user', created_at=now,
+            )
             execute(conn, "INSERT INTO documents(document_id,owner_kind,created_by,created_at) VALUES(%s,'encounter',%s,%s)", (document_id,actor_id,now))
             execute(conn, """INSERT INTO encounter_versions(version_id,document_id,file_id,file_sha256,uploaded_by,
                 upload_sequence,idempotency_key,created_at,source_kind,source_metadata_json)
@@ -290,8 +293,11 @@ def build_units(payload, version):
 
 def build_manifest(payload, version, units):
     details=[]
+    from collections import defaultdict
+    by_detail=defaultdict(list)
+    for u in units:by_detail[u['source']['locator']['detail_id']].append(u)
     for detail in payload.data:
-        selected=[u for u in units if u['source']['locator']['detail_id']==detail['id']]
+        selected=by_detail[detail['id']]
         if ''.join(u['full_text'] for u in selected)!=detail['data_content']:
             raise ValueError('SNAPSHOT_COVERAGE_INVALID')
         details.append({'detail_id':detail['id'],'source_order':detail['source_order'],
@@ -390,7 +396,8 @@ def run_snapshot_sync(operation_id):
 
 
 async def run_snapshot(ctx, operation_id):
-    await asyncio.to_thread(run_snapshot_sync,operation_id)
+    from app.services.patient_record_job_process import run_child
+    await run_child(run_snapshot_sync,(operation_id,),seconds=ctx.get('record_job_seconds',900))
 
 
 async def dispatch_snapshots(ctx):

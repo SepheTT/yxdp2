@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.cell import get_column_letter
 from fastapi import HTTPException
 from app.core.database import loads_json
+from app.core.storage import require_local_path
 from app.services.table_prescription_material import MAX_ROWS, MAX_COLUMNS
 from app.services import table_review_service as table
 
@@ -52,7 +53,7 @@ def require_workflow(conn, skill_id, version_id, user_id, is_admin, *, allow_dra
 
 def file_path(conn, file_id, user_id, is_admin):
     from app.services.general_task_service import _resolve_runtime_files
-    return Path(_resolve_runtime_files(conn, [file_id], user_id=user_id, is_admin=is_admin)[0]['stored_path'])
+    return require_local_path(_resolve_runtime_files(conn, [file_id], user_id=user_id, is_admin=is_admin)[0])
 
 
 def inspect_table(path, sheet=None, *, generic=False, confirmed_header_rows=None):

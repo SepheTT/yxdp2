@@ -1,0 +1,13 @@
+✔ real saved-version transport uses exact version, input body and file ID without model overrides (45.488166ms)
+✔ missing X-Run-Id is a caller-visible failure even when the stream ends (34.807166ms)
+✔ HTTP missing inputs carries the existing human-readable reason to the headless caller (34.826ms)
+✔ connection failure cannot fabricate a completed run (34.691584ms)
+✔ broken stream recovers real terminal detail and failed persisted status stays failed (72.218584ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 227.396292

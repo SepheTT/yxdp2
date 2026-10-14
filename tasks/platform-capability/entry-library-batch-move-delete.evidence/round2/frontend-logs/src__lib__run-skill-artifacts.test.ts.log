@@ -1,0 +1,27 @@
+run-skill-artifacts tests:
+  ✓ parseRunSkillResult parses JSON strings
+  ✓ sessionFilesFromRunSkillResult reads the stable child-file contract
+  ✓ sessionFilesFromRunSkillResult supports persisted legacy terminal traces
+  ✓ isStoredHtmlArtifact accepts stored html payloads
+  ✓ buildRunSkillPanelData returns stored artifact payload for stored html
+  ✓ buildRunSkillPanelData returns markdown payload for markdown output
+  ✓ buildRunSkillPanelData returns null for plain text output
+  ✓ buildRunSkillPanelData returns text panel only for long text with a single text job_run meta
+  ✓ buildRunSkillPanelData rejects unsafe text artifact candidates
+  ✓ buildRunSkillAutoOpenPanelData preserves old auto-open surface and excludes text
+  ✓ producer-selected helper opens short multiline markdown without widening shared helpers
+  ✓ producer-selected helper accepts a primary meta among multiple artifact metas
+  ✓ producer-selected helper rejects file summaries, mismatches, and competing files
+  ✓ rich producer-selected helper builds a rich panel from validated projection
+  ✓ rich file panel data carries source file download target
+  ✓ finish rich projection normalizes raw entries and derives capabilities
+  ✓ rich producer-selected helper rejects artifact id mismatch
+  ✓ getRunSkillOutputDisplayType treats plain text output as directly displayable
+  ✓ formatArtifactSize formats kilobytes and ignores empty values
+  ✓ isHiddenPinnedRunSkillPart only hides pinned run_skill parts followed by text
+  ✓ collectHiddenPinnedRunDownloads extracts artifacts from hidden pinned run_skill results
+  ✓ collectHiddenPinnedRunDownloads dedupes by run and path or name
+  ✓ collectHiddenPinnedRunDownloads ignores visible, incomplete, or fileless tool results
+  ✓ buildRunSkillPanelData propagates artifactId/currentVersion/editable from artifact_metas
+
+24 passed, 0 failed

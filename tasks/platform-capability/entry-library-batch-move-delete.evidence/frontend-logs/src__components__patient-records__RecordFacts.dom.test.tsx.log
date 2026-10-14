@@ -1,0 +1,17 @@
+✔ each classified fact with an OCR source shows its own scan hint (506.014375ms)
+✔ eight dimension counts and a descriptive empty state (329.340334ms)
+✔ billing shows source amounts and eight navigation items without calculating totals (37.053584ms)
+✔ lab keeps units separate, puts unknown time in its own column, and only shows source flags (82.798333ms)
+✔ medication preserves raw fields and flags unclear combinations without inferred status (38.32375ms)
+✔ every row can reach its exact source and expose additional page-only sources (41.838792ms)
+✔ pending, failure, published gaps, and not-started states keep the original readable (99.408667ms)
+✔ HIS eight dimensions show exact detail sources, gaps and closed runtime entries (11.344208ms)
+✔ legacy narrative upgrade retries submission and keeps published facts while organizing (60.301125ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1215.214084

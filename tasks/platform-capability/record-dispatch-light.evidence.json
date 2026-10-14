@@ -1,0 +1,184 @@
+{
+  "base_sha": "9064b3013196bc769b1c30e8dbf3db7a19c8b87c",
+  "worker_source_worktree": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-dispatchfix",
+  "tests": [
+    {
+      "modules": 59,
+      "tests": 654,
+      "seconds": 80.168,
+      "skipped": 28,
+      "result": "OK"
+    },
+    {
+      "modules": 16,
+      "tests": 153,
+      "seconds": 31.631,
+      "skipped": 3,
+      "result": "OK"
+    },
+    {
+      "modules": 1,
+      "tests": 1,
+      "seconds": 5.96,
+      "skipped": 0,
+      "result": "OK"
+    }
+  ],
+  "short_timeout": {
+    "phase": "short",
+    "seconds": 5,
+    "dispatch_seconds": 0.01075716596096754,
+    "parent_pid": 42029,
+    "parent_rss_before_bytes": 112394240,
+    "max_content_unit_connections": 1,
+    "max_parent_rss_bytes": 112574464,
+    "second_preparation_skip_seconds": 0.001763832988217473,
+    "remaining_connections": 2,
+    "generation_rows": [],
+    "parent_rss_after_bytes": 61292544,
+    "child_last_sample": {
+      "pid": 42035,
+      "elapsed_seconds": 3.426303792046383,
+      "rss_bytes": 1590607872,
+      "peak_rss_bytes": 1590607872
+    },
+    "child_gone": true,
+    "parent_threads": [],
+    "version_still_candidate": true,
+    "remaining_connections_explanation": "2 idle parent pool connections; child PID gone; final all validation connections=0"
+  },
+  "default_timeout": {
+    "phase": "default",
+    "seconds": 900,
+    "dispatch_seconds": 0.004168916959315538,
+    "parent_pid": 42029,
+    "parent_rss_before_bytes": 62849024,
+    "max_content_unit_connections": 1,
+    "max_parent_rss_bytes": 64159744,
+    "second_preparation_skip_seconds": 0.0010538750793784857,
+    "remaining_connections": 0,
+    "generation_rows": [],
+    "parent_rss_after_bytes": 42205184,
+    "child_last_sample": {
+      "pid": 42200,
+      "elapsed_seconds": 899.3822636250407,
+      "rss_bytes": 675577856,
+      "peak_rss_bytes": 2947727360
+    },
+    "child_gone": true,
+    "parent_threads": [],
+    "version_still_candidate": true
+  },
+  "final_database_state": {
+    "validation_connections": 0,
+    "versions": [
+      {
+        "version_id": "5d9a8e1a-d759-48f0-a8b6-15d53c12243e",
+        "created_at": "2026-10-14T05:54:45.688356+00:00",
+        "status": "active",
+        "revision": 1,
+        "generations": 0
+      },
+      {
+        "version_id": "20dde55e-e6cb-4dba-aebc-b91567dd8f3a",
+        "created_at": "2026-10-14T06:09:03.833997+00:00",
+        "status": "active",
+        "revision": 1,
+        "generations": 1
+      },
+      {
+        "version_id": "0bc54294-7be6-47b6-b8e8-4feab724aea2",
+        "created_at": "2026-10-14T06:16:33.457887+00:00",
+        "status": "active",
+        "revision": 1,
+        "generations": 1
+      },
+      {
+        "version_id": "d9b1361d-16fa-4e26-8417-7aec785c3b71",
+        "created_at": "2026-10-14T06:23:29.813647+00:00",
+        "status": "active",
+        "revision": 1,
+        "generations": 1
+      },
+      {
+        "version_id": "b8baeb95-ff5b-47bb-9d18-1c08cd6ef9e8",
+        "created_at": "2026-10-14T06:35:18.937819+00:00",
+        "status": "active",
+        "revision": 1,
+        "generations": 1
+      }
+    ],
+    "active_content_readers": 0
+  },
+  "preflight": {
+    "versions": [
+      {
+        "version_id": "5d9a8e1a-d759-48f0-a8b6-15d53c12243e",
+        "status": "active",
+        "parse_run_id": "9e6100b3-7ad3-43b2-98d7-3432e133e14d",
+        "units": 128754,
+        "structures": 1,
+        "generations": 0
+      },
+      {
+        "version_id": "20dde55e-e6cb-4dba-aebc-b91567dd8f3a",
+        "status": "active",
+        "parse_run_id": "0e98218f-50c4-4b47-8e13-14e4971bdafb",
+        "units": 128754,
+        "structures": 1,
+        "generations": 1
+      },
+      {
+        "version_id": "0bc54294-7be6-47b6-b8e8-4feab724aea2",
+        "status": "active",
+        "parse_run_id": "5ce8c5ea-13a3-43be-b024-7f4c933bddff",
+        "units": 128754,
+        "structures": 1,
+        "generations": 1
+      },
+      {
+        "version_id": "d9b1361d-16fa-4e26-8417-7aec785c3b71",
+        "status": "active",
+        "parse_run_id": "c5e16b40-e80d-44a9-8731-3a2df117abd9",
+        "units": 128754,
+        "structures": 1,
+        "generations": 1
+      },
+      {
+        "version_id": "b8baeb95-ff5b-47bb-9d18-1c08cd6ef9e8",
+        "status": "active",
+        "parse_run_id": "cc9af77a-6175-44a9-9ed8-fc1ff0eb6b95",
+        "units": 128754,
+        "structures": 1,
+        "generations": 1
+      }
+    ],
+    "enabled_forbidden_route_count": 0,
+    "configured_forbidden_endpoint": false
+  },
+  "memory_measurement": "RSS bytes, not vmmap physical footprint",
+  "system_memory_capture": {
+    "top": "Operation not permitted",
+    "sysctl_vm_swapusage": "Operation not permitted",
+    "vmmap": "returncode 255, no physical footprint"
+  },
+  "voided_version_ids": [],
+  "file_sha256": {
+    "backend/app/patient_record_worker.py": "b78af60af3b199da5fcb22d7ea70cb8fbbd4f6fd1a4168d2c6036ca69c78897f",
+    "backend/app/services/patient_record_job_process.py": "42cdb9d18974159071997c49e3897ab23cef447936d7d0b91b1071cb254b2217",
+    "backend/app/services/patient_record_facts_storage.py": "1cb415f0cb30c58f1cedbca74bdabd5108ce90e57f47458f82e8f10c367c18ea",
+    "backend/app/services/patient_record_sourceqa_jobs.py": "c73af9b50923fa185e66d1b823ef953b0d3d25beb69615f86ca3d3fe4f7c786e",
+    "backend/app/services/patient_record_structure_storage.py": "354cce9a8143f10e97d75a14f25d9f0875aaf62b7ee18e2a6f3c92f5d8fd95c0",
+    "backend/app/services/patient_record_processing.py": "a73132bc004c744459e0c190b9038fd5bf5b55c759e9ecdee523c73e0e2f42a1",
+    "backend/app/services/patient_record_snapshots.py": "8b65d2344bd46680f1eddfd50db6dd2cf6069b235cb2318085a09bb6b450f88f",
+    "backend/app/services/patient_record_identity.py": "0555a13df885c30a453c5579da6c783c817da123cf97cf74276502f3a9ece42e",
+    "backend/tests/unit/test_patient_record_dispatch_light.py": "f61c0be7d224745c26279c0a5c6423b2c3c71ee459fb8fc110c975716fac18bf",
+    "backend/tests/support/record_dispatch_child.py": "191d4ba2fb817dd9bf7895189333b84921688a0e5794cf91263ceeb1af7811a6",
+    "backend/tests/unit/test_patient_record_facts_storage.py": "43748919d3cdf0091d93aefbe3f14967b78b2142b9ffd1e703098e2c3eff2326",
+    "backend/tests/unit/test_patient_record_sourceqa_auto_index.py": "3835dcfdfa75ea59e6bcbd9e42976cebd0b6f3124b99e07f9ee39576cf31e787",
+    "backend/tests/unit/test_patient_record_structure_storage.py": "41df5ec5ea9097a50408dd6dbd5ac7262b14b55213341d7a3c3f1a39cc67aaf6",
+    "backend/tests/unit/test_patient_record_processing.py": "25a73bc08f229d797370ace0f3482ec2c1e14f2b60ef6556a2dbe3b823e0b3e9",
+    "backend/tests/unit/test_his_snapshot_reading_pg.py": "18eb096657c2709111e2f07a3503cf6163ccb0cac87f6e839e207c4d3912344d"
+  },
+  "verdict": "BLOCKED"
+}

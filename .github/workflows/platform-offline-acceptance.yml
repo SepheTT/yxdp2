@@ -1,0 +1,107 @@
+name: Platform Offline Acceptance
+
+# Always create the same check for PRs targeting main (including docs-only PRs).
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-offline-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  platform-offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TEST_PG_DSN: postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review_test
+      PYTHON_BIN: python
+      YXDP2_TEST_MODE: "1"
+      # GitHub standard runners measured ~1.8x slower than the reference machine on the
+      # same plan/config; scale only absolute warm-time gates. Local acceptance keeps 1.0.
+      YXDP2_PERF_TIME_SCALE: "2"
+      LLM_MOCK_MODE: "true"
+      MODEL_REGISTRY_ENABLED: "false"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      TEST_ISOLATION_REPORT_DIR: /tmp/platform-isolation
+      PYTHONPYCACHEPREFIX: /tmp/platform-pycache
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pharmacy_review_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pharmacy_review_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        # The test isolation guard reserves 6379 for the application. Fixtures
+        # start private redis-server processes; this service is readiness only.
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      qdrant:
+        image: qdrant/qdrant:v1.11.0
+        ports:
+          - 16333:6333
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            agent-runtime/package-lock.json
+      - uses: ./.github/actions/setup-ci-python
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+      - name: Build Agent Runtime for the manifest's Node contract tests
+        run: |
+          npm ci --prefix agent-runtime --ignore-scripts
+          npm run build --prefix agent-runtime
+      - name: Wait for Qdrant
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:16333/collections >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Qdrant did not become ready in time" >&2
+          exit 1
+      - name: Run platform offline acceptance (zero skips)
+        shell: bash
+        run: |
+          set -o pipefail
+          time bash scripts/acceptance/run_platform_acceptance.sh 2>&1 | tee "$RUNNER_TEMP/platform-acceptance.log"
+      - name: Frontend typecheck
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: time ./node_modules/.bin/tsc --noEmit --incremental false
+      - name: Upload acceptance evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-offline-evidence
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/platform-acceptance.log
+            /tmp/platform-isolation/

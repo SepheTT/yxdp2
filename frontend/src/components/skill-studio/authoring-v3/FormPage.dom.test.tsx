@@ -242,16 +242,50 @@ test("restored CRLF is sent unchanged when another field changes", async () => {
   await mount(true); edit("input", "输入"); await click("保存草稿");
   assert.equal(calls.find(call => call.name === "update")!.args[1].form.purpose, original);
 });
-test("all nine examples cover their processing groups and every field has three to eight complete lines", () => {
+test("all nine scenarios cover seven fields with two to four substantial paragraphs", () => {
   assert.equal(examples.length, 9);
   for (const [group, count] of [["material", 3], ["table", 2], ["encounter", 2], ["workflow", 2]] as const) {
     assert.equal(examples.filter(item => item.group === group).length, count);
   }
   for (const item of examples) for (const { key } of sections) {
-    const lines = item.fields[key].split("\n");
-    assert.ok(lines.length >= 3 && lines.length <= 8, `${item.title}/${key}`);
-    assert.ok(lines.every(line => line.trim().length > 0), `${item.title}/${key} has an empty line`);
+    const paragraphs = item.fields[key].split(/\n\s*\n/);
+    assert.ok(paragraphs.length >= 2 && paragraphs.length <= 4, `${item.title}/${key}`);
+    assert.ok(paragraphs.every(paragraph => paragraph.trim().length >= 30), `${item.title}/${key} has a short paragraph`);
+    assert.ok(item.fields[key].length >= 160, `${item.title}/${key} is too abstract`);
+    if (key === "output") assert.match(item.fields[key], /栏目|表头/);
   }
+});
+test("copy into an empty field closes examples and uses existing autosave", async () => {
+  stored = draft({ ...emptyForm }); await mount(true);
+  await click("用途 · 什么时候用看例子"); await click("复制到这一栏");
+  assert.equal(screen.queryByRole("dialog"), null);
+  assert.equal(input("purpose").value, examples[0].fields.purpose);
+  assert.ok(screen.getByText("已填入这一栏，请按本院情况修改"));
+  edit("purpose", input("purpose").value + "\n本院补充");
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1700)); });
+  assert.equal(calls.find(call => call.name === "update")!.args[1].form.purpose, examples[0].fields.purpose + "\n本院补充");
+});
+test("copy appends after exact original text and uses the currently selected type and scenario", async () => {
+  const original = "  我的规则\r\n原文末尾 ";
+  stored = draft({ ...emptyForm, checks: original }); await mount(true);
+  await click("检查项和判断规则看例子");
+  const group = screen.getByRole("tab", { name: "一次住院病历" }); fireEvent.mouseDown(group); fireEvent.click(group); await settle();
+  const item = examples.find(item => item.title === "住院期间用药梳理与待核对事项")!;
+  const scene = screen.getByRole("tab", { name: item.title }); fireEvent.mouseDown(scene); fireEvent.click(scene); await settle();
+  await click("复制到这一栏");
+  const expected = original + "\n\n" + item.fields.checks;
+  assert.equal(input("checks").value, expected.replace(/\r\n/g, "\n"));
+  assert.ok(screen.getByText("已追加到末尾，请按本院情况修改"));
+  await click("保存草稿");
+  assert.equal(calls.find(call => call.name === "update")!.args[1].form.checks, expected);
+});
+test("read-only fields still show examples but hide their copy button", async () => {
+  loadError = new api.ApiRequestError(403, "no edit permission"); await mount(true);
+  assert.equal(input("purpose").readOnly, true);
+  await click("用途 · 什么时候用看例子");
+  assert.ok(screen.getByRole("dialog"));
+  assert.equal(screen.queryByRole("button", { name: "复制到这一栏" }), null);
+  assert.equal(calls.some(call => call.name === "create" || call.name === "update"), false);
 });
 for (const processing of ["material", "table", "encounter"] as const) {
   test(`${processing} opens matching examples and resets to the matching group when reopened`, async () => {
@@ -634,9 +668,9 @@ test("unsaved draft has disabled analysis and explains save first", async () => 
   await mount(); edit("purpose", "尚未保存");
   assert.equal((button("开始分析") as HTMLButtonElement).disabled, true); assert.ok(screen.getByText("请先保存原文，再开始分析。"));
 });
-test("workflow mode never exposes analysis", async () => {
+test("workflow mode exposes saved-form analysis", async () => {
   stored.form = require("./workflow-cards/workflow-form-model").emptyWorkflowForm(); await mount(true);
-  assert.equal(screen.queryByText("AI 辅助分析"), null); assert.equal(screen.queryByRole("button", { name: "开始分析" }), null);
+  assert.ok(screen.getByText("AI 辅助分析")); assert.ok(screen.getByRole("button", { name: "开始分析" }));
 });
 test("empty optional fields skip calls and never claim AI found no problems", async () => {
   await analysisMount({ checks: "", steps: "", basis: "", notes: "" }); await click("开始分析");
@@ -774,12 +808,12 @@ test("late initialization after edit is cancelled and cannot start model targets
   assert.equal(input("notes").value, "新文字");
 });
 
-test("unknown data comparison is shown as ignorable suggestion and never a clean analysis", async () => {
+test("unknown data comparison is a limitation, not actionable advice or a clean analysis", async () => {
   await analysisMount({ checks: "" }); await click("核对并准备草稿"); analysisResult = analysisFixture();
   analysisResult.targets[0].envelope.dependencies = { comparisons: [{ label: "年龄", status: "unknown", message: "样例表头尚未确认，无法判断是否包含年龄。" }] };
-  await click("开始分析"); assert.ok(screen.getByText("信息核对 · 年龄")); assert.ok(screen.getByText("样例表头尚未确认，无法判断是否包含年龄。"));
+  await click("开始分析"); assert.ok(screen.getByText("以下内容暂时无法自动核对：年龄。")); assert.equal(screen.queryByText("信息核对 · 年龄"), null);
   assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 5);
-  assert.equal((button("生成草稿") as HTMLButtonElement).disabled, false); await click("忽略建议"); assert.equal(input("purpose").value, "用途原文");
+  assert.equal((button("生成草稿") as HTMLButtonElement).disabled, false); assert.equal(screen.queryByRole("button", {name:"忽略建议"}), null); assert.equal(input("purpose").value, "用途原文");
 });
 test("unavailable platform checks are explicitly unverified without claiming cannot do or clean", async () => {
   await analysisMount(); analysisResult = analysisFixture(); analysisResult.targets[0].envelope.projection.unavailable_checks = [{ code: "unavailable" }];

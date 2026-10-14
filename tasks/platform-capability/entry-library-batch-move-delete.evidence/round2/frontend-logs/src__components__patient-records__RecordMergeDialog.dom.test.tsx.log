@@ -1,0 +1,17 @@
+✔ merge dialog handles empty and non-selectable conflict hints (422.110584ms)
+✔ merge choices start empty and conflict reload preserves choice with updated comparison (69.838209ms)
+✔ hospital-unconfirmed merge candidate is selectable and requires an explicit choice (50.558167ms)
+✔ admission-date merge candidate lists its check, alongside hospital when present (49.870667ms)
+✔ duplicate identity confirmations appear once while distinct numbers remain visible (18.820875ms)
+✔ comparison, similarity and candidate label use aggregated hospitals and sources (39.919584ms)
+✔ a field with an additional distinct value is not called a match (23.4295ms)
+✔ candidate label omits missing visit fields (18.54575ms)
+✔ separate and defer choices do not submit a merge (64.3995ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 765.995791

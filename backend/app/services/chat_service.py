@@ -215,12 +215,32 @@ def create_session(
     }
 
 
+def patient_record_session_titles(conn, items):
+    """Display legacy default titles without rewriting history or custom titles."""
+    import re
+    from app.services.patient_record_chat import patient_record_chat_title
+    ids = [item['session_id'] for item in items if item.get('session_type') == 'patient_record'
+           and re.fullmatch(r'病历 · 第 \d+ 版', item.get('title') or '')]
+    if not ids:
+        return items
+    rows = fetch_all(conn, """SELECT b.session_id,e.encounter_id,e.encounter_time,v.upload_sequence
+        FROM chat_patient_record_bindings b JOIN encounters e ON e.encounter_id=b.encounter_id
+        JOIN encounter_versions v ON v.version_id=b.version_id
+        WHERE b.session_id=ANY(%s) AND b.is_bound IS TRUE""", (ids,))
+    titles = {row['session_id']: patient_record_chat_title(row, row) for row in rows}
+    return [{**item, 'title': titles.get(item['session_id'], item['title'])} for item in items]
+
+
 def list_sessions(
     conn,
     user_id: str = "default",
     limit: int = 50,
     offset: int = 0,
+    q: str | None = None,
+    current_user: Any = None,
 ) -> dict[str, Any]:
+    if q is not None:
+        return _search_sessions(conn, user_id=user_id, q=q, limit=limit, current_user=current_user)
     # Include pinned_skill sessions now that they share the /chat URL with regular chats.
     total_row = fetch_one(
         conn,
@@ -248,7 +268,68 @@ def list_sessions(
         """,
         (user_id, limit, offset),
     )
-    return {"items": items, "total": total}
+    return {"items": patient_record_session_titles(conn, items), "total": total}
+
+
+def _search_sessions(conn, *, user_id: str, q: str, limit: int, current_user: Any) -> dict[str, Any]:
+    """Literal substring search of the existing owner's visible conversation list.
+
+    No global COUNT: return a bounded page and an explicit has_more signal.
+    The existing (session_id, seq) index bounds message work to each owner session.
+    """
+    query = q.strip()
+    if not query:
+        return {"items": [], "total": 0, "has_more": False}
+    if len(query) > 200:
+        raise ValueError("搜索词最多 200 个字")
+    limit = max(1, min(int(limit), 100))
+    pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    # Transaction local: a large history cannot occupy a request indefinitely.
+    execute(conn, "SET LOCAL statement_timeout = '3s'")
+    items = []
+    offset = 0
+    while len(items) <= limit:
+        rows = fetch_all(conn, f"""
+            SELECT cs.session_id, cs.title, cs.user_id, cs.model_name, cs.session_type,
+                   cs.status, cs.message_count, cs.last_message_at, cs.created_at, cs.updated_at,
+                   hit.message_id AS matched_message_id, hit.created_at AS matched_at,
+                   CASE WHEN hit.message_id IS NULL THEN left(cs.title, 200)
+                        ELSE hit.snippet END AS match_snippet
+            FROM chat_sessions cs
+            LEFT JOIN LATERAL (
+                SELECT m.message_id, m.created_at,
+                       substr(m.content, greatest(1, strpos(lower(m.content), lower(%s)) - %s), 200) AS snippet
+                FROM chat_messages m
+                WHERE m.session_id = cs.session_id AND m.role IN ('user', 'assistant')
+                  AND m.message_type = 'text' AND m.content ILIKE %s
+                ORDER BY m.seq DESC LIMIT 1
+            ) hit ON TRUE
+            WHERE cs.user_id = %s AND cs.status IN ('active', 'idle')
+              AND cs.message_count > 0 {_VISIBLE_SESSION_TYPE_FILTER}
+              AND (cs.title ILIKE %s OR hit.message_id IS NOT NULL)
+            ORDER BY cs.updated_at DESC, cs.session_id
+            LIMIT %s OFFSET %s
+        """, (query, min(60, 200 - len(query)), pattern, user_id, pattern, limit + 1, offset))
+        for row in rows:
+            if row.get("session_type") == "patient_record":
+                # History uses this same per-call authorization, including revoked scopes.
+                from fastapi import HTTPException
+                from app.services.patient_record_chat import binding
+                if current_user is None:
+                    continue
+                try:
+                    binding(conn, row["session_id"], current_user)
+                except HTTPException as exc:
+                    if exc.status_code in (403, 404, 409):
+                        continue
+                    raise
+            items.append(row)
+            if len(items) > limit:
+                break
+        if len(rows) < limit + 1:
+            break
+        offset += len(rows)
+    return {"items": patient_record_session_titles(conn, items[:limit]), "total": min(len(items), limit), "has_more": len(items) > limit}
 
 
 def get_session(conn, session_id: str) -> Optional[dict[str, Any]]:

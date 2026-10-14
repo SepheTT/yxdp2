@@ -1,0 +1,15 @@
+{
+  "backend/app/api/v1/library.py": "81187e48a05bae2f196a450a6c25c3ec29de3351fcc97d5e44195be56e4b1096",
+  "backend/app/services/library_file_service.py": "b163fa4e2a9db3500ec8f79cd1348dce8cde15b0d1234285e94451e1291b3bf0",
+  "backend/tests/unit/test_library_api.py": "185a93d04f32da3ecb75fb7784a19ae8c06841bf281ad5eeed1c9439316fd126",
+  "backend/tests/unit/test_library_batch_move_delete_pg.py": "326f5088f7ad6e0e881221a5247f751ea1de8d0dcd8469e5a46d25a3b6800d56",
+  "backend/tests/unit/test_library_batch_move_delete_dom.py": "67cb5ca25d10e40acb47a2b85d24cbfbb0d985e58bc30c3230fe1573efa0a509",
+  "backend/tests/unit/test_library_delete_references_dom.py": "231171a898a3c225e36b0a49b5e43db3b37c9eb90accd7d9a5037e2d4908054b",
+  "frontend/src/components/library/FileDetailPanel.tsx": "1492be0b92d2aa44f90e77756c0efc08e92e2e3e1579604ed212382067587866",
+  "frontend/src/components/library/FileDetailPanel.deleteReferences.dom.test.tsx": "8af05f7c10071599146fd2a4f4b33b49c146961e41221bed7e4cd61915fbfec9",
+  "frontend/src/components/library/BatchFileActions.tsx": "11a7602a3d7590b87d6ebfc21583fb919e193b6a78ec3f82fe4f6fb6267242a5",
+  "frontend/src/components/library/FileTable.batchMoveDelete.dom.test.tsx": "79d7acd6e4cc5ae99f90fd8bea71e09dacb2723ca2a80bd103d0f851448ac014",
+  "frontend/src/lib/api.ts": "2db1a47db1d62c67fe999c66b22281020270fc20641759e9911f927ddb50c492",
+  "scripts/acceptance/offline_manifest.json": "adbed31b3db0a8b417c133efef5f946d5e1f03d18a47a6671c3c04d64adf03f1",
+  "tasks/platform-capability/entry-library-batch-move-delete.md": "4870941e69f861aa94d3b90bd378b8f9c194458eeed0b13a203167506f6bd2c2"
+}

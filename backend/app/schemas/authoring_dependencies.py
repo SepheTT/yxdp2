@@ -50,7 +50,7 @@ class ColumnRequirement(ValueModel):
 
 class InputContractFact(ValueModel):
     # Supplied by the selected form/card's actual owner, never built by a model.
-    processing_kind: Literal['material', 'table', 'encounter']
+    processing_kind: Literal['material', 'table', 'encounter', 'workflow']
     status: Literal['verified', 'unknown']
     owner_ref: str = Field(min_length=1)
     fields: tuple[InputFieldFact, ...] = ()

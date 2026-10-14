@@ -1,0 +1,10 @@
+✔ missing records render a clean state and version guidance needs multiple versions (1276.444208ms)
+✔ confirmed HIS version uses snapshot workspace with no skill entry (147.470541ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1427.400958

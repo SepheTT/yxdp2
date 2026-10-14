@@ -1,0 +1,35 @@
+{
+  "sessions": 1000,
+  "messages": 20000,
+  "content_chars_per_message": 700,
+  "scope": "synthetic owner only; one execution per query; warm local PostgreSQL; no production data",
+  "metrics": [
+    {
+      "case": "body",
+      "elapsed_ms": 510.23,
+      "hits": 1,
+      "has_more": false,
+      "plan_indexes": [
+        "idx_chat_messages_order"
+      ]
+    },
+    {
+      "case": "title",
+      "elapsed_ms": 584.3,
+      "hits": 50,
+      "has_more": true,
+      "plan_indexes": [
+        "idx_chat_messages_order"
+      ]
+    },
+    {
+      "case": "no_match",
+      "elapsed_ms": 544.72,
+      "hits": 0,
+      "has_more": false,
+      "plan_indexes": [
+        "idx_chat_messages_order"
+      ]
+    }
+  ]
+}

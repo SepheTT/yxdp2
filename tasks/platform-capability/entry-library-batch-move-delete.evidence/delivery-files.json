@@ -1,0 +1,50 @@
+[
+  {
+    "path": "backend/app/api/v1/library.py",
+    "sha256": "39a921adcc7d10243244d6265a40eee94d5b053cdaffb0e1fa2594492bde27c1"
+  },
+  {
+    "path": "backend/app/services/library_file_service.py",
+    "sha256": "225b8922bd3151cc8c4fef87f729b6f3781a17742301448e461f298d99967042"
+  },
+  {
+    "path": "backend/tests/unit/test_library_batch_move_delete_pg.py",
+    "sha256": "bc11c576083a56de2673b7d201560ddbe6dbad384e1d2a16311d42ce039d597d"
+  },
+  {
+    "path": "backend/tests/unit/test_library_batch_move_delete_dom.py",
+    "sha256": "67cb5ca25d10e40acb47a2b85d24cbfbb0d985e58bc30c3230fe1573efa0a509"
+  },
+  {
+    "path": "frontend/src/lib/api.ts",
+    "sha256": "632fb733531e5d0953030e70a7dfd8a5cb8e14f378669f41113f23e007f637ff"
+  },
+  {
+    "path": "frontend/src/components/library/FileTable.tsx",
+    "sha256": "2970bc26ef400f2dc6ce96bfe230313002777947e179fbf96f4dbb58c67ae64d"
+  },
+  {
+    "path": "frontend/src/components/library/BatchFileActions.tsx",
+    "sha256": "cef0877388372165a2d4b835132adc77df641465653784f91666b9288d960864"
+  },
+  {
+    "path": "frontend/src/components/library/FileTable.batchDocType.dom.test.tsx",
+    "sha256": "3e0ddf504ee0b3d30d62859fb3563ef2c6a4abaa830d350c2322cabab23b5004"
+  },
+  {
+    "path": "frontend/src/components/library/FileTable.batchMoveDelete.dom.test.tsx",
+    "sha256": "53882f419848a930679fcc982d9130b256997da119c52c79250a716bfe049d37"
+  },
+  {
+    "path": "frontend/src/app/(admin)/library/page.tsx",
+    "sha256": "a83d0f85e412335377cca0aba9479ed21366a2c2a53e8f5761f7742fc60bfc45"
+  },
+  {
+    "path": "scripts/acceptance/offline_manifest.json",
+    "sha256": "df90a3ee37636b73955cd1d660e5495b6294c79bf6fcad06b856f26abac97694"
+  },
+  {
+    "path": "tasks/platform-capability/entry-library-batch-move-delete.md",
+    "sha256": "0cef8e35645dc5e60f33b04b900b234cb2cc407176180ca33d7d637bcc0f93aa"
+  }
+]

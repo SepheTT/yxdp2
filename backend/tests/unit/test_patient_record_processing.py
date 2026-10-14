@@ -254,6 +254,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
             with self.connection() as conn:
                 conn.execute('UPDATE patient_record_parse_batches SET lease_until=0 WHERE batch_id=%s',(job['batch_id'],))
             service.pending_batches()
+        self.assertIsNone(service.claim_batch(job['batch_id']))
         self.assertEqual(self.progress()['failed_pages'],17)
         self.assertEqual(self.progress()['pending_pages'],0)
         self.assertIn('中断',self.client().get(self.base+'/pages').json()['data']['items'][0]['failure_reason'])
@@ -265,7 +266,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
     def test_worker_cancellation_terminates_child(self):
         from unittest.mock import MagicMock
         process = MagicMock()
-        process.is_alive.side_effect = [True, True, False]
+        process.is_alive.side_effect = [True, True, False, False]
         context = MagicMock()
         context.Process.return_value = process
         async def cancel():
@@ -274,7 +275,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task
-        with patch.object(service.multiprocessing,'get_context',return_value=context):
+        with patch.object(service.jobs.multiprocessing,'get_context',return_value=context):
             asyncio.run(cancel())
         process.terminate.assert_called_once()
         process.join.assert_called_once()

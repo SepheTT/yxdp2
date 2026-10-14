@@ -132,6 +132,20 @@ class PatientRecordApiTests(unittest.TestCase):
         self.assertEqual(active.status_code, 200, active.text)
         self.assertEqual([r['version_id'] for r in active.json()['data']['items']], [second])
 
+    def test_upload_page_count_resolves_storage_key_when_shadow_path_is_obsolete(self):
+        from app.api.v1 import patient_records
+        original = patient_records.save_uploaded_files
+
+        def obsolete_shadow(*args, **kwargs):
+            result = original(*args, **kwargs)
+            result.uploaded[0]['stored_path'] = '/obsolete/storage/record.pdf'
+            return result
+
+        with patch.object(patient_records, 'save_uploaded_files', side_effect=obsolete_shadow):
+            response = self.upload()
+        self.assertEqual(response.status_code, 200, response.status_code)
+        self.assertEqual(response.json()['data']['page_count'], 1)
+
     def test_duplicate_upload_mints_versions_and_retry_reuses_one(self):
         client = self.client()
         first = self.upload(client, key=uuid.uuid4().hex)

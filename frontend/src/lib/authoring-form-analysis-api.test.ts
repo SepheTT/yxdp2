@@ -8,7 +8,7 @@ import {
 
 const analysis: AuthoringFormAnalysis = {
   analysis_id: "ana_1", form_draft_id: "f1", revision: 0, form_hash: "form", snapshot_hash: "snapshot", dependency_hash: "deps",
-  mode: "ability", available_modes: ["ability"], workflow_analysis_available: false,
+  mode: "ability", available_modes: ["ability", "workflow"], workflow_analysis_available: true,
   status: "ready", scope: ["purpose"], full_scope: false, started_at: 1, deadline: 241, message: null,
   platform_issues: [], targets: [],
 };
@@ -62,8 +62,8 @@ test("stale and ability/workflow boundary remain explicit", async () => {
     assert.equal(result.status, "stale");
     assert.equal(result.message, "待重新分析");
     assert.equal(result.mode, "ability");
-    assert.deepEqual(result.available_modes, ["ability"]);
-    assert.equal(result.workflow_analysis_available, false);
+    assert.deepEqual(result.available_modes, ["ability", "workflow"]);
+    assert.equal(result.workflow_analysis_available, true);
   });
 });
 test("409, expiry, platform and service errors do not cause automatic model retries", async () => {
@@ -75,8 +75,8 @@ test("409, expiry, platform and service errors do not cause automatic model retr
     });
   }
 });
-test("workflow refusal never silently changes the requested mode", async () => {
-  await mockFetch({ detail: "form_workflow_analysis_not_connected" }, 422, async (calls) => {
+test("saved-form mode mismatch never silently changes the requested mode", async () => {
+  await mockFetch({ detail: "form_analysis_mode_mismatch" }, 422, async (calls) => {
     await assert.rejects(beginAuthoringFormAnalysis("f1", { expected_revision: 0, request_id: "wf", mode: "workflow" }));
     assert.equal(JSON.parse(String(calls[0].init.body)).mode, "workflow");
     assert.equal(calls.length, 1);
@@ -91,4 +91,16 @@ test("annotation contract preserves quote, UTF16 coordinates and host authority"
   };
   assert.equal(annotation.quote.slice(annotation.anchor.start_utf16!, annotation.anchor.end_utf16!), annotation.quote);
   assert.equal(annotation.rule_evidence!.code, "form_email_unavailable");
+});
+
+test("workflow transport preserves selected card IDs and exact workflow mode", async () => {
+  const payload = { expected_revision: 3, request_id: "workflow", mode: "workflow" as const, targets: ["output", "step:stable_card"] };
+  await mockFetch({ success: true, data: { ...analysis, mode: "workflow", scope: payload.targets } }, 200, async calls => {
+    const result = await beginAuthoringFormAnalysis("f1", payload);
+    assert.equal(result.mode, "workflow"); assert.deepEqual(result.scope, payload.targets);
+    await analyzeAuthoringFormTarget("f1", result.analysis_id, { target_id: "step:stable_card", attempt_id: "one" });
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)), payload);
+    assert.deepEqual(JSON.parse(String(calls[1].init.body)), { target_id: "step:stable_card", attempt_id: "one" });
+    assert.equal(calls.length, 2);
+  });
 });
