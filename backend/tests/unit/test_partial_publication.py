@@ -80,7 +80,7 @@ class PublicationPolicy(unittest.TestCase):
 
 class PatientRevision(unittest.IsolatedAsyncioTestCase):
     async def path(self, verdict='partial', invalid=False, second='partial', local_verdict=None, invalid_second=False, body=None):
-        runtime=Enhanced(frozen={'question':'q','version':'source-qa/v2'},resolve_target=MagicMock(),checkpoint=MagicMock())
+        runtime=Enhanced(frozen={'question':'q','version':'source-qa/v2','max_input_bytes':96000},resolve_target=MagicMock(),checkpoint=MagicMock())
         calls=[]
         body=body or '第一段[S1]\n\n第二段[S1]'
         async def call(role,task,messages,deadline):

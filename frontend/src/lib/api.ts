@@ -2990,7 +2990,7 @@ export type PatientRecordFactSource = {
   unit_id: string; page_no: number | null; row_no: number | null;
   locator?: SnapshotLocator; json_pointer?: string | null; raw_value?: string | null;
   detail_id?: string; raw_only?: boolean; date_raw?: string | null; detail_no?: number | null;
-  document_type?: string; source_role?: string;
+  document_type?: string; source_role?: string; extraction_method?: "narrative_model";
   excerpt: string; can_highlight: boolean; recognition?: "ocr"; scan_origin?: boolean;
   page_handwriting_signal?: boolean;
 };

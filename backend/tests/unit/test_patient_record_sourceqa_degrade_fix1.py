@@ -59,25 +59,30 @@ class BoundedCandidate(unittest.TestCase):
         rows = self.assert_reviewable(body)
         self.assertLessEqual(len(rows), review.MAX_SEGMENTS)
 
-    def test_unmergeable_segments_have_specific_capacity_reason(self):
+    def test_unmergeable_segments_keep_lossless_ids_for_batching(self):
         body = '\n\n'.join(f'第{i}项[S{i}]' for i in range(1, review.MAX_SEGMENTS * review.MAX_EVIDENCE_REFS_PER_SEGMENT + 2))
-        with self.assertRaisesRegex(ValueError, 'patient_record_review_segment_capacity_unavailable'):
-            _candidate_from_answer_body(body)
+        rows = _candidate_from_answer_body(body)['segments']
+        self.assertGreater(len(rows), review.MAX_SEGMENTS)
+        self.assertEqual(''.join(row['text'] for row in rows), body)
 
 
 class OptionalIssues(unittest.IsolatedAsyncioTestCase):
-    async def test_unmergeable_count_records_reason_without_review_call(self):
+    async def test_unmergeable_count_is_reviewed_in_bounded_batches(self):
+        from tests.unit.test_patient_record_sourceqa_review_batches import supported
         body = '\n\n'.join(f'第{i}项[S{i}]' for i in range(1, review.MAX_SEGMENTS * review.MAX_EVIDENCE_REFS_PER_SEGMENT + 2))
         enhanced = runtime()
-        with patch.object(enhanced, 'call', new=AsyncMock()) as call:
-            result = await enhanced.finalize({'body': body, 'source_ids': [], 'completeness': 'answered'},
-                                             {}, time.monotonic() + 10)
-        call.assert_not_called()
-        self.assertEqual(enhanced.receipt['publication_outcome'], 'unverified_with_notice')
-        self.assertIn('合并后仍超限', enhanced.receipt['revision_reason'])
-        self.assertEqual(''.join(row['text'] for row in enhanced.receipt['answer_segments']), body)
-        self.assertEqual([row['reason'] for row in enhanced.receipt['review_failures']],
-                         ['ReviewSegmentCapacityError:patient_record_review_segment_capacity_unavailable'])
+        sources = {f'S{i}': unit(f'S{i}') for i in range(1,26)}
+        async def fake(role, task, messages, deadline):
+            payload = json.loads(messages[1]['content'])
+            self.assertLessEqual(len(payload['candidate']['segments']), review.MAX_SEGMENTS)
+            return supported(payload)
+        with patch.object(enhanced, 'call', side_effect=fake) as call:
+            result = await enhanced.finalize({'body': body, 'source_ids': list(sources), 'completeness': 'answered'},
+                                             sources, time.monotonic() + 10)
+        self.assertEqual(call.await_count, 2)
+        self.assertEqual(result['body'], body)
+        self.assertEqual(enhanced.receipt['publication_outcome'], 'verified')
+        self.assertNotIn('review_failures', enhanced.receipt)
 
     async def test_supported_and_duplicate_issues_are_dropped_without_changing_verdict(self):
         for kind in ('supported', 'duplicate'):

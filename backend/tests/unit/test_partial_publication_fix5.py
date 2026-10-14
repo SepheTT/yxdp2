@@ -79,7 +79,7 @@ class MixedPublication(unittest.TestCase):
 
 class ServerHashBinding(unittest.IsolatedAsyncioTestCase):
     async def test_patient_q10_five_segments_and_conflict_retained(self):
-        enhanced = Enhanced(frozen={}, resolve_target=MagicMock(), checkpoint=MagicMock())
+        enhanced = Enhanced(frozen={'max_input_bytes': 96000}, resolve_target=MagicMock(), checkpoint=MagicMock())
         enhanced._candidate_segments = [dict(segment_id=f'segment-{i}', text=f'正文{i}\n\n')
                                         for i in range(1, 6)]
         enhanced._review_diagnostics = [{'segment_id': 'segment-4',
@@ -102,7 +102,7 @@ class ServerHashBinding(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('candidate_hash', required)
         self.assertNotIn('evidence_hash', required)
         for hash_fields in ({'candidate_hash': 'sha256:wrong', 'evidence_hash': 'sha256:wrong'}, {}):
-            enhanced = Enhanced(frozen={'question': 'q', 'version': 'source-qa/v2'},
+            enhanced = Enhanced(frozen={'question': 'q', 'version': 'source-qa/v2', 'max_input_bytes': 96000},
                                 resolve_target=MagicMock(), checkpoint=MagicMock())
             async def fake_call(role, task, messages, deadline):
                 payload = json.loads(messages[1]['content'])
@@ -123,7 +123,7 @@ class SegmentVerdictNormalization(unittest.IsolatedAsyncioTestCase):
     async def test_segment_partial_is_treated_as_unverified_not_supported(self):
         # Real Q10 (2026-09-29): qwen returned verdict "partial" for one segment
         # despite the schema enum; it must become "unknown", never "supported".
-        enhanced = Enhanced(frozen={'question': 'q', 'version': 'source-qa/v2'},
+        enhanced = Enhanced(frozen={'question': 'q', 'version': 'source-qa/v2', 'max_input_bytes': 96000},
                             resolve_target=MagicMock(), checkpoint=MagicMock())
         async def fake_call(role, task, messages, deadline):
             payload = json.loads(messages[1]['content'])
@@ -145,7 +145,7 @@ class SegmentVerdictNormalization(unittest.IsolatedAsyncioTestCase):
 class TaskCompletenessDerivation(unittest.IsolatedAsyncioTestCase):
     async def test_task_completeness_is_derived_from_answer_support(self):
         # Real Q10/Q13 (2026-09-29): answer_support=partial with task_completeness=complete.
-        enhanced = Enhanced(frozen={'question': 'q', 'version': 'source-qa/v2'},
+        enhanced = Enhanced(frozen={'question': 'q', 'version': 'source-qa/v2', 'max_input_bytes': 96000},
                             resolve_target=MagicMock(), checkpoint=MagicMock())
         async def fake_call(role, task, messages, deadline):
             payload = json.loads(messages[1]['content'])

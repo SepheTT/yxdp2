@@ -9,6 +9,8 @@ def failure_notice(error, state):
             "reading": "阅读资料", "generating": "写答案", "verifying": "核验引用"}.get(stage, "处理资料")
     if "source_qa_cancelled" in lower and "expired" not in lower:
         kind, message = "cancelled", "本次资料问答已取消。"
+    elif 'patient_record_initial_delivery_target_exceeded' in lower:
+        kind, message = 'capacity', '本次用药条目较多，改为编号索引后仍超出读取容量。请按具体药名或药类拆开提问。'
     elif any(value in lower for value in ("timeout", "deadline", "expired", "time_cap")):
         kind = "timeout"
         message = (f"模型服务当前较慢，本次在规定时间内没有完成。停在{step}这一步。"
