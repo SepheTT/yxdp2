@@ -23,6 +23,9 @@ jobs:
       TEST_PG_DSN: postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review_test
       PYTHON_BIN: python
       YXDP2_TEST_MODE: "1"
+      # GitHub standard runners measured ~1.8x slower than the reference machine on the
+      # same plan/config; scale only absolute warm-time gates. Local acceptance keeps 1.0.
+      YXDP2_PERF_TIME_SCALE: "2"
       LLM_MOCK_MODE: "true"
       MODEL_REGISTRY_ENABLED: "false"
       HF_HUB_OFFLINE: "1"

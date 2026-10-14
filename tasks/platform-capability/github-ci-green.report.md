@@ -309,3 +309,106 @@ Now：本轮必要修复与原失败验证。Later：由 Claude 提交/推送并
 所有原 manifest 组、选择项与顺序保留，仅原 CI 存储回归组新增 3 项 pool 生命周期测试；当前可发现 **146 组 / 3157 项**。本轮未执行完整 3157 项验收，不把定向回归当作完整平台验收。没有 Git 写操作、commit/push、主仓写入、应用服务重启、SSH、环境文件/secrets 读取、真实模型调用。测试源副本排除所有环境文件及私有病历夹具；测试环境使用独立临时 PG/Redis，与本机应用端口隔离。GitHub 原始日志/artifacts 仅保存在 `/private/tmp/pr919-*`，没有把原始可能敏感内容写入仓库。
 
 本轮创建的 5 个临时测试容器已全部停止；没有停止或重启用户的既有服务。
+
+## 第 5 轮：取消竞态修复，性能差异待 CI 阶段证据
+
+结论：**NEEDS_DECISION**。取消路径的生产缺陷已确定性复现并修复；性能三个假设已做本地对照，但缺少 GitHub 当次 SQL 计划/阶段耗时，不能确认纯算力不足，也不能声称 PR 已全绿。没有修改 lexical 生产代码、性能门槛、manifest 或最终 CI 配置。
+
+### 目标与基线
+
+- 工作区 `yxdp2-wt-cifix` / `fix/github-ci-green`，HEAD `a423285618e1018e1ac6fa6b1d5a7b6baf8e0c70`。初始仅有未跟踪 `.codex-out/`，保留原样；暂存区保持为空。
+- 本轮只处理 run [38519036900](https://github.com/SepheTT/yxdp2/actions/runs/38519036900) 的两类失败：3217 项，12 failures、0 errors、0 skips；其中 lexical 11 个失败计数，取消 1 个。已读脱敏失败日志，并重新获取完整 CI 日志核对服务启动元数据。
+- 完成条件：原门槛、召回、候选上限和取消账本约束保留；同版 Python/PG 的 Linux 与本机目标模块通过；无法闭合的 CI 性能因果链交由 Claude 决定下一步，不能自行放宽。
+
+### 性能：已确认/排除的证据
+
+**a. 夹具漏 ANALYZE：排除。** 原文件 `test_lexical_generic_term_scoring.py` 第 46 / 125 行已经分别 ANALYZE 普通临时表与 TOAST 表；计时前执行，且查询使用同一连接。没有新增 ANALYZE 来掩盖已存在的操作。
+
+另在 PG 16.15 / Python 3.11.17 的独立测试库，用原 300×220 行 COPY 夹具做“刚灌完、拦截 ANALYZE”与“执行原 ANALYZE 后”的连续对照，执行真实 `EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON)`：
+
+| 指标 | 刚灌完，未 ANALYZE | ANALYZE 后 |
+| --- | --- | --- |
+| 三次热查询秒数 | 3.125 / 2.522 / 2.457 | 1.853 / 1.946 / 1.914 |
+| Planning / Execution，ms | 1.233 / 2928.504 | 1.352 / 1928.315 |
+| scope_titles 估计 / 实际行数 | 1 / 300 | 6600 / 300 |
+| scope_titles 顶层节点 | Unique，包含额外排序 | Aggregate |
+| scope_titles 临时块 read / written | 574 / 575 | 0 / 0 |
+| scored / bounds / evaluated 实际行数 | 各 4320 | 各 4320 |
+
+统计信息确实改变计划和执行，但当前夹具属于右列。EXPLAIN 有计时开销，其 Execution Time 不等于无插桩热查询时间，不能相减来杜撰客户端耗时。
+
+**b. PG 配置：尚未发现能解释 CI 失败的配置根因。** CI 完整服务日志确认 **PostgreSQL 16.15、x86_64、Alpine 15.2.0、locale `en_US.utf8`**；Python traceback 确认为 **3.11.17**。最终 Linux 验收使用同版 PG/Python、原镜像默认 locale；PG 为 ARM 原生，Python 容器为 Debian 13，不能冒充 GitHub 的 Ubuntu 24.04 / 原生 x86 硬件实测。
+
+本地镜像的默认配置为 shared_buffers=128MB、work_mem=4MB、jit=on、jit_above_cost=100000、default_statistics_target=100、max_parallel_workers_per_gather=2；workflow 未传额外 PG 参数。本机原生 PG 的前三项也相同。300 文档计划无 JIT；12 个原查询本地计划总 cost 为 71929.87–77090.67，均低于 JIT 阈值。jit=off 对照没有提速，work_mem=64MB 消除了最终 CTE 的临时块读写但没有证明稳定提速；不据此改 CI。**CI 当次实际 SHOW 值及每个批次的计划仍未记录，不能把本地 cost 当作 CI cost。**
+
+本机应用库 catalog 确认为 `C.UTF-8`。最初混有并行功能负载的 locale 对照看似有较大收益，连续无本轮并行测试负载的重测推翻了该判断：
+
+| 同一 Linux PG / SQL / 数据 / 默认配置 | en_US.utf8 | C.UTF-8（Alpine catalog 显示 collate=C、ctype=C.UTF-8） |
+| --- | --- | --- |
+| 三次热查询秒数 | 1.933 / 1.885 / 1.994 | 1.832 / 1.789 / 1.806 |
+| EXPLAIN Execution，ms | 2148.208 | 1900.939 |
+| 总 plan cost | 77090.67 | 77090.67 |
+
+该差异不足以解释 4.330s→<2.5s。已撤销本轮尝试的 `POSTGRES_INITDB_ARGS` 改动，workflow 最终与 HEAD 完全相同；不把未经证实的 locale 调整作为修复交付。
+
+**c. 计时口径：排除连接建立/夹具灌入/首次冷执行。** helper 先执行一次预热，再计三次真实 operation，断言在计时之外；复用 `setUpClass` 连接，每次真实提交 SQL，不缓存结果。正常 helper 行为未改，临时 runner 只包裹 operation 记录相同四次调用的时间。
+
+| 原门槛 | GitHub 原失败热最小值，s | 最终 Linux 原 CI 默认配置，s | 本机原生 PG，s |
+| --- | --- | --- | --- |
+| 300 文档 <2.5s | 4.330 | 2.349 | 1.500 |
+| batched <4s | 9 个失败 query 为 4.112–6.091；另外 3 个没有成功耗时日志 | 12 个 query 各自最小值 1.614–2.657，全部通过 | 12 个 query 为 1.274–1.958，全部通过 |
+| 大 TOAST <4s | 4.431 | 1.961 | 1.500 |
+
+同一 300 文档查询的阶段证据如下；节点时间为累计时间，包含依赖，**不能相加**：
+
+| 阶段 | Linux 同 CI 默认配置 EXPLAIN，ms | GitHub 当次 |
+| --- | --- | --- |
+| Planning | 1.482 | 未采集 |
+| scope_titles | 48.157 | 未采集 |
+| matched | 1610.058 | 未采集 |
+| coarse | 1659.963 | 未采集 |
+| scored | 1860.731 | 未采集 |
+| bounds | 1874.584 | 未采集 |
+| evaluated | 2129.638 | 未采集 |
+| Execution | 2148.208 | 未采集；现有 4.330s 是 operation 总时间 |
+
+因此目前只能确认“CI 比本地慢”，**不能证明同计划、同配置、各阶段均匀变慢**。没有把它定性成已确认的 GitHub 算力不足，没有继续优化 SQL，也没有放宽时间门槛。
+
+### 取消：生产缺陷，非测试预期过期
+
+CI 原 traceback 的因果链：父 `check()` 抛 InterruptedError → dispatcher 对在途 packet 调用 `cancel_packets` 并提交 → 迟到响应在 `save_packet_attempt → packet_row` 触发 `packet_attempt_conflict` → stopping drain 的 `future.result()` 用该 RuntimeError 覆盖原取消异常 → 父 packet 报告未走正常封存，最终取消记录的 `output_object_json` 为空。
+
+复现使用真实 Linux PG 和真实线程，在原测试加入 `threading.Event`：模型提交取消标记后等待，只有父 `cancel_packets` 的真实提交完成才放行响应。没有 sleep、随机负载或修改取消预期。修生产前，Python 3.11.17 下原两种 cancel/cancel_retry 子场景均稳定失败，日志出现与 CI 相同的 CAS/drain 链；修复后两种均通过。
+
+最小生产修改：`execute_packet` 的一般异常处理在 rollback 后**先检查父权威状态，再决定是否抛 CAS 冲突**。已取消父运行使迟到 CAS 转回 InterruptedError，父层继续封存报告；仍运行的父运行继续抛原冲突。原 ItemIdentityError / HTTPException 分支及账本 CAS 本身未放宽。
+
+原测试同时核对 12 条取消账本、完整 host_missing 分母、迟到响应未写入 attempts。新增一个测试方法，用单槽和相同 Event 同步，分别执行 stream / sync / worker：先完成并消费第一个 packet，再让第二个响应等到账本取消后返回；三种入口都保留原成功结果字节，父报告 resolved/model_submitted=1、host_missing=11，剩余 11 条为取消，公共封印验证仍由原 exercise 执行。已有跨连接 CAS、取消 latch、输入冻结取消、scope 取消、未知结果恢复测试继续真实执行。
+
+### 最终改动与验收
+
+最终只改三个文件：
+
+1. `backend/app/services/per_check_packet_service.py`：异常后重新核对父状态的顺序。
+2. `backend/tests/unit/test_per_check_packet_pg.py`：确定性迟到响应同步及三入口部分完成保留回归。
+3. 本报告：仅追加本节。manifest 已选择整个 packet 模块，新方法自动进入原组选集；没有新增/删除选择项。
+
+| 实际执行 | 结果 |
+| --- | --- |
+| Linux Python 3.11.17 / PG 16.15、en_US.utf8、原 CI 默认配置，两个完整目标模块 | **33/33，281.904s；0 failures/errors/skips**；全部原时间门槛、top12、候选上限、禁止磁盘排序等断言保留 |
+| macOS Python 3.11.14 / 原生 PG 16.14、C.UTF-8，两个完整目标模块 | **33/33，222.058s；0 failures/errors/skips** |
+| Linux 同版 Python/PG，完整 packet 模块及相关回归 | **135/135，49.411s；0 failures/errors/skips**；覆盖全部 13 个 per_check_packet 模块、general_run_lifecycle、heartbeat_skip_locked、per_object_scope_fanout_pg |
+| 确定性竞态改前 / 改后，Python 3.11.17 | 1 方法的两个子场景均失败 / **全部通过**，分别 3.539s / 3.305s |
+| 初次 C locale Linux 诊断选集 | 32/32，228.105s；当时尚未加载新增方法，不把该结果冒充最终原 CI 配置验收 |
+| 静态检查 | Python AST、workflow YAML、actionlint 1.7.12、git diff --check 通过；最终无 workflow diff，HEAD/暂存区未变 |
+
+临时证据目录 `/private/tmp/pr919-round5/`：`targets-linux-ci-default-final.log`、`targets-mac-final.log`、`packet-related-linux-final.log`、`packet-race-before-py31117.log`、`packet-race-after-py31117.log`、`profile-stats-isolated.log`、`profile-linux-en-us-isolated.log`、`profile-linux-c-isolated.log`、`plan-matrix.log` 及相应完整 plan JSON。`profile.py` / `plan_matrix.py` 和隔离 runner 保留在该目录，供复核；早期混负载日志不作为 locale 根因证据。未执行完整平台 3217+ 选集，没有启动浏览器或调用真实模型。
+
+### Claude 需要决定的点
+
+**Now：** 提交/推送已验证的取消修复与回归；决定下一次 CI 是否临时采集同一 300 文档、batched、大 TOAST 查询的 `EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON)`、实际 PG 配置、warm/SQL/client 分段时间和 CPU 基准。当前日志没有这些数据，不能完成“纯算力”的判定。
+
+**条件满足后的方案：** 若 CI 与本地计划/配置相同且阶段均匀变慢，由 Claude 选择按实测机器基准换算**仅 CI 的绝对性能门槛**，本机原门槛保持不变；或在固定性能机器上保留原门槛。不能直接拿一项 4.330/2.349 的比值当校准系数；召回、安全、候选上限、排序和取消断言均不能随机器放宽。
+
+**Not needed：** 当前不改 lexical SQL、ANALYZE 夹具、JIT/work_mem/locale 配置，不增加 skip、重试或大规模 benchmark。GitHub 再跑前不能宣称 CI 全绿。
+
+没有 Git 写操作、commit/push/merge、SSH/SCP、应用服务启停、主仓写入、环境文件/secrets 读取或模型调用。早期一次 workflow 输出误带默认测试连接串和口令，已在对话说明并纠正，此后输出先脱敏；不把该错误描述成“全程无敏感配置输出”。本轮测试容器在验收后停止，保持初始服务状态。
