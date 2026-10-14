@@ -139,13 +139,30 @@ def authorize_retrieval_transmission(conn):
             raise ValueError('PATIENT_RECORD_RETRIEVAL_ENDPOINT_NOT_AUTHORIZED')
 
 
-def build_index(conn, version_id, user):
+def metadata_stamp(conn, version):
+    """Cheap publication fence; never loads patient artifacts or snapshot units."""
+    if conn is None: return None
+    rows=fetch_all(conn,"""SELECT structure_id,input_hash,status,artifact_sha256,
+        md5(COALESCE(result_json,'')) AS result_hash FROM patient_record_structures
+        WHERE version_id=%s AND parse_run_id=%s ORDER BY structure_id""",
+        (version['version_id'],version['parse_run_id']))
+    run=processing.bound_run(conn,version)
+    return ({k:version.get(k) for k in ('revision','status','parse_run_id','document_id',
+                'file_id','file_sha256','uploaded_by','source_kind','source_metadata_json')},
+            chat.page_manifest(conn,run),rows)
+
+
+def build_index(conn, version_id, user, *, lease=None):
     """Caller commits. Qdrant partial writes have no ready pointer and are unusable."""
     from app.core.config import get_settings
     from app.retrieval.pg_fts import upsert_retrieval_chunks
     from app.retrieval.vector_qdrant import upsert_semantic_chunks
-    version=access.version(conn,version_id,user,lock=True)
+    from app.services import patient_record_job_process as jobs
+    if not jobs.preparation_lock(conn,version_id,kind='sourceqa'):
+        raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+    version=access.version(conn,version_id,user)
     if version['status']!='active':raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
+    stamp=metadata_stamp(conn,version)
     context,run=index_context(conn,version)
     if version.get('source_kind')=='mda_medcase' and metadata(version).get('processing_mode')!='full':
         raise ValueError('PATIENT_RECORD_SNAPSHOT_INDEX_REQUIRES_FULL')
@@ -162,6 +179,20 @@ def build_index(conn, version_id, user):
         raise ValueError('PATIENT_RECORD_INDEX_VECTOR_INCOMPLETE')
     fresh,_=index_context(conn,version)
     if fresh!=context:raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+    # No row lock spans projection, page reads, embeddings or network writes.
+    # Parse-run -> version is the existing writer lock order. Recheck only DB
+    # metadata here; reloading a HIS artifact would recreate the long lock.
+    if conn is not None:
+        fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',
+                  (run['parse_run_id'],))
+    current=access.version(conn,version_id,user,lock=True)
+    if current['status']!='active':raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
+    if metadata_stamp(conn,current)!=stamp:raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+    if lease is not None:
+        owned=fetch_one(conn,"""SELECT version_id FROM patient_record_sourceqa_indexes
+            WHERE version_id=%s AND status='running' AND lease_token=%s AND lease_until>%s FOR UPDATE""",
+            (version_id,lease['lease_token'],time.time()))
+        if not owned:raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
     collection=get_settings().qdrant_collection
     execute(conn,'''INSERT INTO patient_record_sourceqa_indexes(version_id,projection_id,chunk_count,collection_name)
         VALUES(%s,%s,%s,%s) ON CONFLICT(version_id) DO UPDATE SET projection_id=EXCLUDED.projection_id,
@@ -234,6 +265,40 @@ def require_index(conn, context):
     return row
 
 
+def bounded_unit(parent, start, end):
+    """An exact physical subrange, rebuilt from its canonical parent at publication."""
+    from app.services.patient_record_inline_images import render_text
+    raw = parent['evidence_text']
+    if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(raw):
+        raise ValueError('PATIENT_RECORD_INDEX_CONTENT_MISMATCH')
+    unit = dict(parent)
+    for key, lo, hi in (('physical_spans', 'start', 'end'), ('locators', 'unit_start', 'unit_end')):
+        spans = []
+        for span in parent.get(key, []):
+            a, b = max(start, span['chunk_start']), min(end, span['chunk_end'])
+            if a < b:
+                spans.append({**span, lo: span[lo]+a-span['chunk_start'],
+                              hi: span[lo]+b-span['chunk_start'],
+                              'chunk_start': a-start, 'chunk_end': b-start})
+        if key in parent:
+            unit[key] = spans
+    annotations = [{**a, 'char_offset': a['char_offset']-start}
+                   for a in parent.get('system_annotations', []) if start <= a['char_offset'] < end]
+    evidence = raw[start:end]
+    identity = {**parent['source_identity'], 'physical_spans': unit.get('physical_spans', []),
+                'annotation_hash': digest(annotations)}
+    if 'locators' in unit:
+        identity['locators'] = unit['locators']
+    cid = 'prqa:' + digest(identity)
+    unit.update(parent_chunk_id=parent['chunk_id'], parent_range=[start, end],
+                chunk_id=cid, candidate_id=cid, paragraph_id=cid,
+                source_unit_id=(unit.get('locators') or unit['physical_spans'])[0]['unit_id'],
+                evidence_text=evidence, text=render_text(evidence, annotations),
+                system_annotations=annotations, source_identity=identity, exact_evidence_scope=identity,
+                evidence_text_hash='sha256:'+hashlib.sha256(evidence.encode()).hexdigest())
+    return unit
+
+
 def hydrate(conn, context, version, run, hits):
     pages={}
     result=[]
@@ -243,8 +308,10 @@ def hydrate(conn, context, version, run, hits):
             raise ValueError('PATIENT_RECORD_INDEX_SCOPE_MISMATCH')
         page=hit['page_no']
         if page not in pages:pages[page]={u['chunk_id']:u for u in page_units(conn,context,version,run,page)}
-        unit=pages[page].get(hit['chunk_id'])
-        if not unit or hit.get('evidence_text_hash')!=unit['evidence_text_hash'] or any(
+        unit=pages[page].get(hit.get('parent_chunk_id', hit['chunk_id']))
+        if unit and hit.get('parent_chunk_id'):
+            unit=bounded_unit(unit, *hit['parent_range'])
+        if not unit or hit['chunk_id']!=unit['chunk_id'] or hit.get('evidence_text_hash')!=unit['evidence_text_hash'] or any(
                 k in hit and hit[k]!=unit.get(k) for k in ('locators','physical_spans','source_identity','source_unit_id','record_document_id')):
             raise ValueError('PATIENT_RECORD_INDEX_CONTENT_MISMATCH')
         result.append({**unit,**{k:hit[k] for k in ('_lexical_score','_semantic_score','_rrf_score','retrieval_score') if k in hit}})

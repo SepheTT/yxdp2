@@ -1,0 +1,114 @@
+{
+  "classification_sources": {
+    "asset_name_keys": 2103,
+    "sources": [
+      {
+        "path": "backend/app/skills_runtime/prescription_review_engine/data/clinical_dictionaries/drug_classes.json",
+        "sha256": "ac490683bdc14402e950440fada4c37308949884c338abe545e0198cb41e119a"
+      },
+      {
+        "path": "backend/app/skills_runtime/prescription_review_engine/data/clinical_dictionaries/drug_master.json",
+        "sha256": "4f2267af5827ab561072dcb9e11c490c77cfd46d093e3fffbf7ebfd8392f4a1b"
+      },
+      {
+        "path": "backend/app/retrieval/linearrag/resources/drug_names.txt",
+        "sha256": "7ad736a1d78c1367f35592477e87b7dcb319d47922f47f7a0c6e12bcf1bf6fa2"
+      },
+      {
+        "path": "backend/app/retrieval/linearrag/resources/drug_aliases.txt",
+        "sha256": "eb51a4974bb96007caec2edbc4762ee288080b39cb69aec278b9f1d165320654"
+      }
+    ],
+    "active_terminology": [
+      {
+        "scope_id": "public",
+        "concept_dimensions": {
+          "frequency": 23,
+          "route": 28
+        }
+      }
+    ],
+    "atc_or_hospital_pharmacology_table_found": false,
+    "coverage": [
+      {
+        "scene": "H2000",
+        "candidate_entries": 49,
+        "determined": 8,
+        "undetermined": 41,
+        "determined_fraction": 0.1633
+      },
+      {
+        "scene": "PDF_s4",
+        "candidate_entries": 10,
+        "determined": 0,
+        "undetermined": 10,
+        "determined_fraction": 0
+      },
+      {
+        "scene": "C02589_retained",
+        "candidate_entries": 191,
+        "determined": 43,
+        "undetermined": 148,
+        "determined_fraction": 0.2251
+      }
+    ]
+  },
+  "measurements": [
+    {
+      "scene": "H2000_historical_77",
+      "version_id": "7e68b798-26d6-4bb7-a74d-20d61f598da9",
+      "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+      "raw_medication_items": 103,
+      "class_counts": {
+        "in_scope": 0,
+        "outside_scope": 8,
+        "undetermined": 62
+      },
+      "full_facts": 0,
+      "index_rows": 41,
+      "excluded_rows": 8,
+      "input_bytes": 15337,
+      "max_input_bytes": 96000,
+      "target_bytes": 67200,
+      "fraction": 0.1598,
+      "fits_target": true,
+      "coverage": {
+        "complete": false,
+        "enumerated_count": 49,
+        "delivered_count": 0,
+        "index_complete": false,
+        "target_count": 0,
+        "category_complete": false,
+        "target_facts_complete": true,
+        "index_read_complete": false
+      },
+      "read_original_bytes": 0,
+      "offline_only": true,
+      "medication_fact_count": 77,
+      "raw_medication_items_note": "Projection includes uncertain non-drug/reference rows; raw_medication_items is not the fact count."
+    },
+    {
+      "scene": "C02589_retained",
+      "version_id": "5d9a8e1a-d759-48f0-a8b6-15d53c12243e",
+      "generation_id": "1d44bd9c04ae4b4f925a75488939c655",
+      "medication_fact_count": 257,
+      "detail_count": 128754,
+      "candidate_entries": 191,
+      "full_facts": 0,
+      "index_rows": 148,
+      "excluded_rows": 43,
+      "input_bytes": 35468,
+      "max_input_bytes": 96000,
+      "target_bytes": 67200,
+      "fraction": 0.3695,
+      "fits_target": true,
+      "offline_only": true,
+      "unbound_version": true,
+      "identity_policy": "offline medication-only order projection; no binding or DB write",
+      "projection_note": "Byte measurement uses shared compute_medication_list / bounded_list on all frozen MEDICATION details and their physical units. Daily rows do not alter ENTRY_FIELDS, and treatment/narrative partitions are excluded from QA order navigation. Offline encounter identity is synthetic; IDs retain the exact 24-character width. No source receipt or application binding was issued.",
+      "advisory_reserve_bytes": 1000,
+      "with_advisory_reserve_bytes": 36468,
+      "with_advisory_reserve_fits_target": true
+    }
+  ]
+}

@@ -13,6 +13,7 @@ import {
   needsModificationBasis,
   parseRecordFilters,
   patientRecordDisplay,
+  patientRecordError,
   uniqueIdentifiers,
   recordFilterUrl,
   safeListReturn,
@@ -20,6 +21,11 @@ import {
   type IdentityCandidate,
 } from "./patient-records";
 import type { PatientRecordEncounter } from "./api";
+
+test("oversized medication index explains how to narrow the question", () => {
+  assert.equal(patientRecordError({ status: 500, detail: "patient_record_initial_delivery_target_exceeded" }),
+    "本次用药条目较多，改为编号索引后仍超出读取容量。请按具体药名或药类拆开提问。");
+});
 
 const candidates: IdentityCandidate[] = [
   { candidate_id: "a", field: "medical_record_no", value: "001", snippet: "病案号001", page_no: 1 },
