@@ -590,5 +590,9 @@
   ],
   "病历中心就这份病历提问入口": [
     "tests.unit.test_entry_record_center_ask"
+  ],
+  "用药写法词库导入导出与确认保存": [
+    "tests.unit.test_vocabulary_import_export",
+    "tests.unit.test_vocabulary_import_export_dom"
   ]
 }

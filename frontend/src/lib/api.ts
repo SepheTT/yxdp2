@@ -13748,6 +13748,19 @@ export const saveVocabularyDraft = (id: string, revision: number, draft: Vocabul
 export const reviewVocabularyCandidates = (payload: { items: { candidate_id: string; revision: number }[]; action: 'confirm' | 'reject' | 'ambiguous'; reason: string; scope_id?: string; scope_revision?: number; concept_id?: string; override_public?: boolean }) => requestJson<{ reviewed: number; scope_revision: number | null }>('/vocabulary/candidates/batch', { method: 'POST', body: JSON.stringify(payload) });
 export const publishVocabularyScope = (id: string, revision: number, draft_hash: string) => requestJson<{ release_id: string }>(`/vocabulary/scopes/${encodeURIComponent(id)}/publish`, { method: 'POST', body: JSON.stringify({ revision, draft_hash }) });
 
+export type VocabularyImportPreview = { revision: number; rows: string[][]; items: { row: number; values: string[]; status: 'new' | 'update' | 'conflict' | 'invalid'; reason: string; existing?: VocabularyAlias }[] };
+export type VocabularyImportResult = { success: number; skipped: number; failed: number; revision: number; failures: { row: number; values: string[]; reason: string }[] };
+export const previewVocabularyImport = (id: string, file: File) => {
+  const body = new FormData(); body.append('file', file);
+  return requestFormData<VocabularyImportPreview>(`/vocabulary/scopes/${encodeURIComponent(id)}/import/preview`, body, userHeaders());
+};
+export const confirmVocabularyImport = (id: string, preview: VocabularyImportPreview, adopt_rows: number[]) => requestJson<VocabularyImportResult>(`/vocabulary/scopes/${encodeURIComponent(id)}/import/confirm`, { method: 'POST', body: JSON.stringify({ revision: preview.revision, rows: preview.rows, adopt_rows }) });
+export async function exportVocabulary(id: string, format: 'xlsx' | 'csv') {
+  const response = await fetch(`${API_BASE}/vocabulary/scopes/${encodeURIComponent(id)}/export?format=${format}`, { headers: userHeaders(), cache: 'no-store' });
+  if (!response.ok) throw new Error(response.status === 403 ? '您没有导出词库的权限。' : '词库导出失败，请刷新后重试。');
+  return response.blob();
+}
+
 export type DocumentIdentityCard = {
   schema_version: number;
   source_snapshot: Record<string, string | null>;
