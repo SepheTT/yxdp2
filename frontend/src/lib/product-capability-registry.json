@@ -33,6 +33,38 @@
       "backendPolicyRef": "public"
     },
     {
+      "id": "platform.single_sign_on",
+      "label": "单点登录",
+      "description": "配置医院统一登录：开启后全站走 SSO，关闭则用本系统账号密码",
+      "route": "/platform-config/sso",
+      "sourceFile": "src/app/(admin)/platform-config/sso/page.tsx",
+      "ownerDomain": "platform",
+      "audience": ["admin"],
+      "accessProfiles": ["standard"],
+      "searchableKeywords": ["单点登录", "SSO", "统一登录", "登录", "OIDC", "认证"],
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": true,
+      "managementGroup": "platform",
+      "showInGlobalSearch": true,
+      "entrySurface": "management_directory",
+      "backendPolicyRef": "authenticated_admin"
+    },
+    {
+      "id": "auth.sso_callback",
+      "label": "单点登录回调",
+      "description": "接收身份提供方回调并完成本站登录",
+      "route": "/auth/sso/callback",
+      "sourceFile": "src/app/auth/sso/callback/page.tsx",
+      "ownerDomain": "platform",
+      "audience": [],
+      "searchableKeywords": ["单点登录", "SSO", "回调"],
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": false,
+      "entrySurface": "public",
+      "backendPolicyRef": "public"
+    },
+    {
       "id": "people.personal_settings",
       "label": "个人设置",
       "description": "个人资料与账号设置",
