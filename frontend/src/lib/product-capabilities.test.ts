@@ -49,6 +49,9 @@ assert.deepEqual([...managementRoutes].sort(), [
   "/platform-config/external-connections",
   "/platform-config/offline-delivery",
   "/platform-config/runtime-diagnostics",
+  // 本 PR 新增单点登录配置页（管理中心目录里的一条），名单跟着本 PR 的注册表条目一起加；
+  // UI 主体 PR 里这一行是去掉的（拆分后各 PR 需自洽：capability-registry 门要求页面↔条目同 PR）。
+  "/platform-config/sso",
   "/sandbox-settings",
   "/users",
   "/vocabulary",
