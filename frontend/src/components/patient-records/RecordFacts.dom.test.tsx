@@ -277,3 +277,29 @@ test("legacy narrative upgrade retries submission and keeps published facts whil
   await waitFor(() => assert.ok(screen.getByText("已整理字段")));
   cleanup();
 });
+
+test("HIS v2 shows explicit missing fields and recorded allergen", async () => {
+  const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  currentSummary = { ...baseSummary, source_kind: "mda_medcase", coverage: { missing_sections: { weight: "missing" } }, dimensions: { ...baseSummary.dimensions, basic_info: { count: 1, needs_review: 1 } } };
+  data = { basic_info: [{ ...fact("basic_info", { name: "药物过敏", value: "有" }), his_mapping: "mda-structured-facts/v2", his_metadata: { allergen: "合成药" }, missing_fields: { date: "missing" } }] };
+  render(<RecordFacts versionId="v" onLocate={() => {}} onPage={() => {}} />);
+  await waitFor(() => assert.ok(screen.getByText("过敏药物：合成药")));
+  assert.ok(screen.getByText("体重：缺"));
+  assert.ok(screen.getByText("日期：缺"));
+  assert.ok(screen.getByText("缺"));
+  cleanup();
+});
+
+test("HIS JSON-only frequency is visible as unbound, not source absence", async () => {
+  const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  currentSummary = { ...baseSummary, source_kind: "mda_medcase", dimensions: { ...baseSummary.dimensions, medication_order: { count: 1, needs_review: 1 } } };
+  data = { medication_order: [{ ...fact("medication_order", { name: "合成药" }), his_mapping: "mda-structured-facts/v2", quality: "needs_review", his_metadata: { unbound_fields: { frequency: "临时" } }, missing_fields: { frequency: "source_unbound" } }] };
+  render(<RecordFacts versionId="v" onLocate={() => {}} onPage={() => {}} />);
+  await waitFor(() => assert.ok(screen.getByRole("button", { name: /医嘱／用药/ })));
+  fireEvent.click(screen.getByRole("button", { name: /医嘱／用药/ }));
+  await waitFor(() => assert.ok(screen.getByText("原始字段（待核对）：频次 临时")));
+  assert.ok(screen.getByText("频次：待核对（原始字段有值）"));
+  cleanup();
+});

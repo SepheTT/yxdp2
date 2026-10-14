@@ -1,0 +1,584 @@
+{
+  "goal": "Keep each production navigation page <=24000 chars; deliver all required navigation in first admitted request without dropping diagnoses, procedures or medications; run the requested related suites and live rechecks.",
+  "base_head": "2909c535a5108e80cc77c2db8cd70e582586e73d",
+  "root_cause": "facts-first initial assembly concatenated bounded catalogue pages into one uncapped object and copied final-page metadata; initial request serialized this merged object unchanged.",
+  "index_chars": 24000,
+  "historical_db_trace_checks": [
+    {
+      "run_id": "7677fc04-35f2-48c5-a197-ac277c496e53",
+      "status": "success",
+      "composition": [
+        {
+          "trace_index": 7,
+          "catalogue_chars": 11373,
+          "model_message_chars": 48029
+        }
+      ],
+      "navigation": [
+        {
+          "trace_index": 9,
+          "counts": {
+            "record.procedures": 24,
+            "record.medications": 21,
+            "record.basics": 7,
+            "record.diagnoses": 48
+          }
+        }
+      ],
+      "step_keys": [
+        {
+          "trace_index": 8,
+          "step": "material_prefetch",
+          "keys": [
+            "step",
+            "execution_owner",
+            "prepared_material_chars",
+            "resource_snapshot",
+            "declaration_hash",
+            "expected_entry_ids",
+            "expected_complete",
+            "blocks"
+          ]
+        },
+        {
+          "trace_index": 9,
+          "step": "material_object_snapshot",
+          "keys": [
+            "step",
+            "resource_snapshot",
+            "objects"
+          ]
+        },
+        {
+          "trace_index": 11,
+          "step": "material_model_delivery",
+          "keys": [
+            "step",
+            "payload_hash",
+            "input_tokens_estimated",
+            "blocks",
+            "record_ranges",
+            "fact_ids",
+            "basis_refs"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "4fff90f0-8a20-4c50-bbec-26c3e2b389b4",
+      "status": "success",
+      "composition": [
+        {
+          "trace_index": 7,
+          "catalogue_chars": 16638,
+          "model_message_chars": 43915
+        }
+      ],
+      "navigation": [
+        {
+          "trace_index": 9,
+          "counts": {
+            "record.procedures": 22,
+            "record.medications": 8,
+            "record.basics": 6,
+            "record.diagnoses": 89
+          }
+        }
+      ],
+      "step_keys": [
+        {
+          "trace_index": 8,
+          "step": "material_prefetch",
+          "keys": [
+            "step",
+            "execution_owner",
+            "prepared_material_chars",
+            "resource_snapshot",
+            "declaration_hash",
+            "expected_entry_ids",
+            "expected_complete",
+            "blocks"
+          ]
+        },
+        {
+          "trace_index": 9,
+          "step": "material_object_snapshot",
+          "keys": [
+            "step",
+            "resource_snapshot",
+            "objects"
+          ]
+        },
+        {
+          "trace_index": 11,
+          "step": "material_model_delivery",
+          "keys": [
+            "step",
+            "payload_hash",
+            "input_tokens_estimated",
+            "blocks",
+            "record_ranges",
+            "fact_ids",
+            "basis_refs"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "33948bc4-1f20-4413-a759-31580b1b3959",
+      "status": "success",
+      "composition": [
+        {
+          "trace_index": 5,
+          "catalogue_chars": 11373,
+          "model_message_chars": 69679
+        }
+      ],
+      "navigation": [
+        {
+          "trace_index": 7,
+          "counts": {
+            "record.procedures": 24,
+            "record.medications": 21,
+            "record.basics": 7,
+            "record.diagnoses": 48
+          }
+        }
+      ],
+      "step_keys": [
+        {
+          "trace_index": 6,
+          "step": "material_prefetch",
+          "keys": [
+            "step",
+            "execution_owner",
+            "prepared_material_chars",
+            "resource_snapshot",
+            "declaration_hash",
+            "expected_entry_ids",
+            "expected_complete",
+            "blocks"
+          ]
+        },
+        {
+          "trace_index": 7,
+          "step": "material_object_snapshot",
+          "keys": [
+            "step",
+            "resource_snapshot",
+            "objects"
+          ]
+        },
+        {
+          "trace_index": 9,
+          "step": "material_model_delivery",
+          "keys": [
+            "step",
+            "payload_hash",
+            "input_tokens_estimated",
+            "blocks",
+            "record_ranges",
+            "fact_ids",
+            "basis_refs"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "13a157be-a269-4c49-9695-4260f73ff57b",
+      "status": "failed",
+      "composition": [
+        {
+          "trace_index": 7,
+          "catalogue_chars": 16638,
+          "model_message_chars": 52725
+        }
+      ],
+      "navigation": [
+        {
+          "trace_index": 9,
+          "counts": {
+            "record.procedures": 22,
+            "record.medications": 8,
+            "record.basics": 6,
+            "record.diagnoses": 89
+          }
+        }
+      ],
+      "step_keys": [
+        {
+          "trace_index": 8,
+          "step": "material_prefetch",
+          "keys": [
+            "step",
+            "execution_owner",
+            "prepared_material_chars",
+            "resource_snapshot",
+            "declaration_hash",
+            "expected_entry_ids",
+            "expected_complete",
+            "blocks"
+          ]
+        },
+        {
+          "trace_index": 9,
+          "step": "material_object_snapshot",
+          "keys": [
+            "step",
+            "resource_snapshot",
+            "objects"
+          ]
+        },
+        {
+          "trace_index": 11,
+          "step": "material_model_delivery",
+          "keys": [
+            "step",
+            "payload_hash",
+            "input_tokens_estimated",
+            "blocks",
+            "record_ranges",
+            "fact_ids",
+            "basis_refs"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "2929dd9b-5d14-49bc-a981-f915afa780af",
+      "status": "success",
+      "composition": [
+        {
+          "trace_index": 5,
+          "catalogue_chars": 11373,
+          "model_message_chars": 69731
+        }
+      ],
+      "navigation": [
+        {
+          "trace_index": 7,
+          "counts": {
+            "record.procedures": 24,
+            "record.medications": 21,
+            "record.basics": 7,
+            "record.diagnoses": 48
+          }
+        }
+      ],
+      "step_keys": [
+        {
+          "trace_index": 6,
+          "step": "material_prefetch",
+          "keys": [
+            "step",
+            "execution_owner",
+            "prepared_material_chars",
+            "resource_snapshot",
+            "declaration_hash",
+            "expected_entry_ids",
+            "expected_complete",
+            "blocks"
+          ]
+        },
+        {
+          "trace_index": 7,
+          "step": "material_object_snapshot",
+          "keys": [
+            "step",
+            "resource_snapshot",
+            "objects"
+          ]
+        },
+        {
+          "trace_index": 9,
+          "step": "material_model_delivery",
+          "keys": [
+            "step",
+            "payload_hash",
+            "input_tokens_estimated",
+            "blocks",
+            "record_ranges",
+            "fact_ids",
+            "basis_refs"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "d3b1de17-165e-4fc8-9204-d91c2a08a98a",
+      "status": "success",
+      "composition": [
+        {
+          "trace_index": 6,
+          "catalogue_chars": 16638,
+          "model_message_chars": 52783
+        }
+      ],
+      "navigation": [
+        {
+          "trace_index": 8,
+          "counts": {
+            "record.procedures": 22,
+            "record.medications": 8,
+            "record.basics": 6,
+            "record.diagnoses": 89
+          }
+        }
+      ],
+      "step_keys": [
+        {
+          "trace_index": 7,
+          "step": "material_prefetch",
+          "keys": [
+            "step",
+            "execution_owner",
+            "prepared_material_chars",
+            "resource_snapshot",
+            "declaration_hash",
+            "expected_entry_ids",
+            "expected_complete",
+            "blocks"
+          ]
+        },
+        {
+          "trace_index": 8,
+          "step": "material_object_snapshot",
+          "keys": [
+            "step",
+            "resource_snapshot",
+            "objects"
+          ]
+        },
+        {
+          "trace_index": 10,
+          "step": "material_model_delivery",
+          "keys": [
+            "step",
+            "payload_hash",
+            "input_tokens_estimated",
+            "blocks",
+            "record_ranges",
+            "fact_ids",
+            "basis_refs"
+          ]
+        }
+      ]
+    }
+  ],
+  "historical_catalogue_actual_send_checks": [
+    {
+      "run_id": "7677fc04-35f2-48c5-a197-ac277c496e53",
+      "catalogue_chars": 11373,
+      "trace_position": 7,
+      "metrics_navigation_keys": [
+        "count",
+        "total",
+        "has_more",
+        "read_refs_hash"
+      ]
+    },
+    {
+      "run_id": "4fff90f0-8a20-4c50-bbec-26c3e2b389b4",
+      "catalogue_chars": 16638,
+      "trace_position": 7,
+      "metrics_navigation_keys": [
+        "count",
+        "total",
+        "has_more",
+        "read_refs_hash"
+      ]
+    },
+    {
+      "run_id": "33948bc4-1f20-4413-a759-31580b1b3959",
+      "trace_position": 5,
+      "catalogue_chars": 11373,
+      "page_chars": [
+        11373
+      ],
+      "pages": 1,
+      "navigation_count": 83,
+      "block_counts": {
+        "record.procedures": 24,
+        "record.diagnoses": 48,
+        "record.basics": 7,
+        "record.original_pages": 4
+      },
+      "actual_send_refs_match": true,
+      "small_catalogue_model_bytes_unchanged": true,
+      "model_directory_hash": "d04d2438a06f4282e2dbddd7c0c251becce1f3d4ff215229388cb20c2fa58ae1"
+    },
+    {
+      "run_id": "13a157be-a269-4c49-9695-4260f73ff57b",
+      "trace_position": 7,
+      "catalogue_chars": 16638,
+      "page_chars": [
+        16638
+      ],
+      "pages": 1,
+      "navigation_count": 123,
+      "block_counts": {
+        "record.procedures": 22,
+        "record.diagnoses": 89,
+        "record.basics": 6,
+        "record.original_pages": 6
+      },
+      "actual_send_refs_match": true,
+      "small_catalogue_model_bytes_unchanged": true,
+      "model_directory_hash": "5c7eb8f8da7c188c0e0dcd5711d23425aa6a955ed8c2f1464fc5b9f3a9eb85c0"
+    },
+    {
+      "run_id": "2929dd9b-5d14-49bc-a981-f915afa780af",
+      "trace_position": 5,
+      "catalogue_chars": 11373,
+      "page_chars": [
+        11373
+      ],
+      "pages": 1,
+      "navigation_count": 83,
+      "block_counts": {
+        "record.procedures": 24,
+        "record.diagnoses": 48,
+        "record.basics": 7,
+        "record.original_pages": 4
+      },
+      "actual_send_refs_match": true,
+      "small_catalogue_model_bytes_unchanged": true,
+      "model_directory_hash": "d04d2438a06f4282e2dbddd7c0c251becce1f3d4ff215229388cb20c2fa58ae1"
+    },
+    {
+      "run_id": "d3b1de17-165e-4fc8-9204-d91c2a08a98a",
+      "trace_position": 6,
+      "catalogue_chars": 16638,
+      "page_chars": [
+        16638
+      ],
+      "pages": 1,
+      "navigation_count": 123,
+      "block_counts": {
+        "record.procedures": 22,
+        "record.diagnoses": 89,
+        "record.basics": 6,
+        "record.original_pages": 6
+      },
+      "actual_send_refs_match": true,
+      "small_catalogue_model_bytes_unchanged": true,
+      "model_directory_hash": "5c7eb8f8da7c188c0e0dcd5711d23425aa6a955ed8c2f1464fc5b9f3a9eb85c0"
+    }
+  ],
+  "offline_shapes": [
+    {
+      "shape": "s1",
+      "old_flat_chars": 23915,
+      "first_chars": 23345,
+      "page_chars": [
+        23345,
+        936
+      ],
+      "sum_page_chars": 24281,
+      "navigation_envelope_chars": 24427,
+      "count": 166,
+      "page_count": 2,
+      "counts": {
+        "record.procedures": 22,
+        "record.diagnoses": 48,
+        "record.original_pages": 96
+      },
+      "medications": 21,
+      "old_navigation_envelope_chars": 23933,
+      "navigation_delta_chars": 494
+    },
+    {
+      "shape": "s4",
+      "old_flat_chars": 34458,
+      "first_chars": 23357,
+      "page_chars": [
+        23357,
+        11467
+      ],
+      "sum_page_chars": 34824,
+      "navigation_envelope_chars": 34970,
+      "count": 240,
+      "page_count": 2,
+      "counts": {
+        "record.procedures": 28,
+        "record.diagnoses": 90,
+        "record.original_pages": 122
+      },
+      "medications": 8,
+      "old_navigation_envelope_chars": 34476,
+      "navigation_delta_chars": 494
+    }
+  ],
+  "tests": {
+    "tests": 548,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1,
+    "elapsed_s": 96.972,
+    "prior_count": 405,
+    "modules": {
+      "tests.unit.test_record_facts_first_check": 12,
+      "tests.unit.test_record_skill_input": 22,
+      "tests.unit.test_record_skill_kb_delivery": 4,
+      "tests.unit.test_patient_record_result_contract": 37,
+      "tests.unit.test_patient_record_material_blocks": 61,
+      "tests.unit.test_bound_record_reader": 20,
+      "tests.unit.test_his_snapshot_runtime": 9,
+      "tests.unit.test_his_snapshot_reading": 4,
+      "tests.unit.test_his_snapshot_contract": 15,
+      "tests.unit.test_his_snapshot_facts": 9,
+      "tests.unit.test_his_narrative_medication_sources": 3,
+      "tests.unit.test_patient_record_reading": 12,
+      "tests.unit.test_skill_run_patient_record_result": 14,
+      "tests.unit.test_record_report_source_marker": 8,
+      "tests.unit.test_patient_record_coverage": 8,
+      "tests.unit.test_llm_prefix_cache_stability": 4,
+      "tests.unit.test_llm_prefix_cache_audit": 7,
+      "tests.unit.test_general_authoring_patient_record": 14,
+      "tests.unit.test_record_per_object_fanout": 35,
+      "tests.unit.test_per_check_packet_record_context": 11,
+      "tests.unit.test_deep_agent_patient_record_preflight": 3,
+      "tests.unit.test_record_facts_first_stage3": 16,
+      "tests.unit.test_record_facts_first_stage4": 14,
+      "tests.unit.test_patient_record_material_compute": 6,
+      "tests.unit.test_material_consistency_readability": 14,
+      "tests.unit.test_check_items_contract": 34,
+      "tests.unit.test_check_items_reason_consistency": 9,
+      "tests.unit.test_s3_record_index_partial": 12,
+      "tests.unit.test_s3_record_budget_report": 11,
+      "tests.unit.test_s3_record_trial_json": 3,
+      "tests.unit.test_patient_record_output_budget": 26,
+      "tests.unit.test_material_scope_ledger": 47,
+      "tests.unit.test_material_object_original_basis": 17,
+      "tests.unit.test_material_host_normalize": 11,
+      "tests.unit.test_material_large_record_batches": 20,
+      "tests.unit.test_general_authoring_material_templates": 4,
+      "tests.unit.test_patient_record_material_blocks_pg": 4
+    }
+  },
+  "live_recheck": {
+    "status": "BLOCKED",
+    "preflight_code": "LIVE_ENV_NOT_PROVISIONED",
+    "new_runs": 0,
+    "model_calls": 0,
+    "env_files_disabled": true,
+    "secret_files_disabled": true,
+    "executor": "/private/tmp/record-merge-live.py",
+    "note": "No provisioned model registry/key in a process that does not load secret files. Historical replay is not a live acceptance."
+  },
+  "sha256": {
+    "backend/app/services/material_blocks/skill_input.py": "5af55d9934ca4f7f9f73137974626eef463bd612b3e330d7ad5b395fb77c6967",
+    "backend/tests/unit/test_record_facts_first_check.py": "bde14c3e4a26d012bd882dbb8f1d345eba082fc44f77f96a0c1a44439d091871",
+    "backend/tests/unit/test_s3_record_index_partial.py": "87aaa481392534804b36f9b7763378ef65feae02636adf03b8db1b67d75b5c87"
+  },
+  "logs": {
+    "/private/tmp/record-merge-red.log": "cc7a60de91f9d4414ca9faf201c64be5d46090f46895834cc07e1e6c76f35e88",
+    "/private/tmp/record-merge-focused.log": "d74d842cdcc18eddc322e12d1d70481b360b8de4afbd29c1d1655be8b0939bec",
+    "/private/tmp/record-merge-tests-final.log": "37615a42a92407df75c48acd569a6ffe6c5fc7f78d2571c4ae2f4bd508601079",
+    "/private/tmp/record-merge-live-preflight.log": "7cc49821233f7bdd3a75aac3e9084a262d27ff9e31d1c98b3161952fb26cc8f6",
+    "/private/tmp/record-merge-live.py": "73d0b1e63f305e6574eb64f88acb74c1ca2c189ec24ea97b732a00653023674a",
+    "/private/tmp/record-merge-catalogue-audit.py": "4cc04384cc1554214ff86294a2c49afdb4a11e84b38bdc2b0e7ec8fcafa412a7",
+    "/private/tmp/record-merge-tests.py": "12ebfd358210478a58e6f163e1b1c7ef199e14737e8289053678887ccb3cbadf"
+  },
+  "verdict": "BLOCKED"
+}

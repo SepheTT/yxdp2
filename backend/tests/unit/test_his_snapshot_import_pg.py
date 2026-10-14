@@ -197,7 +197,7 @@ class SnapshotImportTests(SnapshotPGBase):
         source=self.seed()
         original=service.fetch_all; observed=[]
         def rows(conn,query,params=()):
-            if query.startswith('SELECT * FROM mda_medcase_data'):
+            if query.startswith('SELECT to_jsonb(d) AS row FROM mda_medcase_data'):
                 observed.append((conn.execute('SHOW transaction_isolation').fetchone()['transaction_isolation'],
                                  conn.execute('SHOW transaction_read_only').fetchone()['transaction_read_only']))
             return original(conn,query,params)
@@ -219,7 +219,7 @@ class SnapshotImportTests(SnapshotPGBase):
         source=self.seed('before');original=service.fetch_one
         def header(conn,query,params=()):
             result=original(conn,query,params)
-            if query=='SELECT * FROM mda_medcase_info WHERE id=%s':
+            if query=='SELECT to_jsonb(i) AS row FROM mda_medcase_info i WHERE id=%s':
                 with self.connection() as colleague:
                     colleague.execute("UPDATE mda_medcase_data SET data_content='after' WHERE mcid=%s",(source,))
             return result

@@ -53,7 +53,7 @@ class RecordSkillInputTests(unittest.TestCase):
         elif name == 'patient_record_medication_list':
             payload.update(items=getattr(self, 'medications', []), has_more=False)
         elif name == 'patient_record_read_original':
-            candidates = [s for s in self.sources.values() if s['page_no'] == args.get('page_no', 1)
+            candidates = [s for s in self.sources.values() if ('page_no' not in args or s['page_no'] == args['page_no'])
                           and (not args.get('unit_id') or s['unit_id'] == args['unit_id'])]
             payload.update(items=[dict(text=s['excerpt'], source=copy.deepcopy(s)) for s in candidates], has_more=False)
         elif name == 'search_skill_kb':
@@ -318,15 +318,16 @@ class RecordSkillInputTests(unittest.TestCase):
             reader.input_sent([message])
         self.assertEqual(reader.finish(self.empty_report())['output_object']['material_coverage']['pending_count'], 0)
 
-    def test_original_packet_cap_retains_all_returned_object_states(self):
+    def test_original_pages_are_navigation_without_reading_unrequested_objects(self):
         self.add_rows('procedure', 5)
         for source in self.sources.values(): source['page_no'] = 1
         reader = self.make(plan([declaration('record.original_pages', {'pages':[1]}, max_chars=2000)]))
-        self.assertEqual(len(reader.preparation.enumerated_objects), 6)
+        self.assertEqual(len(reader.preparation.enumerated_objects), 0)
+        self.assertEqual(len(reader.preparation.navigation_pages), 1)
         reader.input_sent([reader.message()])
         report = reader.finish(self.empty_report())['output_object']
-        self.assertEqual(report['material_coverage']['expected_count'], 6)
-        self.assertGreater(report['material_coverage']['pending_count'], 0)
+        self.assertEqual(report['material_coverage']['expected_count'], 0)
+        self.assertFalse(any(name == 'patient_record_read_original' for name, _ in self.calls))
 
     def test_same_loop_budget_reserves_a_final_call_for_attempt_input_and_time_limits(self):
         reader = self.make()
@@ -417,8 +418,10 @@ class RecordSkillInputPG(unittest.TestCase):
             seen = []
             def call(messages, tools, **kw):
                 seen.append(copy.deepcopy(messages))
-                materials = json.loads(messages[2]['content'])['prepared_materials']
-                source = materials[0]['items'][0]['source']
+                if len(seen) == 1:
+                    return dict(content='', tool_calls=[dict(id='read_original', type='function',
+                        function=dict(name='patient_record_read_original', arguments=json.dumps({'page_no':1})))])
+                source = json.loads(messages[-1]['content'])['items'][0]['source']
                 return dict(content=json.dumps(dict(encounter_ref={k:context[k] for k in ('encounter_id','version_id')},
                     facts=[dict(fact_id='pg_fact', dimension='other', record_refs=[dict(source_ref=source['source_ref'])])],
                     issues=[], notes=[], ledger=[], gaps=[])))
@@ -428,7 +431,7 @@ class RecordSkillInputPG(unittest.TestCase):
                     bound_files=[], agent_policy={'max_steps':3}, version_meta=self.version, host_conn=conn,
                     run_tool_context=RunToolContext.from_run(run_id=run_id, user_id=self.owner, encounter_context=context))
             self.assertEqual(result['status'], 'success', result)
-            self.assertEqual(len(seen), 1)
+            self.assertEqual(len(seen), 2)
             self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
             self.assertTrue(any(s.get('step') == 'material_model_delivery' for s in result['trace']['steps']))
             self.assertEqual(result['output_object']['material_coverage']['pending_count'], 0)
