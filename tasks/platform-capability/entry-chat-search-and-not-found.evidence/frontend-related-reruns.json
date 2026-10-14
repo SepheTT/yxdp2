@@ -1,0 +1,34 @@
+{
+  "initial_suite": {
+    "files": 121,
+    "passed": 116,
+    "failed": 5
+  },
+  "reruns": [
+    {
+      "test": "not-found.dom.test.tsx",
+      "result": "passed",
+      "correction": "模拟浏览器添加 self"
+    },
+    {
+      "test": "ChatSessionSidebarNav.test.tsx",
+      "result": "passed",
+      "correction": "更新正文搜索提示和高亮后的可访问名称；补充单个时间展示回归"
+    },
+    {
+      "test": "task-first-contract.test.ts",
+      "result": "passed",
+      "correction": "断言服务器正文搜索调用，不再断言浏览器标题过滤"
+    },
+    {
+      "test": "AnnotationList.dom.test.tsx",
+      "result": "passed",
+      "correction": "通过原有 Python 包装器提供必要 projection fixture"
+    },
+    {
+      "test": "EvidenceRequirementsEditor.dom.test.tsx",
+      "result": "passed",
+      "correction": "原样单独重跑；初轮时序不稳定，组件及测试均与 HEAD 相同"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"accepted_as_final_evidence": false, "reason": "临时脚本缺少 __main__ 保护，spawn 子进程重入整套验收并耗尽数据库连接；已停止，修正入口后重跑"}

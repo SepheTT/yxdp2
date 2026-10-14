@@ -1,0 +1,52 @@
+{
+  "base_commit": "160940d89",
+  "git_write_operations": false,
+  "new_pg_tests": {
+    "tests": 11,
+    "failed": 0,
+    "skipped": 0
+  },
+  "new_dom_tests": {
+    "tests": 11,
+    "failed": 0,
+    "skipped": 0,
+    "python_wrappers": 3
+  },
+  "final_focused_unittest": {
+    "tests": 14,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 6.235
+  },
+  "backend_referencing_modules": {
+    "modules": 68,
+    "tests": 853,
+    "failed": 0,
+    "skipped": 36,
+    "supplement_tests": 52,
+    "supplement_failed": 0,
+    "supplement_skipped": 0,
+    "remaining_retired_tests": 6
+  },
+  "frontend_referencing_files": {
+    "files": 121,
+    "initial_passed": 116,
+    "initial_failed": 5,
+    "unresolved_failed": 0
+  },
+  "typescript": {
+    "command": "tsc --noEmit --incremental false -p frontend/tsconfig.json",
+    "exit_code": 0
+  },
+  "browser_walkthrough_performed": false,
+  "offline_acceptance": {
+    "tests": 3073,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "groups": 144,
+    "failed_tests": [],
+    "manifest_groups": 144,
+    "method": "3 isolated synthetic PostgreSQL databases; every manifest group once"
+  }
+}
