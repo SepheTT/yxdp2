@@ -173,8 +173,10 @@ def import_snapshot(conn, actor_id, source_id, key):
             AND source_metadata_json->'source'->>'inst_id'=%s
             AND source_metadata_json->'source'->>'source_record_key'=%s
             ORDER BY created_at DESC,version_id DESC LIMIT 1""", (actor_id,payload.source.inst_id,source_id))
+        from app.services.patient_record_his_mapping import MAPPING_VERSION as FACT_MAPPING_VERSION
         metadata = {'source':payload.source.model_dump(), 'raw_sha256':raw_hash,
                     'mapping_version':MAPPING_VERSION,'segment_version':SEGMENT_VERSION,
+                    'fact_mapping_version':FACT_MAPPING_VERSION,
                     'processing_mode':'full','directory_types_version':'mda-source-types/v2','imported_at':utc_now_iso(),
                     'detail_count':len(payload.data)}
         if latest and latest['source_metadata_json']['raw_sha256'] == raw_hash:
@@ -627,8 +629,19 @@ def snapshot_directory(conn, version, snapshot=None, *, include_display=False):
     artifact=read_artifact(row)
     expected={k:v for k,v in snapshot.items() if k!='payload'}
     result=build_directory(snapshot['payload'],version,snapshot['units'],row['structure_id'])
+    stored_result=json.loads(row['result_json'])
+    metadata=version.get('source_metadata_json') or {}
+    if isinstance(metadata,str):metadata=json.loads(metadata)
+    # Early v2 imports froze the new type names before the metadata marker
+    # existed. Accept only an exact reconstruction from that known type table;
+    # never waive type, boundary, unit, source or artifact equality checks.
+    if not metadata.get('directory_types_version') and result!=stored_result:
+        marked={**version,'source_metadata_json':{**metadata,'directory_types_version':'mda-source-types/v2'}}
+        candidate=build_directory(snapshot['payload'],marked,snapshot['units'],row['structure_id'])
+        if candidate==stored_result and candidate==artifact.get('directory'):
+            result=candidate
     expected['directory']=result
-    if artifact!=expected or json.loads(row['result_json'])!=result or json.loads(row['state_json']).get('ruleset')!=DIRECTORY_RULESET:
+    if artifact!=expected or stored_result!=result or json.loads(row['state_json']).get('ruleset')!=DIRECTORY_RULESET:
         raise ValueError('SNAPSHOT_DIRECTORY_CORRUPT')
     if include_display:
         labels={d['id']:detail_label(d) for d in snapshot['payload'].data}

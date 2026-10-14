@@ -18,6 +18,7 @@ class StructuredFactsPGTests(reading.SnapshotReadingPGTests):
             for r in rows:
                 c.execute('INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,data_content,data_json) VALUES(%s,%s,%s,%s,%s,%s::jsonb)',(source[:20]+':'+r['id'],source,r['data_source'],r['data_type'],r['data_content'],json.dumps(r['data_json'])))
         result=self.read(source);v=self.freeze(result);self.confirm(v['version_id'])
+        self.assertEqual(v['source_metadata_json']['fact_mapping_version'],'mda-structured-facts/v2')
         with patch.object(store,'call_model',side_effect=AssertionError('LLM forbidden')) as call:
             with self.connection() as c:
                 version=c.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(v['version_id'],)).fetchone()

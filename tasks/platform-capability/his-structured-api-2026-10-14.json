@@ -1,5 +1,6 @@
 {
-  "role": "member",
+  "mode": "in_process_member_routes_existing_versions",
+  "new_versions": [],
   "cases": [
     {
       "case_id": "C00132",
@@ -15,9 +16,13 @@
       "states": {
         "allergy_missing": false,
         "allergen_visible_payload": false,
-        "clock_missing": true
+        "clock_missing": true,
+        "detail_navigation_verified": true
       },
-      "uncovered": 0
+      "uncovered": 0,
+      "source_bindings_verified": 91,
+      "field_bindings_verified": 424,
+      "other_member_status": 404
     },
     {
       "case_id": "C00011",
@@ -33,9 +38,13 @@
       "states": {
         "allergy_missing": true,
         "allergen_visible_payload": false,
-        "clock_missing": true
+        "clock_missing": true,
+        "detail_navigation_verified": true
       },
-      "uncovered": 0
+      "uncovered": 0,
+      "source_bindings_verified": 118,
+      "field_bindings_verified": 589,
+      "other_member_status": 404
     },
     {
       "case_id": "C00061",
@@ -51,9 +60,13 @@
       "states": {
         "allergy_missing": false,
         "allergen_visible_payload": true,
-        "clock_missing": true
+        "clock_missing": true,
+        "detail_navigation_verified": true
       },
-      "uncovered": 0
+      "uncovered": 0,
+      "source_bindings_verified": 106,
+      "field_bindings_verified": 464,
+      "other_member_status": 404
     }
   ]
 }

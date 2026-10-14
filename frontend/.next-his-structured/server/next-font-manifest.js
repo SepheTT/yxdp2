@@ -1,1 +1,0 @@
-self.__NEXT_FONT_MANIFEST="{\"pages\":{},\"app\":{\"/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-hisfacts/frontend/src/app/layout\":[\"static/media/78fec81b34c4a365.p.woff2\",\"static/media/410e00ed8eefaf64-s.p.woff2\"]},\"appUsingSizeAdjust\":true,\"pagesUsingSizeAdjust\":false}"

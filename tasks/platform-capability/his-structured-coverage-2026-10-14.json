@@ -12,7 +12,7 @@
       "allergy": 3171,
       "procedure": 1867,
       "weight": 1348,
-      "lab_result": 3985
+      "lab_result": 3987
     }
   },
   "totals": {
@@ -23,7 +23,7 @@
   },
   "source_lab_rows": 801836,
   "mapped_fact_rows": {
-    "lab_result": 792486,
+    "lab_result": 801836,
     "basic_info": 84695,
     "diagnosis": 41938,
     "procedure": 4265,
@@ -33,7 +33,7 @@
     "weight": 2738,
     "allergy": 867
   },
-  "seconds": 96.391,
+  "seconds": 57.516,
   "antibiotic_cases": 1941,
   "selection_basis": "explicit drug-name families, orders only; not a runtime classifier",
   "drug_names": {
