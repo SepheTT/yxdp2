@@ -49,10 +49,10 @@ class LibraryBatchMoveDeletePgTests(unittest.TestCase):
     def file(self, scope='user', owner=None, source='library_upload', lifecycle='active'):
         fid = uuid.uuid4().hex
         self.file_ids.append(fid)
-        self.conn.execute('''INSERT INTO files(file_id,original_name,stored_path,file_sha256,
+        self.conn.execute('''INSERT INTO files(file_id,original_name,storage_key,stored_path,file_sha256,
             file_size_bytes,source_channel,created_at,owner_user_id,visibility_scope,
-            storage_status,lifecycle_status) VALUES(%s,'合成资料.pdf','/tmp/synthetic',%s,
-            20,%s,'test',%s,%s,'available',%s)''', (fid, fid, source, owner or self.owner, scope, lifecycle))
+            storage_status,lifecycle_status) VALUES(%s,'合成资料.pdf',%s,'/tmp/synthetic',%s,
+            20,%s,'test',%s,%s,'available',%s)''', (fid, f'synthetic/{fid}.pdf', fid, source, owner or self.owner, scope, lifecycle))
         self.conn.commit()
         return fid
 
