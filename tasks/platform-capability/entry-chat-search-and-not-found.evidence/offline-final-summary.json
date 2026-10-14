@@ -1,0 +1,10 @@
+{
+  "tests": 3073,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "groups": 144,
+  "failed_tests": [],
+  "manifest_groups": 144,
+  "method": "3 isolated synthetic PostgreSQL databases; every manifest group once"
+}

@@ -3,6 +3,7 @@
 import { isChatSubmitKey } from "@/lib/chat-submit-key";
 
 import React, { useEffect, useState, useRef, useCallback, useMemo, useImperativeHandle, forwardRef } from "react";
+import { useChatSearchLocator } from "@/components/search/useChatSearchLocator";
 import { useRouter } from "next/navigation";
 import { saveEvidenceSearchDraft } from "@/lib/evidence-search-draft";
 import { useChat, type Message } from "@ai-sdk/react";
@@ -1428,6 +1429,9 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     scrollToBottom();
   }, [messages, scrollToBottom]);
 
+  const stopFollowingSearch = useCallback(() => { shouldFollowScrollRef.current = false; }, []);
+  useChatSearchLocator(scrollRef, messages, stopFollowingSearch);
+
   const referencedFileIds = useMemo(
     () => new Set(referencedFiles.map((f) => f.file_id)),
     [referencedFiles]
@@ -2478,7 +2482,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                       || liveKbFastAnswers[message.id]
                       || null;
                     return (
-                      <React.Fragment key={message.id}>
+                      <div key={message.id} id={`message-${message.id}`}>
                       <MessageBubble
                         key={message.id}
                         message={message}
@@ -2547,7 +2551,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                           <p className="text-xs text-muted-foreground">将单独回答原问题，未经知识库文献验证，不替代上方资料结论。</p>
                         </div>
                       ) : null}
-                      </React.Fragment>
+                      </div>
                     );
                   })}
                 </div>
