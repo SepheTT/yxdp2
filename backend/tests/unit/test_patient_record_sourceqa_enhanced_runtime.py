@@ -136,7 +136,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
 class ReviewBinding(unittest.IsolatedAsyncioTestCase):
     async def test_stale_model_echo_is_replaced_by_server_evidence_hash(self):
         from app.services.patient_record_sourceqa_enhanced import Enhanced
-        runtime=Enhanced(frozen={'question':'q','version':'source-qa/v2'},resolve_target=MagicMock(),checkpoint=MagicMock())
+        runtime=Enhanced(frozen={'question':'q','version':'source-qa/v2','max_input_bytes':100000},resolve_target=MagicMock(),checkpoint=MagicMock())
         sent={}
         async def call(role,task,messages,deadline):
             payload=json.loads(messages[1]['content'])
@@ -152,7 +152,7 @@ class ReviewBinding(unittest.IsolatedAsyncioTestCase):
 
     async def test_verified_partial_answer_preserves_original_result(self):
         from app.services.patient_record_sourceqa_enhanced import Enhanced
-        runtime=Enhanced(frozen={'question':'q','version':'source-qa/v2'},resolve_target=MagicMock(),checkpoint=MagicMock())
+        runtime=Enhanced(frozen={'question':'q','version':'source-qa/v2','max_input_bytes':100000},resolve_target=MagicMock(),checkpoint=MagicMock())
         async def call(role,task,messages,deadline):
             if role == 'revision':
                 return {'kind':'answer','body':'事实[S1]，其余未知','completeness':'partial'}
