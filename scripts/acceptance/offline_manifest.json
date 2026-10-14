@@ -579,5 +579,8 @@
   ],
   "首次启动生成的管理员密码只写入仅所有者可读文件": [
     "tests.unit.test_bootstrap_initial_admin_password"
+  ],
+  "病历中心就这份病历提问入口": [
+    "tests.unit.test_entry_record_center_ask"
   ]
 }
