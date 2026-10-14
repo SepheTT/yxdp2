@@ -24,18 +24,20 @@ type Props = {
   onComplete: (successfulIds: string[]) => Promise<void>;
 };
 
-function failureReason(error: unknown): string {
+function failureReason(error: unknown, action?: "move" | "delete"): string {
   const failure = error as { error_code?: string; raw_detail?: { code?: string } };
   if (failure?.error_code === "FILE_REFERENCED" || failure?.raw_detail?.code === "FILE_REFERENCED") return libraryFileDeleteFailure(error);
+  const permission = action === "delete" ? "没有删除权限" : action === "move" ? "没有移动权限" : "没有操作权限";
   const labels: Record<string, string> = {
-    PERMISSION_DENIED: "没有操作权限", FILE_NOT_FOUND: "文件不存在或没有查看权限",
+    PERMISSION_DENIED: permission, FILE_NOT_FOUND: "文件不存在或你无权查看",
     ALREADY_DELETED: "文件已删除", FOLDER_NOT_FOUND: "目标目录已不存在",
     FOLDER_SCOPE_MISMATCH: "文件和目标目录不在同一范围", FEATURE_DISABLED: "系统知识库未启用",
   };
   const message = error instanceof Error ? error.message : "";
   const known = Object.keys(labels).find(code => message.includes(code));
   if (known) return labels[known];
-  if ((error as { status?: number })?.status === 403) return "没有操作权限";
+  if ((error as { status?: number })?.status === 403) return permission;
+  if ((error as { status?: number })?.status === 404) return labels.FILE_NOT_FOUND;
   return "操作未完成，请刷新后重试";
 }
 
@@ -73,7 +75,7 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
           try {
             const check = await checkLibraryFileDelete(file.file_id);
             checks.push({ file, success: check.can_delete, reason: check.can_delete ? "" : check.message || "后端不允许删除", referenced: check.code === "FILE_REFERENCED" });
-          } catch (err) { checks.push({ file, success: false, reason: failureReason(err) }); }
+          } catch (err) { checks.push({ file, success: false, reason: failureReason(err, "delete") }); }
         }
         setPlan(checks);
       }
@@ -101,7 +103,7 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
           if (action === "move") await patchLibraryFile(file.file_id, { folder_id: target === "__root__" ? null : target });
           else await deleteLibraryFile(file.file_id);
           completed.push({ file, success: true, reason: action === "move" ? "移动成功" : "删除成功" });
-        } catch (err) { completed.push({ file, success: false, reason: failureReason(err) }); }
+        } catch (err) { completed.push({ file, success: false, reason: failureReason(err, action) }); }
       }
       setActionLabel(action === "move" ? "移动" : "删除"); setResults(completed); setDialog(null);
       await onComplete(completed.filter(item => item.success).map(item => item.file.file_id));

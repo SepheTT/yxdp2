@@ -65,8 +65,8 @@ const detail={code:'FILE_REFERENCED',message:reason+'。请先解除引用。',d
 require.cache[apiPath]={id:apiPath,filename:apiPath,loaded:true,exports:{...actual,
   getFileReferences:async()=>({file_id:'one',skill_count:0,chat_count:0,review_count:0,document_knowledge_count:0}),
   listLibraryFolders:async()=>({folders:[]}),
-  checkLibraryFileDelete:async()=>{checks++;if(mode==='network')throw new Error('检查失败');return mode==='blocked'?{file_id:'one',can_delete:false,...detail}:{file_id:'one',can_delete:true};},
-  deleteLibraryFile:async()=>{deletes++;if(mode==='drift')throw new actual.ApiRequestError(409,detail.message,'FILE_REFERENCED',undefined,detail);return {};},
+  checkLibraryFileDelete:async()=>{checks++;if(mode==='network')throw new Error('检查失败');if(mode==='notfound')throw new actual.ApiRequestError(404,'FILE_NOT_FOUND','FILE_NOT_FOUND');if(mode==='denied')throw new actual.ApiRequestError(403,'PERMISSION_DENIED','PERMISSION_DENIED');return mode==='blocked'?{file_id:'one',can_delete:false,...detail}:{file_id:'one',can_delete:true};},
+  deleteLibraryFile:async()=>{deletes++;if(mode==='drift')throw new actual.ApiRequestError(409,detail.message,'FILE_REFERENCED',undefined,detail);if(mode==='notfound-delete')throw new actual.ApiRequestError(404,'Not Found');if(mode==='denied-delete')throw new actual.ApiRequestError(403,'Forbidden');return {};},
 }} as never;
 const authPath=require.resolve('@/lib/auth-context');
 require.cache[authPath]={id:authPath,filename:authPath,loaded:true,exports:{useAuth:()=>({user:{role:'member',user_id:'owner-1'}})}} as never;
@@ -99,6 +99,20 @@ async function main(){
   await waitFor(()=>assert.match(view.getByRole('alert').textContent||'',/检查失败/));
   assert.equal((view.getByRole('button',{name:'确认删除'}) as HTMLButtonElement).disabled,true);
   assert.equal(deletes,2);assert.equal(checks,4);cleanup();
-  console.log('Single delete reference DOM: 4 scenarios passed (blocked/cancel, allowed, new reference at DELETE, preflight failure).');
+  for(const [failure,label] of [['notfound','文件不存在或你无权查看'],['denied','没有删除权限']]){
+    mode=failure;view=panel();fireEvent.click(view.getByRole('button',{name:/^删除$/}));
+    await waitFor(()=>assert.ok((view.getByRole('alert').textContent||'').includes('合成资料.txt：'+label)));
+    assert.equal((view.getByRole('button',{name:'确认删除'}) as HTMLButtonElement).disabled,true);
+    assert.equal(deletes,2);assert.equal(changes,1);assert.equal(closes,1);cleanup();
+  }
+  for(const [failure,label] of [['notfound-delete','文件不存在或你无权查看'],['denied-delete','没有删除权限']]){
+    mode='allowed';view=panel();fireEvent.click(view.getByRole('button',{name:/^删除$/}));
+    await waitFor(()=>assert.equal((view.getByRole('button',{name:'确认删除'}) as HTMLButtonElement).disabled,false));
+    mode=failure;fireEvent.click(view.getByRole('button',{name:'确认删除'}));
+    await waitFor(()=>assert.ok((view.getByRole('alert').textContent||'').includes('合成资料.txt：'+label)));
+    assert.ok(view.getByRole('alertdialog'));assert.equal(changes,1);assert.equal(closes,1);cleanup();
+  }
+  assert.equal(deletes,4);assert.equal(checks,8);
+  console.log('Single delete reference DOM: 8 scenarios passed.');
 }
 void main().catch(error=>{console.error(error);process.exitCode=1;});

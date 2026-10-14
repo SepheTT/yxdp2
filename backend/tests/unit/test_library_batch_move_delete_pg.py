@@ -19,6 +19,7 @@ class LibraryBatchMoveDeletePgTests(unittest.TestCase):
         self.owner = 'synthetic-' + uuid.uuid4().hex
         self.file_ids, self.folder_ids = [], []
         self.skill_ids, self.doc_ids, self.import_ids = [], [], []
+        self.user_ids, self.department_ids = [], []
         self.user = CurrentUser(self.owner, 'member', 'Synthetic', 'test')
         app = FastAPI()
         app.include_router(router)
@@ -42,6 +43,8 @@ class LibraryBatchMoveDeletePgTests(unittest.TestCase):
         self.conn.execute('DELETE FROM documents WHERE document_id=ANY(%s)', (self.doc_ids,))
         self.conn.execute('DELETE FROM files WHERE file_id=ANY(%s)', (self.file_ids,))
         self.conn.execute('DELETE FROM library_folders WHERE folder_id=ANY(%s)', (self.folder_ids,))
+        self.conn.execute('DELETE FROM users WHERE user_id=ANY(%s)', (self.user_ids,))
+        self.conn.execute('DELETE FROM departments WHERE department_id=ANY(%s)', (self.department_ids,))
         self.conn.commit()
         self.client.close()
         self.context.__exit__(None, None, None)
@@ -68,11 +71,25 @@ class LibraryBatchMoveDeletePgTests(unittest.TestCase):
     def state(self, fid):
         return fetch_one(self.conn, 'SELECT folder_id,lifecycle_status FROM files WHERE file_id=%s', (fid,))
 
+    def grant_department_read(self, fid, member_id):
+        # Existing file sharing is department-scoped, not a per-user share row.
+        # Persist real membership and the shared file's department; never mock ACL.
+        department = uuid.uuid4().hex
+        self.department_ids.append(department)
+        self.user_ids.append(member_id)
+        self.conn.execute("""INSERT INTO departments(department_id,name,created_at,updated_at)
+            VALUES(%s,'合成部门','test','test')""", (department,))
+        self.conn.execute("""INSERT INTO users(user_id,username,password_hash,role,department,created_at,updated_at)
+            VALUES(%s,%s,'synthetic-unused','member',%s,'test','test')""", (member_id, member_id, department))
+        self.conn.execute("UPDATE files SET visibility_scope='shared',department_id=%s WHERE file_id=%s",
+                          (department, fid))
+        self.conn.commit()
+
     def test_admin_owner_other_member_and_viewer_matrix(self):
         for role, actor, expected in [('admin', 'other', 200), ('member', self.owner, 200),
-                                      ('member', 'other', 403), ('viewer', self.owner, 403)]:
+                                      ('member', 'other', 404), ('viewer', self.owner, 403)]:
             with self.subTest(role=role, actor=actor):
-                # shared rows are readable by another member; write policy still checks owner.
+                # A shared marker without department authorization grants no read access.
                 fid = self.file(scope='shared')
                 self.user = CurrentUser(actor, role, 'Synthetic', 'test')
                 checked = self.client.get(f'/library/files/{fid}/delete-check')
@@ -83,6 +100,24 @@ class LibraryBatchMoveDeletePgTests(unittest.TestCase):
                 deleted = self.client.delete(f'/library/files/{fid}')
                 self.assertEqual(deleted.status_code, expected)
                 self.assertEqual(self.state(fid)['lifecycle_status'], 'deleted' if expected == 200 else 'active')
+
+    def test_department_shared_file_is_readable_but_non_owner_cannot_write(self):
+        fid = self.file(scope='shared')
+        member = 'synthetic-' + uuid.uuid4().hex
+        self.user = CurrentUser(member, 'member', 'Synthetic', 'test')
+        self.assertEqual(self.client.get(f'/library/files/{fid}').status_code, 404)
+        self.grant_department_read(fid, member)
+        visible = self.client.get(f'/library/files/{fid}')
+        self.assertEqual(visible.status_code, 200)
+        self.assertEqual(visible.json()['data']['file_id'], fid)
+        before = self.state(fid)
+        responses = [self.client.get(f'/library/files/{fid}/delete-check'),
+                     self.client.patch(f'/library/files/{fid}', json={'folder_id': None}),
+                     self.client.delete(f'/library/files/{fid}')]
+        for response in responses:
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()['detail'], 'PERMISSION_DENIED')
+        self.assertEqual(self.state(fid), before)
 
     def test_move_folder_scope_permission_and_root(self):
         fid = self.file()
@@ -100,12 +135,18 @@ class LibraryBatchMoveDeletePgTests(unittest.TestCase):
         self.assertEqual(self.state(fid)['folder_id'], target)
 
     def test_preflight_and_delete_recheck_current_state(self):
-        fid = self.file()
-        self.assertTrue(self.client.get(f'/library/files/{fid}/delete-check').json()['data']['can_delete'])
-        self.conn.execute('UPDATE files SET owner_user_id=%s,visibility_scope=%s WHERE file_id=%s', ('other', 'shared', fid))
-        self.conn.commit()
-        self.assertEqual(self.client.delete(f'/library/files/{fid}').status_code, 403)
-        self.assertEqual(self.state(fid)['lifecycle_status'], 'active')
+        for authorized, status in [(False, 404), (True, 403)]:
+            with self.subTest(department_shared=authorized):
+                fid = self.file()
+                self.assertTrue(self.client.get(f'/library/files/{fid}/delete-check').json()['data']['can_delete'])
+                self.conn.execute('UPDATE files SET owner_user_id=%s,visibility_scope=%s WHERE file_id=%s', ('other', 'shared', fid))
+                self.conn.commit()
+                if authorized:
+                    self.grant_department_read(fid, self.owner)
+                    self.assertEqual(self.client.get(f'/library/files/{fid}').status_code, 200)
+                self.assertEqual(self.client.get(f'/library/files/{fid}/delete-check').status_code, status)
+                self.assertEqual(self.client.delete(f'/library/files/{fid}').status_code, status)
+                self.assertEqual(self.state(fid)['lifecycle_status'], 'active')
 
     def test_deleted_missing_and_private_files_are_not_delete_candidates(self):
         deleted = self.file(lifecycle='deleted')
@@ -124,11 +165,16 @@ class LibraryBatchMoveDeletePgTests(unittest.TestCase):
         self.assertEqual(self.state(fid)['lifecycle_status'], 'active')
 
     def test_independent_file_requests_continue_after_failure(self):
-        denied, valid = self.file(scope='shared', owner='other'), self.file()
-        statuses = [self.client.delete(f'/library/files/{fid}').status_code for fid in [denied, valid]]
-        self.assertEqual(statuses, [403, 200])
-        self.assertEqual(self.state(denied)['lifecycle_status'], 'active')
-        self.assertEqual(self.state(valid)['lifecycle_status'], 'deleted')
+        for authorized, status in [(False, 404), (True, 403)]:
+            with self.subTest(department_shared=authorized):
+                denied, valid = self.file(scope='shared', owner='other'), self.file()
+                if authorized:
+                    self.grant_department_read(denied, self.owner)
+                    self.assertEqual(self.client.get(f'/library/files/{denied}').status_code, 200)
+                statuses = [self.client.delete(f'/library/files/{fid}').status_code for fid in [denied, valid]]
+                self.assertEqual(statuses, [status, 200])
+                self.assertEqual(self.state(denied)['lifecycle_status'], 'active')
+                self.assertEqual(self.state(valid)['lifecycle_status'], 'deleted')
 
     def skill(self, owner=None, scope='user', status='draft'):
         sid = uuid.uuid4().hex
