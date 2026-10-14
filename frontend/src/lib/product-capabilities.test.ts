@@ -49,7 +49,8 @@ assert.deepEqual([...managementRoutes].sort(), [
   "/platform-config/external-connections",
   "/platform-config/offline-delivery",
   "/platform-config/runtime-diagnostics",
-  "/platform-config/sso",
+  // 拆分取舍：/platform-config/sso 的页面与注册表条目都在 SSO PR（capability-registry 门要求
+  // 物理页面与注册表双向一一对应），所以本 PR 的名单里不含它；合并 SSO PR 后会补上。
   "/sandbox-settings",
   "/users",
   "/vocabulary",
