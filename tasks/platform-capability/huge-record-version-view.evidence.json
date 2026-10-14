@@ -1,0 +1,541 @@
+{
+  "before": [
+    {
+      "module": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-hugeview/backend/app/services/patient_record_versions.py",
+      "status": "active",
+      "revision": 1,
+      "has_encounter": false
+    },
+    {
+      "step": "bound_run",
+      "seconds": 0.003818,
+      "outcome": "ok",
+      "peak_rss_mib": 214.16
+    },
+    {
+      "step": "file_hash",
+      "seconds": 0.053432,
+      "outcome": "ok",
+      "peak_rss_mib": 214.19
+    },
+    {
+      "step": "bound_run",
+      "seconds": 0.000247,
+      "outcome": "ok",
+      "peak_rss_mib": 679.8
+    },
+    {
+      "step": "file_hash",
+      "seconds": 0.078116,
+      "outcome": "ok",
+      "peak_rss_mib": 679.86
+    },
+    {
+      "step": "read_original",
+      "seconds": 7.407851,
+      "outcome": "ok",
+      "peak_rss_mib": 2433.92
+    },
+    {
+      "step": "file_hash",
+      "seconds": 0.128177,
+      "outcome": "ok",
+      "peak_rss_mib": 2433.92
+    },
+    {
+      "step": "file_hash",
+      "seconds": 0.055663,
+      "outcome": "ok",
+      "peak_rss_mib": 3041.53
+    },
+    {
+      "step": "build_units",
+      "seconds": 1.555753,
+      "outcome": "ok",
+      "peak_rss_mib": 3436.03
+    },
+    {
+      "step": "build_manifest",
+      "seconds": 1.706719,
+      "outcome": "ok",
+      "peak_rss_mib": 3472.17
+    },
+    {
+      "step": "load_snapshot",
+      "seconds": 20.988996,
+      "outcome": "ok",
+      "peak_rss_mib": 3472.17
+    },
+    {
+      "step": "directory.read_artifact",
+      "seconds": 9.632012,
+      "outcome": "ok",
+      "peak_rss_mib": 3472.17
+    },
+    {
+      "step": "build_directory",
+      "seconds": 58.603832,
+      "outcome": "interrupted_or_error",
+      "peak_rss_mib": 3472.17
+    },
+    {
+      "step": "snapshot_directory",
+      "seconds": 89.258854,
+      "outcome": "interrupted_or_error",
+      "peak_rss_mib": 3472.17
+    },
+    {
+      "step": "progress",
+      "seconds": 90.001084,
+      "outcome": "interrupted_or_error",
+      "peak_rss_mib": 3472.17
+    },
+    {
+      "step": "processing_view",
+      "seconds": 90.00683,
+      "outcome": "interrupted_or_error",
+      "peak_rss_mib": 3472.17
+    }
+  ],
+  "view_after": [
+    {
+      "module": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-hugeview/backend/app/services/patient_record_versions.py",
+      "status": "active",
+      "revision": 1,
+      "has_encounter": false
+    },
+    {
+      "step": "bound_run",
+      "seconds": 0.01437,
+      "outcome": "ok",
+      "peak_rss_mib": 98.73
+    },
+    {
+      "step": "facts.progress",
+      "seconds": 0.005687,
+      "outcome": "ok",
+      "peak_rss_mib": 98.73
+    },
+    {
+      "step": "progress",
+      "seconds": 0.061554,
+      "outcome": "ok",
+      "peak_rss_mib": 98.73
+    },
+    {
+      "step": "processing_view",
+      "seconds": 0.076047,
+      "outcome": "ok",
+      "peak_rss_mib": 98.73
+    },
+    {
+      "result_status": "success"
+    },
+    {
+      "step": "facts.progress",
+      "seconds": 0.000387,
+      "outcome": "ok",
+      "peak_rss_mib": 98.73
+    },
+    {
+      "step": "facts.progress.standalone",
+      "seconds": 0.000419,
+      "outcome": "ok",
+      "peak_rss_mib": 98.73
+    }
+  ],
+  "projection_after": [
+    {
+      "module": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-hugeview/backend/app/services/patient_record_versions.py",
+      "status": "active",
+      "revision": 1,
+      "has_encounter": false
+    },
+    {
+      "step": "bound_run",
+      "seconds": 0.005717,
+      "outcome": "ok",
+      "peak_rss_mib": 106.08
+    },
+    {
+      "step": "SQL.version_metadata",
+      "seconds": 0.000378,
+      "outcome": "ok",
+      "peak_rss_mib": 106.08
+    },
+    {
+      "step": "SQL.import_status",
+      "seconds": 0.003117,
+      "outcome": "ok",
+      "peak_rss_mib": 106.08
+    },
+    {
+      "step": "SQL.directory_state_and_coverage",
+      "seconds": 0.024127,
+      "outcome": "ok",
+      "peak_rss_mib": 106.12
+    },
+    {
+      "step": "facts.progress",
+      "seconds": 0.002738,
+      "outcome": "ok",
+      "peak_rss_mib": 106.12
+    },
+    {
+      "step": "progress",
+      "seconds": 0.030598,
+      "outcome": "ok",
+      "peak_rss_mib": 106.12
+    },
+    {
+      "step": "processing_view",
+      "seconds": 0.036409,
+      "outcome": "ok",
+      "peak_rss_mib": 106.12
+    },
+    {
+      "result_status": "success"
+    },
+    {
+      "step": "facts.progress",
+      "seconds": 0.000202,
+      "outcome": "ok",
+      "peak_rss_mib": 106.12
+    },
+    {
+      "step": "facts.progress.standalone",
+      "seconds": 0.000212,
+      "outcome": "ok",
+      "peak_rss_mib": 106.12
+    }
+  ],
+  "full_read_after": [
+    {
+      "module": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-hugeview/backend/app/services/patient_record_versions.py",
+      "status": "active",
+      "revision": 1,
+      "has_encounter": false
+    },
+    {
+      "step": "bound_run",
+      "seconds": 0.000977,
+      "outcome": "ok",
+      "peak_rss_mib": 105.75
+    },
+    {
+      "step": "file_hash",
+      "seconds": 0.073772,
+      "outcome": "ok",
+      "peak_rss_mib": 108.73
+    },
+    {
+      "step": "read_original",
+      "seconds": 8.083657,
+      "outcome": "ok",
+      "peak_rss_mib": 2043.64
+    },
+    {
+      "step": "file_hash",
+      "seconds": 0.129391,
+      "outcome": "ok",
+      "peak_rss_mib": 2043.64
+    },
+    {
+      "step": "file_hash",
+      "seconds": 0.074375,
+      "outcome": "ok",
+      "peak_rss_mib": 2469.42
+    },
+    {
+      "step": "build_units",
+      "seconds": 1.313468,
+      "outcome": "ok",
+      "peak_rss_mib": 2580.81
+    },
+    {
+      "step": "build_manifest",
+      "seconds": 1.717577,
+      "outcome": "ok",
+      "peak_rss_mib": 2982.62
+    },
+    {
+      "step": "load_snapshot",
+      "seconds": 22.7914,
+      "outcome": "ok",
+      "peak_rss_mib": 2982.62
+    },
+    {
+      "step": "directory.read_artifact",
+      "seconds": 10.721527,
+      "outcome": "ok",
+      "peak_rss_mib": 3241.11
+    },
+    {
+      "step": "build_directory",
+      "seconds": 0.408155,
+      "outcome": "ok",
+      "peak_rss_mib": 3241.11
+    },
+    {
+      "step": "snapshot_directory",
+      "seconds": 11.180658,
+      "outcome": "interrupted_or_error",
+      "peak_rss_mib": 3241.11
+    }
+  ],
+  "full_read_diagnosis": [
+    {
+      "module": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-hugeview/backend/app/services/patient_record_versions.py",
+      "status": "active",
+      "revision": 1,
+      "has_encounter": false
+    },
+    {
+      "step": "bound_run",
+      "seconds": 0.0031,
+      "outcome": "ok",
+      "peak_rss_mib": 105.83
+    },
+    {
+      "step": "file_hash",
+      "seconds": 0.076429,
+      "outcome": "ok",
+      "peak_rss_mib": 107.89
+    },
+    {
+      "step": "read_original",
+      "seconds": 7.004773,
+      "outcome": "ok",
+      "peak_rss_mib": 2102.11
+    },
+    {
+      "step": "file_hash",
+      "seconds": 0.116084,
+      "outcome": "ok",
+      "peak_rss_mib": 2102.11
+    },
+    {
+      "step": "file_hash",
+      "seconds": 0.07691,
+      "outcome": "ok",
+      "peak_rss_mib": 2376.23
+    },
+    {
+      "step": "build_units",
+      "seconds": 1.516717,
+      "outcome": "ok",
+      "peak_rss_mib": 2410.62
+    },
+    {
+      "step": "build_manifest",
+      "seconds": 6.519891,
+      "outcome": "ok",
+      "peak_rss_mib": 2596.09
+    },
+    {
+      "step": "load_snapshot",
+      "seconds": 29.403798,
+      "outcome": "ok",
+      "peak_rss_mib": 2596.09
+    },
+    {
+      "details": 128754,
+      "units": 128754
+    },
+    {
+      "step": "directory.read_artifact",
+      "seconds": 8.321105,
+      "outcome": "ok",
+      "peak_rss_mib": 3129.48
+    },
+    {
+      "step": "build_directory",
+      "seconds": 0.534825,
+      "outcome": "ok",
+      "peak_rss_mib": 3129.48
+    },
+    {
+      "step": "snapshot_directory",
+      "seconds": 8.885926,
+      "outcome": "interrupted_or_error",
+      "peak_rss_mib": 3129.48
+    },
+    {
+      "integrity_error": "SNAPSHOT_DIRECTORY_CORRUPT",
+      "artifact_mismatch_keys": [
+        "directory"
+      ],
+      "directory_mismatch_keys": [
+        "items"
+      ],
+      "directory_changed_fields": [
+        "document_type",
+        "type_status"
+      ],
+      "stored_nodes": 934,
+      "rebuilt_nodes": 934,
+      "state_ruleset_matches": true
+    },
+    {
+      "step": "facts.progress",
+      "seconds": 0.004432,
+      "outcome": "ok",
+      "peak_rss_mib": 3129.48
+    },
+    {
+      "step": "facts.progress.standalone",
+      "seconds": 0.004483,
+      "outcome": "ok",
+      "peak_rss_mib": 3129.48
+    }
+  ],
+  "directory_equivalence": [
+    {
+      "baseline_equivalent_cases": 8,
+      "details_per_case": 1000,
+      "stored_nodes": 934,
+      "persisted_nodes_differing_from_baseline_type_rules": 914
+    }
+  ],
+  "real_routes": [
+    {
+      "route": "/versions/5d9a8e1a-d759-48f0-a8b6-15d53c12243e",
+      "http_status": 200,
+      "seconds": 0.078223,
+      "load_snapshot_calls": 0,
+      "peak_rss_mib": 113.0
+    },
+    {
+      "route": "/versions/5d9a8e1a-d759-48f0-a8b6-15d53c12243e/progress",
+      "http_status": 200,
+      "seconds": 0.02538,
+      "load_snapshot_calls": 0,
+      "peak_rss_mib": 113.0
+    },
+    {
+      "route": "/versions?limit=50",
+      "http_status": 200,
+      "seconds": 1.10423,
+      "load_snapshot_calls": 0,
+      "peak_rss_mib": 334.77
+    }
+  ],
+  "lifecycle": [
+    {
+      "version_id": "0bc54294-7be6-47b6-b8e8-4feab724aea2",
+      "status": "active",
+      "revision": 1,
+      "source_key": "C02589"
+    },
+    {
+      "version_id": "20dde55e-e6cb-4dba-aebc-b91567dd8f3a",
+      "status": "active",
+      "revision": 1,
+      "source_key": "C02589"
+    },
+    {
+      "version_id": "5d9a8e1a-d759-48f0-a8b6-15d53c12243e",
+      "status": "active",
+      "revision": 1,
+      "source_key": "C02589"
+    },
+    {
+      "version_id": "b8baeb95-ff5b-47bb-9d18-1c08cd6ef9e8",
+      "status": "active",
+      "revision": 1,
+      "source_key": "C02589"
+    },
+    {
+      "version_id": "d9b1361d-16fa-4e26-8417-7aec785c3b71",
+      "status": "active",
+      "revision": 1,
+      "source_key": "C02589"
+    },
+    {
+      "main_module": "patient_record_versions",
+      "main_equals_baseline": true
+    },
+    {
+      "main_module": "patient_record_snapshots",
+      "main_equals_baseline": true
+    },
+    {
+      "version_id": "20dde55e-e6cb-4dba-aebc-b91567dd8f3a",
+      "http_status": 200,
+      "seconds": 0.016804,
+      "status": "voided",
+      "revision": 2,
+      "new_void_events": 1,
+      "actor_id": "default"
+    },
+    {
+      "version_id": "0bc54294-7be6-47b6-b8e8-4feab724aea2",
+      "http_status": 200,
+      "seconds": 0.008874,
+      "status": "voided",
+      "revision": 2,
+      "new_void_events": 1,
+      "actor_id": "default"
+    },
+    {
+      "version_id": "d9b1361d-16fa-4e26-8417-7aec785c3b71",
+      "http_status": 200,
+      "seconds": 0.007435,
+      "status": "voided",
+      "revision": 2,
+      "new_void_events": 1,
+      "actor_id": "default"
+    },
+    {
+      "version_id": "b8baeb95-ff5b-47bb-9d18-1c08cd6ef9e8",
+      "http_status": 200,
+      "seconds": 0.005876,
+      "status": "voided",
+      "revision": 2,
+      "new_void_events": 1,
+      "actor_id": "default"
+    },
+    {
+      "kept_version_unchanged": true,
+      "voided_versions": 4
+    }
+  ],
+  "test_logs": {
+    "pre_fix": {
+      "summary": "----------------------------------------------------------------------\nRan 3 tests in 7.742s\n\nFAILED (failures=2, errors=1)",
+      "ok_test_lines": 0,
+      "skipped_test_cases": 0,
+      "skipped_classes": 0,
+      "reported_tests_run": 3
+    },
+    "final_focused": {
+      "summary": "----------------------------------------------------------------------\nRan 6 tests in 1.786s\n\nOK",
+      "ok_test_lines": 6,
+      "skipped_test_cases": 0,
+      "skipped_classes": 0,
+      "reported_tests_run": 6,
+      "passed_test_cases": 6
+    },
+    "final_regression": {
+      "summary": "----------------------------------------------------------------------\nRan 145 tests in 48.475s\n\nOK (skipped=15)\nConsider using the pymupdf_layout package for a greatly improved page layout analysis.",
+      "ok_test_lines": 129,
+      "skipped_test_cases": 14,
+      "skipped_classes": 1,
+      "reported_tests_run": 145,
+      "passed_test_cases": 131
+    },
+    "extra_regression": {
+      "summary": "----------------------------------------------------------------------\nRan 27 tests in 10.962s\n\nOK\nConsider using the pymupdf_layout package for a greatly improved page layout analysis.",
+      "ok_test_lines": 24,
+      "skipped_test_cases": 0,
+      "skipped_classes": 0,
+      "reported_tests_run": 27,
+      "passed_test_cases": 27
+    }
+  },
+  "notes": {
+    "before_timeout": "90 second bounded observation, not full completion; timeout was translated by legacy OSError handler",
+    "memory": "macOS process cumulative ru_maxrss bytes / 1048576",
+    "runtime_activation": "Main stack unchanged; lifecycle used full worktree HTTP router in-process against real DB"
+  }
+}
