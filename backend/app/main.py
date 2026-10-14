@@ -45,6 +45,9 @@ from app.api.v1.external_api_readiness import router as external_api_readiness_r
 from app.api.v1.runtime_diagnostics import router as runtime_diagnostics_router
 from app.api.v1.document_distillation import router as document_distillation_router
 from app.api.v1.patient_records import router as patient_records_router
+
+# LOCAL（非上游）：单点登录模块
+from app.api.v1.sso import router as sso_router
 from app.api.internal.agent_runtime import router as internal_agent_runtime_router
 from app.core.config import get_settings
 from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
@@ -297,6 +300,10 @@ async def startup() -> None:
         logger.info("Startup bootstrap lock acquired")
         try:
             init_db()
+            # LOCAL（非上游）：单点登录模块的本地表，幂等
+            from app.services.sso_local_schema import ensure_local_sso_schema
+
+            ensure_local_sso_schema()
             require_stack_or_raise()
             ensure_seed_data(conn, ensure_retrieval_schema=False)
             from app.services.llm_registry_service import (
@@ -513,6 +520,7 @@ app.include_router(capability_library_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
 app.include_router(kb_submissions_router, prefix=settings.api_prefix)
 app.include_router(settings_router, prefix=settings.api_prefix)
+app.include_router(sso_router, prefix=settings.api_prefix)  # LOCAL（非上游）：单点登录
 app.include_router(llm_registry_router, prefix=settings.api_prefix)
 
 from app.api.v1.library import router as library_router
