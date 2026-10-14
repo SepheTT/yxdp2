@@ -1,0 +1,11 @@
+✔ version panel shows status, current/default markers and version-specific actions (357.901458ms)
+✔ merged versions retain their original numbering and show their origin (38.009875ms)
+✔ snapshot version labels read time and remains unavailable for analysis (14.7105ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 426.878625

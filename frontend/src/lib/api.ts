@@ -9717,6 +9717,7 @@ export type DocumentKnowledgeRelationshipStatus =
 export type FileReferences = {
   file_id: string;
   skill_count: number;
+  delete_blockers?: FileDeleteBlocker[];
   chat_count: number;
   review_count: number;
   document_knowledge_count: number;
@@ -9907,6 +9908,28 @@ export async function patchLibraryFile(
     headers: libraryHeaders(),
     body: JSON.stringify(payload),
   });
+}
+
+export type FileDeleteBlocker = { reference_type: string; skill_name?: string; count: number; reason: string };
+export type FileDeleteCheck = { file_id: string; can_delete: boolean; code?: string; message?: string; delete_blockers?: FileDeleteBlocker[] };
+
+export function libraryFileDeleteFailure(error: unknown): string {
+  const failure = error as { status?: number; error_code?: string; raw_detail?: { code?: string; message?: string } };
+  if (failure?.error_code === "FILE_REFERENCED" || failure?.raw_detail?.code === "FILE_REFERENCED") {
+    return failure.raw_detail?.message || "被能力引用，请先到能力中解除引用后再删除。";
+  }
+  const message = error instanceof Error ? error.message : "";
+  if (failure?.status === 404 || failure?.error_code === "FILE_NOT_FOUND" || message.includes("FILE_NOT_FOUND")) {
+    return "文件不存在或你无权查看";
+  }
+  if (failure?.status === 403 || failure?.error_code === "PERMISSION_DENIED" || message.includes("PERMISSION_DENIED")) {
+    return "没有删除权限";
+  }
+  return message || "删除失败，请刷新后重试";
+}
+
+export async function checkLibraryFileDelete(fileId: string): Promise<FileDeleteCheck> {
+  return requestJson(`/library/files/${fileId}/delete-check`, { headers: libraryHeaders() });
 }
 
 export async function deleteLibraryFile(
@@ -13932,7 +13955,7 @@ export type AuthoringSampleStructure = {
   owner_ref: string;
 };
 export type AuthoringAnalysisInputContract = {
-  processing_kind: "material" | "table" | "encounter"; status: "verified" | "unknown"; owner_ref: string;
+  processing_kind: "material" | "table" | "encounter" | "workflow"; status: "verified" | "unknown"; owner_ref: string;
   fields: Array<{ key: string; label: string; type: string; required: boolean }>;
   required_columns: Array<{ key: string; label: string }>; validator_checks: AuthoringAnalysisRuleCheck[];
 };
@@ -13951,7 +13974,7 @@ export type AuthoringAnalysisDependencyProjection = {
 };
 export type AuthoringAnalysisProjection = {
   form_draft_id: string; revision: number; form_hash: string; snapshot_hash: string; dependency_hash: string;
-  target_id: AuthoringAnalysisSection;
+  target_id: string;
   platform_snapshot: { status: "verified" | "unavailable" | "unverified"; catalog_revision: string | null; checks: AuthoringAnalysisRuleCheck[] };
   route_provenance: { provider_id: string; model_id: string; config_version: number; api_base_fingerprint: string;
     model_name: string | null; technical_config_fingerprint: string | null; route_fingerprint: string | null } | null;
@@ -13960,20 +13983,20 @@ export type AuthoringAnalysisProjection = {
 };
 export type AuthoringFormAnalysis = {
   analysis_id: string; form_draft_id: string; revision: number; form_hash: string; snapshot_hash: string; dependency_hash: string;
-  mode: "ability"; available_modes: ["ability"]; workflow_analysis_available: false;
+  mode: "ability" | "workflow"; available_modes: Array<"ability" | "workflow">; workflow_analysis_available: boolean;
   status: "ready" | "running" | "completed" | "partial" | "cancelled" | "stale" | "failed";
-  scope: AuthoringAnalysisSection[]; full_scope: boolean; started_at: number; deadline: number; message: string | null;
+  scope: string[]; full_scope: boolean; started_at: number; deadline: number; message: string | null;
   platform_issues: AuthoringFormPrepared["issues"];
   targets: Array<{
-    target_id: AuthoringAnalysisSection; status: "pending" | "running" | "completed" | "failed" | "cancelled" | "stale";
+    target_id: string; status: "pending" | "running" | "completed" | "failed" | "cancelled" | "stale";
     reason_code: string | null; attempt_id: string | null; attempt_count: number; attempts_json: string; model_analyzed: boolean;
     envelope: { projection: AuthoringAnalysisProjection; dependencies: AuthoringAnalysisDependencyProjection; usage: AuthoringAnalysisUsage | null };
   }>;
 };
 export type BeginAuthoringFormAnalysisRequest = {
-  expected_revision: number; request_id: string; targets?: AuthoringAnalysisSection[]; mode?: "ability" | "workflow";
+  expected_revision: number; request_id: string; targets?: string[]; mode?: "ability" | "workflow";
 };
-export type AnalyzeAuthoringFormTargetRequest = { target_id: AuthoringAnalysisSection; attempt_id: string };
+export type AnalyzeAuthoringFormTargetRequest = { target_id: string; attempt_id: string };
 export function beginAuthoringFormAnalysis(formDraftId: string, payload: BeginAuthoringFormAnalysisRequest): Promise<AuthoringFormAnalysis> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses`, { method: "POST", body: JSON.stringify(payload) });
 }

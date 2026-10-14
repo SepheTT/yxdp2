@@ -65,6 +65,9 @@ import type {
 import {
   ApiRequestError,
   deleteLibraryFile,
+  checkLibraryFileDelete,
+  libraryFileDeleteFailure,
+  type FileDeleteCheck,
   downloadLibraryFile,
   getFileReferences,
   getLibraryMineruReadiness,
@@ -191,6 +194,15 @@ export default function FileDetailPanel({
   const [refsError, setRefsError] = useState("");
   const [folders, setFolders] = useState<LibraryFolder[]>([]);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteCheck, setDeleteCheck] = useState<FileDeleteCheck | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const deleteRequest = useRef(0);
+  useEffect(() => {
+    ++deleteRequest.current;
+    setDeleteOpen(false); setDeleteCheck(null); setDeleteError("");
+    return () => { ++deleteRequest.current; };
+  }, [file.file_id]);
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState("");
   const [moving, setMoving] = useState(false);
@@ -369,7 +381,19 @@ export default function FileDetailPanel({
     }
   }
 
+  async function prepareDelete() {
+    const request = ++deleteRequest.current;
+    setDeleteCheck(null); setDeleteError("");
+    try {
+      const check = await checkLibraryFileDelete(file.file_id);
+      if (request === deleteRequest.current) setDeleteCheck(check);
+    } catch (error) {
+      if (request === deleteRequest.current) setDeleteError(libraryFileDeleteFailure(error));
+    }
+  }
+
   async function handleDelete() {
+    if (!deleteCheck?.can_delete || actionLoading === "delete") return;
     setActionLoading("delete");
     try {
       await deleteLibraryFile(file.file_id);
@@ -377,7 +401,8 @@ export default function FileDetailPanel({
       onFileChanged();
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "删除失败");
+      setDeleteError(libraryFileDeleteFailure(e));
+      setDeleteCheck(null);
     } finally {
       setActionLoading(null);
     }
@@ -909,7 +934,11 @@ export default function FileDetailPanel({
             )}
 
             {file.lifecycle_status !== "deleted" && (
-              <AlertDialog>
+              <AlertDialog open={deleteOpen} onOpenChange={open => {
+                if (actionLoading === "delete") return;
+                setDeleteOpen(open);
+                if (open) void prepareDelete(); else ++deleteRequest.current;
+              }}>
                 <AlertDialogTrigger asChild>
                   <Button
                     variant="destructive"
@@ -928,14 +957,22 @@ export default function FileDetailPanel({
                       删除后文件将被标记为已删除。当前引用：技能 {refs?.skill_count ?? 0}、对话 {refs?.chat_count ?? 0}、分析 {refs?.review_count ?? 0}、文档知识 {refs?.document_knowledge_count ?? 0}。{nonCascadeNotice}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
+                  <div className="text-sm max-h-48 overflow-y-auto">
+                    {!deleteCheck && !deleteError && <p role="status">正在检查引用和删除权限…</p>}
+                    {deleteCheck && <>
+                      <p>将被拦截 {deleteCheck.code === "FILE_REFERENCED" ? 1 : 0} 个（被能力引用或内容发布受管）</p>
+                      {deleteCheck.delete_blockers?.map((item, index) => <p key={index}>{file.original_name}：{item.reason}</p>)}
+                    </>}
+                    <p>请先到能力中更换依据或解除引用后再删除；受管资产请通过内容发布管理。</p>
+                    {deleteError && <p role="alert">{file.original_name}：{deleteError}</p>}
+                  </div>
                   <AlertDialogFooter>
-                    <AlertDialogCancel>取消</AlertDialogCancel>
-                    <AlertDialogAction
-                      className="bg-destructive text-destructive-foreground hover:bg-danger-fg"
+                    <AlertDialogCancel disabled={actionLoading === "delete"}>取消</AlertDialogCancel>
+                    <Button variant="destructive" disabled={!deleteCheck?.can_delete || actionLoading === "delete"}
                       onClick={() => void handleDelete()}
                     >
-                      删除
-                    </AlertDialogAction>
+                      {actionLoading === "delete" ? "正在删除…" : "确认删除"}
+                    </Button>
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>

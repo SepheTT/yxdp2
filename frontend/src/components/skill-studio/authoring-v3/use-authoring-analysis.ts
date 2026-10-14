@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiRequestError, analyzeAuthoringFormTarget, beginAuthoringFormAnalysis, cancelAuthoringFormAnalysis, getAuthoringFormAnalysis,
   type AuthoringFormAnalysis, type AuthoringFormDraft, type AuthoringFormInput } from "@/lib/api";
-import { sections, type FieldKey } from "./form-content";
+import { sections } from "./form-content";
 
 function analysisError(error: unknown) {
   if (error instanceof ApiRequestError) {
@@ -18,9 +18,9 @@ function analysisError(error: unknown) {
 export function useAuthoringAnalysis(form: AuthoringFormInput, draft: AuthoringFormDraft | null, dirty: boolean) {
   const [analysis, setAnalysis] = useState<AuthoringFormAnalysis | null>(null);
   const [running, setRunning] = useState(false);
-  const [active, setActive] = useState<FieldKey | null>(null);
+  const [active, setActive] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [failures, setFailures] = useState<Partial<Record<FieldKey, string>>>({});
+  const [failures, setFailures] = useState<Partial<Record<string, string>>>({});
   const [invalid, setInvalid] = useState(false);
   const [ignored, setIgnored] = useState<Set<string>>(new Set());
   const serial = useRef(0);
@@ -49,7 +49,7 @@ export function useAuthoringAnalysis(form: AuthoringFormInput, draft: AuthoringF
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   useEffect(() => {
-    if (session.current && (session.current.form_draft_id !== draft?.form_draft_id || form.mode === "workflow")) {
+    if (session.current && (session.current.form_draft_id !== draft?.form_draft_id || session.current.mode !== form.mode)) {
       session.current = null; source.current = null; setAnalysis(null); setFailures({}); setError(null); setIgnored(new Set()); setInvalid(false);
     }
   }, [draft?.form_draft_id, form.mode]);
@@ -79,9 +79,9 @@ export function useAuthoringAnalysis(form: AuthoringFormInput, draft: AuthoringF
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [analysis, current, running]);
 
-  async function drive(retry?: FieldKey) {
+  async function drive(retry?: string) {
     const saved = latest.current.draft;
-    if (working.current || !saved || latest.current.dirty || latest.current.form.mode === "workflow") return;
+    if (working.current || !saved || latest.current.dirty) return;
     working.current = true;
     const token = ++serial.current;
     const frozenKey = latestKey.current;
@@ -89,7 +89,7 @@ export function useAuthoringAnalysis(form: AuthoringFormInput, draft: AuthoringF
     setRunning(true); setError(null);
     try {
       let value: AuthoringFormAnalysis;
-      let only: FieldKey | undefined;
+      let only: string | undefined;
       if (retry && current && session.current && !["cancelled", "failed"].includes(session.current.status)) {
         value = await getAuthoringFormAnalysis(saved.form_draft_id, session.current.analysis_id);
         only = retry;
@@ -97,11 +97,11 @@ export function useAuthoringAnalysis(form: AuthoringFormInput, draft: AuthoringF
         setAnalysis(null); setFailures({}); setIgnored(new Set()); setInvalid(false);
         session.current = null;
         source.current = frozenKey;
-        value = await beginAuthoringFormAnalysis(saved.form_draft_id, { expected_revision: saved.revision, request_id: crypto.randomUUID(), mode: "ability" });
+        value = await beginAuthoringFormAnalysis(saved.form_draft_id, { expected_revision: saved.revision, request_id: crypto.randomUUID(), mode: latest.current.form.mode });
       }
       if (!alive()) { void stopRemote(value).catch(() => undefined); return; }
       session.current = value; setAnalysis(value);
-      for (const section of sections) {
+      for (const section of targets) {
         if (!alive() || ["stale", "cancelled", "failed"].includes(value.status)) break;
         const target = value.targets.find(item => item.target_id === section.key);
         if (!target || target.status === "completed" || (only && section.key !== only)) continue;
@@ -132,10 +132,13 @@ export function useAuthoringAnalysis(form: AuthoringFormInput, draft: AuthoringF
     void stopRemote(value).catch(() => { if (mounted.current && session.current?.analysis_id === value.analysis_id)
       setError("已停止后续分析，取消通知暂未送达。已发出的分析可能仍在处理，原文没有改动。"); });
   }
+  const targets = form.mode === "workflow"
+    ? [...sections.filter(section => section.key !== "steps"), ...form.cards.steps.map((step, index) => ({ key: `step:${step.step_id}`, title: `步骤 ${index + 1}` }))]
+    : sections;
   const annotations = analysis?.targets.flatMap(target => target.envelope.projection.annotations) || [];
   const mustFix = current && (!!analysis?.platform_issues.length || annotations.some(item => item.kind === "must_fix" && item.source === "platform" && item.rule_evidence));
-  return { analysis, running, active, error, failures, stale, current, annotations, ignored, mustFix,
-    start: () => drive(), retry: (field: FieldKey) => drive(field), cancel, refresh, invalidate,
+  return { targets, analysis, running, active, error, failures, stale, current, annotations, ignored, mustFix,
+    start: () => drive(), retry: (field: string) => drive(field), cancel, refresh, invalidate,
     ignore: (id: string) => setIgnored(previous => { const next = new Set(previous); next.has(id) ? next.delete(id) : next.add(id); return next; }) };
 }
 export type AuthoringAnalysisState = ReturnType<typeof useAuthoringAnalysis>;

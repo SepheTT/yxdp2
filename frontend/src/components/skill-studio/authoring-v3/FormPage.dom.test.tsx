@@ -634,9 +634,9 @@ test("unsaved draft has disabled analysis and explains save first", async () => 
   await mount(); edit("purpose", "尚未保存");
   assert.equal((button("开始分析") as HTMLButtonElement).disabled, true); assert.ok(screen.getByText("请先保存原文，再开始分析。"));
 });
-test("workflow mode never exposes analysis", async () => {
+test("workflow mode exposes saved-form analysis", async () => {
   stored.form = require("./workflow-cards/workflow-form-model").emptyWorkflowForm(); await mount(true);
-  assert.equal(screen.queryByText("AI 辅助分析"), null); assert.equal(screen.queryByRole("button", { name: "开始分析" }), null);
+  assert.ok(screen.getByText("AI 辅助分析")); assert.ok(screen.getByRole("button", { name: "开始分析" }));
 });
 test("empty optional fields skip calls and never claim AI found no problems", async () => {
   await analysisMount({ checks: "", steps: "", basis: "", notes: "" }); await click("开始分析");

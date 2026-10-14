@@ -1,0 +1,24 @@
+test_actual_delete_rechecks_new_reference_and_other_file_continues (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_actual_delete_rechecks_new_reference_and_other_file_continues) ... ok
+test_admin_can_move_to_foreign_writable_folder (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_admin_can_move_to_foreign_writable_folder) ... ok
+test_admin_owner_other_member_and_viewer_matrix (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_admin_owner_other_member_and_viewer_matrix) ... ok
+test_content_publish_managed_asset_blocks (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_content_publish_managed_asset_blocks) ... ok
+test_data_source_binding_blocks (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_data_source_binding_blocks) ... ok
+test_deleted_missing_and_private_files_are_not_delete_candidates (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_deleted_missing_and_private_files_are_not_delete_candidates) ... ok
+test_department_shared_file_is_readable_but_non_owner_cannot_write (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_department_shared_file_is_readable_but_non_owner_cannot_write) ... ok
+test_draft_enabled_kb_binding_blocks_and_disabled_binding_does_not (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_draft_enabled_kb_binding_blocks_and_disabled_binding_does_not) ... ok
+test_frozen_workflow_scope_blocks_after_live_unbind (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_frozen_workflow_scope_blocks_after_live_unbind) ... ok
+test_independent_file_requests_continue_after_failure (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_independent_file_requests_continue_after_failure) ... ok
+test_move_folder_scope_permission_and_root (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_move_folder_scope_permission_and_root) ... ok
+test_preflight_and_delete_recheck_current_state (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_preflight_and_delete_recheck_current_state) ... ok
+test_private_reference_name_and_identity_are_redacted (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_private_reference_name_and_identity_are_redacted) ... ok
+test_published_version_basis_blocks_without_live_binding (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_published_version_basis_blocks_without_live_binding) ... ok
+test_running_binding_snapshot_blocks_but_completed_history_does_not (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_running_binding_snapshot_blocks_but_completed_history_does_not) ... ok
+test_shared_reference_name_is_visible (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_shared_reference_name_is_visible) ... ok
+test_system_feature_gate_is_shared_by_check_and_writes (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_system_feature_gate_is_shared_by_check_and_writes) ... ok
+test_version_attachment_and_uploaded_bundle_asset_block (tests.unit.test_library_batch_move_delete_pg.LibraryBatchMoveDeletePgTests.test_version_attachment_and_uploaded_bundle_asset_block) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 2.089s
+
+OK
+{"host": "127.0.0.1", "port": 5432, "database": "yxdp2_libbatch_round3_ef210c3ef2374305bb189967ed44ea5a_test", "created": true, "dropped": true, "mode": "targeted", "executed": 18, "failures": 0, "errors": 0, "skipped": 0, "modules": ["tests.unit.test_library_batch_move_delete_pg"]}

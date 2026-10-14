@@ -1,0 +1,3 @@
+First-send entry DOM: existing/new pinned × Enter/click = 4 passed
+First-send draft DOM: acceptance, rejection, pre-network abort, retry ×2, duplicate guard, newer edit, unaccepted handoff passed
+Other entry DOM: new task selected Skill, ordinary new task, fresh pinned handoff = 3 passed

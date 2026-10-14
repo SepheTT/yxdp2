@@ -1,0 +1,13 @@
+✔ fixed workflow welcomes with its purpose and existing start-input labels, no unrelated examples (243.773792ms)
+✔ ordinary chat keeps general welcome and never fetches a pinned contract (12.649583ms)
+✔ permission or missing contract gives honest guidance and no generic examples (15.80175ms)
+✔ contract mismatch and late previous-skill response cannot show stale purpose or inputs (35.579416ms)
+✔ non-workflow fixed ability also uses its existing inputs and allows optional fields (16.02525ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 336.346208

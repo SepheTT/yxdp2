@@ -1,0 +1,175 @@
+{
+  "baseline": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "database": "yxdp2_libbatch_round3_5c3bba6898234c19989e4e429089ef0a_test",
+    "created": true,
+    "dropped": true,
+    "mode": "baseline",
+    "executed": 17,
+    "failures": 3,
+    "errors": 0,
+    "skipped": 0,
+    "modules": [
+      "tests.unit.test_library_batch_move_delete_pg"
+    ]
+  },
+  "targeted": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "database": "yxdp2_libbatch_round3_ef210c3ef2374305bb189967ed44ea5a_test",
+    "created": true,
+    "dropped": true,
+    "mode": "targeted",
+    "executed": 18,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "modules": [
+      "tests.unit.test_library_batch_move_delete_pg"
+    ]
+  },
+  "referenced": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "database": "yxdp2_libbatch_round3_68c459fda2314496ac4bd9403937bbca_test",
+    "created": true,
+    "dropped": true,
+    "mode": "referenced",
+    "executed": 622,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "modules": [
+      "tests.integration.test_document_source_version_pg",
+      "tests.unit.test_authoring_attachments_not_knowledge",
+      "tests.unit.test_authoring_binary_consistency_pg",
+      "tests.unit.test_authoring_form_assembler",
+      "tests.unit.test_authoring_form_upload",
+      "tests.unit.test_authoring_gaps_batch1",
+      "tests.unit.test_content_general_install",
+      "tests.unit.test_document_identity_api",
+      "tests.unit.test_document_knowledge_library_task_split",
+      "tests.unit.test_document_retrieval_boundary",
+      "tests.unit.test_external_artifact_import_link_prH",
+      "tests.unit.test_file_binding_service",
+      "tests.unit.test_general_engine",
+      "tests.unit.test_his_snapshot_import_pg",
+      "tests.unit.test_ingest_service",
+      "tests.unit.test_kb_submissions_structured_runtime_files",
+      "tests.unit.test_library_api",
+      "tests.unit.test_library_batch_doc_type",
+      "tests.unit.test_library_batch_doc_type_dom",
+      "tests.unit.test_library_batch_move_delete_dom",
+      "tests.unit.test_library_batch_move_delete_pg",
+      "tests.unit.test_library_data_tables",
+      "tests.unit.test_library_delete_references_dom",
+      "tests.unit.test_library_document_chat_service",
+      "tests.unit.test_library_file_picker_folder_list",
+      "tests.unit.test_library_lifecycle_document_knowledge_isolation",
+      "tests.unit.test_library_scripts",
+      "tests.unit.test_ocr_parse_progress",
+      "tests.unit.test_ocr_progress_frontend",
+      "tests.unit.test_patient_record_api",
+      "tests.unit.test_patient_record_m5a",
+      "tests.unit.test_skill_authoring_docs",
+      "tests.unit.test_upload_service"
+    ]
+  },
+  "frontend": {
+    "executed": 16,
+    "passed": 16,
+    "failed": 0,
+    "results": [
+      {
+        "test": "src/components/library/DocumentIdentitySection.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/DocumentParsedContentDrawer.failedTable.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/DocumentParsedContentDrawer.structureRepair.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/DocumentParsedContentDrawer.structureRepair.test.ts",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/DocumentParsedContentDrawer.untrustedTable.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/DocumentSourceVersionSection.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/FileDetailPanel.deleteReferences.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/FileDetailPanel.documentKnowledge.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/FileDetailPanel.sourceRecovery.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/FileTable.batchDocType.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/FileTable.batchMoveDelete.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/FileTable.documentKnowledge.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/FileTable.documentKnowledgeColumn.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/LibraryFilePreviewDialog.initialPage.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/UploadDialog.dom.test.tsx",
+        "exit_code": 0
+      },
+      {
+        "test": "src/components/library/document-table-matrix-editor.test.ts",
+        "exit_code": 0
+      }
+    ]
+  },
+  "tsc": {
+    "command": "tsc --noEmit --incremental false",
+    "exit_code": 0,
+    "log_empty": true
+  },
+  "cleanup": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "remaining_task_databases": [],
+    "all_dropped": true,
+    "baseline": {
+      "distinct_databases": 1,
+      "only_task_test_databases": true
+    },
+    "targeted": {
+      "distinct_databases": 1,
+      "only_task_test_databases": true
+    },
+    "referenced": {
+      "distinct_databases": 1,
+      "only_task_test_databases": true
+    }
+  },
+  "head": "42022ef518e97d427a163d7af67e952bd4bdcd2d",
+  "diff_check_exit_code": 0
+}

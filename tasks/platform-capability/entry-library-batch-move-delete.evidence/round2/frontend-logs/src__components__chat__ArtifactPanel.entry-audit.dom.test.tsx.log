@@ -1,0 +1,6 @@
+PASS denied版本加载失败可重试，空列表仅在成功返回时出现
+PASS failed版本加载失败可重试，空列表仅在成功返回时出现
+PASS 版本重试成功显示真实版本
+PASS 普通结果clipboard被拒绝明确失败，成功才显示已复制
+PASS 富结果clipboard被拒绝明确失败，成功才显示已复制
+ArtifactPanel entry audit: 5 passed, 0 failed
