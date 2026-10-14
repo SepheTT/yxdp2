@@ -1,0 +1,59 @@
+{
+  "new_versions": [],
+  "measurements": [
+    {
+      "generation_id": "544949c3a5854f78b05d102829b074d4",
+      "details": 272,
+      "fact_counts": {
+        "basic_info": 20,
+        "diagnosis": 17,
+        "lab_result": 111,
+        "medication_order": 19,
+        "procedure": 2,
+        "vital_sign": 2
+      },
+      "model_calls": 0,
+      "uncovered": 0,
+      "temporary_duplicates": 0,
+      "case_id": "C01923",
+      "version_id": "3b9cc058-7094-4d94-b234-d7e9dc79eddf",
+      "measurement": "existing_version_to_published_no_import",
+      "facts_available_seconds": 0.244,
+      "verification_seconds": 0.004,
+      "script_peak_rss_mib": 124.0
+    },
+    {
+      "generation_id": "1d44bd9c04ae4b4f925a75488939c655",
+      "details": 128754,
+      "fact_counts": {
+        "basic_info": 30,
+        "diagnosis": 23,
+        "lab_result": 912,
+        "medication_order": 257,
+        "procedure": 1,
+        "vital_sign": 2
+      },
+      "model_calls": 0,
+      "uncovered": 0,
+      "temporary_duplicates": 35,
+      "case_id": "C02589",
+      "version_id": "5d9a8e1a-d759-48f0-a8b6-15d53c12243e",
+      "measurement": "existing_version_to_published_no_import",
+      "facts_available_seconds": 64.665,
+      "verification_seconds": 0.035,
+      "script_peak_rss_mib": 3610.1
+    }
+  ],
+  "median_import_attempted": true,
+  "actor_id": "01ed1f6c-8f9f-4363-9663-fc17bbbaf1b1",
+  "idempotency_key": "his-structured-resumed-3f2b3a9fdd2f492d91f001936322dff9",
+  "median_import_result": {
+    "operation_id": "def652a7-51cd-4025-930c-903e9a7e0689",
+    "status": "failed",
+    "error_code": "HIS_READ_FAILED",
+    "version_id": null,
+    "reason": "HIS_READ_FAILED; configured shared storage is outside sandbox writable roots; no retry; underlying exception was not retained"
+  },
+  "retained_large_version_status": "active",
+  "historical_measurements_file": "tasks/platform-capability/his-structured-timing-2026-10-14.json"
+}
