@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,17 @@ export function SectionFields({ form, onChange, basis, checks, disabled, stepsSl
 }) {
   const [example, setExample] = useState<FieldKey | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [copyNotice, setCopyNotice] = useState<{ field: FieldKey; text: string } | null>(null);
+  const copiedField = useRef<FieldKey | null>(null);
+  function copyExample(field: FieldKey, text: string) {
+    if (disabled) return;
+    const original = form[field];
+    const append = original.length > 0;
+    onChange(field, append ? `${original}\n\n${text}` : text);
+    setCopyNotice({ field, text: append ? "已追加到末尾，请按本院情况修改" : "已填入这一栏，请按本院情况修改" });
+    copiedField.current = field;
+    setExample(null);
+  }
   return <>
     {sections.map((section, index) => section.key === "steps" && stepsSlot ? <div key={section.key} className="min-w-0 space-y-4">
       <div className="flex justify-end"><Button size="sm" variant="ghost" onClick={() => setExample("steps")} aria-label="流程步骤看例子">看例子 · 各步做什么与交接</Button></div>
@@ -42,11 +53,19 @@ export function SectionFields({ form, onChange, basis, checks, disabled, stepsSl
           }} />
         {section.key === "checks" && checks}
         {section.key === "basis" && basis}
+        {copyNotice?.field === section.key && <p role="status" className="text-sm text-muted-foreground">{copyNotice.text}</p>}
         {analysis && <div className="min-w-0 xl:col-span-2"><AnnotationList field={section.key} value={form[section.key]} state={analysis} selected={selected} onSelect={setSelected} /></div>}
       </CardContent>
     </Card>)}
     <Dialog open={example !== null} onOpenChange={open => { if (!open) setExample(null); }}>
-      <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-3xl" onCloseAutoFocus={event => {
+        if (copiedField.current) {
+          event.preventDefault();
+          const field = document.getElementById(`form-${copiedField.current}`) as HTMLTextAreaElement | null;
+          field?.focus(); field?.setSelectionRange(field.value.length, field.value.length);
+          copiedField.current = null;
+        }
+      }}>
         <DialogHeader><DialogTitle>看例子 · {sections.find(s => s.key === example)?.title}</DialogTitle>
           <DialogDescription>{exampleNotice}</DialogDescription></DialogHeader>
         {example && <Tabs defaultValue={defaultExampleGroup(form)} className="min-w-0">
@@ -60,7 +79,9 @@ export function SectionFields({ form, onChange, basis, checks, disabled, stepsSl
                   <TabsTrigger className="min-w-0 flex-1 basis-48 whitespace-normal px-2" key={item.title} value={item.title}>{item.title}</TabsTrigger>)}</TabsList>
                 {items.map(item => <TabsContent key={item.title} value={item.title}>
                   {group.key === "workflow" && <p className="mb-2 text-sm text-muted-foreground">流程写法参考：用途、开始输入、各步做什么与交接、最终结果、注意事项；各步需选择可用的已发布能力。</p>}
+                  {example === "steps" && stepsSlot && <p className="mb-2 text-sm text-muted-foreground">这里的例子仅供参考：流程的步骤请在下方步骤卡片中选择能力、连接交接结果。</p>}
                   <p className="whitespace-pre-wrap break-words rounded-md bg-secondary p-4 text-sm leading-7">{item.fields[example]}</p>
+                  {!disabled && !(example === "steps" && stepsSlot) && <Button type="button" className="mt-3" onClick={() => copyExample(example, item.fields[example])}>复制到这一栏</Button>}
                 </TabsContent>)}
               </Tabs>
             </TabsContent>;
