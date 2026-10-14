@@ -33,8 +33,8 @@ function mock(path: string, exports: object) {
 mock("next/link", { __esModule: true, default: React.forwardRef<HTMLAnchorElement, React.ComponentProps<"a">>(
   ({ children, ...props }, ref) => <a ref={ref} {...props}>{children}</a>,
 ) });
-mock("@/components/layout/header", { Header: () => <header /> });
-mock("@/components/review-detail/ReviewDetailPageView", { ReviewDetailPageView: ({runControls}: any) => <div data-testid="case-detail">{runControls}</div> });
+mock("@/components/layout/header", { Header: ({breadcrumbs}: any) => <header aria-label="面包屑">{breadcrumbs.map((b:any,i:number)=><a key={i} href={b.href}>{b.label}</a>)}</header> });
+mock("@/components/review-detail/ReviewDetailPageView", { ReviewDetailPageView: ({runControls,breadcrumbs}: any) => <div data-testid="case-detail"><nav aria-label="面包屑">{breadcrumbs.map((b:any,i:number)=><a key={i} href={b.href}>{b.label}</a>)}</nav>{runControls}</div> });
 mock("@/components/skill-run/ChartQc0603ResultPanel", { ChartQc0603ResultPanel: () => <div /> });
 
 const batchDetail = batchDetailFixture as SkillRunDetail;
@@ -130,6 +130,7 @@ async function tableCase(enabled: boolean) {
   assert.ok(view.getByRole("heading", { name: "按科室" }));
   assert.ok(view.getByRole("heading", { name: "按医生工号（原表值）" }));
   assert.equal(view.queryByTestId("batch-check-summary"), null);
+  assert.match(view.getByLabelText('面包屑').textContent||'',/运行记录/);
   assert.deepEqual(reads, [{ kind: "table", runId: detail.run_id }]);
   fireEvent.click(view.getByRole("button", { name: "下载 Excel" }));
   await waitFor(() => assert.equal(downloads.length, 1));
@@ -146,6 +147,7 @@ async function ordinaryCase(enabled: boolean) {
   if (enabled) await waitFor(() => assert.ok(view.queryByTestId("run-workbench-shell")));
   else assert.equal(view.queryByTestId("run-workbench-shell"), null);
   assert.equal(view.queryByTestId("batch-check-summary"), null);
+  assert.match(view.getByLabelText('面包屑').textContent||'',/运行记录/);
   assert.equal(view.queryByTestId("table-review-summary"), null);
   assert.deepEqual(reads, []);
   cleanup();
@@ -216,8 +218,15 @@ void (async () => {
   const view = render(<SkillRunDetailPage runId={detail.run_id} />);
   await waitFor(() => assert.ok(view.queryByTestId("case-detail")));
   assert.equal(view.queryByTestId("batch-check-summary"), null);
+  assert.match(view.getByLabelText('面包屑').textContent||'',/运行记录/);
   assert.ok(view.getByRole("region", {name:"运行操作"}));
   cleanup();
+  for(const [returnTo,label] of [['/skill-runs','运行记录'],['/my-skills','我的能力'],['/chat/synthetic','任务'],['/scheduled-tasks','定时任务']]){
+    window.history.replaceState(null,'',`/skill-runs/fixture?returnTo=${encodeURIComponent(returnTo)}`);
+    const crumbs=render(<SkillRunDetailPage runId={detail.run_id}/>);
+    await waitFor(()=>assert.ok(crumbs.queryByTestId('case-detail')));
+    assert.match(crumbs.getByLabelText('面包屑').textContent||'',new RegExp(label));cleanup();
+  }
   console.log("PASS case run: existing case detail retained");
   console.log("SkillRunDetailPage summary DOM: 12 scenarios passed");
 })().catch((error) => { cleanup(); console.error(error); process.exitCode = 1; });

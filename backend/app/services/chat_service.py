@@ -200,6 +200,22 @@ def create_session(
     }
 
 
+def patient_record_session_titles(conn, items):
+    """Display legacy default titles without rewriting history or custom titles."""
+    import re
+    from app.services.patient_record_chat import patient_record_chat_title
+    ids = [item['session_id'] for item in items if item.get('session_type') == 'patient_record'
+           and re.fullmatch(r'病历 · 第 \d+ 版', item.get('title') or '')]
+    if not ids:
+        return items
+    rows = fetch_all(conn, """SELECT b.session_id,e.encounter_id,e.encounter_time,v.upload_sequence
+        FROM chat_patient_record_bindings b JOIN encounters e ON e.encounter_id=b.encounter_id
+        JOIN encounter_versions v ON v.version_id=b.version_id
+        WHERE b.session_id=ANY(%s) AND b.is_bound IS TRUE""", (ids,))
+    titles = {row['session_id']: patient_record_chat_title(row, row) for row in rows}
+    return [{**item, 'title': titles.get(item['session_id'], item['title'])} for item in items]
+
+
 def list_sessions(
     conn,
     user_id: str = "default",
@@ -237,7 +253,7 @@ def list_sessions(
         """,
         (user_id, limit, offset),
     )
-    return {"items": items, "total": total}
+    return {"items": patient_record_session_titles(conn, items), "total": total}
 
 
 def _search_sessions(conn, *, user_id: str, q: str, limit: int, current_user: Any) -> dict[str, Any]:
@@ -298,7 +314,7 @@ def _search_sessions(conn, *, user_id: str, q: str, limit: int, current_user: An
         if len(rows) < limit + 1:
             break
         offset += len(rows)
-    return {"items": items[:limit], "total": min(len(items), limit), "has_more": len(items) > limit}
+    return {"items": patient_record_session_titles(conn, items[:limit]), "total": min(len(items), limit), "has_more": len(items) > limit}
 
 
 def get_session(conn, session_id: str) -> Optional[dict[str, Any]]:
