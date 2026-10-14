@@ -209,7 +209,7 @@ export default function ReleasesPage(): JSX.Element {
                 <Button asChild variant="outline">
                   <Link href="/skill-assets">
                     <PackageCheck className="mr-2 size-4" />
-                    Skill 资产
+                    内容发布
                   </Link>
                 </Button>
               </div>

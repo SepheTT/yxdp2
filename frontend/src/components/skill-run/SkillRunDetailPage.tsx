@@ -1,5 +1,7 @@
 "use client";
 
+import { RunControls } from "./RunControls";
+import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 import { RunWarningContent } from "./RunWarningContent";
 import { patientRecordReportText } from "@/lib/patient-record-report";
 
@@ -561,11 +563,13 @@ function FactsPane({
 }
 
 function ChartQc0603SkillRunDetailView({
+  controls,
   detail,
   events,
   refreshing,
   onRefresh,
 }: {
+  controls: React.ReactNode;
   detail: SkillRunDetail;
   events: SkillRunProgressEvent[];
   refreshing: boolean;
@@ -587,6 +591,7 @@ function ChartQc0603SkillRunDetailView({
     <>
       <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
       <Main>
+        {controls}
         <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
           <Card>
             <CardHeader className="pb-4">
@@ -646,11 +651,13 @@ function ChartQc0603SkillRunDetailView({
 }
 
 function GeneralSkillRunDetailView({
+  controls,
   detail,
   events,
   refreshing,
   onRefresh,
 }: {
+  controls: React.ReactNode;
   detail: SkillRunDetail;
   events: SkillRunProgressEvent[];
   refreshing: boolean;
@@ -689,6 +696,7 @@ function GeneralSkillRunDetailView({
     <>
       <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
       <Main>
+        {controls}
         <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
           <Card>
             <CardHeader className="pb-4">
@@ -876,6 +884,7 @@ function GeneralSkillRunDetailView({
 }
 
 function GeneralRunWorkbenchView({
+  controls,
   detail,
   events,
   refreshing,
@@ -883,6 +892,7 @@ function GeneralRunWorkbenchView({
   technicalAccess,
   eventCount,
 }: {
+  controls: React.ReactNode;
   detail: SkillRunDetail;
   events: SkillRunProgressEvent[];
   refreshing: boolean;
@@ -904,6 +914,7 @@ function GeneralRunWorkbenchView({
     <>
       <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
       <Main>
+        {controls}
         <div className="mx-auto max-w-[1180px]">
           <RunWorkbenchShell
             title={isWorkflow ? "工作流运行" : "能力运行"}
@@ -1000,7 +1011,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
     return () => window.clearInterval(timer);
   }, [detail, load]);
 
-  const caseRetryHref = useCallback((nextRunId: string) => `/skill-runs/${nextRunId}`, []);
+  const caseRetryHref = useCallback((nextRunId: string) => skillRunDetailHref(nextRunId, new URLSearchParams(window.location.search).get("returnTo") || new URLSearchParams(window.location.search).get("return_to") || "/skill-runs"), []);
   const caseBreadcrumbs = useMemo(() => DEFAULT_BREADCRUMBS, []);
 
   if (loading) {
@@ -1030,10 +1041,12 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
     );
   }
 
+  const controls = <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} />;
   const chartQc0603 = chartQc0603Result(detail);
   if (detail.runner_scope === "case" && chartQc0603) {
     return (
       <ChartQc0603SkillRunDetailView
+        controls={controls}
         detail={detail}
         events={events}
         refreshing={refreshing}
@@ -1047,6 +1060,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   if (detail.runner_scope === "case") {
     return (
       <ReviewDetailPageView
+        runControls={controls}
         runId={runId}
         breadcrumbs={caseBreadcrumbs}
         buildRetryHref={caseRetryHref}
@@ -1061,6 +1075,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   if (executionViewEnabled || tableReview || batchCheck) {
     return (
       <GeneralRunWorkbenchView
+        controls={controls}
         detail={detail}
         events={events}
         refreshing={refreshing}
@@ -1075,6 +1090,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
 
   return (
     <GeneralSkillRunDetailView
+        controls={controls}
       detail={detail}
       events={events}
       refreshing={refreshing}

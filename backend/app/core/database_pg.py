@@ -4170,6 +4170,7 @@ chat_sessions = Table(
     ),
     Index("idx_chat_sessions_user", "user_id"),
     Index("idx_chat_sessions_updated", "updated_at"),
+    Index("idx_chat_sessions_owner_visible_updated", "user_id", "status", "updated_at"),
 )
 
 # M1: immutable chat version bindings and exact returned-content receipts.
@@ -5349,6 +5350,7 @@ def init_pg_tables() -> None:
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        "CREATE INDEX IF NOT EXISTS idx_chat_sessions_owner_visible_updated ON chat_sessions(user_id,status,updated_at)",
         "ALTER TABLE agent_run_bindings ADD COLUMN IF NOT EXISTS terminal_confirmed_at TIMESTAMPTZ",
         "ALTER TABLE llm_model_registry ADD COLUMN IF NOT EXISTS model_capacity JSONB",
         """UPDATE llm_model_registry SET model_capacity = jsonb_build_object(

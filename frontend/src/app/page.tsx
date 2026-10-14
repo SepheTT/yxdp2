@@ -1,4 +1,5 @@
 "use client";
+import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -215,7 +216,7 @@ export default function HomePage() {
                 return (
                 <Link
                   key={item.run_id}
-                  href={`/skill-runs/${item.run_id}`}
+                  href={skillRunDetailHref(item.run_id, "/")}
                   className="flex items-center gap-[12px] px-[20px] py-[13px] transition-colors hover:bg-surface-hover"
                 >
                   <div className="flex-1 min-w-0">

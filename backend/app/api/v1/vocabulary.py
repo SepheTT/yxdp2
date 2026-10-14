@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, File
 from psycopg.errors import UniqueViolation
 from app.api.deps import get_current_user, get_db
 from app.schemas.common import ok
-from app.schemas.vocabulary import HospitalRequest, HospitalEditRequest, DraftRequest, BatchRequest, PublishRequest
+from app.schemas.vocabulary import HospitalRequest, HospitalEditRequest, DraftRequest, BatchRequest, PublishRequest, ImportConfirmRequest
+from app.services import vocabulary_io
 from app.services import vocabulary_admin as service, terminology_store as store
 
 router = APIRouter(prefix='/vocabulary', tags=['vocabulary'])
@@ -57,3 +58,30 @@ def batch(request: BatchRequest, conn=Depends(get_db), user=Depends(get_current_
 @router.post('/scopes/{scope_id}/publish')
 def publish(scope_id: str, request: PublishRequest, conn=Depends(get_db), user=Depends(get_current_user)):
     return invoke(service.publish, conn, scope_id, request.revision, request.draft_hash, user.user_id)
+
+@router.get('/scopes/{scope_id}/export')
+def export_scope(scope_id: str, format: str = Query('xlsx', pattern='^(xlsx|csv)$'), conn=Depends(get_db), user=Depends(get_current_user)):
+    try:
+        data = vocabulary_io.export(conn, scope_id, user.user_id, format)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return Response(data, media_type='text/csv; charset=utf-8' if format == 'csv' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Cache-Control': 'private, no-store', 'Content-Disposition': f'attachment; filename="vocabulary.{format}"'})
+
+@router.post('/scopes/{scope_id}/import/preview')
+async def preview_import(scope_id: str, response: Response, file: UploadFile = File(...), conn=Depends(get_db), user=Depends(get_current_user)):
+    service.reviewer(conn, user.user_id)
+    no_cache(response)
+    try:
+        content = await file.read(vocabulary_io.MAX_BYTES + 1)
+        rows = vocabulary_io.parse_file(file.filename or '', content)
+        return invoke(vocabulary_io.preview, conn, scope_id, rows, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    finally:
+        await file.close()
+
+@router.post('/scopes/{scope_id}/import/confirm')
+def confirm_import(scope_id: str, request: ImportConfirmRequest, response: Response, conn=Depends(get_db), user=Depends(get_current_user)):
+    no_cache(response)
+    return invoke(vocabulary_io.confirm, conn, scope_id, request, user.user_id)
