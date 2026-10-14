@@ -39,12 +39,11 @@ class NarrativeExtractionPGTests(legacy.HisFactsPGTests):
             gid=store.schedule(c,v)
             works=c.execute('SELECT input_json FROM encounter_fact_work_items WHERE generation_id=%s',(gid,)).fetchall()
             kinds=[json.loads(w['input_json'])['kind'] for w in works]
-            self.assertIn('text',kinds);self.assertNotIn('his_deferred',kinds)
+            self.assertEqual(kinds,[])  # v2 publishes deterministic facts without model jobs.
             self.assertEqual(indexes.schedule_version(c,v['version_id']),v['version_id'])
         with patch.object(store,'call_model',side_effect=self.model) as call:
             self.drain(gid)
-            self.assertEqual({a.args[0] for a in call.call_args_list},{x[0] for x in models.FACT_GROUPS})
-            self.assertTrue(all('年龄' in a.args[1]['units'][0]['text'] for a in call.call_args_list))
+            call.assert_not_called()
         result=self.client().get(self.endpoint(v).replace('organize-narrative','summary')).json()['data']
         self.assertEqual(result['narrative_status'],'complete')
         self.assertEqual(result['dimensions']['basic_info']['count'],1)

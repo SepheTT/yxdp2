@@ -2998,6 +2998,9 @@ export type PatientRecordFact = {
   fact_id: string; dimension: PatientRecordDimension;
   fields: Record<string, string | null>; normalized: Record<string, string>;
   quality: "confirmed" | "needs_review"; combination_unclear: boolean;
+  missing_fields?: Record<string, string>;
+  his_metadata?: Record<string, unknown>;
+  his_mapping?: string;
   sources: PatientRecordFactSource[];
   timeline?: { group_key: [string, string] | null; time: string | null; unknown_time: boolean };
 };
@@ -3009,6 +3012,7 @@ export type PatientRecordFactsSummary = {
   source_kind?: "pdf" | "mda_medcase"; processing_mode?: "readable_only" | "full";
   narrative_status?: "not_started" | "running" | "complete" | "partial";
   can_organize_narrative?: boolean;
+  coverage?: { missing_sections?: Record<string, string> } | null;
   medications?: {
     generation_id: string;
     items: PatientRecordHisMedication[]; unresolved_items: PatientRecordHisMedication[]; excluded_items: PatientRecordHisMedication[];

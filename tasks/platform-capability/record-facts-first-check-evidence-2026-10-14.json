@@ -1,0 +1,2438 @@
+{
+  "runs": [
+    {
+      "run_id": "c7796212-8ce4-42c6-872b-59c0121cd170",
+      "status": "success",
+      "duration_ms": 75082,
+      "skill_version_id": "f0f88c90-baaa-42c7-84ad-582da74d57c4",
+      "binding": {
+        "encounter_id": "92c20642-c4de-40d4-ad2b-a904c1d168d3",
+        "version_id": "6ea3cfa0-8ce0-48b3-a92b-de17d1631d59",
+        "parse_run_id": "6d93a2b6-a3bc-4ef4-8091-4b3be612853c",
+        "generation_id": "5aab193e7cb9440881a241c3f2d7006b",
+        "structure_id": "b6029df582214767a2a8f60aef67fa10"
+      },
+      "totals": {
+        "calls": 5,
+        "prompt_tokens": 289499,
+        "completion_tokens": 5993,
+        "cached_prompt_tokens": 162176,
+        "model_ms": 67660
+      },
+      "calls": [
+        {
+          "audit_call_id": "llma_703d822fb2d74942bc063c6ce7beba0d",
+          "logical_call_id": "llml_9ee70907156a4b7f80151444fd44d08d",
+          "retry_index": 0,
+          "model_name": "qwen3.8-27b",
+          "task_name": "patient_record_skill_run",
+          "prompt_tokens": 52609,
+          "completion_tokens": 90,
+          "cached_prompt_tokens": 0,
+          "elapsed_ms": 8101,
+          "status_code": 200
+        },
+        {
+          "audit_call_id": "llma_95662c81fe544d8bb34be7dc7d826e27",
+          "logical_call_id": "llml_87ce7df5e10a45ccb96489ba2ebb67bb",
+          "retry_index": 0,
+          "model_name": "qwen3.8-27b",
+          "task_name": "patient_record_skill_run",
+          "prompt_tokens": 54545,
+          "completion_tokens": 44,
+          "cached_prompt_tokens": 51584,
+          "elapsed_ms": 1741,
+          "status_code": 200
+        },
+        {
+          "audit_call_id": "llma_b7c8d50d87c34c74a5318316811f2f97",
+          "logical_call_id": "llml_b12c1b18b9474d3c84f9d9ea904a69d8",
+          "retry_index": 0,
+          "model_name": "qwen3.8-27b",
+          "task_name": "patient_record_skill_run",
+          "prompt_tokens": 58623,
+          "completion_tokens": 63,
+          "cached_prompt_tokens": 53248,
+          "elapsed_ms": 1947,
+          "status_code": 200
+        },
+        {
+          "audit_call_id": "llma_696722f29a5f4870b41175ee6c7f03d6",
+          "logical_call_id": "llml_d08cf5749517442cbf7ad512ded35537",
+          "retry_index": 0,
+          "model_name": "qwen3.8-27b",
+          "task_name": "patient_record_skill_run",
+          "prompt_tokens": 62888,
+          "completion_tokens": 62,
+          "cached_prompt_tokens": 57344,
+          "elapsed_ms": 1995,
+          "status_code": 200
+        },
+        {
+          "audit_call_id": "llma_f6e99f0c6aa049e2b2f9879b8b49bff1",
+          "logical_call_id": "llml_5100ba99fea948aeaf67cbef74c0a6bb",
+          "retry_index": 0,
+          "model_name": "qwen3.8-27b",
+          "task_name": "patient_record_skill_run",
+          "prompt_tokens": 60834,
+          "completion_tokens": 5734,
+          "cached_prompt_tokens": 0,
+          "elapsed_ms": 53876,
+          "status_code": 200
+        }
+      ],
+      "report": {
+        "analysis_completion": "partial",
+        "ledger_status": "partial",
+        "record_evidence_status": "partial",
+        "basis_status": "unverified"
+      },
+      "ledger_count": 21,
+      "ledger_verdicts": {
+        "not_checked": 21
+      },
+      "issues": [
+        {
+          "issue_id": "I1",
+          "fact_ids": [
+            "procedures_1-0",
+            "basics_0-7",
+            "basics_90-14"
+          ],
+          "record_evidence_status": "partial",
+          "basis_status": "source_verified",
+          "evidence_floor_verdict": "需人工"
+        },
+        {
+          "issue_id": "I2",
+          "fact_ids": [
+            "procedures_5-1"
+          ],
+          "record_evidence_status": "partial",
+          "basis_status": "not_found",
+          "evidence_floor_verdict": "需人工"
+        }
+      ],
+      "engineering": {
+        "receipts": 110,
+        "cross_identity_count": 0,
+        "accepted_record_refs": [
+          {
+            "fact_id": "procedures_1-0",
+            "source_ref": "8b6dd754-0508-48cd-90c3-d1597ea0f359",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "procedures_5-1",
+            "source_ref": "648a23ac-eaa2-4b63-9f74-5b2a920a5fac",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "procedures_8-4",
+            "source_ref": "fc2463fe-8190-49f4-847a-cf620dc9fee7",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "procedures_8-4",
+            "source_ref": "a6dc22a3-9553-49a3-9c0c-8d07dc5c96c3",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "basics_0-7",
+            "source_ref": "a00c3de8-54df-4e5d-86d2-b6b2675bd5ec",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "basics_0-7",
+            "source_ref": "af3543e4-9279-422f-895e-7e1c8e5bb97e",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "basics_0-4",
+            "source_ref": "ef637714-2ae1-4142-b9f9-ecbe041c5288",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "basics_90-14",
+            "source_ref": "5035ad7e-56d4-4464-882f-214f9b2ac3b1",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_03c4875735abdd8481ebb834",
+            "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_61fe18747d06dac3d8a6df7e",
+            "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_0f28a49ebceef1811307c724",
+            "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_9c77efd2c4f6e82c27c1b92d",
+            "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_35351701b519ff23107131cc",
+            "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_ada2720c69806a0972811bca",
+            "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_8d0bb090d06b403f6035383e",
+            "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_ab619c60ba9d21d076cfdfa1",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_5e60f59b9a8ecbef33509cba",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_68dff898f254869cf1105c0b",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_de724a724b39c8535c0b6a3e",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_141ccc3732c3ce2ba95bcd07",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_e0b4f48bcd0316b451ad5d04",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_a0036b9ecf4286a6c7d81e5a",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_205d6bdc39c2e1a9724d85c6",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_f91ee1d2ab37cbb0bef08b6d",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_1cb2a0ce7f8559c78a69f37b",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_542bae4c96de3483d942b94b",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_c969b48ba6b6987428a6795c",
+            "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_d3c67c85fa33453eba167f93",
+            "source_ref": "68f9bf7f-f342-4c8d-b446-517747ffbf82",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_71c852beb506ad822169ad5f",
+            "source_ref": "68f9bf7f-f342-4c8d-b446-517747ffbf82",
+            "literal_and_identity": true,
+            "actually_sent": true
+          }
+        ],
+        "accepted_basis_checks": [
+          {
+            "source_ref": "src4-0a5d2cc56528",
+            "actual_delivery": true,
+            "same_run": true,
+            "seal_valid": true
+          },
+          {
+            "source_ref": "src1-0a5d2cc56528",
+            "actual_delivery": true,
+            "same_run": true,
+            "seal_valid": true
+          }
+        ],
+        "accepted_basis_refs": [
+          {
+            "source_ref": "src4-0a5d2cc56528",
+            "origin_run_id": "c7796212-8ce4-42c6-872b-59c0121cd170",
+            "source_kind": "kb",
+            "channel": null,
+            "runtime_owner": "tool_runtime",
+            "sent_ranges": null
+          },
+          {
+            "source_ref": "src1-0a5d2cc56528",
+            "origin_run_id": "c7796212-8ce4-42c6-872b-59c0121cd170",
+            "source_kind": "kb",
+            "channel": null,
+            "runtime_owner": "tool_runtime",
+            "sent_ranges": null
+          }
+        ],
+        "record_refs_in_basis": 0
+      },
+      "steps": [
+        {
+          "index": 0,
+          "step": 1,
+          "tool": "patient_record_read_original",
+          "duration_ms": 21
+        },
+        {
+          "index": 1,
+          "step": 2,
+          "tool": "patient_record_search",
+          "duration_ms": 565
+        },
+        {
+          "index": 2,
+          "step": 3,
+          "tool": "patient_record_read_original",
+          "duration_ms": 42
+        },
+        {
+          "index": 3,
+          "step": 4,
+          "tool": "patient_record_read_original",
+          "duration_ms": 28
+        },
+        {
+          "index": 4,
+          "step": null,
+          "tool": "tool_loop_finalize",
+          "reason": "cumulative_input_cap",
+          "input_tokens_before": 64250,
+          "input_tokens_after": 64250,
+          "runtime_limits": {
+            "schema_version": "runtime-limits/v1",
+            "S": 100000,
+            "O": 16384,
+            "capacity_source": "runtime-limits-audit:2026-10-09; L7 56643 pass/113242 fail",
+            "route": "record",
+            "checks": [],
+            "check_count": 0,
+            "object_count": 1,
+            "concurrency": 1,
+            "item_seconds": 900,
+            "T": 1500,
+            "C": 360000,
+            "p95_seconds": 69.65,
+            "calls_per_check": 2,
+            "calibration": "audit per-HTTP-call p95; calls_per_check is a conservative reservation, not a measured per-check distribution",
+            "formula": "item=clamp(120+max(1,checks)*calls*p95*1.25,route_floor,7200); T=min(432600,ceil(max(1,objects)/concurrency)*item+600); C=clamp(max(1,objects)*ceil(max(1,checks)*calls*prompt_p95*1.25+60000),360000,12000000)",
+            "model_name": "qwen3.8-27b",
+            "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+            "config_version": 57,
+            "cumulative_input_limit_enabled": true
+          },
+          "cumulative_input_estimated": 245925
+        },
+        {
+          "index": 5,
+          "step": "record_initial_input_composition",
+          "tool": null,
+          "material_blocks": [
+            {
+              "block_id": "record.procedures",
+              "chars": 4838
+            },
+            {
+              "block_id": "record.medications",
+              "chars": 42527
+            },
+            {
+              "block_id": "record.basics",
+              "chars": 4867
+            },
+            {
+              "block_id": "record.diagnoses",
+              "chars": 5439
+            },
+            {
+              "block_id": "knowledge.topic_search",
+              "chars": 5148
+            },
+            {
+              "block_id": "record.original_pages",
+              "chars": 15663
+            }
+          ],
+          "catalogue_chars": 10945,
+          "prompt_chars": 6511,
+          "user_input_chars": 27,
+          "tool_schema_chars": 6480,
+          "model_message_chars": 89563
+        },
+        {
+          "index": 6,
+          "step": "material_prefetch",
+          "tool": null,
+          "expected_complete": true,
+          "resource_snapshot": {
+            "encounter_id": "92c20642-c4de-40d4-ad2b-a904c1d168d3",
+            "version_id": "6ea3cfa0-8ce0-48b3-a92b-de17d1631d59",
+            "parse_run_id": "6d93a2b6-a3bc-4ef4-8091-4b3be612853c"
+          },
+          "blocks": [
+            {
+              "block_id": "record.procedures",
+              "coverage": {
+                "expected_count": 24,
+                "delivered_count": 3,
+                "pending_count": 21
+              }
+            },
+            {
+              "block_id": "record.medications",
+              "coverage": {
+                "expected_count": 21,
+                "delivered_count": 21,
+                "pending_count": 0,
+                "expected_complete": true
+              }
+            },
+            {
+              "block_id": "record.basics",
+              "coverage": {
+                "expected_count": 7,
+                "delivered_count": 3,
+                "pending_count": 4
+              }
+            },
+            {
+              "block_id": "record.diagnoses",
+              "coverage": {
+                "expected_count": 48,
+                "delivered_count": 4,
+                "pending_count": 44
+              }
+            },
+            {
+              "block_id": "knowledge.topic_search",
+              "coverage": {
+                "expected_count": 9,
+                "delivered_count": 9,
+                "pending_count": 0
+              }
+            },
+            {
+              "block_id": "record.original_pages",
+              "coverage": {
+                "expected_count": 72,
+                "delivered_count": 20,
+                "pending_count": 52
+              }
+            }
+          ],
+          "expected_entry_ids": [
+            "03c4875735abdd8481ebb834",
+            "61fe18747d06dac3d8a6df7e",
+            "0f28a49ebceef1811307c724",
+            "9c77efd2c4f6e82c27c1b92d",
+            "35351701b519ff23107131cc",
+            "ada2720c69806a0972811bca",
+            "8d0bb090d06b403f6035383e",
+            "ab619c60ba9d21d076cfdfa1",
+            "5e60f59b9a8ecbef33509cba",
+            "68dff898f254869cf1105c0b",
+            "de724a724b39c8535c0b6a3e",
+            "141ccc3732c3ce2ba95bcd07",
+            "e0b4f48bcd0316b451ad5d04",
+            "a0036b9ecf4286a6c7d81e5a",
+            "205d6bdc39c2e1a9724d85c6",
+            "f91ee1d2ab37cbb0bef08b6d",
+            "1cb2a0ce7f8559c78a69f37b",
+            "542bae4c96de3483d942b94b",
+            "c969b48ba6b6987428a6795c",
+            "d3c67c85fa33453eba167f93",
+            "71c852beb506ad822169ad5f"
+          ],
+          "fact_ids": [],
+          "record_ranges": []
+        },
+        {
+          "index": 7,
+          "step": "material_object_snapshot",
+          "tool": null,
+          "resource_snapshot": {
+            "encounter_id": "92c20642-c4de-40d4-ad2b-a904c1d168d3",
+            "version_id": "6ea3cfa0-8ce0-48b3-a92b-de17d1631d59",
+            "parse_run_id": "6d93a2b6-a3bc-4ef4-8091-4b3be612853c"
+          }
+        },
+        {
+          "index": 8,
+          "step": "record_loop_budget",
+          "tool": null,
+          "max_input": 100000,
+          "max_attempts": 8,
+          "max_total_input": 360000
+        },
+        {
+          "index": 9,
+          "step": "material_model_delivery",
+          "tool": null,
+          "blocks": [
+            {
+              "block_id": "record.procedures",
+              "coverage": {
+                "expected_count": 24,
+                "delivered_count": 3,
+                "pending_count": 21
+              }
+            },
+            {
+              "block_id": "record.medications",
+              "coverage": {
+                "expected_count": 21,
+                "delivered_count": 21,
+                "pending_count": 0,
+                "expected_complete": true
+              }
+            },
+            {
+              "block_id": "record.basics",
+              "coverage": {
+                "expected_count": 7,
+                "delivered_count": 3,
+                "pending_count": 4
+              }
+            },
+            {
+              "block_id": "record.diagnoses",
+              "coverage": {
+                "expected_count": 48,
+                "delivered_count": 4,
+                "pending_count": 44
+              }
+            },
+            {
+              "block_id": "knowledge.topic_search",
+              "coverage": {
+                "expected_count": 9,
+                "delivered_count": 9,
+                "pending_count": 0
+              }
+            },
+            {
+              "block_id": "record.original_pages",
+              "coverage": {
+                "expected_count": 72,
+                "delivered_count": 20,
+                "pending_count": 52
+              }
+            }
+          ],
+          "expected_entry_ids": [],
+          "fact_ids": [
+            "basics_0-4",
+            "basics_0-7",
+            "basics_90-14",
+            "diagnoses_0-0",
+            "diagnoses_5-0",
+            "diagnoses_5-2",
+            "diagnoses_8-3",
+            "m_03c4875735abdd8481ebb834",
+            "m_0f28a49ebceef1811307c724",
+            "m_141ccc3732c3ce2ba95bcd07",
+            "m_1cb2a0ce7f8559c78a69f37b",
+            "m_205d6bdc39c2e1a9724d85c6",
+            "m_35351701b519ff23107131cc",
+            "m_542bae4c96de3483d942b94b",
+            "m_5e60f59b9a8ecbef33509cba",
+            "m_61fe18747d06dac3d8a6df7e",
+            "m_68dff898f254869cf1105c0b",
+            "m_71c852beb506ad822169ad5f",
+            "m_8d0bb090d06b403f6035383e",
+            "m_9c77efd2c4f6e82c27c1b92d",
+            "m_a0036b9ecf4286a6c7d81e5a",
+            "m_ab619c60ba9d21d076cfdfa1",
+            "m_ada2720c69806a0972811bca",
+            "m_c969b48ba6b6987428a6795c",
+            "m_d3c67c85fa33453eba167f93",
+            "m_de724a724b39c8535c0b6a3e",
+            "m_e0b4f48bcd0316b451ad5d04",
+            "m_f91ee1d2ab37cbb0bef08b6d",
+            "procedures_1-0",
+            "procedures_5-1",
+            "procedures_8-4"
+          ],
+          "record_ranges": [
+            {
+              "source_ref": "8b6dd754-0508-48cd-90c3-d1597ea0f359",
+              "start": 44,
+              "end": 295
+            },
+            {
+              "source_ref": "648a23ac-eaa2-4b63-9f74-5b2a920a5fac",
+              "start": 0,
+              "end": 48
+            },
+            {
+              "source_ref": "fc2463fe-8190-49f4-847a-cf620dc9fee7",
+              "start": 0,
+              "end": 16
+            },
+            {
+              "source_ref": "a6dc22a3-9553-49a3-9c0c-8d07dc5c96c3",
+              "start": 0,
+              "end": 7
+            },
+            {
+              "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+              "start": 123,
+              "end": 366
+            },
+            {
+              "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+              "start": 175,
+              "end": 428
+            },
+            {
+              "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+              "start": 464,
+              "end": 712
+            },
+            {
+              "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+              "start": 504,
+              "end": 759
+            },
+            {
+              "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+              "start": 601,
+              "end": 853
+            },
+            {
+              "source_ref": "8d0f71e8-25e7-46a8-a93a-2111a85d8b25",
+              "start": 657,
+              "end": 861
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 418,
+              "end": 669
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 467,
+              "end": 716
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 516,
+              "end": 768
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 569,
+              "end": 815
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 616,
+              "end": 862
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 661,
+              "end": 915
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 715,
+              "end": 966
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 766,
+              "end": 1014
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 829,
+              "end": 1081
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 876,
+              "end": 1121
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 924,
+              "end": 1174
+            },
+            {
+              "source_ref": "ef28567b-4020-4470-afca-b34793723d2f",
+              "start": 969,
+              "end": 1177
+            },
+            {
+              "source_ref": "68f9bf7f-f342-4c8d-b446-517747ffbf82",
+              "start": 0,
+              "end": 289
+            },
+            {
+              "source_ref": "a00c3de8-54df-4e5d-86d2-b6b2675bd5ec",
+              "start": 0,
+              "end": 17
+            },
+            {
+              "source_ref": "af3543e4-9279-422f-895e-7e1c8e5bb97e",
+              "start": 0,
+              "end": 12
+            },
+            {
+              "source_ref": "ef637714-2ae1-4142-b9f9-ecbe041c5288",
+              "start": 0,
+              "end": 47
+            },
+            {
+              "source_ref": "5035ad7e-56d4-4464-882f-214f9b2ac3b1",
+              "start": 0,
+              "end": 187
+            },
+            {
+              "source_ref": "25b6ed72-f95c-4fa1-bc05-1264cc9e0e35",
+              "start": 0,
+              "end": 14
+            },
+            {
+              "source_ref": "6528aace-e2c7-49ce-8d00-7556086d409f",
+              "start": 0,
+              "end": 39
+            },
+            {
+              "source_ref": "1d4cb5cb-5d07-4228-bc50-4738928d3497",
+              "start": 0,
+              "end": 42
+            },
+            {
+              "source_ref": "b9ccc73d-df56-4218-b7b2-3f749c3193ba",
+              "start": 0,
+              "end": 45
+            },
+            {
+              "source_ref": "de12f6f5-d159-40eb-ab85-93c7853913dd",
+              "start": 0,
+              "end": 24
+            }
+          ]
+        },
+        {
+          "index": 10,
+          "step": "material_tool_return",
+          "tool": "patient_record_read_original"
+        },
+        {
+          "index": 11,
+          "step": "material_tool_return",
+          "tool": "patient_record_search"
+        },
+        {
+          "index": 12,
+          "step": "material_supplement_delivery",
+          "tool": "patient_record_read_original"
+        },
+        {
+          "index": 13,
+          "step": "material_supplement_delivery",
+          "tool": "patient_record_search"
+        },
+        {
+          "index": 14,
+          "step": "material_tool_return",
+          "tool": "patient_record_read_original"
+        },
+        {
+          "index": 15,
+          "step": "material_supplement_delivery",
+          "tool": "patient_record_read_original"
+        },
+        {
+          "index": 16,
+          "step": "material_tool_return",
+          "tool": "patient_record_read_original"
+        },
+        {
+          "index": 17,
+          "step": "material_supplement_delivery",
+          "tool": "patient_record_read_original"
+        },
+        {
+          "index": 18,
+          "step": "patient_record_final_model_output",
+          "tool": null,
+          "raw_output_chars": 11442,
+          "trace_truncated": false,
+          "finish_reason": "stop",
+          "usage": {
+            "completion_tokens": 5734,
+            "completion_tokens_details": {},
+            "prompt_tokens": 60834,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "text_tokens": 60834
+            },
+            "total_tokens": 66568
+          },
+          "phase": "finalize",
+          "draft": {
+            "fact_ids": [
+              "f1",
+              "procedures_1-0",
+              "procedures_5-1",
+              "procedures_8-4",
+              "basics_0-7",
+              "basics_0-4",
+              "basics_90-14",
+              "m_03c4875735abdd8481ebb834",
+              "m_61fe18747d06dac3d8a6df7e",
+              "m_0f28a49ebceef1811307c724",
+              "m_9c77efd2c4f6e82c27c1b92d",
+              "m_35351701b519ff23107131cc",
+              "m_ada2720c69806a0972811bca",
+              "m_8d0bb090d06b403f6035383e",
+              "m_ab619c60ba9d21d076cfdfa1",
+              "m_5e60f59b9a8ecbef33509cba",
+              "m_68dff898f254869cf1105c0b",
+              "m_de724a724b39c8535c0b6a3e",
+              "m_141ccc3732c3ce2ba95bcd07",
+              "m_e0b4f48bcd0316b451ad5d04",
+              "m_a0036b9ecf4286a6c7d81e5a",
+              "m_205d6bdc39c2e1a9724d85c6",
+              "m_f91ee1d2ab37cbb0bef08b6d",
+              "m_1cb2a0ce7f8559c78a69f37b",
+              "m_542bae4c96de3483d942b94b",
+              "m_c969b48ba6b6987428a6795c",
+              "m_d3c67c85fa33453eba167f93",
+              "m_71c852beb506ad822169ad5f"
+            ],
+            "issue_count": 2,
+            "ledger": [
+              {
+                "entry_id": "03c4875735abdd8481ebb834",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "61fe18747d06dac3d8a6df7e",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "0f28a49ebceef1811307c724",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "9c77efd2c4f6e82c27c1b92d",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "35351701b519ff23107131cc",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "ada2720c69806a0972811bca",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "8d0bb090d06b403f6035383e",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "ab619c60ba9d21d076cfdfa1",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "5e60f59b9a8ecbef33509cba",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "68dff898f254869cf1105c0b",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "de724a724b39c8535c0b6a3e",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "141ccc3732c3ce2ba95bcd07",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "e0b4f48bcd0316b451ad5d04",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "a0036b9ecf4286a6c7d81e5a",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "205d6bdc39c2e1a9724d85c6",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "f91ee1d2ab37cbb0bef08b6d",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "1cb2a0ce7f8559c78a69f37b",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "542bae4c96de3483d942b94b",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "c969b48ba6b6987428a6795c",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "d3c67c85fa33453eba167f93",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              },
+              {
+                "entry_id": "71c852beb506ad822169ad5f",
+                "verdict": "not_applicable",
+                "dimensions": {
+                  "antimicrobial": "not_applicable"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "index": 19,
+          "step": "material_coverage",
+          "tool": null,
+          "expected_complete": false,
+          "expected_count": 172,
+          "delivered_count": 51,
+          "pending_count": 121
+        },
+        {
+          "index": 20,
+          "step": "patient_record_result_contract",
+          "tool": null,
+          "rejections": [
+            {
+              "path": "facts[0]",
+              "reason": "PATIENT_RECORD_SOURCE_INVALID"
+            },
+            {
+              "path": "facts[0]",
+              "reason": "record_evidence_missing"
+            }
+          ],
+          "ledger_shape_diagnostics": [],
+          "ledger_errors": [
+            {
+              "path": "ledger[0]",
+              "entry_id": "03c4875735abdd8481ebb834",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[0]",
+              "entry_id": "03c4875735abdd8481ebb834",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[1]",
+              "entry_id": "61fe18747d06dac3d8a6df7e",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[1]",
+              "entry_id": "61fe18747d06dac3d8a6df7e",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[2]",
+              "entry_id": "0f28a49ebceef1811307c724",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[2]",
+              "entry_id": "0f28a49ebceef1811307c724",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[3]",
+              "entry_id": "9c77efd2c4f6e82c27c1b92d",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[3]",
+              "entry_id": "9c77efd2c4f6e82c27c1b92d",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[4]",
+              "entry_id": "35351701b519ff23107131cc",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[4]",
+              "entry_id": "35351701b519ff23107131cc",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[5]",
+              "entry_id": "ada2720c69806a0972811bca",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[5]",
+              "entry_id": "ada2720c69806a0972811bca",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[6]",
+              "entry_id": "8d0bb090d06b403f6035383e",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[6]",
+              "entry_id": "8d0bb090d06b403f6035383e",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[7]",
+              "entry_id": "ab619c60ba9d21d076cfdfa1",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[7]",
+              "entry_id": "ab619c60ba9d21d076cfdfa1",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[8]",
+              "entry_id": "5e60f59b9a8ecbef33509cba",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[8]",
+              "entry_id": "5e60f59b9a8ecbef33509cba",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[9]",
+              "entry_id": "68dff898f254869cf1105c0b",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[9]",
+              "entry_id": "68dff898f254869cf1105c0b",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[10]",
+              "entry_id": "de724a724b39c8535c0b6a3e",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[10]",
+              "entry_id": "de724a724b39c8535c0b6a3e",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[11]",
+              "entry_id": "141ccc3732c3ce2ba95bcd07",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[11]",
+              "entry_id": "141ccc3732c3ce2ba95bcd07",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[12]",
+              "entry_id": "e0b4f48bcd0316b451ad5d04",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[12]",
+              "entry_id": "e0b4f48bcd0316b451ad5d04",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[13]",
+              "entry_id": "a0036b9ecf4286a6c7d81e5a",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[13]",
+              "entry_id": "a0036b9ecf4286a6c7d81e5a",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[14]",
+              "entry_id": "205d6bdc39c2e1a9724d85c6",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[14]",
+              "entry_id": "205d6bdc39c2e1a9724d85c6",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[15]",
+              "entry_id": "f91ee1d2ab37cbb0bef08b6d",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[15]",
+              "entry_id": "f91ee1d2ab37cbb0bef08b6d",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[16]",
+              "entry_id": "1cb2a0ce7f8559c78a69f37b",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[16]",
+              "entry_id": "1cb2a0ce7f8559c78a69f37b",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[17]",
+              "entry_id": "542bae4c96de3483d942b94b",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[17]",
+              "entry_id": "542bae4c96de3483d942b94b",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[18]",
+              "entry_id": "c969b48ba6b6987428a6795c",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[18]",
+              "entry_id": "c969b48ba6b6987428a6795c",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[19]",
+              "entry_id": "d3c67c85fa33453eba167f93",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[19]",
+              "entry_id": "d3c67c85fa33453eba167f93",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[20]",
+              "entry_id": "71c852beb506ad822169ad5f",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[20]",
+              "entry_id": "71c852beb506ad822169ad5f",
+              "reason": "whole_drug_exemption_with_dimensions"
+            }
+          ],
+          "degraded_items_to_manual": true
+        }
+      ],
+      "event_times": [
+        {
+          "seq": 1,
+          "event_type": "completed",
+          "created_at": "2026-10-14T05:39:20.154615+00:00"
+        }
+      ]
+    },
+    {
+      "run_id": "67f8ec8d-b4a4-4033-ac91-dc1f2f55e8e8",
+      "status": "success",
+      "duration_ms": 231593,
+      "skill_version_id": "f0f88c90-baaa-42c7-84ad-582da74d57c4",
+      "binding": {
+        "encounter_id": "00a594b9-7e1e-45a7-8cc0-e00202f6bbbf",
+        "version_id": "3ee31eea-2c07-4795-ab39-1b12b2ecb8c2",
+        "parse_run_id": "21a092e6-6d0b-4266-8ccb-52ad28538e81",
+        "generation_id": "e32dc15e6203486ab3f52c77312e910c",
+        "structure_id": "ca32a3eca46845eab672704755321fde"
+      },
+      "totals": {
+        "calls": 5,
+        "prompt_tokens": 298252,
+        "completion_tokens": 3255,
+        "cached_prompt_tokens": 93184,
+        "model_ms": 220475
+      },
+      "calls": [
+        {
+          "audit_call_id": "llma_8d8b9c2ec7b941948972986e64cb7e3d",
+          "logical_call_id": "llml_6a7339a4ca5040f4bfcc704a0bb86799",
+          "retry_index": 0,
+          "model_name": "qwen3.8-27b",
+          "task_name": "patient_record_skill_run",
+          "prompt_tokens": 41343,
+          "completion_tokens": 121,
+          "cached_prompt_tokens": 0,
+          "elapsed_ms": 11948,
+          "status_code": 200
+        },
+        {
+          "audit_call_id": "llma_ed9a177dad1c486493eaa17ab2ef090f",
+          "logical_call_id": "llml_4d29e04af4c74085b400a27a19e640d8",
+          "retry_index": 0,
+          "model_name": "qwen3.8-27b",
+          "task_name": "patient_record_skill_run",
+          "prompt_tokens": 54433,
+          "completion_tokens": 113,
+          "cached_prompt_tokens": 39936,
+          "elapsed_ms": 3699,
+          "status_code": 200
+        },
+        {
+          "audit_call_id": "llma_95805b1e4b2444d2b0a95241c7656885",
+          "logical_call_id": "llml_ab91804bf9614063bc609e7c32319b98",
+          "retry_index": 0,
+          "model_name": "qwen3.8-27b",
+          "task_name": "patient_record_skill_run",
+          "prompt_tokens": 63819,
+          "completion_tokens": 60,
+          "cached_prompt_tokens": 53248,
+          "elapsed_ms": 2780,
+          "status_code": 200
+        },
+        {
+          "audit_call_id": "llma_f67b04b9df034ac5a9282cf0684735cd",
+          "logical_call_id": "llml_8049c3da34104fc5a2770b56da13ba6f",
+          "retry_index": 0,
+          "model_name": "qwen3.8-27b",
+          "task_name": "patient_record_skill_run",
+          "prompt_tokens": 70353,
+          "completion_tokens": 67,
+          "cached_prompt_tokens": 0,
+          "elapsed_ms": 10553,
+          "status_code": 200
+        },
+        {
+          "audit_call_id": "llma_4224c5998176481083208ce1a66cde63",
+          "logical_call_id": "llml_1aa055263330463eb92760f7c0973729",
+          "retry_index": 0,
+          "model_name": "qwen3.8-27b",
+          "task_name": "patient_record_skill_run",
+          "prompt_tokens": 68304,
+          "completion_tokens": 2894,
+          "cached_prompt_tokens": 0,
+          "elapsed_ms": 191495,
+          "status_code": 200
+        }
+      ],
+      "report": {
+        "analysis_completion": "partial",
+        "ledger_status": "partial",
+        "record_evidence_status": "partial",
+        "basis_status": "source_verified"
+      },
+      "ledger_count": 8,
+      "ledger_verdicts": {
+        "not_checked": 8
+      },
+      "issues": [
+        {
+          "issue_id": "I1",
+          "fact_ids": [
+            "m_dfd8bc86de2d41c67fa36cc0",
+            "m_7ee31afcdbdde4585e8cfcb9",
+            "procedures_1-3",
+            "basics_145-16"
+          ],
+          "record_evidence_status": "partial",
+          "basis_status": "source_verified",
+          "evidence_floor_verdict": "需人工"
+        },
+        {
+          "issue_id": "I2",
+          "fact_ids": [
+            "procedures_1-3"
+          ],
+          "record_evidence_status": "partial",
+          "basis_status": "source_verified",
+          "evidence_floor_verdict": "需人工"
+        }
+      ],
+      "engineering": {
+        "receipts": 107,
+        "cross_identity_count": 0,
+        "accepted_record_refs": [
+          {
+            "fact_id": "procedures_1-3",
+            "source_ref": "680d211b-d655-4d81-88e5-2cc7a87b8e97",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_dfd8bc86de2d41c67fa36cc0",
+            "source_ref": "4a0568f6-4f83-4dc1-b2a3-4b41e8b1a83b",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "m_7ee31afcdbdde4585e8cfcb9",
+            "source_ref": "d58fe0ba-951e-44c1-9955-e5d5c55b4f14",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "basics_145-16",
+            "source_ref": "e0fe478d-6b7c-43d7-9695-0e1fdf2b9911",
+            "literal_and_identity": true,
+            "actually_sent": true
+          },
+          {
+            "fact_id": "basics_0-5",
+            "source_ref": "7fbfea52-594a-4dfc-a9eb-412466fb1d70",
+            "literal_and_identity": true,
+            "actually_sent": true
+          }
+        ],
+        "accepted_basis_checks": [
+          {
+            "source_ref": "src1-f853b958779c",
+            "actual_delivery": true,
+            "same_run": true,
+            "seal_valid": true
+          },
+          {
+            "source_ref": "src2-f853b958779c",
+            "actual_delivery": true,
+            "same_run": true,
+            "seal_valid": true
+          },
+          {
+            "source_ref": "src23-f853b958779c",
+            "actual_delivery": true,
+            "same_run": true,
+            "seal_valid": true
+          },
+          {
+            "source_ref": "src22-f853b958779c",
+            "actual_delivery": true,
+            "same_run": true,
+            "seal_valid": true
+          },
+          {
+            "source_ref": "src1-f853b958779c",
+            "actual_delivery": true,
+            "same_run": true,
+            "seal_valid": true
+          }
+        ],
+        "accepted_basis_refs": [
+          {
+            "source_ref": "src1-f853b958779c",
+            "origin_run_id": "67f8ec8d-b4a4-4033-ac91-dc1f2f55e8e8",
+            "source_kind": "kb",
+            "channel": null,
+            "runtime_owner": "tool_runtime",
+            "sent_ranges": null
+          },
+          {
+            "source_ref": "src2-f853b958779c",
+            "origin_run_id": "67f8ec8d-b4a4-4033-ac91-dc1f2f55e8e8",
+            "source_kind": "kb",
+            "channel": null,
+            "runtime_owner": "tool_runtime",
+            "sent_ranges": null
+          },
+          {
+            "source_ref": "src23-f853b958779c",
+            "origin_run_id": "67f8ec8d-b4a4-4033-ac91-dc1f2f55e8e8",
+            "source_kind": "kb",
+            "channel": null,
+            "runtime_owner": "tool_runtime",
+            "sent_ranges": null
+          },
+          {
+            "source_ref": "src22-f853b958779c",
+            "origin_run_id": "67f8ec8d-b4a4-4033-ac91-dc1f2f55e8e8",
+            "source_kind": "kb",
+            "channel": null,
+            "runtime_owner": "tool_runtime",
+            "sent_ranges": null
+          },
+          {
+            "source_ref": "src1-f853b958779c",
+            "origin_run_id": "67f8ec8d-b4a4-4033-ac91-dc1f2f55e8e8",
+            "source_kind": "kb",
+            "channel": null,
+            "runtime_owner": "tool_runtime",
+            "sent_ranges": null
+          }
+        ],
+        "record_refs_in_basis": 0
+      },
+      "steps": [
+        {
+          "index": 0,
+          "step": 1,
+          "tool": "search_skill_kb",
+          "duration_ms": 602
+        },
+        {
+          "index": 1,
+          "step": 2,
+          "tool": "search_skill_kb",
+          "duration_ms": 578
+        },
+        {
+          "index": 2,
+          "step": 3,
+          "tool": "search_skill_kb",
+          "duration_ms": 605
+        },
+        {
+          "index": 3,
+          "step": 4,
+          "tool": "search_skill_kb",
+          "duration_ms": 545
+        },
+        {
+          "index": 4,
+          "step": 5,
+          "tool": "search_skill_kb",
+          "duration_ms": 502
+        },
+        {
+          "index": 5,
+          "step": null,
+          "tool": "tool_loop_finalize",
+          "reason": "cumulative_input_cap",
+          "input_tokens_before": 70601,
+          "input_tokens_after": 70601,
+          "runtime_limits": {
+            "schema_version": "runtime-limits/v1",
+            "S": 100000,
+            "O": 16384,
+            "capacity_source": "runtime-limits-audit:2026-10-09; L7 56643 pass/113242 fail",
+            "route": "record",
+            "checks": [],
+            "check_count": 0,
+            "object_count": 1,
+            "concurrency": 1,
+            "item_seconds": 900,
+            "T": 1500,
+            "C": 360000,
+            "p95_seconds": 69.65,
+            "calls_per_check": 2,
+            "calibration": "audit per-HTTP-call p95; calls_per_check is a conservative reservation, not a measured per-check distribution",
+            "formula": "item=clamp(120+max(1,checks)*calls*p95*1.25,route_floor,7200); T=min(432600,ceil(max(1,objects)/concurrency)*item+600); C=clamp(max(1,objects)*ceil(max(1,checks)*calls*prompt_p95*1.25+60000),360000,12000000)",
+            "model_name": "qwen3.8-27b",
+            "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+            "config_version": 57,
+            "cumulative_input_limit_enabled": true
+          },
+          "cumulative_input_estimated": 245105
+        },
+        {
+          "index": 6,
+          "step": "record_initial_input_composition",
+          "tool": null,
+          "material_blocks": [
+            {
+              "block_id": "record.procedures",
+              "chars": 5082
+            },
+            {
+              "block_id": "record.medications",
+              "chars": 17270
+            },
+            {
+              "block_id": "record.basics",
+              "chars": 5018
+            },
+            {
+              "block_id": "record.diagnoses",
+              "chars": 5367
+            },
+            {
+              "block_id": "knowledge.topic_search",
+              "chars": 5148
+            },
+            {
+              "block_id": "record.original_pages",
+              "chars": 15830
+            }
+          ],
+          "catalogue_chars": 16010,
+          "prompt_chars": 6511,
+          "user_input_chars": 27,
+          "tool_schema_chars": 6480,
+          "model_message_chars": 69861
+        },
+        {
+          "index": 7,
+          "step": "material_prefetch",
+          "tool": null,
+          "expected_complete": true,
+          "resource_snapshot": {
+            "encounter_id": "00a594b9-7e1e-45a7-8cc0-e00202f6bbbf",
+            "version_id": "3ee31eea-2c07-4795-ab39-1b12b2ecb8c2",
+            "parse_run_id": "21a092e6-6d0b-4266-8ccb-52ad28538e81"
+          },
+          "blocks": [
+            {
+              "block_id": "record.procedures",
+              "coverage": {
+                "expected_count": 22,
+                "delivered_count": 4,
+                "pending_count": 18
+              }
+            },
+            {
+              "block_id": "record.medications",
+              "coverage": {
+                "expected_count": 8,
+                "delivered_count": 8,
+                "pending_count": 0,
+                "expected_complete": true
+              }
+            },
+            {
+              "block_id": "record.basics",
+              "coverage": {
+                "expected_count": 6,
+                "delivered_count": 4,
+                "pending_count": 2
+              }
+            },
+            {
+              "block_id": "record.diagnoses",
+              "coverage": {
+                "expected_count": 89,
+                "delivered_count": 6,
+                "pending_count": 83
+              }
+            },
+            {
+              "block_id": "knowledge.topic_search",
+              "coverage": {
+                "expected_count": 9,
+                "delivered_count": 9,
+                "pending_count": 0
+              }
+            },
+            {
+              "block_id": "record.original_pages",
+              "coverage": {
+                "expected_count": 92,
+                "delivered_count": 20,
+                "pending_count": 72
+              }
+            }
+          ],
+          "expected_entry_ids": [
+            "8b9944f951b5cd6d0095ab87",
+            "dfd8bc86de2d41c67fa36cc0",
+            "40cb94ad1dedd95f1da6fa59",
+            "2556a3b2c49bd18379c9c68f",
+            "c8d88d3a089706a7f4fb45cf",
+            "adf42241fbbbc18ff5787ce1",
+            "7ee31afcdbdde4585e8cfcb9",
+            "3bfdb391325d2a42d72c0b6f"
+          ],
+          "fact_ids": [],
+          "record_ranges": []
+        },
+        {
+          "index": 8,
+          "step": "material_object_snapshot",
+          "tool": null,
+          "resource_snapshot": {
+            "encounter_id": "00a594b9-7e1e-45a7-8cc0-e00202f6bbbf",
+            "version_id": "3ee31eea-2c07-4795-ab39-1b12b2ecb8c2",
+            "parse_run_id": "21a092e6-6d0b-4266-8ccb-52ad28538e81"
+          }
+        },
+        {
+          "index": 9,
+          "step": "record_loop_budget",
+          "tool": null,
+          "max_input": 100000,
+          "max_attempts": 8,
+          "max_total_input": 360000
+        },
+        {
+          "index": 10,
+          "step": "material_model_delivery",
+          "tool": null,
+          "blocks": [
+            {
+              "block_id": "record.procedures",
+              "coverage": {
+                "expected_count": 22,
+                "delivered_count": 4,
+                "pending_count": 18
+              }
+            },
+            {
+              "block_id": "record.medications",
+              "coverage": {
+                "expected_count": 8,
+                "delivered_count": 8,
+                "pending_count": 0,
+                "expected_complete": true
+              }
+            },
+            {
+              "block_id": "record.basics",
+              "coverage": {
+                "expected_count": 6,
+                "delivered_count": 4,
+                "pending_count": 2
+              }
+            },
+            {
+              "block_id": "record.diagnoses",
+              "coverage": {
+                "expected_count": 89,
+                "delivered_count": 6,
+                "pending_count": 83
+              }
+            },
+            {
+              "block_id": "knowledge.topic_search",
+              "coverage": {
+                "expected_count": 9,
+                "delivered_count": 9,
+                "pending_count": 0
+              }
+            },
+            {
+              "block_id": "record.original_pages",
+              "coverage": {
+                "expected_count": 92,
+                "delivered_count": 20,
+                "pending_count": 72
+              }
+            }
+          ],
+          "expected_entry_ids": [],
+          "fact_ids": [
+            "basics_0-3",
+            "basics_0-5",
+            "basics_1-6",
+            "basics_145-16",
+            "diagnoses_1-0",
+            "diagnoses_1-1",
+            "diagnoses_1-2",
+            "diagnoses_11-2",
+            "diagnoses_3-0",
+            "diagnoses_3-2",
+            "m_2556a3b2c49bd18379c9c68f",
+            "m_3bfdb391325d2a42d72c0b6f",
+            "m_40cb94ad1dedd95f1da6fa59",
+            "m_7ee31afcdbdde4585e8cfcb9",
+            "m_8b9944f951b5cd6d0095ab87",
+            "m_adf42241fbbbc18ff5787ce1",
+            "m_c8d88d3a089706a7f4fb45cf",
+            "m_dfd8bc86de2d41c67fa36cc0",
+            "procedures_1-3",
+            "procedures_10-0",
+            "procedures_5-0",
+            "procedures_5-1"
+          ],
+          "record_ranges": [
+            {
+              "source_ref": "680d211b-d655-4d81-88e5-2cc7a87b8e97",
+              "start": 58,
+              "end": 309
+            },
+            {
+              "source_ref": "5f81786e-1a14-455f-a5a5-0e4c9e773a22",
+              "start": 0,
+              "end": 50
+            },
+            {
+              "source_ref": "9af2bc15-d2b5-422c-8b68-6105a391934a",
+              "start": 0,
+              "end": 45
+            },
+            {
+              "source_ref": "96f0081a-5205-482e-99ba-4b561a64063d",
+              "start": 0,
+              "end": 44
+            },
+            {
+              "source_ref": "4a0568f6-4f83-4dc1-b2a3-4b41e8b1a83b",
+              "start": 80,
+              "end": 330
+            },
+            {
+              "source_ref": "4a0568f6-4f83-4dc1-b2a3-4b41e8b1a83b",
+              "start": 138,
+              "end": 390
+            },
+            {
+              "source_ref": "d58fe0ba-951e-44c1-9955-e5d5c55b4f14",
+              "start": 174,
+              "end": 424
+            },
+            {
+              "source_ref": "d58fe0ba-951e-44c1-9955-e5d5c55b4f14",
+              "start": 221,
+              "end": 467
+            },
+            {
+              "source_ref": "d58fe0ba-951e-44c1-9955-e5d5c55b4f14",
+              "start": 577,
+              "end": 826
+            },
+            {
+              "source_ref": "d58fe0ba-951e-44c1-9955-e5d5c55b4f14",
+              "start": 672,
+              "end": 924
+            },
+            {
+              "source_ref": "d58fe0ba-951e-44c1-9955-e5d5c55b4f14",
+              "start": 886,
+              "end": 1136
+            },
+            {
+              "source_ref": "7fbfea52-594a-4dfc-a9eb-412466fb1d70",
+              "start": 0,
+              "end": 50
+            },
+            {
+              "source_ref": "ab5c1ed2-b94f-4aaf-8fe0-51fa5429e72e",
+              "start": 0,
+              "end": 10
+            },
+            {
+              "source_ref": "e0fe478d-6b7c-43d7-9695-0e1fdf2b9911",
+              "start": 0,
+              "end": 176
+            },
+            {
+              "source_ref": "39bdfe11-d8ef-4829-ace8-f751d898e3cb",
+              "start": 0,
+              "end": 26
+            },
+            {
+              "source_ref": "ba9e07e5-89fa-4983-812d-1f95575c7e57",
+              "start": 0,
+              "end": 24
+            },
+            {
+              "source_ref": "005adda5-b6c0-4cf2-93c5-69c03dca33c8",
+              "start": 0,
+              "end": 111
+            },
+            {
+              "source_ref": "c34da4a9-a397-4170-a3d7-43907a8cfd29",
+              "start": 0,
+              "end": 43
+            },
+            {
+              "source_ref": "a829767c-0c3f-4502-bb81-0212fd2e568d",
+              "start": 0,
+              "end": 43
+            }
+          ]
+        },
+        {
+          "index": 11,
+          "step": "material_tool_return",
+          "tool": "search_skill_kb"
+        },
+        {
+          "index": 12,
+          "step": "material_tool_return",
+          "tool": "search_skill_kb"
+        },
+        {
+          "index": 13,
+          "step": "material_supplement_delivery",
+          "tool": "search_skill_kb"
+        },
+        {
+          "index": 14,
+          "step": "material_supplement_delivery",
+          "tool": "search_skill_kb"
+        },
+        {
+          "index": 15,
+          "step": "material_tool_return",
+          "tool": "search_skill_kb"
+        },
+        {
+          "index": 16,
+          "step": "material_tool_return",
+          "tool": "search_skill_kb"
+        },
+        {
+          "index": 17,
+          "step": "material_supplement_delivery",
+          "tool": "search_skill_kb"
+        },
+        {
+          "index": 18,
+          "step": "material_supplement_delivery",
+          "tool": "search_skill_kb"
+        },
+        {
+          "index": 19,
+          "step": "material_tool_return",
+          "tool": "search_skill_kb"
+        },
+        {
+          "index": 20,
+          "step": "material_supplement_delivery",
+          "tool": "search_skill_kb"
+        },
+        {
+          "index": 21,
+          "step": "patient_record_final_model_output",
+          "tool": null,
+          "raw_output_chars": 5443,
+          "trace_truncated": false,
+          "finish_reason": "stop",
+          "usage": {
+            "completion_tokens": 2894,
+            "completion_tokens_details": {},
+            "prompt_tokens": 68304,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "text_tokens": 68304
+            },
+            "total_tokens": 71198
+          },
+          "phase": "finalize",
+          "draft": {
+            "fact_ids": [
+              "procedures_1-3",
+              "m_dfd8bc86de2d41c67fa36cc0",
+              "m_7ee31afcdbdde4585e8cfcb9",
+              "basics_145-16",
+              "basics_0-5"
+            ],
+            "issue_count": 2,
+            "ledger": [
+              {
+                "entry_id": "m_7ee31afcdbdde4585e8cfcb9",
+                "verdict": "checked",
+                "dimensions": {
+                  "antimicrobial": "checked",
+                  "dose": "not_checked",
+                  "frequency": "checked",
+                  "duration": "checked",
+                  "route": "checked"
+                }
+              },
+              {
+                "entry_id": "m_dfd8bc86de2d41c67fa36cc0",
+                "verdict": "checked",
+                "dimensions": {
+                  "antimicrobial": "checked",
+                  "duration": "checked",
+                  "frequency": "checked",
+                  "route": "checked",
+                  "dose": "not_checked"
+                }
+              },
+              {
+                "entry_id": "m_8b9944f951b5cd6d0095ab87",
+                "verdict": "not_applicable",
+                "dimensions": {}
+              },
+              {
+                "entry_id": "m_40cb94ad1dedd95f1da6fa59",
+                "verdict": "not_applicable",
+                "dimensions": {}
+              },
+              {
+                "entry_id": "m_2556a3b2c49bd18379c9c68f",
+                "verdict": "not_applicable",
+                "dimensions": {}
+              },
+              {
+                "entry_id": "m_c8d88d3a089706a7f4fb45cf",
+                "verdict": "not_applicable",
+                "dimensions": {}
+              },
+              {
+                "entry_id": "m_adf42241fbbbc18ff5787ce1",
+                "verdict": "not_applicable",
+                "dimensions": {}
+              },
+              {
+                "entry_id": "m_3bfdb391325d2a42d72c0b6f",
+                "verdict": "not_applicable",
+                "dimensions": {}
+              }
+            ]
+          }
+        },
+        {
+          "index": 22,
+          "step": "material_coverage",
+          "tool": null,
+          "expected_complete": false,
+          "expected_count": 217,
+          "delivered_count": 44,
+          "pending_count": 173
+        },
+        {
+          "index": 23,
+          "step": "patient_record_result_contract",
+          "tool": null,
+          "rejections": [],
+          "ledger_shape_diagnostics": [],
+          "ledger_errors": [
+            {
+              "path": "ledger[0]",
+              "entry_id": "m_7ee31afcdbdde4585e8cfcb9",
+              "reason": "unknown_entry_id"
+            },
+            {
+              "path": "ledger[1]",
+              "entry_id": "m_dfd8bc86de2d41c67fa36cc0",
+              "reason": "unknown_entry_id"
+            },
+            {
+              "path": "ledger[2]",
+              "entry_id": "m_8b9944f951b5cd6d0095ab87",
+              "reason": "unknown_entry_id"
+            },
+            {
+              "path": "ledger[2]",
+              "entry_id": "m_8b9944f951b5cd6d0095ab87",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[2]",
+              "entry_id": "m_8b9944f951b5cd6d0095ab87",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[3]",
+              "entry_id": "m_40cb94ad1dedd95f1da6fa59",
+              "reason": "unknown_entry_id"
+            },
+            {
+              "path": "ledger[3]",
+              "entry_id": "m_40cb94ad1dedd95f1da6fa59",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[3]",
+              "entry_id": "m_40cb94ad1dedd95f1da6fa59",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[4]",
+              "entry_id": "m_2556a3b2c49bd18379c9c68f",
+              "reason": "unknown_entry_id"
+            },
+            {
+              "path": "ledger[4]",
+              "entry_id": "m_2556a3b2c49bd18379c9c68f",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[4]",
+              "entry_id": "m_2556a3b2c49bd18379c9c68f",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[5]",
+              "entry_id": "m_c8d88d3a089706a7f4fb45cf",
+              "reason": "unknown_entry_id"
+            },
+            {
+              "path": "ledger[5]",
+              "entry_id": "m_c8d88d3a089706a7f4fb45cf",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[5]",
+              "entry_id": "m_c8d88d3a089706a7f4fb45cf",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[6]",
+              "entry_id": "m_adf42241fbbbc18ff5787ce1",
+              "reason": "unknown_entry_id"
+            },
+            {
+              "path": "ledger[6]",
+              "entry_id": "m_adf42241fbbbc18ff5787ce1",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[6]",
+              "entry_id": "m_adf42241fbbbc18ff5787ce1",
+              "reason": "whole_drug_exemption_with_dimensions"
+            },
+            {
+              "path": "ledger[7]",
+              "entry_id": "m_3bfdb391325d2a42d72c0b6f",
+              "reason": "unknown_entry_id"
+            },
+            {
+              "path": "ledger[7]",
+              "entry_id": "m_3bfdb391325d2a42d72c0b6f",
+              "reason": "not_applicable_category_invalid"
+            },
+            {
+              "path": "ledger[7]",
+              "entry_id": "m_3bfdb391325d2a42d72c0b6f",
+              "reason": "whole_drug_exemption_with_dimensions"
+            }
+          ]
+        }
+      ],
+      "event_times": [
+        {
+          "seq": 1,
+          "event_type": "completed",
+          "created_at": "2026-10-14T05:43:11.825581+00:00"
+        }
+      ]
+    }
+  ],
+  "input_measurements": [
+    {
+      "index": 1,
+      "run_id": "c7796212-8ce4-42c6-872b-59c0121cd170",
+      "message_chars": 105562,
+      "schema_chars": 6480,
+      "original_text_chars": 5724,
+      "fact_value_json_chars": 21329,
+      "message_hash": "404dac3f4fa8aec2d255312a42c2543d2ebe36c15281ef601c48f49b181599b5",
+      "model_name": "qwen3.8-27b",
+      "usage": {
+        "completion_tokens": 90,
+        "completion_tokens_details": {},
+        "prompt_tokens": 52609,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 52609
+        },
+        "total_tokens": 52699
+      },
+      "finish_reason": "tool_calls",
+      "tool_names": [
+        "patient_record_read_original",
+        "patient_record_search"
+      ],
+      "output_chars": 0,
+      "elapsed_s": 8.143
+    },
+    {
+      "index": 2,
+      "run_id": "c7796212-8ce4-42c6-872b-59c0121cd170",
+      "message_chars": 110369,
+      "schema_chars": 6480,
+      "original_text_chars": 5784,
+      "fact_value_json_chars": 21329,
+      "message_hash": "ff13810ebb0dd6c7ad9b74f043c7b09a5907c1a28ca5ec3081ca9c3bb87e79e5",
+      "model_name": "qwen3.8-27b",
+      "usage": {
+        "completion_tokens": 44,
+        "completion_tokens_details": {},
+        "prompt_tokens": 54545,
+        "prompt_tokens_details": {
+          "cached_tokens": 51584,
+          "text_tokens": 54545
+        },
+        "total_tokens": 54589
+      },
+      "finish_reason": "tool_calls",
+      "tool_names": [
+        "patient_record_read_original"
+      ],
+      "output_chars": 0,
+      "elapsed_s": 1.765
+    },
+    {
+      "index": 3,
+      "run_id": "c7796212-8ce4-42c6-872b-59c0121cd170",
+      "message_chars": 118372,
+      "schema_chars": 6480,
+      "original_text_chars": 5856,
+      "fact_value_json_chars": 21329,
+      "message_hash": "5c2bfbbc819e8b74ab9c801582a05c78a21672013eb5270d7d0cc03d142b19a9",
+      "model_name": "qwen3.8-27b",
+      "usage": {
+        "completion_tokens": 63,
+        "completion_tokens_details": {},
+        "prompt_tokens": 58623,
+        "prompt_tokens_details": {
+          "cached_tokens": 53248,
+          "text_tokens": 58623
+        },
+        "total_tokens": 58686
+      },
+      "finish_reason": "tool_calls",
+      "tool_names": [
+        "patient_record_read_original"
+      ],
+      "output_chars": 0,
+      "elapsed_s": 1.978
+    },
+    {
+      "index": 4,
+      "run_id": "c7796212-8ce4-42c6-872b-59c0121cd170",
+      "message_chars": 126681,
+      "schema_chars": 6480,
+      "original_text_chars": 6211,
+      "fact_value_json_chars": 21329,
+      "message_hash": "a933f93bbadc72458200dc108fd82f5cf789c2d1aab08c96f72e18b408127836",
+      "model_name": "qwen3.8-27b",
+      "usage": {
+        "completion_tokens": 62,
+        "completion_tokens_details": {},
+        "prompt_tokens": 62888,
+        "prompt_tokens_details": {
+          "cached_tokens": 57344,
+          "text_tokens": 62888
+        },
+        "total_tokens": 62950
+      },
+      "finish_reason": "tool_calls",
+      "tool_names": [
+        "patient_record_read_original"
+      ],
+      "output_chars": 0,
+      "elapsed_s": 2.018
+    },
+    {
+      "index": 5,
+      "run_id": "c7796212-8ce4-42c6-872b-59c0121cd170",
+      "message_chars": 127396,
+      "schema_chars": 2,
+      "original_text_chars": 6211,
+      "fact_value_json_chars": 21329,
+      "message_hash": "9c459192f82ca8421f1cd8bfcff360ceb0350e9be58cf77153fbdd8d6cd57d11",
+      "model_name": "qwen3.8-27b",
+      "usage": {
+        "completion_tokens": 5734,
+        "completion_tokens_details": {},
+        "prompt_tokens": 60834,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 60834
+        },
+        "total_tokens": 66568
+      },
+      "finish_reason": "stop",
+      "tool_names": [],
+      "output_chars": 11442,
+      "elapsed_s": 53.908
+    },
+    {
+      "index": 6,
+      "run_id": "67f8ec8d-b4a4-4033-ac91-dc1f2f55e8e8",
+      "message_chars": 84270,
+      "schema_chars": 6480,
+      "original_text_chars": 2982,
+      "fact_value_json_chars": 8670,
+      "message_hash": "6b8c07a6086bc830ae20169d7dfcb082a516767b64231dcd83d85216092d54c0",
+      "model_name": "qwen3.8-27b",
+      "usage": {
+        "completion_tokens": 121,
+        "completion_tokens_details": {},
+        "prompt_tokens": 41343,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 41343
+        },
+        "total_tokens": 41464
+      },
+      "finish_reason": "tool_calls",
+      "tool_names": [
+        "search_skill_kb",
+        "search_skill_kb"
+      ],
+      "output_chars": 0,
+      "elapsed_s": 11.984
+    },
+    {
+      "index": 7,
+      "run_id": "67f8ec8d-b4a4-4033-ac91-dc1f2f55e8e8",
+      "message_chars": 108622,
+      "schema_chars": 6480,
+      "original_text_chars": 2982,
+      "fact_value_json_chars": 8670,
+      "message_hash": "5329ea6c3d226b5e62aab5e294fcdf01a8e899db71c0793d597548c79f3abf8f",
+      "model_name": "qwen3.8-27b",
+      "usage": {
+        "completion_tokens": 113,
+        "completion_tokens_details": {},
+        "prompt_tokens": 54433,
+        "prompt_tokens_details": {
+          "cached_tokens": 39936,
+          "text_tokens": 54433
+        },
+        "total_tokens": 54546
+      },
+      "finish_reason": "tool_calls",
+      "tool_names": [
+        "search_skill_kb",
+        "search_skill_kb"
+      ],
+      "output_chars": 0,
+      "elapsed_s": 3.738
+    },
+    {
+      "index": 8,
+      "run_id": "67f8ec8d-b4a4-4033-ac91-dc1f2f55e8e8",
+      "message_chars": 127074,
+      "schema_chars": 6480,
+      "original_text_chars": 2982,
+      "fact_value_json_chars": 8670,
+      "message_hash": "6aa6650d7d3bd781109b46716b59a71391f82c9f28ca50f47e8b317e2028592c",
+      "model_name": "qwen3.8-27b",
+      "usage": {
+        "completion_tokens": 60,
+        "completion_tokens_details": {},
+        "prompt_tokens": 63819,
+        "prompt_tokens_details": {
+          "cached_tokens": 53248,
+          "text_tokens": 63819
+        },
+        "total_tokens": 63879
+      },
+      "finish_reason": "tool_calls",
+      "tool_names": [
+        "search_skill_kb"
+      ],
+      "output_chars": 0,
+      "elapsed_s": 2.814
+    },
+    {
+      "index": 9,
+      "run_id": "67f8ec8d-b4a4-4033-ac91-dc1f2f55e8e8",
+      "message_chars": 139380,
+      "schema_chars": 6480,
+      "original_text_chars": 2982,
+      "fact_value_json_chars": 8670,
+      "message_hash": "38428bc1e1383891b304960bbd9873c41240d871a2c9e18cfef4767ce67b14c4",
+      "model_name": "qwen3.8-27b",
+      "usage": {
+        "completion_tokens": 67,
+        "completion_tokens_details": {},
+        "prompt_tokens": 70353,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 70353
+        },
+        "total_tokens": 70420
+      },
+      "finish_reason": "tool_calls",
+      "tool_names": [
+        "search_skill_kb"
+      ],
+      "output_chars": 0,
+      "elapsed_s": 10.591
+    },
+    {
+      "index": 10,
+      "run_id": "67f8ec8d-b4a4-4033-ac91-dc1f2f55e8e8",
+      "message_chars": 140097,
+      "schema_chars": 2,
+      "original_text_chars": 2982,
+      "fact_value_json_chars": 8670,
+      "message_hash": "364cc3ee409dceffe7fbdfc293af4c7e27a532b9750bc3bbacc0701df025366c",
+      "model_name": "qwen3.8-27b",
+      "usage": {
+        "completion_tokens": 2894,
+        "completion_tokens_details": {},
+        "prompt_tokens": 68304,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 68304
+        },
+        "total_tokens": 71198
+      },
+      "finish_reason": "stop",
+      "tool_names": [],
+      "output_chars": 5443,
+      "elapsed_s": 191.53
+    }
+  ],
+  "runtime_source_checks": [
+    {
+      "path": "backend/app/services/skill_run_service.py",
+      "sha256": "449a85b7df8308341371d9ba29c7c5f087a960257e200c36456c1b19b6fac161",
+      "same_as_runtime_checkout": true
+    },
+    {
+      "path": "backend/app/services/deep_agent_tool_runtime_service.py",
+      "sha256": "6d9073e542b401d60a4f9ae53ee6ee58514cc73c6d4dbc4dee130ab2ee976b97",
+      "same_as_runtime_checkout": true
+    },
+    {
+      "path": "backend/app/services/general_task_service.py",
+      "sha256": "a1149d2d02e7003d78e62d2b80af74b25b3df25461733e1ab5b18085eb08a98b",
+      "same_as_runtime_checkout": true
+    },
+    {
+      "path": "backend/app/services/material_blocks/skill_input.py",
+      "sha256": "4facace20497711932c34fe14bd327fbc4084bd9f9c08a852974b7c950e0358b",
+      "same_as_runtime_checkout": true
+    },
+    {
+      "path": "backend/app/services/material_blocks/assembly.py",
+      "sha256": "00950fea778000535fbd015b4506b0e06584a4bcb8050faadb9c844122b91505",
+      "same_as_runtime_checkout": true
+    },
+    {
+      "path": "backend/app/services/patient_record_result_contract.py",
+      "sha256": "5ed467a55dec207e3f4590a6127fc7ae8eaea6d812a18075b3a470ea7bf82504",
+      "same_as_runtime_checkout": true
+    },
+    {
+      "path": "backend/app/services/patient_record_slim_tools.py",
+      "sha256": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
+      "same_as_runtime_checkout": true
+    },
+    {
+      "path": "backend/app/services/patient_record_run_context.py",
+      "sha256": "a1a5d16456379e402489e7c604b23580b824bd1cd4c1152213f5157b56b78b05",
+      "same_as_runtime_checkout": true
+    },
+    {
+      "path": "backend/app/services/patient_record_models.py",
+      "sha256": "edecf5f10049b46d979d6cfec4c571278ccce3d365988a75eacff94fecbd7ef7",
+      "same_as_runtime_checkout": true
+    },
+    {
+      "path": "backend/app/services/runtime_limits.py",
+      "sha256": "131acbf77c4c1a016e3eb2e85f0114f230f62d828fff191aaba98dea5d9b5f7e",
+      "same_as_runtime_checkout": true
+    }
+  ],
+  "wall_seconds": {
+    "s1": 75.847,
+    "s4": 231.654
+  },
+  "diagnostic_runner_sha256": "db319546c4c86257caa72a7401a43e1c20de9bca1e7ae64785ce047e29962afb"
+}

@@ -127,7 +127,8 @@ class SnapshotContractTests(unittest.TestCase):
                 service,'load_snapshot',side_effect=ValueError('SNAPSHOT_NOT_READY')) as verified:
             self.assertIsNone(structures.schedule(None,version))
             verified.assert_called_once_with(None,version)
-            self.assertIsNone(facts.schedule(None,version))
+        with patch.object(facts,'fetch_one',return_value={'version_id':'v','status':'active','source_kind':'mda_medcase'}), patch.object(facts.parsing,'bound_run',return_value={'parse_status':'queued'}), patch.object(facts,'manifest',side_effect=AssertionError('unreadable snapshot must not be mapped')):
+            self.assertIsNone(facts.schedule(None,{**version,'version_id':'v'}))
 
     def test_loader_only_accepts_literal_inserts(self):
         from scripts.import_his_sample import normalize_sample,TOKEN

@@ -5,7 +5,8 @@ import re
 from app.schemas.patient_record_snapshots import SourceLocator
 from app.services.patient_record_fact_schema import SCHEMAS
 
-MAPPING_VERSION = 'mda-medication-treatment/v1'
+LEGACY_MAPPING_VERSION = 'mda-medication-treatment/v1'
+from app.services.patient_record_his_structured import VERSION as MAPPING_VERSION
 MEDICATION_PROJECTION_VERSION = 'mda-medication-treatment/v2'
 LABELS = {
     'drug_name': ('药品名称',), 'dose': ('剂量',), 'route': ('给药途径',),
@@ -72,6 +73,17 @@ def map_treatment(detail):
 def attach_daily_rows(details):
     """A complete signature is association evidence only, never a deduplication key."""
     output = []
+    from collections import defaultdict
+    by_id={d['id']:d for d in details}; signatures=defaultdict(list); field_checks={}
+    def checked(d, keys):
+        key=d['id']
+        if key not in field_checks:field_checks[key]=map_fields(d,keys)[2]
+        return field_checks[key]
+    for base in details:
+        if base['data_type'] not in ('MEDICATION','TREATMENT') or base['data_source']!='LONGTERM_ORDER' or base.get('decode_status')!='decoded_object':continue
+        keys=(['drug_name','dose','route','frequency'] if base['data_type']=='MEDICATION' else ['treatment_name','treatment_type','frequency'])+['order_start_date','order_end_date']
+        raw=base.get('data_json') or {}
+        if all(isinstance(raw.get(k),str) for k in keys):signatures[(base['data_type'],tuple(raw.get(k) for k in keys))].append(base)
     for daily in details:
         if daily['data_type'] not in ('V_MEDICATION', 'V_TREATMENT'): continue
         kind = daily['data_type'][2:]
@@ -82,17 +94,15 @@ def attach_daily_rows(details):
         if daily['data_source']!='LONGTERM_ORDER' or daily.get('decode_status')!='decoded_object':
             reason = 'DAILY_TEMPLATE_UNSUPPORTED'
         elif raw.get('order_id'):
-            matches = [d for d in details if d['id']==str(raw['order_id']) and d['data_type']==kind
-                       and d['data_source']==daily['data_source']]
+            base=by_id.get(str(raw['order_id']))
+            matches=[base] if base and base['data_type']==kind and base['data_source']==daily['data_source'] else []
         elif any(not isinstance(raw.get(k),str) or not raw[k].strip() for k in keys):
             reason = 'DAILY_SIGNATURE_INCOMPLETE'
         else:
-            matches = [d for d in details if d['data_type']==kind and d['data_source']==daily['data_source']
-                       and d.get('decode_status')=='decoded_object'
-                       and all((d.get('data_json') or {}).get(k)==raw[k] for k in keys)]
-        _, _, field_issues = map_fields(daily, keys)
+            matches = signatures.get((kind,tuple(raw[k] for k in keys)),[])
+        field_issues = checked(daily,keys)
         if field_issues: reason = 'DAILY_FIELDS_NEED_REVIEW'
-        if any(map_fields(base,keys)[2] for base in matches): reason='DAILY_BASE_FIELDS_NEED_REVIEW'
+        if any(checked(base,keys) for base in matches): reason='DAILY_BASE_FIELDS_NEED_REVIEW'
         status = 'unsupported' if reason else 'attached' if len(matches)==1 else 'ambiguous' if matches else 'orphan'
         output.append(dict(detail_id=daily['id'], role='daily_expansion', status=status,
             order_detail_ids=[d['id'] for d in matches], reason_code=reason,
@@ -136,8 +146,12 @@ def build_work(snapshot):
     from app.services import patient_record_facts as facts
     owners = {uid:d for d in snapshot['documents'] for uid in d['unit_ids']}
     jobs = []
+    from collections import defaultdict
+    by_detail = defaultdict(list)
+    for unit in snapshot['units']: by_detail[unit['source']['locator']['detail_id']].append(unit)
+    current = snapshot.get('mapping_version') == MAPPING_VERSION
     for detail in snapshot['details']:
-        units = [u for u in snapshot['units'] if u['source']['locator']['detail_id']==detail['id']]
+        units = by_detail[detail['id']]
         atoms = []
         for u in units:
             doc = owners[u['unit_id']]; a = facts._atom(u, doc, u['full_text'], end=len(u['full_text']))
@@ -151,17 +165,18 @@ def build_work(snapshot):
         if not atoms: # Empty rows still belong to the detail coverage denominator.
             continue
         structured = detail['data_type'] in ('MEDICATION','TREATMENT','V_MEDICATION','V_TREATMENT')
-        kind = 'his_mapping' if structured else 'text' if snapshot['processing_mode']=='full' else 'his_deferred'
+        kind = 'his_mapping' if current or structured else 'text' if snapshot['processing_mode']=='full' else 'his_deferred'
         # Narrative extraction stays bounded and never sees another detail.
-        groups = [atoms] if structured else [[a] for a in atoms]
+        groups = [atoms] if current or structured else [[a] for a in atoms]
         for group in groups:
             job = dict(kind=kind, atoms=group, detail=detail, source_kind='mda_medcase')
+            if current: job['structured_version'] = MAPPING_VERSION
             jobs.append(job)
     for n, job in enumerate(jobs):job.update(work_index=n, input_hash=facts.digest(job))
     return jobs
 
 
-def advance(work):
+def legacy_advance(work):
     from app.services import patient_record_facts as facts
     detail = work['detail']; typ = detail['data_type']; mapped = None
     if typ=='MEDICATION': mapped = map_order(detail)
@@ -188,11 +203,61 @@ def advance(work):
         result.append(dict(fact_id=facts.digest([detail['id'],fields]), dimension=mapped['dimension'], fields=fields,
             field_columns={}, normalized={}, time_precision={}, quality='needs_review' if issues else 'confirmed',
             combination_unclear=False, combination_group=None, atom_id=atoms[0]['atom_id'],
-            source=sources[0], sources=sources, report_group=atoms[0]['atom_id'], his_mapping=MAPPING_VERSION))
+            source=sources[0], sources=sources, report_group=atoms[0]['atom_id'], his_mapping=LEGACY_MAPPING_VERSION))
     code = 'NARRATIVE_DEFERRED' if work['kind']=='his_deferred' else 'HIS_FIELDS_NEED_REVIEW' if issues else None
     return dict(status='complete', facts=result, audits=[], mapping=mapped,
         outcomes=[{**{k:a[k] for k in ('atom_id','unit_id','page_no','row_no')},
             'status':'needs_review' if code else 'extracted' if result else 'no_fact', 'reason_code':code} for a in atoms])
+
+
+def advance(work):
+    if work.get('structured_version') != MAPPING_VERSION:
+        return legacy_advance(work)
+    from app.services.patient_record_his_structured import map_detail, emit
+    detail=work['detail']; typ=detail['data_type']
+    if typ in ('MEDICATION','TREATMENT','V_MEDICATION','V_TREATMENT'):
+        result=legacy_advance(work)
+        for fact in result['facts']:
+            fact['his_mapping']=MAPPING_VERSION
+            missing={k:'missing' for k in ('dose','route','frequency','unit') if not fact['fields'].get(k)} if typ=='MEDICATION' else {}
+            if typ=='MEDICATION':
+                raw=detail.get('data_json') or {}; date=raw.get('execution_date')
+                if detail['data_source']=='TEMPORARY_ORDER' and date and result['mapping']['field_sources'].get('event_time_raw'):
+                    fact['fields']['start_time']=date
+                    for source in fact['sources']:
+                        if 'event_time_raw' in source['field_spans']:
+                            source['field_spans']['start_time']=source['field_spans']['event_time_raw']
+                            source['field_sources']['start_time']=source['field_sources']['event_time_raw']
+                missing.update({k:'missing' for k in ('start_time','stop_time') if not fact['fields'].get(k)})
+                fact['time_precision']={k:'day' if re.fullmatch(r'\d{4}-\d{2}-\d{2}',v) else 'raw' for k,v in fact['fields'].items() if k in ('start_time','stop_time')}
+                for key in ('start_time','stop_time'):
+                    if fact['time_precision'].get(key)=='day':missing[key+'_clock']='missing'
+                dose=result['mapping']['field_sources'].get('dose')
+                if dose:
+                    unit=re.search(r'(?i)(万单位|万[Uu]|IU|μg|ug|mg|kg|ml|g|U|单位|毫克|微克|克|毫升|升|片|粒|袋|支|滴|贴|喷|瓶|包|丸|枚)(?:$|/)',dose['raw_value'])
+                    if unit:
+                        fact['fields']['unit']=unit[1];missing.pop('unit',None)
+                        binding={**dose,'detail_start':dose['detail_start']+unit.start(1),'detail_end':dose['detail_start']+unit.end(1),'excerpt':unit[1],'raw_value':unit[1]}
+                        for source in fact['sources']:
+                            loc=source['locator'];a=max(binding['detail_start'],loc['detail_start']);b=min(binding['detail_end'],loc['detail_end'])
+                            if a<b:source['field_spans']['unit']=detail['data_content'][a:b];source['field_sources']['unit']=binding
+            # A populated JSON field with no literal template binding is not
+            # source absence. Preserve its raw value and reason for manual review.
+            unbound={}
+            for key in list(missing):
+                value=result['mapping']['fields'].get(key)
+                if value:
+                    missing[key]='source_conflict' if 'FIELD_BODY_CONFLICT:'+key in result['mapping']['issues'] else 'source_unbound'
+                    unbound[key]=value
+            if unbound:fact['his_metadata']={'unbound_fields':unbound,'binding_issues':result['mapping']['issues']}
+            fact['missing_fields']=missing
+            if missing:fact['quality']='needs_review'
+        return result
+    mapped=map_detail(detail);items=[emit(work,item) for item in mapped]
+    items=[item for item in items if item]
+    return dict(status='complete',facts=items,audits=[],mapping=None,outcomes=[{
+        **{k:a[k] for k in ('atom_id','unit_id','page_no','row_no')},
+        'status':'extracted' if items else 'needs_review','reason_code':None if items else 'HIS_UNSTRUCTURED_SOURCE'} for a in work['atoms']])
 
 
 def revalidate_result(work, result):
