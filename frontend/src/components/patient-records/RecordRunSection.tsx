@@ -1,4 +1,5 @@
 "use client";
+import { localTime } from "@/lib/local-time";
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -77,7 +78,7 @@ export function RecordRunResults({ encounterId }: { encounterId: string }) {
             <span>病历第 {run.upload_sequence} 版</span>
             {run.record_version_status === "voided" ? <span className="text-warning-fg">引用的病历版本已作废</span> : null}
             <span>{getSkillRunStatusMeta(run.status).label}{run.report_status === "partial" ? " · 部分结果" : ""}</span>
-            <time dateTime={run.created_at}>{run.created_at}</time>
+            <time dateTime={run.created_at}>{localTime(run.created_at)}</time>
             <a className="text-primary underline" href={`/skill-runs/${encodeURIComponent(run.run_id)}`}>查看结果</a></div>
           <p>病历引用：{recordReportStatus(run.record_evidence_status)} · 依据：{recordReportStatus(run.basis_status)} · 临床：待药师审核</p>
         </li>)}

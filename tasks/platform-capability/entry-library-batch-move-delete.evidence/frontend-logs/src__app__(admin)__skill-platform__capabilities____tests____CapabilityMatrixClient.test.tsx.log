@@ -1,0 +1,7 @@
+CapabilityMatrixClient DOM regression tests:
+  ✓ F15 all six legacy product entries use the form and explain processing selection
+  ✓ pilot signoff products keep an enabled creation link
+  ✓ unavailable pilot gaps render disabled creation with friendly reasons
+  ✓ missing capability helper covers known and fallback values
+
+4 passed, 0 failed

@@ -1,0 +1,18 @@
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
++   '',
++   '',
++   '',
+    'synthetic-skill'
+  ]
+
+    at main (/private/tmp/uiwalk-baseline-pages.dom.test.tsx:31:55) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [Array],
+  expected: [Array],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}

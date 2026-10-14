@@ -1,0 +1,23 @@
+Warning: Function components cannot be given refs. Attempts to access this ref will fail. Did you mean to use React.forwardRef()?
+
+Check the render method of `Primitive.div.SlotClone`.
+    at AlertDialogOverlay (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/frontend/src/components/ui/alert-dialog.tsx:29:3)
+    at Primitive.div.SlotClone (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:68:13)
+    at Primitive.div.Slot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot/src/slot.tsx:15:13)
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Portal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-portal/src/portal.tsx:22:22)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at DialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:146:11)
+    at AlertDialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-alert-dialog/src/alert-dialog.tsx:65:11)
+    at AlertDialogPortal (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/frontend/src/components/ui/alert-dialog.tsx:21:6)
+    at AlertDialogContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/frontend/src/components/ui/alert-dialog.tsx:45:3)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Dialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-dialog/src/dialog.tsx:52:5)
+    at AlertDialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-alert-dialog/src/alert-dialog.tsx:27:11)
+    at AlertDialog (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/frontend/src/components/ui/alert-dialog.tsx:7:6)
+    at BatchFileActions (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/frontend/src/components/library/BatchFileActions.tsx:39:44)
+    at div
+    at div
+    at FileTable (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/frontend/src/components/library/FileTable.tsx:169:3)
+Batch move/delete DOM: 7 scenarios passed (partial move, preflight/cancel, permission drift, all blocked, folder failure, admin/scope/root/count refresh, viewer).

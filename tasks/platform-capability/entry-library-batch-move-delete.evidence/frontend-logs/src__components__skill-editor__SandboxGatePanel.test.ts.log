@@ -1,0 +1,9 @@
+SandboxGatePanel tests:
+  ✓ LatestSandboxRun null → gate status is 'none'
+  ✓ LatestSandboxRun passed=true → gate status is 'passed'
+  ✓ LatestSandboxRun passed=false → gate status is 'failed'
+  ✓ LatestSandboxRun without test_file_id → no rerun button
+  ✓ SandboxRunResult type contract: all required fields present
+  ✓ Version switch should clear stale runResult (conceptual: component resets on prop change)
+
+6 passed, 0 failed

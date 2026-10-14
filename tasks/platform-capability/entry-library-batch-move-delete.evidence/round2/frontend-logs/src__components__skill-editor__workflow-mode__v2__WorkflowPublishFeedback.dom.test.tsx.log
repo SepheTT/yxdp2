@@ -1,0 +1,11 @@
+✔ publish receipt formats ISO as local date and retains missing or invalid timestamp fallback (51.40325ms)
+✔ real editor publish uses existing timed toast and expires across detail/chat navigation even with hover (102.451333ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 157.811583
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.

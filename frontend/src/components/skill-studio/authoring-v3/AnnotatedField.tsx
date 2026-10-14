@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import type { AuthoringAnnotation } from "@/lib/api";
-import type { FieldKey } from "./form-content";
 
 // Validate the server's UTF-16 range against the current raw text, never indexOf
 // the first occurrence of an ambiguous quote. Split overlaps without losing IDs.
@@ -20,15 +19,15 @@ export function highlightedParts(text: string, annotations: AuthoringAnnotation[
     text: text.slice(start, boundaries[index + 1]), ids: ranges.filter(range => range.start <= start && range.end >= boundaries[index + 1]).map(range => range.id) }));
 }
 
-export function AnnotatedField({ field, title, required, value, disabled, onChange, annotations, stale, selected, onSelect }: {
-  field: FieldKey; title: string; required: boolean; value: string; disabled: boolean; onChange: (value: string) => void;
+export function AnnotatedField({ field, editorId, title, required, value, disabled, onChange, annotations, stale, selected, onSelect }: {
+  field: string; editorId?: string; title: string; required: boolean; value: string; disabled: boolean; onChange: (value: string) => void;
   annotations: AuthoringAnnotation[]; stale: boolean; selected: string | null; onSelect: (ids: string[]) => void;
 }) {
   const [composing, setComposing] = useState(false);
   const visible = stale || composing ? [] : annotations;
   const parts = highlightedParts(value, visible);
   return <div className="min-w-0 space-y-3">
-    <Textarea id={`form-${field}`} aria-label={title} aria-required={required} readOnly={disabled} value={value}
+    <Textarea id={editorId || `form-${field}`} aria-label={title} aria-required={required} readOnly={disabled} value={value}
       onChange={event => { if (!disabled) onChange(event.target.value); }}
       onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
       className="min-h-28 min-w-0 resize-y" />

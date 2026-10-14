@@ -11,6 +11,7 @@ import {
   Search,
   Wrench,
 } from "lucide-react";
+import { ChatSearchMatch, SearchHighlight, getChatSearchHref } from "@/components/search/chat-search-result";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -129,7 +130,7 @@ export default function SearchPage() {
                   输入标题、名称或标识，快速找到页面入口和相关内容。
                 </p>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  页面入口来自能力注册表；内容只搜索任务标题、文件名、能力名称和标识，不搜索正文；任务范围为最近 50 条。
+                  任务搜索标题和消息正文，范围为当前账号的全部可见对话；每组最多显示 5 条。文件和能力仍按名称搜索。
                 </p>
               </div>
             </div>
@@ -153,7 +154,7 @@ export default function SearchPage() {
             </div>
 
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-              <Badge variant="outline">任务标题</Badge>
+              <Badge variant="outline">任务标题和消息</Badge>
               <Badge variant="outline">文件名搜索</Badge>
               <Badge variant="outline">能力名称 / 标识</Badge>
               <Badge variant="outline">页面与管理入口</Badge>
@@ -165,14 +166,14 @@ export default function SearchPage() {
           <EmptyState
             icon={<Search className="size-10" />}
             title="输入关键词开始搜索"
-            description="这里会按分组展示任务标题、资料库文件和能力，回车会优先打开第一条结果。"
+            description="这里会按分组展示对话、资料库文件和能力，回车会优先打开第一条结果。"
             className="rounded-[16px] border border-dashed border-border bg-white"
           />
         ) : !hasLoading && !hasError && totalResults === 0 ? (
           <EmptyState
             icon={<Search className="size-10" />}
             title={`没有找到“${query.trim()}”`}
-            description="可以试试缩短关键词，或者换成文件名、能力名称、任务标题中的核心词。"
+            description="可以试试缩短关键词，或者换成文件名、能力名称、对话中的核心词。"
             className="rounded-[16px] border border-dashed border-border bg-white"
           />
         ) : (
@@ -211,30 +212,30 @@ export default function SearchPage() {
 
             <ResultSection
               title="任务"
-              description="搜索任务标题，点击后继续在原任务里查看上下文。"
+              description="搜索标题和消息正文，点击后打开会话并尝试定位到命中消息。"
               count={chatBucket.items.length}
               loading={chatBucket.loading}
               error={chatBucket.error}
             >
               {chatBucket.items.length === 0 ? (
                 <div className="rounded-[10px] border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
-                  没有匹配的任务标题
+                  没有匹配的任务
                 </div>
               ) : (
                 <div className="space-y-2">
                   {chatBucket.items.map((session) => (
                     <Link
                       key={session.session_id}
-                      href={`/chat/${session.session_id}`}
+                      href={getChatSearchHref(session)}
                       className="flex items-start gap-3 rounded-[10px] border border-faint px-3 py-3 transition-colors hover:bg-secondary"
                     >
                       <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-secondary text-muted-foreground">
                         <MessageSquare className="size-4" />
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="truncate text-sm font-medium text-foreground">{session.title}</div>
+                        <div className="truncate text-sm font-medium text-foreground"><SearchHighlight text={session.title} query={debouncedQuery} /></div>
                         <div className="text-xs text-muted-foreground">
-                          {session.message_count} 条消息
+                          <ChatSearchMatch session={session} query={debouncedQuery} />
                         </div>
                       </div>
                     </Link>

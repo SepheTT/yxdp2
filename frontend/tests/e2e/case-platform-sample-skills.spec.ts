@@ -152,9 +152,9 @@ async function waitForSampleSkills(apiContext: APIRequestContext, timeoutMs = 30
 
 async function extractRunId(page: Page): Promise<string> {
   const detailLink = page.getByTestId("open-review-detail-link");
-  await expect(detailLink).toHaveAttribute("href", /\/skill-runs\/[0-9a-f-]{36}$/i, { timeout: 15_000 });
+  await expect(detailLink).toHaveAttribute("href", /\/skill-runs\/[0-9a-f-]{36}(?:\?returnTo=[^&#]+)?$/i, { timeout: 15_000 });
   const href = await detailLink.getAttribute("href");
-  const matched = href?.match(/\/skill-runs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+  const matched = href?.match(/\/skill-runs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\?returnTo=[^&#]+)?$/i);
   if (!matched) {
     throw new Error(`无法从运行详情链接提取 run_id。href: ${href || "<empty>"}`);
   }

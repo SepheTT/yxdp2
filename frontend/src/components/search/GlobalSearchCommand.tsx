@@ -27,6 +27,7 @@ import {
   getCapabilityHref,
   useUnifiedSearch,
 } from "@/components/search/useUnifiedSearch";
+import { ChatSearchMatch, SearchHighlight, getChatSearchHref } from "./chat-search-result";
 import { useAuth } from "@/lib/auth-context";
 import { canAccessProductCapability, matchProductCapability, type ProductRole } from "@/lib/product-capabilities";
 import { OPEN_GLOBAL_SEARCH_EVENT } from "@/components/search/global-search-events";
@@ -111,7 +112,6 @@ export function GlobalSearchCommand() {
 
   const fullSearchHref = getSearchPageHref(query);
   const hasTypedQuery = query.trim().length > 0;
-  const hasAnyResult = totalResults > 0;
 
   return (
     <CommandDialog
@@ -125,7 +125,7 @@ export function GlobalSearchCommand() {
       <CommandInput
         value={query}
         onValueChange={setQuery}
-        placeholder="搜索页面入口、任务标题、文件名或能力"
+        placeholder="搜索页面入口、任务标题或消息正文、文件名或能力"
       />
       <CommandList className="max-h-[min(420px,calc(100vh-8rem))] py-2">
         {!hasTypedQuery ? (
@@ -187,15 +187,15 @@ export function GlobalSearchCommand() {
                 {chatBucket.items.map((session) => (
                   <CommandItem
                     key={session.session_id}
-                    value={`${session.title} ${session.message_count}`}
-                    onSelect={() => navigateTo(`/chat/${session.session_id}`)}
+                    value={`${session.session_id} ${session.title} ${session.match_snippet ?? ""} ${query}`}
+                    onSelect={() => navigateTo(getChatSearchHref(session))}
                   >
                     <MessageSquare className="size-4" />
                     <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-medium">{session.title}</div>
+                        <div className="truncate text-sm font-medium"><SearchHighlight text={session.title} query={query} /></div>
                         <div className="truncate text-xs text-muted-foreground">
-                          {session.message_count} 条消息
+                          <ChatSearchMatch session={session} query={query} />
                         </div>
                       </div>
                     </div>
@@ -249,11 +249,11 @@ export function GlobalSearchCommand() {
               </CommandGroup>
             ) : null}
 
-            {hasError && !hasAnyResult ? (
+            {hasError ? (
               <CommandGroup heading="提示">
                 <CommandItem disabled value="search-error">
                   <Search className="size-4" />
-                  部分结果加载失败，可以打开完整搜索页继续查看
+                  {chatBucket.error || "部分结果加载失败，可以打开完整搜索页继续查看"}
                 </CommandItem>
               </CommandGroup>
             ) : null}

@@ -8,7 +8,7 @@ import logging
 from typing import Any, Optional
 from pathlib import Path
 
-from app.core.database import execute, executemany, fetch_all, fetch_one, utc_now_iso
+from app.core.database import execute, executemany, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.core.private_file_sources import exclude_private_source_channels
 from app.services.document_knowledge_availability_service import (
     AVAILABILITY_NONE,
@@ -1031,18 +1031,51 @@ def patch_library_file(
 # ─── Soft delete ─────────────────────────────────────────────────────
 
 
+def check_file_delete(conn, *, file_id: str, user_id: str, is_admin: bool = False, current_user=None) -> dict[str, Any]:
+    """Read-only preflight; actual deletion rechecks the same rules."""
+    row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+    _check_write_permission(row, user_id=user_id, is_admin=is_admin)
+    if row["lifecycle_status"] == "deleted":
+        raise ValueError("ALREADY_DELETED")
+    references = _file_capability_references(conn, file_id=file_id, user_id=user_id,
+                                             is_admin=is_admin, current_user=current_user)
+    if references["delete_blockers"]:
+        raise FileDeleteReferenced(references)
+    return row
+
+
+def file_delete_reference_advice(blockers):
+    kinds = {item['reference_type'] for item in blockers}
+    advice = []
+    if kinds & {'version_attachment', 'basis_material', 'version_knowledge_scope'}:
+        advice.append('能力版本保留此文件作为版本依据，修改当前版本不会解除旧版引用；请保留文件，确需清理时联系管理员核查版本引用。')
+    if kinds & {'knowledge_source', 'sample', 'data_source'}:
+        advice.append('请到引用它的能力中更换依据或移除绑定；仍有版本引用时需保留文件。')
+    if 'running_binding_snapshot' in kinds:
+        advice.append('请等待引用此文件的运行结束后重试。')
+    if 'content_managed_asset' in kinds:
+        advice.append('受管资产请通过内容发布管理处理。')
+    return ''.join(advice)
+
+
+class FileDeleteReferenced(ValueError):
+    def __init__(self, references):
+        super().__init__("FILE_REFERENCED")
+        reasons = [item["reason"] for item in references["delete_blockers"]]
+        self.detail = dict(code="FILE_REFERENCED", message="；".join(reasons) + "。" + file_delete_reference_advice(references["delete_blockers"]),
+                           **references)
+
+
 def soft_delete_file(
     conn,
     *,
     file_id: str,
     user_id: str,
     is_admin: bool = False,
+    current_user=None,
 ) -> dict[str, Any]:
     """Soft-delete a file: lifecycle_status='deleted', record deleted_at."""
-    row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
-    _check_write_permission(row, user_id=user_id, is_admin=is_admin)
-    if row["lifecycle_status"] == "deleted":
-        raise ValueError("ALREADY_DELETED")
+    row = check_file_delete(conn, file_id=file_id, user_id=user_id, is_admin=is_admin, current_user=current_user)
 
     now = utc_now_iso()
     if row.get("source_channel") == "chat_upload":
@@ -1076,25 +1109,110 @@ def soft_delete_file(
 # ─── References ──────────────────────────────────────────────────────
 
 
+def _file_capability_references(conn, *, file_id, user_id, is_admin=False, current_user=None):
+    """One reference projection shared by details, preflight and DELETE.
+
+    Enabled live bindings include drafts. Version provenance is retained even
+    after live rebinding; completed run history alone does not block deletion.
+    No content-hash guesses, bundle-directory scans or second reference table.
+    """
+    from app.services.skill_access_policy import is_skill_owner_or_admin, installed_published_version_id
+    from app.services.general_workflow_v2_service import is_workflow_v2_definition, published_workflow_v2_doc_usage
+    from app.schemas.auth import CurrentUser
+
+    actor = current_user or CurrentUser(user_id, "admin" if is_admin else "member", "", "")
+    refs = set()
+    documents = {r["doc_id"] for r in fetch_all(
+        conn, "SELECT doc_id FROM kb_documents WHERE source_file_id=%s", (file_id,))}
+    for row in fetch_all(conn, """SELECT b.skill_id, b.binding_role FROM skill_kb_bindings b
+        JOIN kb_documents d ON d.doc_id=b.doc_id
+        WHERE d.source_file_id=%s AND b.enabled IS TRUE""", (file_id,)):
+        refs.add((row["skill_id"], "sample" if row["binding_role"] == "sample" else "knowledge_source"))
+    for row in fetch_all(conn, "SELECT skill_id FROM skill_data_tables WHERE source_file_id=%s AND enabled IS TRUE", (file_id,)):
+        refs.add((row["skill_id"], "data_source"))
+    checked_workflows = set()
+    for version in fetch_all(conn, """SELECT skill_id, skill_md_file_id, method_source_doc_id,
+        source_doc_ids_json, authoring_meta_json, compiled_dsl_json, is_published, runtime_mode
+        FROM skill_versions"""):
+        sid = version["skill_id"]
+        if version.get("skill_md_file_id") == file_id:
+            refs.add((sid, "version_attachment"))
+        source_ids = loads_json(version.get("source_doc_ids_json"), []) or []
+        if version.get("method_source_doc_id") in documents or documents.intersection(source_ids):
+            refs.add((sid, "basis_material"))
+        meta = loads_json(version.get("authoring_meta_json"), {}) or {}
+        assets = (meta.get("bundle_assets") or {}).get("result_files") or []
+        if any(a.get("source_file_id") == file_id for a in assets):
+            refs.add((sid, "version_attachment"))
+        # Published workflows already expose the canonical frozen-binding query.
+        if documents and sid not in checked_workflows:
+            checked_workflows.add(sid)
+            if any(published_workflow_v2_doc_usage(conn, skill_id=sid, doc_id=did) for did in documents):
+                refs.add((sid, "version_knowledge_scope"))
+        # Drafts retain explicit document selections, before publication freezes
+        # collection expansion. Do not invent a live expansion for draft folders.
+        definition = loads_json(version.get("compiled_dsl_json"), {}) or {}
+        if not version.get("is_published") and is_workflow_v2_definition(definition):
+            for node in definition.get("nodes") or []:
+                if node.get("type") != "knowledge_retrieval":
+                    continue
+                scope_refs = (node.get("config") or {}).get("scope_refs") or []
+                if any(r.get("kind") == "document" and r.get("id") in documents for r in scope_refs):
+                    refs.add((sid, "version_knowledge_scope"))
+    for run in fetch_all(conn, """SELECT skill_id, bound_files_snapshot_json FROM general_runs
+        WHERE status IN ('queued','running','pending') AND bound_files_snapshot_json IS NOT NULL"""):
+        if any(f.get("file_id") == file_id for f in (loads_json(run["bound_files_snapshot_json"], []) or [])):
+            refs.add((run["skill_id"], "running_binding_snapshot"))
+
+    labels = dict(knowledge_source="知识库来源/依据资料", sample="示例资料", data_source="数据来源",
+                  basis_material="能力版本依据资料", version_attachment="能力版本随附文件",
+                  version_knowledge_scope="能力版本知识范围/绑定快照", running_binding_snapshot="运行中绑定快照")
+    blockers = []
+    hidden = {}
+    visible_cache = {}
+    for sid, kind in sorted(refs):
+        if sid not in visible_cache:
+            skill = fetch_one(conn, "SELECT skill_id,skill_name,owner_user_id,updated_by,visibility_scope,department_id FROM skills WHERE skill_id=%s", (sid,))
+            visible = bool(skill) and (is_skill_owner_or_admin(skill, actor)
+                or skill.get("visibility_scope") in {"shared", "system"}
+                or (actor.is_department_head and actor.department and actor.department == skill.get("department_id"))
+                or (actor.role == "member" and installed_published_version_id(conn, sid, user_id=user_id)))
+            visible_cache[sid] = skill if visible else None
+        skill = visible_cache[sid]
+        if skill:
+            blockers.append(dict(reference_type=kind, skill_id=sid, skill_name=skill["skill_name"], count=1,
+                                 reason=f'被能力“{skill["skill_name"]}”引用（{labels[kind]}）'))
+        else:
+            hidden.setdefault(kind, set()).add(sid)
+    for kind, ids in sorted(hidden.items()):
+        blockers.append(dict(reference_type=kind, count=len(ids),
+                             reason=f"被 {len(ids)} 个无权查看的能力引用（{labels[kind]}）"))
+    # Content deployment owns these exact target references, including retired
+    # managed rows. Never return deployment keys, payloads or target paths.
+    managed = fetch_all(conn, """SELECT 1 FROM content_managed_assets m
+        WHERE m.target_refs_json::jsonb ->> 'file_id' = %s
+           OR m.target_refs_json::jsonb ->> 'kb_doc_id' = ANY(%s)""", (file_id, list(documents)))
+    if managed:
+        blockers.append(dict(reference_type="content_managed_asset", count=len(managed),
+                             reason="属于内容发布受管资产"))
+    return dict(skill_count=len({sid for sid, _ in refs}), delete_blockers=blockers)
+
+
 def get_file_references(
     conn,
     *,
     file_id: str,
     user_id: str,
     is_admin: bool = False,
+    current_user=None,
 ) -> dict[str, Any]:
     """Get reference counts for a file across skills, chat, reviews, and 文档知识."""
     # Verify file is visible to user
     row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
 
-    # Skill bindings: skill_kb_bindings -> kb_documents.source_file_id
-    skill_row = fetch_one(conn, """
-        SELECT COUNT(DISTINCT skb.skill_id) AS cnt
-        FROM skill_kb_bindings skb
-        JOIN kb_documents kd ON kd.doc_id = skb.doc_id
-        WHERE kd.source_file_id = %s AND skb.enabled = TRUE
-    """, (file_id,))
-    skill_count = int((skill_row or {}).get("cnt", 0))
+    capability_references = _file_capability_references(
+        conn, file_id=file_id, user_id=user_id, is_admin=is_admin, current_user=current_user,
+    )
 
     # Chat references: chat_messages.attachment_ids_json contains file_id
     chat_row = fetch_one(conn, """
@@ -1131,7 +1249,7 @@ def get_file_references(
 
     return {
         "file_id": file_id,
-        "skill_count": skill_count,
+        **capability_references,
         "chat_count": chat_count,
         "review_count": review_count,
         "document_knowledge_count": int(knowledge.get("exact_document_count") or 0),

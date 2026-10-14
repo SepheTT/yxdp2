@@ -1,4 +1,5 @@
 "use client";
+import { localTime } from "@/lib/local-time";
 
 import { useEffect, useState } from "react";
 import {
@@ -188,7 +189,7 @@ export default function NanobotConfigPage(): JSX.Element {
                   <span className="font-semibold">{status.container_name}</span>
                 </span>
                 {status.running ? <Badge variant="success">运行中</Badge> : <Badge variant="destructive">已停止</Badge>}
-                {status.started_at ? <span className="text-muted-foreground">启动时间：{status.started_at}</span> : null}
+                {status.started_at ? <span className="text-muted-foreground">启动时间：{localTime(status.started_at)}</span> : null}
               </div>
             ) : null}
           </CardContent>

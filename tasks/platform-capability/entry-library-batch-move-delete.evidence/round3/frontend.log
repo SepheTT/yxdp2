@@ -1,0 +1,16 @@
+src/components/library/DocumentIdentitySection.dom.test.tsx PASS
+src/components/library/DocumentParsedContentDrawer.failedTable.dom.test.tsx PASS
+src/components/library/DocumentParsedContentDrawer.structureRepair.dom.test.tsx PASS
+src/components/library/DocumentParsedContentDrawer.structureRepair.test.ts PASS
+src/components/library/DocumentParsedContentDrawer.untrustedTable.dom.test.tsx PASS
+src/components/library/DocumentSourceVersionSection.dom.test.tsx PASS
+src/components/library/FileDetailPanel.deleteReferences.dom.test.tsx PASS
+src/components/library/FileDetailPanel.documentKnowledge.dom.test.tsx PASS
+src/components/library/FileDetailPanel.sourceRecovery.dom.test.tsx PASS
+src/components/library/FileTable.batchDocType.dom.test.tsx PASS
+src/components/library/FileTable.batchMoveDelete.dom.test.tsx PASS
+src/components/library/FileTable.documentKnowledge.dom.test.tsx PASS
+src/components/library/FileTable.documentKnowledgeColumn.dom.test.tsx PASS
+src/components/library/LibraryFilePreviewDialog.initialPage.dom.test.tsx PASS
+src/components/library/UploadDialog.dom.test.tsx PASS
+src/components/library/document-table-matrix-editor.test.ts PASS

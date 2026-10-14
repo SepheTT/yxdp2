@@ -1,0 +1,18 @@
+✔ conflicting recognized numbers require a choice; single values are preselected (1.362334ms)
+✔ manual addition and recognized correction require a basis (0.115042ms)
+✔ parser coordinates highlight the right area after page rotation (0.147583ms)
+✔ list filters round trip without putting search text in the URL (0.329625ms)
+✔ HIS return URLs preserve tab and pagination without source filter values (0.073875ms)
+✔ both navigation branches expose records to standard users only (0.145416ms)
+✔ chat first cannot enter any record route; viewer can read but cannot write (0.745792ms)
+✔ patient display uses record number and hospital when name is absent (0.128417ms)
+✔ voiding the only active version explains that the record will be hidden (0.111791ms)
+✔ numbers confirmed by several versions are shown once (0.116834ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11.362917

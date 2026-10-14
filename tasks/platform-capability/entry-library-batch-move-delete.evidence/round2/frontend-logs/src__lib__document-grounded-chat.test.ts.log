@@ -1,0 +1,23 @@
+Document grounded chat adapter tests:
+  ✓ ordinary chat messages never become document answer envelopes
+  ✓ persisted document answer uses the backend message id
+  ✓ persisted controlled excerpt uses its exact committed message identity
+  ✓ persisted limited explanation is hydrated only from the committed version
+  ✓ isolated-review publication v2 is hydrated from the committed message
+  ✓ workset review v3 publications hydrate exact single and multi-document versions
+  ✓ live data part requires an explicit backend message id
+  ✓ copy text preserves both reviewed conclusion and verified source
+  ✓ contract validation failure is never copied as document not found
+  ✓ evidence review copies a review instruction instead of a conclusion
+  ✓ source-only document sessions keep the document answer rendering path
+  ✓ direct controlled sessions recover page context from the active frozen contract
+  ✓ multi-document answers preserve document and version grouping
+  ✓ reviewer page no longer contains the global latest-message feedback footer
+  ✓ controlled evidence publications retain per-message feedback and export controls
+  ✓ every modern V2 status survives the persisted-message type guard
+  ✓ a V2 source ref carries its validated excerpt and owning document
+  ✓ a modern direct answer copies its answer text, not the not-found copy
+  ✓ persisted model-general answers keep their distinct origin
+  ✓ mixed ordinary and QFO messages keep their body while exposing evidence actions
+  ✓ publication and multiple-publication statuses do not assert an answer or whole-source absence
+21 passed, 0 failed

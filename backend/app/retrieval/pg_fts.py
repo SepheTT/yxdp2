@@ -753,6 +753,8 @@ def search_retrieval_chunks_fts(
                               query_input.tsquery) AS admission_query
               FROM query_input
             ),
+            -- Normalize each source string once. Re-lowercasing concatenated
+            -- long IR text dominates the coarse scan on smaller CI CPUs.
             scoped AS NOT MATERIALIZED (
               SELECT chunk_id, doc_id, updated_at,
                      chunk_tsv @@ admission_input.admission_query AS fts_match,
@@ -762,12 +764,24 @@ def search_retrieval_chunks_fts(
               FROM {table_name}
               CROSS JOIN admission_input
               CROSS JOIN LATERAL (
-                SELECT lower(COALESCE(search_text, '') || ' ' ||
-                             CASE WHEN search_text IS DISTINCT FROM chunk_text
-                                  THEN COALESCE(chunk_text, '') ELSE '' END || ' ' ||
-                             COALESCE(doc_title, '')) AS match_text,
-                       lower(COALESCE(search_text, evidence_text, chunk_text, '')) AS facet_text,
-                       lower(COALESCE(search_text, '') || ' ' || COALESCE(chunk_text, '')) AS content_text
+                SELECT lower(COALESCE(search_text, '')) AS search_lower
+                OFFSET 0
+              ) AS search_scope
+              CROSS JOIN LATERAL (
+                SELECT CASE WHEN search_text IS NOT DISTINCT FROM chunk_text
+                            THEN search_lower ELSE lower(COALESCE(chunk_text, '')) END AS chunk_lower,
+                       lower(COALESCE(doc_title, '')) AS title_lower,
+                       CASE WHEN search_text IS NULL AND evidence_text IS NOT NULL
+                            THEN lower(evidence_text) END AS evidence_lower
+                OFFSET 0
+              ) AS lower_scope
+              CROSS JOIN LATERAL (
+                SELECT search_lower || ' ' ||
+                       CASE WHEN search_text IS DISTINCT FROM chunk_text
+                            THEN chunk_lower ELSE '' END || ' ' || title_lower AS match_text,
+                       CASE WHEN search_text IS NOT NULL THEN search_lower
+                            ELSE COALESCE(evidence_lower, chunk_lower) END AS facet_text,
+                       search_lower || ' ' || chunk_lower AS content_text
                 OFFSET 0
               ) AS normalized_scope
               WHERE {where_sql}

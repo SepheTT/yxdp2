@@ -1,0 +1,284 @@
+{
+  "modules": 30,
+  "expected_modules": 292,
+  "tests": 361,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "failed_modules": 0,
+  "results": [
+    {
+      "module": "tests.unit.test_workflow_v2_call_contract",
+      "exit": 0,
+      "seconds": 6.67,
+      "tests": 16,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_workflow_v2_call_contract_pg",
+      "exit": 0,
+      "seconds": 7.07,
+      "tests": 3,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_general_skill_release_codec",
+      "exit": 0,
+      "seconds": 8.46,
+      "tests": 29,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_content_release_contract",
+      "exit": 0,
+      "seconds": 1.35,
+      "tests": 6,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_authoring_qualification_current_platform",
+      "exit": 0,
+      "seconds": 4.32,
+      "tests": 11,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_text_skill_delivery",
+      "exit": 0,
+      "seconds": 2.43,
+      "tests": 9,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_text_answer_citation_floor",
+      "exit": 0,
+      "seconds": 2.76,
+      "tests": 17,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_platform_acceptance.SyntheticDocumentAcceptance",
+      "exit": 0,
+      "seconds": 4.49,
+      "tests": 2,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_kb_page_coverage",
+      "exit": 0,
+      "seconds": 6.04,
+      "tests": 18,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_platform_acceptance.RetrievalAcceptance",
+      "exit": 0,
+      "seconds": 5.29,
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_distilled_skill_hybrid_retrieval",
+      "exit": 0,
+      "seconds": 2.69,
+      "tests": 16,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_search_skill_kb_tool_builder",
+      "exit": 0,
+      "seconds": 3.18,
+      "tests": 19,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_tool_loop_repeat_finalize",
+      "exit": 0,
+      "seconds": 3.75,
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_skill_tool_loop_budget",
+      "exit": 0,
+      "seconds": 1.8,
+      "tests": 25,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_table_output_truncation",
+      "exit": 0,
+      "seconds": 22.9,
+      "tests": 11,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_table_read_submit_interleave",
+      "exit": 0,
+      "seconds": 11.53,
+      "tests": 9,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_table_append_stall",
+      "exit": 0,
+      "seconds": 16.37,
+      "tests": 16,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_organize_rows_rejected",
+      "exit": 0,
+      "seconds": 11.03,
+      "tests": 9,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_user_table_call_skill",
+      "exit": 0,
+      "seconds": 19.37,
+      "tests": 21,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_user_table_formal_start.PublishedTableStartTests.test_published_call_skill_table_formal_start",
+      "exit": 0,
+      "seconds": 15.14,
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_user_table_formal_start.PublishedTableStartTests.test_user_table_rejects_extra_file_or_case_before_queueing",
+      "exit": 0,
+      "seconds": 6.85,
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_table_child_floor",
+      "exit": 0,
+      "seconds": 2.63,
+      "tests": 9,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_evidence_floors",
+      "exit": 0,
+      "seconds": 16.44,
+      "tests": 35,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_object_quote_ellipsis",
+      "exit": 0,
+      "seconds": 3.7,
+      "tests": 23,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_platform_live_check.LiveValidators",
+      "exit": 0,
+      "seconds": 1.38,
+      "tests": 3,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_table_export_readable",
+      "exit": 0,
+      "seconds": 2.54,
+      "tests": 10,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_platform_acceptance.BindingAcceptance",
+      "exit": 0,
+      "seconds": 3.14,
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_kb_flex_binding",
+      "exit": 0,
+      "seconds": 2.78,
+      "tests": 14,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_general_workflow_v2_rag_wiring.TestPublishedBindingProtection.test_rebinding_an_existing_document_cannot_change_its_role",
+      "exit": 0,
+      "seconds": 2.42,
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "tests.unit.test_workflow_s4_convergence",
+      "exit": 0,
+      "seconds": 1.8,
+      "tests": 12,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ],
+  "complete": false,
+  "qualified": false,
+  "note": "interrupted broad checks; not an acceptance pass"
+}

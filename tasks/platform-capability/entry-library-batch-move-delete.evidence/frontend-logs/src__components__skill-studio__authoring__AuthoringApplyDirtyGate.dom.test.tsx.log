@@ -1,0 +1,9 @@
+  ✓ [create] an uncommitted canvas edit disables Apply and says why
+  ✓ [create] Apply becomes available only after the save updates the revision
+  ✓ [create] a rejected save leaves Apply blocked
+  ✓ [revise] an uncommitted canvas edit disables Apply and says why
+  ✓ [revise] Apply becomes available only after the save updates the revision
+  ✓ [revise] a rejected save leaves Apply blocked
+  ✓ a committed revision clears the block even if the view forgets to
+  ✓ evidence warning is visible and leaves Apply enabled
+authoring apply dirty gate: 8 passed

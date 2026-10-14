@@ -1,4 +1,5 @@
 """User-facing annotation projection: public synthetic walkthrough reproduction."""
+from tests.support.node_test_result import assert_node_tests_passed
 import json
 import unittest
 
@@ -145,7 +146,6 @@ class UserFacingAnnotationDOMTests(unittest.TestCase):
     def test_annotation_list_dom(self):
         import os
         from pathlib import Path
-        import re
         import subprocess
         frontend = Path(__file__).resolve().parents[3] / 'frontend'
         deps = Path(os.environ.get('FRONTEND_TEST_NODE_MODULES') or frontend / 'node_modules')
@@ -160,9 +160,5 @@ class UserFacingAnnotationDOMTests(unittest.TestCase):
             cwd=frontend, env=dict(os.environ, NODE_PATH=str(deps),
                 ANNOTATION_TEST_PROJECTION=projection.model_dump_json()),
             capture_output=True, text=True, timeout=60)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        summary = dict(re.findall(r'^(?:#|ℹ) (tests|pass|fail|cancelled|skipped|todo) (\d+)\s*$', result.stdout, re.MULTILINE))
-        self.assertEqual(summary.get('tests'), '2', result.stdout)
-        self.assertEqual(summary.get('pass'), '2', result.stdout)
-        for status in ('fail', 'cancelled', 'skipped', 'todo'):
-            self.assertEqual(summary.get(status), '0', result.stdout)
+        summary = assert_node_tests_passed(self, result)
+        self.assertEqual(summary['tests'], 2, result.stdout)

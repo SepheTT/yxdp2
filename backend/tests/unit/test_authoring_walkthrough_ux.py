@@ -1,10 +1,10 @@
 """Walkthrough read projections: exact publication time and unnamed summaries."""
+from tests.support.node_test_result import assert_node_tests_passed
 from tests.support import test_env  # noqa: F401
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 import os
-import re
 import subprocess
 import tempfile
 import unittest
@@ -78,12 +78,7 @@ class AuthoringWalkthroughFrontendTests(unittest.TestCase):
             with self.subTest(name=name):
                 result = subprocess.run([str(deps / '.bin/tsx'), name], cwd=frontend,
                     env=dict(os.environ, NODE_PATH=str(deps)), capture_output=True, text=True, timeout=60)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                counts = dict(re.findall(r'ℹ (tests|pass|fail|skipped) (\d+)', result.stdout))
-                self.assertGreater(int(counts.get('tests', '0')), 0, result.stdout)
-                self.assertEqual(counts.get('pass'), counts['tests'], result.stdout)
-                self.assertEqual(counts.get('fail'), '0', result.stdout)
-                self.assertEqual(counts.get('skipped'), '0', result.stdout)
+                assert_node_tests_passed(self, result)
 
 
 if __name__ == '__main__':

@@ -71,6 +71,7 @@ class StructureStorageTests(api.PatientRecordApiTests):
                     v,run,sid=self.create()
                     if status=='complete': self.drain(sid)
                     elif status=='running': store.claim(sid)
+                for row in store.pending_versions(): store.prepare_structure(row['version_id'])
                 queued=store.pending()
                 with self.connection() as conn:
                     old=conn.execute('SELECT * FROM patient_record_structures WHERE structure_id=%s',(sid,)).fetchone()
