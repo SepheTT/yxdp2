@@ -406,6 +406,11 @@ class Enhanced:
         evidence_hash = 'sha256:' + digest(evidence)
         payload = {'question':self.frozen['question'], 'candidate':candidate,
                    'evidence':evidence, 'evidence_hash':evidence_hash}
+        from app.services.patient_record_sourceqa_facts import model_materials
+        if any('_record_fact_packet' in u for u in sources.values()):
+            payload['record_materials'] = model_materials(sources)
+            system += ('\n核验时可使用record_materials.platform_calculations中的平台确定性结果；'
+                       '须逐字核对display、time_basis及其citations全部原文输入。整理字段仍只是候选，不能替代原文。')
         if 'recognition_policy' in projected:
             payload['recognition_policy'] = projected['recognition_policy']
         contract = ('通过 submit_patient_sourceqa_'+role+' 函数参数提交 JSON：'
@@ -542,6 +547,9 @@ class Enhanced:
                     'candidate':answer, 'review':self.receipt['reviews'][-1],
                     'review_issues':self.receipt['review_issues'][-1],
                     'sources':model_sources(sources, self.frozen['version'])}, system)
+            from app.services.patient_record_sourceqa_facts import model_materials
+            if any('_record_fact_packet' in u for u in sources.values()):
+                revision_payload['record_materials'] = model_materials(sources)
             raw = await self.call('revision', 'default_agent_turn_v1', [
                 {'role':'system','content':system},
                 {'role':'user','content':json.dumps(revision_payload,ensure_ascii=False)}], deadline)

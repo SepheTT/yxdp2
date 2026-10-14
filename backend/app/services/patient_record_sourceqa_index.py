@@ -234,6 +234,40 @@ def require_index(conn, context):
     return row
 
 
+def bounded_unit(parent, start, end):
+    """An exact physical subrange, rebuilt from its canonical parent at publication."""
+    from app.services.patient_record_inline_images import render_text
+    raw = parent['evidence_text']
+    if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(raw):
+        raise ValueError('PATIENT_RECORD_INDEX_CONTENT_MISMATCH')
+    unit = dict(parent)
+    for key, lo, hi in (('physical_spans', 'start', 'end'), ('locators', 'unit_start', 'unit_end')):
+        spans = []
+        for span in parent.get(key, []):
+            a, b = max(start, span['chunk_start']), min(end, span['chunk_end'])
+            if a < b:
+                spans.append({**span, lo: span[lo]+a-span['chunk_start'],
+                              hi: span[lo]+b-span['chunk_start'],
+                              'chunk_start': a-start, 'chunk_end': b-start})
+        if key in parent:
+            unit[key] = spans
+    annotations = [{**a, 'char_offset': a['char_offset']-start}
+                   for a in parent.get('system_annotations', []) if start <= a['char_offset'] < end]
+    evidence = raw[start:end]
+    identity = {**parent['source_identity'], 'physical_spans': unit.get('physical_spans', []),
+                'annotation_hash': digest(annotations)}
+    if 'locators' in unit:
+        identity['locators'] = unit['locators']
+    cid = 'prqa:' + digest(identity)
+    unit.update(parent_chunk_id=parent['chunk_id'], parent_range=[start, end],
+                chunk_id=cid, candidate_id=cid, paragraph_id=cid,
+                source_unit_id=(unit.get('locators') or unit['physical_spans'])[0]['unit_id'],
+                evidence_text=evidence, text=render_text(evidence, annotations),
+                system_annotations=annotations, source_identity=identity, exact_evidence_scope=identity,
+                evidence_text_hash='sha256:'+hashlib.sha256(evidence.encode()).hexdigest())
+    return unit
+
+
 def hydrate(conn, context, version, run, hits):
     pages={}
     result=[]
@@ -243,8 +277,10 @@ def hydrate(conn, context, version, run, hits):
             raise ValueError('PATIENT_RECORD_INDEX_SCOPE_MISMATCH')
         page=hit['page_no']
         if page not in pages:pages[page]={u['chunk_id']:u for u in page_units(conn,context,version,run,page)}
-        unit=pages[page].get(hit['chunk_id'])
-        if not unit or hit.get('evidence_text_hash')!=unit['evidence_text_hash'] or any(
+        unit=pages[page].get(hit.get('parent_chunk_id', hit['chunk_id']))
+        if unit and hit.get('parent_chunk_id'):
+            unit=bounded_unit(unit, *hit['parent_range'])
+        if not unit or hit['chunk_id']!=unit['chunk_id'] or hit.get('evidence_text_hash')!=unit['evidence_text_hash'] or any(
                 k in hit and hit[k]!=unit.get(k) for k in ('locators','physical_spans','source_identity','source_unit_id','record_document_id')):
             raise ValueError('PATIENT_RECORD_INDEX_CONTENT_MISMATCH')
         result.append({**unit,**{k:hit[k] for k in ('_lexical_score','_semantic_score','_rrf_score','retrieval_score') if k in hit}})

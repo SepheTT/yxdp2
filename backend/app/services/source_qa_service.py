@@ -532,6 +532,9 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
                     and t.get("model_reading_scope_omitted"))], "feedback": feedback}
     if answerability is not None:
         payload["answerability"] = answerability
+    if frozen.get('patient_record_context') and any('_record_fact_packet' in u for u in sources.values()):
+        from app.services.patient_record_sourceqa_facts import model_materials
+        payload['record_materials'] = model_materials(sources)
     system = generation_system(frozen["version"], frozen.get("operation_notice_policy"),
         frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"), frozen.get("self_contained_policy"))
     payload = compact_model_payload(frozen, payload, system)

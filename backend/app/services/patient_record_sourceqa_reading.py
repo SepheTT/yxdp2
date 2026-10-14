@@ -112,8 +112,23 @@ def retrieve(frozen,query,budget,deadline,check,previously_read=(),progress=None
     from app.services.source_qa_retrieval_policy import admit_objects
     progress=progress or (lambda **kw:None)
     check()
+    fact_units, fact_trace = [], None
     with get_conn() as conn:
         c,v,r=live(conn,frozen)
+        fact_audit = None
+        if not previously_read:
+            from app.services.patient_record_sourceqa_facts import prepare
+            units, fact_audit = prepare(conn, frozen, v, r, budget, check)
+            conn.commit()
+            if units:
+                fact_units = units
+                fact_trace = {'kind': 'patient_record_facts', 'complete': not any(
+                        isinstance(g, dict) and g.get('code') == 'fact_read_budget' for g in fact_audit['gaps']),
+                        'gaps': fact_audit['gaps'], 'delivered_chunk_ids': [u['chunk_id'] for u in units],
+                        'scope': '问题对应已整理事实及其实际交付原文；不证明全文穷尽'}
+                if all(fact_audit['delivered_dimensions'].get(kind) for kind in fact_audit['requested_dimensions']):
+                    return units, {'record_facts_audit': fact_audit, 'retrieval': {'status': 'published_facts_first'},
+                                   'reads': [fact_trace], 'budget': vars(budget).copy()}
         index.authorize_retrieval_transmission(conn)
     pages=[] if c.get('source_kind')=='mda_medcase' else _explicit_source_pages(frozen['question'])
     meta={'retrieval_status':'complete','status':'exact_location_no_embedding'}
@@ -135,5 +150,8 @@ def retrieve(frozen,query,budget,deadline,check,previously_read=(),progress=None
     progress(stage='reading',label='读取本版病历',detail=f'{len(candidates)} 个候选；仅原文读取后可引用')
     if time.monotonic()>=deadline:raise ValueError('source_qa_deadline')
     with get_conn() as conn:
-        units,trace=read(conn,frozen,candidates,budget,check,pages=pages,previously_read=previously_read)
-    return units,{'retrieval':meta,'reads':[trace],'budget':vars(budget).copy()}
+        units,trace=read(conn,frozen,candidates,budget,check,pages=pages,previously_read=[*previously_read, *fact_units])
+    if fact_audit and fact_audit['gaps']:
+        trace['fact_gaps'] = fact_audit['gaps']
+    return [*fact_units, *units],{'retrieval':meta,'reads':([fact_trace] if fact_trace else [])+[trace],'budget':vars(budget).copy(),
+                  **({'record_facts_audit': fact_audit} if fact_audit else {})}
