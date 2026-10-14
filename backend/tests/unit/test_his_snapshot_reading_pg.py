@@ -161,7 +161,7 @@ class SnapshotReadingPGTests(SnapshotPGBase):
             before=conn.execute('SELECT * FROM document_content_units WHERE parse_run_id=%s ORDER BY order_index',(v['parse_run_id'],)).fetchall()
             conn.execute('DELETE FROM patient_record_structures WHERE version_id=%s',(v['version_id'],))
         with patch.object(structures,'call_model',side_effect=AssertionError('model forbidden')), patch.object(structures,'get_conn',self.connection):
-            structures.pending()
+            for row in structures.pending_versions(): structures.prepare_structure(row['version_id'])
         with self.connection() as conn:
             after=conn.execute('SELECT * FROM document_content_units WHERE parse_run_id=%s ORDER BY order_index',(v['parse_run_id'],)).fetchall()
             self.assertEqual(before,after)

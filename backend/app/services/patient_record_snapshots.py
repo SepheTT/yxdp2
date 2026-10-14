@@ -290,8 +290,11 @@ def build_units(payload, version):
 
 def build_manifest(payload, version, units):
     details=[]
+    from collections import defaultdict
+    by_detail=defaultdict(list)
+    for u in units:by_detail[u['source']['locator']['detail_id']].append(u)
     for detail in payload.data:
-        selected=[u for u in units if u['source']['locator']['detail_id']==detail['id']]
+        selected=by_detail[detail['id']]
         if ''.join(u['full_text'] for u in selected)!=detail['data_content']:
             raise ValueError('SNAPSHOT_COVERAGE_INVALID')
         details.append({'detail_id':detail['id'],'source_order':detail['source_order'],
@@ -390,7 +393,8 @@ def run_snapshot_sync(operation_id):
 
 
 async def run_snapshot(ctx, operation_id):
-    await asyncio.to_thread(run_snapshot_sync,operation_id)
+    from app.services.patient_record_job_process import run_child
+    await run_child(run_snapshot_sync,(operation_id,),seconds=ctx.get('record_job_seconds',900))
 
 
 async def dispatch_snapshots(ctx):
