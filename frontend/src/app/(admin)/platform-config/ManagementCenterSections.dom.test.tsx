@@ -61,6 +61,7 @@ const EXPECTED: { title: string; entries: [string, string][] }[] = [
       ["外部 API", "/external-apis"],
       ["API 调用方", "/external-tenants"],
       ["IM 助手", "/nanobot-config"],
+      ["单点登录", "/platform-config/sso"],
     ],
   },
   {
