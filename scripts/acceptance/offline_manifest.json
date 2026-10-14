@@ -598,5 +598,8 @@
   "运行详情停止重跑与返回来源": [
     "tests.unit.test_skill_run_controls",
     "tests.unit.test_skill_run_controls_pg"
+  ],
+  "workflow-form-ai-analysis": [
+    "tests.unit.test_workflow_form_analysis_pg"
   ]
 }

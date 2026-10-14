@@ -240,10 +240,10 @@ class FormAnalysisPGTests(unittest.TestCase):
         draft = self.create()
         state = self.begin(draft)
         self.assertEqual(state['mode'], 'ability')
-        self.assertEqual(state['available_modes'], ['ability'])
-        self.assertFalse(state['workflow_analysis_available'])
+        self.assertEqual(state['available_modes'], ['ability', 'workflow'])
+        self.assertTrue(state['workflow_analysis_available'])
         r = self.client.post(self.path(draft), json=dict(expected_revision=0, request_id='workflow', mode='workflow'))
-        self.assertEqual((r.status_code, r.json()['detail']), (422, 'form_workflow_analysis_not_connected'))
+        self.assertEqual((r.status_code, r.json()['detail']), (422, 'form_analysis_mode_mismatch'))
         for extra in ('snapshot', 'owner_user_id', 'platform_snapshot', 'form'):
             self.assertEqual(self.client.post(self.path(draft), json=dict(expected_revision=0, request_id='x', **{extra: {}})).status_code, 422)
         self.assertEqual(self.run_target(draft, state, 'card-1').status_code, 422)
