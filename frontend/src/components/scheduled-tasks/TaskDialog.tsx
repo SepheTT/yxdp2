@@ -202,7 +202,7 @@ export function TaskDialog({
   const handleSubmit = async () => {
     setError("");
     if (!taskName.trim()) { setError("请输入任务名称"); return; }
-    if (!skillId) { setError("请选择技能"); return; }
+    if (!skillId) { setError("请选择能力"); return; }
 
     setLoading(true);
     try {
@@ -252,7 +252,7 @@ export function TaskDialog({
 
           {/* Skill */}
           <div>
-            <Label>选择技能 *</Label>
+            <Label>选择能力 *</Label>
             <Select
               value={skillId}
               onValueChange={(value) => {
@@ -260,7 +260,7 @@ export function TaskDialog({
                 setSkillVersionId(value === presetSkillId ? presetSkillVersionId ?? null : null);
               }}
             >
-              <SelectTrigger><SelectValue placeholder="选择一个技能" /></SelectTrigger>
+              <SelectTrigger><SelectValue placeholder="选择一个能力" /></SelectTrigger>
               <SelectContent>
                 {skills.map((s) => (
                   <SelectItem key={s.skill_id} value={s.skill_id}>{s.skill_name}</SelectItem>
@@ -273,7 +273,7 @@ export function TaskDialog({
           {/* Input Text */}
           <div>
             <Label>输入内容</Label>
-            <Textarea value={inputText} onChange={(e) => setInputText(e.target.value)} placeholder="技能的输入参数..." rows={3} />
+            <Textarea value={inputText} onChange={(e) => setInputText(e.target.value)} placeholder="能力的输入参数..." rows={3} />
           </div>
 
           {/* Schedule Config */}
