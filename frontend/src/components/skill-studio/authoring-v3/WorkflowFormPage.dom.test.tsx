@@ -276,6 +276,35 @@ test('workflow examples match mode including the replaced steps field and preser
   await click('保存草稿');
   assert.deepEqual(stored.form, original);
 });
+test('workflow copies examples into text sections without changing cards; steps example is reference only', async () => {
+  const f = workflow(); f.purpose = ''; install(f); await mount();
+  const cards = clone(f.cards);
+  const purposeTitle = sections.find(section => section.key === 'purpose')!.title;
+  await click(`${purposeTitle}看例子`);
+  const item = examples.filter(item => item.group === 'workflow')[1];
+  const tab = screen.getByRole('tab', { name: item.title }); fireEvent.mouseDown(tab); fireEvent.click(tab); await settle();
+  await click('复制到这一栏');
+  assert.equal(screen.queryByRole('dialog'), null);
+  assert.equal(input('purpose').value, item.fields.purpose);
+  await click(`${purposeTitle}看例子`); await click('复制到这一栏');
+  const expected = item.fields.purpose + '\n\n' + examples.find(item => item.group === 'workflow')!.fields.purpose;
+  assert.equal(input('purpose').value, expected);
+  assert.ok(screen.getByText('已追加到末尾，请按本院情况修改'));
+  edit('purpose', expected + '\n本院补充');
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1700)); });
+  assert.equal(stored.form.purpose, expected + '\n本院补充');
+  assert.deepEqual((stored.form as WorkflowAuthoringFormInput).cards, cards);
+  await click('流程步骤看例子');
+  assert.equal(screen.queryByRole('button', { name: '复制到这一栏' }), null);
+  assert.equal(input('steps'), null);
+});
+test('read-only workflow examples do not offer copying', async () => {
+  const { SectionFields } = require('./SectionFields') as typeof import('./SectionFields');
+  render(<SectionFields form={workflow()} disabled={true} onChange={() => assert.fail('read-only write')}
+    basis={null} checks={null} stepsSlot={<div>只读流程卡片</div>} />); await settle();
+  await click('流程步骤看例子');
+  assert.equal(screen.queryByRole('button', { name: '复制到这一栏' }), null);
+});
 afterEach(() => {
   missingPublicationTime = false; analysisResult = null; analysisFailure = null; analysisDelay = null;
   cleanup(); calls.length = 0; stored = draft(); saveError = null; loadError = null; delayedSave = null;
