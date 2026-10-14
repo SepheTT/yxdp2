@@ -23,8 +23,26 @@ from tests.unit import test_patient_record_facts_storage as fixture
 
 
 class DispatchTests(unittest.TestCase):
+    def test_facts_database_scan_failure_does_not_skip_other_scans_or_leak_text(self):
+        from psycopg.errors import QueryCanceled, LockNotAvailable, UndefinedTable
+        from psycopg import OperationalError
+        for error in (QueryCanceled,LockNotAvailable,OperationalError,UndefinedTable):
+            for failed_index in range(3):
+                with self.subTest(error=error.__name__,failed_index=failed_index):
+                    outcomes=[None,None,None];outcomes[failed_index]=error('private diagnostic')
+                    with patch.object(boundary,'enqueue_scan',new=AsyncMock(side_effect=outcomes)) as scan, \
+                         patch.object(facts.logging,'getLogger') as logger:
+                        asyncio.run(facts.dispatch({}))
+                    self.assertEqual(scan.call_count,3)
+                    self.assertEqual([call.args[1] for call in scan.call_args_list],
+                                     [facts.pending_versions,facts.pending_narrative_versions,facts.pending])
+                    if error is UndefinedTable:logger.assert_not_called()
+                    else:
+                        logger.return_value.warning.assert_called_once()
+                        self.assertNotIn('private diagnostic',str(logger.return_value.warning.call_args))
+
     def test_scans_never_load_units_snapshots_or_take_locks(self):
-        for module, scans in ((facts,[facts.pending_versions,facts.pending]),
+        for module, scans in ((facts,[facts.pending_versions,facts.pending_narrative_versions,facts.pending]),
                               (sourceqa,[sourceqa.pending,lambda:sourceqa.pending(full=True)]),
                               (structure,[structure.pending_versions,structure.pending]),
                               (processing,[processing.pending_parse_versions,processing.pending_batches])):
@@ -63,7 +81,7 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(seen[27:37],ids[:10])
 
     def test_dispatch_only_enqueues_and_rotates_all_four_paths(self):
-        for module,dispatch,scans in ((facts,facts.dispatch,['pending_versions','pending']),
+        for module,dispatch,scans in ((facts,facts.dispatch,['pending_versions','pending_narrative_versions','pending']),
                 (sourceqa,sourceqa.dispatch,['pending']),
                 (structure,structure.dispatch,['pending_versions','pending']),
                 (processing,processing.dispatch_batches,['pending_parse_versions','pending_batches'])):
