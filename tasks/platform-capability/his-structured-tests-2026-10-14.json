@@ -1,0 +1,31 @@
+{
+  "modules": [
+    "tests.unit.test_his_directory_display_fields",
+    "tests.unit.test_his_narrative_extraction_pg",
+    "tests.unit.test_his_narrative_medication_sources",
+    "tests.unit.test_his_narrative_medication_sources_pg",
+    "tests.unit.test_his_prerun_refresh",
+    "tests.unit.test_his_prerun_refresh_pg",
+    "tests.unit.test_his_snapshot_contract",
+    "tests.unit.test_his_snapshot_facts",
+    "tests.unit.test_his_snapshot_facts_pg",
+    "tests.unit.test_his_snapshot_import_pg",
+    "tests.unit.test_his_snapshot_medications",
+    "tests.unit.test_his_snapshot_migration_pg",
+    "tests.unit.test_his_snapshot_reading",
+    "tests.unit.test_his_snapshot_reading_pg",
+    "tests.unit.test_his_snapshot_runtime",
+    "tests.unit.test_his_snapshot_runtime_pg",
+    "tests.unit.test_his_structured_facts",
+    "tests.unit.test_his_structured_facts_pg",
+    "tests.unit.test_patient_record_dispatch_light",
+    "tests.unit.test_patient_record_facts_storage",
+    "tests.unit.test_patient_record_medication_service",
+    "tests.unit.test_patient_record_facts_revalidate"
+  ],
+  "tests": 222,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "unsuccessful_ids": []
+}

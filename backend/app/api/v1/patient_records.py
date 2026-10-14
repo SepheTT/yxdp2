@@ -91,7 +91,7 @@ def _version_view(row: dict, *, page_count: int | None = None, conn=None, defaul
         result['processing'] = versioning.processing_view(conn, row)
         result['processing_status'] = result['processing']['recognition']['status']
         if row.get('source_kind')=='mda_medcase':
-            result['is_readable']=result['processing']['recognition']['is_readable']
+            result['is_readable']=result['processing']['recognition'].get('is_readable',False)
         if row["encounter_id"]:
             result["identifier_summary"] = identity.identifier_summary(conn, version_id=row["version_id"])
         else:
@@ -528,7 +528,12 @@ def _set_version_status(conn, version_id: str, body: RevisionBody, user: Current
                   affected=[version_id], action=action, actor_id=user.user_id,
                   before={version_id: {"status": row["status"], "revision": row["revision"]}},
                   after={version_id: {"status": target, "revision": row["revision"] + 1}})
-    return ok(_version_view(_version(conn, version_id, user), conn=conn))
+    # State, pointers and audit are atomic. Commit before building the response;
+    # lifecycle writes never depend on processing or artifact recomputation.
+    conn.commit()
+    result=_version_view({**row, 'status':target, 'revision':row['revision']+1})
+    result['is_valid']=target=='active'
+    return ok(result)
 
 
 @router.post("/versions/{version_id}/void")
@@ -931,6 +936,13 @@ def read_his_record(body: HisRecordReadBody, idempotency_key: str = Header(...,a
                     user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
     from app.services.patient_record_snapshots import import_snapshot
     result=import_snapshot(conn,user.user_id,body.source_record_id,idempotency_key)
+    existing=_version(conn,result['version_id'],user)
+    if existing.get('parse_run_id'):
+        parse=fetch_one(conn,'SELECT parse_status FROM document_parse_runs WHERE parse_run_id=%s',(existing['parse_run_id'],))
+        if parse and parse['parse_status']=='success':
+            from app.services.patient_record_facts_storage import schedule_version
+            schedule_version(conn,result['version_id'])
+            conn.commit()
     result['version']=_version_view(_version(conn,result['version_id'],user),conn=conn)
     return ok(result)
 

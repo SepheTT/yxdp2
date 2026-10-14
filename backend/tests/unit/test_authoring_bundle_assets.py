@@ -22,6 +22,9 @@ def skill(body='原始正文', protocol='tool_runtime_v1'):
 
 class BundleAssetTests(unittest.TestCase):
     def setUp(self):
+        # The bundle reader refuses symlinks anywhere in a path; macOS's default
+        # temp dir lives under the /var -> /private/var symlink, Linux's does not.
+        self.enterContext(patch.object(tempfile, 'tempdir', os.path.realpath(tempfile.gettempdir())))
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name) / 'baseline'

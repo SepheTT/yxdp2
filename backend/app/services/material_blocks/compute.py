@@ -7,6 +7,7 @@ arithmetic over the record's own values; no clinical thresholds or judgements.
 import re
 from app.services.terminology_vocabulary import project_per_day
 from datetime import datetime
+from decimal import Decimal
 
 FREQ_PER_DAY = {'qd': 1, 'bid': 2, 'tid': 3, 'qid': 4, 'q12h': 2, 'q8h': 3, 'q6h': 4, 'q4h': 6, 'qn': 1}
 MASS_TO_MG = {'g': 1000.0, 'mg': 1.0, 'ug': 0.001, 'μg': 0.001, 'µg': 0.001, 'mcg': 0.001}
@@ -20,7 +21,56 @@ def _time(value):
             return datetime.strptime(text, fmt)
         except ValueError:
             pass
+    if re.match(r'^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}', text):
+        try:
+            return datetime.fromisoformat(text)
+        except ValueError:
+            pass
     return None
+
+
+def calculation_display(value, unit, *, crossed_date_days=None):
+    """One citation spelling: decimal half-even, hours 1dp, days int/1dp.
+
+    Other arithmetic uses 2dp. Raw values remain for audit, never an extra
+    rounded alternative. A calendar span is a date difference, not dosing days.
+    """
+    number = Decimal(str(value))
+    if unit in ('小时', 'h'):
+        text = f'{number:.1f} 小时'
+        if crossed_date_days is not None:
+            text += f'（跨 {crossed_date_days} 个日期）'
+        return text
+    if unit in ('天', 'd'):
+        return f'{int(number) if number == number.to_integral_value() else format(number, ".1f")} 天'
+    return f'{number:.2f} {unit}'
+
+
+def time_difference(start, stop, *, allow_negative=False):
+    """Shared arithmetic, preserving written precision; never infer midnight."""
+    first, last = _time(start), _time(stop)
+    if first is None or last is None:
+        raise ValueError('日期或时刻格式无法核对')
+    date_only = [bool(re.fullmatch(r'\d{4}-\d{1,2}-\d{1,2}', str(v))) for v in (start, stop)]
+    if date_only[0] != date_only[1]:
+        raise ValueError('起止精度不一致，不能把日期当零点时刻')
+    if (first.tzinfo is None) != (last.tzinfo is None):
+        raise ValueError('起止时区不一致')
+    if last < first and not allow_negative:
+        raise ValueError('停止早于开始')
+    days = (last.date() - first.date()).days
+    if all(date_only):
+        display = calculation_display(days, '天')
+        return dict(value=days, unit='天', granularity='date', crossed_date_days=days,
+                    display=display,
+                    formula=f'{stop} - {start}',
+                    text=f'日期差 {display}（不含首日，不按含首尾日计数）')
+    hours = (last - first).total_seconds() / 3600
+    display = calculation_display(hours, '小时', crossed_date_days=days)
+    return dict(value=hours, unit='小时', granularity='datetime', crossed_date_days=days,
+                display=display,
+                formula=f'({stop} - {start}) / 3600秒',
+                text=f'时刻差 {display}（跨日期数仅日期差，不含首日）')
 
 
 def _weight(materials):
