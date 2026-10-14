@@ -98,6 +98,7 @@ class DeliverySet:
         self.expected_complete = True
         self.facts = {}
         self.computed_texts = ()
+        self.computations = {}
         self.ledger_mode = None
 
     def receive(self, name, payload):
@@ -142,6 +143,15 @@ class DeliverySet:
             for fact in material.get('computed_facts', []) if fact.get('status') == 'computed'
             and all(identity in self.facts for identity in fact['fact_ids'])
             for text in [fact['text']]))
+        if getattr(self, 'facts_first', False):
+            for material in materials:
+                for result in material.get('computed_facts', []):
+                    if (result.get('status') == 'computed' and result.get('fact_id')
+                            and result.get('record_refs') and result.get('fact_ids')
+                            and all(fid in self.facts for fid in result['fact_ids'])
+                            and all(self.allows(r['source_ref'], **r['subrange']) for r in result['record_refs'])):
+                        self.computations[result['fact_id']] = deepcopy(result)
+                        self.facts[result['fact_id']] = {k:deepcopy(result[k]) for k in ('fact_id','dimension','record_refs')}
 
     def allows(self, ref, start, end):
         if getattr(self, 'skill_defined_scope', False):
@@ -165,6 +175,7 @@ class Preparation:
         self.cancelled = cancelled
         self.original_cache = {}
         self.projection_cache = {}
+        self.projection_gaps = {}
         self.medication_rows = None
         self.defer_medication_evidence = False
         self.computed_texts = []
@@ -210,6 +221,8 @@ class Preparation:
         fragments = {}
         while True:
             payload = self.call(name, {**params, 'cursor': cursor})
+            if payload.get('status') == 'classification_unavailable':
+                self.projection_gaps[(name, params.get('category'))] = 'classification_unavailable'
             for row in payload.get('items', []):
                 if row.get('kind') in ('json_fragment', 'metadata_fragment'):
                     identity = (row['kind'], row['item_index'])
@@ -335,7 +348,7 @@ def assemble(preparation, block, params, max_chars):
                     # Lengths and booleans only: which branch chose the window.
                     p.window_diagnostics.append(dict(label=label[:12], text_chars=len(text), window_chars=len(window),
                         offsets=[type(absolute_start).__name__, type(absolute_end).__name__], label_found=bool(label) and label in ''.join(window.split())))
-                if len(window) > 300 and label:
+                if len(window) > 300 and label and not getattr(p.delivery, 'facts_first', False):
                     positions = [i for i,c in enumerate(window) if not c.isspace()]
                     at = ''.join(window[i] for i in positions).find(label)
                     if at >= 0:
@@ -406,6 +419,10 @@ def assemble(preparation, block, params, max_chars):
                     identity = 'page_' + hashlib.sha256(encoded(location).encode()).hexdigest()[:20]
                     p.navigation_pages[(block.id, identity)] = dict(block_id=block.id,
                         object_id=identity, name='病历原文', date='', locations=[dict(location)], record_refs=[])
+            if getattr(p.delivery, 'facts_first', False):
+                expected = len(locations)
+                result['gaps'].append(gap('original_navigation_only', count=expected))
+                locations = []
             for location in locations:
                 originals, continuation = p.original(location, params.get('max_packages', 2))
                 for item in originals:
@@ -509,6 +526,10 @@ def assemble(preparation, block, params, max_chars):
                     occurrences = row.get('occurrences', [])
                     item['groups'] = row.get('groups',[]) if isinstance(occurrences,dict) else sorted({o['group_id'] for o in occurrences if o.get('group_id')})
                     item['occurrence_count'] = occurrences.get('count',0) if isinstance(occurrences,dict) else len(occurrences)
+                    if getattr(p.delivery, 'facts_first', False):
+                        item = {k:v for k,v in item.items() if v is not None and v != []}
+                        for key in ('terminology','terminology_ref'):
+                            item.pop(key, None)
                     if row.get('source_locations_pending'):
                         result['gaps'].append(gap('source_locations_pending',item_id=row['entry_id'],count=row['source_locations_pending']))
                     result['list_id'] = payload.get('list_id')
@@ -574,6 +595,12 @@ def assemble(preparation, block, params, max_chars):
                     p.diagnostics.append(dict(label=label, outcome='added' if added else 'did_not_fit',
                         original_chars=sum(len(o['text']) for o in item.get('originals', [])),
                         block_chars=size(result)))
+            unavailable = p.projection_gaps.get((tool, args.get('category')))
+            if unavailable:
+                enumeration_complete = False
+                result['gaps'].append(gap(unavailable, detail='事实代次不可用，不能把空投影解释为无疾病或无用药；需补读或人工'))
+                if kind == 'medications':
+                    p.delivery.expected_complete = False
             for word in names:
                 if word not in present: result['gaps'].append(gap('field_not_found', field=word))
             if kind == 'medications': result['drug_names'] = list(dict.fromkeys(i.get('name') for i in result['items'] if i.get('name')))

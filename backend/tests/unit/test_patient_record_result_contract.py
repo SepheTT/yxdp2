@@ -316,7 +316,7 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertIn('【未核实】2026年10月2日',result['output'])
         self.assertIn('【未核实】08:31:15',result['output'])
 
-    def test_uncited_or_foreign_basis_and_basis_drug_do_not_match(self):
+    def test_uncited_or_foreign_basis_rejected_literal_basis_drug_matches(self):
         self.set_fact_text('阿司匹林100mg。', {'name':'阿司匹林'})
         basis=self.registry.mint(document_id='kb',document_name='指南',chunk_id='unused',page_no=2,
             excerpt='氯吡格雷75mg，预防24小时。',runtime_owner='tool_runtime',usage='citation',
@@ -326,7 +326,8 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(len(self.validate()['output_object']['issues'][0]['unreferenced_mentions']),3)
         self.report['issues'][0]['basis_refs']=[{'source_ref':basis.source_ref}]
         issue=self.validate()['output_object']['issues'][0]
-        self.assertEqual([m['text'] for m in issue['unreferenced_mentions']],['氯吡格雷'])
+        self.assertEqual(issue['unreferenced_mentions'],[])
+        self.assertEqual([m['matched_against'] for m in issue['prose_mentions'] if m['type']=='drug'],['basis'])
         issue=self.validate(registry=False)['output_object']['issues'][0]
         self.assertEqual(len(issue['unreferenced_mentions']),3)
         self.assertEqual(issue['basis_status'],'unverified')

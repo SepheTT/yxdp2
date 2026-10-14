@@ -5,6 +5,8 @@ written condition below; uncertain inputs/classifications stay undetermined.
 """
 import re
 import math
+import hashlib
+import json
 from collections import defaultdict
 from app.services.material_blocks.compute import _time, _core, MASS_TO_MG, FREQ_PER_DAY, _hours
 from app.services.terminology_vocabulary import project_per_day
@@ -29,6 +31,96 @@ def bound(item, material, value):
     from app.services.patient_record_result_contract import _literal_field
     return bool(item.get('fact_id') and item.get('record_refs') and value is not None
                 and str(value).strip() and _literal_field(str(value).strip(), originals(item, material)))
+
+
+def prepare_order_durations(materials):
+    """Facts-first consumption only: source-bound spans, no clinical decisions.
+
+    Daily expansions merge by frozen entry/order identity, never by drug name.
+    An order span does not prove continuous administrations or the actual dose.
+    """
+    from app.services.material_blocks.compute import time_difference
+    meds = next((m for m in materials if m['block_id'] == 'record.medications'), None)
+    if meds is None:
+        return
+    groups = defaultdict(list)
+    for item in meds['items']:
+        groups[item['entry_id']].append(item)
+
+    def inputs_for(item, material, value):
+        # Match each endpoint inside its own cited delivered interval. Joined
+        # strings and neighbouring unrelated rows cannot manufacture a value.
+        if not value or not _time(value):
+            return []
+        refs = []
+        for ref in item.get('record_refs', []):
+            partial = dict(item, record_refs=[ref])
+            if bound(partial, material, value):
+                refs.append(ref)
+        return refs
+
+    def emit(kind, entry, used, first=None, last=None, missing=()):
+        fact_ids = list(dict.fromkeys(i['fact_id'] for i, _, _ in used))
+        refs = list({json.dumps(r, sort_keys=True): r for _, _, rs in used for r in rs}.values())
+        identity = json.dumps([kind, entry, first, last, fact_ids, refs], sort_keys=True)
+        fact = dict(fact_id='calc_' + hashlib.sha256(identity.encode()).hexdigest()[:24],
+                    kind=kind, entry_id=entry, dimension='medication', fact_ids=fact_ids,
+                    record_refs=refs, algorithm_version='record_arithmetic/v1',
+                    time_basis='医嘱时间（不证明实际执行或连续给药）',
+                    start=first, stop=last, row_count=len(groups[entry]), missing=list(missing))
+        if not missing:
+            try:
+                fact.update(time_difference(first, last))
+            except ValueError as exc:
+                fact['missing'].append(str(exc))
+        fact['status'] = 'missing' if fact['missing'] else 'computed'
+        prefix = '医嘱起止' if kind == 'order_duration' else '手术日期至医嘱停止间隔（不代表术后实际给药时长）'
+        fact['text'] = ('时长无法计算：' + '；'.join(fact['missing']) if fact['missing']
+                        else f'{prefix}：{first} → {last}；' + fact['text'])
+        return fact
+
+    procedures = [m for m in materials if m['block_id'] == 'record.procedures']
+    surgery_dates = []
+    for material in procedures:
+        for item in material['items']:
+            # Only explicitly labelled surgical dates; PACU/admission/anesthesia
+            # are never substitutes. Multiple dates remain a disclosed conflict.
+            for value in set(re.findall(r'(?:手术日期|手术开始(?:时间)?|切皮(?:时间)?)\s*[：:]\s*(\d{4}-\d{2}-\d{2})',
+                                        originals(item, material))):
+                refs = inputs_for(item, material, value)
+                if refs:
+                    surgery_dates.append((item, value, refs))
+    out = []
+    for entry, rows in groups.items():
+        starts, stops = [], []
+        for item in rows:
+            for field, target in (('start_time', starts), ('stop_time', stops)):
+                value = item.get(field)
+                refs = inputs_for(item, meds, value)
+                if refs:
+                    target.append((item, value, refs))
+        first = min(starts, key=lambda x: _time(x[1])) if starts else None
+        last = max(stops, key=lambda x: _time(x[1])) if stops else None
+        missing = ([] if first else ['缺开始时间或可定位原文']) + ([] if last else ['缺停止时间或可定位原文'])
+        used = starts + stops
+        out.append(emit('order_duration', entry, used, first[1] if first else None,
+                        last[1] if last else None, missing))
+        for item in rows:
+            item['duration_fact_id'] = out[-1]['fact_id']
+        if procedures:
+            dates = {s[1] for s in surgery_dates}
+            surgery = surgery_dates[0] if len(dates) == 1 else None
+            gap = ([] if surgery else ['缺唯一且可定位的手术日期']) + ([] if last else ['缺停止时间或可定位原文'])
+            # Postoperative day is a calendar-date difference; explicitly strip
+            # the stop clock only for this separate, labelled date calculation.
+            out.append(emit('postoperative_date_interval', entry,
+                ([surgery] if surgery else []) + stops,
+                surgery[1] if surgery else None, last[1][:10] if last else None, gap))
+    meds['computed_facts'] = out
+    meds['computed_note'] = ('时长/间隔/剂量换算只能引用平台computed_facts的fact_id，正文逐字使用display，禁止自行算术或四舍五入。'
+        '日期差不含首日；时刻按时刻差。相同entry的按天展开行只算一次起止跨度，不证明连续用药；'
+        '缺开始/停止或手术日期时保留显式缺口，不以医嘱时间冒充实际给药。')
+    return out
 
 
 def prepare_checks(materials, plan, version_meta, *, encounter_medications=None):

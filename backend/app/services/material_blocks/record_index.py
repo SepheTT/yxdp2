@@ -16,7 +16,7 @@ def catalogue(objects, *, cursor=0, page_size=INDEX_PAGE_SIZE):
         rows.append(dict(block=obj['block_id'], read_ref=obj['object_id'],
             name=obj.get('name', ''), date=obj.get('date', ''),
             pages=list(dict.fromkeys(loc['page_no'] for loc in obj.get('locations', []) if loc.get('page_no') is not None)),
-            locations=[loc for loc in obj.get('locations',[]) if loc.get('locator')]))
+            source_kind='mda_medcase' if any(loc.get('locator') for loc in obj.get('locations',[])) else 'pdf'))
     token = OUTPUT_LIMITS.set({**OUTPUT_LIMITS.get(), 'prepare_record_materials': INDEX_CHARS})
     try:
         return dict(citation_eligible=False,

@@ -69,20 +69,28 @@ def default_plan():
         declaration('labs', 'record.key_labs')])
 
 
-def skill_report_prompt(context):
-    from app.services.patient_record_result_contract import report_shape, MEDICATION_CHECKS
-    return '\n[病历输入与结果契约]\n' + encoded(report_shape(context)) + (
-        '\n最终交严格报告JSON：encounter_ref/facts/issues/notes/ledger/gaps。facts 使用已交付原文的 fact_id、dimension、record_refs；'
-        '只有原文来源核验通过才可作为患者事实。issues 的 fact_ids 引用全部患者事实，basis_refs 引用本次已交付的绑定资料。'
-        '病历原文 source_ref 只放 facts.record_refs，不得放 issues.basis_refs；后者只放已交付原文的指南、说明书或参考资料编号。'
-        '某条依据不能核实时只删除该依据，有病历事实支持的问题仍保留并说明依据未核实、需人工。'
-        '台账中的完成、无问题及范围例外也须提供 fact_ids 与 basis_refs，接受共同依据核验；每个枚举用药对象保留一个 ledger 状态；未查写 not_checked 和原因。检查范围、例外和临床判断只按 skill 说明与绑定资料。'
-        '当前兼容报告的维度键为 ' + ','.join(MEDICATION_CHECKS) + '，未要求或未完成的维度明确写原因；'
-        '药物不适用必须说明 skill 的范围/例外依据。原文交付不等于已经完成检查；材料缺口、身份冲突和预算未完成须说明需人工。'
-        '导航对象不可引用；补读返回的 source_ref 和绝对 subrange 才可用于 record_refs。'
-        '等级、类别、剂量、日期照原文；不得把医嘱开始时间当实际给药时间。只做确定性工具返回的计算。'
-        '输出紧凑JSON，不加围栏或说明；facts只写fact_id、dimension、record_refs，原文由宿主补全；'
-        'issues不重复摘录原文。未完成的台账维度可省略，宿主补为not_checked。')
+def skill_report_prompt(context, *, facts_first=True):
+    from app.services.patient_record_result_contract import report_prompt
+    if not facts_first:
+        return report_prompt(context)
+    return report_prompt(context) + (
+        '\n[事实优先交付] facts可只写{fact_id}：宿主仅展开本轮实际交付事实的dimension和record_refs；'
+        '显式填写的来源/区间仍严格校验，错误不自动修复。ledger使用entry_id，m_是fact_id，不是entry_id，禁止互换。'
+        'ledger每行（包括整药不适用）都须填fact_ids/basis_refs，fact_ids列出该entry的已交付事实；有问题时还引用issue相关事实与指南。'
+        '例如ledger:{entry_id:药表entry_id,fact_ids:[该药的fact_id],basis_refs:[{source_ref:实际交付的指南source_ref}]}；出处不是dimensions的字段。'
+        'ledger只允许entry_id/verdict/reason/category_code/dimensions/drug_classification/fact_ids/basis_refs；scope_screen等输入导航字段不得复制到输出。'
+        '整药not_applicable不要dimensions；类别明确时可只填category_code/reason与出处，格式严格按共用契约。'
+        'known的classes必须非空；无法确定类别写unknown和空classes，不得伪装known或合理。'
+        'issues全部正文用到的事实均须在fact_ids里；推荐中的具体药品也须有本次指南出处，缺出处时只提出核对动作。'
+        'fields是整理候选，只有已交付原文出处经核对才是患者事实；quality、否认与时序不得忽略。'
+        '没有目标药写notes及逐药范围例外，不编造遗漏用药问题；范围结论引用完整药表的fact_ids。'
+        '医嘱start_time/stop_time只表示医嘱开始/停止，不是实际给药时刻；实际给药记录缺失时，首剂时机必须保留人工缺口。'
+        '切口等级等字面分类必须保留原文，不得用模型推断改写；冲突并列交人工，不自行裁决。'
+        '剂量/时长等算术只用calculate_record_values返回的来源绑定结果；未取得确定性结果不出计算的硬结论。'
+        '无事实代次/字段不完整是资料缺口，不是无疾病/无用药。缺口只阻断依赖该字段的项。'
+        '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
+        '不要重读已交付出处或重复检索同一主题；只有明确缺新的出处才补查，不为缺口反复循环。'
+        '输出紧凑JSON，不重复原文、出处元数据或无关叙述；已形成的问题和人工缺口必须保留。')
 
 
 class RecordSkillInput:
@@ -96,6 +104,7 @@ class RecordSkillInput:
         self.cancelled, self.steps = cancelled, []
         self.delivery = DeliverySet(self.context)
         self.delivery.skill_defined_scope = True
+        self.delivery.facts_first = config(version).get('record_reading_contract') == CONTRACT
         schema = version.get('input_schema') or loads_json(version.get('input_schema_json'), {})
         self.plan = validate_plan(config(version).get('material_plan') or default_plan(), schema)
         # The old arithmetic/scope consumer includes professional screening.
@@ -132,15 +141,60 @@ class RecordSkillInput:
         from app.services.material_blocks.record_index import catalogue
         self.index_snapshot = deepcopy(self.index_objects())
         self.record_index = catalogue(self.index_snapshot)
+        if self.delivery.facts_first:
+            # Assemble all bounded navigation pages before the first request.
+            # No original reads and no increase to model/transport budgets.
+            while self.record_index.get('has_more'):
+                page = catalogue(self.index_snapshot, cursor=self.record_index['next_cursor'])
+                self.record_index['items'].extend(page['items'])
+                self.record_index.update({k:v for k,v in page.items() if k != 'items'})
+            self.record_index['cursor'] = 0
         # Receipt excerpts are host state. Sending them beside a narrowed text
         # leaked the enclosing unread interval and duplicated the largest text.
         for material in self.materials:
+            if self.delivery.facts_first:
+                for item in material.get('items', []):
+                    if item.pop('citation_eligible', None) is False:
+                        item['fields_are_candidates'] = True
+                    if item.get('record_refs'):
+                        item['fact_reference_instruction'] = 'fact_id可直接提交；宿主按旁附的已交付原文核验，不必为了拼出处重复回读。'
             for original in material.get('originals', []) + material.get('items', []):
                 if isinstance(original.get('source'), dict) and isinstance(original.get('text'), str):
                     original['source'].pop('excerpt', None)
+                    if self.delivery.facts_first:
+                        original['source'] = {k:v for k,v in original['source'].items() if k in
+                            ('source_ref','start','end','page_no','unit_id','unit_length','version_id','parse_run_id','locator','citation_eligible')}
+                        for key in ('quality','usage_restrictions','structure_defect'):
+                            if original.get(key) is None or original.get(key) == []:
+                                original.pop(key, None)
         self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget,
             reserve_tokens=min(12000, loop_budget.max_input // 4),
-            extra=[dict(role='user', content=encoded(dict(record_index=self.record_index)))])
+            facts_first=self.delivery.facts_first, extra=[dict(role='user', content=encoded(dict(record_index=self.record_index)))])
+        if self.delivery.facts_first:
+            from app.services.material_blocks.consistency import prepare_order_durations
+            prepare_order_durations(self.materials)
+            # Deduplicate only actual selected text. Subtract overlap without
+            # bridging gaps or expanding any original receipt's coordinates.
+            seen_ranges = {}
+            for material in self.materials:
+                unique = []
+                for original in material.get('originals', []):
+                    source = original['source']
+                    base, end = source['start'], source['end']
+                    intervals = [(base, end)]
+                    previous = seen_ranges.setdefault(source['source_ref'], [])
+                    for a, b in previous:
+                        intervals = [(lo, hi) for lo, hi in intervals for lo, hi in
+                            ((lo, min(hi, a)), (max(lo, b), hi)) if lo < hi]
+                    for a, b in intervals:
+                        fragment = deepcopy(original)
+                        fragment['text'] = original['text'][a-base:b-base]
+                        fragment['source'].update(start=a, end=b)
+                        unique.append(fragment)
+                        previous.append((a, b))
+                material['originals'] = unique
+                material['delivery'].update(payload_hash=hashlib.sha256(encoded(material).encode()).hexdigest(),
+                    chars=len(encoded(material)))
         self.steps.append(dict(step='record_initial_input_composition',
             prompt_chars=len(prompt), user_input_chars=len(user_input),
             tool_schema_chars=len(encoded(tool_set.schemas)),
@@ -312,12 +366,16 @@ class RecordSkillInput:
                 bound_kb_results(payload, min(40000, max(1, self.loop_budget.max_input // 2)))
             payload['total'] = len(payload['results'])
             payload['model_visible_count'] = len(payload['results'])
+        if self.delivery.facts_first and getattr(self, 'sent_hashes', None) and payload.get('ok') is True:
+            payload['report_instruction'] = ('补充已返回；结合默认事实与已有指南集中完成宿主报告。'
+                '已有出处不重复查，缺少实际给药/资料时保留该项人工缺口。'
+                'facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。')
         return result
 
     def message(self):
         return dict(role='user', content=encoded(dict(prepared_materials=self.materials,
             record_index=self.record_index,
-            instruction='默认材料是预取片段，不代表整份病历已读。缺原文用工具按页补读；检查项、范围、专业判断和例外来自本 skill 说明与绑定资料。')))
+            instruction='默认材料为完整药表、整理字段、字段证据片段、来源绑定起止计算与目录；不代表整份病历已读。facts引用fact_id、计算引用calc_的fact_id、ledger引用entry_id；时长/间隔/剂量换算只能引用平台计算结果，禁止自行算术。已有起止结果不重复读取或计算；缺新的出处才按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。')))
 
     def _install_tools(self):
         for schema in self.tool_set.schemas:
@@ -411,8 +469,10 @@ class RecordSkillInput:
                 formula = f'{values[0]} {units[0]} * {MASS_TO_MG[units[0]]} / {MASS_TO_MG[unit]}'
             elif op == 'hours_between':
                 if len(values) != 2 or unit != 'h' or any(u != 'datetime' for u in units): raise ValueError('unit_mismatch')
-                number = (datetime.fromisoformat(str(values[1])) - datetime.fromisoformat(str(values[0]))).total_seconds() / 3600
-                formula = f'({values[1]} - {values[0]}) / 3600 seconds'
+                from app.services.material_blocks.compute import time_difference
+                difference = time_difference(str(values[0]), str(values[1]), allow_negative=True)
+                if difference['granularity'] != 'datetime': raise ValueError('date_precision_requires_days')
+                number, formula = difference['value'], difference['formula']
             else:
                 if len(values) != 2: raise ValueError('input_count')
                 wanted = '*'.join(units) if op == 'multiply' else '/'.join(units)
@@ -420,8 +480,13 @@ class RecordSkillInput:
                 number = float(values[0]) * float(values[1]) if op == 'multiply' else float(values[0]) / float(values[1])
                 formula = f'{values[0]} {"*" if op == "multiply" else "/"} {values[1]}'
             if not math.isfinite(number): raise ValueError('non_finite')
-            text = f'{formula} = {number:g} {unit}'
-            return dict(result, status='computed', formula=formula, result=number, text=text)
+            from app.services.material_blocks.compute import calculation_display
+            display = calculation_display(number, unit, crossed_date_days=(
+                difference['crossed_date_days'] if op == 'hours_between' else None))
+            text = f'{formula} = {display}'
+            identity = hashlib.sha256(encoded([args, refs, formula, number]).encode()).hexdigest()[:24]
+            return dict(result, status='computed', fact_id='calc_' + identity,
+                        formula=formula, result=number, text=text, display=display)
         except (ValueError, TypeError, ZeroDivisionError) as exc:
             return dict(result, status='missing', missing=[str(exc)])
 
@@ -458,6 +523,13 @@ class RecordSkillInput:
                     self._supplement_sources.extend(deepcopy(i['source']) for i in payload.get('items', []) if i.get('source'))
                 if payload.get('status') == 'computed':
                     self.delivery.computed_texts = [*self.delivery.computed_texts, payload['text']]
+                    if name == 'calculate_record_values' and payload.get('fact_id'):
+                        refs = [dict(source_ref=r['source_ref'], subrange=dict(start=r['start'], end=r['end']))
+                                for r in payload['record_refs']]
+                        if refs and all(self.delivery.allows(r['source_ref'], **r['subrange']) for r in refs):
+                            fid = payload['fact_id']
+                            self.delivery.computations[fid] = deepcopy(payload)
+                            self.delivery.facts[fid] = dict(fact_id=fid, dimension='other', record_refs=refs)
                 self.steps.append(dict(step='material_supplement_delivery', tool=name, payload_hash=digest,
                     record_ranges=[dict(source_ref=ref,start=a,end=b) for ref,ranges in self.delivery.ranges.items() for a,b in set(ranges)],
                     basis_refs=list(self.delivery.kb_content)))
@@ -584,7 +656,7 @@ class RecordSkillInput:
         expected_complete = self.delivery.expected_complete and all(self.preparation.enumeration_complete.values())
         incomplete = failed or bounded or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or any(c['delivery_status'] != 'delivered' for c in coverage)
         incomplete |= any(r['verdict'] in ('not_checked', 'partial_checked', 'class_confirmation_required') for r in rows.values())
-        incomplete |= any(g['code'] in ('field_not_found', 'projection_partial', 'basis_retrieval_failed')
+        incomplete |= any(g['code'] in ('field_not_found', 'projection_partial', 'classification_unavailable', 'basis_retrieval_failed')
             or g['code'].startswith('prefetch_') for m in self.materials for g in m['gaps'])
         blocks = []
         for material in self.materials:
