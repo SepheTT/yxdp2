@@ -323,6 +323,32 @@ def get_chart_qc_0603_recognition_endpoint(
     return ok(result)
 
 
+@router.get("/{run_id}/controls")
+def get_skill_run_controls_endpoint(run_id: str, conn=Depends(get_db),
+        current_user: CurrentUser = Depends(require_role("viewer"))):
+    from app.services.skill_run_control_service import controls
+    try:
+        result = controls(conn, run_id, user_id=current_user.user_id, role=current_user.role,
+                          department=current_user.department, is_department_head=current_user.is_department_head)
+    except SkillRunRouteError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    return JSONResponse(ok(result), headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/{run_id}/rerun")
+async def rerun_skill_run_endpoint(run_id: str, conn=Depends(get_db),
+        current_user: CurrentUser = Depends(require_role("member"))):
+    from app.services.skill_run_control_service import rerun
+    if not get_settings().skill_runs_create_accept:
+        _raise_skill_runs_maintenance_http_error()
+    try:
+        result = await rerun(conn, run_id, user_id=current_user.user_id, role=current_user.role,
+                             department=current_user.department, is_department_head=current_user.is_department_head)
+    except SkillRunRouteError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    return ok(result)
+
+
 @router.post("/{run_id}/cancel")
 async def cancel_skill_run_endpoint(
     run_id: str,

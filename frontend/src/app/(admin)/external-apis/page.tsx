@@ -1,4 +1,5 @@
 "use client";
+import { normalizeRunReturnHref } from "@/lib/skill-studio-navigation";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -1092,7 +1093,7 @@ export default function ExternalApisPage(): JSX.Element {
                           <div className="break-all"><span className="text-muted-foreground">运行 ID: </span>{fieldText(selectedRun.internal.run_id)}</div>
                           {internalRunHref(selectedRun.internal) ? (
                             <Button size="sm" variant="outline" asChild>
-                              <Link href={internalRunHref(selectedRun.internal) || "#"}>打开内部运行详情</Link>
+                              <Link href={`${internalRunHref(selectedRun.internal)}?returnTo=${encodeURIComponent(normalizeRunReturnHref(window.location.pathname + window.location.search))}`}>打开内部运行详情</Link>
                             </Button>
                           ) : null}
                         </div>

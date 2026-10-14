@@ -594,5 +594,9 @@
   "用药写法词库导入导出与确认保存": [
     "tests.unit.test_vocabulary_import_export",
     "tests.unit.test_vocabulary_import_export_dom"
+  ],
+  "运行详情停止重跑与返回来源": [
+    "tests.unit.test_skill_run_controls",
+    "tests.unit.test_skill_run_controls_pg"
   ]
 }
