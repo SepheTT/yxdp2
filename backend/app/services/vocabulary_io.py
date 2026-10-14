@@ -43,7 +43,7 @@ def csv_restore(value):
     return value[1:] if len(value) > 1 and value[0] == "'" and value[1:].startswith(('=', '+', '-', '@', '\t', '\r', "'")) else value
 
 
-def export(conn, scope_id, user_id, fmt):
+def export(conn, scope_id, user_id, fmt, *, template=False):
     admin.reviewer(conn, user_id)
     scope = store.get_scope(conn, scope_id)
     if scope['kind'] == 'hospital':
@@ -55,6 +55,8 @@ def export(conn, scope_id, user_id, fmt):
     concepts = {c['concept_id']: concept_label(c) for c in payload['concepts']}
     rows = [[('用药频次' if a['dimension'] == 'frequency' else '给药途径'), a['text'], concepts.get(a['concept_id'], '含义不清'), a['concept_id'] or '', a['reason'],
              '已停用' if a.get('active', True) is False else '已启用', '是' if a.get('override_public', False) else '否'] for a in aliases]
+    if template:
+        rows = []
     if fmt == 'csv':
         out = io.StringIO(newline='')
         writer = csv.writer(out)

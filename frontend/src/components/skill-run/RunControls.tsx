@@ -44,6 +44,7 @@ export function RunControls({ runId, status, onRefresh }: { runId: string; statu
     <Button variant="outline" disabled={busy || stopping || !!controls?.stop_requested && !terminal || !(terminal ? controls?.can_rerun : controls?.can_stop)} onClick={() => void act()}>
       {terminal ? busy ? '正在重跑…' : '重跑' : busy || stopping || controls?.stop_requested ? '正在停止…' : '停止'}
     </Button>
+    {controls?.chat_session_id && <Link className="text-primary underline" href={`/chat/${encodeURIComponent(controls.chat_session_id)}`}>打开原对话</Link>}
     {reason && <p className="text-sm text-muted-foreground">{reason}</p>}
     {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
     {error && !controls && <Button variant="outline" onClick={() => { setError(null); void load(); }}>重试加载操作</Button>}

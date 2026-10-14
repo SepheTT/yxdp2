@@ -808,12 +808,12 @@ test("late initialization after edit is cancelled and cannot start model targets
   assert.equal(input("notes").value, "新文字");
 });
 
-test("unknown data comparison is shown as ignorable suggestion and never a clean analysis", async () => {
+test("unknown data comparison is a limitation, not actionable advice or a clean analysis", async () => {
   await analysisMount({ checks: "" }); await click("核对并准备草稿"); analysisResult = analysisFixture();
   analysisResult.targets[0].envelope.dependencies = { comparisons: [{ label: "年龄", status: "unknown", message: "样例表头尚未确认，无法判断是否包含年龄。" }] };
-  await click("开始分析"); assert.ok(screen.getByText("信息核对 · 年龄")); assert.ok(screen.getByText("样例表头尚未确认，无法判断是否包含年龄。"));
+  await click("开始分析"); assert.ok(screen.getByText("以下内容暂时无法自动核对：年龄。")); assert.equal(screen.queryByText("信息核对 · 年龄"), null);
   assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 5);
-  assert.equal((button("生成草稿") as HTMLButtonElement).disabled, false); await click("忽略建议"); assert.equal(input("purpose").value, "用途原文");
+  assert.equal((button("生成草稿") as HTMLButtonElement).disabled, false); assert.equal(screen.queryByRole("button", {name:"忽略建议"}), null); assert.equal(input("purpose").value, "用途原文");
 });
 test("unavailable platform checks are explicitly unverified without claiming cannot do or clean", async () => {
   await analysisMount(); analysisResult = analysisFixture(); analysisResult.targets[0].envelope.projection.unavailable_checks = [{ code: "unavailable" }];

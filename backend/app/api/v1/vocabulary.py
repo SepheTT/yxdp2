@@ -60,9 +60,9 @@ def publish(scope_id: str, request: PublishRequest, conn=Depends(get_db), user=D
     return invoke(service.publish, conn, scope_id, request.revision, request.draft_hash, user.user_id)
 
 @router.get('/scopes/{scope_id}/export')
-def export_scope(scope_id: str, format: str = Query('xlsx', pattern='^(xlsx|csv)$'), conn=Depends(get_db), user=Depends(get_current_user)):
+def export_scope(scope_id: str, format: str = Query('xlsx', pattern='^(xlsx|csv)$'), template: bool = False, conn=Depends(get_db), user=Depends(get_current_user)):
     try:
-        data = vocabulary_io.export(conn, scope_id, user.user_id, format)
+        data = vocabulary_io.export(conn, scope_id, user.user_id, format, template=template)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     return Response(data, media_type='text/csv; charset=utf-8' if format == 'csv' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

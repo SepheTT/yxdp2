@@ -109,7 +109,12 @@ def controls(conn, run_id, **actor):
                 prepare_rerun(conn, scope, row, user_id=actor['user_id'], role=actor['role'])
             except (ValueError, HTTPException, NodeFailure) as exc:
                 rerun_reason = unavailable_reason(exc)
-    return dict(status=row['status'], can_stop=permitted and not terminal,
+    inputs = loads_json(row.get('inputs_json'), {}) or {}
+    options = loads_json(row.get('options_json'), {}) or inputs.get('options') or {}
+    session_id = options.get('chat_session_id')
+    if session_id and not fetch_one(conn, 'SELECT session_id FROM chat_sessions WHERE session_id=%s AND user_id=%s', (session_id, actor['user_id'])):
+        session_id = None
+    return dict(chat_session_id=session_id, status=row['status'], can_stop=permitted and not terminal,
                 stop_requested=bool(row.get('cancel_requested_at')),
                 can_rerun=permitted and terminal and not rerun_reason,
                 stop_reason=reason, rerun_reason=rerun_reason)

@@ -64,3 +64,9 @@ test('load failure disables mutation and can recover',async()=>{
   failLoad=false; fireEvent.click(v.getByRole('button',{name:'重试加载操作'}));
   await waitFor(()=>assert.equal(v.getByRole('button',{name:'停止'}).disabled,false));
 });
+
+test('context-dependent rerun gives a direct link to original chat',async()=>{
+  const v=mount(true,{can_rerun:false,rerun_reason:'这次运行依赖原对话上下文，请返回对话重新运行。',chat_session_id:'synthetic-chat'});
+  await waitFor(()=>assert.equal(v.getByRole('link',{name:'打开原对话'}).getAttribute('href'),'/chat/synthetic-chat'));
+  assert.equal(v.getByRole('button',{name:'重跑'}).disabled,true);
+});

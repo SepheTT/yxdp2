@@ -1,4 +1,5 @@
 "use client";
+import { localTime } from "@/lib/local-time";
 
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -84,7 +85,7 @@ export function EncounterSelector({ id, value, onChange, fixed }: {
       onChange={(event) => changed.current(event.target.value
         ? { encounter_id: encounterId, version_id: event.target.value } : null)}>
       <option value="">请选择一个固定版本</option>
-      {versions.map((v) => <option key={v.version_id} value={v.version_id}>第 {v.upload_sequence} 版 · {v.created_at}</option>)}
+      {versions.map((v) => <option key={v.version_id} value={v.version_id}>第 {v.upload_sequence} 版 · {localTime(v.created_at)}</option>)}
     </select>
     {fixed ? <p className="text-xs text-muted-foreground">已固定病历详情页的版本，后续上传不会改变本次输入。</p> : null}
     {loading ? <p role="status" className="text-sm">正在读取可选病历…</p> : null}
