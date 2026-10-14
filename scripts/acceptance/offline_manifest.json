@@ -579,5 +579,9 @@
   ],
   "首次启动生成的管理员密码只写入仅所有者可读文件": [
     "tests.unit.test_bootstrap_initial_admin_password"
+  ],
+  "创建表单按处理类型与流程模式展示完整写法例子": [
+    "tests.unit.test_authoring_form_frontend",
+    "tests.unit.test_workflow_form_page_frontend"
   ]
 }

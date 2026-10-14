@@ -9,16 +9,19 @@ import { AnnotationList } from "./AnnotationList";
 import type { AuthoringAnalysisState } from "./use-authoring-analysis";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { AuthoringFormCommonInput } from "@/lib/api";
-import { examples, sections, type FieldKey } from "./form-content";
+import { defaultExampleGroup, exampleGroups, exampleNotice, examples, sections, type FieldKey } from "./form-content";
 
 export function SectionFields({ form, onChange, basis, checks, disabled, stepsSlot, analysis }: {
-  form: AuthoringFormCommonInput & { processing?: string }; onChange: (key: FieldKey, value: string) => void;
+  form: AuthoringFormCommonInput & { mode?: string; processing?: string }; onChange: (key: FieldKey, value: string) => void;
   basis: React.ReactNode; checks: React.ReactNode; disabled: boolean; stepsSlot?: React.ReactNode; analysis?: AuthoringAnalysisState;
 }) {
   const [example, setExample] = useState<FieldKey | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   return <>
-    {sections.map((section, index) => section.key === "steps" && stepsSlot ? <div key={section.key} className="min-w-0 space-y-4">{stepsSlot}</div> : <Card key={section.key} className="min-w-0">
+    {sections.map((section, index) => section.key === "steps" && stepsSlot ? <div key={section.key} className="min-w-0 space-y-4">
+      <div className="flex justify-end"><Button size="sm" variant="ghost" onClick={() => setExample("steps")} aria-label="流程步骤看例子">看例子 · 各步做什么与交接</Button></div>
+      {stepsSlot}
+    </div> : <Card key={section.key} className="min-w-0">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-base"><label htmlFor={`form-${section.key}`}>
@@ -43,16 +46,26 @@ export function SectionFields({ form, onChange, basis, checks, disabled, stepsSl
       </CardContent>
     </Card>)}
     <Dialog open={example !== null} onOpenChange={open => { if (!open) setExample(null); }}>
-      <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-3xl">
         <DialogHeader><DialogTitle>看例子 · {sections.find(s => s.key === example)?.title}</DialogTitle>
-          <DialogDescription>仅供参考写法，请按自己的工作填写；切换例子不会改动原文。</DialogDescription></DialogHeader>
-        <Tabs defaultValue="0" className="min-w-0">
-          <TabsList className="grid h-auto w-full grid-cols-3">{examples.map((item, index) =>
-            <TabsTrigger className="whitespace-normal px-1" key={item.title} value={String(index)}>{item.title}</TabsTrigger>)}</TabsList>
-          {examples.map((item, index) => <TabsContent key={item.title} value={String(index)}>
-            <p className="whitespace-pre-wrap break-words rounded-md bg-secondary p-4 text-sm leading-7">{example && item.fields[example]}</p>
-          </TabsContent>)}
-        </Tabs>
+          <DialogDescription>{exampleNotice}</DialogDescription></DialogHeader>
+        {example && <Tabs defaultValue={defaultExampleGroup(form)} className="min-w-0">
+          <TabsList aria-label="例子处理类型" className="grid h-auto w-full grid-cols-4">{exampleGroups.map(group =>
+            <TabsTrigger className="whitespace-normal px-2" key={group.key} value={group.key}>{group.title}</TabsTrigger>)}</TabsList>
+          {exampleGroups.map(group => {
+            const items = examples.filter(item => item.group === group.key);
+            return <TabsContent key={group.key} value={group.key}>
+              <Tabs defaultValue={items[0].title} className="min-w-0">
+                <TabsList aria-label={`${group.title}场景例子`} className="flex h-auto w-full flex-wrap">{items.map(item =>
+                  <TabsTrigger className="min-w-0 flex-1 basis-48 whitespace-normal px-2" key={item.title} value={item.title}>{item.title}</TabsTrigger>)}</TabsList>
+                {items.map(item => <TabsContent key={item.title} value={item.title}>
+                  {group.key === "workflow" && <p className="mb-2 text-sm text-muted-foreground">流程写法参考：用途、开始输入、各步做什么与交接、最终结果、注意事项；各步需选择可用的已发布能力。</p>}
+                  <p className="whitespace-pre-wrap break-words rounded-md bg-secondary p-4 text-sm leading-7">{item.fields[example]}</p>
+                </TabsContent>)}
+              </Tabs>
+            </TabsContent>;
+          })}
+        </Tabs>}
       </DialogContent>
     </Dialog>
   </>;

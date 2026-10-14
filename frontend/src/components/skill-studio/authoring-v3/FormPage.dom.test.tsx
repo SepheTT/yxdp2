@@ -24,7 +24,7 @@ dom.window.confirm = () => true;
 globalThis.fetch = async () => { throw new Error("Unexpected real fetch in PR3 DOM tests"); };
 
 const api = require("@/lib/api") as typeof import("@/lib/api");
-const { emptyForm, sections, assetRoles, assetPath } = require("./form-content") as typeof import("./form-content");
+const { emptyForm, sections, assetRoles, assetPath, examples, exampleGroups, exampleNotice } = require("./form-content") as typeof import("./form-content");
 const calls: { name: string; args: any[] }[] = [];
 let stored = draft();
 let analysisResult: any = null;
@@ -242,13 +242,53 @@ test("restored CRLF is sent unchanged when another field changes", async () => {
   await mount(true); edit("input", "输入"); await click("保存草稿");
   assert.equal(calls.find(call => call.name === "update")!.args[1].form.purpose, original);
 });
-test("examples switch among three writing references without replacing the seven fields", async () => {
-  await mount(); edit("purpose", "我自己的原文");
-  await click("用途 · 什么时候用看例子");
-  for (const title of ["病历用药梳理", "审核后出报告", "处方点评"]) {
-    fireEvent.mouseDown(screen.getByRole("tab", { name: title })); fireEvent.click(screen.getByRole("tab", { name: title })); await settle();
-    assert.equal(input("purpose").value, "我自己的原文");
+test("all nine examples cover their processing groups and every field has three to eight complete lines", () => {
+  assert.equal(examples.length, 9);
+  for (const [group, count] of [["material", 3], ["table", 2], ["encounter", 2], ["workflow", 2]] as const) {
+    assert.equal(examples.filter(item => item.group === group).length, count);
   }
+  for (const item of examples) for (const { key } of sections) {
+    const lines = item.fields[key].split("\n");
+    assert.ok(lines.length >= 3 && lines.length <= 8, `${item.title}/${key}`);
+    assert.ok(lines.every(line => line.trim().length > 0), `${item.title}/${key} has an empty line`);
+  }
+});
+for (const processing of ["material", "table", "encounter"] as const) {
+  test(`${processing} opens matching examples and resets to the matching group when reopened`, async () => {
+    stored = draft({ ...emptyForm, processing }); await mount(true);
+    await click("用途 · 什么时候用看例子");
+    const group = exampleGroups.find(item => item.key === processing)!;
+    assert.equal(screen.getByRole("tab", { name: group.title }).getAttribute("aria-selected"), "true");
+    assert.ok(screen.getByText(examples.find(item => item.group === processing)!.fields.purpose, { normalizer: value => value }));
+    const other = screen.getByRole("tab", { name: "流程模式" });
+    fireEvent.mouseDown(other); fireEvent.click(other); await settle();
+    await click("关闭"); await click("输入说明看例子");
+    assert.equal(screen.getByRole("tab", { name: group.title }).getAttribute("aria-selected"), "true");
+    assert.ok(screen.getByText(examples.find(item => item.group === processing)!.fields.input, { normalizer: value => value }));
+  });
+}
+test("switching every example and field preserves all raw text and saves no example content", async () => {
+  await mount();
+  const originals = Object.fromEntries(sections.map(({ key }) => [key, `  我的${key}原文\n第二段\n `]));
+  for (const { key } of sections) edit(key, originals[key]);
+  for (const { key, title } of sections) {
+    await click(`${title}看例子`);
+    assert.ok(screen.getByText(exampleNotice));
+    for (const group of exampleGroups) {
+      const groupTab = screen.getByRole("tab", { name: group.title });
+      fireEvent.mouseDown(groupTab); fireEvent.click(groupTab); await settle();
+      for (const item of examples.filter(item => item.group === group.key)) {
+        const tab = screen.getByRole("tab", { name: item.title });
+        fireEvent.mouseDown(tab); fireEvent.click(tab); await settle();
+        assert.ok(screen.getByText(item.fields[key], { normalizer: value => value }));
+        for (const section of sections) assert.equal(input(section.key).value, originals[section.key]);
+      }
+    }
+    await click("关闭");
+  }
+  await click("保存草稿");
+  const saved = calls.find(call => call.name === "create")!.args[0].form;
+  for (const { key } of sections) assert.equal(saved[key], originals[key]);
 });
 test("processing switch invalidates server preview and checklist confirmation", async () => {
   stored = draft({ ...emptyForm, processing: "table", checks: "核对重复用药" }); await mount(true);
