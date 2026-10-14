@@ -28,7 +28,7 @@ void(async()=>{
  for(const role of ['viewer','member','admin']){
   user={...user,role};const view=render(<SkillRunsBoardPage/>);
   await waitFor(()=>assert.equal(view.getAllByRole('button',{name:'导出完整报告'}).length,4));
-  assert.equal(!!view.queryByRole('link',{name:'计划执行'}),role!=='viewer');
+  assert.equal(!!view.queryByRole('link',{name:'定时任务'}),role!=='viewer');
   assert.equal(view.queryAllByRole('button',{name:'取消运行'}).length,role==='viewer'?0:role==='member'?2:4);
   assert.equal(view.queryAllByRole('button',{name:'重跑'}).length,role==='viewer'?0:role==='member'?2:4);
   assert.equal(view.getAllByRole('button',{name:'查看详情'}).length,4);cleanup();
@@ -36,7 +36,10 @@ void(async()=>{
  for(const unavailable of ['disabled','unknown']){
   user={...user,role:'member'};enabled=unavailable!=='disabled';unknown=unavailable==='unknown';
   const view=render(<SkillRunsBoardPage/>);await waitFor(()=>assert.equal(view.getAllByRole('button',{name:'导出完整报告'}).length,4));
-  assert.equal(view.queryByRole('link',{name:'计划执行'}),null);cleanup();
+  assert.equal(view.queryByRole('link',{name:'定时任务'}),null);cleanup();
  }
+ records.splice(0,records.length,{...records[0],runner_scope:'general',status:'success'});enabled=true;unknown=false;user={...user,role:'member'};
+ const successful=render(<SkillRunsBoardPage/>);await waitFor(()=>assert.ok(successful.getAllByRole('link',{name:'查看'}).length));
+ assert.equal(successful.queryByRole('button',{name:'更多操作'}),null);assert.equal(successful.queryByRole('button',{name:'查看详情'}),null);cleanup();
  console.log('Run board DOM: viewer/owner/non-owner/admin mutation entries, preserved read/export and disabled/unknown scheduler passed');
 })().catch(e=>{cleanup();console.error(e);process.exitCode=1;});

@@ -316,9 +316,13 @@ def execute_packet(item, host, snapshot, parent_budget, call_model, kwargs):
             raise
         except Exception as exc:
             conn.rollback()
+            # The host may have cancelled the ledger while transport was in
+            # flight. Observe that durable stop before surfacing its losing CAS;
+            # otherwise the drain error replaces cancellation and loses the
+            # parent's sealed partial result. Live-parent conflicts still fail.
+            authority(conn,host,resource)
             if isinstance(exc,RuntimeError) and str(exc).startswith(('packet_','workflow_table_attempt_conflict')):
                 raise
-            authority(conn,host,resource)
             store.packet_row(conn,item)
             code=exc.reason if isinstance(exc,ToolLoopBudgetExceeded) else 'packet_model_failed'
             result=seal_packet(item,resource,acc,'not_started',code)

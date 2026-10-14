@@ -2,7 +2,6 @@
 from __future__ import annotations
 import asyncio
 import logging
-import multiprocessing
 import time
 import uuid
 from psycopg.errors import UndefinedTable
@@ -16,6 +15,8 @@ from app.services import patient_record_processing as parsing
 from app.services.patient_record_facts_storage import QUEUE
 
 from app.services.patient_record_runtime_source import metadata
+
+from app.services import patient_record_job_process as jobs
 
 ATTEMPTS = 3
 
@@ -66,44 +67,41 @@ def schedule_terminal(conn, version_id):
         logging.getLogger(__name__).warning('PATIENT_RECORD_INDEX_SCHEDULE_DEFERRED')
 
 
-def pending(*, full=False):
+def pending(*, full=False, after=''):
+    with jobs.dispatch_connection(get_conn) as conn:
+        # Scheduling/projection reads happen only in the killable prepare task.
+        sql="""SELECT DISTINCT v.version_id FROM encounter_versions v
+            JOIN patient_record_structures s ON s.version_id=v.version_id AND s.parse_run_id=v.parse_run_id
+            LEFT JOIN patient_record_sourceqa_indexes i ON i.version_id=v.version_id
+            WHERE v.status='active' AND s.status IN ('complete','failed')"""
+        params=()
+        if not full:
+            sql+=""" AND (i.version_id IS NULL OR i.status='pending' OR
+                (i.status='running' AND i.lease_until<%s) OR
+                (i.status='complete' AND s.updated_at::timestamptz>i.updated_at))"""
+            params=(time.time(),)
+        return jobs.scan(conn,sql,params,key='version_id',after=after)
+
+
+def prepare_index(version_id):
     with get_conn() as conn:
-        # A killed child cannot publish later. Live builders hold the version lock.
-        now=time.time()
+        # Recovery is scoped to this one unlocked version, never a scan-wide write.
+        version=fetch_one(conn,'SELECT version_id FROM encounter_versions WHERE version_id=%s FOR UPDATE SKIP LOCKED',
+                          (version_id,))
+        if not version: return
         execute(conn,"""UPDATE patient_record_sourceqa_indexes SET
             status=CASE WHEN attempts>=%s THEN 'failed' ELSE 'pending' END,
             error_code='PATIENT_RECORD_INDEX_WORKER_INTERRUPTED',lease_token=NULL,updated_at=now()
-            WHERE status='running' AND lease_until<%s AND version_id IN
-            (SELECT v.version_id FROM encounter_versions v JOIN patient_record_sourceqa_indexes i
-                ON i.version_id=v.version_id WHERE i.status='running' AND i.lease_until<%s
-                FOR UPDATE OF v SKIP LOCKED)""",(ATTEMPTS,now,now))
-        if full:
-            # Hourly reconciliation catches revision and collection changes invisible
-            # to the indexed database state.
-            versions=fetch_all(conn,"""SELECT DISTINCT v.version_id FROM encounter_versions v
-                JOIN patient_record_structures s ON s.version_id=v.version_id AND s.parse_run_id=v.parse_run_id
-                WHERE v.status='active' AND s.status IN ('complete','failed') ORDER BY v.version_id""")
-        else:
-            versions=fetch_all(conn,"""SELECT DISTINCT v.version_id FROM encounter_versions v
-                JOIN patient_record_structures s ON s.version_id=v.version_id AND s.parse_run_id=v.parse_run_id
-                LEFT JOIN patient_record_sourceqa_indexes i ON i.version_id=v.version_id
-                WHERE v.status='active' AND s.status IN ('complete','failed') AND
-                (i.version_id IS NULL OR i.status='pending' OR
-                 (i.status='running' AND i.lease_until<%s) OR
-                 (i.status='complete' AND s.updated_at::timestamptz>i.updated_at))
-                ORDER BY v.version_id""",(now,))
+            WHERE version_id=%s AND status='running' AND lease_until<%s""",(ATTEMPTS,version_id,time.time()))
+        schedule_version(conn,version_id)
         conn.commit()
-        jobs=[]
-        # No first-page LIMIT: every candidate must remain reachable.
-        for version in versions:
-            try:
-                vid=schedule_version(conn,version['version_id'])
-                conn.commit()
-                if vid: jobs.append({'version_id':vid})
-            except Exception:
-                conn.rollback()
-                logging.getLogger(__name__).warning('PATIENT_RECORD_INDEX_SCAN_DEFERRED')
-        return jobs
+
+
+async def run_schedule_sourceqa_index(ctx,version_id):
+    await jobs.run_child(prepare_index,(version_id,),seconds=ctx.get('record_job_seconds',parsing.JOB_SECONDS))
+    # An unconditional ID enqueue is cheap; claim decides if scheduling made work.
+    await ctx['redis'].enqueue_job('run_sourceqa_index',version_id,_queue_name=QUEUE,
+                                  _job_id='patient-sourceqa-index:'+version_id)
 
 
 def claim(version_id):
@@ -139,8 +137,17 @@ def process_index(version_id):
     if not job: return
     try:
         with get_conn() as conn:
-            version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE',(version_id,))
-            if not version or version['status']!='active': raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
+            version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE SKIP LOCKED',(version_id,))
+            if not version:
+                # A scheduler/manual rebuild can take the version lock after claim.
+                # Busy is not voided, and must not consume an execution attempt.
+                execute(conn,"""UPDATE patient_record_sourceqa_indexes SET status='pending',
+                    attempts=attempts-1,lease_token=NULL,lease_until=0,updated_at=now()
+                    WHERE version_id IN (SELECT version_id FROM patient_record_sourceqa_indexes
+                        WHERE version_id=%s AND status='running' AND lease_token=%s
+                        FOR UPDATE SKIP LOCKED)""",(version_id,job['lease_token']))
+                conn.commit(); return
+            if version['status']!='active': raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
             current=fetch_one(conn,"""SELECT * FROM patient_record_sourceqa_indexes
                 WHERE version_id=%s AND status='running' AND lease_token=%s AND lease_until>%s FOR UPDATE""",
                 (version_id,job['lease_token'],time.time()))
@@ -169,36 +176,21 @@ def process_index(version_id):
 
 
 async def run_sourceqa_index(ctx,version_id):
-    # Match structure/fact isolation: timeout kills outbound work before lease recovery.
-    process=multiprocessing.get_context('spawn').Process(target=process_index,args=(version_id,))
-    process.start()
-    try:
-        while process.is_alive(): await asyncio.sleep(.1)
-    finally:
-        if process.is_alive(): process.terminate()
-        process.join(timeout=5)
-        if process.is_alive(): process.kill(); process.join(timeout=5)
-        process.close()
+    await jobs.run_child(process_index,(version_id,),seconds=ctx.get('record_job_seconds',parsing.JOB_SECONDS))
 
 
 async def dispatch(ctx):
     try:
-        jobs=await asyncio.to_thread(pending)
-    except UndefinedTable:
-        return
-    for job in jobs:
-        await ctx['redis'].enqueue_job('run_sourceqa_index',job['version_id'],_queue_name=QUEUE,
-                                       _job_id='patient-sourceqa-index:'+job['version_id'])
+        await jobs.enqueue_scan(ctx,pending,cursor='sourceqa_after',key='version_id',
+            function='run_schedule_sourceqa_index',queue=QUEUE,prefix='patient-sourceqa-schedule:')
+    except UndefinedTable: return
 
 
 async def dispatch_full(ctx):
     try:
-        jobs=await asyncio.to_thread(pending,full=True)
-    except UndefinedTable:
-        return
-    for job in jobs:
-        await ctx['redis'].enqueue_job('run_sourceqa_index',job['version_id'],_queue_name=QUEUE,
-                                       _job_id='patient-sourceqa-index:'+job['version_id'])
+        await jobs.enqueue_scan(ctx,pending,cursor='sourceqa_full_after',key='version_id',
+            function='run_schedule_sourceqa_index',queue=QUEUE,prefix='patient-sourceqa-schedule:',full=True)
+    except UndefinedTable: return
 
 
 def progress(conn,run_id):

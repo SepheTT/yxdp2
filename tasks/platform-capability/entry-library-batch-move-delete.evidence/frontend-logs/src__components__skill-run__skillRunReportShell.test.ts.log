@@ -1,0 +1,6 @@
+  ✓ case review runs use the case-review shell with case-processing enabled
+  ✓ general shared-safe runs stay in the general-run shell
+  ✓ package-backed table-batch report is detected from direct analysis result
+  ✓ package-backed table-batch report is detected from nested report payload
+  ✓ authoring dryrun-shaped payload is not promoted to a production report shell
+skillRunReportShell tests passed

@@ -1,0 +1,9 @@
+{
+  "before_groups": 144,
+  "after_groups": 145,
+  "prefix_unchanged": true,
+  "byte_prefix_unchanged": true,
+  "added": [
+    "library_delete_references"
+  ]
+}

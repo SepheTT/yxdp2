@@ -1,4 +1,5 @@
 """Q07: authoritative expired/discarded safe-read receipt, never late evidence."""
+from tests.support.node_test_result import assert_node_tests_passed
 from tests.support import test_env  # noqa: F401
 import copy
 from datetime import datetime, timedelta, timezone
@@ -138,8 +139,6 @@ class DeadlineNodeAcceptanceTests(unittest.TestCase):
         root=Path(__file__).resolve().parents[3]
         r=subprocess.run([node,'--test','dist/test/deep-retrieval-deadline-closeout.test.js'],
             cwd=root/'agent-runtime',env=os.environ.copy(),text=True,capture_output=True,timeout=60)
-        self.assertEqual(r.returncode,0,r.stdout+r.stderr)
-        self.assertRegex(r.stdout,r'(?m)^(#|ℹ) fail 0$')
-        self.assertRegex(r.stdout,r'(?m)^(#|ℹ) skipped 0$')
+        assert_node_tests_passed(self, r)
 
 if __name__=='__main__':unittest.main()

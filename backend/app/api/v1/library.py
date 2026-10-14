@@ -82,6 +82,8 @@ from app.services.library_file_service import (
     _attach_latest_ingest_request_fields,
     _serialize_library_file_row,
     soft_delete_file,
+    FileDeleteReferenced,
+    check_file_delete,
 )
 from app.services.document_knowledge_availability_service import (
     resolve_document_knowledge_availability,
@@ -1823,6 +1825,26 @@ def patch_file(
 # ─── File soft delete ────────────────────────────────────────────────
 
 
+@router.get("/files/{file_id}/delete-check")
+def check_delete_file(
+    file_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+    _current_user: CurrentUser = Depends(require_role("member")),
+):
+    _ensure_system_kb_file_write_enabled(conn, file_id)
+    try:
+        check_file_delete(conn, file_id=file_id, user_id=user_id, is_admin=is_admin, current_user=_current_user)
+    except FileDeleteReferenced as exc:
+        return ok({"file_id": file_id, "can_delete": False, **exc.detail})
+    except ValueError as exc:
+        code = str(exc)
+        status = 404 if "NOT_FOUND" in code else 403 if code == "PERMISSION_DENIED" else 400
+        raise HTTPException(status_code=status, detail=code) from exc
+    return ok({"file_id": file_id, "can_delete": True})
+
+
 @router.delete("/files/{file_id}")
 def delete_file(
     file_id: str,
@@ -1833,7 +1855,11 @@ def delete_file(
 ):
     before_row = _ensure_system_kb_file_write_enabled(conn, file_id)
     try:
-        result = soft_delete_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        result = soft_delete_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin, current_user=_current_user)
+    except FileDeleteReferenced as exc:
+        _audit_system_kb_file_failure("system_kb_delete", user_id=user_id, file_id=file_id,
+                                      before_row=before_row, operation="delete", error_code="FILE_REFERENCED")
+        raise HTTPException(status_code=409, detail=exc.detail) from exc
     except ValueError as e:
         msg = str(e)
         _audit_system_kb_file_failure(
@@ -1873,9 +1899,10 @@ def file_references(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    current_user: CurrentUser = Depends(get_current_user),
 ):
     try:
-        result = get_file_references(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        result = get_file_references(conn, file_id=file_id, user_id=user_id, is_admin=is_admin, current_user=current_user)
     except ValueError:
         raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
     return ok(result)

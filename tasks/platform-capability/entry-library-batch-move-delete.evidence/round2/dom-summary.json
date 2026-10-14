@@ -1,0 +1,10 @@
+{
+  "FileDetailPanel.deleteReferences.dom.test.tsx": {
+    "exit_code": 0,
+    "stdout": "Single delete reference DOM: 4 scenarios passed (blocked/cancel, allowed, new reference at DELETE, preflight failure)."
+  },
+  "FileTable.batchMoveDelete.dom.test.tsx": {
+    "exit_code": 0,
+    "stdout": "Batch move/delete DOM: 9 scenarios passed (partial move, preflight/cancel, permission drift, all blocked, folder failure, admin/scope/root/count refresh, viewer)."
+  }
+}

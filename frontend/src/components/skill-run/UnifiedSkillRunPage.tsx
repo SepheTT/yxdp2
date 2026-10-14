@@ -1,4 +1,5 @@
 "use client";
+import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
 import { RunWarningContent } from "./RunWarningContent";
 import { patientRecordReportText } from "@/lib/patient-record-report";
@@ -2486,7 +2487,7 @@ export function UnifiedSkillRunPage({
                     <Badge variant={runStatusMeta.badge} data-testid="skill-run-status-badge">
                       {runStatusMeta.label}
                     </Badge>
-                    <Link href={`/skill-runs/${activeRunId}`} data-testid="open-review-detail-link">
+                    <Link href={skillRunDetailHref(activeRunId, window.location.pathname + window.location.search)} data-testid="open-review-detail-link">
                       <Button variant="outline" size="sm">
                         <FileText className="mr-2 h-4 w-4" />
                         {runDetail?.runner_scope === "case" ? "打开运行详情" : "查看详情"}

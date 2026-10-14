@@ -497,7 +497,8 @@ class TestScheduledTaskDetail(unittest.TestCase):
 
         recent_runs_sql = mock_fetch_all.call_args.args[1]
         recent_runs_params = mock_fetch_all.call_args.args[2]
-        self.assertIn("FROM production_skill_runs_view srv", recent_runs_sql)
+        self.assertIn("FROM skill_runs_view srv", recent_runs_sql)
+        self.assertIn("srv.run_purpose IN ('production_review', 'scheduled_task')", recent_runs_sql)
         self.assertIn("srv.scheduled_task_id = %s", recent_runs_sql)
         self.assertIn("srv.runner_scope = 'general'", recent_runs_sql)
         self.assertIn("gr.external_run_id IS NULL", recent_runs_sql)

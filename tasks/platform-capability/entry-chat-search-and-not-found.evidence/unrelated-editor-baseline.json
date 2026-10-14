@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "file": "frontend/src/components/skill-studio/authoring/EvidenceRequirementsEditor.tsx",
+      "unchanged_from_head": true,
+      "sha256": "f64bec543bc539be797f062fc0ab5c60c9d1e562ff351f4f406a1dd740aaeb9c"
+    },
+    {
+      "file": "frontend/src/components/skill-studio/authoring/EvidenceRequirementsEditor.dom.test.tsx",
+      "unchanged_from_head": true,
+      "sha256": "077a3bbee1ba2653dc957770594fa263c1d450fff5add72a8c857f60fe3203c9"
+    }
+  ],
+  "initial_failure": "dirty callback at test line 36 remains true after save; API is fully mocked in this test",
+  "standalone_rerun": {
+    "passed": true,
+    "log": "/tmp/chatsearch-editor-baseline-rerun.log",
+    "scope": "原测试与组件均未修改，单独重跑通过；初轮存在时序不稳定"
+  }
+}

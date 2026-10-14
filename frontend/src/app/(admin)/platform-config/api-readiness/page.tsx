@@ -1,4 +1,5 @@
 "use client";
+import { localTime } from "@/lib/local-time";
 
 // 外部 API 可调用状态（只读）：展示 deployment_profile、实时 readiness、
 // 最新 readiness 回执与 smoke 回执。页面不触发 smoke、不修改配置。
@@ -135,7 +136,7 @@ function ReportLine({ title, entry }: { title: string; entry: OfflineReportEntry
       </div>
       {entry ? (
         <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-          {entry.created_at ? <div>生成时间：{entry.created_at}</div> : null}
+          {entry.created_at ? <div>生成时间：{localTime(entry.created_at)}</div> : null}
           {age ? (
             <div>
               {age}

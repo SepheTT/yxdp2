@@ -1,0 +1,13 @@
+✔ revocation happens before a role downgrade (1.181084ms)
+✔ grant happens only after the profile update succeeds (0.085208ms)
+✔ a failed profile update never grants reviewer privilege (0.230958ms)
+✔ a failed revocation prevents the role downgrade (0.068584ms)
+✔ unchanged responsibility only updates the user profile (0.0555ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10.811

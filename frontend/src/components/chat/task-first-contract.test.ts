@@ -30,7 +30,8 @@ assert.match(chatView, /removePendingFirstTurn\(window\.sessionStorage, sessionI
 assert.match(chatView, /void reload\(\{[\s\S]*requested_skill_id: pending\.requestedSkillId/);
 
 const unifiedSearch = source("../search/useUnifiedSearch.ts");
-assert.match(unifiedSearch, /\.filter\(isVisibleTaskSession\)[\s\S]*\.filter\(\(session\) => normalizeQuery/);
+assert.match(unifiedSearch, /listChatSessions\(Math.min\(perGroupLimit, 100\), 0, trimmed\)/);
+assert.doesNotMatch(unifiedSearch, /session.title\)\.includes/);
 
 const skillWorkspace = source("../skill-run/SkillWorkspacePage.tsx");
 assert.doesNotMatch(skillWorkspace, /showOnlyPersistedTasks/);

@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { RecordActionDialog } from "@/components/patient-records/RecordActionDialog";
+import { RecordAskEntry } from "@/components/patient-records/RecordAskEntry";
 import { BatchRecordLaunch } from '@/components/patient-records/BatchRecordLaunch';
 import type { BatchResource } from '@/components/skill-run/batch-check-types';
 import {
@@ -349,7 +350,7 @@ export default function PatientRecordsPage() {
                   <TableHead>患者</TableHead>
                   <TableHead>就诊信息</TableHead>
                   <TableHead>处理情况</TableHead>
-                  <TableHead className="w-32">操作</TableHead>
+                  <TableHead className="w-80">操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -399,6 +400,13 @@ export default function PatientRecordsPage() {
                                 : "查看原件"
                               : "查看"}
                           </Button>
+                          <RecordAskEntry
+                            key={`ask-${row.kind === "encounter" ? row.encounter.default_readable_version_id : row.version.version_id}`}
+                            encounterId={row.kind === "encounter" ? row.encounter.resolved_encounter_id || row.encounter.encounter_id
+                              : row.version.resolved_encounter_id || row.version.encounter_id}
+                            versionId={row.kind === "encounter" ? row.encounter.default_readable_version_id : row.version.version_id}
+                            unavailableReason={filters.status === "voided" ? "这个版本已作废，请恢复后再提问。" : undefined}
+                          />
                           {canWrite ? (
                             <DropdownMenu modal={false}>
                               <DropdownMenuTrigger asChild>

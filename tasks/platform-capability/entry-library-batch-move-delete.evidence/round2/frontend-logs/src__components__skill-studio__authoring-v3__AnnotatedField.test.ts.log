@@ -1,0 +1,14 @@
+✔ UTF16 offsets preserve emoji CRLF and whitespace (1.254958ms)
+✔ overlap is segmented with all annotation identities intact (0.110125ms)
+✔ ambiguous repeated quotes never select first occurrence (0.082875ms)
+✔ invalid missing empty fractional and out-of-bounds anchors fail closed (0.064167ms)
+✔ editing text invalidates previously correct coordinate (0.064083ms)
+✔ identical spans preserve multiple annotations and long lines remain exact (0.07ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13.66325

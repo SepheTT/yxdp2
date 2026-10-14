@@ -1,0 +1,18 @@
+{
+  "status": "PARTIAL",
+  "single_dom_scenarios": 4,
+  "batch_dom_scenarios": 9,
+  "frontend_files": 119,
+  "frontend_passed": 118,
+  "frontend_failed": 1,
+  "pg_planned_tests": 17,
+  "pg_executed_tests": 0,
+  "backend_referenced_modules": 28,
+  "backend_executed_tests": 0,
+  "platform_tests_executed": 0,
+  "platform_zero_skip_passed": false,
+  "manifest_groups": 145,
+  "compile_passed_files": 5,
+  "tsc_exit_code": 0,
+  "diff_check_exit_code": 0
+}

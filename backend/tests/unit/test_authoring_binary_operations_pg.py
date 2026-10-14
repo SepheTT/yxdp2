@@ -2,6 +2,7 @@
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import json
+import subprocess
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -202,7 +203,21 @@ class BinaryFormOperationsPGTests(unittest.TestCase):
         for role, name, payload, expected in [('script','run.py',b'print(1)\r\n','scripts/run.py'),('readme','说明.md',b'guide\r\n','README.md')]:
             fid = self.asset(name, payload)
             draft = self.create(assets=[FormAsset(file_id=fid, role=role)])
-            result = self.generate(draft, self.prepare(draft))
+            prepared = self.prepare(draft)
+            # These fixtures verify persisted script/readme bytes, not execution
+            # in a locally installed image. Keep the real policy/bundle preflight
+            # and stub only the external Docker image availability boundary.
+            run = subprocess.run
+            def available_image(args, **kwargs):
+                if args == ["docker", "image", "inspect", "skill-runtime:latest"]:
+                    return subprocess.CompletedProcess(args, 0, stdout=b"[]", stderr=b"")
+                return run(args, **kwargs)
+            with patch('app.services.sandbox_backend_adapter.resolve_effective_backend', return_value='docker'), \
+                 patch('subprocess.run', side_effect=available_image) as image_probe:
+                result = self.generate(draft, prepared)
+            if role == 'script':
+                image_probe.assert_called_once_with(["docker", "image", "inspect", "skill-runtime:latest"],
+                                                    capture_output=True, timeout=15)
             self.assertEqual((Path(self.row(result)['bundle_root_path']) / expected).read_bytes(), payload)
         for role, name, payload in [('script','run.py',b'\0binary'),('script','run.bin',b'text'),('readme','guide.pdf',b'%PDF-1.4')]:
             fid=self.asset(name,payload)

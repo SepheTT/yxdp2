@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -451,7 +453,7 @@ export default function ScheduledTaskDetailPage() {
             <ShieldAlert className="h-4 w-4" />
             <AlertTitle>{skipInfo.title}</AlertTitle>
             <AlertDescription>
-              {skipInfo.alert} 最近一次跳过时间：{formatDateTime(task.last_skip_at)}。
+              {skipInfo.alert} 本次未创建运行。最近一次跳过时间：{formatDateTime(task.last_skip_at)}。
             </AlertDescription>
           </Alert>
         ) : null}
@@ -459,7 +461,7 @@ export default function ScheduledTaskDetailPage() {
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_360px]">
           <PageSectionCard
             title="最近执行"
-            description="点击单条记录可展开查看完整输出或错误阶段，保持原有按需加载逻辑。"
+            description="点击运行详情查看完整结果，也可展开记录查看输出或错误阶段。"
           >
             <div className="space-y-4 px-6 py-5">
               {task.recent_runs.length === 0 ? (
@@ -497,6 +499,7 @@ export default function ScheduledTaskDetailPage() {
                             {run.output_preview || run.error || "暂无输出预览"}
                           </p>
                           <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                            {run.run_id ? <Link className="text-primary underline" href={skillRunDetailHref(run.run_id, `/scheduled-tasks/${encodeURIComponent(task.task_id)}`)}>查看运行详情</Link> : <span>{run.error || "本次未创建运行。"}</span>}
                             <Badge variant="secondary" className="bg-background/80">
                               耗时 {formatDuration(run.duration_ms)}
                             </Badge>
@@ -515,6 +518,7 @@ export default function ScheduledTaskDetailPage() {
                             variant="outline"
                             size="sm"
                             className="shrink-0"
+                            disabled={!run.run_id}
                             onClick={() => void onExpandRun(run.run_id)}
                           >
                             展开详情

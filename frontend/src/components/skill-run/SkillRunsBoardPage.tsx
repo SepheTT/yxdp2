@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
@@ -229,6 +230,7 @@ function RunActionsMenu({
   onCancel: (runId: string) => void;
 }) {
   const cancelRequested = record.status === "cancel_requested";
+  if (!isCaseRun && !canRetry && !canCancel) return null;
 
   return (
     <DropdownMenu>
@@ -332,7 +334,7 @@ export function SkillRunsBoardPage(): JSX.Element {
         toast.success("重跑已创建", {
           action: {
             label: "查看新运行",
-            onClick: () => router.push(`/skill-runs/${result.run_id}`),
+            onClick: () => router.push(skillRunDetailHref(result.run_id, window.location.pathname + window.location.search)),
           },
         });
       } else {
@@ -442,10 +444,10 @@ export function SkillRunsBoardPage(): JSX.Element {
         <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
           <nav aria-label="任务分类" className="flex flex-wrap items-center gap-2 rounded-md border border-faint bg-card p-2">
             <Button size="sm" aria-current="page">运行记录</Button>
-            {schedulerEnabled && authUser && canAccessProductCapability(matchProductCapability("/scheduled-tasks")!, { role: authUser.role as ProductRole, accessProfile: authUser.access_profile, featureFlags: { scheduler: schedulerEnabled } }) ? <Button variant="ghost" size="sm" asChild><Link href="/scheduled-tasks">计划执行</Link></Button> : null}
-            <span className="ml-auto px-2 text-caption-light text-muted-foreground">运行记录展示实际执行；计划执行继续使用现有计划任务页面。</span>
+            {schedulerEnabled && authUser && canAccessProductCapability(matchProductCapability("/scheduled-tasks")!, { role: authUser.role as ProductRole, accessProfile: authUser.access_profile, featureFlags: { scheduler: schedulerEnabled } }) ? <Button variant="ghost" size="sm" asChild><Link href="/scheduled-tasks">定时任务</Link></Button> : null}
+            <span className="ml-auto px-2 text-caption-light text-muted-foreground">运行记录展示每次执行的结果；定时任务可设置执行时间并管理调度。</span>
           </nav>
-          {authUser?.role !== "admin" ? <p className="text-sm text-muted-foreground">{authUser?.role === "viewer" ? "当前账号只能查看和下载运行结果，不能取消、重跑或计划执行。" : "只能取消或重跑自己的运行；其他运行可查看和下载。"}</p> : null}
+          {authUser?.role !== "admin" ? <p className="text-sm text-muted-foreground">{authUser?.role === "viewer" ? "当前账号只能查看和下载运行结果，不能取消、重跑或创建定时任务。" : "只能取消或重跑自己的运行；其他运行可查看和下载。"}</p> : null}
           <PageSectionCard
             title="运行记录"
             description="按状态、类型与时间范围筛选实际运行，并快速回到结果或导出报告。"
@@ -603,7 +605,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 flex-1 space-y-2">
                             <Link
-                              href={`/skill-runs/${record.run_id}`}
+                              href={skillRunDetailHref(record.run_id, window.location.pathname + window.location.search)}
                               className="line-clamp-2 text-sm font-semibold leading-5 text-foreground hover:text-primary"
                             >
                               {displayTitle}
@@ -622,7 +624,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                             isCaseRun={isCaseRun}
                             canRetry={canRetry}
                             canCancel={canCancel}
-                            onView={() => router.push(`/skill-runs/${record.run_id}`)}
+                            onView={() => router.push(skillRunDetailHref(record.run_id, window.location.pathname + window.location.search))}
                             onDownload={(runId, format) => void onDownload(runId, format)}
                             onRetry={(runId) => void onRetry(runId)}
                             onCancel={(runId) => void onCancel(runId)}
@@ -650,7 +652,7 @@ export function SkillRunsBoardPage(): JSX.Element {
 
                         <div className="mt-4 flex gap-2">
                           <Button size="sm" className="flex-1" asChild>
-                            <Link href={`/skill-runs/${record.run_id}`}>查看详情</Link>
+                            <Link href={skillRunDetailHref(record.run_id, window.location.pathname + window.location.search)}>查看详情</Link>
                           </Button>
                           {isCaseRun ? (
                             <Button
@@ -719,7 +721,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                             <TableCell className="align-top">
                               <div className="space-y-1.5">
                                 <Link
-                                  href={`/skill-runs/${record.run_id}`}
+                                  href={skillRunDetailHref(record.run_id, window.location.pathname + window.location.search)}
                                   className="line-clamp-2 text-caption font-medium text-foreground transition-colors hover:text-primary"
                                 >
                                   {displayTitle}
@@ -766,14 +768,14 @@ export function SkillRunsBoardPage(): JSX.Element {
                             <TableCell className="align-top">
                               <div className="flex items-center justify-end gap-2">
                                 <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
-                                  <Link href={`/skill-runs/${record.run_id}`}>查看</Link>
+                                  <Link href={skillRunDetailHref(record.run_id, window.location.pathname + window.location.search)}>查看</Link>
                                 </Button>
                                 <RunActionsMenu
                                   record={record}
                                   isCaseRun={isCaseRun}
                                   canRetry={canRetry}
                                   canCancel={canCancel}
-                                  onView={() => router.push(`/skill-runs/${record.run_id}`)}
+                                  onView={() => router.push(skillRunDetailHref(record.run_id, window.location.pathname + window.location.search))}
                                   onDownload={(runId, format) => void onDownload(runId, format)}
                                   onRetry={(runId) => void onRetry(runId)}
                                   onCancel={(runId) => void onCancel(runId)}

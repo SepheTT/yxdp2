@@ -1,0 +1,14 @@
+✔ real progress polls while running, stops at completion, and retries a failed page (407.4415ms)
+✔ document directory stage remains visible and polling continues after recognition (13.370625ms)
+✔ classification stage shows completed work and keeps polling until publication (15.129666ms)
+✔ QA index keeps polling after other stages and displays success or failure (16.464625ms)
+✔ HIS progress counts details, polls and retries transcription without page APIs (37.634666ms)
+✔ zero-detail snapshot shows a terminal explanation and Beijing read time (37.486084ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 531.7575

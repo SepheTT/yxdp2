@@ -202,7 +202,7 @@ export function TaskDialog({
   const handleSubmit = async () => {
     setError("");
     if (!taskName.trim()) { setError("请输入任务名称"); return; }
-    if (!skillId) { setError("请选择技能"); return; }
+    if (!skillId) { setError("请选择能力"); return; }
 
     setLoading(true);
     try {
@@ -252,7 +252,7 @@ export function TaskDialog({
 
           {/* Skill */}
           <div>
-            <Label>选择技能 *</Label>
+            <Label>选择能力 *</Label>
             <Select
               value={skillId}
               onValueChange={(value) => {
@@ -260,20 +260,20 @@ export function TaskDialog({
                 setSkillVersionId(value === presetSkillId ? presetSkillVersionId ?? null : null);
               }}
             >
-              <SelectTrigger><SelectValue placeholder="选择一个技能" /></SelectTrigger>
+              <SelectTrigger><SelectValue placeholder="选择一个能力" /></SelectTrigger>
               <SelectContent>
                 {skills.map((s) => (
                   <SelectItem key={s.skill_id} value={s.skill_id}>{s.skill_name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            {skillsLoading ? <p role="status" className="text-sm text-muted-foreground">正在加载能力列表…</p> : skillsError ? <div role="alert" className="text-sm text-danger-fg">{skillsError}<Button variant="outline" size="sm" onClick={() => setSkillsRetry((value) => value + 1)}>重试加载能力</Button></div> : !skills.length ? <p className="text-sm text-muted-foreground">暂无可选能力，请先发布可定时执行的能力，或联系管理员确认权限。</p> : null}
+            {skillsLoading ? <p role="status" className="text-sm text-muted-foreground">正在加载能力列表…</p> : skillsError ? <div role="alert" className="text-sm text-danger-fg">{skillsError}<Button variant="outline" size="sm" onClick={() => setSkillsRetry((value) => value + 1)}>重试加载能力</Button></div> : !skills.length ? <p className="text-sm text-muted-foreground">暂无可选能力，请先发布可用于定时任务的能力，或联系管理员确认权限。</p> : null}
           </div>
 
           {/* Input Text */}
           <div>
             <Label>输入内容</Label>
-            <Textarea value={inputText} onChange={(e) => setInputText(e.target.value)} placeholder="技能的输入参数..." rows={3} />
+            <Textarea value={inputText} onChange={(e) => setInputText(e.target.value)} placeholder="能力的输入参数..." rows={3} />
           </div>
 
           {/* Schedule Config */}
@@ -384,7 +384,7 @@ export function TaskDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
           <Button onClick={handleSubmit} disabled={loading || skillsLoading || Boolean(skillsError) || !skills.length}>
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {isEdit ? "保存" : "创建任务"}
+            {isEdit ? "保存" : "创建定时任务"}
           </Button>
         </DialogFooter>
       </DialogContent>

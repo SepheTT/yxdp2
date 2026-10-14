@@ -1,0 +1,14 @@
+{
+  "verdict": "READY",
+  "acceptance_scope": "code and automated tests; Claude browser review pending",
+  "frontend_scripts": 27,
+  "frontend_passed": 27,
+  "backend_tests": 48,
+  "backend_passed": 48,
+  "typescript_exit_code": 0,
+  "route_ledger_exit_code": 0,
+  "diff_check_exit_code": 0,
+  "screenshots": "cancelled by user",
+  "runtime_restarted": false,
+  "git_write_operations": false
+}

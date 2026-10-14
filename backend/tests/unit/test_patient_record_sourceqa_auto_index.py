@@ -117,13 +117,13 @@ class Schedule(unittest.TestCase):
                 (row['status']=='complete' and datetime.fromisoformat(updated)>row['updated_at'])]
         conn=MagicMock()
         with patch.object(jobs,'get_conn',return_value=conn), \
-             patch.object(jobs,'fetch_all',side_effect=candidate_rows), \
+             patch.object(jobs.jobs,'fetch_all',side_effect=candidate_rows), \
              patch.object(jobs,'schedule_version',side_effect=lambda _conn,vid:vid) as schedule, \
              patch.object(jobs,'execute'):
             result=jobs.pending()
         self.assertEqual([r['version_id'] for r in result],
                          ['missing','pending','expired','structure_changed'])
-        self.assertEqual(schedule.call_count,4)
+        schedule.assert_not_called()
 
     def test_hourly_full_scan_catches_revision_change_without_structure_update(self):
         conn=MagicMock()
@@ -133,11 +133,11 @@ class Schedule(unittest.TestCase):
         with ExitStack() as stack:
             write=self.setup_schedule(stack,context=revised)
             stack.enter_context(patch.object(jobs,'get_conn',return_value=conn))
-            stack.enter_context(patch.object(jobs,'fetch_all',return_value=[{'version_id':v} for v in rows]))
+            stack.enter_context(patch.object(jobs.jobs,'fetch_all',return_value=[{'version_id':v} for v in rows]))
             stack.enter_context(patch.object(index,'index_row',side_effect=lambda c,v:rows[v]))
             result=jobs.pending(full=True)
-        self.assertEqual(result,[{'version_id':'missing'},{'version_id':'stale'}])
-        self.assertEqual(write.call_count,4)  # recovery, two queued pointers, one valid acknowledgement
+        self.assertEqual(result,[{'version_id':v} for v in rows])
+        write.assert_not_called()  # full scan only selects IDs; preparation checks the projection
         self.assertEqual(len(rows),3)  # full scan reaches even the completed version
 
     def test_completed_same_projection_acknowledges_structure_timestamp(self):
@@ -151,16 +151,16 @@ class Schedule(unittest.TestCase):
         redis=AsyncMock()
         with patch.object(jobs,'pending',return_value=[{'version_id':'v'}]):
             asyncio.run(jobs.dispatch({'redis':redis}))
-        redis.enqueue_job.assert_awaited_once_with('run_sourceqa_index','v',
-            _queue_name='arq:patient_record_facts',_job_id='patient-sourceqa-index:v')
+        redis.enqueue_job.assert_awaited_once_with('run_schedule_sourceqa_index','v',
+            _queue_name='arq:patient_record_facts',_job_id='patient-sourceqa-schedule:v')
 
     def test_hourly_dispatch_requests_full_reconciliation(self):
         redis=AsyncMock()
         with patch.object(jobs,'pending',return_value=[{'version_id':'v'}]) as scan:
             asyncio.run(jobs.dispatch_full({'redis':redis}))
-        scan.assert_called_once_with(full=True)
-        redis.enqueue_job.assert_awaited_once_with('run_sourceqa_index','v',
-            _queue_name='arq:patient_record_facts',_job_id='patient-sourceqa-index:v')
+        scan.assert_called_once_with(after='',full=True)
+        redis.enqueue_job.assert_awaited_once_with('run_schedule_sourceqa_index','v',
+            _queue_name='arq:patient_record_facts',_job_id='patient-sourceqa-schedule:v')
 
     def test_claim_voided_never_changes_index(self):
         with patch.object(jobs,'get_conn',return_value=MagicMock()),patch.object(jobs,'fetch_one',return_value={**VERSION,'status':'voided'}) as read:
