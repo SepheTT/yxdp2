@@ -55,9 +55,9 @@ def versions(conn, eid, owner, *, aggregate=True):
         WHERE v.encounter_id=ANY(%s) AND v.uploaded_by=%s
           AND d.owner_kind='encounter' AND {patient_source_pair()}
         ORDER BY v.created_at,v.encounter_id,v.upload_sequence,v.version_id""", (ids, owner))
-    from app.services.patient_record_snapshots import snapshot_readiness
+    from app.services.patient_record_snapshots import presentation_readiness
     for row in rows:
-        if row.get("source_kind")=="mda_medcase": row["layer2_readable"]=snapshot_readiness(conn,row)
+        if row.get("source_kind")=="mda_medcase": row["layer2_readable"]=presentation_readiness(conn,row)
     return rows
 
 
