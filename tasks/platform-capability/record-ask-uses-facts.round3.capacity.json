@@ -1,0 +1,68 @@
+{
+  "previous_run": "ee1e2128-d763-4811-8c06-e6dc131ce57d",
+  "segments": 10,
+  "segment_chars": [
+    178,
+    16,
+    19,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    95
+  ],
+  "segment_refs": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+  ],
+  "total_chars": 428,
+  "full_review_input_bytes": 70956,
+  "max_input_bytes": 96000,
+  "source_count": 40,
+  "limits": {
+    "segments": 6,
+    "segment_chars": 1200,
+    "total_chars": 4000,
+    "refs_per_segment": 4
+  },
+  "offline_batches": [
+    {
+      "segment_ids": [
+        "segment-1",
+        "segment-2",
+        "segment-3",
+        "segment-4",
+        "segment-5",
+        "segment-6"
+      ],
+      "input_bytes": 35755,
+      "source_count": 24,
+      "facts": 16,
+      "calculations": 3,
+      "computed": 3
+    },
+    {
+      "segment_ids": [
+        "segment-7",
+        "segment-8",
+        "segment-9",
+        "segment-10"
+      ],
+      "input_bytes": 24718,
+      "source_count": 16,
+      "facts": 12,
+      "calculations": 0,
+      "computed": 0
+    }
+  ]
+}

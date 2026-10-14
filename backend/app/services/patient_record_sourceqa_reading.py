@@ -106,7 +106,7 @@ def read(conn,frozen,anchors,budget,check,*,pages=(),previously_read=()):
         'scope':'已读同文书物理片段；文本表无验证列筛选；不证明全文穷尽'}
 
 
-def retrieve(frozen,query,budget,deadline,check,previously_read=(),progress=None):
+def retrieve(frozen,query,budget,deadline,check,previously_read=(),progress=None,*,supplement=False):
     from app.services.agent_controlled_excerpt_tool_service import _controlled_retrieval_kwargs, _explicit_source_pages
     from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
     from app.services.source_qa_retrieval_policy import admit_objects
@@ -116,17 +116,21 @@ def retrieve(frozen,query,budget,deadline,check,previously_read=(),progress=None
     with get_conn() as conn:
         c,v,r=live(conn,frozen)
         fact_audit = None
-        if not previously_read:
-            from app.services.patient_record_sourceqa_facts import prepare
-            units, fact_audit = prepare(conn, frozen, v, r, budget, check)
+        from app.services.patient_record_sourceqa_facts import prepare, lookup_entry_ids
+        # User-pasted IDs are not a model lookup request.
+        entry_ids = lookup_entry_ids(query) if supplement or previously_read else set()
+        if not previously_read or entry_ids:
+            units, fact_audit = prepare(conn, frozen, v, r, budget, check,
+                **({'entry_ids':entry_ids} if entry_ids else {}))
             conn.commit()
-            if units:
+            if units or fact_audit.get('selection_policy'):
                 fact_units = units
                 fact_trace = {'kind': 'patient_record_facts', 'complete': not any(
                         isinstance(g, dict) and g.get('code') == 'fact_read_budget' for g in fact_audit['gaps']),
                         'gaps': fact_audit['gaps'], 'delivered_chunk_ids': [u['chunk_id'] for u in units],
                         'scope': '问题对应已整理事实及其实际交付原文；不证明全文穷尽'}
-                if all(fact_audit['delivered_dimensions'].get(kind) for kind in fact_audit['requested_dimensions']):
+                if (entry_ids or fact_audit.get('selection_policy') and fact_audit['requested_dimensions'] == ['medications']
+                        or all(fact_audit['delivered_dimensions'].get(kind) for kind in fact_audit['requested_dimensions'])):
                     return units, {'record_facts_audit': fact_audit, 'retrieval': {'status': 'published_facts_first'},
                                    'reads': [fact_trace], 'budget': vars(budget).copy()}
         index.authorize_retrieval_transmission(conn)

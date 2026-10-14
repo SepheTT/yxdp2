@@ -1,0 +1,84 @@
+{
+  "round4_pdf_run": "42b410ff-11e5-4490-a9b0-17ad53e2a596",
+  "round4_final_verdicts": [
+    {
+      "evidence_unit_refs": [
+        "S2"
+      ],
+      "segment_id": "segment-1",
+      "verdict": "supported"
+    },
+    {
+      "evidence_unit_refs": [
+        "S1"
+      ],
+      "segment_id": "segment-2",
+      "verdict": "supported"
+    },
+    {
+      "evidence_unit_refs": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "segment_id": "segment-3",
+      "verdict": "unsupported"
+    }
+  ],
+  "round4_issues": [
+    {
+      "review_round": 1,
+      "segment_id": "segment-3",
+      "terms": [
+        "临时",
+        "长期",
+        "抗菌",
+        "覆盖",
+        "排除",
+        "其他",
+        "仅",
+        "全部"
+      ],
+      "reason_hash": "1634b8b4e001b698dbc516b7d18bebb5526b48c5ee1fe9c84f2c2e6e1bebdba6"
+    },
+    {
+      "review_round": 2,
+      "segment_id": "segment-3",
+      "terms": [
+        "抗菌",
+        "覆盖",
+        "排除",
+        "其他",
+        "氯化钠"
+      ],
+      "reason_hash": "14526f2f69a9879e9628c7163db0f99648360f3d886df86f4aea5119f53cae57"
+    }
+  ],
+  "round4_unsupported_segment_hash": "8dea05b660d03570be4157d66c6017c4f751d7f859043ce153ba1b6d480c28fa",
+  "round5_pdf_run": "70026309-57c9-4a51-aacb-eb714675aa3b",
+  "round5_final_verdicts": [
+    {
+      "evidence_unit_refs": [
+        "S2"
+      ],
+      "segment_id": "segment-1",
+      "verdict": "supported"
+    },
+    {
+      "evidence_unit_refs": [
+        "S1"
+      ],
+      "segment_id": "segment-2",
+      "verdict": "supported"
+    },
+    {
+      "evidence_unit_refs": [
+        "S1",
+        "S2"
+      ],
+      "segment_id": "segment-3",
+      "verdict": "supported"
+    }
+  ],
+  "cause": "Complete-class/other-drug exclusion summary exceeded coverage evidence; order endpoints and computed display segments remained supported."
+}

@@ -1,5 +1,6 @@
 """Patient-only enhanced adapter; shared validators, no registry route mutation."""
 import asyncio
+from copy import deepcopy
 import json
 import re
 import time
@@ -12,12 +13,6 @@ from app.services.patient_record_models import MODEL
 CONFIG_SOURCE = '病历单次调用显式 disabled（不读取全局设置）'
 ANSWERABILITY_MODE_SOURCE = '沿用主系统配置（2026-09-28 核实）'
 _CITATION = re.compile(r'\[(S[1-9][0-9]*)\]')
-
-
-class ReviewSegmentCapacityError(ValueError):
-    def __init__(self, segments):
-        super().__init__('patient_record_review_segment_capacity_unavailable')
-        self.segments = segments
 
 
 def _handwriting_notices(segment, sources):
@@ -171,8 +166,6 @@ def _candidate_from_answer_body(body):
         raise ValueError('patient_record_review_reference_capacity_unavailable')
     for index, segment in enumerate(segments, 1):
         segment['segment_id'] = f'segment-{index}'
-    if len(segments) > review.MAX_SEGMENTS:
-        raise ReviewSegmentCapacityError(segments)
     return {'segments': segments, 'untrusted_draft_remarks': []}
 
 
@@ -226,7 +219,7 @@ def _output_tool(role):
                 'missing_evidence': {'type': 'string', 'minLength': 1}}}}
     elif role == 'revision':
         properties = {'kind': {'type': 'string', 'enum': ['answer']},
-                      'body': {'type': 'string'},
+                      'body': {'type': 'string', 'description': 'Markdown with separate local citation tokens: [S1][S2]. Never [S1,S2], [S1-S2], [S1,P2] or external links.'},
                       'completeness': {'type': 'string', 'enum': ['answered','partial','insufficient']}}
     else:
         raise ValueError('source_qa_unknown_enhanced_role')
@@ -250,6 +243,21 @@ class Enhanced:
 
     def save(self):
         self.checkpoint(enhanced=self.receipt)
+
+    def set_navigation(self, traces):
+        from app.services.patient_record_sourceqa_facts import navigation_from_traces
+        navigation = navigation_from_traces(traces)
+        if navigation is not None:
+            self.receipt['record_navigation'] = deepcopy(navigation)
+            self.save()
+
+    def record_materials(self, sources, *, citation_refs=None):
+        from app.services.patient_record_sourceqa_facts import model_materials
+        navigation = self.receipt.get('record_navigation')
+        if navigation or any('_record_fact_packet' in u for u in sources.values()):
+            return model_materials(sources, citation_refs=citation_refs,
+                question=self.frozen['question'], navigation=navigation)
+        return None
 
     async def call(self, role, task, messages, deadline):
         from app.llm.chat_stream import stream_chat_completion_to_target
@@ -377,38 +385,30 @@ class Enhanced:
         self.save()
         return result
 
-    async def assess(self, answer, sources, deadline, role):
+    def _review_messages(self, candidate, sources, role, *, scoped=False):
         from app.services.source_qa_service import model_sources, compact_model_payload
-        try:
-            candidate = _candidate_from_answer_body(answer['body'])
-        except ReviewSegmentCapacityError as exc:
-            # Keep the bounded pieces for the existing full-text publication
-            # path, but never send an over-count candidate to the reviewer.
-            self._candidate_segments = exc.segments
-            self._review_sources = sources
-            raise
-        self._candidate_segments = candidate['segments']
-        self._review_sources = sources
-        if any(not s['evidence_unit_refs'] or len(s['evidence_unit_refs']) > review.MAX_EVIDENCE_REFS_PER_SEGMENT
-               for s in candidate['segments']):
+        candidate = {**candidate, 'candidate_hash': 'sha256:' + digest(candidate)}
+        cited = {ref for segment in candidate['segments'] for ref in segment['evidence_unit_refs']}
+        workset = {sid: unit for sid, unit in sources.items() if not scoped or sid in cited}
+        if not cited <= set(workset):
             raise ValueError('patient_record_review_reference_capacity_unavailable')
-        candidate['candidate_hash'] = 'sha256:' + digest(candidate)
-        # Mainline workset review includes every complete unit delivered to the
-        # generator, including uncited read_context that may contradict it.
-        cited = set(answer['source_ids'])
         evidence = [{**unit, 'usage': 'candidate_cited' if unit['citation'] in cited else 'read_context'}
-                    for unit in model_sources(sources, self.frozen['version'])]
+                    for unit in model_sources(workset, self.frozen['version'])]
         system = review.WORKSET_REVIEWER_SYSTEM_PROMPT.replace(
             'Call document_source_quote exactly once with action=review or action=stop.',
             'Call the required structured review function exactly once.')
+        if scoped:
+            system = system.replace(
+                'The workset contains all complete units delivered to the earlier model in this turn, but it is not proof that the entire document or knowledge base was exhausted.',
+                'This batch contains only complete source units cited by its candidate segments. It does not establish coverage of other batches or the entire record.')
         projected = compact_model_payload(self.frozen, {'sources': evidence}, system)
         evidence = projected['sources']
         evidence_hash = 'sha256:' + digest(evidence)
         payload = {'question':self.frozen['question'], 'candidate':candidate,
                    'evidence':evidence, 'evidence_hash':evidence_hash}
-        from app.services.patient_record_sourceqa_facts import model_materials
-        if any('_record_fact_packet' in u for u in sources.values()):
-            payload['record_materials'] = model_materials(sources)
+        materials = self.record_materials(sources, citation_refs=cited if scoped else None)
+        if materials is not None:
+            payload['record_materials'] = materials
             system += ('\n核验时可使用record_materials.platform_calculations中的平台确定性结果；'
                        '须逐字核对display、time_basis及其citations全部原文输入。整理字段仍只是候选，不能替代原文。')
         if 'recognition_policy' in projected:
@@ -422,10 +422,14 @@ class Enhanced:
                     '只核验 candidate.segments；untrusted_draft_remarks 是不发布的无引用草稿，不要返回对应的 segment_review。'
                     '整段全部事实均有其标注的来源支持才可 supported；不要因整段内其他引用存在而替某个事实补证据。'
                     '若 partial 或存在非 supported 段落，请在 issues 中逐项说明 segment_id（整体缺口用 null）、reason、missing_evidence；具体指出原因和缺什么依据，不得编造。')
+        messages = [{'role':'system','content':system+'\n'+contract},
+                    {'role':'user','content':json.dumps(payload,ensure_ascii=False)}]
+        return candidate, evidence_hash, workset, messages
+
+    async def _assess_candidate(self, prepared, deadline, role):
+        candidate, evidence_hash, workset, messages = prepared
         self._last_review_raw = ''
-        raw = await self.call(role, 'default_agent_turn_v1', [
-            {'role':'system','content':system+'\n'+contract},
-            {'role':'user','content':json.dumps(payload,ensure_ascii=False)}], deadline)
+        raw = await self.call(role, 'default_agent_turn_v1', messages, deadline)
         try:
             if not isinstance(raw, dict):
                 raise review.ReviewInvalidError('review_not_object')
@@ -455,7 +459,17 @@ class Enhanced:
                                           for row in rows]
                 if mapped:
                     self.receipt.setdefault('verdict_normalizations', []).append({'role': role, 'partial_to_unknown': mapped})
-            checked = review._validated_review(candidate, raw, workset_refs=set(sources), answer_support_boundary=True)
+            from app.services.patient_record_sourceqa_facts import negative_issue
+            materials = self.record_materials(getattr(self, '_review_sources', workset)) or {}
+            negative_issues = [issue for segment in candidate['segments']
+                if (issue := negative_issue(segment, materials, self.frozen['question']))]
+            if negative_issues:
+                blocked_ids = {issue['segment_id'] for issue in negative_issues}
+                raw['segment_reviews'] = [{**row, 'verdict':'unsupported'} if isinstance(row, dict) and row.get('segment_id') in blocked_ids else row
+                    for row in raw.get('segment_reviews', [])]
+                raw.update(support_assessment='partial', answer_support='partial', task_completeness='partial')
+                diagnostics = [d for d in diagnostics if isinstance(d, dict) and d.get('segment_id') not in blocked_ids] + negative_issues
+            checked = review._validated_review(candidate, raw, workset_refs=set(workset), answer_support_boundary=True)
             if checked.get('evidence_hash') != evidence_hash:
                 raise ValueError('limited_explanation_review_evidence_mismatch')
             verdicts = {row['segment_id']: row['verdict'] for row in checked['segment_reviews']}
@@ -504,6 +518,110 @@ class Enhanced:
         self.save()
         return review.review_publication_outcome(checked) == "verified"
 
+    async def assess(self, answer, sources, deadline, role):
+        candidate = _candidate_from_answer_body(answer['body'])
+        segments = candidate['segments']
+        self._candidate_segments = segments
+        self._review_sources = sources
+        self._review_batch_failed = False
+        full = self._review_messages(candidate, sources, role)
+        def fits(prepared):
+            rows = prepared[0]['segments']
+            return (len(rows) <= review.MAX_SEGMENTS
+                    and sum(len(row['text']) for row in rows) <= review.MAX_TOTAL_CHARS
+                    and len(json.dumps(prepared[3], ensure_ascii=False).encode()) <= self.frozen['max_input_bytes'])
+        if fits(full):
+            return await self._assess_candidate(full, deadline, role)
+
+        # Only the oversized workset changes: keep the ordinary one-call path.
+        # Build complete per-batch evidence from authorities, never truncate text
+        # or renumber segment/citation identities while measuring serialized input.
+        batches, pending = [], []
+        def prepare(rows):
+            return self._review_messages({'segments': rows, 'untrusted_draft_remarks': []},
+                                         sources, role, scoped=True)
+        for segment in segments:
+            trial = prepare(pending + [segment])
+            if pending and not fits(trial):
+                batches.append(prepare(pending))
+                pending = []
+            pending.append(segment)
+        if pending:
+            batches.append(prepare(pending))
+
+        checked_batches, diagnostics, failed = [], [], []
+        records = self.receipt.setdefault('review_batches', [])
+        for index, prepared in enumerate(batches, 1):
+            self.checkpoint()
+            local, evidence_hash, workset, messages = prepared
+            ids = [s['segment_id'] for s in local['segments']]
+            record = dict(role=role, batch_index=index, segment_ids=ids,
+                          candidate_hash=local['candidate_hash'], evidence_hash=evidence_hash,
+                          input_bytes=len(json.dumps(messages, ensure_ascii=False).encode()),
+                          source_count=len(workset), status='running', attempts=0)
+            records.append(record)
+            self.save()
+            checked = None
+            for attempt in range(2 if fits(prepared) else 1):
+                record['attempts'] = attempt + 1
+                try:
+                    if not fits(prepared):
+                        raise ValueError('source_qa_input_capacity_exceeded')
+                    await self._assess_candidate(prepared, deadline, role)
+                    checked = self.receipt['reviews'][-1]
+                    # Global diagnostics apply only to this batch's paragraphs.
+                    for item in self._review_diagnostics:
+                        diagnostics.extend([{**item, 'segment_id': sid} for sid in ids]
+                                           if item['segment_id'] is None else [item])
+                    record.update(status='completed', review_hash=checked['review_hash'])
+                    break
+                except Exception as exc:
+                    self.checkpoint()
+                    if not _degradable(exc):
+                        raise
+                    reason = _failure_reason(exc)
+                    self.receipt.setdefault('review_failures', []).append(
+                        dict(role=role, batch_index=index, segment_ids=ids, attempt=attempt+1, reason=reason))
+                    record.update(status='failed', reason=reason)
+                    self.save()
+            if checked is None:
+                failed.extend(ids)
+                diagnostics.extend(dict(segment_id=sid, reason='该批独立核验不可用',
+                    message='该批独立核验不可用', missing_evidence='请核对所引原文；该批未完成独立核验。') for sid in ids)
+            checked_batches.append((local, checked))
+            self.save()
+
+        self._review_batch_failed = bool(failed)
+        self._review_diagnostics = diagnostics
+        if len(failed) == len(segments):
+            return None  # Preserve the all-unreviewed publication status.
+        valid = [checked for _, checked in checked_batches if checked is not None]
+        merged = {**valid[0], 'candidate_hash': full[0]['candidate_hash'],
+                  'evidence_hash': 'sha256:' + digest([p[1] for p in batches]),
+                  'segment_reviews': [row for local, checked in checked_batches
+                      for row in (checked['segment_reviews'] if checked is not None else
+                          [dict(segment_id=s['segment_id'], verdict='unknown', evidence_unit_refs=[])
+                           for s in local['segments']])]}
+        # Retain every explicit veto. Infrastructure failure creates unknown rows,
+        # never a supported verdict or a global veto on the successful batches.
+        supports = {c['support_assessment'] for c in valid}
+        merged['support_assessment'] = next((v for v in ('conflict','unsupported') if v in supports),
+            'complete' if supports == {'complete'} and not failed else 'partial' if supports <= {'complete','partial'} else 'unknown')
+        answers = {c['answer_support'] for c in valid}
+        merged['answer_support'] = ('direct' if answers == {'direct'} and not failed else
+            'none' if answers == {'none'} and not failed else 'unknown' if 'unknown' in answers else 'partial')
+        merged['task_completeness'] = {'direct':'complete','partial':'partial','none':'not_answered','unknown':'unknown'}[merged['answer_support']]
+        scopes = {c['applicability_boundary'] for c in valid}
+        merged['applicability_boundary'] = ('overreaches_source_scope' if 'overreaches_source_scope' in scopes
+            else 'unknown' if 'unknown' in scopes else 'within_source_scope' if 'within_source_scope' in scopes else 'not_applicable')
+        merged.pop('review_hash', None)
+        merged['review_hash'] = 'sha256:' + digest(merged)
+        self.receipt['reviews'].append(merged)
+        self.receipt.setdefault('review_issues', []).append(
+            [{k: item[k] for k in ('segment_id','reason','missing_evidence')} for item in diagnostics])
+        self.save()
+        return review.review_publication_outcome(merged) == 'verified'
+
     async def assess_with_retry(self, answer, sources, deadline, role):
         for attempt in range(2):
             try:
@@ -515,19 +633,13 @@ class Enhanced:
                 self.receipt.setdefault('review_failures', []).append(
                     {'role': role, 'attempt': attempt + 1, 'reason': _failure_reason(exc)})
                 self.save()
-                if isinstance(exc, ReviewSegmentCapacityError):
-                    return None  # Retrying cannot reduce a frozen answer's segment count.
         return None
 
     async def finalize(self, answer, sources, deadline):
-        from copy import deepcopy
         from app.services.source_qa_service import generation_system, model_sources, compact_model_payload, name_citation_outcome
         first = await self.assess_with_retry(answer, sources, deadline, 'semantic_review')
         if first is None:
-            capacity = self.receipt.get('review_failures', [{}])[-1].get('reason', '').endswith(
-                'patient_record_review_segment_capacity_unavailable')
-            reason = ('候选段数超过核验上限，合并后仍超限；未发起核验，标注发布。' if capacity
-                      else '独立核验不可用，重试一次后标注发布。')
+            reason = '独立核验不可用，重试一次后标注发布。'
             self.receipt.update(semantic_review='error', revision_reason=reason)
             result = self.publish(answer, unverified=True)
             self.save()
@@ -537,31 +649,54 @@ class Enhanced:
             result = self.publish(answer)
             self.save()
             return result
+        if self._review_batch_failed:
+            self.receipt.update(semantic_review='error', revision_reason='部分审核批失败，仅该批段落标未核实。')
+            result = self.publish(answer)
+            self.save()
+            return result
         original = (deepcopy(self._candidate_segments), deepcopy(self._review_diagnostics),
                     deepcopy(self.receipt['reviews'][-1]))
         self.receipt.update(semantic_review='rejected', revision_reason='首次语义核验未通过，执行一次修订。')
         self.save()
         try:
-            system = generation_system(self.frozen['version'], self.frozen.get('operation_notice_policy'), self.frozen.get('evidence_policy'), self.frozen.get('answer_fidelity_policy'))+'\n仅修订回答，通过 submit_patient_sourceqa_revision 函数提交 answer JSON；不允许 lookup 或 table。'
+            system = generation_system(self.frozen['version'], self.frozen.get('operation_notice_policy'), self.frozen.get('evidence_policy'), self.frozen.get('answer_fidelity_policy'), self.frozen.get('recognition_policy'), self.frozen.get('self_contained_policy'))+'\n引用仅输出单个[S数字]，多个来源写成[S1][S2]；禁止[S1,S2]、[S1-S2]或[S1,P2]；保持每条断言与各自原文就近绑定。\n仅修订回答，通过 submit_patient_sourceqa_revision 函数提交 answer JSON；不允许 lookup 或 table。'
             revision_payload = compact_model_payload(self.frozen, {'question':self.frozen['question'],
                     'candidate':answer, 'review':self.receipt['reviews'][-1],
                     'review_issues':self.receipt['review_issues'][-1],
                     'sources':model_sources(sources, self.frozen['version'])}, system)
-            from app.services.patient_record_sourceqa_facts import model_materials
-            if any('_record_fact_packet' in u for u in sources.values()):
-                revision_payload['record_materials'] = model_materials(sources)
+            materials = self.record_materials(sources)
+            if materials is not None:
+                revision_payload['record_materials'] = materials
             raw = await self.call('revision', 'default_agent_turn_v1', [
                 {'role':'system','content':system},
                 {'role':'user','content':json.dumps(revision_payload,ensure_ascii=False)}], deadline)
-            revised = parse_answer(json.dumps(raw,ensure_ascii=False),sources,transport_complete=True)
+            from app.services.source_qa_contract import CITATION_FORMAT_POLICY
+            # Record shapes only: never persist revised patient prose for diagnosis.
+            body = raw.get('body', '') if isinstance(raw, dict) else ''
+            tokens = re.findall(r'\[S[^\]]*\]', body) if isinstance(body, str) else []
+            formats = {'canonical': 0, 'range': 0, 'page': 0, 'other': 0}
+            for token in tokens:
+                shape = ('canonical' if re.fullmatch(r'\[S[1-9][0-9]*\]', token) else
+                         'range' if re.fullmatch(r'\[S[1-9][0-9]*\s*[-–—]\s*S[1-9][0-9]*\]', token) else
+                         'page' if re.fullmatch(r'\[S[1-9][0-9]*\s*,\s*P[1-9][0-9]*\]', token) else 'other')
+                formats[shape] += 1
+            self.receipt['revision_citation'] = dict(formats=formats, syntax_gate='pending',
+                frozen_normalization=self.frozen.get('citation_format_policy') == CITATION_FORMAT_POLICY)
+            try:
+                revised = parse_answer(json.dumps(raw,ensure_ascii=False),sources,transport_complete=True,
+                    normalize_citation_ranges=self.frozen.get('citation_format_policy') == CITATION_FORMAT_POLICY)
+            except ValueError as exc:
+                self.receipt['revision_citation'].update(syntax_gate='rejected', error_code=str(exc))
+                raise
+            self.receipt['revision_citation']['syntax_gate'] = 'passed'
             if revised['kind'] != 'answer':
                 raise ValueError('revision_must_be_answer')
             revised, _ = name_citation_outcome(revised,self.frozen,sources,can_correct=False)
             rechecked = await self.assess_with_retry(revised, sources, deadline, 'semantic_recheck')
             if rechecked is None:
                 raise ValueError('semantic_recheck_unavailable_after_retry')
-            self.receipt.update(semantic_review='revised' if rechecked else 'partial',
-                                revision_reason='已修订一次，按重新核验结论处理。')
+            self.receipt.update(semantic_review='error' if self._review_batch_failed else 'revised' if rechecked else 'partial',
+                                revision_reason='部分重新审核批失败，仅该批段落标未核实。' if self._review_batch_failed else '已修订一次，按重新核验结论处理。')
             result = self.publish(revised)
             if result is None:
                 self.receipt.update(semantic_review='rejected', revision_reason='修订后核验明确否决，未发布正文。')
@@ -578,6 +713,13 @@ class Enhanced:
             self.save()
 
     def publish(self, answer, *, unverified=False, checked=None):
+        # A coverage prerequisite is a host veto, including review transport failure.
+        # A general notice must never turn an unsupported absence into published text.
+        from app.services.patient_record_sourceqa_facts import negative_issue
+        materials = self.record_materials(getattr(self, '_review_sources', {})) or {}
+        if any(negative_issue(s, materials, self.frozen.get('question', '')) for s in self._candidate_segments):
+            self.receipt.update(publication_outcome='withheld', publication_issues=[], answer_segments=[])
+            return None
         checked = checked or (self.receipt['reviews'][-1] if self.receipt['reviews'] else None)
         outcome = 'unverified_with_notice' if unverified else _publication_outcome(checked)
         if outcome == 'withheld':

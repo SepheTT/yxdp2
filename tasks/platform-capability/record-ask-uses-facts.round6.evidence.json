@@ -1,0 +1,418 @@
+[
+  {
+    "scene": "H2000",
+    "session_id": "dce82485-9abe-4823-8b07-787828237110",
+    "qa_run_id": "0b10e58a-86df-450b-b1b7-88a7b6df277b",
+    "generation_id": "8801702554dc4058b421b2db9c042a8e",
+    "status": "partial",
+    "publication": "published_with_notice",
+    "semantic": "partial",
+    "elapsed_seconds": 41.096,
+    "first_delivery_bytes": 15815,
+    "generation_input_bytes": [
+      15815,
+      17614
+    ],
+    "first_fact_count": 0,
+    "first_index_count": 41,
+    "first_exclusion_count": 8,
+    "navigation_persisted": true,
+    "model_visible_coverage": {
+      "complete": false,
+      "enumerated_count": 49,
+      "delivered_count": 0,
+      "index_complete": false,
+      "target_count": 0,
+      "category_complete": false,
+      "target_facts_complete": true,
+      "index_read_complete": false
+    },
+    "review_verdicts": [
+      {
+        "evidence_unit_refs": [
+          "S1"
+        ],
+        "segment_id": "segment-1",
+        "verdict": "supported"
+      },
+      {
+        "evidence_unit_refs": [
+          "S1"
+        ],
+        "segment_id": "segment-2",
+        "verdict": "unsupported"
+      }
+    ],
+    "unsupported_or_unknown_segment_count": 1,
+    "inline_unverified_count": 1,
+    "publication_issue_count": 4,
+    "global_publication_issue_count": 3,
+    "calls": 5,
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 5,
+        "prompt_tokens": 25989,
+        "completion_tokens": 1504,
+        "total_tokens": 27493
+      }
+    ],
+    "steps": [
+      {
+        "role": "generation",
+        "status": "completed",
+        "elapsed_seconds": 2.2622287499252707
+      },
+      {
+        "role": "generation",
+        "status": "completed",
+        "elapsed_seconds": 6.878416958032176
+      },
+      {
+        "role": "semantic_review",
+        "status": "completed",
+        "elapsed_seconds": 9.839715874986723
+      },
+      {
+        "role": "revision",
+        "status": "completed",
+        "elapsed_seconds": 9.063295749947429
+      },
+      {
+        "role": "semantic_recheck",
+        "status": "completed",
+        "elapsed_seconds": 9.552529707783833
+      }
+    ],
+    "review_batches": [],
+    "source_count": 1,
+    "packet_source_count": 1,
+    "fact_count": 1,
+    "gap_statement_present": true,
+    "final_unjustified_negative_count": 0,
+    "generator_unjustified_negative_count": 0,
+    "negative_gate_review_issue_count": 0,
+    "answer_hash": "b1a55477d32e129cfd1427a02599c0b38c26afcea45aedd37af92516898afbc2",
+    "medications": [
+      {
+        "name": "注射用头孢哌酮钠舒巴坦钠",
+        "entry_id": "0ab4d90304ad635dd7bfbedf",
+        "start_time": null,
+        "stop_time": null,
+        "classification": "undetermined",
+        "mentioned": true,
+        "citations": [
+          "S1"
+        ]
+      }
+    ],
+    "calculations": [
+      {
+        "entry_id": "0ab4d90304ad635dd7bfbedf",
+        "status": "missing",
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "citations": [],
+        "display_in_answer_ignoring_markdown_only": false,
+        "display_with_all_refs_in_segment": false
+      }
+    ],
+    "failure_kind": null,
+    "safe_answer_terms": [
+      "已读",
+      "覆盖",
+      "抗菌",
+      "停止",
+      "开始",
+      "执行",
+      "医嘱"
+    ],
+    "duration_values": []
+  },
+  {
+    "scene": "PDF_s4",
+    "session_id": "c48667f2-121c-44ea-b34f-f77175aeb0f8",
+    "qa_run_id": "ebf5336c-72b4-4859-af8e-f01194704e2a",
+    "generation_id": "e32dc15e6203486ab3f52c77312e910c",
+    "status": "partial",
+    "publication": "verified",
+    "semantic": "passed",
+    "elapsed_seconds": 30.257,
+    "first_delivery_bytes": 10166,
+    "generation_input_bytes": [
+      10166,
+      19265
+    ],
+    "first_fact_count": 0,
+    "first_index_count": 10,
+    "first_exclusion_count": 0,
+    "navigation_persisted": true,
+    "model_visible_coverage": {
+      "complete": false,
+      "enumerated_count": 10,
+      "delivered_count": 0,
+      "index_complete": false,
+      "target_count": 0,
+      "category_complete": false,
+      "target_facts_complete": true,
+      "index_read_complete": false
+    },
+    "review_verdicts": [
+      {
+        "evidence_unit_refs": [
+          "S2",
+          "S3",
+          "S1"
+        ],
+        "segment_id": "segment-1",
+        "verdict": "supported"
+      },
+      {
+        "evidence_unit_refs": [
+          "S1",
+          "S2",
+          "S3"
+        ],
+        "segment_id": "segment-2",
+        "verdict": "supported"
+      }
+    ],
+    "unsupported_or_unknown_segment_count": 0,
+    "inline_unverified_count": 0,
+    "publication_issue_count": 0,
+    "global_publication_issue_count": 0,
+    "calls": 3,
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 3,
+        "prompt_tokens": 14125,
+        "completion_tokens": 652,
+        "total_tokens": 14777
+      }
+    ],
+    "steps": [
+      {
+        "role": "generation",
+        "status": "completed",
+        "elapsed_seconds": 3.3585625421255827
+      },
+      {
+        "role": "generation",
+        "status": "completed",
+        "elapsed_seconds": 8.371862125117332
+      },
+      {
+        "role": "semantic_review",
+        "status": "completed",
+        "elapsed_seconds": 6.107035417109728
+      }
+    ],
+    "review_batches": [],
+    "source_count": 3,
+    "packet_source_count": 1,
+    "fact_count": 2,
+    "gap_statement_present": true,
+    "final_unjustified_negative_count": 0,
+    "generator_unjustified_negative_count": 0,
+    "negative_gate_review_issue_count": 0,
+    "answer_hash": "df690c8d81f49f58db60933fcbaac35b617fbbd5ea493523ec6fe9483a97ceae",
+    "medications": [
+      {
+        "name": "注射用头孢噻肟钠（国采）",
+        "entry_id": "dfd8bc86de2d41c67fa36cc0",
+        "start_time": "2026-02-26 09:00",
+        "stop_time": "2026-02-28 08:28",
+        "classification": "drug",
+        "mentioned": true,
+        "citations": [
+          "S1"
+        ]
+      },
+      {
+        "name": "注射用头孢噻肟钠（国采）",
+        "entry_id": "7ee31afcdbdde4585e8cfcb9",
+        "start_time": "2026-02-25 14:13",
+        "stop_time": null,
+        "classification": "drug",
+        "mentioned": true,
+        "citations": [
+          "S2",
+          "S3"
+        ]
+      }
+    ],
+    "calculations": [
+      {
+        "entry_id": "dfd8bc86de2d41c67fa36cc0",
+        "status": "computed",
+        "display": "47.5 小时（跨 2 个日期）",
+        "start": "2026-02-26 09:00",
+        "stop": "2026-02-28 08:28",
+        "missing": [],
+        "time_basis": "医嘱时间（不证明实际执行或连续给药）",
+        "citations": [
+          "S1"
+        ],
+        "display_in_answer_ignoring_markdown_only": true,
+        "display_with_all_refs_in_segment": true
+      },
+      {
+        "entry_id": "7ee31afcdbdde4585e8cfcb9",
+        "status": "missing",
+        "missing": [
+          "缺停止时间或可定位原文"
+        ],
+        "citations": [
+          "S2",
+          "S3"
+        ],
+        "display_in_answer_ignoring_markdown_only": false,
+        "display_with_all_refs_in_segment": false
+      }
+    ],
+    "failure_kind": null,
+    "safe_answer_terms": [
+      "已读",
+      "覆盖",
+      "清单",
+      "不能确认",
+      "抗菌",
+      "起止",
+      "停止",
+      "执行",
+      "实际",
+      "医嘱"
+    ],
+    "duration_values": [
+      "47.5 小时",
+      "2 个日期"
+    ]
+  },
+  {
+    "scene": "H2000_anticoagulant",
+    "session_id": "850c78ce-8c2a-4bdb-ad1f-2009a4020a3c",
+    "qa_run_id": "f11523f5-3777-44bb-8bf3-b6c5ee4424de",
+    "generation_id": "8801702554dc4058b421b2db9c042a8e",
+    "status": "partial",
+    "publication": "published_with_notice",
+    "semantic": "partial",
+    "elapsed_seconds": 37.159,
+    "first_delivery_bytes": 17157,
+    "generation_input_bytes": [
+      17157
+    ],
+    "first_fact_count": 1,
+    "first_index_count": 41,
+    "first_exclusion_count": 7,
+    "navigation_persisted": true,
+    "model_visible_coverage": {
+      "complete": false,
+      "enumerated_count": 49,
+      "delivered_count": 1,
+      "index_complete": false,
+      "target_count": 1,
+      "category_complete": false,
+      "target_facts_complete": true,
+      "index_read_complete": false
+    },
+    "review_verdicts": [
+      {
+        "evidence_unit_refs": [
+          "S1"
+        ],
+        "segment_id": "segment-1",
+        "verdict": "unsupported"
+      }
+    ],
+    "unsupported_or_unknown_segment_count": 1,
+    "inline_unverified_count": 0,
+    "publication_issue_count": 1,
+    "global_publication_issue_count": 1,
+    "calls": 5,
+    "usage": [
+      {
+        "model_name": "qwen3.8-27b",
+        "calls": 5,
+        "prompt_tokens": 23446,
+        "completion_tokens": 1449,
+        "total_tokens": 24895
+      }
+    ],
+    "steps": [
+      {
+        "role": "answerability",
+        "status": "completed",
+        "elapsed_seconds": 5.797274832846597
+      },
+      {
+        "role": "generation",
+        "status": "completed",
+        "elapsed_seconds": 4.69897041702643
+      },
+      {
+        "role": "semantic_review",
+        "status": "completed",
+        "elapsed_seconds": 10.636146917007864
+      },
+      {
+        "role": "revision",
+        "status": "completed",
+        "elapsed_seconds": 4.938736625015736
+      },
+      {
+        "role": "semantic_recheck",
+        "status": "completed",
+        "elapsed_seconds": 8.685068208025768
+      }
+    ],
+    "review_batches": [],
+    "source_count": 1,
+    "packet_source_count": 1,
+    "fact_count": 1,
+    "gap_statement_present": true,
+    "final_unjustified_negative_count": 0,
+    "generator_unjustified_negative_count": 0,
+    "negative_gate_review_issue_count": 0,
+    "answer_hash": "38622d9d174bb79fa1549c9bf8ce13ed4cef3a012d4397156dc2aaf49814571a",
+    "medications": [
+      {
+        "name": "利伐沙班片",
+        "entry_id": "ee63636c4a640e9e6e7c7432",
+        "start_time": null,
+        "stop_time": null,
+        "classification": "drug",
+        "mentioned": true,
+        "citations": [
+          "S1"
+        ]
+      }
+    ],
+    "calculations": [
+      {
+        "entry_id": "ee63636c4a640e9e6e7c7432",
+        "status": "missing",
+        "missing": [
+          "缺开始时间或可定位原文",
+          "缺停止时间或可定位原文"
+        ],
+        "citations": [],
+        "display_in_answer_ignoring_markdown_only": false,
+        "display_with_all_refs_in_segment": false
+      }
+    ],
+    "failure_kind": null,
+    "safe_answer_terms": [
+      "部分",
+      "已读",
+      "清单",
+      "抗凝",
+      "执行",
+      "实际",
+      "医嘱"
+    ],
+    "duration_values": []
+  }
+]

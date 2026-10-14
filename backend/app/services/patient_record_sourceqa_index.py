@@ -139,13 +139,30 @@ def authorize_retrieval_transmission(conn):
             raise ValueError('PATIENT_RECORD_RETRIEVAL_ENDPOINT_NOT_AUTHORIZED')
 
 
-def build_index(conn, version_id, user):
+def metadata_stamp(conn, version):
+    """Cheap publication fence; never loads patient artifacts or snapshot units."""
+    if conn is None: return None
+    rows=fetch_all(conn,"""SELECT structure_id,input_hash,status,artifact_sha256,
+        md5(COALESCE(result_json,'')) AS result_hash FROM patient_record_structures
+        WHERE version_id=%s AND parse_run_id=%s ORDER BY structure_id""",
+        (version['version_id'],version['parse_run_id']))
+    run=processing.bound_run(conn,version)
+    return ({k:version.get(k) for k in ('revision','status','parse_run_id','document_id',
+                'file_id','file_sha256','uploaded_by','source_kind','source_metadata_json')},
+            chat.page_manifest(conn,run),rows)
+
+
+def build_index(conn, version_id, user, *, lease=None):
     """Caller commits. Qdrant partial writes have no ready pointer and are unusable."""
     from app.core.config import get_settings
     from app.retrieval.pg_fts import upsert_retrieval_chunks
     from app.retrieval.vector_qdrant import upsert_semantic_chunks
-    version=access.version(conn,version_id,user,lock=True)
+    from app.services import patient_record_job_process as jobs
+    if not jobs.preparation_lock(conn,version_id,kind='sourceqa'):
+        raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+    version=access.version(conn,version_id,user)
     if version['status']!='active':raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
+    stamp=metadata_stamp(conn,version)
     context,run=index_context(conn,version)
     if version.get('source_kind')=='mda_medcase' and metadata(version).get('processing_mode')!='full':
         raise ValueError('PATIENT_RECORD_SNAPSHOT_INDEX_REQUIRES_FULL')
@@ -162,6 +179,20 @@ def build_index(conn, version_id, user):
         raise ValueError('PATIENT_RECORD_INDEX_VECTOR_INCOMPLETE')
     fresh,_=index_context(conn,version)
     if fresh!=context:raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+    # No row lock spans projection, page reads, embeddings or network writes.
+    # Parse-run -> version is the existing writer lock order. Recheck only DB
+    # metadata here; reloading a HIS artifact would recreate the long lock.
+    if conn is not None:
+        fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',
+                  (run['parse_run_id'],))
+    current=access.version(conn,version_id,user,lock=True)
+    if current['status']!='active':raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
+    if metadata_stamp(conn,current)!=stamp:raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+    if lease is not None:
+        owned=fetch_one(conn,"""SELECT version_id FROM patient_record_sourceqa_indexes
+            WHERE version_id=%s AND status='running' AND lease_token=%s AND lease_until>%s FOR UPDATE""",
+            (version_id,lease['lease_token'],time.time()))
+        if not owned:raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
     collection=get_settings().qdrant_collection
     execute(conn,'''INSERT INTO patient_record_sourceqa_indexes(version_id,projection_id,chunk_count,collection_name)
         VALUES(%s,%s,%s,%s) ON CONFLICT(version_id) DO UPDATE SET projection_id=EXCLUDED.projection_id,
