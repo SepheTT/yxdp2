@@ -27,7 +27,7 @@ def refresh(version, user):
               'read_at': source['source_read_completed_at']}
     # Admin read access is not authority to import on behalf of the owner.
     if version['uploaded_by'] != user.user_id or user.role not in {'member', 'admin'}:
-        return {**result, 'status': 'failed'}
+        return {**result, 'status': 'failed', 'reason': 'owner_required'}
     try:
         # import_snapshot owns commits; isolate it from launch/session transactions.
         with get_conn() as conn:
@@ -50,7 +50,7 @@ def refresh(version, user):
             return result
     except Exception:
         # No database/source exception text or clinical payload reaches the UI.
-        return {**result, 'status': 'failed'}
+        return {**result, 'status': 'failed', 'reason': 'source_unavailable'}
 
 
 def require_current(result):

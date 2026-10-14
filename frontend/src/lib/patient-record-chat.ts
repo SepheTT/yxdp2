@@ -1,4 +1,4 @@
-import { API_BASE, userHeaders, createChatSession } from './api';
+import { API_BASE, userHeaders, createChatSession, userFacingApiMessage } from './api';
 export type PatientRecordTool = 'patient_record_overview'|'patient_record_list_records'|'patient_record_search'|'patient_record_read_original';
 export type PatientRecordOperation = {
   tool:PatientRecordTool; binding_revision:number; qa_run_id?:string; category?:string;
@@ -54,7 +54,7 @@ export type PatientRecordBinding = {
 export type PatientRecordMessage = {message_id:string;role:string;content:string;result?:PatientRecordResult|null};
 async function api<T>(path:string, init?:RequestInit):Promise<T> {
   const response=await fetch(`${API_BASE}/chat/${path}`,{...init,headers:{'Content-Type':'application/json',...userHeaders()},cache:'no-store'});
-  if (!response.ok) { const body=await response.json().catch(()=>({})); throw new Error(String(body.detail?.message||body.detail||'病历操作失败')); }
+  if (!response.ok) { const body=await response.json().catch(()=>({})); throw new Error(userFacingApiMessage(String(body.detail?.message||body.detail||'病历操作失败'), response.status)); }
   return response.json();
 }
 export const getPatientRecordSource=(session:string,source:string)=>api<PatientRecordSource>(`sessions/${session}/patient-record/sources/${encodeURIComponent(source)}`);
@@ -81,8 +81,8 @@ export type PatientRecordProgress={qa_run_id:string;message_id:string;step:numbe
 export const getPatientRecordRun=(session:string,run:string)=>api<{status:string;message_id:string;progress:PatientRecordProgress;result?:PatientRecordResult}>(`sessions/${session}/patient-record/runs/${run}`);
 export const cancelPatientRecordRun=(session:string,run:string)=>api(`sessions/${session}/patient-record/runs/${run}/cancel`,{method:'POST'});
 export async function sendPatientRecordOperation(session:string,content:string,operation?:PatientRecordOperation,
-  options?:{revision:number;focus:string[];clientMessageId:string;onProgress:(p:PatientRecordProgress)=>void}) {
-  const response=await fetch(`${API_BASE}/chat/sessions/${session}/messages`,{method:'POST',
+  options?:{revision:number;focus:string[];clientMessageId:string;signal?:AbortSignal;onProgress:(p:PatientRecordProgress)=>void}) {
+  const response=await fetch(`${API_BASE}/chat/sessions/${session}/messages`,{method:'POST',signal:options?.signal,
     headers:{'Content-Type':'application/json',...userHeaders()},
     body:JSON.stringify({content,client_message_id:options?.clientMessageId||crypto.randomUUID(),patient_record_operation:operation,
       patient_record_binding_revision:options?.revision,patient_record_focus:options?.focus})});
@@ -94,7 +94,11 @@ export async function sendPatientRecordOperation(session:string,content:string,o
     for(const line of lines){if(!line.startsWith('2:'))continue;
       const parts=JSON.parse(line.slice(2));for(const part of parts){
         if(part.type==='patient_record_progress')options?.onProgress(part);
-        if(part.type==='patient_record_result')result=part;
+        if(part.type==='patient_record_result'){
+          result=part;
+          void reader.cancel().catch(()=>{});
+          return result!;
+        }
       }}
     if(done)break;
   }
