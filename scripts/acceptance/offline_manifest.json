@@ -587,5 +587,8 @@
   "对话全文搜索与统一页面不存在页": [
     "tests.unit.test_entry_chat_search_pg",
     "tests.unit.test_entry_chat_search_frontend"
+  ],
+  "病历中心就这份病历提问入口": [
+    "tests.unit.test_entry_record_center_ask"
   ]
 }
