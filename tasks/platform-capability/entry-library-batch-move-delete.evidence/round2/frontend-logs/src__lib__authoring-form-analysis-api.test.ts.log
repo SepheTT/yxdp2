@@ -1,0 +1,15 @@
+✔ initialization sends only saved revision, request and selected ability sections (21.307834ms)
+✔ target/manual retry sends exact attempt without chaining targets (0.457167ms)
+✔ query bypasses cache and cancellation calls the server lifecycle (0.366542ms)
+✔ stale and ability/workflow boundary remain explicit (0.197708ms)
+✔ 409, expiry, platform and service errors do not cause automatic model retries (0.707541ms)
+✔ workflow refusal never silently changes the requested mode (0.144584ms)
+✔ annotation contract preserves quote, UTF16 coordinates and host authority (0.068541ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31.224458

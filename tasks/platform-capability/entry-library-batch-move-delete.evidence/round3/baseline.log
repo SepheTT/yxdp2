@@ -1,0 +1,56 @@
+test_actual_delete_rechecks_new_reference_and_other_file_continues (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_actual_delete_rechecks_new_reference_and_other_file_continues) ... ok
+test_admin_can_move_to_foreign_writable_folder (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_admin_can_move_to_foreign_writable_folder) ... ok
+test_admin_owner_other_member_and_viewer_matrix (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_admin_owner_other_member_and_viewer_matrix) ... 
+  test_admin_owner_other_member_and_viewer_matrix (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_admin_owner_other_member_and_viewer_matrix) (role='member', actor='other') ... FAIL
+test_content_publish_managed_asset_blocks (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_content_publish_managed_asset_blocks) ... ok
+test_data_source_binding_blocks (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_data_source_binding_blocks) ... ok
+test_deleted_missing_and_private_files_are_not_delete_candidates (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_deleted_missing_and_private_files_are_not_delete_candidates) ... ok
+test_draft_enabled_kb_binding_blocks_and_disabled_binding_does_not (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_draft_enabled_kb_binding_blocks_and_disabled_binding_does_not) ... ok
+test_frozen_workflow_scope_blocks_after_live_unbind (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_frozen_workflow_scope_blocks_after_live_unbind) ... ok
+test_independent_file_requests_continue_after_failure (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_independent_file_requests_continue_after_failure) ... FAIL
+test_move_folder_scope_permission_and_root (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_move_folder_scope_permission_and_root) ... ok
+test_preflight_and_delete_recheck_current_state (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_preflight_and_delete_recheck_current_state) ... FAIL
+test_private_reference_name_and_identity_are_redacted (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_private_reference_name_and_identity_are_redacted) ... ok
+test_published_version_basis_blocks_without_live_binding (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_published_version_basis_blocks_without_live_binding) ... ok
+test_running_binding_snapshot_blocks_but_completed_history_does_not (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_running_binding_snapshot_blocks_but_completed_history_does_not) ... ok
+test_shared_reference_name_is_visible (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_shared_reference_name_is_visible) ... ok
+test_system_feature_gate_is_shared_by_check_and_writes (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_system_feature_gate_is_shared_by_check_and_writes) ... ok
+test_version_attachment_and_uploaded_bundle_asset_block (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_version_attachment_and_uploaded_bundle_asset_block) ... ok
+
+======================================================================
+FAIL: test_admin_owner_other_member_and_viewer_matrix (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_admin_owner_other_member_and_viewer_matrix) (role='member', actor='other')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "HEAD:test_library_batch_move_delete_pg.py", line 79, in test_admin_owner_other_member_and_viewer_matrix
+AssertionError: 404 != 403
+
+======================================================================
+FAIL: test_independent_file_requests_continue_after_failure (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_independent_file_requests_continue_after_failure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "HEAD:test_library_batch_move_delete_pg.py", line 129, in test_independent_file_requests_continue_after_failure
+AssertionError: Lists differ: [404, 200] != [403, 200]
+
+First differing element 0:
+404
+403
+
+- [404, 200]
+?    ^
+
++ [403, 200]
+?    ^
+
+
+======================================================================
+FAIL: test_preflight_and_delete_recheck_current_state (libbatch_baseline.LibraryBatchMoveDeletePgTests.test_preflight_and_delete_recheck_current_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "HEAD:test_library_batch_move_delete_pg.py", line 107, in test_preflight_and_delete_recheck_current_state
+AssertionError: 404 != 403
+
+----------------------------------------------------------------------
+Ran 17 tests in 2.554s
+
+FAILED (failures=3)
+{"host": "127.0.0.1", "port": 5432, "database": "yxdp2_libbatch_round3_5c3bba6898234c19989e4e429089ef0a_test", "created": true, "dropped": true, "mode": "baseline", "executed": 17, "failures": 3, "errors": 0, "skipped": 0, "modules": ["tests.unit.test_library_batch_move_delete_pg"]}

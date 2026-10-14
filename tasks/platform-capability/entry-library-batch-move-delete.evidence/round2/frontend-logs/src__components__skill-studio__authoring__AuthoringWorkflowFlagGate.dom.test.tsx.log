@@ -1,0 +1,7 @@
+  ✓ [off] the multi-step entry is gone and the writing surface stays available
+  ✓ [off] ?kind=workflow does not reach the description step or start anything
+  ✓ [off] a stored V2 draft is not restored, and its recovery key is dropped
+  ✓ [unknown] an unavailable flags answer is treated as off
+  ✓ [on] the flow card, the deep link and V2 restore all behave as before
+  ✓ [off] a refused V2 revise deep link reads as the same plain sentence
+AuthoringWorkflowFlagGate: 6 passed

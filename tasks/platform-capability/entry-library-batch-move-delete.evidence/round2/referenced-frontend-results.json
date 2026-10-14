@@ -1,0 +1,478 @@
+[
+  {
+    "file": "src/app/(admin)/library/LibraryDocumentKnowledgeEntry.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/app/(admin)/library/LibraryGovernanceActions.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/app/(admin)/skill-platform/capabilities/__tests__/CapabilityMatrixClient.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/capabilities/CapabilityLibraryPage.actions.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/capabilities/CapabilityLibraryPage.delete.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/ArtifactPanel.entry-audit.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/ChatInputArea.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/ChatSessionSidebarNav.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/ChatView.first-send.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/ChatWelcome.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/EntryCapabilityMenus.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/EntryMarketRunHistory.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/PatientRecordSnapshotChat.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/chat-session-list.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/first-turn.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/unified-kb-entry-p1.e2e.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/chat/unified-kb-entry.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/content-release/ContentReleasePage.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/layout/workspace-shell.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/library/DocumentIdentitySection.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/library/DocumentParsedContentDrawer.structureRepair.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/library/FileTable.batchDocType.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/library/FileTable.batchMoveDelete.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/library/FileTable.documentKnowledge.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/library/FileTable.documentKnowledgeColumn.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/HisSourceList.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/PatientRecordDetailPage.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/PatientRecordM5BPage.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/PatientRecordUploadPage.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/PatientRecordsPage.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/RecordFacts.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/RecordMergeDialog.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/RecordProgress.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/RecordReader.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/RecordSearch.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/RecordSnapshotReader.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/RecordStatusBanner.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/RecordTableViewer.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/RecordTranscript.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/RecordVersionPanel.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/patient-records/RecordWorkspace.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/platform-config/external-connections/external-connections-view.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/AgentExposureDiagnosticsPanel.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/EncounterTrialApprovalPanel.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/EnhancedFilePicker.folder-list.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/MedicationTemplateOverview.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/SandboxGatePanel.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/SkillResourcePanel.bundle.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/TestRunner.supplements.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/archetypeBundle.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/external-operation-selection.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/external-write-test-state.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/external-write-test-state.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/skillOverview.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/useSkillEditorState.run-contract.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/useSkillEditorState.workflow-input.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/WorkflowPublishFeedback.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/WorkflowV2CallContract.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/WorkflowV2LibraryEntry.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/table-review-call-skill.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-catalog.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-copy.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-definition.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-diff.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-history.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-publish.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-reorder.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-run.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-editor/workflow-mode/v2/workflow-v2-test-scope.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-run/CheckItemsReport.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-run/PatientRecordRun.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-run/RunWorkbench.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-run/SkillRunDetailPage.summary.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-run/SkillRunsBoardPage.permissions.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-run/TableCheckItems.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-run/UnifiedSkillRunPage.workflowV2.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-run/ruleCollectionFilters.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-run/runExecutionTimeline.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-run/skillRunReportShell.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-run/workflow-v2-run-form.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/RuntimeCapabilityCatalogSection.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring-v3/AnnotatedField.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring-v3/AnnotationList.dom.test.tsx",
+    "exit_code": 1
+  },
+  {
+    "file": "src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring-v3/TrialTransport.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring-v3/WorkflowFormPage.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring/AuthoringApplyDirtyGate.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring/AuthoringBundleAssets.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring/AuthoringOperationCatalogGate.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring/AuthoringWorkflowFlagGate.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring/EvidenceRequirementsEditor.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring/SkillBrief.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring/authoring-candidate-review.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring/authoring-gaps-batch1.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring/authoring-operation-catalog.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skill-studio/authoring/workflow-cards/workflow-return-adapter.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/skills/SkillDetailPage.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/agent-catalog-presenter.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/assistantTurnView.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/authoring-form-analysis-api.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/authoring-form-api.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/branding-admin-state.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/branding.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/capability-library-presenter.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/chat-pi-runtime.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/clinical-reviewer-update.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/content-validation.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/document-grounded-chat.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/entry-navigation.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/knowledge-source-preview.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/messageBlocks.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/patient-record-reading.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/patient-records.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/run-skill-artifacts.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/skill-assets.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/lib/skill-run-display.test.ts",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/library/FileDetailPanel.deleteReferences.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/library/FileDetailPanel.documentKnowledge.dom.test.tsx",
+    "exit_code": 0
+  },
+  {
+    "file": "src/components/library/FileDetailPanel.sourceRecovery.dom.test.tsx",
+    "exit_code": 0
+  }
+]

@@ -9717,6 +9717,7 @@ export type DocumentKnowledgeRelationshipStatus =
 export type FileReferences = {
   file_id: string;
   skill_count: number;
+  delete_blockers?: FileDeleteBlocker[];
   chat_count: number;
   review_count: number;
   document_knowledge_count: number;
@@ -9907,6 +9908,28 @@ export async function patchLibraryFile(
     headers: libraryHeaders(),
     body: JSON.stringify(payload),
   });
+}
+
+export type FileDeleteBlocker = { reference_type: string; skill_name?: string; count: number; reason: string };
+export type FileDeleteCheck = { file_id: string; can_delete: boolean; code?: string; message?: string; delete_blockers?: FileDeleteBlocker[] };
+
+export function libraryFileDeleteFailure(error: unknown): string {
+  const failure = error as { status?: number; error_code?: string; raw_detail?: { code?: string; message?: string } };
+  if (failure?.error_code === "FILE_REFERENCED" || failure?.raw_detail?.code === "FILE_REFERENCED") {
+    return failure.raw_detail?.message || "被能力引用，请先到能力中解除引用后再删除。";
+  }
+  const message = error instanceof Error ? error.message : "";
+  if (failure?.status === 404 || failure?.error_code === "FILE_NOT_FOUND" || message.includes("FILE_NOT_FOUND")) {
+    return "文件不存在或你无权查看";
+  }
+  if (failure?.status === 403 || failure?.error_code === "PERMISSION_DENIED" || message.includes("PERMISSION_DENIED")) {
+    return "没有删除权限";
+  }
+  return message || "删除失败，请刷新后重试";
+}
+
+export async function checkLibraryFileDelete(fileId: string): Promise<FileDeleteCheck> {
+  return requestJson(`/library/files/${fileId}/delete-check`, { headers: libraryHeaders() });
 }
 
 export async function deleteLibraryFile(

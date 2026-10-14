@@ -1,0 +1,24 @@
+{
+  "planned_tests": 17,
+  "tests": [
+    "test_admin_owner_other_member_and_viewer_matrix",
+    "test_move_folder_scope_permission_and_root",
+    "test_admin_can_move_to_foreign_writable_folder",
+    "test_preflight_and_delete_recheck_current_state",
+    "test_deleted_missing_and_private_files_are_not_delete_candidates",
+    "test_system_feature_gate_is_shared_by_check_and_writes",
+    "test_independent_file_requests_continue_after_failure",
+    "test_published_version_basis_blocks_without_live_binding",
+    "test_draft_enabled_kb_binding_blocks_and_disabled_binding_does_not",
+    "test_content_publish_managed_asset_blocks",
+    "test_private_reference_name_and_identity_are_redacted",
+    "test_shared_reference_name_is_visible",
+    "test_version_attachment_and_uploaded_bundle_asset_block",
+    "test_frozen_workflow_scope_blocks_after_live_unbind",
+    "test_actual_delete_rechecks_new_reference_and_other_file_continues",
+    "test_data_source_binding_blocks",
+    "test_running_binding_snapshot_blocks_but_completed_history_does_not"
+  ],
+  "executed": 0,
+  "reason": "isolated PG bootstrap unavailable"
+}

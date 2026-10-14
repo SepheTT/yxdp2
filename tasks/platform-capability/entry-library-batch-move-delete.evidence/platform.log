@@ -1,0 +1,27 @@
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/backend/tests/support/test_env.py", line 160, in _ensure_test_database
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 122, in connect
+    raise last_ex.with_traceback(None)
+psycopg.OperationalError: connection failed: connection to server at "127.0.0.1", port 15484 failed: Connection refused
+	Is the server running on that host and accepting TCP/IP connections?
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/tasks/platform-capability/entry-library-batch-move-delete.evidence/run-validation.py", line 21, in <module>
+    main()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/tasks/platform-capability/entry-library-batch-move-delete.evidence/run-validation.py", line 9, in main
+    from tests.support import test_env
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/backend/tests/__init__.py", line 13, in <module>
+    from .support import test_env as _test_env  # noqa: F401  Initialize before app imports.
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/backend/tests/support/test_env.py", line 256, in <module>
+    bootstrap()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/backend/tests/support/test_env.py", line 244, in bootstrap
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-libbatch/backend/tests/support/test_env.py", line 166, in _ensure_test_database
+    with psycopg.connect(make_conninfo(**parts), autocommit=True, connect_timeout=2) as admin:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 122, in connect
+    raise last_ex.with_traceback(None)
+psycopg.OperationalError: connection failed: connection to server at "127.0.0.1", port 15484 failed: could not receive data from server: Connection refused

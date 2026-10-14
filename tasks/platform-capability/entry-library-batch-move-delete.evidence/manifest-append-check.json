@@ -1,0 +1,10 @@
+{
+  "old_group_count": 143,
+  "new_group_count": 144,
+  "old_order_and_content_preserved": true,
+  "appended_group": "资料库批量移动删除入口与权限回归",
+  "appended_modules": [
+    "tests.unit.test_library_batch_move_delete_pg",
+    "tests.unit.test_library_batch_move_delete_dom"
+  ]
+}

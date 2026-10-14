@@ -1,0 +1,18 @@
+{
+  "host": "127.0.0.1",
+  "port": 5432,
+  "remaining_task_databases": [],
+  "all_dropped": true,
+  "baseline": {
+    "distinct_databases": 1,
+    "only_task_test_databases": true
+  },
+  "targeted": {
+    "distinct_databases": 1,
+    "only_task_test_databases": true
+  },
+  "referenced": {
+    "distinct_databases": 1,
+    "only_task_test_databases": true
+  }
+}

@@ -1,0 +1,8 @@
+  ✓ no capability type only keeps published case collections without capability type
+  ✓ empty capability type behaves like no capability type
+  ✓ capability type keeps matching case collections and default collections
+  ✓ filter excludes draft and non-case collections
+  ✓ pruneSelectedRuleCollectionIds removes selections not present in allowed list
+  ✓ capability family prefers family match and falls back to legacy capability type
+
+6 passed, 0 failed
