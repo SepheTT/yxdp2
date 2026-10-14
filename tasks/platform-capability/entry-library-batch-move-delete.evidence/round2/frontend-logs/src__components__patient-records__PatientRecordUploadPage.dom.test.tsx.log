@@ -1,0 +1,12 @@
+✔ empty identity after upload polls until candidates appear without reload (418.157625ms)
+✔ hospital-unconfirmed append is selectable only after explicit confirmation; conflicts stay disabled (734.152958ms)
+✔ admission-date append requires one in-app check for one or both warnings (689.951416ms)
+✔ HIS identity confirmation replays JSON fields without a PDF reader or fake page (34.253583ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1883.939584

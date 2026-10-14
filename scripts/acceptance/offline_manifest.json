@@ -579,5 +579,12 @@
   ],
   "首次启动生成的管理员密码只写入仅所有者可读文件": [
     "tests.unit.test_bootstrap_initial_admin_password"
+  ],
+  "资料库批量移动删除入口与权限回归": [
+    "tests.unit.test_library_batch_move_delete_pg",
+    "tests.unit.test_library_batch_move_delete_dom"
+  ],
+  "library_delete_references": [
+    "tests.unit.test_library_delete_references_dom"
   ]
 }

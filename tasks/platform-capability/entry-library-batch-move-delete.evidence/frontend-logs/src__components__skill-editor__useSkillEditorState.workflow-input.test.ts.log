@@ -1,0 +1,10 @@
+✔ workflow start fields remain visible in the professional editor with their exact declared types (2.344917ms)
+✔ existing prompt editor fields and unsupported raw schemas keep their original behavior (0.515959ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 26.145291

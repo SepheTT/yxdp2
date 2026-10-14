@@ -1,0 +1,14 @@
+✔ create transports partial raw form and six asset roles without model or owner fields (21.662875ms)
+✔ list is paginated and reads do not use browser cache or session ids (0.669792ms)
+✔ update preserves raw strings and sends expected_revision (0.19925ms)
+✔ 409 and 422 propagate without retrying or changing caller input (0.500833ms)
+✔ archive transports CAS and never targets library deletion (0.181834ms)
+✔ prepare and generate bind the saved revision, checks review and explicit mode (0.286042ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31.790541

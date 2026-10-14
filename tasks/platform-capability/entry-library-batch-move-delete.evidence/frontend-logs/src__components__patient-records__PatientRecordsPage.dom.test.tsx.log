@@ -1,0 +1,12 @@
+✔ tabs replace the table, keep URL through refresh/history and scope upload to My records (1220.913916ms)
+✔ HIS pagination persists in URL and read navigation carries the return destination (76.100375ms)
+✔ read permission hides HIS tab even when URL requests it (34.633875ms)
+✔ pending HIS rows display frozen source number or HIS fallback while PDF retains filename (34.261708ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1374.700625

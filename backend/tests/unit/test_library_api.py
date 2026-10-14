@@ -1681,6 +1681,11 @@ class TestPatchLibraryFile(unittest.TestCase):
 
 
 class TestSoftDeleteFile(unittest.TestCase):
+    def setUp(self):
+        guard = patch(f"{_FILE_SVC}._file_capability_references", return_value={"skill_count": 0, "delete_blockers": []})
+        guard.start()
+        self.addCleanup(guard.stop)
+
     @patch(f"{_FILE_SVC}.execute")
     @patch(f"{_FILE_SVC}.fetch_one")
     def test_soft_delete(self, mock_one, mock_exec):
@@ -1720,18 +1725,22 @@ class TestSoftDeleteFile(unittest.TestCase):
 
 
 class TestGetFileReferences(unittest.TestCase):
+    def setUp(self):
+        guard = patch(f"{_FILE_SVC}._file_capability_references", return_value={"skill_count": 0, "delete_blockers": []})
+        self.capability_refs = guard.start()
+        self.addCleanup(guard.stop)
+
     @patch(f"{_FILE_SVC}.fetch_one")
     def test_references_counts(self, mock_one):
         mock_one.side_effect = [
             # get_file_or_raise
             {"file_id": "f1", "lifecycle_status": "active"},
-            # skill count
-            {"cnt": 3},
             # chat count
             {"cnt": 1},
             # review count
             {"cnt": 2},
         ]
+        self.capability_refs.return_value = {"skill_count": 3, "delete_blockers": []}
         conn = _mock_conn()
         # Pin the 文档知识 resolver: otherwise this test would scan the real
         # workbench directory and change behaviour depending on the checkout.

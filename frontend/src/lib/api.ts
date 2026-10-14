@@ -9713,6 +9713,7 @@ export type DocumentKnowledgeRelationshipStatus =
 export type FileReferences = {
   file_id: string;
   skill_count: number;
+  delete_blockers?: FileDeleteBlocker[];
   chat_count: number;
   review_count: number;
   document_knowledge_count: number;
@@ -9903,6 +9904,21 @@ export async function patchLibraryFile(
     headers: libraryHeaders(),
     body: JSON.stringify(payload),
   });
+}
+
+export type FileDeleteBlocker = { reference_type: string; skill_name?: string; count: number; reason: string };
+export type FileDeleteCheck = { file_id: string; can_delete: boolean; code?: string; message?: string; delete_blockers?: FileDeleteBlocker[] };
+
+export function libraryFileDeleteFailure(error: unknown): string {
+  const failure = error as { error_code?: string; raw_detail?: { code?: string; message?: string } };
+  if (failure?.error_code === "FILE_REFERENCED" || failure?.raw_detail?.code === "FILE_REFERENCED") {
+    return failure.raw_detail?.message || "被能力引用，请先到能力中解除引用后再删除。";
+  }
+  return error instanceof Error ? error.message : "删除失败，请刷新后重试";
+}
+
+export async function checkLibraryFileDelete(fileId: string): Promise<FileDeleteCheck> {
+  return requestJson(`/library/files/${fileId}/delete-check`, { headers: libraryHeaders() });
 }
 
 export async function deleteLibraryFile(

@@ -1,0 +1,12 @@
+✔ server draft restores pending across browsers and completion pins exact version (0.904083ms)
+✔ cancel deleted card and mismatched later pin cannot fabricate completion (0.128333ms)
+✔ late callbacks and other forms preserve newer editor state (0.05925ms)
+✔ API uses shared forms revision host context and both canvas/card hashes (16.131ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 37.5755

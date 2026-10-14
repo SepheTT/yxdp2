@@ -1,0 +1,23 @@
+Skill overview mapper tests:
+  OK material runtime displays the host budget instead of the generic agent policy
+  OK maps default prompt skill to direct LLM overview
+  OK an unpublished version of a published skill is never labelled published
+  OK a published version of a published skill still reads as published
+  OK an unpublished version of an unpublished skill keeps the plain draft copy
+  OK null version maps to draft readiness without crashing
+  OK maps deep agent code-block skill without requiring a bundle
+  OK maps deep agent tool-runtime skill with bundle as sandbox tool execution
+  OK shows task progress as enabled only when policy enables it
+  OK marks missing tool-runtime bundle as a missing requirement
+  OK surfaces runtime validation failure without rewriting it as runnable
+  OK absent agent_policy_json renders policy-derived capabilities as unknown, not disabled
+  OK null or invalid agent_policy_json maps runtime limits to unknown, not disabled
+  OK clinical event task progress config is detectable but not effective
+  OK insurance appeal review type alone does not pretend yibao finalizer is detectable
+  OK run config overview uses can_run as readiness truth for members
+  OK run config overview uses backend block message when can_run is false
+  OK run config overview falls back to backend block reason
+  OK run config overview does not expose owner-only runtime policy capabilities
+  OK run config overview separates viewer permission from skill readiness
+
+20 passed, 0 failed

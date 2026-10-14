@@ -1,0 +1,43 @@
+messageBlocks tests:
+  ✓ text-only assistant message produces one text block
+  ✓ user text-only message stays text-only and does not parse artifacts
+  ✓ complete artifact text produces text/artifact/text sequence when enabled
+  ✓ artifact parsing disabled produces one text block
+  ✓ streaming incomplete artifact produces one streaming pre text block
+  ✓ tool invocation produces one tool block with parsed progress
+  ✓ hidden pinned run produces an explicit skipped tool block
+  ✓ missing or invalid tool result JSON still produces a safe tool block
+  ✓ artifact meta id wins over live temp id
+  ✓ hasBackendArtifact=true permits artifact parsing
+  ✓ latest live assistant message permits artifact parsing when not initial history
+  ✓ latest assistant message from initial history does not parse without backend artifact
+  ✓ neither backend artifact nor latest-live condition means no artifact parsing
+  ✓ [text, tool, text] only parses the final text after all tools
+  ✓ [text, text] only parses the final text part
+  ✓ earlier text parts before tool invocations never parse artifacts
+  ✓ output order preserves current message part order
+  ✓ multiple artifact metas preserve current first-meta behavior for inline artifacts
+  ✓ exact duplicate default_agent output is marked as artifact-backed duplicate candidate
+  ✓ duplicate text is suppressed only after a visible artifact entry is emitted
+  ✓ primary artifact entry requires default_agent, completion, and panel handler
+  ✓ long text job_run artifact can be a default_agent primary entry without enabling run_skill primary entry
+  ✓ producer answer projection marks matching primary artifact candidate for auto-open
+  ✓ producer-selected short multiline markdown can be a default_agent primary entry
+  ✓ file_summary projection does not create a short markdown primary entry
+  ✓ rich projection creates a default_agent primary entry even with fallback files
+  ✓ producer answer projection must match the primary artifact id
+  ✓ primary artifact entry is exposed for complete supported output
+  ✓ normalized-whitespace duplicate is marked without collapsing semantic text
+  ✓ derive marks normalized-whitespace duplicate candidates
+  ✓ near-duplicate text is not marked as duplicate
+  ✓ duplicate candidates only match tool outputs before the text part
+  ✓ missing artifact meta means no duplicate candidate
+  ✓ multiple artifact metas without producer selection means no primary artifact candidate
+  ✓ multiple artifact metas can use producer-selected primary artifact
+  ✓ empty artifact id means no primary artifact candidate
+  ✓ competing generated files mean no primary artifact candidate
+  ✓ primary artifact candidate requires panel data that can open the output
+  ✓ fallback content without parts produces one text block
+  ✓ fallback streaming content with raw artifact keeps old markdown path
+
+40 passed, 0 failed

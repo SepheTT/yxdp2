@@ -1,0 +1,15 @@
+✔ table notices distinguish numeric alignment from a structural defect (209.8475ms)
+✔ reading view separates other text and old unit lists still render (14.614166ms)
+✔ coverage hint is gentle, links to original, and disappears on a complete page (25.527791ms)
+✔ OCR units on a mixed page carry a visible scan hint in transcription and comparison (4.984042ms)
+✔ existing page handwriting signal is labelled as suspected, not assigned to a unit (3.38925ms)
+✔ inline image markers are styled annotations and preserve table presentation (7.406167ms)
+✔ snapshot raw text preserves whitespace and renders literal markup (107.864625ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 398.994792

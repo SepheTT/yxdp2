@@ -1,0 +1,7 @@
+  ✓ [flow] shows 流程运行 and the start step's own field
+  ✓ [flow] hides the chat-first hint and every generic Skill surface
+  ✓ [flow] submits the start step's fields as structured input on the pinned version
+  ✓ [flow] a required field that is still empty is not submitted
+  ✓ [skill] an ordinary general Skill keeps its own page
+  ✓ [skill] optional notes allow a bound-document run without uploads
+UnifiedSkillRunPage.workflowV2: 6 passed

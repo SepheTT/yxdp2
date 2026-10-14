@@ -1,0 +1,10 @@
+✔ page coordinates use the 2x PNG scale and keep the same CSS position (1.569958ms)
+✔ table HTML is reduced to escaped cell text and structural spans (35.875375ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 43.587959
