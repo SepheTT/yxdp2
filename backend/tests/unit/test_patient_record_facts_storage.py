@@ -261,8 +261,26 @@ for name in dir(FactStorageTests):
 
 class NativeLayoutPublicationTests(FactStorageTests):
     def test_native_blocks_publish_revalidate_and_return_each_physical_source(self):
-        from tests.unit.test_patient_record_facts_fix2 import lab_snapshot, lab_model
-        snapshot=lab_snapshot()
+        from tests.unit.test_patient_record_facts_fix2 import lab_model
+        from tests.unit.test_patient_record_facts import snapshot as make_snapshot, unit
+        # Fully synthetic native blocks keep physical names, result cells and
+        # geometry separate; no opt-in patient archive is needed in CI.
+        units = []
+        rows = [('header', ['项目', '结果', '单位', '参考范围']),
+                ('lab', ['合成检验甲', '5.25', 'g/L', '1-9']),
+                ('colour', ['大便颜色', '棕色', '/', '/'])]
+        for row_index, (row_name, cells) in enumerate(rows):
+            for column, text in enumerate(cells):
+                u = unit(text)
+                u.update(unit_id=f'synthetic:{row_name}:{column}', page_no=24,
+                         order_index=len(units),
+                         coordinates={'bbox': [10 + column * 140, 10 + row_index * 20,
+                                               100 + column * 140, 20 + row_index * 20],
+                                      'can_highlight': True})
+                units.append(u)
+        snapshot = make_snapshot(units)
+        snapshot['selected_sources'] = {'24': 'text_layer'}
+        snapshot['documents'][0]['document_type'] = '检验报告'
         with patch.object(store,'load_input',return_value=snapshot), patch.object(store,'call_model',side_effect=lab_model):
             v,run,gid=self.create_facts()
             row=self.drain_facts(gid)
@@ -270,10 +288,10 @@ class NativeLayoutPublicationTests(FactStorageTests):
         coverage=json.loads(row['coverage_json'])
         self.assertEqual(set(coverage['units']),{u['unit_id'] for u in snapshot['units']})
         data=self.client().get(f'/api/v1/patient-records/versions/{v}/facts',params={'page_size':100}).json()['data']
-        fact=next(x for x in data['items'] if x['fields']['name']=='★*白细胞计数')
-        self.assertEqual(fact['fields']['result'],'7.86')
+        fact=next(x for x in data['items'] if x['fields']['name']=='合成检验甲')
+        self.assertEqual(fact['fields']['result'],'5.25')
         self.assertEqual({s['unit_id'] for s in fact['sources'] if set(s['field_spans'])&{'name','result'}},
-                         {'24:blocks:30','24:blocks:33'})
+                         {'synthetic:lab:0','synthetic:lab:1'})
         for source in fact['sources']:
             self.assertEqual(source['version_id'],v); self.assertEqual(source['parse_run_id'],run)
             self.assertTrue(source['can_highlight']); self.assertEqual(len(source['coordinates']['bbox']),4)
@@ -334,17 +352,28 @@ for name in dir(FactStorageTests):
 
 
 class HorizontalPublicationTests(FactStorageTests):
-    def test_real_horizontal_pages_publish_without_model_and_revalidate(self):
-        from tests.unit.test_patient_record_facts_fix6 import tables, forbidden
-        for sample, page, count in [('s1', 35, 8), ('s3', 55, 0)]:
-            with self.subTest(sample=sample), patch.object(store, 'load_input', return_value=tables(sample, page)), patch.object(store, 'call_model', side_effect=forbidden):
+    def test_synthetic_horizontal_pages_publish_without_model_and_revalidate(self):
+        from tests.unit.test_patient_record_facts_fix6 import measured_table, forbidden
+        from copy import deepcopy
+        complete = measured_table()
+        html = complete['units'][0]['table_ref']['raw_structure']['html']
+        # Eight literal cells with explicit alignment, plus a truncated table
+        # containing headers only. Neither fixture may request a model.
+        start = html.index('<tr><td>出量(ml)')
+        end = html.index('</tr>', start) + len('</tr>')
+        complete['units'][0]['table_ref']['raw_structure']['html'] = html[:start] + html[end:]
+        truncated = deepcopy(complete)
+        truncated['units'][0]['table_ref']['raw_structure']['html'] = html[:html.index('<tr><td>呼吸')] + '</table>'
+        for sample, snapshot, count in [('complete', complete, 8), ('truncated', truncated, 0)]:
+            with self.subTest(sample=sample), patch.object(store, 'load_input', return_value=snapshot), patch.object(store, 'call_model', side_effect=forbidden) as model:
                 v, run, gid = self.create_facts()
                 row = self.drain_facts(gid)
-            self.assertEqual(row['status'], 'published', row['error_code'])
-            self.assertEqual(json.loads(row['coverage_json'])['uncovered'], 0)
-            with self.connection() as conn:
-                stored = conn.execute('SELECT payload_json FROM encounter_facts WHERE generation_id=%s', (gid,)).fetchall()
-            self.assertEqual(len(stored), count)
+                self.assertEqual(row['status'], 'published', row['error_code'])
+                self.assertEqual(json.loads(row['coverage_json'])['uncovered'], 0)
+                with self.connection() as conn:
+                    stored = conn.execute('SELECT payload_json FROM encounter_facts WHERE generation_id=%s', (gid,)).fetchall()
+                self.assertEqual(len(stored), count)
+                model.assert_not_called()
 
 for name in dir(FactStorageTests):
     if name.startswith('test_'): setattr(HorizontalPublicationTests, name, None)

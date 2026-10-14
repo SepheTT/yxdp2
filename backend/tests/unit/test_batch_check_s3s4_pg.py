@@ -327,7 +327,7 @@ class BatchLedgerPG(unittest.TestCase):
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
         from app.api.v1 import skill_runs
-        from app.api.deps import get_db
+        from app.api.deps import get_db, get_current_user
         from app.services.patient_record_run_context import load_user
         self.freeze(count=1)
         with self.connection() as conn:
@@ -337,11 +337,10 @@ class BatchLedgerPG(unittest.TestCase):
         def db():
             with self.connection() as conn: yield conn
         app.dependency_overrides[get_db] = db
-        # Use the actual role dependency attached to these routes.
-        for route in app.routes:
-            if getattr(route, 'path', '') in ('/skill-runs/{run_id}/continue', '/skill-runs/{run_id}/cancel'):
-                for dependency in route.dependant.dependencies:
-                    if dependency.name == 'current_user': app.dependency_overrides[dependency.call] = lambda: actor
+        # Override identity at the shared dependency; keep the real role gates.
+        # New FastAPI includes routers lazily, so app.routes is not the flattened
+        # endpoint list and inspecting direct dependant children misses auth.
+        app.dependency_overrides[get_current_user] = lambda: actor
         with TestClient(app) as client:
             self.assertEqual(client.post(f'/skill-runs/{self.parent}/continue').status_code, 200)
             response = client.post(f'/skill-runs/{self.parent}/cancel')

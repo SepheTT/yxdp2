@@ -250,3 +250,62 @@ manifest 仅在末尾追加“CI 存储接口防漂移回归”一组（73 项�
 **Now：** 本轮完成，由 GitHub 实跑现有全量入口。**Later：** 第二轮剩余 3 个实际断言失败按 GitHub 隔离环境证据另行处理。**Not needed：** 全量本机验收、服务重启、修改性能门限、放宽失败/跳过要求、生产功能扩改。
 
 本轮没有打开 `.env` / `.env.*` / secrets，没有模型调用、主仓写入、应用服务重启、SSH、Git 写操作、commit 或 push。一次早期搜索误输出了 test_env 的默认测试连接串源码行，已向用户说明并收窄后续检索；没有打印实际密钥。
+
+
+## 第四轮：PR #919 GitHub 实跑剩余失败
+
+结论：**READY（本轮修复交付）**。本地原失败与定向回归均已关闭；GitHub 新 run 尚未执行，**不能称 PR 已全绿**。基线为 `85e0b99ef10caf7b764e6013b3e4d6dfc0cbb9d3` / `fix/github-ci-green`。两个 GitHub run 的 headSha 均已核对等于该基线。本节处理 GitHub 已执行的失败，不以本机旧结果推断 CI 全绿。
+
+### 实跑清单与证据
+
+- [capability-center run 38507385606](https://github.com/SepheTT/yxdp2/actions/runs/38507385606)：16 项中 13 通过、3 失败。`gh run view --log-failed` 与完整 log 已读取；`gh run download` 返回无可下载 artifacts，API 也确认该 run 无 artifacts。
+- [platform-offline run 38507385663](https://github.com/SepheTT/yxdp2/actions/runs/38507385663)：**3154 项，16 failures、24 errors、2 skips**，测试步骤 2348.956 秒。已下载 `platform-offline-evidence`，包含完整 acceptance log、database-connections 与 nonlocal-attempts 日志。
+- 24 errors = 附件类 22 项 + 横表存储 1 项 + script/readme 编译 1 项。16 failures = batch API 1 项 + lexical 性能 14 项（batched 的 12 个 subTest + 单查询 + 大 TOAST）+ OCR 并发 1 项。两项 skip 都来自未随仓库提供的真实病历夹具。
+- `cannot join current thread` 是 `ConnectionPool.__del__` 的 unraisable 异常；该处测试随后 `ok`，不属于上面的 24 errors，也不是附件路径错误的原因。
+
+### 逐项根因、改动与 GitHub 预期
+
+| 失败 | 根因与性质 | 本轮最小改动 | GitHub 预期 |
+| --- | --- | --- | --- |
+| Studio 创建入口元素不存在 | 近期创建流程已进入统一表单，名称改为创建能力/创建流程；旧 e2e 仍找新建 Skill/Workflow，属于预期过期 | 更新两个精确 href 和 accessible name；验证三个主入口、专业模式、无推荐区块 | 原断言按当前产品行为通过 |
+| viewer Studio URL | 当前 AuthGuard 留在原 URL 显示无权访问；旧断言要求跳首页，属于预期过期 | 精确验证原 URL、拒绝访问标题/说明、无创建/导入入口，保留不可编辑/运行断言 | 浏览权限与拒绝访问同时通过 |
+| agents 兼容路由 query | mock features 缺 `agent_catalog_v1`，registry fail-closed 权限壳阻止服务端兼容跳转 | 补齐该启用场景的 mock flag；原精确 URL/query 断言不变 | 支持的 query 保留，ignored 参数仍移除 |
+| BundleAssetTests 22 errors | `TemporaryDirectory(dir='/private/tmp')` 依赖 macOS 目录；Ubuntu 不存在，全部在 setUp 失败 | 使用平台默认临时目录，继续执行原字节/hash/权限/symlink/路径拒绝等断言 | 22 项实际执行，不通过创建 macOS 目录掩盖依赖 |
+| 横表 UnboundLocalError + 两项 skip | 真实夹具是 opt-in 私有归档，GitHub 没有；subTest 内 skip 后块外访问未赋值 row | 两项存储测试使用明确合成的原生分列 blocks、完整/截断横表；保留发布、重新校验、物理来源、坐标、coverage、8/0 数量与禁止模型调用；横表断言移入 subTest | 两项均零跳过执行；真实病历 QA 的 opt-in 测试另行保留，不能把合成验证称为真实夹具实跑 |
+| script/readme 编译 ERROR | script 使真实 preflight 检查 Docker 镜像，本机有 `skill-runtime:latest`，CI 无；该测试目标是保存原字节，不是执行脚本 | 只在该方法 stub 外部镜像可用性与 backend 选择，保留真正的 policy/bundle/script-reference preflight、PG/Redis/编译/字节校验；严格核对确实调用 image inspect | 不依赖预装 sandbox；二进制/扩展名非法输入仍拒绝 |
+| batch continue API 401 | GitHub FastAPI 0.143.0 / Starlette 1.8.0 使用延迟 router，遍历 app.routes 无法找到并覆盖嵌套身份依赖 | 直接覆盖共享 get_current_user；保留 require_role、owner 与 ledger 的真实校验 | 继续/取消 200，原 ledger 与 submit 次数保持 |
+| OCR 最大并发 2≠3 | 以 120 ms sleep 观察真实 spawn，请求启动差超过 sleep 时前一请求已完成；混淆启动速度与容量 | 首批三次请求用 Barrier 同步，仍要求最大并发恰为 3、乱序完成、页序与单调进度；其他 retry/cancel/timeout 断言不变 | 稳定观测真实三路请求，少启动一路仍失败 |
+| 🔴 **真实生产问题：pool 首次初始化竞态** | 未加锁的 get_pool 能并发创建并覆盖多个 pool；独立改前回归实测 2 个 owner，重复 init 也创建 2 次。丢失 owner 后在 pool worker GC 析构与日志自 join 相符，但未独立复现完全相同的 unraisable 栈 | 初始化和关闭共用 Lock，init 幂等；新增并发唯一 owner、一次关闭、构造失败后无残留回归并接入原 manifest 组 | 避免失去 owner 的池；需 GitHub 全量日志确认析构异常消失 |
+| 🔴 **真实生产性能问题：lexical 原门限未达标** | GitHub 热查询 5.151s>2.5s，12 个 batched 4.395–6.932s>4s，大 TOAST 5.523s>4s；执行计划主要耗时在 coarse scan 长文本重复 lower，JIT 对照无收益 | 同一 SQL 内每个源字符串只转小写一次；search_text 与 chunk_text 相同时共用结果，再组合原 match/facet/content 字段；授权/版本/lifecycle、召回、评分、排序、candidate limit 与性能门限保持 | 原门限的本地完整回归通过；预期 CPU 时间下降，GitHub 原生 x86 上是否满足门限仍须实跑，不预报 CI 已绿 |
+
+### 本地验证
+
+| 检查 | 实际结果 |
+| --- | --- |
+| Debian Linux / Node 22.19.0 / Chromium 145 e2e | **16/16，通过；51.8 秒，零重试**。完整原浏览器选集；截图与日志在隔离证据目录 |
+| 第一版 Linux Python 3.11.15，附件/编译/batch/OCR 四模块 | **64/64，通过；139.824 秒，零跳过**；改前精确复现附件 22 errors、batch 401、OCR 并发 2≠3 |
+| GitHub 同版 FastAPI 0.143.0 / Starlette 1.8.0，两项存储 + 原 API 失败 | **3/3，通过；27.133 秒，零跳过** |
+| pool 原失败复现 | **3 项中 2 失败**：并发创建 2 个 pool、重复 init 创建 2 次；修复后 3/3，通过 |
+| pool / content deployment / qualification / text delivery 相关回归 | **44/44，通过；2.701 秒，零跳过**，无自 join 日志；这不能取代全量 CI 的析构验证 |
+| 完整 patient_record_facts_storage 模块 | **23/23，通过；36.645 秒，零跳过** |
+| lexical 第一次优化全模块 + pool | **16/16，通过；201.122 秒，零跳过** |
+| lexical 最终优化全模块，显式新建原生 ARM PG 测试库 | **13/13，通过；241.934 秒，零跳过**；2.5s / 4s 原门限、12 query 的 top12、TOAST、上限/无外部排序、越权/错误版本等全部保留 |
+| SQL 等值对照 | 第一次优化 **24 个场景**逐字段比较完整返回行、分数、顺序完全相同（12 query × 两种 facet/ranking 模式）；最终版本在显式新建原生 ARM PG 测试库中也完成 **24/24 等值对照**；每次同时比较原始 SQL 返回行和应用完整 hit 字段/分数/顺序，不重复执行查询来凑通过 |
+| 最终 Linux / 原生 ARM PostgreSQL 16.15 / GitHub 同版 FastAPI、Starlette、pool | **69/69，通过；64.444 秒，零跳过**。覆盖四个功能模块、新 pool 回归、两项病历存储原失败；150ms batch deadline 的额外失败也消失，门限不变 |
+| Linux 非 root UID/GID 1001、umask 022，附件 22 项 | **22/22，通过；1.616 秒，零跳过**；原生 PG / 非 root Redis / 默认临时目录 |
+| frontend tsc，Node 22.19.0 | 退出 0，使用 noEmit / incremental false |
+| storage guard / JSON / 语法 / Git diff | 退出 0；manifest 原组与选择逐项保留，只加新回归模块；最终 diff 检查通过；HEAD/分支不变，暂存区为空 |
+
+本地证据目录：`/private/tmp/pr919-round4/`，最终关键日志为 `browser-linux-final.log`、`native-functional-final.log`、`bundle-nonroot.log`、`native-pg-lexical-final.log`、`lexical-equivalence-final.log`、`tsc-final-node22.log`、`storage-guard-final.log`，以及 `evidence-index.json`。浏览器前两次 macOS 尝试分别在 Watchpack/MachPort 启动阶段失败，不计断言验证；首次 Linux 复跑发现本轮新增的专业模式定位同时匹配侧栏和页面，已按真实失败上下文限定到开始新工作区块，最终 16/16 通过。所有 test runner 的重试数保持 0。
+
+验证来源必须分开理解：最初 macOS runner 设置 PG_DSN，却由 test bootstrap 的 TEST_PG_DSN 覆盖，实际使用已有 *_test 数据库；上述 macOS PG 结果不能说成新建 Docker 数据库结果。已纠正最终 runner 为显式 TEST_PG_DSN；不会读取环境文件。Linux 功能验证使用新建容器 PG，与本机应用无关。
+
+Linux PG 的旧镜像为 amd64，在 ARM 主机通过模拟运行。一个较宽复跑为 **69 项 / 1 failure / 0 errors / 0 skips**，新增观测失败是 batch 测试的 150ms child deadline 内第二个合成任务也超时，原 GitHub run 该项通过；没有改其 deadline/断言。模拟环境性能诊断还出现 wall 20.729s / SQL 12.123s，不能作为 GitHub 原生 x86 性能证据。并发开展的模拟性能套件已中止，不计通过；最终改用同版 ARM PostgreSQL 16.15、显式新建 `pr919_round4_test` 数据库后，69/69 全部通过。此前模拟环境的额外失败不被算作绿色证据，也没有针对它改测试或产品。
+
+### 范围与交接
+
+Now：本轮必要修复与原失败验证。Later：由 Claude 提交/推送并重跑上述两个 workflow，尤其核对性能门限和 unraisable 线程异常。Not needed：分片、增加服务/模型政策、真实患者夹具入库/入 Git、性能门限调整、测试 skip/删除、重试掩盖。
+
+所有原 manifest 组、选择项与顺序保留，仅原 CI 存储回归组新增 3 项 pool 生命周期测试；当前可发现 **146 组 / 3157 项**。本轮未执行完整 3157 项验收，不把定向回归当作完整平台验收。没有 Git 写操作、commit/push、主仓写入、应用服务重启、SSH、环境文件/secrets 读取、真实模型调用。测试源副本排除所有环境文件及私有病历夹具；测试环境使用独立临时 PG/Redis，与本机应用端口隔离。GitHub 原始日志/artifacts 仅保存在 `/private/tmp/pr919-*`，没有把原始可能敏感内容写入仓库。
+
+本轮创建的 5 个临时测试容器已全部停止；没有停止或重启用户的既有服务。

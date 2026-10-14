@@ -591,6 +591,7 @@
   ],
   "CI 存储接口防漂移回归": [
     "tests.unit.test_ci_storage_paths",
+    "tests.unit.test_database_pool_lifecycle",
     "tests.unit.test_content_deployment_service",
     "tests.unit.test_upload_service.TestRegisterCopiedFile",
     "tests.unit.test_storage_guard",
