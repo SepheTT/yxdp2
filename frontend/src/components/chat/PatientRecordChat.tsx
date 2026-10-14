@@ -25,18 +25,27 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
   const [page,setPage]=useState(1);const [question,setQuestion]=useState('');
   const [snapshotLinks,setSnapshotLinks]=useState<{url:string;label:string}[]>([]);
   const [original,setOriginal]=useState<{url:string;page:number;version:string}|null>(null);
+  // Both transport and polling read the same durable run. Once terminal, late progress cannot reopen it.
+  const terminalCompletion=useRef<((answer:{message_id:string;content:string;result:NonNullable<PatientRecordMessageData['result']>})=>void)|null>(null);const beforeSendIds=useRef(new Set<string>());
+  const terminalRuns=useRef(new Set<string>());const pendingUser=useRef<PatientRecordMessageData|null>(null);const refreshSeq=useRef(0);
   const alive=useRef(true); const imageRequest=useRef(0);const operationLock=useRef(false);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;imageRequest.current++;};},[]);
   useEffect(()=>()=>{if(original)URL.revokeObjectURL(original.url);},[original]);
   async function refresh() {
+    const seq=++refreshSeq.current;
     try {const b=await getPatientRecordBinding(sessionId);
       if(b.unbound){if(alive.current){setBinding(null);setRevision(b.revision);setMessages([]);setError('');}return;}
       const h=await getPatientRecordMessages(sessionId);
-      if(alive.current){setBinding(b);setRevision(b.revision);setMessages(h.items);setError('');
+      if(alive.current&&seq===refreshSeq.current){setBinding(b);setRevision(b.revision);setMessages(previous=>{
+          const items=h.items.map(m=>m.result?.status==='running'&&terminalRuns.current.has(m.result.qa_run_id) ? previous.find(old=>old.message_id===m.message_id&&old.result?.status!=='running')||m : m);
+          return pendingUser.current && !items.some(m=>m.role==='user'&&!beforeSendIds.current.has(m.message_id)&&m.content===pendingUser.current!.content) ? [...items,pendingUser.current] : items;
+        });
+        if(h.items.some(m=>m.role==='user' && !beforeSendIds.current.has(m.message_id) && m.content===pendingUser.current?.content))pendingUser.current=null;setError('');
         const checked = h.items.at(-1)?.result?.source_refresh;
         if (checked) setRefreshResults([checked]);
         const running=h.items.find(m=>m.result?.kind==='patient_record_qa'&&m.result.status==='running');
-        if(running?.result)setProgress({qa_run_id:running.result.qa_run_id,message_id:running.message_id,step:0,label:'读取原运行进度',calls:0});}}
+        if(running?.result && !terminalRuns.current.has(running.result.qa_run_id))setProgress({qa_run_id:running.result.qa_run_id,message_id:running.message_id,step:0,label:'读取原运行进度',calls:0});
+        else {for(const m of h.items)if(m.result?.kind==='patient_record_qa'&&m.result.status!=='running')terminalRuns.current.add(m.result.qa_run_id);setProgress(null);}}}
     catch(e){if(alive.current)setError(e instanceof Error?e.message:'读取失败');}
   }
   useEffect(()=>{void refresh(); const focus=()=>void refresh();window.addEventListener('focus',focus);
@@ -44,15 +53,30 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
   useEffect(()=>{
     if(!progress)return;
     let active=true;
-    const timer=setInterval(()=>{void getPatientRecordRun(sessionId,progress.qa_run_id).then(state=>{
-      if(!active)return;
-      if(state.status!=='running'){setProgress(null);void refresh();}
-      else setProgress({...state.progress,qa_run_id:progress.qa_run_id,message_id:state.message_id});
-    }).catch(e=>{if(active)setError(e.message);});},1500);
-    return()=>{active=false;clearInterval(timer);};
+    const run=progress.qa_run_id;
+    let timer:ReturnType<typeof setTimeout>;
+    const poll=async()=>{
+      try {
+        const state=await getPatientRecordRun(sessionId,run);
+        if(!active||terminalRuns.current.has(run))return;
+        if(state.status!=='running'){
+          terminalRuns.current.add(run);setProgress(null);
+          if(state.result)terminalCompletion.current?.({message_id:state.message_id,content:'病历问答结果',result:state.result});
+          await refresh();
+        } else {
+          setProgress({...state.progress,qa_run_id:run,message_id:state.message_id});
+          timer=setTimeout(()=>void poll(),1500);
+        }
+      } catch(e){if(active){setError(e instanceof Error?e.message:'读取进度失败');timer=setTimeout(()=>void poll(),1500);}}
+    };
+    timer=setTimeout(()=>void poll(),1500);
+    return()=>{active=false;clearTimeout(timer);};
   },[sessionId,progress?.qa_run_id]);
   async function send(label:string,operation?:PatientRecordOperation) {
     if(operationLock.current)return;operationLock.current=true;setBusy(true);setError('');
+    const optimistic={message_id:crypto.randomUUID(),role:'user',content:label};
+    refreshSeq.current++;beforeSendIds.current=new Set(messages.map(m=>m.message_id));
+    pendingUser.current=optimistic;setMessages(items=>[...items,optimistic]);
     try {const current=await getPatientRecordBinding(sessionId);
       if(current.unbound){if(alive.current){setBinding(null);setRevision(current.revision);}throw new Error('绑定已取消，请重新选择病历');}
       if(alive.current)setBinding(current);
@@ -63,14 +87,20 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
       if (!operation && saved?.identity !== requestIdentity) {
         const checked = await refreshPatientRecordBeforeRun(current.version_id);
         if (alive.current) setRefreshResults([checked]);
-        if (checked.status === 'updated') return;
+        if (checked.status === 'updated') {pendingUser.current=null;setMessages(items=>items.filter(m=>m.message_id!==optimistic.message_id));setQuestion(label);return;}
       }
       const clientMessageId=saved?.identity===requestIdentity?saved.id:crypto.randomUUID();
       sessionStorage.setItem(pendingKey,JSON.stringify({identity:requestIdentity,id:clientMessageId}));
-      await sendPatientRecordOperation(sessionId,label,operation,{revision:current.revision,focus:focus.split(/[，,\n]/).map(s=>s.trim()).filter(Boolean),clientMessageId,onProgress:p=>{if(alive.current)setProgress(p);}});
-      sessionStorage.removeItem(pendingKey);if(alive.current)await refresh();}
-    catch(e){if(alive.current){await refresh();setError(`${label}失败：${e instanceof Error?e.message:'操作失败'}；刷新只读取原运行。`);}}
-    finally{operationLock.current=false;if(alive.current)setBusy(false);}
+      const controller=new AbortController();
+      // A terminal poll can settle the send even if the transport is still delivering older progress.
+      const polledAnswer=new Promise<{message_id:string;content:string;result:NonNullable<PatientRecordMessageData['result']>}>(resolve=>{terminalCompletion.current=resolve;});
+      const answer=await Promise.race([sendPatientRecordOperation(sessionId,label,operation,{revision:current.revision,focus:focus.split(/[，,\n]/).map(s=>s.trim()).filter(Boolean),clientMessageId,signal:controller.signal,onProgress:p=>{if(alive.current&&!terminalRuns.current.has(p.qa_run_id))setProgress(p);}}),polledAnswer]);
+      controller.abort();terminalCompletion.current=null;
+      if(answer?.result?.kind==='patient_record_qa')terminalRuns.current.add(answer.result.qa_run_id);
+      if(alive.current){setProgress(null);if(answer)setMessages(items=>[...items.filter(m=>m.message_id!==answer.message_id),{...answer,role:'assistant'}]);}
+      sessionStorage.removeItem(pendingKey);if(alive.current)void refresh();}
+    catch(e){pendingUser.current=null;if(alive.current){await refresh();setError(`${label}失败：${e instanceof Error?e.message:'操作失败'}；刷新只读取原运行。`);}}
+    finally{terminalCompletion.current=null;operationLock.current=false;if(alive.current)setBusy(false);}
   }
   async function openPage(source:PatientRecordSource) {
     const request=++imageRequest.current;

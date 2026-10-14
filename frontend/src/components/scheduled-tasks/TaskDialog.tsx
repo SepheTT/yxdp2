@@ -267,7 +267,7 @@ export function TaskDialog({
                 ))}
               </SelectContent>
             </Select>
-            {skillsLoading ? <p role="status" className="text-sm text-muted-foreground">正在加载能力列表…</p> : skillsError ? <div role="alert" className="text-sm text-danger-fg">{skillsError}<Button variant="outline" size="sm" onClick={() => setSkillsRetry((value) => value + 1)}>重试加载能力</Button></div> : !skills.length ? <p className="text-sm text-muted-foreground">暂无可选能力，请先发布可定时执行的能力，或联系管理员确认权限。</p> : null}
+            {skillsLoading ? <p role="status" className="text-sm text-muted-foreground">正在加载能力列表…</p> : skillsError ? <div role="alert" className="text-sm text-danger-fg">{skillsError}<Button variant="outline" size="sm" onClick={() => setSkillsRetry((value) => value + 1)}>重试加载能力</Button></div> : !skills.length ? <p className="text-sm text-muted-foreground">暂无可选能力，请先发布可用于定时任务的能力，或联系管理员确认权限。</p> : null}
           </div>
 
           {/* Input Text */}
@@ -384,7 +384,7 @@ export function TaskDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
           <Button onClick={handleSubmit} disabled={loading || skillsLoading || Boolean(skillsError) || !skills.length}>
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {isEdit ? "保存" : "创建任务"}
+            {isEdit ? "保存" : "创建定时任务"}
           </Button>
         </DialogFooter>
       </DialogContent>

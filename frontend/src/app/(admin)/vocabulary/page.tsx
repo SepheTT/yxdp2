@@ -12,10 +12,9 @@ export default function VocabularyPage() {
       (user.role === "member" && user.is_clinical_reviewer));
   return (
     <>
-      <Header fixed>
-        <h1 className="text-page-title">用药写法词库</h1>
-      </Header>
+      <Header fixed breadcrumbs={[{ label: "用药写法词库" }]} />
       <Main>
+        <h1 className="mb-4 text-page-title">用药写法词库</h1>
         {allowed ? (
           <VocabularyWorkspace isAdmin={user.role === "admin"} />
         ) : (

@@ -1,4 +1,5 @@
 "use client";
+import { localTime } from "@/lib/local-time";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DocumentIdentitySection } from "@/components/library/DocumentIdentitySection";
@@ -963,7 +964,6 @@ export default function FileDetailPanel({
                       <p>将被拦截 {deleteCheck.code === "FILE_REFERENCED" ? 1 : 0} 个（被能力引用或内容发布受管）</p>
                       {deleteCheck.delete_blockers?.map((item, index) => <p key={index}>{file.original_name}：{item.reason}</p>)}
                     </>}
-                    <p>请先到能力中更换依据或解除引用后再删除；受管资产请通过内容发布管理。</p>
                     {deleteError && <p role="alert">{file.original_name}：{deleteError}</p>}
                   </div>
                   <AlertDialogFooter>
@@ -1157,7 +1157,7 @@ export default function FileDetailPanel({
         <dd className="text-caption-light">{file.storage_missing_detected_at || "-"}</dd>
 
         <dt className="text-muted-foreground text-badge">创建时间</dt>
-        <dd className="text-caption-light">{file.created_at}</dd>
+        <dd className="text-caption-light">{localTime(file.created_at)}</dd>
       </dl>
 
           <div className="file-detail-subsection">

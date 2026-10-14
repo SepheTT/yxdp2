@@ -16,8 +16,8 @@ const apiPath = require.resolve('@/lib/api');
 const actual = require('@/lib/api');
 
 const files = [
-  {file_id:'one',doc_id:null,original_name:'合成附件.txt',owner_user_id:'owner',visibility_scope:'user',lifecycle_status:'active',source_channel:'library_upload',file_size_bytes:20},
-  {file_id:'two',doc_id:'d2',original_name:'合成指南.pdf',owner_user_id:'owner',visibility_scope:'user',lifecycle_status:'active',source_channel:'library_upload',file_size_bytes:20},
+  {file_id:'one',folder_id:'parent',doc_id:null,original_name:'合成附件.txt',owner_user_id:'owner',visibility_scope:'user',lifecycle_status:'active',source_channel:'library_upload',file_size_bytes:20},
+  {file_id:'two',folder_id:'parent',doc_id:'d2',original_name:'合成指南.pdf',owner_user_id:'owner',visibility_scope:'user',lifecycle_status:'active',source_channel:'library_upload',file_size_bytes:20},
   {file_id:'other',doc_id:'d3',original_name:'他人共享.pdf',owner_user_id:'other',visibility_scope:'shared',lifecycle_status:'active',source_channel:'library_upload',file_size_bytes:20},
 ];
 const folders = [
@@ -28,7 +28,7 @@ const folders = [
 ];
 const requests: string[]=[];
 let referencedCheck='', referencedDelete='';
-const referenceDetail={code:'FILE_REFERENCED',message:'被能力“合成能力”引用（知识库来源/依据资料）。请先解除引用。',delete_blockers:[{reference_type:'knowledge_source',skill_name:'合成能力',count:1,reason:'被能力“合成能力”引用（知识库来源/依据资料）'}]};
+const referenceDetail={code:'FILE_REFERENCED',message:'被能力“合成能力”引用（知识库来源/依据资料）。请先解除引用。',delete_blockers:[{reference_type:'knowledge_source',skill_name:'合成能力',skill_id:'synthetic-skill',count:1,reason:'被能力“合成能力”引用（知识库来源/依据资料）'}]};
 let checkFailure='two', deleteFailure='', moveFailure='two', foldersFail=false, loads=0;
 let missingCheck='', missingDelete='', missingMove='';
 const denied=()=>Object.assign(new Error('PERMISSION_DENIED'),{status:403});
@@ -94,8 +94,10 @@ async function main(){
 
   checkFailure='one';view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));
   fireEvent.click(view.getByRole('checkbox',{name:'选择 合成附件.txt'}));fireEvent.click(view.getByRole('button',{name:'删除'}));
-  await waitFor(()=>assert.ok(view.getByRole('button',{name:'确认删除 0 个文件'})));
-  assert.equal((view.getByRole('button',{name:'确认删除 0 个文件'}) as HTMLButtonElement).disabled,true);
+  await waitFor(()=>assert.ok(view.getByRole('button',{name:'知道了'})));
+  assert.equal(view.queryByRole('button',{name:'确认删除 0 个文件'}),null);
+  assert.ok(view.getByText('所选文件不能删除'));
+  assert.doesNotMatch(view.getByRole('alertdialog').textContent||'',/内容发布管理|对话附件还会清理/);
   cleanup();
 
   foldersFail=true;view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));
@@ -120,7 +122,8 @@ async function main(){
   fireEvent.click(view.getByRole('button',{name:'删除'}));
   await waitFor(()=>assert.match(view.getByRole('alertdialog').textContent||'',/将被拦截 1 个/));
   assert.match(view.getByRole('alertdialog').textContent||'',/合成指南.pdf：被能力“合成能力”引用（知识库来源/);
-  assert.match(view.getByRole('alertdialog').textContent||'',/解除绑定/);
+  assert.match(view.getByRole('alertdialog').textContent||'',/解除引用/);
+  assert.equal(view.getByRole('link',{name:'合成能力'}).getAttribute('href'),'/skills/synthetic-skill');
   fireEvent.click(view.getByRole('button',{name:'确认删除 1 个文件'}));
   await waitFor(()=>assert.match(view.getByRole('status').textContent||'',/成功 1 个，失败 1 个/));
   assert.match(view.getByRole('status').textContent||'',/合成指南.pdf：被能力“合成能力”引用/);
@@ -137,10 +140,10 @@ async function main(){
   referencedDelete='';checkFailure='two';deleteFailure='';missingCheck='one';requests.length=0;
   view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));selectFiles(view);
   fireEvent.click(view.getByRole('button',{name:'删除'}));
-  await waitFor(()=>assert.ok(view.getByRole('button',{name:'确认删除 0 个文件'})));
+  await waitFor(()=>assert.ok(view.getByRole('button',{name:'知道了'})));
   assert.match(view.getByRole('alertdialog').textContent||'',/合成附件.txt：文件不存在或你无权查看/);
   assert.match(view.getByRole('alertdialog').textContent||'',/合成指南.pdf：没有删除权限/);
-  assert.equal((view.getByRole('button',{name:'确认删除 0 个文件'}) as HTMLButtonElement).disabled,true);
+  assert.equal(view.queryByRole('button',{name:'确认删除 0 个文件'}),null);
   assert.deepEqual(requests,['check:one','check:two']);cleanup();
 
   missingCheck='';checkFailure='';missingDelete='one';requests.length=0;
@@ -161,6 +164,17 @@ async function main(){
   assert.match(view.getByRole('status').textContent||'',/合成附件.txt：文件不存在或你无权查看/);
   assert.match(view.getByRole('status').textContent||'',/合成指南.pdf：没有移动权限/);
   assert.deepEqual(requests.filter(r=>r.startsWith('move:')),['move:one:null','move:two:null']);cleanup();
-  console.log('Batch move/delete DOM: 12 scenarios passed.');
+  missingMove='';requests.length=0;
+  view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));
+  const disabledDelete=view.getByRole('button',{name:'删除'});
+  assert.equal((disabledDelete as HTMLButtonElement).disabled,true);
+  assert.doesNotMatch(disabledDelete.className,/destructive|danger/);
+  selectFiles(view);fireEvent.click(view.getByRole('button',{name:'移动到目录'}));
+  await waitFor(()=>assert.ok(view.getByRole('combobox',{name:'目标目录'})));
+  assert.ok(view.getByRole('option',{name:'我的文件夹'}));
+  fireEvent.change(view.getByRole('combobox',{name:'目标目录'}),{target:{value:'parent'}});
+  assert.equal((view.getByRole('button',{name:'确认移动'}) as HTMLButtonElement).disabled,true);
+  assert.ok(view.getByText('所选文件已在目标目录，无需移动。'));assert.equal(requests.filter(r=>r.startsWith('move:')).length,0);cleanup();
+  console.log('Batch move/delete DOM: 13 scenarios passed.');
 }
 void main().catch(e=>{console.error(e);process.exitCode=1;});

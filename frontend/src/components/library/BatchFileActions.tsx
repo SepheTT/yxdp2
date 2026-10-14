@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
 import {
   checkLibraryFileDelete, deleteLibraryFile, listLibraryFolders, patchLibraryFile,
   libraryFileDeleteFailure,
-  type LibraryFile, type LibraryFileCategory, type LibraryFolder,
+  type LibraryFile, type LibraryFileCategory, type LibraryFolder, type FileDeleteBlocker,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,7 +13,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
 
-type FileResult = { file: LibraryFile; success: boolean; reason: string; referenced?: boolean };
+type FileResult = { file: LibraryFile; success: boolean; reason: string; referenced?: boolean; blockers?: FileDeleteBlocker[] };
 type Props = {
   files: LibraryFile[];
   currentUserId?: string;
@@ -74,7 +75,7 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
         for (const file of files) {
           try {
             const check = await checkLibraryFileDelete(file.file_id);
-            checks.push({ file, success: check.can_delete, reason: check.can_delete ? "" : check.message || "后端不允许删除", referenced: check.code === "FILE_REFERENCED" });
+            checks.push({ file, success: check.can_delete, reason: check.can_delete ? "" : check.message || "后端不允许删除", referenced: check.code === "FILE_REFERENCED", blockers: check.delete_blockers });
           } catch (err) { checks.push({ file, success: false, reason: failureReason(err, "delete") }); }
         }
         setPlan(checks);
@@ -100,6 +101,9 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
           completed.push({ file, success: false, reason: "文件不在当前分类或范围，未移动" }); continue;
         }
         try {
+          if (action === "move" && (file.folder_id || "__root__") === target) {
+            completed.push({file,success:false,reason:"文件已在目标目录，无需移动"});continue;
+          }
           if (action === "move") await patchLibraryFile(file.file_id, { folder_id: target === "__root__" ? null : target });
           else await deleteLibraryFile(file.file_id);
           completed.push({ file, success: true, reason: action === "move" ? "移动成功" : "删除成功" });
@@ -124,10 +128,20 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
     }
     return parts.join(" / ");
   }
+  const sameFolder = snapshot.length > 0 && snapshot.every(file => (file.folder_id || "__root__") === target);
+  function linkedReason(item: FileResult) {
+    let parts: React.ReactNode[] = [item.reason];
+    for (const blocker of item.blockers || []) {
+      if (!blocker.skill_id || !blocker.skill_name) continue;
+      const name=blocker.skill_name;
+      parts=parts.flatMap<React.ReactNode>(part=>typeof part !== 'string' ? [part] : part.split(name).flatMap((text,i)=>i ? [<Link key={`${blocker.skill_id}-${i}`} href={`/skills/${encodeURIComponent(blocker.skill_id!)}`} className="underline">{name}</Link>,text] : [text]));
+    }
+    return parts;
+  }
   const allowedCount = plan.filter(item => item.success).length;
   return <>
     <Button size="sm" variant="outline" disabled={disabled || !files.length || !supportsMove} title={supportsMove ? undefined : "此分类没有目录，请在我的文件或系统知识库中移动"} onClick={() => void prepare("move")}>移动到目录</Button>
-    <Button size="sm" variant="destructive" disabled={disabled || !files.length} onClick={() => void prepare("delete")}>删除</Button>
+    <Button size="sm" variant={disabled || !files.length ? "outline" : "destructive"} disabled={disabled || !files.length} onClick={() => void prepare("delete")}>删除</Button>
     {working && !dialog && <span role="status">正在检查所选文件…</span>}
     {error && <p role="alert">{error}</p>}
     {results && <div role="status" className="w-full max-h-40 overflow-y-auto text-sm">
@@ -137,7 +151,7 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
     <AlertDialog open={dialog !== null} onOpenChange={open => { if (!open) close(); }}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{dialog === "move" ? "移动到目录" : "确定删除所选文件？"}</AlertDialogTitle>
+          <AlertDialogTitle>{dialog === "move" ? "移动到目录" : allowedCount ? "确定删除所选文件？" : "所选文件不能删除"}</AlertDialogTitle>
           <AlertDialogDescription>
             {dialog === "move" ? `将所选 ${snapshot.length} 个文件移动到当前分类、范围内的目录。没有权限的文件不会移动。`
               : `所选 ${snapshot.length} 个文件：将删除 ${allowedCount} 个，不能删除 ${plan.length - allowedCount} 个；将被拦截 ${plan.filter(item => item.referenced).length} 个（被能力引用或内容发布受管）。删除后标记为已删除，不再出现在默认列表中。确认时会再次检查权限和引用。`}
@@ -145,18 +159,19 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
         </AlertDialogHeader>
         {dialog === "move" ? <label className="text-sm">目标目录
           <select aria-label="目标目录" className="ml-2 rounded border p-2" value={target} disabled={working} onChange={event => setTarget(event.target.value)}>
-            <option value="__root__">根目录</option>
+            <option value="__root__">我的文件夹</option>
             {writableFolders.map(folder => <option key={folder.folder_id} value={folder.folder_id}>{folderLabel(folder)}</option>)}
           </select>
         </label> : <div className="max-h-48 overflow-y-auto text-sm">
-          <p>被能力引用的文件请先到能力中更换依据或解除绑定，再删除；受管资产请通过内容发布管理。普通资料删除不会停用已有文档知识；对话附件还会清理其临时检索内容。</p>
-          {plan.filter(item => !item.success).map(item => <p key={item.file.file_id}>{item.file.original_name}：{item.reason}</p>)}
+          {snapshot.some(file=>file.source_channel==='chat_upload') && <p>所选对话附件删除后还会清理其临时检索内容。</p>}
+          {plan.filter(item => !item.success).map(item => <p key={item.file.file_id}>{item.file.original_name}：{linkedReason(item)}</p>)}
         </div>}
+        {dialog === "move" && sameFolder && <p role="status" className="text-sm text-muted-foreground">所选文件已在目标目录，无需移动。</p>}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={working} onClick={close}>取消</AlertDialogCancel>
-          <Button variant={dialog === "delete" ? "destructive" : "default"} disabled={working || (dialog === "delete" && !allowedCount)} onClick={() => void execute()}>
+          <AlertDialogCancel disabled={working} onClick={close}>{dialog === "delete" && !allowedCount ? "知道了" : "取消"}</AlertDialogCancel>
+          {(dialog !== "delete" || allowedCount > 0) && <Button variant={dialog === "delete" ? "destructive" : "default"} disabled={working || (dialog === "move" && sameFolder)} onClick={() => void execute()}>
             {working ? "正在处理…" : dialog === "move" ? "确认移动" : `确认删除 ${allowedCount} 个文件`}
-          </Button>
+          </Button>}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

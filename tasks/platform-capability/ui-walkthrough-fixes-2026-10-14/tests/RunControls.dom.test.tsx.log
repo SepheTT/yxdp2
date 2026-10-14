@@ -1,0 +1,17 @@
+✔ stopping disables pending action and waits for terminal refresh (221.894125ms)
+✔ stop errors explain and permit retry (34.008416ms)
+✔ rerun errors explain and permit retry (21.76175ms)
+✔ rerun creates a new link carrying the original source (28.794541ms)
+✔ denied rerun displays backend reason and never calls mutation (17.817709ms)
+✔ denied stop displays backend reason and never calls mutation (7.077458ms)
+✔ unavailable input gives reason; external return falls back to run list (6.666375ms)
+✔ load failure disables mutation and can recover (17.012ms)
+✔ context-dependent rerun gives a direct link to original chat (4.035875ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 367.566542

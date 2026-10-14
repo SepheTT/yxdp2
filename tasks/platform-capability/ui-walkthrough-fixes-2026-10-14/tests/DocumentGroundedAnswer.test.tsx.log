@@ -1,0 +1,38 @@
+DocumentGroundedAnswer component tests:
+  ✓ one reading projection serves composable, explanation and visible literal excerpts
+  ✓ reviewed formatting renders hierarchy without inventing or reordering content
+  ✓ unsupported markup and legacy inline numbering stay visible and inert
+  ✓ formatted evidence segments preserve binding and exact copy text in both paths
+  ✓ recognition snapshots survive fixed and composable rendering without hiding limitations
+  ✓ unanswered lookup scope names only a short document set
+  ✓ same-table rows share a table and preserve every source alias
+  ✓ readable answer preserves exact segments and cannot hide mixed or altered content
+  ✓ reviewed conclusion and disclaimer share one compact header while evidence stays distinct
+  ✓ full source is fetched by exact message and source key
+  ✓ doctor correct feedback toggles on and off without using latest
+  ✓ doctor partial feedback keeps its explicit category and a second click cancels it
+  ✓ legacy gap answer labels the evidence as document source instead of reviewed knowledge
+  ✓ source-only direct answer is concise, labelled, and does not duplicate evidence in the answer
+  ✓ a natural-language flow hit carries its exact Mermaid pair
+  ✓ an over-broad question asks for clarification instead of displaying a related claim
+  ✓ contract validation failure is distinct from document not found
+  ✓ multi-document answers stay grouped and never expose validation feedback or source reload
+  ✓ approved evidence previews the validated excerpt and keeps the full quote openable
+  ✓ a raw source without a matched excerpt still previews its quote
+  ✓ grounded fact results show coverage and logical source position without vendor names
+  ✓ every modern status renders visible content
+  ✓ document miss exposes one explicit model-general action
+  ✓ unanswered prose RAG shows related source text with safety copy and document link
+  ✓ evidence review renders excerpts without presenting an answer or citation
+  ✓ evidence review omits navigation when no public file identity exists
+  ✓ related evidence document link encodes a special-character file id
+  ✓ related evidence hides the document link for an empty file id
+  ✓ none related evidence stays hidden
+  ✓ composable answer displays every publication source with page original and link
+  ✓ truncated related evidence shows an external excerpt marker
+  ✓ direct and partial answers suppress related evidence defensively
+  ✓ structural direct does not inherit evidence-review presentation
+  ✓ partial answer exposes the narrower supplement action once
+  ✓ model-general answer keeps its warning label and never renders sources
+
+35 passed, 0 failed

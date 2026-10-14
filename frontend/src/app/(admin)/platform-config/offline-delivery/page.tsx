@@ -1,4 +1,5 @@
 "use client";
+import { localTime } from "@/lib/local-time";
 
 // 离线交付状态（只读）：聚合展示 <storage_root>/offline-reports/ 下的部署回执。
 // 设计红线：本页面不提供任何写操作/触发操作，也不做自动轮询；
@@ -154,7 +155,7 @@ function ReportCard({ kind, entry }: { kind: string; entry: OfflineReportEntry |
       </div>
       {entry ? (
         <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-          {entry.created_at ? <div>生成时间：{entry.created_at}</div> : null}
+          {entry.created_at ? <div>生成时间：{localTime(entry.created_at)}</div> : null}
           {age ? (
             <div>
               {age}
@@ -355,7 +356,7 @@ function BusinessRegressionCard({ entry }: { entry: OfflineReportEntry | null })
           <div className="flex flex-wrap items-center gap-2">
             <EntryStatusBadge entry={entry} />
             {entry.created_at ? (
-              <span className="text-sm text-muted-foreground">生成时间：{entry.created_at}</span>
+              <span className="text-sm text-muted-foreground">生成时间：{localTime(entry.created_at)}</span>
             ) : null}
             {age ? <span className="text-sm text-muted-foreground">（{age}）</span> : null}
             {stale ? <Badge variant="warning">回执已超过 24 小时</Badge> : null}

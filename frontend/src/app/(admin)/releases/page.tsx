@@ -1,4 +1,5 @@
 "use client";
+import { localTime } from "@/lib/local-time";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  userFacingApiMessage,
   SkillItem,
   SkillVersion,
   listSkillVersions,
@@ -73,12 +75,12 @@ function MetricCard({
 
 function ValidationBadge({ value }: { value: string | null | undefined }) {
   if (value === "pass") {
-    return <Badge variant="success">{value}</Badge>;
+    return <Badge variant="success">通过</Badge>;
   }
   if (value === "error") {
-    return <Badge variant="destructive">{value}</Badge>;
+    return <Badge variant="destructive">校验失败</Badge>;
   }
-  return <Badge variant="warning">{value || "-"}</Badge>;
+  return <Badge variant="warning">{value === "entry_shell_required" ? "请先补全能力入口" : value ? "待校验" : "未校验"}</Badge>;
 }
 
 export default function ReleasesPage(): JSX.Element {
@@ -126,6 +128,7 @@ export default function ReleasesPage(): JSX.Element {
   }
 
   async function loadVersions(skillId: string): Promise<void> {
+    if (!skillId.trim()) return;
     try {
       const items = await listSkillVersions(skillId);
       setVersions(items);
@@ -175,7 +178,7 @@ export default function ReleasesPage(): JSX.Element {
     setUpdatingAutoSelectVersionId(row.skill_version_id);
     try {
       await updateDefaultAgentAutoSelect(row.skill_id, row.skill_version_id, enabled);
-      toast.success(enabled ? "已允许 Default Agent 自动选择" : "已关闭 Default Agent 自动选择");
+      toast.success(enabled ? "已允许 对话自动选用" : "已关闭 对话自动选用");
       await loadVersions(row.skill_id);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "更新自动选择授权失败");
@@ -193,15 +196,15 @@ export default function ReleasesPage(): JSX.Element {
         <section className="rounded-lg border border-border bg-card px-6 py-6">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
-              <Badge variant="outline" className="bg-card">Release Center</Badge>
+              <Badge variant="outline" className="bg-card">发布中心</Badge>
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">发布中心</h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  集中查看版本校验结果、发布状态和回滚入口，沿用当前发布 / rollback 接口与版本表结构。
+                  查看能力版本的校验结果和发布状态，发布通过校验的版本，或恢复到此前发布的版本。
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="bg-card">Skill 数量 {skills.length}</Badge>
+                <Badge variant="secondary" className="bg-card">能力数量 {skills.length}</Badge>
                 <Badge variant="secondary" className="bg-card">当前版本数 {versions.length}</Badge>
                 <Badge variant="secondary" className="bg-card">已发布版本 {publishedVersionCount}</Badge>
               </div>
@@ -216,27 +219,28 @@ export default function ReleasesPage(): JSX.Element {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <MetricCard label="技能池" value={String(skills.length)} hint="支持切换 Skill 查看对应版本。" />
-              <MetricCard label="版本数" value={String(versions.length)} hint="当前选择 Skill 的全部版本记录。" />
-              <MetricCard label="线上版本" value={String(publishedVersionCount)} hint="当前已标记 published 的版本。" tone="success" />
+              <MetricCard label="能力数量" value={String(skills.length)} hint="选择能力后查看对应版本。" />
+              <MetricCard label="版本数" value={String(versions.length)} hint="当前选择能力 的全部版本记录。" />
+              <MetricCard label="线上版本" value={String(publishedVersionCount)} hint="当前已发布的版本。" tone="success" />
             </div>
           </div>
         </section>
 
         <PageSectionCard
           title="版本列表"
-          description="查看当前 Skill 的版本、校验结果和发布状态。"
+          description="查看当前能力 的版本、校验结果和发布状态。"
         >
           <div className="space-y-4 px-6 py-5">
             <Select
               value={selectedSkillId || undefined}
               onValueChange={(value) => {
+                if (!value) return;
                 selectSkillEverywhere(value);
                 void loadVersions(value);
               }}
             >
               <SelectTrigger className="w-full max-w-[420px]">
-                <SelectValue placeholder="选择 Skill" />
+                <SelectValue placeholder="选择能力" />
               </SelectTrigger>
               <SelectContent>
                 {skills.map((item) => (
@@ -252,11 +256,11 @@ export default function ReleasesPage(): JSX.Element {
                 <Table className="min-w-[1600px]">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-[300px]">Version ID</TableHead>
+                      <TableHead className="w-[300px]">版本编号</TableHead>
                       <TableHead className="w-[120px]">版本</TableHead>
                       <TableHead className="w-[140px]">校验结果</TableHead>
                       <TableHead className="w-[120px]">发布状态</TableHead>
-                      <TableHead className="w-[260px]">Default Agent 自动选择</TableHead>
+                      <TableHead className="w-[260px]">对话自动选用</TableHead>
                       <TableHead>发布说明</TableHead>
                       <TableHead className="w-[220px]">创建时间</TableHead>
                       <TableHead className="w-[140px]">操作</TableHead>
@@ -271,7 +275,7 @@ export default function ReleasesPage(): JSX.Element {
                           <ValidationBadge value={row.validation_result} />
                         </TableCell>
                         <TableCell>
-                          {row.is_published ? <Badge variant="success">published</Badge> : <Badge variant="secondary">draft</Badge>}
+                          {row.is_published ? <Badge variant="success">已发布</Badge> : <Badge variant="secondary">草稿</Badge>}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-3">
@@ -282,17 +286,17 @@ export default function ReleasesPage(): JSX.Element {
                                 || (!row.default_agent_auto_select_enabled && !row.default_agent_auto_select_eligible)
                               }
                               onCheckedChange={(checked) => void onAutoSelectChange(row, checked)}
-                              aria-label={`Default Agent 自动选择 ${row.version_label}`}
+                              aria-label={`对话自动选用 ${row.version_label}`}
                             />
                             <span className="text-xs text-muted-foreground">
                               {row.default_agent_auto_select_eligible
                                 ? "当前版本符合开启条件"
-                                : row.default_agent_auto_select_reason || "当前版本不可开启"}
+                                : row.default_agent_auto_select_reason ? userFacingApiMessage(row.default_agent_auto_select_reason, 409) : "当前版本不可开启"}
                             </span>
                           </div>
                         </TableCell>
                         <TableCell>{row.release_note}</TableCell>
-                        <TableCell>{row.created_at}</TableCell>
+                        <TableCell>{localTime(row.created_at)}</TableCell>
                         <TableCell>
                           <Link href={`/skills/${row.skill_id}/edit?returnTo=%2Freleases`} className="text-primary hover:underline">
                             进入编辑器
@@ -306,8 +310,8 @@ export default function ReleasesPage(): JSX.Element {
             ) : (
               <EmptyState
                 icon={<GitBranch className="h-10 w-10" />}
-                title="当前 Skill 暂无版本"
-                description="先创建一个版本草稿，或者切换到其他 Skill 查看发布历史。"
+                title="当前能力 暂无版本"
+                description="先创建一个版本草稿，或者切换到其他能力 查看发布历史。"
               />
             )}
           </div>
@@ -324,10 +328,11 @@ export default function ReleasesPage(): JSX.Element {
             <CardContent className="pt-6">
               <form className="flex flex-wrap gap-3 items-end" onSubmit={(e) => void onPublish(e)}>
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium">Skill</label>
+                  <label className="mb-1.5 block text-sm font-medium">能力</label>
                   <Select
                     value={pubSkillId || undefined}
                     onValueChange={(value) => {
+                if (!value) return;
                       setPubSkillId(value);
                       setSelectedSkillId(value);
                       setRbSkillId(value);
@@ -335,7 +340,7 @@ export default function ReleasesPage(): JSX.Element {
                     }}
                   >
                     <SelectTrigger className="w-[320px]">
-                      <SelectValue placeholder="选择 Skill" />
+                      <SelectValue placeholder="选择能力" />
                     </SelectTrigger>
                     <SelectContent>
                       {skills.map((item) => (
@@ -391,10 +396,11 @@ export default function ReleasesPage(): JSX.Element {
             <CardContent className="pt-6">
               <form className="flex flex-wrap gap-3 items-end" onSubmit={(e) => void onRollback(e)}>
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium">Skill</label>
+                  <label className="mb-1.5 block text-sm font-medium">能力</label>
                   <Select
                     value={rbSkillId || undefined}
                     onValueChange={(value) => {
+                if (!value) return;
                       setRbSkillId(value);
                       setSelectedSkillId(value);
                       setPubSkillId(value);
@@ -402,7 +408,7 @@ export default function ReleasesPage(): JSX.Element {
                     }}
                   >
                     <SelectTrigger className="w-[320px]">
-                      <SelectValue placeholder="选择 Skill" />
+                      <SelectValue placeholder="选择能力" />
                     </SelectTrigger>
                     <SelectContent>
                       {skills.map((item) => (
