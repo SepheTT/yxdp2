@@ -1,0 +1,14 @@
+  ✓ [skill] first frame, catalog in flight: Apply is disabled and nothing is sent
+  ✓ [skill] a catalog that fails to load disables Apply with a recoverable reason
+  ✓ [skill] ready but the operation is gone: named as a fix, Apply disabled
+  ✓ [skill] ready and resolved: the business names are shown and Apply runs
+  ✓ [skill] a draft that binds nothing never waits on the catalog
+  ✓ [workflow] the same blocker applies to a V2 candidate
+  ✓ [workflow] ready and resolved: the step names its system and Apply runs
+  ✓ [workflow] ready but the operation is gone: Apply disabled, nothing sent
+  ✓ [workflow] node catalog pending + operation catalog pending: Apply disabled from the first frame
+  ✓ [workflow] node catalog pending, operations ready: the systems are named before Apply opens
+  ✓ [workflow] node catalog failed, operation catalog failed: still disabled, nothing sent
+  ✓ [workflow] node catalog failed, operation gone: disabled with the operation reason
+  ✓ [workflow] a flow with no external step never waits on either catalog
+authoring operation catalog gate: 13 passed

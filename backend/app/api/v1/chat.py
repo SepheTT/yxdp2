@@ -1835,9 +1835,24 @@ def api_emit_artifact_metric(
 
 
 @router.get("/sessions")
-def api_list_sessions(limit: int = 50, offset: int = 0, user_id: str = Depends(get_user_id)):
+def api_list_sessions(
+    limit: int = Query(50, ge=1),
+    offset: int = Query(0, ge=0),
+    q: str | None = Query(None, max_length=200),
+    current_user: CurrentUser = Depends(get_current_user),
+):
     with get_conn() as conn:
-        return list_sessions(conn, user_id=user_id, limit=limit, offset=offset)
+        if q is None:
+            return list_sessions(conn, user_id=current_user.user_id, limit=limit, offset=offset)
+        # The search shares the list's owner scope; role never broadens that scope.
+        try:
+            return list_sessions(conn, user_id=current_user.user_id, limit=limit,
+                                 q=q, current_user=current_user)
+        except Exception as exc:
+            import psycopg
+            if isinstance(exc, psycopg.errors.QueryCanceled):
+                raise HTTPException(503, "搜索超时，请使用更具体的关键词") from exc
+            raise
 
 
 @router.delete("/sessions")

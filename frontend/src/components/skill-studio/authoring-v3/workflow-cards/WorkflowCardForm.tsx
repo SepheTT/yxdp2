@@ -3,7 +3,9 @@ import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+import { AnnotatedField } from '../AnnotatedField';
+import { AnnotationList } from '../AnnotationList';
+import type { AuthoringAnalysisState } from '../use-authoring-analysis';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { WorkflowCards, WorkflowCard } from '../../authoring/workflow-cards/workflow-card-types';
 import { moveWorkflowCard } from '../../authoring/workflow-cards/workflow-card-model';
@@ -11,12 +13,28 @@ import { emptyCard, cardSources, selectCardVersion, contractForPin, changeCardHa
 import { SourcePicker, WorkflowCardInputMapping } from './WorkflowCardInputMapping';
 import { pinKey, useWorkflowCatalog } from './use-workflow-catalog';
 
-export function WorkflowCardForm({ cards, disabled, onChange, onCreateAbility }: {
-  cards: WorkflowCards; disabled: boolean; onChange: (cards: WorkflowCards) => void; onCreateAbility?: (stepId: string) => void;
+export function WorkflowCardForm({ cards, disabled, onChange, onCreateAbility, analysis }: {
+  analysis?: AuthoringAnalysisState; cards: WorkflowCards; disabled: boolean; onChange: (cards: WorkflowCards) => void; onCreateAbility?: (stepId: string) => void;
 }) {
+  const [selectedAnnotation, setSelectedAnnotation] = useState<string | null>(null);
   const catalog = useWorkflowCatalog(cards);
   const [handlingNotices, setHandlingNotices] = useState<Record<string, string>>({});
   function patch(id: string, changes: Partial<WorkflowCard>) { onChange({ ...cards, steps: cards.steps.map(s => s.step_id === id ? { ...s, ...changes } : s) }); }
+  function prose(step: WorkflowCard, index: number, field: 'description' | 'handoff_text', label: string) {
+    const title = `步骤 ${index + 1} ${field === 'description' ? '做什么' : '交出什么'}`;
+    return <div className="min-w-0 space-y-2">
+      <label htmlFor={`step-${step.step_id}-${field}`} className="block text-sm">{label}</label>
+      <AnnotatedField field={field} editorId={`step-${step.step_id}-${field}`} title={title} required={false}
+        value={step[field]} disabled={disabled} onChange={value => patch(step.step_id, { [field]: value })}
+        annotations={analysis?.annotations.filter(item => item.section === 'steps' && item.step_id === step.step_id && item.field_key === field && !analysis.ignored.has(item.id)) || []}
+        stale={analysis?.stale || false} selected={selectedAnnotation} onSelect={ids => {
+          const id = ids[(ids.indexOf(selectedAnnotation || '') + 1) % ids.length]; setSelectedAnnotation(id);
+          const entry = document.getElementById(`annotation-${id}`); entry?.scrollIntoView({ block: 'center', behavior: 'smooth' }); entry?.focus({ preventScroll: true });
+        }} />
+      {analysis && <AnnotationList field={field} stepId={step.step_id} targetId={`step:${step.step_id}`} value={step[field]}
+        state={analysis} selected={selectedAnnotation} onSelect={setSelectedAnnotation} />}
+    </div>;
+  }
   return <>
     <Card className="min-w-0"><CardHeader><CardTitle className="text-base">开始时提供什么</CardTitle>
       <p className="text-sm text-muted-foreground">明确使用时填写的文字、上传的文件或对象列表，再把它们接到各步。</p></CardHeader><CardContent className="space-y-3">
@@ -42,12 +60,12 @@ export function WorkflowCardForm({ cards, disabled, onChange, onCreateAbility }:
         const ownSources = (contract?.output_fields || []).map((f, i) => ({ label: f.user_label || '交付结果 ' + (i + 1), source: { scope: 'step' as const, step_id: step.step_id, output_key: f.key, path: [] } }));
         const upstream = cardSources(cards, index, false);
         return <section key={step.step_id} id={`step-${step.step_id}`} aria-label={`步骤 ${index + 1}`} className="min-w-0 space-y-3 rounded-md border p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-medium">步骤 {index + 1}</h3><div className="flex flex-wrap gap-1">
+          <div id={`annotations-step:${step.step_id}`} className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-medium">步骤 {index + 1}</h3><div className="flex flex-wrap gap-1">
             <Button size="sm" variant="ghost" disabled={disabled || index === 0} aria-label={`步骤 ${index + 1} 上移`} onClick={() => onChange(moveWorkflowCard(cards, step.step_id, index - 1))}>上移</Button>
             <Button size="sm" variant="ghost" disabled={disabled || index === cards.steps.length - 1} aria-label={`步骤 ${index + 1} 下移`} onClick={() => onChange(moveWorkflowCard(cards, step.step_id, index + 1))}>下移</Button>
             <Button size="sm" variant="ghost" disabled={disabled} aria-label={`删除步骤 ${index + 1}`} onClick={() => onChange({ ...cards, steps: cards.steps.filter(s => s.step_id !== step.step_id) })}>删除</Button>
           </div></div>
-          <label className="block text-sm">这一步做什么<Textarea aria-label={`步骤 ${index + 1} 做什么`} className="mt-2 min-w-0" disabled={disabled} value={step.description} onChange={e => patch(step.step_id, { description: e.target.value })} /></label>
+          {prose(step, index, 'description', '这一步做什么')}
           <div className="min-w-0 space-y-2"><label htmlFor={`step-${step.step_id}-skill`} className="text-sm">用哪个已发布能力</label>
             <Select value={key} disabled={disabled || catalog.loading} onValueChange={value => {
               const choice = catalog.choices.find(c => pinKey(c.skillId, c.versionId) === value);
@@ -88,7 +106,7 @@ export function WorkflowCardForm({ cards, disabled, onChange, onCreateAbility }:
             }}>添加整合来源</Button>
           </div></details>
           {contract && <WorkflowCardInputMapping card={step} index={index} contract={contract} sources={cardSources(cards, index)} disabled={disabled} onChange={changes => patch(step.step_id, changes)} />}
-          <label className="block text-sm">{index === cards.steps.length - 1 ? '最后输出什么' : '交给下一步什么'}<Textarea aria-label={`步骤 ${index + 1} 交出什么`} className="mt-2" disabled={disabled} value={step.handoff_text} onChange={e => patch(step.step_id, { handoff_text: e.target.value })} /></label>
+          {prose(step, index, 'handoff_text', index === cards.steps.length - 1 ? '最后输出什么' : '交给下一步什么')}
           {contract && <SourcePicker id={`step-${step.step_id}-handoff`} label={`步骤 ${index + 1} 实际交出的结果`} value={step.handoff[0]?.source || null} sources={ownSources} disabled={disabled}
             onChange={source => patch(step.step_id, { handoff: source ? [{ key: 'result', label: ownSources.find(s => s.source.output_key === source.output_key)?.label || '交付结果', source }, ...step.handoff.slice(1)] : [] })} />}
         </section>;

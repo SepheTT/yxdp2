@@ -1,0 +1,22 @@
+✔ source selection exports the pinned general version with capability and automatic dependency review (148.931792ms)
+✔ actual page upload, check, install, single, formal batch preparation, mapping, batch and receipt (301.020791ms)
+✔ timeout survives remount, cancel requests server stop, recovery never starts again (23.940792ms)
+✔ publish failure keeps the prepare action and never reports completion or enables activation (13.793166ms)
+✔ editing batch mapping invalidates prepared inputs and prevents an empty file test (33.861334ms)
+✔ ambiguous start survives reload and blocks a second start until exact run reconciliation (2.458875ms)
+✔ ambiguous repeat cannot leave the previous failed ID as the active proof pointer (14.477875ms)
+✔ B09 candidate denial is visible and refresh recovers, without pretending nothing was selected (21.531416ms)
+✔ B09 valid empty candidates have a normal empty state (14.68725ms)
+✔ B08 ZIP denial reaches existing error region and original button retries (74.676834ms)
+✔ B08 SHA256 denial reaches existing error region and original button retries (59.978958ms)
+✔ B08 下载部署回执 failure is visible and can retry (63.428583ms)
+✔ B08 下载增量备份锚点 failure is visible and can retry (53.897084ms)
+✔ B08 下载恢复交接文件 failure is visible and can retry (63.444042ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 896.844875

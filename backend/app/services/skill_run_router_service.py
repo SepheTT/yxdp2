@@ -1333,6 +1333,10 @@ async def cancel_skill_run(
 ) -> dict[str, Any]:
     base_row = _load_skill_run_base_row(conn, run_id)
     if not base_row:
+        base_row = _pinned_chat_read_base(conn, run_id)
+    if not base_row:
+        base_row = _scheduled_read_base(conn, run_id)
+    if not base_row:
         base_row = _batch_trial_base(conn, run_id)
     if not base_row:
         raise SkillRunRouteError(404, "skill run not found")
@@ -1824,6 +1828,16 @@ def _batch_trial_base(conn, run_id):
     return None
 
 
+def _scheduled_read_base(conn: Any, run_id: str) -> dict[str, Any] | None:
+    # Schedule executions have their own purpose; keep production lists intact.
+    # Every caller still applies the existing object ACL.
+    return fetch_one(conn, """
+        SELECT run_id, 'general' AS runner_scope, skill_id, status, run_purpose, user_id, cancel_requested_at
+        FROM general_runs WHERE run_id=%s AND run_purpose='scheduled_task'
+          AND scheduled_task_id IS NOT NULL AND runtime_origin='internal' AND external_run_id IS NULL
+    """, (run_id,))
+
+
 def _pinned_chat_read_base(conn: Any, run_id: str) -> dict[str, Any] | None:
     """The fixed-capability chat entry is a formal run; keep external runs separate.
 
@@ -1831,7 +1845,7 @@ def _pinned_chat_read_base(conn: Any, run_id: str) -> dict[str, Any] | None:
     object ACL (and events additionally require technical access).
     """
     return fetch_one(conn, """
-        SELECT run_id, 'general' AS runner_scope, skill_id, status, run_purpose
+        SELECT run_id, 'general' AS runner_scope, skill_id, status, run_purpose, user_id, cancel_requested_at
         FROM general_runs
         WHERE run_id = %s AND run_purpose = 'pinned_skill_chat'
           AND runtime_origin = 'internal' AND external_run_id IS NULL
@@ -1859,6 +1873,8 @@ def get_skill_run_detail(
     if not base_row:
         base_row = _pinned_chat_read_base(conn, run_id)
     if not base_row:
+        base_row = _scheduled_read_base(conn, run_id)
+    if not base_row:
         base_row = _batch_trial_base(conn, run_id)
     if not base_row:
         raise SkillRunRouteError(404, "skill run not found")
@@ -1882,7 +1898,9 @@ def get_skill_run_detail(
         detail = ({**base_row, 'inputs': loads_json(base_row['inputs_json'], {})}
                   if base_row.get('inputs_json') else
                   get_general_task(conn, run_id, include_pinned_chat=True)
-                  if base_row.get('run_purpose') == 'pinned_skill_chat' else get_general_task(conn, run_id))
+                  if base_row.get('run_purpose') == 'pinned_skill_chat' else
+                  get_general_task(conn, run_id, include_scheduled=True)
+                  if base_row.get('run_purpose') == 'scheduled_task' else get_general_task(conn, run_id))
         if not detail:
             raise SkillRunRouteError(404, "skill run not found")
         skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
@@ -1979,6 +1997,8 @@ def get_skill_run_events(
     )
     if not base_row:
         base_row = _pinned_chat_read_base(conn, run_id)
+    if not base_row:
+        base_row = _scheduled_read_base(conn, run_id)
     if not base_row:
         raise SkillRunRouteError(404, "skill run not found")
 
@@ -2269,6 +2289,8 @@ def get_skill_run_progress(
     )
     if not base_row:
         base_row = _pinned_chat_read_base(conn, run_id)
+    if not base_row:
+        base_row = _scheduled_read_base(conn, run_id)
     if not base_row:
         base_row = _batch_trial_base(conn, run_id)
     if not base_row:

@@ -1,0 +1,5 @@
+
+> pharmacy-review-mvp-frontend@0.1.0 test:route-ledger
+> node --import tsx scripts/check-product-capability-registry.ts
+
+Phase 0 capability registry gate passed: 77 physical = 77 tracked = 77 registered routes.

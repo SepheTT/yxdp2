@@ -1,5 +1,6 @@
 """Fixed encounter/version binding and per-call authorization; independent of pi."""
 import json
+import re
 import uuid
 from fastapi import HTTPException
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
@@ -34,6 +35,13 @@ def binding(conn, session_id, user, *, active=False, revision=None, lock_version
     return row, version
 
 
+def patient_record_chat_title(encounter, version):
+    match = re.match(r'^\d{4}-\d{2}-\d{2}', str(encounter.get('encounter_time') or ''))
+    date = match.group() if match else ''
+    key = str(encounter['encounter_id'])[:8]
+    return f"病历 · {date + ' · ' if date else ''}{key} · 第 {version['upload_sequence']} 版"
+
+
 def bind(conn, session_id, user, request):
     session=session_owner(conn,session_id,user,lock=True)
     if session.get('session_type') not in {'chat','patient_record'} or session.get('document_context_json') or session.get('default_skill_id'):
@@ -64,7 +72,7 @@ def bind(conn, session_id, user, request):
                        VALUES(%s,%s,%s,%s,%s,1,%s)''',
                 (str(uuid.uuid4()),session_id,encounter['encounter_id'],version['version_id'],user.user_id,utc_now_iso()))
     execute(conn,"UPDATE chat_sessions SET session_type='patient_record',runtime_kind='legacy',runtime_assigned_at=NULL,title=%s WHERE session_id=%s",
-            (f"病历 · 第 {version['upload_sequence']} 版",session_id))
+            (patient_record_chat_title(encounter, version),session_id))
     return binding_view(conn,session_id,user)
 
 

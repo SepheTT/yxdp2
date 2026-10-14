@@ -46,6 +46,7 @@ import {
 import { getFileAvailabilityLabel } from "@/components/library/storage-status";
 import { ingestStageBadge, resolveAvailabilityState } from "@/lib/document-availability";
 import { statusBadgeVariant } from "@/lib/badge-styles";
+import BatchFileActions from "./BatchFileActions";
 
 type FileTableProps = {
   currentUserId?: string;
@@ -56,6 +57,7 @@ type FileTableProps = {
   selectedFileId: string | null;
   onSelectFile: (file: LibraryFile) => void;
   onRefreshSelectedFile?: (file: LibraryFile) => void;
+  onFilesChanged?: () => void;
   initialSearchText?: string;
   /** Seeds the 文档知识 filter from the URL so a deep link lands filtered. */
   initialDocumentKnowledge?: DocumentKnowledgeFilter;
@@ -172,6 +174,7 @@ export default function FileTable({
   selectedFileId,
   onSelectFile,
   onRefreshSelectedFile,
+  onFilesChanged,
   initialSearchText,
   initialDocumentKnowledge,
   refreshKey,
@@ -184,6 +187,8 @@ export default function FileTable({
   const [batchType, setBatchType] = useState<DocumentType>("guideline");
   const [batchReason, setBatchReason] = useState("");
   const [batchBusy, setBatchBusy] = useState(false);
+  const [fileActionBusy, setFileActionBusy] = useState(false);
+  const selectionBusy = batchBusy || fileActionBusy;
   const batchInFlight = useRef(false);
   const batchOperation = useRef<string | null>(null);
   const [batchResult, setBatchResult] = useState<BatchDocumentTypeResult | null>(null);
@@ -194,6 +199,9 @@ export default function FileTable({
       && !["default", "legacy_default", "system"].includes(file.owner_user_id)
       && file.source_channel !== "system_kb_upload"));
   const batchEnabled = Boolean(currentUserId || isAdmin);
+  const canSelectFile = (file: LibraryFile) => file.lifecycle_status !== "deleted"
+    && (isAdmin || (file.visibility_scope !== "system" && file.owner_user_id === currentUserId
+      && !["default", "legacy_default"].includes(file.owner_user_id)));
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -220,6 +228,7 @@ export default function FileTable({
 
   useEffect(() => {
     setChecked(new Map()); setTypeEditorOpen(false); setBatchResult(null); setBatchError("");
+    setFileActionBusy(false);
     batchOperation.current = null;
   }, [category, folderId, scope, currentUserId, isAdmin]);
 
@@ -395,10 +404,16 @@ export default function FileTable({
     <div className="file-table-container">
       {batchEnabled && <div className="shrink-0 flex flex-wrap items-center gap-3 py-2">
         <span className="text-sm">已选 {checked.size} 个文件（每批最多 100 个）</span>
-        <Button size="sm" variant="outline" disabled={!checked.size || batchBusy} onClick={() => {
+        <Button size="sm" variant="outline" disabled={!checked.size || selectionBusy || ![...checked.values()].some(canEditType)} onClick={() => {
           setTypeEditorOpen(true); setBatchResult(null); setBatchError("");
         }}>修改资料类型</Button>
-        <Button size="sm" variant="ghost" disabled={batchBusy || !checked.size} onClick={() => {
+        <BatchFileActions key={`${category}:${scope}:${folderId}:${currentUserId}:${isAdmin}`} files={[...checked.values()]} currentUserId={currentUserId}
+          isAdmin={isAdmin} category={category} scope={scope} disabled={selectionBusy || typeEditorOpen}
+          onBusyChange={setFileActionBusy} onComplete={async successfulIds => {
+            setChecked(previous => new Map([...previous].filter(([id]) => !successfulIds.includes(id))));
+            if (onFilesChanged) onFilesChanged(); else await loadFiles();
+          }} />
+        <Button size="sm" variant="ghost" disabled={selectionBusy || !checked.size} onClick={() => {
           setChecked(new Map()); setTypeEditorOpen(false); batchOperation.current = null;
         }}>清空选择</Button>
       </div>}
@@ -520,10 +535,10 @@ export default function FileTable({
             <Table className="text-caption-light min-w-[600px]">
               <TableHeader>
                 <TableRow>
-                  {batchEnabled && <TableHead className="w-10"><input type="checkbox" aria-label="全选本页可修改文件" disabled={batchBusy || !files.some(canEditType)}
-                    checked={files.some(canEditType) && files.filter(canEditType).every(f => checked.has(f.file_id))}
+                  {batchEnabled && <TableHead className="w-10"><input type="checkbox" aria-label="全选本页可修改文件" disabled={selectionBusy || !files.some(canSelectFile)}
+                    checked={files.some(canSelectFile) && files.filter(canSelectFile).every(f => checked.has(f.file_id))}
                     onChange={e => { batchOperation.current = null; setChecked(previous => {
-                      const next = new Map(previous); files.filter(canEditType).forEach(f => e.target.checked ? (next.size < 100 && next.set(f.file_id, f)) : next.delete(f.file_id)); return next;
+                      const next = new Map(previous); files.filter(canSelectFile).forEach(f => e.target.checked ? (next.size < 100 && next.set(f.file_id, f)) : next.delete(f.file_id)); return next;
                     }); }}/></TableHead>}
                   <TableHead>文件名</TableHead>
                   <TableHead className="w-[92px]">类型</TableHead>
@@ -560,7 +575,7 @@ export default function FileTable({
                     onClick={() => onSelectFile(file)}
                   >
                     {batchEnabled && <TableCell onClick={e => e.stopPropagation()}>
-                      <input type="checkbox" aria-label={`选择 ${file.original_name}`} checked={checked.has(file.file_id)} disabled={batchBusy || !canEditType(file) || (checked.size >= 100 && !checked.has(file.file_id))} onChange={e => {
+                      <input type="checkbox" aria-label={`选择 ${file.original_name}`} checked={checked.has(file.file_id)} disabled={selectionBusy || !canSelectFile(file) || (checked.size >= 100 && !checked.has(file.file_id))} onChange={e => {
                         batchOperation.current = null; setChecked(previous => { const next = new Map(previous);
                           if (e.target.checked) next.set(file.file_id, file); else next.delete(file.file_id); return next; });
                       }}/>

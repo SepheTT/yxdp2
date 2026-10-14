@@ -1,0 +1,15 @@
+{
+  "host": "127.0.0.1",
+  "port": 5432,
+  "database": "yxdp2_libbatch_round3_5c3bba6898234c19989e4e429089ef0a_test",
+  "created": true,
+  "dropped": true,
+  "mode": "baseline",
+  "executed": 17,
+  "failures": 3,
+  "errors": 0,
+  "skipped": 0,
+  "modules": [
+    "tests.unit.test_library_batch_move_delete_pg"
+  ]
+}

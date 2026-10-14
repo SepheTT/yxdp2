@@ -21,7 +21,7 @@ import {
   type ProductCapabilityEntry,
   type ProductRole,
 } from "@/lib/product-capabilities";
-import { isVisibleTaskSession } from "@/components/chat/chat-session-list";
+import { chatSearchErrorMessage, getChatSearchHref } from "./chat-search-result";
 
 export type SearchBucket<T> = {
   items: T[];
@@ -31,7 +31,6 @@ export type SearchBucket<T> = {
 
 type UseUnifiedSearchOptions = {
   enabled?: boolean;
-  chatSessionLimit?: number;
   perGroupLimit?: number;
   debounceMs?: number;
 };
@@ -72,7 +71,6 @@ export function useUnifiedSearch(
 ) {
   const { user } = useAuth();
   const enabled = options?.enabled ?? true;
-  const chatSessionLimit = options?.chatSessionLimit ?? 50;
   const perGroupLimit = options?.perGroupLimit ?? 5;
   const debounceMs = options?.debounceMs ?? 250;
   const [debouncedQuery, setDebouncedQuery] = useState(query);
@@ -122,7 +120,6 @@ export function useUnifiedSearch(
       return;
     }
 
-    const normalized = normalizeQuery(trimmed);
     let cancelled = false;
 
     setChatBucket({ items: [], loading: true, error: null });
@@ -140,15 +137,12 @@ export function useUnifiedSearch(
       error: null,
     });
 
-    void listChatSessions(chatSessionLimit, 0)
+    void listChatSessions(Math.min(perGroupLimit, 100), 0, trimmed)
       .then((result) => {
         if (cancelled) {
           return;
         }
-        const items = result.items
-          .filter(isVisibleTaskSession)
-          .filter((session) => normalizeQuery(session.title).includes(normalized))
-          .slice(0, perGroupLimit);
+        const items = result.items;
         setChatBucket({ items, loading: false, error: null });
       })
       .catch((error) => {
@@ -158,7 +152,7 @@ export function useUnifiedSearch(
         setChatBucket({
           items: [],
           loading: false,
-          error: error instanceof Error ? error.message : "加载任务结果失败",
+          error: chatSearchErrorMessage(error),
         });
       });
 
@@ -206,14 +200,14 @@ export function useUnifiedSearch(
     return () => {
       cancelled = true;
     };
-  }, [chatSessionLimit, debouncedQuery, enabled, featureFlags, perGroupLimit, user]);
+  }, [debouncedQuery, enabled, featureFlags, perGroupLimit, user]);
 
   const firstHref = useMemo(() => {
     if (pageBucket.items[0]) {
       return pageBucket.items[0].route;
     }
     if (chatBucket.items[0]) {
-      return `/chat/${chatBucket.items[0].session_id}`;
+      return getChatSearchHref(chatBucket.items[0]);
     }
     if (fileBucket.items[0]) {
       return getFileHref(fileBucket.items[0]);

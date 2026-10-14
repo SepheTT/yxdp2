@@ -207,7 +207,7 @@ def upload_record(
             check_extension=True,
         )
         file_row = result.uploaded[0]
-        saved_path = Path(file_row["stored_path"])
+        saved_path = require_local_path(file_row)
         page_count = _page_count(saved_path)
         document_id = str(uuid.uuid4())
         version_id = str(uuid.uuid4())

@@ -32,7 +32,7 @@ const {default:FileTable}=require('./FileTable');
 async function main(){
   let view=render(<FileTable currentUserId="owner" category="my_files" folderId="folder" scope="user" selectedFileId={null} onSelectFile={()=>{}} refreshKey={0}/>);
   await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成指南.pdf'})));
-  assert.equal((view.getByRole('checkbox',{name:'选择 共享资料.pdf'}) as HTMLInputElement).disabled,true);
+  assert.equal((view.getByRole('checkbox',{name:'选择 共享资料.pdf'}) as HTMLInputElement).disabled,false);
   fireEvent.click(view.getByRole('checkbox',{name:'选择 合成指南.pdf'}));
   fireEvent.click(view.getByRole('checkbox',{name:'选择 合成说明书.pdf'}));
   fireEvent.click(view.getByRole('button',{name:'修改资料类型'}));

@@ -1,4 +1,5 @@
 "use client";
+import { localTime } from "@/lib/local-time";
 
 import { DOCUMENT_TYPES, documentTypeLabel } from "@/lib/document-types";
 
@@ -177,7 +178,7 @@ export function DocumentIdentitySection({ fileId, isAdmin, onChanged, onPreviewP
             <Button size="sm" variant="outline" disabled={busy || !hospital.trim() || !reason.trim()} onClick={() => void act('preference', false)}>取消本院在用</Button>
           </>}
         </>}
-        <details><summary>核对记录</summary><ul>{view.events.map((e,i) => <li key={i}>{({extract:'系统候选',extract_reuse:'复用源快照候选',edit:'编辑草稿',precheck:'预核对',confirm:'最终确认',preference:'本院在用设置',batch_doc_type:'批量修改资料类型'} as Record<string,string>)[e.action] ?? e.action} · {e.actor} · {e.created_at} · {e.reason}{e.action === 'batch_doc_type' && e.payload_json?.change ? ` · ${documentTypeLabel(e.payload_json.change.old_doc_type)} → ${documentTypeLabel(e.payload_json.change.new_doc_type)}` : ''}{e.action === 'precheck' && e.payload_json?.metadata?.precheck ? ` · ${e.payload_json.metadata.precheck.label} · 存疑：${e.payload_json.metadata.precheck.uncertainties.join('；') || '无标注'}` : ''}</li>)}</ul></details>
+        <details><summary>核对记录</summary><ul>{view.events.map((e,i) => <li key={i}>{({extract:'系统候选',extract_reuse:'复用源快照候选',edit:'编辑草稿',precheck:'预核对',confirm:'最终确认',preference:'本院在用设置',batch_doc_type:'批量修改资料类型'} as Record<string,string>)[e.action] ?? e.action} · {e.actor} · {localTime(e.created_at)} · {e.reason}{e.action === 'batch_doc_type' && e.payload_json?.change ? ` · ${documentTypeLabel(e.payload_json.change.old_doc_type)} → ${documentTypeLabel(e.payload_json.change.new_doc_type)}` : ''}{e.action === 'precheck' && e.payload_json?.metadata?.precheck ? ` · ${e.payload_json.metadata.precheck.label} · 存疑：${e.payload_json.metadata.precheck.uncertainties.join('；') || '无标注'}` : ''}</li>)}</ul></details>
       </>}
     </div>}
   </details>;

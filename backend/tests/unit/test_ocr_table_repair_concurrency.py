@@ -36,7 +36,7 @@ class OcrTableRepairConcurrencyTests(unittest.TestCase):
             doc.save(self.path)
         self.state = {'active': 0, 'maximum': 0, 'calls': [], 'finished': [],
                       'delay': .06, 'fail_page': None, 'invalid_page': None,
-                      'retry_page': None, 'retry_seen': False}
+                      'retry_page': None, 'retry_seen': False, 'await_peak': None}
         state, lock = self.state, threading.Lock()
 
         class Handler(BaseHTTPRequestHandler):
@@ -56,6 +56,18 @@ class OcrTableRepairConcurrencyTests(unittest.TestCase):
                     state['calls'].append((kind, physical, len(texts)))
                     retry = repair and physical == state['retry_page'] and not state['retry_seen']
                     state['retry_seen'] |= retry
+                # Opt-in rendezvous: hold early calls until the expected peak is reached
+                # so slow worker start-up on a busy machine cannot hide real concurrency.
+                # If the code under test allows fewer concurrent calls, the peak never
+                # arrives, the wait times out, and the maximum assertion still fails.
+                target = state['await_peak']
+                if target:
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline:
+                        with lock:
+                            if state['maximum'] >= target:
+                                break
+                        time.sleep(.01)
                 try:
                     time.sleep(state['delay'] * (4 if repair and physical == 1 else 1))
                     if repair and (physical == state['fail_page'] or retry):
@@ -104,6 +116,7 @@ class OcrTableRepairConcurrencyTests(unittest.TestCase):
         return parser.parse_pdf_with_vlm(self.path, force_all_pages=True, **kwargs)
 
     def test_overlapping_groups_share_budget_and_restore_page_order(self):
+        self.state['await_peak'] = 3
         result = self.parse(check_cancelled=lambda: None)
         self.assertEqual(self.state['maximum'], 3)
         self.assertEqual(len(self.state['calls']), 10)
@@ -125,6 +138,7 @@ class OcrTableRepairConcurrencyTests(unittest.TestCase):
         self.assertEqual(result.ocr_pages, 8)
 
     def test_concurrency_four_is_shared_across_groups(self):
+        self.state['await_peak'] = 4
         with patch.dict(os.environ, {'VLM_OCR_BATCH_CONCURRENCY': '4'}):
             result = self.parse(check_cancelled=lambda: None)
         self.assertEqual(self.state['maximum'], 4)

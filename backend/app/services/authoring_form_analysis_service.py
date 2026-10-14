@@ -1,7 +1,7 @@
-"""PR4 saved ability form adapter; PG input truth, Redis recomputable analysis.
+"""Saved ability/workflow adapter; PG input truth, Redis recomputable analysis.
 
-Workflow cards have no saved form owner here. Sample sheet/header/mapping
-confirmation is absent from FormInput, so it is never invented by this adapter.
+Sample sheet/header/mapping confirmation is absent from FormInput, so it is
+never invented by this adapter. Analysis never prepares or compiles a workflow.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from app.schemas.authoring_annotations import (
     RuleParam, Location, content_hash,
 )
 from app.schemas.authoring_dependencies import InputContractFact, InputFieldFact, SampleSelection, SampleStructure
-from app.schemas.authoring_form import AuthoringFormInput
+from app.schemas.authoring_form import parse_form
 from app.services import authoring_form_compile_service as compile
 from app.services import authoring_form_service as forms
 from app.services.authoring_form_assembler import form_input_schema
@@ -52,8 +52,10 @@ class AuthoringFormAnalysisService:
         return facts
 
     def _snapshot(self, conn, row, *, user_id, is_admin):
-        form = AuthoringFormInput.model_validate(row['form_json'])
+        form = parse_form(row['form_json'])
         files = self._files(conn, form, user_id=user_id, is_admin=is_admin)
+        if form.mode == 'workflow':
+            return self._workflow_snapshot(row, form, files)
         try:
             catalog = compile.sessions._brief_catalog(conn, user_id=user_id, is_admin=is_admin)
         except Exception as exc:
@@ -102,11 +104,50 @@ class AuthoringFormAnalysisService:
             platform_snapshot=PlatformSnapshot(status='verified', catalog_revision=catalog['catalog_revision'], checks=tuple(rule_checks)))
         return snapshot, deps, content_hash(files), issues
 
+    def _workflow_snapshot(self, row, form, files):
+        # The saved cards owner supplies exact user text and selected wiring.
+        # Wiring is context only: it cannot become a model annotation location.
+        fields = tuple(SourceField(section=k, field_key=k, text=getattr(form, k))
+                       for k, _ in compile.SECTIONS if k != 'steps')
+        card_fields = {step.step_id: tuple(SourceField(section='steps', step_id=step.step_id,
+            field_key=k, text=getattr(step, k)) for k in ('description', 'handoff_text'))
+            for step in form.cards.steps}
+        originals = fields + tuple(f for values in card_fields.values() for f in values)
+        configuration = form.cards.model_dump(exclude={'steps'})
+        configuration['steps'] = [dict(position=index + 1, **step.model_dump(
+            exclude={'description', 'handoff_text'})) for index, step in enumerate(form.cards.steps)]
+        extras = (
+            SourceField(section='purpose', field_key='name', text=form.name),
+            SourceField(section='input', field_key='workflow_configuration',
+                text=json.dumps(configuration, ensure_ascii=False, sort_keys=True)),
+            SourceField(section='basis', field_key='assets', text=json.dumps(dict(
+                assets=[a.model_dump() for a in form.assets], basis_file_ids=form.basis_file_ids,
+                files=files), ensure_ascii=False, sort_keys=True)),
+        )
+        def target(identity, owned):
+            return AnalysisTarget(target_id=identity, fields=owned,
+                context=tuple(f for f in originals if f not in owned) + extras)
+        targets = tuple(target(f.field_key, (f,)) for f in fields) + tuple(
+            target('step:' + step.step_id, card_fields[step.step_id]) for step in form.cards.steps)
+        # Workflow inputs are start-field declarations, not an ability processing
+        # variant or a guessed sample-column/capability input contract.
+        contract = InputContractFact(processing_kind='workflow', status='verified',
+            owner_ref='authoring_form.WorkflowFormInput.cards.start_fields',
+            fields=tuple(InputFieldFact(key=f.key, label=f.label, type=f.type, required=f.required)
+                         for f in form.cards.start_fields))
+        deps = tuple(TargetDependencies(target_id=t.target_id, contract=contract,
+            sample=SampleStructure(status='not_selected')) for t in targets)
+        snapshot = AnalysisSnapshot(form_draft_id=str(row['form_draft_id']), revision=row['revision'],
+            mode='workflow', processing_kind='workflow', targets=targets,
+            dependency_hash=self.analysis.dependency_hash(deps),
+            platform_snapshot=PlatformSnapshot(status='verified'))
+        return snapshot, deps, content_hash(files), []
+
     def begin(self, conn, *, form_draft_id, expected_revision, request_id, targets=None,
               mode='ability', user_id, is_admin=False):
         row = self._row(conn, form_draft_id, user_id, expected_revision)
-        if mode != 'ability':
-            raise forms.AuthoringFormError('form_workflow_analysis_not_connected')
+        if mode != parse_form(row['form_json']).mode:
+            raise forms.AuthoringFormError('form_analysis_mode_mismatch')
         analysis_id = 'ana_' + content_hash(dict(owner=user_id, form=form_draft_id, request=request_id))[:32]
         # Idempotency binds request parameters, not mutable catalogs/routes/files.
         request_hash = content_hash(dict(revision=expected_revision, targets=targets, mode=mode))
@@ -132,7 +173,7 @@ class AuthoringFormAnalysisService:
         current = row['state'] != 'archived' and row['revision'] == saved['revision'] and content_hash(row['form_json']) == saved['source_form_hash']
         if current:
             try:
-                files = self._files(conn, AuthoringFormInput.model_validate(row['form_json']), user_id=user_id, is_admin=is_admin)
+                files = self._files(conn, parse_form(row['form_json']), user_id=user_id, is_admin=is_admin)
                 current = content_hash(files) == saved['files_hash']
             except (forms.AuthoringFormError, ValueError):
                 current = False
@@ -152,7 +193,7 @@ class AuthoringFormAnalysisService:
     @staticmethod
     def _public(state, saved):
         result = state.model_dump(mode='json')
-        result.update(mode='ability', available_modes=['ability'], workflow_analysis_available=False,
+        result.update(mode=saved['frozen_snapshot']['mode'], available_modes=['ability', 'workflow'], workflow_analysis_available=True,
                       platform_issues=saved.get('platform_issues', []))
         if state.status == 'stale':
             result['message'] = '待重新分析'

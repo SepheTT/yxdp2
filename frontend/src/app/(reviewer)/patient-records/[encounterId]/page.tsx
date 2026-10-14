@@ -9,6 +9,7 @@ import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { RecordWorkspace } from "@/components/patient-records/RecordWorkspace";
+import { RecordAskEntry } from "@/components/patient-records/RecordAskEntry";
 import { RecordProgress } from "@/components/patient-records/RecordProgress";
 import { RecordStatusBanner } from "@/components/patient-records/RecordStatusBanner";
 import { RecordActionDialog } from "@/components/patient-records/RecordActionDialog";
@@ -202,6 +203,12 @@ export default function PatientRecordDetailPage() {
                 {subtitle ? <p className="mt-1 break-words text-sm text-muted-foreground">{subtitle}</p> : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <RecordAskEntry key={`ask-${version.version_id}`}
+                  encounterId={encounter.resolved_encounter_id || encounter.encounter_id}
+                  versionId={version.version_id} disabled={switching || Boolean(switchingId)}
+                  unavailableReason={version.status !== "active" ? "这个版本已作废，请恢复后再提问。"
+                    : !versions.find(item => item.version_id === version.version_id)?.is_readable
+                      ? "病历还没有可读取的内容，处理完成后请刷新再提问。" : undefined} />
                 {version.source_kind !== "mda_medcase" || version.is_readable ? <RecordRunEntry key={version.version_id}
                   encounterId={encounter.resolved_encounter_id || encounter.encounter_id}
                   versionId={version.version_id} disabled={!canWrite || version.status !== "active" || switching} /> : null}

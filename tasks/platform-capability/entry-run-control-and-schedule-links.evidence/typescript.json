@@ -1,0 +1,5 @@
+{
+  "command": "tsc --noEmit --incremental false",
+  "exit": 0,
+  "diagnostics": 0
+}

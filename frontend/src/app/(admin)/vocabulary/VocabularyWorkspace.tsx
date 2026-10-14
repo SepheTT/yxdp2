@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { VocabularyImportExport } from "./VocabularyImportExport";
 import { toast } from "sonner";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
@@ -307,6 +308,7 @@ export function VocabularyWorkspace({ isAdmin }: { isAdmin: boolean }) {
             {detail.approval_basis && ` 名称核对依据：${detail.approval_basis}`}
           </p>
         )}
+        {detail && <VocabularyImportExport key={detail.scope_id + ":" + detail.revision} detail={detail} disabled={disabled} meaning={name} onSaved={() => setRefresh(v => v + 1)} />}
         {detail?.base_outdated && (
           <p className="text-sm">
             公共基础词库已有新版。本草稿仍沿用原来的基础版本，本次发布不会自动升级。

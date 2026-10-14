@@ -106,6 +106,28 @@ class SnapshotImportTests(SnapshotPGBase):
         self.assertEqual(self.client().post(base+'/retry',json={'page_numbers':[1]}).status_code,422)
         self.assertEqual(self.client().get(base+'/search',params={'q':'原文'}).json()['data']['completeness']['status'],'not_ready')
 
+    def test_import_preserves_snapshot_storage_identity_and_original_bytes(self):
+        from app.core.storage import require_local_path
+        from app.services.patient_record_processing import file_hash
+        source = self.seed('synthetic storage regression')
+        response = self.read(source)
+        self.assertEqual(response.status_code, 200, response.status_code)
+        result = response.json()['data']
+        with self.connection() as conn:
+            version = fetch_one(conn, """SELECT v.*,f.stored_path,f.storage_backend,f.storage_key,
+                f.owner_user_id,f.visibility_scope,f.source_channel FROM encounter_versions v
+                JOIN files f ON f.file_id=v.file_id WHERE v.version_id=%s""", (result['version_id'],))
+            self.assertEqual(version['storage_key'],
+                             'patient_record_snapshots/' + result['version_id'] + '/original.json')
+            self.assertEqual(version['visibility_scope'], 'user')
+            self.assertEqual(version['owner_user_id'], self.owner)
+            self.assertEqual(version['source_channel'], 'patient_record_snapshot')
+            self.assertEqual(file_hash(require_local_path(version)), version['file_sha256'])
+            version['stored_path'] = '/obsolete/storage/original.json'
+            payload = service.read_original(version)
+            self.assertEqual(service.digest(payload.model_dump()), version['source_metadata_json']['normalized_sha256'])
+        self.freeze(result)
+
     def test_transcription_manifest_identity_confirmation_readable(self):
         source=self.seed('x'*9000+'\n😀');result=self.read(source).json()['data'];version=self.freeze(result)
         base='/api/v1/patient-records/versions/'+result['version_id']

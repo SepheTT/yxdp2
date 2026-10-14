@@ -1,0 +1,14 @@
+✔ single uses exact version, user inputs and target files without route/budget overrides (24.035625ms)
+✔ stuck stream does not block persisted proof or lose run ID (0.467958ms)
+✔ missing run ID and persisted failure cannot become proof (0.484958ms)
+✔ timeout preserves ID; retry polls that ID without a second POST (0.374542ms)
+✔ workflow accepts prepared file and mapping; cancellation only stops waiting (0.547292ms)
+✔ batch preparation uses existing official deployment endpoint (0.219958ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 34.274208

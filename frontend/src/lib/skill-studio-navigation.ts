@@ -173,3 +173,16 @@ export function workflowSavedVersionHref(skillId: string, versionId: string): st
 export function workflowCardEditingHref(skillId: string, versionId: string): string {
   return `/skill-studio/create?${new URLSearchParams({ mode: 'workflow', skill_id: skillId, version_id: versionId })}`;
 }
+
+/** Same local-route normalization used by Studio, with run-entry destinations. */
+export function normalizeRunReturnHref(rawHref: string | null | undefined): string {
+  if (rawHref?.startsWith('//') || rawHref?.includes('\\')) return '/skill-runs';
+  return normalizeAllowedHref(rawHref, '/skill-runs', [
+    '/', '/skill-runs', '/chat', '/skills', '/my-skills', '/agents', '/scheduled-tasks',
+    '/external-apis', '/skill-studio', '/patient-records', '/general-tasks', '/audits',
+  ]);
+}
+
+export function skillRunDetailHref(runId: string, returnTo: string): string {
+  return `/skill-runs/${encodeURIComponent(runId)}?returnTo=${encodeURIComponent(normalizeRunReturnHref(returnTo))}`;
+}

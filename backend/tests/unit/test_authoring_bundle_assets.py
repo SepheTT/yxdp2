@@ -22,7 +22,7 @@ def skill(body='原始正文', protocol='tool_runtime_v1'):
 
 class BundleAssetTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir='/private/tmp')
+        self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name) / 'baseline'
         self.root.mkdir()

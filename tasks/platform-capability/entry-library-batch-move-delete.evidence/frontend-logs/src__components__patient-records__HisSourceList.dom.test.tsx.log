@@ -1,0 +1,13 @@
+✔ shared table, pagination, Enter/code and immediate/date filters; retry uses same read key (1263.856125ms)
+✔ zero details use secondary explanation, disable read and explain on hover (50.552583ms)
+✔ typing debounce and shared empty/loading/error states (450.503583ms)
+✔ read rows link directly to the exact encounter/version and put reread in More (298.795084ms)
+✔ pending identity keeps the version entry; zero details allow View but disable reread with reason (141.870958ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2212.722708

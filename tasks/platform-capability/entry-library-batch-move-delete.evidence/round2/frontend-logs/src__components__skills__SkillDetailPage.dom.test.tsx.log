@@ -1,0 +1,49 @@
+✔ three primary tabs, readonly text and manifest-only binary (109.159042ms)
+✔ copied binary displays exact-version hash and origin without a source-file preview (34.646792ms)
+✔ same-name version options include distinct times and publication states in both selectors (61.499208ms)
+✔ same-name versions saved within one minute remain distinguishable in both selectors (18.621833ms)
+✔ version switching ignores late resource and run responses, resets page and preview (74.524708ms)
+✔ exact selected version is downloaded; unpublished directory has no false download (25.376291ms)
+✔ professional edit is exact-version and route/role/flag aware (35.479458ms)
+✔ form and managed detail entries consume the common backend contract (33.32925ms)
+✔ admin edits another authors published and draft forms through the latest form (19.848834ms)
+✔ nonowner summary has no text preview or export; runs retain permission error (22.764708ms)
+✔ versions use table, switch files, and compare the two exact published snapshots (27.979459ms)
+✔ production requests filter exact IDs with pagination and result links preserve return (29.169625ms)
+✔ trial is separate, exact, owner-bound and renders the persisted failure (31.372917ms)
+✔ trial permission failure and missing files are explicit empty states (24.688875ms)
+✔ invalid version and detail load failure never substitute a different version (8.687208ms)
+✔ legacy edit forwards only version, supported tab and safe return for general/clinical/workflow (211.653916ms)
+✔ studio has one default ability card, separate professional mode and workflow form entry (12.537333ms)
+✔ empty production records are explicit and do not offer fabricated results (19.991209ms)
+✔ real frontend clients serialize both exact resource and run filters (0.731959ms)
+✔ workflow detail uses fixed display, exact trial and unchanged exact formal history (45.056292ms)
+✔ workflow public reader gets minimal fixed dependency display without private trials (18.777625ms)
+✔ workflow trial wrong version is refused without borrowing another result (27.250208ms)
+✔ real general-category workflow defaults to readonly steps and reads durable trial without form pointer (35.043958ms)
+✔ general-category workflow public reader sees steps but never private studio history (14.989875ms)
+✔ workflow trial access failure is explicit without borrowing a result (35.498875ms)
+✔ F07 viewer may read published details but cannot launch any shell (22.373333ms)
+✔ F04 chart exact historical version uses read-only detail and never loads current authoring (12.622292ms)
+✔ F04 missing selected chart version has a retry, never falls back to current authoring (2.2775ms)
+✔ B01 published object link returns from common edit contract to releases (73.613666ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1095.799709
+Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.

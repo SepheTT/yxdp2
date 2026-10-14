@@ -1,0 +1,5 @@
+PatientRecordAnswer: passed
+PatientRecordAnswer source QA trial: passed
+PatientRecordAnswer enhanced: 5 states passed
+PatientRecordAnswer unverified history: passed
+PatientRecordAnswer display regressions: passed

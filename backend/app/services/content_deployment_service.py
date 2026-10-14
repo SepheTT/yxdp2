@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
 from app.core.config import get_settings
+from app.core.storage import require_local_path
 from app.core.database import dumps_json, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.services.content_release_contract import (
     CONTENT_RECEIPT_SCHEMA_VERSION,
@@ -1095,13 +1096,16 @@ def _check_general_batch_upgrade(conn: Any, manifest: Mapping, asset: Mapping, p
 
 
 def _check_general_knowledge_refs(conn: Any, refs: Mapping[str, Any]) -> None:
-    row = fetch_one(conn, """SELECT d.*,f.stored_path,f.file_sha256,f.lifecycle_status AS file_lifecycle,
+    row = fetch_one(conn, """SELECT d.*,f.stored_path,f.storage_backend,f.storage_key,f.file_sha256,f.lifecycle_status AS file_lifecycle,
         f.visibility_scope AS file_scope FROM kb_documents d JOIN files f ON f.file_id=d.source_file_id
         WHERE d.doc_id=%s AND f.file_id=%s""", (refs.get("kb_doc_id"), refs.get("file_id")))
     if not row or row["file_lifecycle"] != "active" or row["file_scope"] != "system" or row["visibility_scope"] != "system" or row["kb_tier"] != "system" or row.get("archived_at"):
         raise ContentReleaseError("general_knowledge_target_permission_drift")
     metadata = refs["knowledge_metadata"]
-    path = Path(str(row["stored_path"]))
+    try:
+        path = require_local_path(row)
+    except (OSError, ValueError) as exc:
+        raise ContentReleaseError("general_knowledge_target_file_drift") from exc
     if not path.is_file() or path.is_symlink() or sha256_file(path) != refs["source_sha256"] or str(row["file_sha256"]).removeprefix("sha256:") != refs["source_sha256"][7:]:
         raise ContentReleaseError("general_knowledge_target_file_drift")
     if any(str(row.get(k) or "") != str(metadata.get(k) or "") for k in ("doc_title", "doc_type", "version_label", "effective_date")):
@@ -1110,7 +1114,7 @@ def _check_general_knowledge_refs(conn: Any, refs: Mapping[str, Any]) -> None:
 
 def _general_document_candidate(conn: Any, metadata: Mapping[str, Any], created_by: str) -> dict | None:
     """Only system-scoped docs can back a system skill; personal files stay private."""
-    candidates = fetch_all(conn, """SELECT d.*,f.file_id,f.file_sha256,f.stored_path,f.original_name,
+    candidates = fetch_all(conn, """SELECT d.*,f.file_id,f.file_sha256,f.stored_path,f.storage_backend,f.storage_key,f.original_name,
         f.visibility_scope AS file_scope,f.owner_user_id AS file_owner,f.lifecycle_status AS file_lifecycle
         FROM files f LEFT JOIN kb_documents d ON d.source_file_id=f.file_id
         WHERE f.file_sha256=%s ORDER BY f.file_id,d.doc_id""", (str(metadata["source_sha256"]).removeprefix("sha256:"),))
@@ -1122,7 +1126,10 @@ def _general_document_candidate(conn: Any, metadata: Mapping[str, Any], created_
             # Reusing a personal original would grant it system visibility through
             # KB. Leave it untouched and register separate system-owned bytes.
             continue
-        path = Path(str(row.get("stored_path") or ""))
+        try:
+            path = require_local_path(row)
+        except (OSError, ValueError) as exc:
+            raise ContentReleaseError("general_knowledge_file_unreadable") from exc
         if not path.is_file() or path.is_symlink() or sha256_file(path) != metadata["source_sha256"]:
             raise ContentReleaseError("general_knowledge_file_unreadable")
         if not row.get("doc_id"):
@@ -2134,11 +2141,11 @@ def _general_material_fingerprint(conn: Any, inputs: dict) -> str:
     ids.update(v for v in workflow.values() if isinstance(v, str))
     files = []
     for file_id in sorted(ids):
-        row = fetch_one(conn, "SELECT file_id,stored_path FROM files WHERE file_id=%s", (file_id,))
+        row = fetch_one(conn, "SELECT file_id,stored_path,storage_backend,storage_key FROM files WHERE file_id=%s", (file_id,))
         if row:
             try:
-                files.append(dict(file_id=file_id, sha256=sha256_file(Path(row["stored_path"]))))
-            except (OSError, TypeError) as exc:
+                files.append(dict(file_id=file_id, sha256=sha256_file(require_local_path(row))))
+            except (OSError, TypeError, ValueError) as exc:
                 raise ContentReleaseError("general_proof_material_unreadable") from exc
         elif file_id in (inputs.get("input_files") or []):
             raise ContentReleaseError("general_proof_material_missing")
