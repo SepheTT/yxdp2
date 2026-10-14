@@ -62,9 +62,10 @@ const COLUMNS: Record<Exclude<PatientRecordDimension, "lab_result">, { key: stri
   ],
 };
 
-function SourceLinks({ sources, onLocate }: {
+function SourceLinks({ sources, onLocate, narrativeOnly = false }: {
   sources: PatientRecordFactSource[];
   onLocate: (source: PatientRecordFactSource) => void;
+  narrativeOnly?: boolean;
 }) {
   const first = sources[0];
   if (!first) return <span className="text-muted-foreground">出处暂不可用</span>;
@@ -78,6 +79,7 @@ function SourceLinks({ sources, onLocate }: {
   );
   return (
     <div className="space-y-1 text-sm">
+      {first.locator ? <p className="text-muted-foreground">{narrativeOnly ? "原文片段" : first.extraction_method === "narrative_model" || first.source_role === "narrative_mention" ? "文书提取" : "结构化字段"}</p> : null}
       {sources.some((source) => source.scan_origin) ? (
         <p className="text-amber-700 dark:text-amber-300">扫描识别，关键内容请看原件</p>
       ) : null}
@@ -140,7 +142,7 @@ function FactTable({ dimension, items, onLocate }: {
                     </p>
                   ) : null}</> : null}
               </td>)}
-              <td className="whitespace-nowrap px-3 py-3"><SourceLinks sources={fact.sources} onLocate={onLocate} /></td>
+              <td className="whitespace-nowrap px-3 py-3"><SourceLinks sources={fact.sources} onLocate={onLocate} narrativeOnly={fact.his_metadata?.narrative_only === true} /></td>
             </tr>
           ))}
         </tbody>
@@ -241,7 +243,8 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
     return () => { active = false; };
   }, [versionId, refresh]);
   useEffect(() => {
-    if (!summary || (summary.has_published && !["pending", "running"].includes(summary.facts.status)) || summary.facts.status === "failed" || structureStatus === "failed") return;
+    const waitingNarrative = summary?.source_kind === "mda_medcase" && ["not_started", "running"].includes(summary.narrative_status || "");
+    if (!summary || (summary.has_published && !["pending", "running"].includes(summary.facts.status) && !waitingNarrative) || summary.facts.status === "failed" || structureStatus === "failed") return;
     const timer = window.setInterval(() => setRefresh((value) => value + 1), 2500);
     return () => window.clearInterval(timer);
   }, [summary, structureStatus]);
@@ -276,7 +279,7 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
       <div>
         <h2 className="text-lg font-semibold">分类信息</h2>
         <p className="text-sm text-muted-foreground">按原文整理。待核对的内容请回到{summary?.source_kind === "mda_medcase" ? "原始明细" : "原页"}确认。</p>
-        {summary?.source_kind === "mda_medcase" ? <p className="text-sm">仅整理本次读入的资料；不表示医院资料已齐。叙述内容：{summary.narrative_status === "running" ? "整理中" : summary.narrative_status === "complete" ? "已整理" : summary.narrative_status === "partial" ? "部分未能整理，原文仍可查阅" : "尚未整理，用药与治疗已按字段整理"}。</p> : null}
+        {summary?.source_kind === "mda_medcase" ? <p className="text-sm">仅整理本次读入的资料；不表示医院资料已齐。叙述内容：{summary.narrative_status === "running" ? "后台补充中，已整理事实可继续使用" : summary.narrative_status === "complete" ? "已整理" : summary.narrative_status === "partial" ? "部分未能整理，原文仍可查阅" : "等待后台补充，已整理事实可继续使用"}。</p> : null}
       </div>
       {summary?.can_organize_narrative ? <Button disabled={organizing} onClick={() => {
         setOrganizing(true); setError("");

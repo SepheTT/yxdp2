@@ -1,0 +1,131 @@
+{
+  "previous_run": "86987498-b341-401d-a886-30a312bdd37a",
+  "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+  "facts_by_dimension": [
+    {
+      "dimension": "basic_info",
+      "count": 92
+    },
+    {
+      "dimension": "diagnosis",
+      "count": 20
+    },
+    {
+      "dimension": "exam_report",
+      "count": 4
+    },
+    {
+      "dimension": "lab_result",
+      "count": 1
+    },
+    {
+      "dimension": "medication_order",
+      "count": 77
+    },
+    {
+      "dimension": "vital_sign",
+      "count": 11
+    }
+  ],
+  "projection_status": "partial",
+  "projection_drugs": 42,
+  "projection_uncertain": 61,
+  "old_default_total": 29,
+  "actual_generator_fact_count": 29,
+  "antibiotic_target_in_generator": false,
+  "target_projection": [
+    {
+      "name": "注射用头孢哌酮钠舒巴坦钠",
+      "classification": "undetermined",
+      "classification_reason": "his_fields_need_review",
+      "issues": [
+        "FIELD_MISSING:execution_date"
+      ],
+      "source_role": "order",
+      "start_time": null,
+      "stop_time": null,
+      "event_time_raw": null
+    }
+  ],
+  "new_qa_navigation_total": 49,
+  "new_qa_target": [
+    {
+      "name": "注射用头孢哌酮钠舒巴坦钠",
+      "classification": "undetermined",
+      "issues": [
+        "FIELD_MISSING:execution_date"
+      ]
+    }
+  ],
+  "old_computed": [
+    {
+      "entry_id": "48f0745cd06617240627711d",
+      "drug": "丁苯酞氯化钠注射液",
+      "display": "6 天",
+      "citations": [
+        "S2"
+      ]
+    },
+    {
+      "entry_id": "7035bed4c322b7aad817d6ec",
+      "drug": "依达拉奉注射液",
+      "display": "11 天",
+      "citations": [
+        "S15"
+      ]
+    },
+    {
+      "entry_id": "7bdc50500ded023c7e81bc51",
+      "drug": "那屈肝素钙注射液",
+      "display": "11 天",
+      "citations": [
+        "S16"
+      ]
+    }
+  ],
+  "asset_name_count": 2103,
+  "asset_class_counts": {
+    "H2RA": 26,
+    "GI": 152,
+    "analgesic": 197,
+    "NSAID": 141,
+    "P-CAB": 7,
+    "PPI": 81,
+    "antibiotic_hp": 78,
+    "antibiotics": 469,
+    "anticoagulant": 52,
+    "antithrombotic": 86,
+    "antiplatelet": 44,
+    "bismuth": 14,
+    "immune": 101,
+    "glucocorticoid": 29,
+    "vitamin": 1,
+    "lipid_lowering": 85,
+    "antihypertensive": 255,
+    "diuretic": 45,
+    "cardiac": 90,
+    "antidiabetic": 177,
+    "antifungal": 52,
+    "CNS": 254,
+    "respiratory": 57
+  },
+  "target_class_source": {
+    "status": "undetermined",
+    "reason": "药名未取得明确类别；药名收录不证明类别",
+    "requirement": "抗菌药物",
+    "requirement_hash": "70f6afe57cbbca048c35115ee155233bb32b4a1e7e40e0f61ab69893b191a7ba",
+    "scope_classes": [
+      "antibiotics"
+    ],
+    "rule_source": "material_blocks.scope:v1 existing class assets"
+  },
+  "revision": {
+    "saved_transport_status": "completed",
+    "old_error": "source_qa_citation_syntax_invalid",
+    "saved_raw_revision": false,
+    "generation_frozen_normalization": true,
+    "revision_previous_normalization": false,
+    "revision_previous_self_contained_prompt_policy": false,
+    "merge_before_parse": false
+  }
+}

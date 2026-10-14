@@ -50,5 +50,9 @@ def publish(conn, version, generation_id, snapshot, work):
         cursor.executemany('INSERT INTO encounter_facts (generation_id,occurrence_id,fact_id,dimension,quality,payload_json) VALUES(%s,%s,%s,%s,%s,%s)',fact_rows)
         cursor.executemany('INSERT INTO encounter_fact_sources (generation_id,occurrence_id,source_index,source_id,unit_id,page_no,row_no,document_id,payload_json) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)',source_rows)
     execute(conn,"UPDATE encounter_fact_generations SET status='superseded' WHERE generation_id=%s AND generation_id<>%s",(version.get('current_fact_generation_id'),generation_id))
-    execute(conn,"UPDATE encounter_fact_generations SET status='published',coverage_json=%s,failures_json='[]',updated_at=%s WHERE generation_id=%s",(facts.encode(coverage),utc_now_iso(),generation_id))
+    # Dispatch reads this small marker instead of parsing per-detail coverage.
+    execute(conn,"""UPDATE encounter_fact_generations SET status='published',coverage_json=%s,
+        state_json=jsonb_set(state_json::jsonb,'{mapping_version}',%s::jsonb)::text,
+        failures_json='[]',updated_at=%s WHERE generation_id=%s""",
+        (facts.encode(coverage),facts.encode(mapping.MAPPING_VERSION),utc_now_iso(),generation_id))
     execute(conn,'UPDATE encounter_versions SET current_fact_generation_id=%s WHERE version_id=%s',(generation_id,version['version_id']))

@@ -20,8 +20,10 @@ OPERATIONAL_ERRORS = frozenset(('retrieval_deadline_exceeded', 'semantic_retriev
 def operational_failure(payload):
     return payload.get('ok') is False and payload.get('error_code') in OPERATIONAL_ERRORS
 
-CATEGORY = dict(basics='basic_info', diagnoses='diagnosis', procedures='procedure', key_labs='lab_result')
-DIMENSION = dict(basics='other', diagnoses='diagnosis', procedures='procedure', key_labs='lab', medications='medication')
+CATEGORY = dict(basics='basic_info', diagnoses='diagnosis', procedures='procedure', key_labs='lab_result',
+                exams='exam_report', vitals='vital_sign', billing='billing')
+DIMENSION = dict(basics='other', diagnoses='diagnosis', procedures='procedure', key_labs='lab', medications='medication',
+                 exams='other', vitals='other', billing='other')
 MED_PRODUCT_FIELDS = ('approval_number', 'manufacturer', 'marketing_authorization_holder', 'ingredient_qualifier',
                       'dosage_form', 'specifications', 'specification', 'specification_raw', 'strength')
 MED_FIELDS = MED_PRODUCT_FIELDS + ('entry_id', 'name', 'name_raw', 'dose', 'unit', 'route', 'frequency', 'start_time', 'stop_time',
