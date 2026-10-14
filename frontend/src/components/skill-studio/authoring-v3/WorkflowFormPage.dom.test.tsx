@@ -24,7 +24,7 @@ dom.window.confirm = () => true;
 globalThis.fetch = async () => { throw new Error("Unexpected real fetch in PR3 DOM tests"); };
 
 const api = require("@/lib/api") as typeof import("@/lib/api");
-const { emptyForm, sections, assetRoles, assetPath } = require("./form-content") as typeof import("./form-content");
+const { emptyForm, sections, assetRoles, assetPath, examples } = require("./form-content") as typeof import("./form-content");
 const calls: { name: string; args: any[] }[] = [];
 let stored = draft();
 const forms = new Map<string, AuthoringFormDraft>();
@@ -255,6 +255,27 @@ function input(key: string) { return document.getElementById(`form-${key}`) as H
 function edit(key: string, value: string) { fireEvent.change(input(key), { target: { value } }); }
 function button(label: string) { return screen.getByRole("button", { name: label }); }
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
+test('workflow examples match mode including the replaced steps field and preserve cards and raw text', async () => {
+  const f = workflow(); f.notes = '  自己的注意事项\n第二段\n ';
+  install(f); await mount();
+  const original = clone(f);
+  for (const { key, title } of sections) {
+    await click(key === 'steps' ? '流程步骤看例子' : `${title}看例子`);
+    assert.equal(screen.getByRole('tab', { name: '流程模式' }).getAttribute('aria-selected'), 'true');
+    assert.ok(screen.getByText(examples.find(item => item.group === 'workflow')!.fields[key], { normalizer: value => value }));
+    for (const item of examples.filter(item => item.group === 'workflow')) {
+      const tab = screen.getByRole('tab', { name: item.title });
+      fireEvent.mouseDown(tab); fireEvent.click(tab); await settle();
+      assert.ok(screen.getByText(item.fields[key], { normalizer: value => value }));
+    }
+    const material = screen.getByRole('tab', { name: '一份材料' });
+    fireEvent.mouseDown(material); fireEvent.click(material); await settle();
+    assert.ok(screen.getByText(examples.find(item => item.group === 'material')!.fields[key], { normalizer: value => value }));
+    await click('关闭');
+  }
+  await click('保存草稿');
+  assert.deepEqual(stored.form, original);
+});
 afterEach(() => {
   missingPublicationTime = false; analysisResult = null; analysisFailure = null; analysisDelay = null;
   cleanup(); calls.length = 0; stored = draft(); saveError = null; loadError = null; delayedSave = null;
