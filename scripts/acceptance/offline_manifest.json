@@ -579,5 +579,9 @@
   ],
   "首次启动生成的管理员密码只写入仅所有者可读文件": [
     "tests.unit.test_bootstrap_initial_admin_password"
+  ],
+  "对话全文搜索与统一页面不存在页": [
+    "tests.unit.test_entry_chat_search_pg",
+    "tests.unit.test_entry_chat_search_frontend"
   ]
 }
