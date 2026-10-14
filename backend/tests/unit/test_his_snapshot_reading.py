@@ -43,6 +43,14 @@ class SnapshotReadingTests(unittest.TestCase):
         self.assertEqual(len(courses),29);self.assertTrue(all(len(n['detail_ids'])==1 for n in courses))
         self.assertTrue(all(n['document_type']=='未识别' for n in directory['items'] if n['source_code'] in ('UNKNOWN','SUMMARY')))
 
+    def test_new_source_types_do_not_relabel_frozen_legacy_directories(self):
+        p=payload(14);units=s.build_units(p,V)
+        legacy=s.build_directory(p,V,units,'sid')
+        current=s.build_directory(p,{**V,'source_metadata_json':{'directory_types_version':'mda-source-types/v2'}},units,'sid')
+        self.assertTrue(all(n['document_type']=='未识别' for n in legacy['items'] if n['source_code']=='SUMMARY'))
+        self.assertTrue(all(n['document_type']=='病案摘要' for n in current['items'] if n['source_code']=='SUMMARY'))
+        self.assertEqual([n['unit_ids'] for n in legacy['items']],[n['unit_ids'] for n in current['items']])
+
     def test_unit_missing_duplicate_reordered_and_invalid_ranges_rejected(self):
         p=payload(10);units=s.build_units(p,V);nodes=s.build_directory(p,V,units,'sid')['items']
         for broken in (units[:-1],units+[units[-1]],list(reversed(units))):

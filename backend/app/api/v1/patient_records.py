@@ -931,6 +931,13 @@ def read_his_record(body: HisRecordReadBody, idempotency_key: str = Header(...,a
                     user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
     from app.services.patient_record_snapshots import import_snapshot
     result=import_snapshot(conn,user.user_id,body.source_record_id,idempotency_key)
+    existing=_version(conn,result['version_id'],user)
+    if existing.get('parse_run_id'):
+        parse=fetch_one(conn,'SELECT parse_status FROM document_parse_runs WHERE parse_run_id=%s',(existing['parse_run_id'],))
+        if parse and parse['parse_status']=='success':
+            from app.services.patient_record_facts_storage import schedule_version
+            schedule_version(conn,result['version_id'])
+            conn.commit()
     result['version']=_version_view(_version(conn,result['version_id'],user),conn=conn)
     return ok(result)
 

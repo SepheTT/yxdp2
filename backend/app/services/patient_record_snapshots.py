@@ -98,10 +98,11 @@ def read_source(conn, source_id):
     try:
         execute(conn, 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         started = utc_now_iso()
-        info = fetch_one(conn, 'SELECT * FROM mda_medcase_info WHERE id=%s', (source_id,))
+        row = fetch_one(conn, 'SELECT to_jsonb(i) AS row FROM mda_medcase_info i WHERE id=%s', (source_id,))
+        info = row['row'] if row else None
         if not info:
             raise HTTPException(404, 'HIS_SOURCE_NOT_FOUND')
-        rows = fetch_all(conn, 'SELECT * FROM mda_medcase_data WHERE mcid=%s ORDER BY id', (info['id'],))
+        rows = [r['row'] for r in fetch_all(conn, 'SELECT to_jsonb(d) AS row FROM mda_medcase_data d WHERE mcid=%s ORDER BY id', (info['id'],))]
         completed = utc_now_iso()
         raw = json_rows({'info':info,'data':rows})
         conn.commit()
@@ -173,7 +174,7 @@ def import_snapshot(conn, actor_id, source_id, key):
             ORDER BY created_at DESC,version_id DESC LIMIT 1""", (actor_id,payload.source.inst_id,source_id))
         metadata = {'source':payload.source.model_dump(), 'raw_sha256':raw_hash,
                     'mapping_version':MAPPING_VERSION,'segment_version':SEGMENT_VERSION,
-                    'processing_mode':'full','imported_at':utc_now_iso()}
+                    'processing_mode':'full','directory_types_version':'mda-source-types/v2','imported_at':utc_now_iso()}
         if latest and latest['source_metadata_json']['raw_sha256'] == raw_hash:
             version_id = latest['version_id']
             execute(conn, """UPDATE patient_record_snapshot_imports SET request_hash=%s,source_identity_json=%s::jsonb,
@@ -263,7 +264,10 @@ def segments(text, limit=4000):
 DIRECTORY_RULESET = "mda-directory/v1"
 SOURCE_TYPES = {"ADMISSION_RECORD":"入院记录", "CASE_COVER":"病案首页",
                 "COURSE_RECORD":"日常病程记录", "LONGTERM_ORDER":"医嘱单（长期）",
-                "TEMPORARY_ORDER":"医嘱单（临时）"}
+                "TEMPORARY_ORDER":"医嘱单（临时）", "SUMMARY":"病案摘要",
+                "DISCHARGE_RECORD":"出院记录", "LABORATORY_REPORT":"检验报告",
+                "ULTRASOUND_REPORT":"超声报告", "CASE_INFO":"病案摘要"}
+LEGACY_SOURCE_TYPES={k:SOURCE_TYPES[k] for k in ('ADMISSION_RECORD','CASE_COVER','COURSE_RECORD','LONGTERM_ORDER','TEMPORARY_ORDER')}
 CATEGORY_SOURCES = {"ADMISSION_RECORD", "LONGTERM_ORDER", "TEMPORARY_ORDER"}
 
 
@@ -290,8 +294,11 @@ def build_units(payload, version):
 
 def build_manifest(payload, version, units):
     details=[]
+    from collections import defaultdict
+    by_detail=defaultdict(list)
+    for u in units:by_detail[u['source']['locator']['detail_id']].append(u)
     for detail in payload.data:
-        selected=[u for u in units if u['source']['locator']['detail_id']==detail['id']]
+        selected=by_detail[detail['id']]
         if ''.join(u['full_text'] for u in selected)!=detail['data_content']:
             raise ValueError('SNAPSHOT_COVERAGE_INVALID')
         details.append({'detail_id':detail['id'],'source_order':detail['source_order'],
@@ -340,13 +347,14 @@ def process_snapshot(conn, job, version, payload):
             or any(live[k]!=version[k] for k in ('file_sha256','parse_run_id','document_id','file_id'))):
         raise ValueError('SNAPSHOT_VERSION_CHANGED')
     read_original(version)  # check the private original again at publication
-    for unit in units:
-        unit['source']['locator']['manifest_sha256']=manifest_hash
-        unit['source']['locator']=SourceLocator.model_validate(unit['source']['locator']).model_dump()
-        execute(conn,"""INSERT INTO document_content_units(parse_run_id,unit_id,page_no,order_index,unit_type,full_text,
-            table_ref_json,coordinates_json,quality_json,usage_restrictions_json,source_json,content_json)
-            VALUES(%s,%s,NULL,%s,%s,%s,NULL,NULL,'{}','[]',%s,%s)""",
-            (version['parse_run_id'],unit['unit_id'],unit['order_index'],unit['unit_type'],unit['full_text'],encode(unit['source']),encode(unit['content'])))
+    with conn.cursor() as cursor:
+        with cursor.copy("""COPY document_content_units(parse_run_id,unit_id,page_no,order_index,unit_type,full_text,
+            table_ref_json,coordinates_json,quality_json,usage_restrictions_json,source_json,content_json) FROM STDIN""") as writer:
+            for unit in units:
+                unit['source']['locator']['manifest_sha256']=manifest_hash
+                unit['source']['locator']=SourceLocator.model_validate(unit['source']['locator']).model_dump()
+                writer.write_row((version['parse_run_id'],unit['unit_id'],None,unit['order_index'],unit['unit_type'],unit['full_text'],
+                    None,None,'{}','[]',encode(unit['source']),encode(unit['content'])))
     paths={'normalized':{'path':str(normalized),'sha256':normalized_hash},'manifest':{'path':str(manifest_path),'sha256':manifest_hash}}
     execute(conn,"""UPDATE document_parse_runs SET parse_status='success',artifact_paths_json=%s,updated_at=%s
         WHERE parse_run_id=%s""", (encode(paths),utc_now_iso(),version['parse_run_id']))
@@ -378,6 +386,14 @@ def run_snapshot_sync(operation_id):
             conn.commit()
             process_snapshot(conn,job,version,payload)
             conn.commit()
+            from app.services.patient_record_facts_storage import schedule_version
+            try:
+                schedule_version(conn,version['version_id'])
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                import logging
+                logging.getLogger(__name__).warning('HIS_FACT_SCHEDULE_DEFERRED')
         except Exception:
             conn.rollback()
             exhausted=job['attempts']>=MAX_ATTEMPTS
@@ -450,26 +466,32 @@ def build_directory(payload, version, units, structure_id):
     stay separate. New transcriptions group sources before assigning order_index.
     """
     from app.services.patient_record_structure import validate_coverage
+    metadata=version.get('source_metadata_json') or {}
+    if isinstance(metadata,str):metadata=json.loads(metadata)
+    source_types=SOURCE_TYPES if metadata.get('directory_types_version')=='mda-source-types/v2' else LEGACY_SOURCE_TYPES
     by_detail = {d['id']:d for d in payload.data}
     ordered_ids = list(dict.fromkeys(u['source']['locator']['detail_id'] for u in units))
-    ordered_ids += [d['id'] for d in payload.data if d['id'] not in ordered_ids]
+    represented=set(ordered_ids)
+    ordered_ids += [d['id'] for d in payload.data if d['id'] not in represented]
+    from collections import defaultdict
+    unit_ids=defaultdict(list)
+    for u in units: unit_ids[u['source']['locator']['detail_id']].append(u['unit_id'])
     nodes=[]
     for did in ordered_ids:
         detail=by_detail[did]; code=detail['data_source']
-        selected=[u for u in units if u['source']['locator']['detail_id']==did]
-        ids=[u['unit_id'] for u in selected]
+        ids=unit_ids[did]
         if nodes and code in CATEGORY_SOURCES and nodes[-1]['source_code']==code:
             node=nodes[-1]; node['unit_ids']+=ids; node['detail_ids'].append(did)
             node['end_unit_id']=node['unit_ids'][-1] if node['unit_ids'] else None
         else:
             node={'document_id':structure_id+':'+str(len(nodes)), 'source_kind':'mda_medcase',
-                  'document_type':SOURCE_TYPES.get(code,'未识别'), 'source_code':code,
+                  'document_type':source_types.get(code,'未识别'), 'source_code':code,
                   'group_kind':'category' if code in CATEGORY_SOURCES else 'detail',
                   'date_raw':None if code in CATEGORY_SOURCES else detail['visit_date'],
                   'order_index':len(nodes), 'detail_ids':[did], 'unit_ids':ids,
                   'start_unit_id':ids[0] if ids else None,'end_unit_id':ids[-1] if ids else None,
                   'start_page':None,'end_page':None,'boundary_status':'确定','boundary_source':'source_rows',
-                  'type_status':'确定' if code in SOURCE_TYPES else '待核对'}
+                  'type_status':'确定' if code in source_types else '待核对'}
             nodes.append(node)
     coverage=validate_coverage(units,{},nodes,source_kind='mda_medcase')
     actual=[did for n in nodes for did in n['detail_ids']]
