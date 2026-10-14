@@ -111,6 +111,11 @@ def report_prompt(context):
         'issues 四个正文允许自由分析，也可使用 {fact:ID}/{basis:source_ref} 占位符。'
         '分析提及的患者事实必须来自 fact_ids 引用的已核实 facts，不得补造药名、剂量或日期。'
         '指南中的数字、日期必须引用 basis_refs，且来自本运行实际返回的 KB 段落。'
+        '问题正文与建议中的推荐/对照药名，只能使用所引指南原文中逐字出现的药名；'
+        '指南只给出类别时只写类别，不得自行举具体药名。药名须逐字存在于本问题basis_refs已接受且实际交付的原文，不借其他问题依据或相近药名。'
+        '时长/间隔/剂量换算只能引用平台计算结果及其fact_id，禁止自行算术；缺计算结果保留人工缺口。'
+        '正文引用平台计算时逐字使用display，不自行四舍五入、换单位或增加另一种数字写法。'
+        '正文数值不在患者字面、所引用的平台计算结果或本问题指南字面中，证据门仍标未引用。'
         'fact_ids 必须列出全部患者事实引用。无依据用空 basis_refs。'
         '问题按数组顺序编号 I1、I2…（可选 issue_id 必须等于该编号）。'
         'ledger 每个实际交付的医嘱/出院带药 drug entry_id 恰好一行，verdict 为 no_concern、issue:I1、partial_checked、not_checked、not_applicable 或 class_confirmation_required。'
@@ -427,8 +432,19 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
             patient.update((m['type'], m['normalised']) for m in _mentions(text, matcher, names))
             patient.update(('grade', _roman(n)) for n in _NUMERAL.findall(text))
     # Durations and per-kg doses the host computed from delivered values.
-    host = {(m['type'], m['normalised']) for text in computed
+    host_texts, legacy_texts = [], []
+    for result in computed:
+        if isinstance(result, dict):
+            host_texts.append(result['display'])
+            value = result.get('value', result.get('result'))
+            host_texts.append(f'{value} {result["unit"]}')
+        else:
+            host_texts.append(result)
+            legacy_texts.append(result)
+    host = {(m['type'], m['normalised']) for text in host_texts
             for m in _mentions(text, matcher, names) if m['type'] != 'drug'}
+    legacy_host = {(m['type'], m['normalised']) for text in legacy_texts
+                   for m in _mentions(text, matcher, names) if m['type'] != 'drug'}
     basis = {(m['type'], m['normalised']) for ref in refs
              for m in _mentions(ref['excerpt'], matcher, names) if m['type'] != 'drug'}
     mentions = []
@@ -436,7 +452,22 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
         for mention in _mentions(issue[field], matcher, names, placeholders=True):
             key = (mention['type'], mention['normalised'])
             # Prefer explicit basis provenance for guideline numbers shared with facts.
-            source = 'basis' if key in basis else 'fact' if key in patient else 'computed' if key in host else None
+            if mention['type'] == 'drug':
+                # Keep patient medication on the existing fact path. Guideline
+                # drugs require this issue's accepted delivered literal spelling;
+                # normalised aliases and same-class names grant no authority.
+                literal = issue[field][mention['start']:mention['end']]
+                source = 'fact' if key in patient else 'basis' if any(
+                    literal in ref['excerpt'] for ref in refs) else None
+            else:
+                literal = issue[field][mention['start']:mention['end']]
+                # Unit/spacing handling stays on the existing mention path;
+                # the numeric spelling itself must be literal, not rounded.
+                numeric = re.match(r'[+-]?[0-9]+(?:\.[0-9]+)?', literal)
+                source = 'basis' if key in basis else 'fact' if key in patient else 'computed' if (
+                    key in legacy_host or (key in host and any(
+                        _literal_field(numeric[0] if numeric else literal, text)
+                        for text in host_texts))) else None
             mentions.append({**mention, 'field': field,
                 'text': issue[field][mention['start']:mention['end']], 'matched_against': source})
     return mentions, [m for m in mentions if m['matched_against'] is None]
@@ -623,7 +654,18 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit, *, skill
     rows = draft.get('ledger', [])
     audit['ledger_shape_diagnostics'] = ledger_shape_diagnostics(rows, allow_evidence=skill_defined_scope)
     if audit['ledger_shape_diagnostics']:
-        raise ValueError('ledger_shape_invalid')
+        if not skill_defined_scope:
+            raise ValueError('ledger_shape_invalid')
+        # Reject malformed rows locally; never repair their clinical category or
+        # accept their conclusion. Other verified facts/issues/rows survive.
+        rows = list(rows)
+        for index, row in enumerate(rows):
+            if not any(d['path'].startswith(f'ledger[{index}]') for d in audit['ledger_shape_diagnostics']):
+                continue
+            entry_id = row.get('entry_id') if isinstance(row, dict) else None
+            rows[index] = dict(entry_id=entry_id or '', verdict='not_checked',
+                reason='台账格式不合格，需人工复核')
+        audit['degraded_items_to_manual'] = True
     entries, delivered = {}, False
     for payload in deliveries:
         if payload.get('ok') is not True or any(payload.get(k) != expected for k, expected in (
@@ -644,12 +686,24 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit, *, skill
     if legacy:
         return
     issue_ids = {i['issue_id'] for i in report['issues']}
+    removed_issue_ids = ({f'I{i+1}' for i in range(len(draft['issues']))} - issue_ids
+                         if skill_defined_scope else set())
+
+    def degrade_removed_issue(item):
+        if item.get('verdict', '').removeprefix('issue:') not in removed_issue_ids:
+            return
+        item.update(verdict='not_checked', reason='所引问题未通过证据核验，需人工复核')
+        audit['degraded_items_to_manual'] = True
+
     seen, invalid = {}, set()
     for index, row in enumerate(rows):
         row = dict(row)
         entry_id, verdict = row['entry_id'], row.get('verdict', 'not_checked')
         row.setdefault('verdict', verdict)
         row.setdefault('reason', '')
+        if verdict.startswith('issue:'):
+            degrade_removed_issue(row)
+            verdict = row['verdict']
         errors = []
         if entry_id not in entries: errors.append('unknown_entry_id')
         if entry_id in seen: errors.append('duplicate_entry_id')
@@ -685,6 +739,8 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit, *, skill
             dimensions = {key: dict(row['dimensions'].get(key) or dict(
                 verdict='not_checked', reason='模型未判断（未报告该维度）')) for key in MEDICATION_CHECKS}
             for key, dimension in dimensions.items():
+                if dimension['verdict'].startswith('issue:'):
+                    degrade_removed_issue(dimension)
                 state = dimension['verdict']
                 if state not in ('checked', 'not_checked', 'not_applicable'):
                     if not re.fullmatch(r'issue:I[1-9][0-9]*', state):
@@ -821,6 +877,33 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             raise ValueError('encounter_ref_mismatch')
         if not all(isinstance(draft[k], list) for k in ('facts', 'issues', 'gaps', *([k for k in ('ledger', 'notes') if k in draft]))):
             raise ValueError('report_arrays_required')
+        if getattr(model_delivery, 'facts_first', False):
+            # The observer populates this map only from the actual model request.
+            # Omitted refs can expand; explicit refs, even wrong ones, never do.
+            draft = deepcopy(draft)
+            declared = {f.get('fact_id') for f in draft['facts'] if isinstance(f, dict) and isinstance(f.get('fact_id'), str)}
+            # A direct fact_id reference is the compact form, not an evidence
+            # exemption. Expand only known actually-sent IDs, then validate each
+            # receipt with the unchanged identity/literal/negation/range gates.
+            for item in [*draft['issues'], *draft.get('notes', []), *draft.get('ledger', [])]:
+                refs = item.get('fact_ids', []) if isinstance(item, dict) else []
+                if not isinstance(refs, list):
+                    continue
+                for fact_id in refs:
+                    if not isinstance(fact_id, str) or fact_id in declared:
+                        continue
+                    delivered = model_delivery.facts.get(fact_id)
+                    if delivered:
+                        draft['facts'].append(deepcopy(delivered))
+                        declared.add(fact_id)
+            for fact in draft['facts']:
+                if not isinstance(fact, dict):
+                    continue
+                delivered = model_delivery.facts.get(fact.get('fact_id'))
+                if delivered:
+                    for key in ('dimension', 'record_refs'):
+                        if key not in fact:
+                            fact[key] = deepcopy(delivered[key])
         ids, invalid_facts = [], set()
         for index, fact in enumerate(draft['facts']):
             if (not isinstance(fact, dict) or not {'fact_id', 'dimension', 'record_refs'} <= set(fact)
@@ -845,6 +928,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 continue
             path = f'facts[{index}]'
             refs, errors = [], []
+            calculation = getattr(model_delivery, 'computations', {}).get(fact['fact_id'])
             claims = [visible for claim in fact['record_refs']
                       for visible in _visible_record_claims(conn, run_id, claim, model_delivery)]
             for claim in claims:
@@ -858,6 +942,15 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                     ref, reason = None, 'ref_not_delivered_to_model'
                 if reason: errors.append(reason)
                 else: refs.append(ref)
+            if calculation:
+                # Compare resolved delivered ranges, after the unchanged receipt,
+                # identity, literal and actual-send gates. Never repair bad refs.
+                expected = model_delivery.facts[fact['fact_id']]['record_refs']
+                bound = {(r['source_ref'], r['subrange']['start'], r['subrange']['end'])
+                         for r in expected}
+                actual = {(r['source_ref'], r['start'], r['end']) for r in refs}
+                if actual != bound:
+                    errors.append('calculation_source_binding_mismatch')
             source_types = {r.get('channel') == 'supplemental_patient_data' for r in refs}
             if len(source_types) > 1: errors.append('supplement_role_mixed_fact')
             if not refs: errors.append('record_evidence_missing')
@@ -882,6 +975,9 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 'model_text_status': 'not_provided' if not supplied else 'verified' if model_text_valid else 'unverified',
                 'record_evidence_status': 'blocked' if errors else 'verified',
                 'basis_status': 'not_found', 'clinical_review_status': CLINICAL_STATUS})
+            if calculation and not errors:
+                report['facts'][-1].update(assertion=calculation['text'],
+                    source_type='platform_calculation', calculation=deepcopy(calculation))
         verified = {f['fact_id'] for f in report['facts'] if f['record_evidence_status'] == 'verified'}
         matcher, names = _drug_matcher(report['facts'])
         for index, issue in enumerate(draft['issues']):
@@ -933,7 +1029,10 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                         + '、'.join(dict.fromkeys(r['reason'] for r in basis_rejections))))
             mentions, unmatched = ([], []) if reasons else _check_prose(issue,
                 [f for f in report['facts'] if f['fact_id'] in issue['fact_ids']], refs, matcher, names,
-                computed=getattr(model_delivery, 'computed_texts', ()))
+                computed=([model_delivery.computations[fid] for fid in issue['fact_ids']
+                           if fid in getattr(model_delivery, 'computations', {}) and fid in verified]
+                          if getattr(model_delivery, 'facts_first', False)
+                          else getattr(model_delivery, 'computed_texts', ())))
             # Preserve unmatched prose for pharmacist review; only structure blocks.
             report['issues'].append({**issue, 'issue_id': f'I{index+1}', **({k: '' for k in ISSUE_FIELDS} if reasons else {}),
                 'basis_refs': refs, 'record_evidence_status': 'blocked' if reasons else 'partial' if unmatched or basis_rejections else 'verified',
@@ -1028,6 +1127,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             'incorrect_explicit_range', 'excerpt_not_literal', 'ambiguous_excerpt',
             'resolved_range_invalid', 'candidate_not_citable', 'receipt_shape_invalid',
             'fact_shape_invalid', 'issue_shape_invalid',
+            'calculation_source_binding_mismatch',
             'locator_or_quality_missing', 'record_evidence_missing',
             'supplement_role_mixed_fact', 'supplement_ref_invalid',
             'supplement_ref_not_delivered', 'supplement_range_not_delivered',
