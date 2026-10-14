@@ -1,0 +1,119 @@
+{
+  "files": [
+    {
+      "file": "src/lib/patient-records.test.ts",
+      "exit_code": 0
+    },
+    {
+      "file": "src/lib/patient-record-reading.test.ts",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/RecordStatusBanner.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/RecordProgress.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/RecordWorkspace.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/RecordFacts.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/RecordTranscript.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/RecordReader.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/RecordTableViewer.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/PatientRecordUploadPage.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/HisSourceList.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/PatientRecordsPage.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/PatientRecordDetailPage.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/RecordVersionPanel.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/RecordMergeDialog.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/PatientRecordM5BPage.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/chat/PatientRecordChat.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/chat/PatientRecordPicker.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/skill-editor/EncounterTrialApprovalPanel.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/RecordSnapshotReader.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/patient-records/RecordSearch.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/chat/PatientRecordAnswer.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/skill-run/CheckItemsReport.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/chat/PatientRecordSnapshotAnswer.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/skill-run/PatientRecordReport.items.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/skill-run/ReportSources.dom.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "file": "src/components/chat/PatientRecordSnapshotChat.dom.test.tsx",
+      "exit_code": 0
+    }
+  ],
+  "known_main_failure": {
+    "file": "src/components/skill-run/PatientRecordRun.dom.test.tsx",
+    "full_suite_exit_code": 1,
+    "isolated_rerun_exit_code": 1,
+    "reason": "expected date-only option but current main renders Asia/Shanghai date plus time; unchanged by HIS branch"
+  },
+  "RecordFacts_tests": 11
+}

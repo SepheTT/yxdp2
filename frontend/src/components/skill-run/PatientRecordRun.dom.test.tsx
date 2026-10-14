@@ -177,7 +177,7 @@ async function run() {
   render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1" }));
   await waitFor(() => assert.ok(screen.getByLabelText("选择一次就诊")));
   fireEvent.change(screen.getByLabelText("选择一次就诊"), { target: { value: "e1" } });
-  await waitFor(() => assert.ok(screen.getByRole("option", { name: "第 1 版 · 2026-10-01" })));
+  await waitFor(() => assert.ok(screen.getByRole("option", { name: /^第 1 版 · 2026-10-01( [0-2][0-9]:[0-5][0-9])?$/ })));
   fireEvent.change(screen.getByLabelText("病历版本"), { target: { value: "v1" } });
   await addSupplement();
   const secondary = await submit();
