@@ -5,6 +5,7 @@ import logging
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
+from threading import Lock
 
 import psycopg
 from psycopg.rows import dict_row
@@ -15,6 +16,7 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 _pool: ConnectionPool | None = None
+_pool_lock = Lock()
 RUN_SIDE_LOCK_WAIT_MS = 1000
 
 
@@ -39,38 +41,39 @@ def loads_json(value: Any, default: Any) -> Any:
 
 
 def init_pool() -> ConnectionPool:
-    """Create the global connection pool. Call once at startup."""
+    """Initialize the process pool once, including concurrent lazy callers."""
     global _pool
-    settings = get_settings()
-    _pool = ConnectionPool(
-        conninfo=settings.pg_dsn,
-        min_size=settings.pg_pool_min_size,
-        max_size=settings.pg_pool_max_size,
-        kwargs={"row_factory": dict_row},
-    )
-    logger.info(
-        "PG connection pool initialized (min=%d, max=%d)",
-        settings.pg_pool_min_size,
-        settings.pg_pool_max_size,
-    )
-    return _pool
+    with _pool_lock:
+        if _pool is not None:
+            return _pool
+        settings = get_settings()
+        _pool = ConnectionPool(
+            conninfo=settings.pg_dsn,
+            min_size=settings.pg_pool_min_size,
+            max_size=settings.pg_pool_max_size,
+            kwargs={"row_factory": dict_row},
+        )
+        logger.info(
+            "PG connection pool initialized (min=%d, max=%d)",
+            settings.pg_pool_min_size,
+            settings.pg_pool_max_size,
+        )
+        return _pool
 
 
 def get_pool() -> ConnectionPool:
     """Return the global pool, creating it if needed."""
-    global _pool
-    if _pool is None:
-        init_pool()
-    return _pool  # type: ignore[return-value]
+    return init_pool()
 
 
 def close_pool() -> None:
     """Close the global pool. Call on shutdown."""
     global _pool
-    if _pool is not None:
-        _pool.close()
-        _pool = None
-        logger.info("PG connection pool closed")
+    with _pool_lock:
+        if _pool is not None:
+            _pool.close()
+            _pool = None
+            logger.info("PG connection pool closed")
 
 
 def init_db() -> None:

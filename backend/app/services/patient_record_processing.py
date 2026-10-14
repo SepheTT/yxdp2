@@ -9,7 +9,6 @@ import asyncio
 from dataclasses import asdict
 import hashlib
 import json
-import multiprocessing
 import os
 from pathlib import Path
 import tempfile
@@ -27,6 +26,8 @@ from app.services.patient_record_identity import _setting
 QUEUE = 'arq:patient_record_parse'
 LEASE_SECONDS = 960
 JOB_SECONDS = 900
+from app.services import patient_record_job_process as jobs
+
 MAX_RETRIES = 2
 TERMINAL = ('success', 'low_confidence', 'suspected_blank', 'failed')
 SUCCESS = TERMINAL[:3]
@@ -107,30 +108,54 @@ def backfill_missing_parse_runs(conn, limit=5):
             schedule_parse(conn, row['version_id'], total)
 
 
-def pending_batches():
+def pending_parse_versions(*, after=''):
+    with jobs.dispatch_connection(get_conn) as conn:
+        return jobs.scan(conn,"""SELECT v.version_id FROM encounter_versions v
+            JOIN documents d ON d.document_id=v.document_id AND d.owner_kind='encounter'
+            JOIN files f ON f.file_id=v.file_id AND f.source_channel='patient_record_upload'
+            WHERE v.parse_run_id IS NULL AND v.status='active'""",key='version_id',after=after)
+
+
+def prepare_parse_version(version_id):
     with get_conn() as conn:
-        backfill_missing_parse_runs(conn)
-        expired = fetch_all(conn, """SELECT * FROM patient_record_parse_batches
-            WHERE status='running' AND lease_until < %s""", (time.time(),))
-        for job in expired:
-            fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(job['parse_run_id'],))
-            job = fetch_one(conn,"SELECT * FROM patient_record_parse_batches WHERE batch_id=%s AND status='running' AND lease_until<%s FOR UPDATE",(job['batch_id'],time.time()))
-            if not job:
-                continue
-            exhausted = job['deliveries'] >= 3
-            execute(conn, """UPDATE patient_record_parse_batches SET status=%s,lease_token=NULL,
-                available_at=0,updated_at=%s WHERE batch_id=%s""",
-                ('done' if exhausted else 'pending',utc_now_iso(),job['batch_id']))
-            for n in json.loads(job['pages_json']):
-                execute(conn, """UPDATE document_parse_pages SET status=%s,failure_reason=%s,
-                    quality_grade=%s,updated_at=%s WHERE parse_run_id=%s AND page_no=%s AND status='running'""",
-                    ('failed' if exhausted else 'pending', '处理进程反复中断或超时，请重试' if exhausted else None,
-                     '识别失败' if exhausted else None, utc_now_iso(),job['parse_run_id'],n))
-            _refresh_run(conn, job['parse_run_id'])
-        rows = fetch_all(conn, """SELECT batch_id FROM patient_record_parse_batches
-            WHERE status='pending' AND available_at <= %s ORDER BY available_at,batch_id LIMIT 100""", (time.time(),))
+        row=fetch_one(conn,"""SELECT v.version_id,f.* FROM encounter_versions v
+            JOIN documents d ON d.document_id=v.document_id AND d.owner_kind='encounter'
+            JOIN files f ON f.file_id=v.file_id AND f.source_channel='patient_record_upload'
+            WHERE v.version_id=%s AND v.parse_run_id IS NULL AND v.status='active'
+            FOR UPDATE OF v SKIP LOCKED""",(version_id,))
+        if not row: return
+        with fitz.open(str(require_local_path(row))) as pdf:
+            total=len(pdf)
+        if total>0: schedule_parse(conn,version_id,total)
         conn.commit()
-        return rows
+
+
+async def run_schedule_parse(ctx,version_id):
+    await jobs.run_child(prepare_parse_version,(version_id,),seconds=ctx.get('record_job_seconds',JOB_SECONDS))
+
+
+def pending_batches(*, after=''):
+    with jobs.dispatch_connection(get_conn) as conn:
+        return jobs.scan(conn,"""SELECT batch_id FROM patient_record_parse_batches
+            WHERE (status='pending' AND available_at<=%s) OR (status='running' AND lease_until<%s)""",
+            (time.time(),time.time()),key='batch_id',after=after,limit=jobs.JOB_LIMIT)
+
+
+def recover_batch(conn, batch_id):
+    job=fetch_one(conn,"""SELECT * FROM patient_record_parse_batches WHERE batch_id=%s
+        AND status='running' AND lease_until<%s FOR UPDATE SKIP LOCKED""",(batch_id,time.time()))
+    if not job: return
+    exhausted=job['deliveries']>=3
+    execute(conn,"""UPDATE patient_record_parse_batches SET status=%s,lease_token=NULL,
+        available_at=0,updated_at=%s WHERE batch_id=%s""",
+        ('done' if exhausted else 'pending',utc_now_iso(),batch_id))
+    for n in json.loads(job['pages_json']):
+        execute(conn,"""UPDATE document_parse_pages SET status=%s,failure_reason=%s,
+            quality_grade=%s,updated_at=%s WHERE parse_run_id=%s AND page_no=%s AND status='running'""",
+            ('failed' if exhausted else 'pending','处理进程反复中断或超时，请重试' if exhausted else None,
+             '识别失败' if exhausted else None,utc_now_iso(),job['parse_run_id'],n))
+    _refresh_run(conn,job['parse_run_id'])
+    conn.commit()
 
 
 def claim_batch(batch_id):
@@ -138,7 +163,9 @@ def claim_batch(batch_id):
         initial = fetch_one(conn,'SELECT parse_run_id FROM patient_record_parse_batches WHERE batch_id=%s',(batch_id,))
         if not initial:
             return None
-        fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(initial['parse_run_id'],))
+        locked=fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE SKIP LOCKED',(initial['parse_run_id'],))
+        if not locked: return None
+        recover_batch(conn,batch_id)
         job = fetch_one(conn, """UPDATE patient_record_parse_batches SET status='running',lease_token=%s,
             lease_until=%s,deliveries=deliveries+1,updated_at=%s
             WHERE batch_id=%s AND status='pending' AND available_at<=%s RETURNING *""",
@@ -372,35 +399,17 @@ def process_batch(batch_id):
 
 
 async def run_batch(ctx,batch_id):
-    # A timed-out thread keeps consuming OCR/concurrency. A child process can be
-    # stopped at the per-batch deadline; the DB lease recovers its unpublished work.
-    process = multiprocessing.get_context('spawn').Process(target=process_batch,args=(batch_id,))
-    process.start()
-    try:
-        while process.is_alive():
-            await asyncio.sleep(.25)
-        if process.exitcode:
-            raise RuntimeError('PATIENT_RECORD_BATCH_PROCESS_FAILED')
-    finally:
-        if process.is_alive():
-            process.terminate()
-        await asyncio.to_thread(process.join,5)
-        if process.is_alive():
-            process.kill()
-            await asyncio.to_thread(process.join)
-        process.close()
+    await jobs.run_child(process_batch,(batch_id,),seconds=ctx.get('record_job_seconds',JOB_SECONDS))
 
 
 async def dispatch_batches(ctx):
     from psycopg.errors import UndefinedTable
     try:
-        jobs=await asyncio.to_thread(pending_batches)
-    except UndefinedTable:
-        # Backend owns schema creation; the next cron tick will retry.
-        return
-    for job in jobs:
-        await ctx['redis'].enqueue_job('run_batch',job['batch_id'],_queue_name=QUEUE,
-                                       _job_id='patient-parse:'+job['batch_id'])
+        await jobs.enqueue_scan(ctx,pending_parse_versions,cursor='parse_versions_after',key='version_id',
+            function='run_schedule_parse',queue=QUEUE,prefix='patient-parse-schedule:')
+        await jobs.enqueue_scan(ctx,pending_batches,cursor='parse_batches_after',key='batch_id',
+            function='run_batch',queue=QUEUE,prefix='patient-parse:')
+    except UndefinedTable: return
 
 
 def bound_run(conn,version,requested=None):

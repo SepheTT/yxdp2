@@ -31,6 +31,7 @@ from app.core.storage import (
     StorageKeyError,
     build_file_storage_key,
     get_storage,
+    normalize_storage_key,
     require_local_path,
 )
 
@@ -602,41 +603,60 @@ def register_copied_file(
         raise
 
     now = utc_now_iso()
-    sha256 = sha256_hash.hexdigest()
     try:
-        execute(
-            conn,
-            """
-            INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes,
-                              uploaded_by, created_at,
-                              storage_backend, storage_key, storage_status, storage_last_checked_at,
-                              visibility_scope, owner_user_id, folder_id,
-                              source_channel, lifecycle_status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                file_id,
-                original_name,
-                str(final_path),
-                sha256,
-                total_size,
-                user_id,
-                now,
-                STORAGE_BACKEND_LOCAL,
-                storage_key,
-                STORAGE_STATUS_AVAILABLE,
-                now,
-                visibility_scope,
-                effective_owner,
-                folder_id,
-                source_channel,
-                "active",
-            ),
+        return register_stored_file(
+            conn, file_id=file_id, storage_key=storage_key, original_name=original_name,
+            file_sha256=sha256_hash.hexdigest(), file_size_bytes=total_size,
+            user_id=user_id, source_channel=source_channel, visibility_scope=visibility_scope,
+            owner_user_id=effective_owner, folder_id=folder_id, created_at=now,
+            storage_last_checked_at=now,
         )
     except Exception:
         _cleanup_file(final_path)
         raise
 
+
+def register_stored_file(
+    conn,
+    *,
+    file_id: str,
+    storage_key: str,
+    original_name: str,
+    file_sha256: str,
+    file_size_bytes: int,
+    user_id: str,
+    source_channel: str,
+    created_at: str,
+    visibility_scope: str = "user",
+    owner_user_id: Optional[str] = None,
+    folder_id: Optional[str] = None,
+    storage_last_checked_at: Optional[str] = None,
+) -> dict[str, Any]:
+    """Register already persisted bytes through the same storage-key write path.
+
+    The caller owns atomic persistence and rollback cleanup; this helper neither
+    copies bytes nor commits the enclosing business transaction.
+    """
+    storage_key = normalize_storage_key(storage_key)
+    final_path = get_storage().local_path(storage_key)
+    effective_owner = owner_user_id or user_id
+    execute(
+        conn,
+        """
+        INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes,
+                          uploaded_by, created_at,
+                          storage_backend, storage_key, storage_status, storage_last_checked_at,
+                          visibility_scope, owner_user_id, folder_id,
+                          source_channel, lifecycle_status)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            file_id, original_name, str(final_path), file_sha256, file_size_bytes,
+            user_id, created_at, STORAGE_BACKEND_LOCAL, storage_key, STORAGE_STATUS_AVAILABLE,
+            storage_last_checked_at, visibility_scope, effective_owner, folder_id, source_channel,
+            "active",
+        ),
+    )
     return {
         "file_id": file_id,
         "original_name": original_name,
@@ -644,9 +664,9 @@ def register_copied_file(
         "storage_backend": STORAGE_BACKEND_LOCAL,
         "storage_key": storage_key,
         "storage_status": STORAGE_STATUS_AVAILABLE,
-        "storage_last_checked_at": now,
-        "file_sha256": sha256,
-        "file_size_bytes": total_size,
+        "storage_last_checked_at": storage_last_checked_at,
+        "file_sha256": file_sha256,
+        "file_size_bytes": file_size_bytes,
         "visibility_scope": visibility_scope,
         "owner_user_id": effective_owner,
         "folder_id": folder_id,
