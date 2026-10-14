@@ -197,9 +197,10 @@ export function VocabularyImportExport({
           <DialogHeader>
             <DialogTitle>导入医院词库</DialogTitle>
             <DialogDescription>
-              先导出文件，沿用原表头填写；含义标识决定对应含义。一次最多2000行、2MB。CSV请用UTF-8编码。导入只保存草稿，发布后才生效。
+              下载模板后沿用表头填写；从下方“可填写的含义”中复制含义标识，系统按这个编号识别对应的用药频次或给药途径。一次最多2000行、2MB。CSV请用UTF-8编码。导入只保存草稿，发布后才生效。
             </DialogDescription>
           </DialogHeader>
+          <Button variant="outline" disabled={busy} onClick={() => void run(async () => download(await exportVocabulary(detail.scope_id, "xlsx", true), "用药写法导入模板.xlsx"))}>下载导入模板</Button>
           <p>
             状态填“已启用”或“已停用”，允许覆盖公共写法填“是”或“否”，依据必填。标准含义不能修改；冲突默认保留现有。
           </p>

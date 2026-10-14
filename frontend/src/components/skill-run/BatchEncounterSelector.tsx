@@ -1,4 +1,5 @@
 "use client";
+import { localTime } from "@/lib/local-time";
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -65,7 +66,7 @@ export function BatchEncounterSelector({ value, onChange }: { value: BatchResour
           ? `第 ${(versions[item.encounter_id] || []).find((v) => v.version_id === item.version_id)!.upload_sequence} 版`
           : item.version_id}</option>
         {(versions[item.encounter_id] || []).filter((v) => v.version_id !== item.version_id).map((v) =>
-          <option key={v.version_id} value={v.version_id}>第 {v.upload_sequence} 版 · {v.created_at}</option>)}
+          <option key={v.version_id} value={v.version_id}>第 {v.upload_sequence} 版 · {localTime(v.created_at)}</option>)}
       </select>
       <Button type="button" size="sm" variant="ghost" onClick={() => onChange(value.filter((v) => v.encounter_id !== item.encounter_id))}>移除</Button>
     </div>)}

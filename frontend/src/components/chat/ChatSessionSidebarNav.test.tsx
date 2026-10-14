@@ -176,6 +176,7 @@ async function main() {
   assert.ok(view.getByRole("link", { name: /病例\s*复盘/ }));
   assert.equal((view.getByRole("link", { name: /病例\s*复盘/ }).textContent?.match(/(?:\d{4}\/)?\d{1,2}\/\d{1,2}\s+\d{2}:\d{2}(?::\d{2})?/g) ?? []).length, 1, "搜索结果只显示一处时间");
   assert.ok(view.getByText("搜索全部可见任务的标题和消息，最多显示 50 条。"));
+  assert.ok(view.getByText("搜索结果（1）"));
   assert.equal(view.queryByText("资料整理"), null);
 
   fireEvent.change(view.getByRole("searchbox", { name: "搜索任务" }), {
@@ -241,7 +242,7 @@ async function main() {
   assert.match(source, /className="whitespace-nowrap text-red-600/);
   assert.match(
     source,
-    /<span>最近任务<\/span>\s*<DropdownMenu modal=\{false\}>/,
+    /搜索结果（\$\{filteredSessions.length\}）/,
   );
 
   console.log("ChatSessionSidebarNav tests passed");

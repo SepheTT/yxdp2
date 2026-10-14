@@ -28,5 +28,6 @@ export function refreshNotice(result: PatientRecordRefresh): string {
   }).formatToParts(date);
   const part = (type: string) => parts.find(p => p.type === type)?.value;
   const time = parts.length ? `${part('month')}月${part('day')}日${part('hour')}时${part('minute')}分` : '原读取时间';
-  return `未能刷新院内数据，本次使用 ${time}读取的版本`;
+  const reason = result.reason === "owner_required" ? "当前账号可查阅这份病历，但只有原导入账号能刷新院内数据。" : "院内数据暂时无法重读，请稍后重试或联系管理员。";
+  return `未能刷新院内数据，本次使用 ${time}读取的版本。${reason}`;
 }

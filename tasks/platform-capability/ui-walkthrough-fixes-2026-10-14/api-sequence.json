@@ -1,0 +1,1518 @@
+[
+  {
+    "t": 0.228,
+    "kind": "created",
+    "session_id": "838b07c4-cd74-4a98-9dd1-6a094215e140",
+    "version_id": "7e68b798-26d6-4bb7-a74d-20d61f598da9",
+    "revision": 1
+  },
+  {
+    "t": 0.235,
+    "kind": "prerun-refresh",
+    "status": "failed"
+  },
+  {
+    "t": 0.403,
+    "kind": "POST-response",
+    "status": 200
+  },
+  {
+    "t": 0.407,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 0,
+    "label": "已接受",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 0.909,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 0,
+    "label": "已接受",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 1.425,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 0,
+    "label": "已接受",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 1.747,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "已接受",
+    "has_answer": false
+  },
+  {
+    "t": 1.931,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 0,
+    "label": "已接受",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 2.435,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 2.943,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 3.362,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "读取本版病历",
+    "has_answer": false
+  },
+  {
+    "t": 3.469,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 3.98,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 4.484,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 4.881,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "读取本版病历",
+    "has_answer": false
+  },
+  {
+    "t": 4.99,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 5.495,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 5.999,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 6.401,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "读取本版病历",
+    "has_answer": false
+  },
+  {
+    "t": 6.514,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 7.022,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 7.531,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 7.921,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "读取本版病历",
+    "has_answer": false
+  },
+  {
+    "t": 8.035,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 8.542,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 9.058,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 9.467,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "读取本版病历",
+    "has_answer": false
+  },
+  {
+    "t": 9.561,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 10.077,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 10.585,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 11.02,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "读取本版病历",
+    "has_answer": false
+  },
+  {
+    "t": 11.097,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 11.631,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 12.172,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 12.749,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 0,
+    "read_count": null
+  },
+  {
+    "t": 12.751,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "读取本版病历",
+    "has_answer": false
+  },
+  {
+    "t": 13.923,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 14.273,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "生成回答中",
+    "has_answer": false
+  },
+  {
+    "t": 14.43,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 14.949,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 15.453,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 15.786,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "生成回答中",
+    "has_answer": false
+  },
+  {
+    "t": 15.957,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 16.47,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 16.986,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 17.312,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "生成回答中",
+    "has_answer": false
+  },
+  {
+    "t": 17.494,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 18.004,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 18.516,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 18.851,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "生成回答中",
+    "has_answer": false
+  },
+  {
+    "t": 19.021,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 19.53,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 20.044,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "开始补充检索与读取",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 20.395,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "开始补充检索与读取",
+    "has_answer": false
+  },
+  {
+    "t": 20.555,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "开始补充检索与读取",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 21.067,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "开始补充检索与读取",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 21.586,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "开始补充检索与读取",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 21.937,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "开始补充检索与读取",
+    "has_answer": false
+  },
+  {
+    "t": 22.12,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 22.641,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 23.181,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 23.551,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "读取本版病历",
+    "has_answer": false
+  },
+  {
+    "t": 23.728,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 24.257,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 24.796,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 25.123,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "读取本版病历",
+    "has_answer": false
+  },
+  {
+    "t": 25.318,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "读取本版病历",
+    "calls": 1,
+    "read_count": null
+  },
+  {
+    "t": 26.225,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 26.766,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "生成回答中",
+    "has_answer": false
+  },
+  {
+    "t": 26.771,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 27.283,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 27.789,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 28.379,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 28.384,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "生成回答中",
+    "has_answer": false
+  },
+  {
+    "t": 28.889,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 29.728,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 30.461,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "生成回答中",
+    "has_answer": false
+  },
+  {
+    "t": 30.481,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "生成回答中",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 31.993,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 32.038,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 32.531,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 33.073,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 33.598,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 33.6,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 34.132,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 34.694,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 35.208,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 35.222,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 35.75,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 36.285,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 36.757,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 36.81,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 37.385,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 37.904,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 38.506,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 38.51,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 39.028,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 39.562,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 40.118,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 40.128,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 40.702,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 41.371,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 41.892,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 41.899,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 42.409,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 42.937,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 43.825,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 43.847,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 44.338,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 44.868,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 45.412,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 45.424,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 45.97,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 46.491,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 47.016,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 47.02,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 47.574,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 48.086,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 48.56,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 48.597,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 49.134,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 49.75,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 50.905,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 50.918,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 51.457,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 52.001,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 52.542,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 52.545,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 53.136,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 53.651,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 54.201,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 54.209,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 54.786,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 55.309,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 55.883,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 55.886,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 56.434,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 57.055,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 57.54,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 57.661,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 58.343,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 58.92,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 59.375,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 59.467,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 59.983,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 60.502,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 61.208,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 61.402,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 61.729,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 62.296,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 62.841,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 63.044,
+    "kind": "poll-run",
+    "status": "running",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": false
+  },
+  {
+    "t": 63.496,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 63.998,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 65.877,
+    "kind": "stream-progress",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "step": 1,
+    "label": "校验来源与准备发布",
+    "calls": 2,
+    "read_count": null
+  },
+  {
+    "t": 67.083,
+    "kind": "poll-run",
+    "status": "partial",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "label": "校验来源与准备发布",
+    "has_answer": true
+  },
+  {
+    "t": 67.173,
+    "kind": "terminal-history",
+    "roles": [
+      "user",
+      "assistant"
+    ],
+    "statuses": [
+      null,
+      "partial"
+    ]
+  },
+  {
+    "t": 75.985,
+    "kind": "stream-result",
+    "qa_run_id": "1b0a9d40-4128-4aa5-babd-e2585153bf17",
+    "message_id": "ce52278a-414b-4b7d-b9b8-29506f644b8a",
+    "status": "partial",
+    "has_answer": true
+  },
+  {
+    "t": 75.992,
+    "kind": "stream-finish",
+    "payload": {
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 0,
+        "completionTokens": 0
+      }
+    }
+  },
+  {
+    "t": 76.003,
+    "kind": "stream-EOF"
+  },
+  {
+    "t": 76.131,
+    "kind": "final-history",
+    "roles": [
+      "user",
+      "assistant"
+    ],
+    "statuses": [
+      null,
+      "partial"
+    ]
+  }
+]

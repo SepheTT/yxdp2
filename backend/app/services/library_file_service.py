@@ -1044,11 +1044,25 @@ def check_file_delete(conn, *, file_id: str, user_id: str, is_admin: bool = Fals
     return row
 
 
+def file_delete_reference_advice(blockers):
+    kinds = {item['reference_type'] for item in blockers}
+    advice = []
+    if kinds & {'version_attachment', 'basis_material', 'version_knowledge_scope'}:
+        advice.append('能力版本保留此文件作为版本依据，修改当前版本不会解除旧版引用；请保留文件，确需清理时联系管理员核查版本引用。')
+    if kinds & {'knowledge_source', 'sample', 'data_source'}:
+        advice.append('请到引用它的能力中更换依据或移除绑定；仍有版本引用时需保留文件。')
+    if 'running_binding_snapshot' in kinds:
+        advice.append('请等待引用此文件的运行结束后重试。')
+    if 'content_managed_asset' in kinds:
+        advice.append('受管资产请通过内容发布管理处理。')
+    return ''.join(advice)
+
+
 class FileDeleteReferenced(ValueError):
     def __init__(self, references):
         super().__init__("FILE_REFERENCED")
         reasons = [item["reason"] for item in references["delete_blockers"]]
-        self.detail = dict(code="FILE_REFERENCED", message="；".join(reasons) + "。请先解除引用（到能力中更换依据或移除绑定）；受管资产请通过内容发布管理。",
+        self.detail = dict(code="FILE_REFERENCED", message="；".join(reasons) + "。" + file_delete_reference_advice(references["delete_blockers"]),
                            **references)
 
 
@@ -1166,7 +1180,7 @@ def _file_capability_references(conn, *, file_id, user_id, is_admin=False, curre
             visible_cache[sid] = skill if visible else None
         skill = visible_cache[sid]
         if skill:
-            blockers.append(dict(reference_type=kind, skill_name=skill["skill_name"], count=1,
+            blockers.append(dict(reference_type=kind, skill_id=sid, skill_name=skill["skill_name"], count=1,
                                  reason=f'被能力“{skill["skill_name"]}”引用（{labels[kind]}）'))
         else:
             hidden.setdefault(kind, set()).add(sid)

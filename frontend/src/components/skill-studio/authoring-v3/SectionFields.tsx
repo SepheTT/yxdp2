@@ -30,7 +30,7 @@ export function SectionFields({ form, onChange, basis, checks, disabled, stepsSl
   }
   return <>
     {sections.map((section, index) => section.key === "steps" && stepsSlot ? <div key={section.key} className="min-w-0 space-y-4">
-      <div className="flex justify-end"><Button size="sm" variant="ghost" onClick={() => setExample("steps")} aria-label="流程步骤看例子">看例子 · 各步做什么与交接</Button></div>
+      <div className="flex items-center justify-between"><h2 className="text-base font-semibold"><span className="mr-2 text-xs text-muted-foreground">{String(index + 1).padStart(2, "0")}</span>{section.title}</h2><Button size="sm" variant="ghost" onClick={() => setExample("steps")} aria-label="流程步骤看例子">看例子 · 各步做什么与交接</Button></div>
       {stepsSlot}
     </div> : <Card key={section.key} className="min-w-0">
       <CardHeader>

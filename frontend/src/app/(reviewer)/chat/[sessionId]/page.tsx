@@ -18,6 +18,7 @@ import {
   type ChatSession,
   type SkillItem,
 } from "@/lib/api";
+import { ChatLoadError } from "@/components/chat/ChatLoadError";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RunProgressState } from "@/lib/run-progress";
 import { filterActivePublishedSkills } from "@/lib/skills";
@@ -187,9 +188,7 @@ export default function ChatSessionPage() {
 
   if (loadError) {
     return (
-      <div className="flex items-center justify-center h-full text-danger-fg">
-        {loadError}
-      </div>
+      <ChatLoadError message={loadError} />
     );
   }
 

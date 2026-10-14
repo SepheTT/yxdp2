@@ -1,4 +1,5 @@
 "use client";
+import { localTime } from "@/lib/local-time";
 
 // 运行诊断（只读）：按 run id 查看脱敏后的执行路径、配置摘要和失败分类。
 // 本页不提供重跑、取消、修复、队列管理等操作。
@@ -94,7 +95,7 @@ function SummaryBanner({ report }: { report: RuntimeDiagnosticReport }) {
         </div>
         <p className="text-sm opacity-90">{report.diagnosis.summary}</p>
         <p className="text-xs opacity-80">
-          run_family={report.run_family} · 生成时间 {report.created_at}
+          run_family={report.run_family} · 生成时间 {localTime(report.created_at)}
         </p>
       </div>
     </div>
