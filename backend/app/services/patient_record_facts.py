@@ -43,6 +43,9 @@ REASONS = {
     'MODEL_OUTPUT_TRUNCATED':'模型输出达到长度上限或结构化参数不完整',
     'MODEL_OUTPUT_MALFORMED':'模型返回的结构格式错误',
     'FACT_WORKER_INTERRUPTED':'整理进程中断',
+    'HIS_SUPPLEMENT_ENVIRONMENT_FAILED':'文书补充遇到配置或传输故障，保留当前事实并有限重试',
+    'HIS_SUPPLEMENT_RETRY_EXHAUSTED':'文书补充配置或传输故障已达重试上限，请检查运行配置或网络',
+    'HIS_SUPPLEMENT_BUDGET_EXHAUSTED':'文书补充已达累计调用或处理时间上限',
     'PAGE_PARSE_FAILED':'来源页未能完成识别',
     'SOURCE_UNREADABLE':'来源区域没有可用文字',
     'FORBIDDEN_MODEL_CONFIGURATION':'模型配置命中禁用规则',
@@ -131,6 +134,9 @@ def combination_groups(atoms):
             opened=None
 
 def build_work(snapshot):
+    if snapshot.get('narrative_supplement'):
+        from app.services.patient_record_his_supplement import build_work as supplement_work
+        return supplement_work(snapshot)
     if snapshot.get('source_kind')=='mda_medcase':
         from app.services.patient_record_his_mapping import build_work as build_his_work
         return build_his_work(snapshot)
@@ -862,8 +868,12 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK,*,correctio
     refs={'u'+str(i):a for i,a in enumerate(atoms,1)}
     from app.services.patient_record_fact_items import enumerate_items
     dimensions=dict(FACT_GROUPS).get(task)
+    selected=atoms[0].get('narrative_dimensions') if atoms else None
+    if selected is not None:
+        dimensions=tuple(d for d in dimensions or SCHEMAS if d in selected)
     from app.services.patient_record_fact_assembly import source_groups
-    data=_model(task,{'source_groups':source_groups(refs),'units':[{'ref':ref,'text':a['text'],
+    data=_model(task,{**({'allowed_dimensions':list(dimensions)} if selected is not None else {}),
+        'source_groups':source_groups(refs),'units':[{'ref':ref,'text':a['text'],
         'document_type':a['document_type'],'header':a.get('header_columns',[]),
         'report_fields':a.get('report_fields',{}),
         'source_items':[{'dimension':i['dimension'],'fields':i['fields'],
@@ -1335,8 +1345,18 @@ def _table(work,cache,version,policy,call,audits):
     return {'facts':facts,'outcomes':outcomes}
 
 def _grouped(work,cache,version,policy,call):
-    results=[(dimensions,advance(work,cache,version,policy,call,_task=task))
-             for task,dimensions in FACT_GROUPS]
+    groups=[(task,tuple(d for d in dimensions if d in work.get('narrative_dimensions',dimensions)))
+            for task,dimensions in FACT_GROUPS]
+    results=[]
+    for task,dimensions in groups:
+        if not dimensions:continue
+        saved=work.get('_narrative_group_results',{})
+        result=saved.get(task)
+        if result is None:
+            result=advance(work,cache,version,policy,call,_task=task)
+            checkpoint=work.get('_narrative_group_checkpoint')
+            if checkpoint:checkpoint(task,result)
+        results.append((dimensions,result))
     outcomes=[]
     for index,a in enumerate(work['atoms']):
         receipts=[(dims,result['outcomes'][index]) for dims,result in results]
@@ -1377,7 +1397,10 @@ def advance(work,cache,version,policy,call,*,_task=None):
     result=_advance_with_recovery(work,cache,version,policy,call,_task=_task)
     if work['kind'] in {'text','table'} and not (work['kind']=='text' and _task is None):
         from app.services.patient_record_fact_items import check_items
-        result=check_items(work,result,dict(FACT_GROUPS).get(_task))
+        dimensions=dict(FACT_GROUPS).get(_task)
+        if dimensions and 'narrative_dimensions' in work:
+            dimensions=tuple(d for d in dimensions if d in work['narrative_dimensions'])
+        result=check_items(work,result,dimensions)
     return result
 
 

@@ -328,6 +328,8 @@ export function patientRecordError(error: unknown): string {
     typeof error === "object" && error !== null && "status" in error ? Number(error.status) : 0;
   const detail =
     typeof error === "object" && error !== null && "detail" in error ? String(error.detail) : "";
+  if (detail.includes("patient_record_initial_delivery_target_exceeded"))
+    return "本次用药条目较多，改为编号索引后仍超出读取容量。请按具体药名或药类拆开提问。";
   if (status === 409) return "内容已被更新，请刷新后重试";
   if (status === 403) return "没有权限执行此操作";
   if (status === 404) return "病历或原件未找到，请返回列表刷新";

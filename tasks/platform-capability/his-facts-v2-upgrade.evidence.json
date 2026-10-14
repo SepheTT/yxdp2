@@ -1,0 +1,627 @@
+{
+  "version_id": "7e68b798-26d6-4bb7-a74d-20d61f598da9",
+  "case_label": "H2000",
+  "mapping_version": "mda-structured-facts/v2",
+  "measurement": "existing_version_single_serial_child_rebuild_no_import",
+  "before": {
+    "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+    "status": "published",
+    "current_generation": "219c9ae39fb540b399cb9c3af9016bb9",
+    "mapping_version": "mda-medication-treatment/v1",
+    "ruleset": "patient_record_facts/34",
+    "attempts": 0,
+    "dimensions": {
+      "basic_info": 92,
+      "diagnosis": 20,
+      "exam_report": 4,
+      "lab_result": 1,
+      "medication_order": 77,
+      "vital_sign": 11
+    },
+    "allergy_records": 1,
+    "weight_records": 0,
+    "height_records": 0,
+    "details": 173,
+    "fingerprint": {
+      "facts_hash": "c6e3b461409e9203e591c2152f08b3c7",
+      "sources_hash": "7f8108310cfbc2418069493a853fb77e"
+    },
+    "snapshot_sha256": "1036931f1527d6c71eb94c4cb95c032c73d82531fdc1c03d1b5361a58145d8cb",
+    "version_revision": 2,
+    "source_metadata_sha256": "9929a4e38df6e5c76a5b75c6a38181748293bf8386be80ab8d2f6ab97f6c14a0",
+    "consumers": {
+      "run_bindings": 4,
+      "qa_contexts": 146,
+      "chat_bindings": 12,
+      "sha256": "fbe2c771685c84900ec6f842dbb4d974143e583b9b6c6cb4df95f59e81935029"
+    },
+    "coverage": {
+      "model_calls": null,
+      "uncovered": 0,
+      "expected_detail_count": 173,
+      "accounted_details": 173
+    },
+    "pinned_medication_facts": 77,
+    "provenance": {
+      "sources": 221,
+      "field_bindings": 350,
+      "validated": true,
+      "immutable_original_units_manifest_directory_verified": true
+    }
+  },
+  "candidates_before": {
+    "count": 1,
+    "unit_count": 173,
+    "unit_counts": [
+      173
+    ],
+    "target_candidate": true
+  },
+  "dispatch": {
+    "scan_limit": 10,
+    "generation_limit": 100,
+    "target_captured": true,
+    "seconds": 0.060943,
+    "queue": "in_memory_capture_no_redis_enqueue"
+  },
+  "rebuild_wall_seconds": 1.022956,
+  "child": {
+    "seconds": 0.168824,
+    "peak_rss_mib": 114.125
+  },
+  "script_peak_rss_mib": 132.078,
+  "max_child_rss_mib": 114.469,
+  "after": {
+    "generation_id": "8801702554dc4058b421b2db9c042a8e",
+    "status": "published",
+    "current_generation": "8801702554dc4058b421b2db9c042a8e",
+    "mapping_version": "mda-structured-facts/v2",
+    "ruleset": "patient_record_facts/34",
+    "attempts": 1,
+    "dimensions": {
+      "basic_info": 19,
+      "diagnosis": 9,
+      "medication_order": 49
+    },
+    "allergy_records": 1,
+    "weight_records": 0,
+    "height_records": 0,
+    "details": 173,
+    "fingerprint": {
+      "facts_hash": "bd781845521048acf4dc61f1f484154c",
+      "sources_hash": "02c7fa7b65e46f99139bda48ce6156f1"
+    },
+    "snapshot_sha256": "12df3c46a34fd806051e03c9abe87d44303f0fd815e231e99a70b064504f0d36",
+    "version_revision": 2,
+    "source_metadata_sha256": "9929a4e38df6e5c76a5b75c6a38181748293bf8386be80ab8d2f6ab97f6c14a0",
+    "consumers": {
+      "run_bindings": 4,
+      "qa_contexts": 146,
+      "chat_bindings": 12,
+      "sha256": "fbe2c771685c84900ec6f842dbb4d974143e583b9b6c6cb4df95f59e81935029"
+    },
+    "coverage": {
+      "model_calls": 0,
+      "uncovered": 0,
+      "expected_detail_count": 173,
+      "accounted_details": 173
+    },
+    "pinned_medication_facts": 49,
+    "provenance": {
+      "sources": 98,
+      "field_bindings": 510,
+      "validated": true,
+      "immutable_original_units_manifest_directory_verified": true
+    },
+    "temporary_duplicates": 21,
+    "missing_sections": {
+      "lab_result": "missing",
+      "procedure": "missing",
+      "weight": "missing"
+    }
+  },
+  "old_after": {
+    "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+    "status": "superseded",
+    "current_generation": "8801702554dc4058b421b2db9c042a8e",
+    "mapping_version": "mda-medication-treatment/v1",
+    "ruleset": "patient_record_facts/34",
+    "attempts": 0,
+    "dimensions": {
+      "basic_info": 92,
+      "diagnosis": 20,
+      "exam_report": 4,
+      "lab_result": 1,
+      "medication_order": 77,
+      "vital_sign": 11
+    },
+    "allergy_records": 1,
+    "weight_records": 0,
+    "height_records": 0,
+    "details": 173,
+    "fingerprint": {
+      "facts_hash": "c6e3b461409e9203e591c2152f08b3c7",
+      "sources_hash": "7f8108310cfbc2418069493a853fb77e"
+    },
+    "snapshot_sha256": "1036931f1527d6c71eb94c4cb95c032c73d82531fdc1c03d1b5361a58145d8cb",
+    "version_revision": 2,
+    "source_metadata_sha256": "9929a4e38df6e5c76a5b75c6a38181748293bf8386be80ab8d2f6ab97f6c14a0",
+    "consumers": {
+      "run_bindings": 4,
+      "qa_contexts": 146,
+      "chat_bindings": 12,
+      "sha256": "fbe2c771685c84900ec6f842dbb4d974143e583b9b6c6cb4df95f59e81935029"
+    },
+    "coverage": {
+      "model_calls": null,
+      "uncovered": 0,
+      "expected_detail_count": 173,
+      "accounted_details": 173
+    },
+    "pinned_medication_facts": 77,
+    "provenance": {
+      "sources": 221,
+      "field_bindings": 350,
+      "validated": true,
+      "immutable_original_units_manifest_directory_verified": true
+    }
+  },
+  "candidates_after": {
+    "count": 0,
+    "unit_count": 0,
+    "unit_counts": [],
+    "target_candidate": false
+  },
+  "estimate": {
+    "method": "single_serial_H2000_wall_time_per_version; unit_scaled_mapping_time_plus_two_spawn_overheads",
+    "equal_versions_seconds": 1.023,
+    "unit_scaled_seconds": 1.023,
+    "not_full_batch_benchmark": true
+  },
+  "verdict": "READY",
+  "source_counts": [
+    {
+      "generation_id": "219c9ae39fb540b399cb9c3af9016bb9",
+      "source_type_counts": [
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "AUXILIARY_EXAMINATION",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "BASIC_INFO",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "CHIEF_COMPLAINT",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "FAMILY_HISTORY",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "MARITAL_OBSTETRIC_HISTORY",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "PAST_MEDICAL_HISTORY",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "PERSONAL_HISTORY",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "PHYSICAL_EXAMINATION",
+          "count": 2
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "PRELIMINARY_DIAGNOSIS",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "PRESENT_ILLNESS_HISTORY",
+          "count": 1
+        },
+        {
+          "source": "CASE_COVER",
+          "type": "BASIC_INFO",
+          "count": 1
+        },
+        {
+          "source": "COURSE_RECORD",
+          "type": "COURSE_INFO",
+          "count": 7
+        },
+        {
+          "source": "LONGTERM_ORDER",
+          "type": "MEDICATION",
+          "count": 4
+        },
+        {
+          "source": "LONGTERM_ORDER",
+          "type": "TREATMENT",
+          "count": 2
+        },
+        {
+          "source": "LONGTERM_ORDER",
+          "type": "V_MEDICATION",
+          "count": 37
+        },
+        {
+          "source": "LONGTERM_ORDER",
+          "type": "V_TREATMENT",
+          "count": 21
+        },
+        {
+          "source": "TEMPORARY_ORDER",
+          "type": "MEDICATION",
+          "count": 66
+        },
+        {
+          "source": "TEMPORARY_ORDER",
+          "type": "TREATMENT",
+          "count": 24
+        }
+      ],
+      "dimension_source_counts": [
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "BASIC_INFO",
+          "count": 11
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "CHIEF_COMPLAINT",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "MARITAL_OBSTETRIC_HISTORY",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "PAST_MEDICAL_HISTORY",
+          "count": 12
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "PHYSICAL_EXAMINATION",
+          "count": 21
+        },
+        {
+          "dimension": "basic_info",
+          "source": "CASE_COVER",
+          "type": "BASIC_INFO",
+          "count": 43
+        },
+        {
+          "dimension": "basic_info",
+          "source": "COURSE_RECORD",
+          "type": "COURSE_INFO",
+          "count": 3
+        },
+        {
+          "dimension": "diagnosis",
+          "source": "ADMISSION_RECORD",
+          "type": "PAST_MEDICAL_HISTORY",
+          "count": 2
+        },
+        {
+          "dimension": "diagnosis",
+          "source": "ADMISSION_RECORD",
+          "type": "PRESENT_ILLNESS_HISTORY",
+          "count": 1
+        },
+        {
+          "dimension": "diagnosis",
+          "source": "CASE_COVER",
+          "type": "BASIC_INFO",
+          "count": 9
+        },
+        {
+          "dimension": "diagnosis",
+          "source": "COURSE_RECORD",
+          "type": "COURSE_INFO",
+          "count": 8
+        },
+        {
+          "dimension": "exam_report",
+          "source": "ADMISSION_RECORD",
+          "type": "AUXILIARY_EXAMINATION",
+          "count": 1
+        },
+        {
+          "dimension": "exam_report",
+          "source": "ADMISSION_RECORD",
+          "type": "PRESENT_ILLNESS_HISTORY",
+          "count": 1
+        },
+        {
+          "dimension": "exam_report",
+          "source": "COURSE_RECORD",
+          "type": "COURSE_INFO",
+          "count": 2
+        },
+        {
+          "dimension": "lab_result",
+          "source": "COURSE_RECORD",
+          "type": "COURSE_INFO",
+          "count": 1
+        },
+        {
+          "dimension": "medication_order",
+          "source": "ADMISSION_RECORD",
+          "type": "PAST_MEDICAL_HISTORY",
+          "count": 1
+        },
+        {
+          "dimension": "medication_order",
+          "source": "COURSE_RECORD",
+          "type": "COURSE_INFO",
+          "count": 6
+        },
+        {
+          "dimension": "medication_order",
+          "source": "LONGTERM_ORDER",
+          "type": "MEDICATION",
+          "count": 4
+        },
+        {
+          "dimension": "medication_order",
+          "source": "TEMPORARY_ORDER",
+          "type": "MEDICATION",
+          "count": 66
+        },
+        {
+          "dimension": "vital_sign",
+          "source": "ADMISSION_RECORD",
+          "type": "PHYSICAL_EXAMINATION",
+          "count": 5
+        },
+        {
+          "dimension": "vital_sign",
+          "source": "ADMISSION_RECORD",
+          "type": "PRESENT_ILLNESS_HISTORY",
+          "count": 1
+        },
+        {
+          "dimension": "vital_sign",
+          "source": "COURSE_RECORD",
+          "type": "COURSE_INFO",
+          "count": 5
+        }
+      ]
+    },
+    {
+      "generation_id": "8801702554dc4058b421b2db9c042a8e",
+      "source_type_counts": [
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "AUXILIARY_EXAMINATION",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "BASIC_INFO",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "CHIEF_COMPLAINT",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "FAMILY_HISTORY",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "MARITAL_OBSTETRIC_HISTORY",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "PAST_MEDICAL_HISTORY",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "PERSONAL_HISTORY",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "PHYSICAL_EXAMINATION",
+          "count": 2
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "PRELIMINARY_DIAGNOSIS",
+          "count": 1
+        },
+        {
+          "source": "ADMISSION_RECORD",
+          "type": "PRESENT_ILLNESS_HISTORY",
+          "count": 1
+        },
+        {
+          "source": "CASE_COVER",
+          "type": "BASIC_INFO",
+          "count": 1
+        },
+        {
+          "source": "COURSE_RECORD",
+          "type": "COURSE_INFO",
+          "count": 7
+        },
+        {
+          "source": "LONGTERM_ORDER",
+          "type": "MEDICATION",
+          "count": 4
+        },
+        {
+          "source": "LONGTERM_ORDER",
+          "type": "TREATMENT",
+          "count": 2
+        },
+        {
+          "source": "LONGTERM_ORDER",
+          "type": "V_MEDICATION",
+          "count": 37
+        },
+        {
+          "source": "LONGTERM_ORDER",
+          "type": "V_TREATMENT",
+          "count": 21
+        },
+        {
+          "source": "TEMPORARY_ORDER",
+          "type": "MEDICATION",
+          "count": 66
+        },
+        {
+          "source": "TEMPORARY_ORDER",
+          "type": "TREATMENT",
+          "count": 24
+        }
+      ],
+      "dimension_source_counts": [
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "AUXILIARY_EXAMINATION",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "BASIC_INFO",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "CHIEF_COMPLAINT",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "FAMILY_HISTORY",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "MARITAL_OBSTETRIC_HISTORY",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "PAST_MEDICAL_HISTORY",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "PERSONAL_HISTORY",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "PHYSICAL_EXAMINATION",
+          "count": 2
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "PRELIMINARY_DIAGNOSIS",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "ADMISSION_RECORD",
+          "type": "PRESENT_ILLNESS_HISTORY",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "CASE_COVER",
+          "type": "BASIC_INFO",
+          "count": 1
+        },
+        {
+          "dimension": "basic_info",
+          "source": "COURSE_RECORD",
+          "type": "COURSE_INFO",
+          "count": 7
+        },
+        {
+          "dimension": "diagnosis",
+          "source": "CASE_COVER",
+          "type": "BASIC_INFO",
+          "count": 8
+        },
+        {
+          "dimension": "diagnosis",
+          "source": "COURSE_RECORD",
+          "type": "COURSE_INFO",
+          "count": 1
+        },
+        {
+          "dimension": "medication_order",
+          "source": "LONGTERM_ORDER",
+          "type": "MEDICATION",
+          "count": 4
+        },
+        {
+          "dimension": "medication_order",
+          "source": "TEMPORARY_ORDER",
+          "type": "MEDICATION",
+          "count": 45
+        }
+      ]
+    }
+  ],
+  "tests": {
+    "modules": [
+      "test_his_facts_mapping_upgrade",
+      "test_patient_record_dispatch_light",
+      "test_patient_record_facts_storage",
+      "test_his_snapshot_facts_pg",
+      "test_his_structured_facts_pg",
+      "test_his_narrative_extraction_pg",
+      "test_patient_record_run_context"
+    ],
+    "tests": 64,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "inventory_before": {
+    "all_his_versions": 16,
+    "active_v2": 11,
+    "active_legacy": 1,
+    "voided_v2": 4
+  }
+}

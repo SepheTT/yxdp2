@@ -22,16 +22,22 @@ ATTEMPTS = 3
 
 
 def schedule_version(conn, version_id):
-    # Same version lock as build_index/manual rebuild/void; never wait on external work.
-    version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE SKIP LOCKED',(version_id,))
+    if not jobs.preparation_lock(conn,version_id,kind='sourceqa'): return None
+    version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s',(version_id,))
     if not version or version['status']!='active': return None
     if version.get('source_kind')=='mda_medcase':
         if metadata(version).get('processing_mode')!='full': return None
     run=parsing.bound_run(conn,version)
     structure=structures.current_row(conn,version_id,run['parse_run_id'])
     if not structure or structure['status'] not in {'complete','failed'}: return None
+    stamp=index.metadata_stamp(conn,version)
     context,_=index.index_context(conn,version)
     projection=index.projection(context); collection=get_settings().qdrant_collection
+    # Projection may read a large immutable snapshot. Fence after that work,
+    # without holding the QA publication row during artifact IO/CPU work.
+    if conn is not None:
+        locked=jobs.locked_version(conn,version_id)
+        if not locked or index.metadata_stamp(conn,locked)!=stamp: return None
     row=index.index_row(conn,version_id)
     if row:
         if row['status']=='running': return None
@@ -93,6 +99,7 @@ def prepare_index(version_id):
             status=CASE WHEN attempts>=%s THEN 'failed' ELSE 'pending' END,
             error_code='PATIENT_RECORD_INDEX_WORKER_INTERRUPTED',lease_token=NULL,updated_at=now()
             WHERE version_id=%s AND status='running' AND lease_until<%s""",(ATTEMPTS,version_id,time.time()))
+        conn.commit()  # Recovery owns only a short metadata transaction.
         schedule_version(conn,version_id)
         conn.commit()
 
@@ -152,16 +159,19 @@ def process_index(version_id):
                 WHERE version_id=%s AND status='running' AND lease_token=%s AND lease_until>%s FOR UPDATE""",
                 (version_id,job['lease_token'],time.time()))
             if not current: return
+            conn.commit()  # Artifact validation below can itself take minutes for HIS.
             run=parsing.bound_run(conn,version)
             structure=structures.current_row(conn,version_id,run['parse_run_id'])
             if not structure or structure['status'] not in {'complete','failed'}:
                 # Directory is being rebuilt: no outbound work, no consumed attempt.
                 execute(conn,"""UPDATE patient_record_sourceqa_indexes SET status='pending',attempts=attempts-1,
-                    lease_token=NULL,lease_until=0,updated_at=now() WHERE version_id=%s""",(version_id,))
+                    lease_token=NULL,lease_until=0,updated_at=now()
+                    WHERE version_id=%s AND status='running' AND lease_token=%s""",
+                    (version_id,job['lease_token']))
                 conn.commit(); return
             # Use the real, active uploader and the unchanged access.version ACL.
             user=index.load_user(conn,version['uploaded_by'])
-            index.build_index(conn,version_id,user)
+            index.build_index(conn,version_id,user,lease=job)
             if time.time()>=job['lease_until']:
                 raise TimeoutError('index lease expired')
             conn.commit()
