@@ -116,7 +116,9 @@ _USER_TERMS = {
     'template': '模板', 'reference': '参考文件', 'script': '脚本',
     'readme': '使用说明', 'file_id': '文件编号', 'file_hash': '文件校验信息',
     'basis_file_ids': '依据资料', 'field_key': '栏目', 'processing': '处理方式',
-    'context': '相关信息',
+    'context': '相关信息', 'description': '这一步做什么',
+    'handoff_text': '交出什么', 'skill_ref': '所选能力版本',
+    'handling': '处理方式', 'workflow_configuration': '流程接线',
 }
 _USER_TERM_PATTERN = re.compile(
     r'(?<![A-Za-z0-9_])(' + '|'.join(map(re.escape, _USER_TERMS)) + r')(?![A-Za-z0-9_])',
@@ -134,12 +136,16 @@ def _column_original(location) -> bool:
     return location.step_id is None and location.field_key == location.section
 
 
+def _visible_original(location, mode: str) -> bool:
+    return _column_original(location) or (mode == 'workflow' and location.section == 'steps'
+        and location.step_id is not None and location.field_key in {'description', 'handoff_text'})
+
+
 def _user_facing_projection(projection: AnnotationProjection, *, mode: str) -> AnnotationProjection:
     annotations = []
     for annotation in projection.annotations:
         changes = {}
-        if mode == 'ability':
-            changes['related_locations'] = tuple(ref for ref in annotation.related_locations if _column_original(ref))
+        changes['related_locations'] = tuple(ref for ref in annotation.related_locations if _visible_original(ref, mode))
         if annotation.source == 'model':
             changes.update(problem=_user_words(annotation.problem), advice=_user_words(annotation.advice))
         annotations.append(annotation.model_copy(update=changes))
@@ -168,7 +174,7 @@ def _validate_model_locations(target: AnalysisTarget, output: ModelAnnotationOut
             continue  # discarded in projection; its references never reach the user
         for ref in annotation.related_locations:
             field = related.get(location_of(ref))
-            if field is not None and mode == 'ability' and not _column_original(field):
+            if field is not None and not _visible_original(field, mode):
                 continue  # reject non-column references; projection discards them
             if field is None or ref.quote not in field.text:
                 raise AnnotationOutputError('envelope_quote_mismatch')

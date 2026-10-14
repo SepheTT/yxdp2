@@ -599,6 +599,9 @@
     "tests.unit.test_skill_run_controls",
     "tests.unit.test_skill_run_controls_pg"
   ],
+  "workflow-form-ai-analysis": [
+    "tests.unit.test_workflow_form_analysis_pg"
+  ],
   "资料库批量移动删除入口与权限回归": [
     "tests.unit.test_library_batch_move_delete_pg",
     "tests.unit.test_library_batch_move_delete_dom"
