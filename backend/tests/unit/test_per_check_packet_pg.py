@@ -203,11 +203,67 @@ class PacketPG(unittest.TestCase):
     def test_cancel_late_response_does_not_replace_cancelled_ledger(self):
         for failure in ('cancel','cancel_retry'):
             with self.subTest(failure=failure):
-                self.failure=failure;self.calls={};rid,report,parent=self.exercise()
+                self.failure=failure;self.calls={}
+                cancelled=threading.Event()
+                real_model=self.model
+                real_cancel=store.cancel_packets
+                def cancel(conn,run_id,**kwargs):
+                    real_cancel(conn,run_id,**kwargs)
+                    if kwargs.get('reason')=='cancelled' and not cancelled.is_set():
+                        conn.commit()
+                        cancelled.set()
+                def late_response(*args,**kwargs):
+                    response=real_model(*args,**kwargs)
+                    # A slow transport can return only after the host has durably
+                    # cancelled its attempt. Force that ordering without sleeps.
+                    self.assertTrue(cancelled.wait(10),'host did not cancel the ledger')
+                    return response
+                with patch.object(store,'cancel_packets',side_effect=cancel),patch.object(self,'model',side_effect=late_response):
+                    rid,report,parent=self.exercise()
                 self.assertEqual(parent['status'],'cancelled')
                 with self.connection() as conn:
-                    self.assertTrue(all(r['status']=='failed' for r in store.packet_items(conn,rid)))
+                    rows=store.packet_items(conn,rid)
+                    self.assertEqual(len(rows),12)
+                    self.assertTrue(all(r['status']=='failed' and json.loads(r['result_json'])['execution_state']=='cancelled' for r in rows))
+                    self.assertTrue(all(not any(a.get('packet_responses') for a in json.loads(r['attempts_json'])) for r in rows))
                 self.assertEqual(report['completion']['model_submitted_pairs'],0)
+                self.assertEqual(report['completion']['host_missing_pairs'],12)
+
+    def test_cancel_late_response_retains_completed_packet_in_all_entries(self):
+        for entry in ('stream','sync','worker'):
+            with self.subTest(entry=entry):
+                self.calls={};self.failure=None
+                cancelled=threading.Event();completed=[]
+                real_model=self.model;real_cancel=store.cancel_packets
+                def cancel(conn,run_id,**kwargs):
+                    real_cancel(conn,run_id,**kwargs)
+                    if kwargs.get('reason')=='cancelled' and not cancelled.is_set():
+                        conn.commit();cancelled.set()
+                def late_response(*args,**kwargs):
+                    if self.calls:
+                        with self.connection() as conn:
+                            rows=store.packet_items(conn,kwargs['source_context']['general_run_id'])
+                            completed[:]=[r for r in rows if r['status']=='success']
+                        self.assertEqual(len(completed),1)
+                        self.failure='cancel'
+                    response=real_model(*args,**kwargs)
+                    if self.failure=='cancel':
+                        self.assertTrue(cancelled.wait(10),'host did not cancel the ledger')
+                    return response
+                # One slot ensures the first packet is completed and consumed
+                # before the next transport asks to stop the parent.
+                with patch.object(packets,'CONCURRENCY',1),patch.object(store,'cancel_packets',side_effect=cancel),patch.object(self,'model',side_effect=late_response):
+                    rid,report,parent=self.exercise(entry)
+                self.assertEqual(parent['status'],'cancelled')
+                self.assertEqual(report['completion']['model_submitted_pairs'],1)
+                self.assertEqual(report['completion']['resolved_pairs'],1)
+                self.assertEqual(report['completion']['host_missing_pairs'],11)
+                self.assertEqual(report['packet_execution']['sealed_packets'],1)
+                with self.connection() as conn:
+                    rows=store.packet_items(conn,rid)
+                self.assertEqual(len(rows),12)
+                self.assertEqual(rows[0]['result_json'],completed[0]['result_json'])
+                self.assertTrue(all(r['status']=='failed' and json.loads(r['result_json'])['execution_state']=='cancelled' for r in rows[1:]))
 
     def test_cancel_during_input_freeze_has_full_sealed_denominator_without_calls(self):
         with patch.object(packets.PacketInput,'read',side_effect=InterruptedError('cancelled')):

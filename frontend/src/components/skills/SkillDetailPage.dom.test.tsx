@@ -156,7 +156,11 @@ test("version switching ignores late resource and run responses, resets page and
   assert.equal(screen.queryByText("正式-v1-1"), null);
   await tab("能力文件"); let oldResource: any;
   resourceDelay = id => id === "v1" ? new Promise(resolve => { oldResource = resolve; }) : Promise.resolve(resource(id));
-  select("v1"); await act(async () => {}); select("v2"); await waitFor(() => assert.ok(screen.queryByText("SKILL.md")));
+  // Flush each change and its immediate loading promises before polling the DOM.
+  await act(async () => select("v1"));
+  assert.equal(typeof oldResource, "function");
+  await act(async () => select("v2"));
+  await waitFor(() => assert.ok(screen.queryByText("SKILL.md")));
   await act(async () => oldResource(resource("v1")));
   fireEvent.click(screen.getByRole("button", { name: "查看" })); await waitFor(() => assert.ok(screen.queryByText("原文-v2")));
 });

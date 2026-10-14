@@ -9,6 +9,9 @@ on:
       - "scripts/**"
       - "tasks/case-platform-*.md"
       - "tasks/skill-auto-wiring-examples.md"
+      - "tools/check_storage_guard.py"
+      - "tools/storage_guard_allowlist.yml"
+      - ".github/actions/setup-ci-python/**"
       - ".github/workflows/case-platform-v15-regression.yml"
   push:
     branches:
@@ -20,16 +23,30 @@ on:
       - "scripts/**"
       - "tasks/case-platform-*.md"
       - "tasks/skill-auto-wiring-examples.md"
+      - "tools/check_storage_guard.py"
+      - "tools/storage_guard_allowlist.yml"
+      - ".github/actions/setup-ci-python/**"
       - ".github/workflows/case-platform-v15-regression.yml"
 
 jobs:
+  # Keep existing storage violations visible without hiding all test results.
+  storage-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check storage guardrails
+        run: python3 tools/check_storage_guard.py
+
   regression:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       PYTHONPYCACHEPREFIX: /tmp/pycache
+      TEST_PG_DSN: postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review_test
+      MODEL_REGISTRY_ENABLED: "false"
       PG_DSN: postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review
-      REDIS_URL: redis://127.0.0.1:6379
+      REDIS_URL: redis://127.0.0.1:16379
       QDRANT_URL: http://127.0.0.1:6333
       RETRIEVAL_STACK: pg_qdrant
       LLM_MOCK_MODE: "true"
@@ -59,7 +76,7 @@ jobs:
       redis:
         image: redis:7-alpine
         ports:
-          - 6379:6379
+          - 16379:6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s
@@ -74,29 +91,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Check storage guardrails
-        run: python3 tools/check_storage_guard.py
-
       - name: Prepare CI storage root
         run: mkdir -p "$STORAGE_ROOT"
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22.19.0"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install backend dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ./backend
-
+      - uses: ./.github/actions/setup-ci-python
       - name: Run skill asset import PG integration
         env:
           SKILL_ASSET_IMPORT_PG_INTEGRATION: "1"
@@ -155,14 +160,14 @@ jobs:
 
   qc-llm-replay:
     if: ${{ false }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Replay job intentionally skipped during P0
         run: echo "qc llm replay CI is pending until replay traces are materialized"
 
   chart-qc-micro-regression:
     continue-on-error: true
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       QC_LLM_MODE: "replay"
       QC_LLM_TRACE_DIR: "storage/llm_traces/"
@@ -174,11 +179,33 @@ jobs:
         run: ./scripts/run_micro_regression.sh
 
   chart-qc-rule-gate-v2:
-    continue-on-error: true
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TEST_PG_DSN: postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review_test
+      YXDP2_TEST_MODE: "1"
+      LLM_MOCK_MODE: "true"
+      MODEL_REGISTRY_ENABLED: "false"
+      PYTHONPYCACHEPREFIX: /tmp/pycache
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pharmacy_review_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pharmacy_review_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-ci-python
 
       - name: Run chart-qc rule gate A/B contract
         run: bash scripts/run_micro_regression.sh --mode=ab

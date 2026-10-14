@@ -1,9 +1,9 @@
 """PR5 exact resource selection and API forwarding. Offline, no runtime mutation."""
+from tests.support.node_test_result import assert_node_tests_passed
 from tests.support import test_env  # noqa: F401
 from dataclasses import replace
 from pathlib import Path
 import os
-import re
 import subprocess
 import tempfile
 import unittest
@@ -118,9 +118,4 @@ class AbilityDetailsFrontendTests(unittest.TestCase):
         deps = Path(os.environ.get('FRONTEND_TEST_NODE_MODULES') or frontend / 'node_modules')
         result = subprocess.run([str(deps / '.bin/tsx'), '--test-reporter=spec', 'src/components/skills/SkillDetailPage.dom.test.tsx'],
             cwd=frontend, env=dict(os.environ, NODE_PATH=str(deps)), capture_output=True, text=True, timeout=60)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        summary = {name: int(count) for name, count in re.findall(r'ℹ (tests|pass|fail|skipped) (\d+)', result.stdout)}
-        self.assertGreater(summary.get('tests', 0), 0, result.stdout)
-        self.assertEqual(summary.get('pass'), summary['tests'], result.stdout)
-        self.assertEqual(summary.get('fail'), 0, result.stdout)
-        self.assertEqual(summary.get('skipped'), 0, result.stdout)
+        assert_node_tests_passed(self, result)
