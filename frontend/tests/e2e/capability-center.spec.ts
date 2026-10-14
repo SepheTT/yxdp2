@@ -416,7 +416,8 @@ test("member runs a published Workflow in the modular workbench with a text exec
 test("viewer browses published abilities but cannot create, edit, run, or enter Studio", async ({ page }) => {
   await mockProduct(page, "viewer");
   await page.goto("/my-skills");
-  await expect(page.getByRole("heading", { name: "可用能力" })).toBeVisible();
+  // UI v2：横幅 h1 按用户口径改回「我的能力」（2026-09-28："能力广场改成我的能力"）。
+  await expect(page.getByRole("heading", { name: "我的能力" })).toBeVisible();
   await expect(page.getByText("已发布 Workflow", { exact: true })).toBeVisible();
   await expect(page.getByText("我的审核 Workflow", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "运行", exact: true })).toHaveCount(0);
@@ -531,8 +532,10 @@ test("remote Workflow import remains a private draft with an owner editor route"
 test("keyboard reaches all capability filters before card actions", async ({ page }) => {
   await mockProduct(page);
   await page.goto("/my-skills");
-  await page.getByLabel("搜索能力").focus();
-  await page.keyboard.press("Tab");
+  // UI v2（用户口径 2026-09-27）：关键词搜索移到了顶部横幅，筛选行只保留三个筛选；
+  // 因此起点改为第一个筛选，依次 Tab 走完三个筛选，再确认卡片动作在它们之后可达
+  // —— 原意图「筛选先于卡片动作」不变，只是顺序从筛选行内部开始。
+  await page.getByLabel("按归属筛选").focus();
   await expect(page.getByLabel("按归属筛选")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("按状态筛选")).toBeFocused();
