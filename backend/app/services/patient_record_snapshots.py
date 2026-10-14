@@ -99,10 +99,11 @@ def read_source(conn, source_id):
     try:
         execute(conn, 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         started = utc_now_iso()
-        info = fetch_one(conn, 'SELECT * FROM mda_medcase_info WHERE id=%s', (source_id,))
+        row = fetch_one(conn, 'SELECT to_jsonb(i) AS row FROM mda_medcase_info i WHERE id=%s', (source_id,))
+        info = row['row'] if row else None
         if not info:
             raise HTTPException(404, 'HIS_SOURCE_NOT_FOUND')
-        rows = fetch_all(conn, 'SELECT * FROM mda_medcase_data WHERE mcid=%s ORDER BY id', (info['id'],))
+        rows = [r['row'] for r in fetch_all(conn, 'SELECT to_jsonb(d) AS row FROM mda_medcase_data d WHERE mcid=%s ORDER BY id', (info['id'],))]
         completed = utc_now_iso()
         raw = json_rows({'info':info,'data':rows})
         conn.commit()
@@ -172,9 +173,12 @@ def import_snapshot(conn, actor_id, source_id, key):
             AND source_metadata_json->'source'->>'inst_id'=%s
             AND source_metadata_json->'source'->>'source_record_key'=%s
             ORDER BY created_at DESC,version_id DESC LIMIT 1""", (actor_id,payload.source.inst_id,source_id))
+        from app.services.patient_record_his_mapping import MAPPING_VERSION as FACT_MAPPING_VERSION
         metadata = {'source':payload.source.model_dump(), 'raw_sha256':raw_hash,
                     'mapping_version':MAPPING_VERSION,'segment_version':SEGMENT_VERSION,
-                    'processing_mode':'full','imported_at':utc_now_iso()}
+                    'fact_mapping_version':FACT_MAPPING_VERSION,
+                    'processing_mode':'full','directory_types_version':'mda-source-types/v2','imported_at':utc_now_iso(),
+                    'detail_count':len(payload.data)}
         if latest and latest['source_metadata_json']['raw_sha256'] == raw_hash:
             version_id = latest['version_id']
             execute(conn, """UPDATE patient_record_snapshot_imports SET request_hash=%s,source_identity_json=%s::jsonb,
@@ -266,7 +270,10 @@ def segments(text, limit=4000):
 DIRECTORY_RULESET = "mda-directory/v1"
 SOURCE_TYPES = {"ADMISSION_RECORD":"入院记录", "CASE_COVER":"病案首页",
                 "COURSE_RECORD":"日常病程记录", "LONGTERM_ORDER":"医嘱单（长期）",
-                "TEMPORARY_ORDER":"医嘱单（临时）"}
+                "TEMPORARY_ORDER":"医嘱单（临时）", "SUMMARY":"病案摘要",
+                "DISCHARGE_RECORD":"出院记录", "LABORATORY_REPORT":"检验报告",
+                "ULTRASOUND_REPORT":"超声报告", "CASE_INFO":"病案摘要"}
+LEGACY_SOURCE_TYPES={k:SOURCE_TYPES[k] for k in ('ADMISSION_RECORD','CASE_COVER','COURSE_RECORD','LONGTERM_ORDER','TEMPORARY_ORDER')}
 CATEGORY_SOURCES = {"ADMISSION_RECORD", "LONGTERM_ORDER", "TEMPORARY_ORDER"}
 
 
@@ -346,14 +353,16 @@ def process_snapshot(conn, job, version, payload):
             or any(live[k]!=version[k] for k in ('file_sha256','parse_run_id','document_id','file_id'))):
         raise ValueError('SNAPSHOT_VERSION_CHANGED')
     read_original(version)  # check the private original again at publication
-    for unit in units:
-        unit['source']['locator']['manifest_sha256']=manifest_hash
-        unit['source']['locator']=SourceLocator.model_validate(unit['source']['locator']).model_dump()
-        execute(conn,"""INSERT INTO document_content_units(parse_run_id,unit_id,page_no,order_index,unit_type,full_text,
-            table_ref_json,coordinates_json,quality_json,usage_restrictions_json,source_json,content_json)
-            VALUES(%s,%s,NULL,%s,%s,%s,NULL,NULL,'{}','[]',%s,%s)""",
-            (version['parse_run_id'],unit['unit_id'],unit['order_index'],unit['unit_type'],unit['full_text'],encode(unit['source']),encode(unit['content'])))
-    paths={'normalized':{'path':str(normalized),'sha256':normalized_hash},'manifest':{'path':str(manifest_path),'sha256':manifest_hash}}
+    with conn.cursor() as cursor:
+        with cursor.copy("""COPY document_content_units(parse_run_id,unit_id,page_no,order_index,unit_type,full_text,
+            table_ref_json,coordinates_json,quality_json,usage_restrictions_json,source_json,content_json) FROM STDIN""") as writer:
+            for unit in units:
+                unit['source']['locator']['manifest_sha256']=manifest_hash
+                unit['source']['locator']=SourceLocator.model_validate(unit['source']['locator']).model_dump()
+                writer.write_row((version['parse_run_id'],unit['unit_id'],None,unit['order_index'],unit['unit_type'],unit['full_text'],
+                    None,None,'{}','[]',encode(unit['source']),encode(unit['content'])))
+    paths={'normalized':{'path':str(normalized),'sha256':normalized_hash},'manifest':{'path':str(manifest_path),'sha256':manifest_hash},
+           'summary':{k:manifest[k] for k in ('detail_count','unit_count','empty_count')}}
     execute(conn,"""UPDATE document_parse_runs SET parse_status='success',artifact_paths_json=%s,updated_at=%s
         WHERE parse_run_id=%s""", (encode(paths),utc_now_iso(),version['parse_run_id']))
     publish_directory(conn, {**version, **live}, load_snapshot(conn, {**version, **live}))
@@ -384,6 +393,14 @@ def run_snapshot_sync(operation_id):
             conn.commit()
             process_snapshot(conn,job,version,payload)
             conn.commit()
+            from app.services.patient_record_facts_storage import schedule_version
+            try:
+                schedule_version(conn,version['version_id'])
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                import logging
+                logging.getLogger(__name__).warning('HIS_FACT_SCHEDULE_DEFERRED')
         except Exception:
             conn.rollback()
             exhausted=job['attempts']>=MAX_ATTEMPTS
@@ -421,31 +438,61 @@ def retry_snapshot(conn,operation_id,actor_id,*,admin=False):
     return operation_view(conn,operation_id,actor_id,admin=admin)
 
 
-def progress(conn,run):
-    version=fetch_one(conn,'SELECT source_metadata_json FROM encounter_versions WHERE parse_run_id=%s',(run['parse_run_id'],))
-    op=fetch_one(conn,"SELECT * FROM patient_record_snapshot_imports WHERE version_id=(SELECT version_id FROM encounter_versions WHERE parse_run_id=%s) AND request_hash IS NOT NULL ORDER BY started_at LIMIT 1",(run['parse_run_id'],))
-    count=0; complete=run['parse_status']=='success'
+def presentation_summary(conn, version, run):
+    """Persisted display status, not an integrity check or runtime admission.
+
+    Legacy rows obtain counts from the published directory's small coverage
+    projection in SQL. No original, manifest, units or directory artifact is read.
+    Actual content reads continue to use load_snapshot/snapshot_readiness.
+    """
     paths=json.loads(run['artifact_paths_json'] or '{}')
-    if complete:
-        item=paths['manifest']; path=Path(item['path'])
-        if file_hash(path)!=item['sha256']:
-            raise ValueError('SNAPSHOT_MANIFEST_CORRUPT')
-        manifest=json.loads(path.read_text()); count=manifest['detail_count']
-    else:
-        info=fetch_one(conn,'SELECT f.* ,v.* FROM encounter_versions v JOIN files f ON f.file_id=v.file_id WHERE v.parse_run_id=%s',(run['parse_run_id'],))
-        count=len(read_original(info).data)
-    info=fetch_one(conn,'SELECT v.*,f.stored_path,f.storage_backend,f.storage_key FROM encounter_versions v JOIN files f ON f.file_id=v.file_id WHERE v.parse_run_id=%s',(run['parse_run_id'],))
-    directory=snapshot_directory(conn,info)['document_structure'] if complete else {'status':'waiting'}
-    readable=snapshot_readiness(conn,info) if complete else False
+    summary=paths.get('summary') or {}
+    directory={'status':'waiting'}
+    coverage={}
+    if run['parse_status']=='success' and paths.get('manifest',{}).get('sha256'):
+        input_hash=digest({'snapshot':version['file_sha256'],'manifest':paths['manifest']['sha256'],
+                           'ruleset':DIRECTORY_RULESET,'mapping':MAPPING_VERSION,'segments':SEGMENT_VERSION})
+        row=fetch_one(conn,"""SELECT result_json::json->'coverage' AS coverage
+            FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s
+            AND input_hash=%s AND status='complete'""",
+            (version['version_id'],run['parse_run_id'],input_hash))
+        if row:
+            coverage=row['coverage'] or {}
+            directory={'status':'complete','label':'整理文书目录','completed_windows':1,'total_windows':1}
+    count=summary.get('detail_count', version['source_metadata_json'].get('detail_count',coverage.get('detail_count')))
+    unit_count=summary.get('unit_count',coverage.get('covered'))
+    if unit_count is None and run['parse_status']=='success':
+        unit_count=fetch_one(conn,'SELECT count(*) AS n FROM document_content_units WHERE parse_run_id=%s',
+                             (run['parse_run_id'],))['n']
+    return {'total_details':count,'unit_count':unit_count or 0,'document_structure':directory,
+            'is_readable':directory['status']=='complete' and bool(coverage.get('covered'))}
+
+
+def presentation_readiness(conn, version):
+    from app.services.patient_record_processing import bound_run
+    try:
+        run=bound_run(conn,version)
+    except ValueError:
+        return False
+    return presentation_summary(conn,version,run)['is_readable']
+
+
+def progress(conn,run):
+    version=fetch_one(conn,'SELECT version_id,file_sha256,source_metadata_json FROM encounter_versions WHERE parse_run_id=%s',(run['parse_run_id'],))
+    op=fetch_one(conn,"SELECT operation_id,status,error_code FROM patient_record_snapshot_imports WHERE version_id=%s AND request_hash IS NOT NULL ORDER BY started_at LIMIT 1",(version['version_id'],))
+    summary=presentation_summary(conn,version,run)
+    count=summary['total_details']; complete=run['parse_status']=='success'
+    directory=summary['document_structure']; readable=summary['is_readable']
     from app.services.patient_record_facts_storage import progress as facts_progress
-    return {'source_kind':'mda_medcase','parse_run_id':run['parse_run_id'],'total_details':count,
-            'processed_details':count if complete else 0,'unit_count':manifest['unit_count'] if complete else 0,
+    return {'source_kind':'mda_medcase','parse_run_id':run['parse_run_id'],
+            **({'total_details':count,'processed_details':count if complete else 0,'empty_source':count==0} if count is not None else {}),
+            'unit_count':summary['unit_count'] if complete else 0,
             'total_pages':0,'processed_pages':0,'success_pages':0,'failed_pages':0,'pending_pages':0,
             'low_confidence_pages':0,'needs_review_pages':0,'suspected_blank_pages':0,
-            'operation_id':op['operation_id'],'operation_status':op['status'],'error_code':op['error_code'],
+            'operation_id':op['operation_id'] if op else None,'operation_status':op['status'] if op else None,'error_code':op['error_code'] if op else None,
             'read_at':version['source_metadata_json']['source']['source_read_completed_at'],
             'recognition_status':'complete' if complete or run['parse_status']=='failed' else 'running',
-            'document_structure':directory,'facts':facts_progress(conn,run['parse_run_id']),'empty_source':count==0,
+            'document_structure':directory,'facts':facts_progress(conn,run['parse_run_id']),
             'stage':'empty' if count==0 else 'readable' if readable else 'transcribed' if complete else 'failed' if run['parse_status']=='failed' else 'received',
             'updated_at':run['updated_at'],'is_readable':readable}
 
@@ -457,26 +504,31 @@ def build_directory(payload, version, units, structure_id):
     stay separate. New transcriptions group sources before assigning order_index.
     """
     from app.services.patient_record_structure import validate_coverage
+    metadata=version.get('source_metadata_json') or {}
+    if isinstance(metadata,str):metadata=json.loads(metadata)
+    source_types=SOURCE_TYPES if metadata.get('directory_types_version')=='mda-source-types/v2' else LEGACY_SOURCE_TYPES
     by_detail = {d['id']:d for d in payload.data}
-    ordered_ids = list(dict.fromkeys(u['source']['locator']['detail_id'] for u in units))
-    ordered_ids += [d['id'] for d in payload.data if d['id'] not in ordered_ids]
+    unit_ids_by_detail = {}
+    for unit in units:
+        unit_ids_by_detail.setdefault(unit['source']['locator']['detail_id'], []).append(unit['unit_id'])
+    ordered_ids = list(unit_ids_by_detail)
+    ordered_ids += [d['id'] for d in payload.data if d['id'] not in unit_ids_by_detail]
     nodes=[]
     for did in ordered_ids:
         detail=by_detail[did]; code=detail['data_source']
-        selected=[u for u in units if u['source']['locator']['detail_id']==did]
-        ids=[u['unit_id'] for u in selected]
+        ids=list(unit_ids_by_detail.get(did, ()))
         if nodes and code in CATEGORY_SOURCES and nodes[-1]['source_code']==code:
             node=nodes[-1]; node['unit_ids']+=ids; node['detail_ids'].append(did)
             node['end_unit_id']=node['unit_ids'][-1] if node['unit_ids'] else None
         else:
             node={'document_id':structure_id+':'+str(len(nodes)), 'source_kind':'mda_medcase',
-                  'document_type':SOURCE_TYPES.get(code,'未识别'), 'source_code':code,
+                  'document_type':source_types.get(code,'未识别'), 'source_code':code,
                   'group_kind':'category' if code in CATEGORY_SOURCES else 'detail',
                   'date_raw':None if code in CATEGORY_SOURCES else detail['visit_date'],
                   'order_index':len(nodes), 'detail_ids':[did], 'unit_ids':ids,
                   'start_unit_id':ids[0] if ids else None,'end_unit_id':ids[-1] if ids else None,
                   'start_page':None,'end_page':None,'boundary_status':'确定','boundary_source':'source_rows',
-                  'type_status':'确定' if code in SOURCE_TYPES else '待核对'}
+                  'type_status':'确定' if code in source_types else '待核对'}
             nodes.append(node)
     coverage=validate_coverage(units,{},nodes,source_kind='mda_medcase')
     actual=[did for n in nodes for did in n['detail_ids']]
@@ -577,8 +629,19 @@ def snapshot_directory(conn, version, snapshot=None, *, include_display=False):
     artifact=read_artifact(row)
     expected={k:v for k,v in snapshot.items() if k!='payload'}
     result=build_directory(snapshot['payload'],version,snapshot['units'],row['structure_id'])
+    stored_result=json.loads(row['result_json'])
+    metadata=version.get('source_metadata_json') or {}
+    if isinstance(metadata,str):metadata=json.loads(metadata)
+    # Early v2 imports froze the new type names before the metadata marker
+    # existed. Accept only an exact reconstruction from that known type table;
+    # never waive type, boundary, unit, source or artifact equality checks.
+    if not metadata.get('directory_types_version') and result!=stored_result:
+        marked={**version,'source_metadata_json':{**metadata,'directory_types_version':'mda-source-types/v2'}}
+        candidate=build_directory(snapshot['payload'],marked,snapshot['units'],row['structure_id'])
+        if candidate==stored_result and candidate==artifact.get('directory'):
+            result=candidate
     expected['directory']=result
-    if artifact!=expected or json.loads(row['result_json'])!=result or json.loads(row['state_json']).get('ruleset')!=DIRECTORY_RULESET:
+    if artifact!=expected or stored_result!=result or json.loads(row['state_json']).get('ruleset')!=DIRECTORY_RULESET:
         raise ValueError('SNAPSHOT_DIRECTORY_CORRUPT')
     if include_display:
         labels={d['id']:detail_label(d) for d in snapshot['payload'].data}

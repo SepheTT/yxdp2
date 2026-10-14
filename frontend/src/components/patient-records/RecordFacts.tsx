@@ -97,6 +97,17 @@ function SourceLinks({ sources, onLocate }: {
   );
 }
 
+const MISSING_LABELS: Record<string,string> = { value: "原值", unit: "单位", date: "日期", time: "时间", dose: "剂量", route: "途径", frequency: "频次", start_time: "开始日期", stop_time: "结束日期", start_time_clock: "给药时分", stop_time_clock: "结束时分", incision_class: "切口类别", healing_grade: "愈合等级", anesthesia: "麻醉方式", allergen: "过敏药物", result: "结果", name: "名称", code: "编码", reference_range: "参考范围", abnormal_flag: "异常标记", report_time: "报告时间", sampling_time: "采样时间", report_id: "报告编号" };
+function MissingNote({ fact }: { fact: PatientRecordFact }) {
+  const missing = Object.keys(fact.missing_fields || {});
+  return missing.length ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{missing.map(key => `${MISSING_LABELS[key] || key}：${fact.missing_fields?.[key] === "source_conflict" ? "待核对（与正文冲突）" : fact.missing_fields?.[key] === "source_unbound" ? "待核对（原始字段有值）" : "缺"}`).join("；")}</p> : null;
+}
+
+function UnboundNote({ fact }: { fact: PatientRecordFact }) {
+  const values = fact.his_metadata?.unbound_fields;
+  return values && typeof values === "object" ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">原始字段（待核对）：{Object.entries(values).map(([key,value]) => `${MISSING_LABELS[key] || key} ${String(value)}`).join("；")}</p> : null;
+}
+
 function ReviewNote({ fact }: { fact: PatientRecordFact }) {
   return fact.quality === "needs_review"
     ? <span className="ml-2 text-xs text-amber-700 dark:text-amber-300">待核对</span>
@@ -120,8 +131,9 @@ function FactTable({ dimension, items, onLocate }: {
           {items.map((fact, index) => (
             <tr key={`${fact.fact_id}-${index}`} className="align-top">
               {columns.map((column) => <td key={column.key} className="max-w-[22rem] break-words px-3 py-3">
-                {fact.fields[column.key] || <span className="text-muted-foreground">—</span>}
-                {column.key === "name" ? <><ReviewNote fact={fact} />
+                {fact.fields[column.key] || <span className="text-muted-foreground">{fact.his_mapping === "mda-structured-facts/v2" ? "缺" : "—"}</span>}
+                {dimension === "basic_info" && column.key === "value" && typeof fact.his_metadata?.allergen === "string" ? <p className="mt-1 text-sm">过敏药物：{fact.his_metadata.allergen}</p> : null}
+                {column.key === "name" ? <><ReviewNote fact={fact} /><MissingNote fact={fact} /><UnboundNote fact={fact} />
                   {dimension === "medication_order" && fact.combination_unclear ? (
                     <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
                       ⚠ 组合关系不明确，请查看医嘱原件。
@@ -189,7 +201,8 @@ function LabTable({ items, onLocate }: {
                   ) : null}
                   {item.fields.reference_range ? <span className="block text-xs text-muted-foreground">
                     参考范围：{item.fields.reference_range}</span> : null}
-                  <ReviewNote fact={item} />
+                  {typeof item.his_metadata?.test_time === "string" ? <span className="block text-xs text-muted-foreground">检验时间：{item.his_metadata.test_time}</span> : null}
+                  <ReviewNote fact={item} /><MissingNote fact={item} /><UnboundNote fact={item} />
                 </div>
                 <SourceLinks sources={item.sources} onLocate={onLocate} />
               </div>)}</div>
@@ -270,6 +283,7 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
         void organizePatientRecordNarrative(versionId).then(() => setRefresh(value => value + 1))
           .catch(reason => setError(patientRecordError(reason))).finally(() => setOrganizing(false));
       }}>{organizing ? "正在提交…" : summary.narrative_status === "partial" ? "重试整理叙述内容" : "整理叙述内容"}</Button> : null}
+      {summary?.source_kind === "mda_medcase" && summary?.coverage?.missing_sections ? <p className="text-sm text-amber-700 dark:text-amber-300">{Object.keys(summary.coverage.missing_sections).map(key => `${({ diagnosis: "诊断", allergy: "过敏", procedure: "手术／操作", weight: "体重", lab_result: "检验" } as Record<string,string>)[key] || key}：缺`).join("；")}</p> : null}
       {!summary && !error ? <p role="status" className="text-sm">正在读取分类信息…</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">分类信息暂时无法读取：{error}
         <Button size="sm" variant="outline" onClick={() => setRefresh((value) => value + 1)}>重试</Button>

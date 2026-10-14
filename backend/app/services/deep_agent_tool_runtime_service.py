@@ -4148,7 +4148,8 @@ def run_tool_runtime_agent(
                 from app.services.tool_runtime.bound_record_reader import enabled as bound_record_enabled
                 from app.services.evidence_floor_service import evidence_prompt
                 if items_contract is None:
-                    prompt += skill_report_prompt(run_tool_context.encounter_context)
+                    prompt += skill_report_prompt(run_tool_context.encounter_context,
+                        facts_first=not bound_record_enabled(version_meta))
                 else:
                     from app.services.check_items_contract import item_prompt
                     prompt += item_prompt(items_contract)

@@ -1,7 +1,7 @@
 """Synthetic labelled MDA snapshots. No private patient material."""
 import copy
 from app.services import patient_record_snapshots as snapshots
-from app.services.patient_record_his_mapping import LABELS, MAPPING_VERSION
+from app.services.patient_record_his_mapping import LABELS, LEGACY_MAPPING_VERSION as MAPPING_VERSION
 from app.services.patient_record_medication_projection import catalog_from_text
 
 CATALOG=catalog_from_text('甲药\n乙药\n','')

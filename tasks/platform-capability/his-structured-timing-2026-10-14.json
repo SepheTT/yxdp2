@@ -1,0 +1,42 @@
+[
+  {
+    "case_id": "C01923",
+    "version_id": "3b9cc058-7094-4d94-b234-d7e9dc79eddf",
+    "generation_id": "4006b52a1c7a4282a1d6d68700346598",
+    "details": 272,
+    "import_seconds": 0.057,
+    "total_seconds": 0.383,
+    "verification_seconds": 0.002,
+    "fact_counts": {
+      "basic_info": 20,
+      "diagnosis": 17,
+      "lab_result": 83,
+      "medication_order": 19,
+      "procedure": 2,
+      "vital_sign": 2
+    },
+    "model_calls": 0,
+    "uncovered": 0,
+    "temporary_duplicates": 0
+  },
+  {
+    "case_id": "C02589",
+    "version_id": "b8baeb95-ff5b-47bb-9d18-1c08cd6ef9e8",
+    "generation_id": "df15f24cdc1941af8bb0c059503676ad",
+    "details": 128754,
+    "import_seconds": 18.912,
+    "total_seconds": 281.912,
+    "verification_seconds": 0.064,
+    "fact_counts": {
+      "basic_info": 30,
+      "diagnosis": 23,
+      "lab_result": 675,
+      "medication_order": 257,
+      "procedure": 1,
+      "vital_sign": 2
+    },
+    "model_calls": 0,
+    "uncovered": 0,
+    "temporary_duplicates": 35
+  }
+]
