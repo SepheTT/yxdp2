@@ -985,9 +985,14 @@ def inspect_table_review_endpoint(payload: TableReviewInspectRequest, conn=Depen
     target=require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin',allow_draft=True)
     from app.services.user_table_review import qualified_definition
     from app.core.database import loads_json
-    generic=qualified_definition(loads_json(target['version'].get('compiled_dsl_json'),{}))
+    definition=loads_json(target['version'].get('compiled_dsl_json'),{})
+    generic=qualified_definition(definition)
     try:
-        return ok(inspect_table(file_path(conn, payload.file_id, current_user.user_id, current_user.role == 'admin'), payload.sheet,generic=generic))
+        result=inspect_table(file_path(conn, payload.file_id, current_user.user_id, current_user.role == 'admin'), payload.sheet,generic=generic)
+        if generic:
+            from app.services.table_review_tool_inputs import inspect_tool_inputs
+            result.update(inspect_tool_inputs(conn, definition, result))
+        return ok(result)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -999,9 +1004,12 @@ def preview_table_review_endpoint(payload: TableReviewPreviewRequest, conn=Depen
     target=require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin',allow_draft=True)
     from app.services.user_table_review import qualified_definition
     from app.core.database import loads_json
-    generic=qualified_definition(loads_json(target['version'].get('compiled_dsl_json'),{}))
+    definition=loads_json(target['version'].get('compiled_dsl_json'),{})
+    generic=qualified_definition(definition)
+    from app.services.table_review_tool_inputs import pinned_tool_definitions
     try:
-        return ok(preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id,generic=generic))
+        return ok(preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id,generic=generic,
+                          tool_definitions=pinned_tool_definitions(conn, definition) if generic else None))
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(422, 'TABLE_MAPPING_INVALID') from exc
 
@@ -1014,9 +1022,12 @@ async def start_table_review_endpoint(payload: TableReviewStartRequest, conn=Dep
     target=require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin')
     from app.services.user_table_review import qualified_definition
     from app.core.database import loads_json
-    generic=qualified_definition(loads_json(target['version'].get('compiled_dsl_json'),{}))
+    definition=loads_json(target['version'].get('compiled_dsl_json'),{})
+    generic=qualified_definition(definition)
+    from app.services.table_review_tool_inputs import pinned_tool_definitions
     try:
-        prepared = preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id,generic=generic)
+        prepared = preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id,generic=generic,
+                           tool_definitions=pinned_tool_definitions(conn, definition) if generic else None)
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(422, 'TABLE_MAPPING_INVALID') from exc
     if not prepared['ready'] or prepared['material_hash'] != payload.material_hash:

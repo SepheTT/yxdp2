@@ -137,6 +137,12 @@ def read_material(conn, inputs, user_id, *, tool_definitions=None):
     if mapping.get('mapping_version') != 'user-table-coordinates/v1':
         raise ValueError('generic_table_mapping_required')
     actor = load_user(conn, user_id)
+    if tool_definitions is None and mapping.get('tool_inputs'):
+        # A runtime read has no pinned declaration at hand: check the chosen columns
+        # against the platform registry; a missing required input surfaces as a module gap.
+        from app.services.check_runner.tools import REGISTRY
+        tool_definitions = [dict(tool=name, inputs=[dict(key=key, required=False) for key, _, _ in REGISTRY[name].inputs])
+                            for name in mapping['tool_inputs'] if name in REGISTRY]
     return prepare_table_prescriptions(file_path(conn, inputs['file'], user_id, actor.role=='admin'),
         file_id=inputs['file'], sheet=mapping['sheet'], header_rows=mapping['header_rows'],
         data_start_row=mapping['data_start_row'], column_mapping=mapping['column_mapping'],

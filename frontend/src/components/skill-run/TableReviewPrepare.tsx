@@ -21,7 +21,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
   const scope = `${skillId}:${versionId}:${preselectedFileId || ''}`;
   const scopeRef = useRef(scope);
   if (scopeRef.current !== scope) { scopeRef.current = scope; epoch.current += 1; }
-  const selectedTools = trial ? (inspection as CheckRunnerTrialInspection | null)?.tool_inputs || [] : toolInputs;
+  const selectedTools = trial ? (inspection as CheckRunnerTrialInspection | null)?.tool_inputs || [] : inspection?.tool_inputs ?? toolInputs;
   toolInputs = selectedTools;
   async function inspect(payload: Parameters<typeof inspectTableReview>[0]) {
     const source = epoch.current;
@@ -55,9 +55,11 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
     }) && toolInputs.every(d => d.inputs.every(i => !i.required || !!mapping.column_mapping[mapping.tool_inputs?.[d.tool]?.[i.key] || ''])));
   function initialMapping(result: TableInspection) {
     const value = generic && !trial ? matchCalculationColumns(result) : result.mapping;
-    if (!generic || !toolInputs.length || !toolBindings) return value;
-    return {...value, tool_inputs: Object.fromEntries(toolInputs.filter(d => toolBindings[d.tool]).map(d =>
-      [d.tool, Object.fromEntries(d.inputs.filter(i => toolBindings[d.tool][i.key]).map(i => [i.key, toolBindings[d.tool][i.key]]))]))};
+    const definitions = trial ? toolInputs : result.tool_inputs ?? toolInputs;
+    const bindings = trial ? toolBindings : result.tool_bindings_default ?? toolBindings;
+    if (!generic || !definitions.length || !bindings) return value;
+    return {...value, tool_inputs: Object.fromEntries(definitions.filter(d => bindings[d.tool]).map(d =>
+      [d.tool, Object.fromEntries(d.inputs.filter(i => bindings[d.tool][i.key] && (trial || value.column_mapping[bindings[d.tool][i.key]])).map(i => [i.key, bindings[d.tool][i.key]]))]))};
   }
   function edit(value: TableMapping, changed = true) { if (changed) onMappingChange?.(); setMapping(value); setPreview(null); setConfirmed(false); onPrepared?.(null); }
   async function action(fn: () => Promise<void>) {
