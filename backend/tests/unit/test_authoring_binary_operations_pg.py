@@ -115,8 +115,13 @@ class BinaryFormOperationsPGTests(unittest.TestCase):
         self.assertEqual((Path(self.row(second)['bundle_root_path']) / path).read_bytes(), b'PK\x03\x04new')
         target = next(f for f in prepared['bundle_assets']['files'] if f.get('source_file_id') == next_id)
         removed = self.update(replaced, assets=[])
-        with self.assertRaisesRegex(forms.AuthoringFormError, 'asset_delete_confirmation_required'): self.prepare(removed)
-        delete = dict(operation_id=uuid4().hex, action='delete', target_ref=target['asset_ref'], before_sha256=target['sha256'], confirmed=True)
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'asset_delete_confirmation_required') as raised: self.prepare(removed)
+        # The refusal names the exact pending target so the page can confirm it in place.
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail, dict(code='asset_delete_confirmation_required',
+            files=[{k: target[k] for k in ('asset_ref', 'path', 'sha256')}]))
+        pending = raised.exception.detail['files'][0]
+        delete = dict(operation_id=uuid4().hex, action='delete', target_ref=pending['asset_ref'], before_sha256=pending['sha256'], confirmed=True)
         deleted = self.update(removed, assets=[], asset_operations=[op, delete])
         final = self.generate(deleted, self.prepare(deleted))
         self.assertFalse((Path(self.row(final)['bundle_root_path']) / path).exists())

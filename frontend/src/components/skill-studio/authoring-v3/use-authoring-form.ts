@@ -51,7 +51,7 @@ export function formError(error: unknown) {
       form_duplicate_asset_path: "文件落点重名，或使用说明超过一份。请调整文件用途或移除重复文件后重试。",
       form_asset_name_invalid: "文件名称不能用于目录，请改用普通文件名后重新上传。",
       form_script_extension_invalid: "这种脚本文件类型暂不支持，请使用平台支持的文字脚本。",
-      asset_delete_confirmation_required: "请在文件清单确认要删除的精确文件，然后重新核对。",
+      asset_delete_confirmation_required: "已移除的随附文件仍在上一版能力目录中，请在下方确认从新版本删除，再重新核对。",
       asset_replace_required: "同名文件不能自动覆盖，请选择原目录文件并明确替换。",
       asset_operation_target_hash_invalid: "文件目标或旧内容已变化，请重新核对；本页修改仍保留。",
       asset_upload_drift: "文件内容已变化，请重新核对和试跑。",
@@ -64,11 +64,60 @@ export function formError(error: unknown) {
       resource_not_ready: "所选依据资料尚未准备好，请稍后重试或重新选择。",
       bundle_file_too_large: "某份文本文件过大，请减小文件后重试。",
       bundle_too_large: "随附文本总量过大，请减少文件后重试。",
+      form_basis_not_reference: "所选依据资料不是已分类的正式参考资料，请在资料库核对文档类型后重新选择。",
+      resource_not_accessible: "所选依据资料不存在、已归档或当前账号无权绑定，请移除后重新选择。",
+      resource_binding_invalid: "所选依据资料当前不能绑定，请移除后重新选择。",
+      resource_access_denied: "所选资料当前账号无权使用，请移除后重新选择。",
+      resource_change_requires_new_object: "生成过版本后不能再更换依据资料。请恢复原来的依据资料，或另建一个能力。",
+      form_previous_generation_pending: "上一次生成还没有结束，请稍后刷新页面再核对。",
+      form_check_selection_invalid: "检查项范围的设置已失效，请重新核对检查项后再试。",
+      form_table_checks_required: "表格逐行处理需要先整理并核对逐项检查清单。",
+      form_catalog_unavailable: "暂时无法核对平台能力，请稍后重试。",
+      form_mode_change_requires_new_form: "已生成过版本的填写内容不能切换能力/流程，请新建一份。",
+      form_archived: "这份填写内容已归档，不能再修改。",
+      route_unavailable: "生成所需的模型当前不可用，请联系管理员检查模型配置后重试。",
+      authoring_model_unqualified: "生成所需的模型未通过平台核验，请联系管理员检查模型配置后重试。",
+      authoring_route_changed: "生成所用的模型配置刚刚变化，请重新核对后生成。",
+      apply_in_progress: "这份草稿正在生成中，请稍后刷新页面查看结果。",
+      base_version_conflict: "原能力版本已变化，请刷新页面后重新核对。",
+      draft_store_unavailable: "草稿服务暂时不可用，请稍后重试。",
+      asset_add_invalid: "要添加的文件已不在随附文件中，请重新选择后核对。",
+      asset_replace_invalid: "用于替换的文件已不在随附文件中，请重新选择后核对。",
+      asset_delete_selection_conflict: "要删除的文件仍在随附文件中，请先移除它再确认删除。",
+      asset_operation_replay_conflict: "文件操作记录与上次生成不一致，请刷新页面后重新核对。",
+      asset_upload_name_invalid: "文件名称不能用于目录，请改用普通文件名后重新上传。",
+      asset_script_extension_invalid: "这种脚本文件类型暂不支持，请使用平台支持的文字脚本。",
+      asset_source_drift: "文件内容已变化，请重新核对和试跑。",
+      asset_source_unreadable: "随附文件无法读取，请检查文件是否仍可用，或重新上传。",
+      asset_file_count_exceeded: "随附文件数量超过上限，请减少文件后重试。",
+      asset_single_file_exceeded: "某个随附文件超过大小上限，请减小文件后重试。",
+      asset_total_bytes_exceeded: "随附文件总大小超过上限，请减少文件后重试。",
+      asset_text_file_count_exceeded: "随附文本文件数量超过上限，请减少文件后重试。",
+      asset_text_total_exceeded: "随附文本总量过大，请减少文件后重试。",
     };
     if (messages[code]) return messages[code];
+    // Server-written explanations (e.g. which basis file cannot be bound) are
+    // shown as they are; anything else surfaces only as a reason code.
+    const reason = readableReason(error.raw_detail);
+    if (reason) return `${reason}${/[。！？]$/.test(reason) ? "" : "。"}原文仍保留在本页。`;
+    if ([400, 409, 422].includes(error.status) && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(code)) return `操作未通过服务器检查（原因码：${code}）。请核对填写内容和所选文件后重试；仍无法解决请把原因码告诉管理员。原文仍保留在本页。`;
     if (error.status === 422) return "填写内容或所选文件未通过检查，请核对文本长度、文件数量和资料权限后重试。原文仍保留在本页。";
   }
   return "操作未完成，原文仍保留在本页，请稍后重试。";
+}
+/** A short, single-line Chinese explanation written by the server; never a stack or raw exception text. */
+function readableReason(detail: unknown) {
+  const text = typeof detail === "string" ? detail : detail && typeof detail === "object" && typeof (detail as { message?: unknown }).message === "string" ? (detail as { message: string }).message : "";
+  const value = text.trim();
+  return value && value.length <= 200 && /[\u3400-\u9fff]/.test(value) && !/[\r\n]|Traceback|File "/.test(value) ? value : "";
+}
+export type PendingAssetDelete = { asset_ref: string; path: string; sha256: string };
+/** Exact directory files the server still needs a confirmed delete for. */
+function pendingAssetDeletes(error: unknown): PendingAssetDelete[] {
+  if (!(error instanceof ApiRequestError) || error.error_code !== "asset_delete_confirmation_required") return [];
+  const files = (error.raw_detail as { files?: unknown } | null)?.files;
+  return Array.isArray(files) ? files.filter((f): f is PendingAssetDelete => !!f && typeof f.asset_ref === "string"
+    && typeof f.path === "string" && typeof f.sha256 === "string") : [];
 }
 
 export function useAuthoringForm() {
@@ -85,6 +134,7 @@ export function useAuthoringForm() {
   const [loadFailedId, setLoadFailedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  const [pendingDeletes, setPendingDeletes] = useState<PendingAssetDelete[]>([]);
   const current = useRef(form);
   const saved = useRef<AuthoringFormDraft | null>(null);
   const operation = useRef(false);
@@ -98,12 +148,12 @@ export function useAuthoringForm() {
 
   const change = useCallback((next: AuthoringFormInput) => {
     current.current = next; epoch.current += 1;
-    setForm(next); setPreviewRunId(null); setGenerationStale(true); setPrepared(null); setReviewed(false); setError(null);
+    setForm(next); setPreviewRunId(null); setGenerationStale(true); setPrepared(null); setReviewed(false); setError(null); setPendingDeletes([]);
   }, []);
 
   const load = useCallback(async (id: string) => {
     if (operation.current) return;
-    operation.current = true; setLoading(true); setError(null);
+    operation.current = true; setLoading(true); setError(null); setPendingDeletes([]);
     try {
       const params = new URL(window.location.href).searchParams;
       reopenRequestId.current ||= crypto.randomUUID();
@@ -144,6 +194,7 @@ export function useAuthoringForm() {
       if (err instanceof ApiRequestError && (err.status === 410 || ['form_prepare_required', 'form_review_required', 'form_catalog_changed', 'form_source_changed'].includes(err.error_code || err.detail || ''))) {
         setPrepared(null); setReviewed(false); setGenerationStale(true);
       }
+      setPendingDeletes(pendingAssetDeletes(err));
       setError(formError(err));
     }
   }, []);
@@ -171,7 +222,7 @@ export function useAuthoringForm() {
 
   const prepare = useCallback(async (options: Omit<PrepareAuthoringFormRequest, "expected_revision"> = {}) => {
     if (operation.current || conflict || loadFailedId) return;
-    operation.current = true; setBusy(true); setError(null); setReviewed(false); setPrepared(null); setGenerationStale(true);
+    operation.current = true; setBusy(true); setError(null); setPendingDeletes([]); setReviewed(false); setPrepared(null); setGenerationStale(true);
     const sourceEpoch = epoch.current;
     try {
       const next = await saveSnapshot(current.current);
@@ -198,7 +249,10 @@ export function useAuthoringForm() {
       });
       if (sourceEpoch === epoch.current) {
         setGenerated(result); setGenerationAttempt(value => value + 1); setGenerationStale(false); setPreviewRunId(null);
-        saved.current = { ...next, generation: { ...prepared, apply_result: result } }; setDraft(saved.current);
+        // Same draft the server now returns: this generation is both the current and the
+        // newest applied one, so file removals/replacements target what it just wrote.
+        const generation = { ...prepared, apply_result: result };
+        saved.current = { ...next, state: "applied", generation, last_applied_generation: generation }; setDraft(saved.current);
         return result;
       }
     } catch (err) { failed(err); }
@@ -207,7 +261,7 @@ export function useAuthoringForm() {
 
   const switchMode = useCallback(async (mode: 'ability' | 'workflow') => {
     if (operation.current || conflict || loadFailedId || (current.current.mode || 'ability') === mode) return;
-    operation.current = true; setBusy(true); setError(null);
+    operation.current = true; setBusy(true); setError(null); setPendingDeletes([]);
     const sourceEpoch = epoch.current;
     try {
       const previous = current.current;
@@ -244,7 +298,7 @@ export function useAuthoringForm() {
 
   useAuthoringLeaveGuard(dirty);
 
-  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, conflict, load, save, prepare };
+  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, conflict, pendingDeletes, load, save, prepare };
 }
 
 export function useAuthoringLeaveGuard(dirty: boolean) {
