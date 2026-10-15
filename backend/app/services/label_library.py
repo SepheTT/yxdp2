@@ -101,6 +101,40 @@ _packages = {}
 _load_lock = RLock()
 
 
+# Browse presentation only; matching and QA section selection do not use this order.
+BROWSE_SECTION_ORDER = (
+    ('警告',), ('药品名称',), ('成份', '成分'), ('性状',), ('作用类别',),
+    ('适应症', '适应证', '功能主治'), ('规格',), ('用法用量',), ('不良反应',),
+    ('禁忌',), ('注意事项',), ('孕妇及哺乳期妇女用药',), ('儿童用药',),
+    ('老年用药',), ('特殊人群用药_其他',), ('药物相互作用',), ('药物过量',),
+    ('临床试验', '临床研究'), ('临床药理',), ('药理毒理',), ('非临床毒理',),
+    ('药代动力学',), ('药物滥用和依赖性',), ('药学研究',), ('贮藏',),
+    ('包装',), ('有效期',), ('执行标准',), ('批准文号',), ('上市许可持有人',),
+    ('生产企业',), ('核准日期',), ('修改日期',),
+)
+
+
+def _browse_table(table):
+    """Restore known export table shapes as cells; preserve unknown JSON verbatim."""
+    def cell(value):
+        if value is None:
+            return ''
+        return json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)
+
+    if isinstance(table, dict):
+        header = next((table[k] for k in ('header', 'headers', 'columns') if isinstance(table.get(k), list)), None)
+        body = next((table[k] for k in ('rows', 'data', 'body', 'cells') if isinstance(table.get(k), list)), None)
+        if body is not None:
+            return ([[cell(c) for c in header]] if header else []) + _browse_table(body)
+    elif isinstance(table, list):
+        if all(isinstance(row, list) for row in table):
+            return [[cell(c) for c in row] for row in table]
+        if table and all(isinstance(row, dict) for row in table):
+            keys = list(dict.fromkeys(key for row in table for key in row))
+            return [keys] + [[cell(row.get(key)) for key in keys] for row in table]
+    return [[cell(table)]] if table is not None else []
+
+
 class Package:
     def __init__(self, conn, manifest):
         self.conn = conn
@@ -131,6 +165,70 @@ class Package:
     def by_name(self, name) -> list[dict]:
         return [dict(row) for row in self.conn.execute(
             'SELECT * FROM labels WHERE generic_name=? ORDER BY label_id', (name,))]
+
+    def package_info(self):
+        return dict(available=True, package_version=self.version, data_license=self.data_license,
+                    source_label=self.source_label,
+                    label_count=self.conn.execute('SELECT COUNT(*) FROM labels').fetchone()[0])
+
+    def _browse_metadata(self, product):
+        label_id = product['label_id']
+        return dict(product,
+                    specs=[row[0] for row in self.conn.execute(
+                        'SELECT specification FROM specs WHERE label_id=? ORDER BY ordinal', (label_id,))],
+                    approvals=[row[0] for row in self.conn.execute(
+                        "SELECT COALESCE(NULLIF(original,''),approval_number) FROM approvals "
+                        'WHERE label_id=? ORDER BY ordinal', (label_id,))])
+
+    def browse_labels(self, q='', limit=20, offset=0):
+        """Literal substring search, independent from product identity matching."""
+        q = q.strip()
+        where, params = '', []
+        if q:
+            pattern = '%' + q.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+            approval = _approval_number(re.sub(r'\s+', '', q))
+            approval_pattern = '%' + approval.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+            where = """ WHERE (l.generic_name LIKE ? ESCAPE '\\' OR l.trade_name LIKE ? ESCAPE '\\'
+                OR l.english_name LIKE ? ESCAPE '\\'
+                OR EXISTS (SELECT 1 FROM label_ingredients li JOIN ingredients i
+                    ON i.ingredient_id=li.ingredient_id WHERE li.label_id=l.label_id
+                    AND (i.name LIKE ? ESCAPE '\\' OR i.english_name LIKE ? ESCAPE '\\'))
+                OR EXISTS (SELECT 1 FROM approvals a WHERE a.label_id=l.label_id
+                    AND (a.approval_number LIKE ? ESCAPE '\\' OR a.original LIKE ? ESCAPE '\\'
+                        OR (? <> '' AND a.approval_number LIKE ? ESCAPE '\\'))))"""
+            params = [pattern] * 7 + [approval, approval_pattern]
+        total = self.conn.execute('SELECT COUNT(*) FROM labels l' + where, params).fetchone()[0]
+        rows = self.conn.execute(
+            'SELECT l.label_id,l.generic_name,l.trade_name,l.manufacturer FROM labels l' + where
+            + ' ORDER BY l.generic_name COLLATE NOCASE,l.label_id LIMIT ? OFFSET ?', [*params, limit, offset])
+        return dict(items=[self._browse_metadata(dict(row)) for row in rows], total=total,
+                    limit=limit, offset=offset, package_version=self.version)
+
+    def browse_detail(self, label_id):
+        row = self.conn.execute('SELECT * FROM labels WHERE label_id=?', (label_id,)).fetchone()
+        if row is None:
+            return None
+        product = self._browse_metadata(dict(row))
+        product['ingredients'] = [dict(row) for row in self.conn.execute(
+            'SELECT i.name,i.english_name FROM label_ingredients li JOIN ingredients i '
+            'ON i.ingredient_id=li.ingredient_id WHERE li.label_id=? ORDER BY li.rowid', (label_id,))]
+        # Preserve insertion order for unknown headings. Item-only headings follow
+        # headings in sections, in their own first-insertion order.
+        names = list(dict.fromkeys(
+            [row[0] for row in self.conn.execute(
+                'SELECT section FROM sections WHERE label_id=? ORDER BY rowid', (label_id,))]
+            + [row[0] for row in self.conn.execute(
+                'SELECT section FROM items WHERE label_id=? ORDER BY rowid', (label_id,))]))
+        ranks = {name: rank for rank, group in enumerate(BROWSE_SECTION_ORDER) for name in group}
+        names.sort(key=lambda name: ranks.get(name, len(BROWSE_SECTION_ORDER)))
+        sections = []
+        for name in names:
+            value = self.section(label_id, name)
+            sections.append(dict(section=name, text=value if isinstance(value, str) else None,
+                                 items=[dict(item_no=item['item_no'], content=item['content'],
+                                             table_rows=_browse_table(item.get('table_json')))
+                                        for item in value] if isinstance(value, list) else []))
+        return dict(product, sections=sections, package_version=self.version)
 
     def vocabulary(self):
         """Names locate candidates; they do not confirm a product identity."""
