@@ -73,6 +73,13 @@ def route(value):
     return key or None
 
 
+def route_matches_form(form, requested_route):
+    oral = form in {'片', '胶囊', '颗粒', '口服溶液', '口服液', '肠溶片', '肠溶胶囊', '缓释片', '分散片', '咀嚼片', '干混悬剂', '混悬液', '散剂', '散'}
+    injectable = form in {'注射用', '注射液', '注射剂', '注射用浓溶液'}
+    return (not requested_route or requested_route == 'oral' and oral
+        or requested_route in {'iv', 'im', 'sc'} and injectable)
+
+
 def product_input(row):
     # Keep every explicit field. A dose is NOT a product strength.
     # name is the host's parsed drug identity; name_raw is an evidence span and
@@ -131,10 +138,7 @@ def select(row, documents, preferences=None, hospital_id=None):
             continue
         # Injectable dosage forms alone do not authorize a particular injection route.
         if request['route']:
-            oral = form in {'片', '胶囊', '颗粒', '口服溶液', '口服液', '肠溶片', '肠溶胶囊', '缓释片', '分散片', '咀嚼片', '干混悬剂', '混悬液', '散剂', '散'}
-            injectable = form in {'注射用', '注射液', '注射剂', '注射用浓溶液'}
-            if (request['route'] == 'oral' and not oral or request['route'] in {'iv', 'im', 'sc'} and not injectable
-                    or request['route'] not in {'oral', 'iv', 'im', 'sc'}):
+            if not route_matches_form(form, request['route']):
                 continue
         specs = request['specifications']
         specs = specs if isinstance(specs, list) else [specs] if specs else []
