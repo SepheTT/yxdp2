@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from app.services.check_runner import labels
+from app.services import label_library as labels
 from scripts.labels.build_label_package import build
 
 
