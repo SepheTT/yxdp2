@@ -1080,7 +1080,7 @@ export type CapabilityLibraryItem = {
     can_uninstall: boolean;
   };
   authoring: {
-    editor_kind: "form" | "conversation" | "workflow_v2" | "workflow_legacy" | "chart_studio" | "package_report" | "none";
+    editor_kind: "form" | "conversation" | "prompt" | "workflow_v2" | "workflow_legacy" | "chart_studio" | "package_report" | "none";
     editor_url?: string | null;
     view_url?: string | null;
     blocked_reason?: string | null;
