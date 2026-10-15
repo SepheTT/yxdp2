@@ -915,6 +915,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const composerSubmissionRef = useRef<{
     id: string;
     content: string;
+    /** The composer text as typed; it can differ from content (capability picker prompt). */
+    draft: string;
     requestedSkillId?: string;
     accepted: boolean;
     failed: boolean;
@@ -1112,7 +1114,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         const submission = composerSubmissionRef.current;
         if (submission) {
           submission.accepted = true;
-          if (composerInputRef.current === submission.content) setInput("");
+          if (composerInputRef.current === submission.draft) setInput("");
           setMenuSkill((selected) => selected?.id === submission.requestedSkillId ? null : selected);
         }
         const sent = submittedFileIdsRef.current;
@@ -1790,13 +1792,18 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         id: retryMessageId || (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
           ? crypto.randomUUID()
           : `composer-${Date.now()}-${Math.random().toString(16).slice(2)}`),
-        content: input,
+        // The prefilled "use capability X" prompt is a picker hint; the capability itself
+        // travels as requested_skill_id, so the capability receives only the instruction.
+        content: selectedMenuSkillId && menuSkill
+          ? input.slice(menuSkill.prefix.length).trim() || input
+          : input,
+        draft: input,
         requestedSkillId: selectedMenuSkillId,
         accepted: false,
         failed: false,
       };
       composerSubmissionRef.current = submission;
-      composerRetryMessageRef.current = { id: submission.id, content: submission.content };
+      composerRetryMessageRef.current = { id: submission.id, content: submission.draft };
       void append({ id: submission.id, role: "user", content: submission.content }, {
         ...(selectedMenuSkillId ? { body: { requested_skill_id: selectedMenuSkillId } } : {}),
       }).then(() => {
