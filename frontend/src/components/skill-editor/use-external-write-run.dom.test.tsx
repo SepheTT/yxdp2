@@ -162,7 +162,8 @@ function runButton(): HTMLButtonElement {
 }
 
 async function settle() {
-  await act(async () => { await Promise.resolve(); });
+  // A token-started run begins on the next task (StrictMode-safe), so wait one.
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
 
 let passed = 0;

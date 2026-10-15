@@ -74,7 +74,8 @@
     "tests.unit.test_patient_record_material_blocks_pg",
     "tests.unit.test_skill_run_patient_record_result",
     "tests.unit.test_label_catalog",
-    "tests.unit.test_l7_label_sections"
+    "tests.unit.test_l7_label_sections",
+    "tests.unit.test_label_reason_labels"
   ],
   "创建助手资料与表格关联": [
     "tests.unit.test_authoring_gaps_batch1",
@@ -303,7 +304,8 @@
   ],
   "创建能力PR4试跑指针精确版本恢复与既有发布门和离线DOM": [
     "tests.unit.test_authoring_form_trial_pg",
-    "tests.unit.test_authoring_form_trial_frontend"
+    "tests.unit.test_authoring_form_trial_frontend",
+    "tests.unit.test_check_runner_summary_export.TrialStatusPGTests"
   ],
   "创建能力PR5精确版本详情运行权限与默认入口": [
     "tests.unit.test_ability_details",
@@ -632,5 +634,11 @@
     "tests.unit.test_document_targeted_publish_gate",
     "tests.unit.test_authoring_source_dispatch_is_version_scoped",
     "tests.unit.test_workflow_v2_publish_proof.TestPublishBypassRoutes.test_bootstrap_seeding_refuses_a_v2_definition"
+  ],
+  "能力专属对话检查报告以可读报告呈现": [
+    "tests.unit.test_chat_check_runner_report"
+  ],
+  "能力决策前被拦下的步骤显示未执行与原因": [
+    "tests.unit.test_pi_activity_capability_gate_step"
   ]
 }

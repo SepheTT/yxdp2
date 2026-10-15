@@ -130,6 +130,20 @@ def derive_default_agent_capability_action(
             "warning": None,
         }
 
+    if row.get("table_review_entry"):
+        # A table review needs its preparation surface (upload, column mapping,
+        # preview) before anything runs; that surface lives on the run page.
+        return {
+            "action": "dedicated",
+            "reason": None,
+            "target": {
+                "kind": "run_page",
+                "product_entry": f"/skills/{quote(skill_id, safe='')}/run?skill_version_id={quote(version_id, safe='')}",
+            },
+            "launch_summary": "打开该能力继续",
+            "warning": None,
+        }
+
     launch_contract = row.get("launch_contract") if isinstance(row.get("launch_contract"), dict) else {}
     target, target_error = _dedicated_target(
         skill_id=skill_id,

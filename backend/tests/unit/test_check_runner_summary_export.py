@@ -233,7 +233,7 @@ class TrialStatusPGTests(unittest.TestCase):
                 conn.execute("""INSERT INTO skill_versions(skill_version_id,skill_id,version_label,
                     runtime_mode,created_at) VALUES(%s,%s,%s,'deep_agent','fixture')""", (version_id, sid, version_id))
             sequence = 0
-            def save(stage, status='success', user=owner, version_id=vid, valid=True):
+            def save(stage, status='success', user=owner, version_id=vid, valid=True, mapping=None):
                 nonlocal sequence
                 sequence += 1
                 run_id = uuid.uuid4().hex
@@ -248,16 +248,21 @@ class TrialStatusPGTests(unittest.TestCase):
                 conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,status,input_text,
                     run_purpose,created_at,options_json,output_object_json) VALUES(%s,%s,%s,%s,%s,
                     '合成输入','studio_eval',%s,%s,%s)""", (run_id, sid, version_id, user, status, f'2026-10-15T00:00:{sequence:02d}Z',
-                    json.dumps({'check_runner_trial': {'stage': stage}}), json.dumps(value)))
+                    json.dumps({'check_runner_trial': {'stage': stage, **({'mapping': mapping} if mapping else {})}}), json.dumps(value)))
                 return run_id
             self.assertIsNone(_project_check_runner_trial_status(conn, sid, vid, user_id=owner)['status'])
             save('list', status='failed'); save('list', user=other); save('fill', version_id=old)
             self.assertIsNone(_project_check_runner_trial_status(conn, sid, vid, user_id=owner)['status'])
-            saved_list = save('list')
+            mapping = dict(sheet='表1', header_rows=[1], data_start_row=2, column_mapping={'名称': 'A', '编号': 'B'},
+                           mapping_version='user-table-coordinates/v1', group_key_field='编号', group_continuation='previous',
+                           tool_inputs={'module1': {'name': '名称'}})
+            saved_list = save('list', mapping=mapping)
             with patch('app.services.patient_record_run_access.bound_run_read_access', return_value=({}, None)):
                 result = _project_check_runner_trial_status(conn, sid, vid, user_id=owner)
                 self.assertEqual((result['status'], result['label']), ('list', '列过清单'))
                 self.assertEqual(result['list_run']['run_id'], saved_list)
+                # A reload restores the exact grouping/continuation/module columns the run used.
+                self.assertEqual(result['list_run']['mapping'], mapping)
                 save('fill', valid=False)
                 self.assertEqual(_project_check_runner_trial_status(conn, sid, vid, user_id=owner)['status'], 'list')
                 saved_fill = save('fill')

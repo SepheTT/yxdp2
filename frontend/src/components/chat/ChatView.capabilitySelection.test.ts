@@ -806,20 +806,43 @@ async function main() {
   };
   assert.equal(
     dispatchCapabilitySelection(pinnedCandidate, "1", dedicatedOptions as any),
-    false,
-    "ordinary Chat must refuse a dedicated candidate instead of creating a new task",
+    true,
+    "a dedicated candidate opens its own entry; ordinary Chat never creates a task for it",
   );
   assert.equal(dedicatedRequests.length, 0);
-  assert.deepEqual(dedicatedNavigations, []);
-  assert.equal(dedicatedErrors, 1);
+  assert.deepEqual(dedicatedNavigations, ["/skills/skill-pinned/chat"]);
+  assert.equal(dedicatedErrors, 0);
   assert.equal(dedicatedLock.current, false);
 
   const shellLock = { current: false };
   assert.equal(dispatchCapabilitySelection(entryShellCandidate, "1", {
     ...dedicatedOptions,
     lock: shellLock,
-  } as any), false);
+  } as any), true);
   assert.equal(shellLock.current, false);
+  assert.deepEqual(dedicatedNavigations, ["/skills/skill-pinned/chat", "/skills/skill-shell/run?skill_version_id=version-skill-shell"]);
+
+  // Only same-origin host paths are followed; anything else is a visible failure.
+  for (const product_entry of [undefined, "https://example.invalid/x", "//example.invalid/x"]) {
+    const before = dedicatedNavigations.length;
+    const lock = { current: false };
+    assert.equal(dispatchCapabilitySelection({ ...entryShellCandidate,
+      validatedTarget: { kind: "case_workspace", product_entry } }, "1", { ...dedicatedOptions, lock } as any), false);
+    assert.equal(dedicatedNavigations.length, before);
+    assert.equal(lock.current, false);
+  }
+  assert.equal(dedicatedErrors, 3);
+  assert.equal(capabilitySelectionCandidateLabel(entryShellCandidate, 0), "1. 正式工作台 · 打开该能力继续");
+
+  // A run page receives the first file the user attached in Chat; other targets never do.
+  const runPageCandidate = { ...entryShellCandidate,
+    validatedTarget: { kind: "run_page", product_entry: "/skills/skill-shell/run?skill_version_id=v1" },
+    handoffContext: { ...entryShellCandidate.handoffContext!, fileIds: ["file a", "file-b"] } };
+  assert.equal(dispatchCapabilitySelection(runPageCandidate, "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
+  assert.equal(dedicatedNavigations.at(-1), "/skills/skill-shell/run?skill_version_id=v1&file_id=file%20a");
+  assert.equal(dispatchCapabilitySelection({ ...pinnedCandidate,
+    handoffContext: { ...pinnedCandidate.handoffContext!, fileIds: ["file-1"] } }, "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
+  assert.equal(dedicatedNavigations.at(-1), "/skills/skill-pinned/chat");
 
   console.log("ChatView capability selection request tests passed");
 }

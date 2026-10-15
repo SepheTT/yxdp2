@@ -177,10 +177,13 @@ def freeze_form_assets(conn, form, generation, candidate, *, previous, user_id, 
                     raise BundleAssetError('asset_replace_required', target.path)
                 continue
             append('add', upload)
-        for f in prior_files:
-            old_id = f.get('source_file_id')
-            if old_id and old_id not in selected and entries.get(f['path']) and entries[f['path']].asset_ref not in targets:
-                raise BundleAssetError('asset_delete_confirmation_required', f['path'])
+        unconfirmed = [f for f in prior_files if f.get('source_file_id') and f['source_file_id'] not in selected
+                       and entries.get(f['path']) and entries[f['path']].asset_ref not in targets]
+        if unconfirmed:
+            # Name the exact targets a delete operation must carry, so the page can confirm them in place.
+            raise forms.AuthoringFormError('asset_delete_confirmation_required', 409, detail=dict(
+                code='asset_delete_confirmation_required',
+                files=[{k: f[k] for k in ('asset_ref', 'path', 'sha256')} for f in unconfirmed]))
         # Uploads/explicit targets are host-owned, never model text candidates.
         uploaded_paths = {a.path for a in (op.upload for op in operations) if a}
         changed_paths = {entries[f['path']].path for f in prior_files if f['path'] in entries and entries[f['path']].asset_ref in targets}
