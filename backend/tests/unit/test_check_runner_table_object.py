@@ -302,3 +302,38 @@ class TableObjectPersistencePGTests(unittest.TestCase):
     def test_stream_persists_complete_and_partial_reports(self):
         for incomplete in (False, True):
             with self.subTest(incomplete=incomplete): self.exercise(stream=True, incomplete=incomplete)
+
+    def test_real_label_wiring_falls_back_to_package_with_level_and_reason(self):
+        """Real module wiring: no hospital catalogue for this run, so the package answers."""
+        import os
+        from pathlib import Path
+        import tempfile
+        from scripts.labels.build_label_package import build
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        source = Path(temp.name) / 'source.json'
+        source.write_text(json.dumps({'说明书': [{
+            '主表': {'来源网站': 'site_a', '记录ID': '1', '通用名称': '甲药片', '企业名称': '某甲公司', '用法用量': '整节说明一'},
+            '规格列表': [{'序号': 1, '规格': '10mg'}], '批准文号列表': [], '分类路径': [], '章节条目': [],
+            '质检': {'结论': '通过'}}]}, ensure_ascii=False), encoding='utf-8')
+        build(source, Path(temp.name) / 'package', package_version='test-v1')
+        v = version()
+        contract = v['output_schema_json']['result_contract']
+        contract['checks'][0]['tools'] = ['drug_label']
+        v['skill_config_json'] = {'check_runner': {'version': 1}, 'tool_bindings': {'drug_label': {'name': '名称'}},
+                                  'tool_options': {'drug_label': {'sections': ['用法用量']}}}
+        obj = dict(object_input(), rows=[dict(row=2, fields={'名称': '甲药片'})])
+        injected = deps(cells_call=Mock(return_value={'cells': [dict(check_id='c1', target_id='u1', conclusion_code='no_concern',
+            explanation='已核对', unit_ids=['u1'], basis_ids=['b1'], pair_ids=[])]}))
+        injected.pop('providers')
+        with patch.dict(os.environ, {'CHECK_RUNNER_LABEL_PACKAGE': str(Path(temp.name) / 'package')}):
+            result = run_table_object(self.conn, run_id='run-label', version_meta=v, obj=obj,
+                                      user_id='system', emit=Mock(), deps=injected)
+        report = result['output_object']
+        self.assertEqual(result['status'], 'success', result.get('warnings'))
+        self.assertEqual(len(report['basis']), 1)
+        item = report['basis'][0]
+        self.assertEqual(item['title'], '甲药片（某甲公司，无文号）〔通用名一致，规格未对上或未提供〕')
+        self.assertEqual((item['kind'], item['section'], item['text']), ('label', '用法用量', '整节说明一'))
+        self.assertEqual(item['locator']['provider'], 'package')
+        self.assertIn('label_catalog_scope_unavailable', item['locator']['fallback_reasons'])
+        self.assertEqual(report['cells'][0]['basis_ids'], ['b1'])
