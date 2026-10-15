@@ -5,8 +5,9 @@ from app.services.check_runner.model import ToolSpec
 REGISTRY = {
     'drug_label': ToolSpec(
         name='drug_label', label='药品说明书查找',
-        purpose='按名称查找已入库的说明书，取指定小节原文作为依据',
-        inputs=(('name', '名称', True), ('route', '途径', False), ('spec', '规格', False)),
+        purpose='按名称查找说明书（本院已确认的优先，其次说明书数据包），取指定小节原文作为依据',
+        inputs=(('name', '名称', True), ('route', '途径', False), ('spec', '规格', False),
+                ('approval_number', '批准文号', False)),
         default_options={'sections': ['适应症', '用法用量', '禁忌', '药物相互作用']}),
     'drug_interaction_db': ToolSpec(
         name='drug_interaction_db', label='药物相互作用库核对',
