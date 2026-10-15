@@ -187,6 +187,11 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
     if runner is not None or isinstance(value, dict) and value.get('schema_version') == runner_contract.SCHEMA:
         if runner is None:
             raise ValueError('check_runner_declaration_required')
+        if isinstance(value, dict) and value.get('kind') == 'trial':
+            from app.services.check_runner import validate_trial_submission
+            validate_trial_submission(result, version=version, run_id=run_id,
+                original_input=original_input, check_input=True)
+            return result
         if value is None and terminal_status(result) in ('failed', 'cancelled'):
             result.setdefault('trace', {})['evidence_floor'] = dict(schema_version='evidence_floor/v1', findings=[], needs_manual=True)
             return seal_submission(result, run_id=run_id, version=version, original_input=original_input)

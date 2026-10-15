@@ -559,6 +559,12 @@ async def api_preview_saved_version(
     )
     if not version:
         raise HTTPException(status_code=404, detail="Skill version not found")
+    if isinstance(req.runtime_options, dict) and 'check_runner_trial' in req.runtime_options:
+        from app.services.check_runner import trial_inputs
+        try:
+            req.inputs = trial_inputs(dict(version), req.inputs, req.runtime_options['check_runner_trial'])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail='check_runner_trial_options_invalid') from exc
     missing = validate_inputs(dict(version), req.inputs)
     if missing:
         raise HTTPException(
