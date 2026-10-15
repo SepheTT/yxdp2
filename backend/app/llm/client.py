@@ -240,6 +240,8 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
     # than the global default. Treat these as explicit per-task budgets rather
     # than caps, otherwise a default like 2000 silently truncates long JSON maps.
     explicit_budgets = {
+        "check_runner_scope_v1": 8000,
+        "check_runner_cells_v1": 8000,
         "patient_record_qa_expand_v1": 2000,
         "patient_record_qa_select_v1": 4000,
         "patient_record_qa_extract_v1": 4000,
