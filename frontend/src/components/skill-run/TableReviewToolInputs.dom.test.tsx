@@ -83,5 +83,15 @@ void(async()=>{
  fireEvent.change(view.getByLabelText('工作表'),{target:{value:'第二页'}});
  await waitFor(()=>assert.equal((view.getByLabelText('模块一 · 输入值') as HTMLSelectElement).value,'编号'));
  cleanup();
- console.log(`Table tool inputs DOM: ${cases+1} cases passed (run page, workbench, defaults, required guard, legacy, override delivery, reinspection)`);
+ // A hand-off (e.g. from Chat) names the brought-in file; a local upload does not repeat the native picker.
+ inspection={...structuredClone(base),file_name:'对话里的表.xlsx'};
+ const handed=render(<TableReviewPrepare generic skillId="batch" versionId="batch-v1" preselectedFileId="file"/>);
+ await waitFor(()=>assert.ok(handed.getByRole('note').textContent?.includes('已带入文件：对话里的表.xlsx')));
+ cleanup();
+ const local=render(<TableReviewPrepare generic skillId="batch" versionId="batch-v1"/>);
+ fireEvent.change(local.getByLabelText('上传审核表'),{target:{files:[new dom.window.File(['x'],'本地.csv')]}});
+ await waitFor(()=>assert.ok(local.getByLabelText('工作表')));
+ assert.equal(local.queryByText(/已带入文件/),null);
+ cleanup();
+ console.log(`Table tool inputs DOM: ${cases+2} cases passed (run page, workbench, defaults, required guard, legacy, override delivery, reinspection, hand-off file name)`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

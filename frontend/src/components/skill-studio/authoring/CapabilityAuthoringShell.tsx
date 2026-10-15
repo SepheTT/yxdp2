@@ -155,7 +155,7 @@ export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinica
         {!session.brief ? <p className="text-xs text-muted-foreground">这是旧创建会话，没有生成前需求确认记录。新需求请重新开始。</p> : null}
         <AuthoringSessionPanel briefDirty={briefDirty} session={session} onSessionChange={adoptSession} onApplied={next => { if (next.apply_result) router.push(next.apply_result.editor_url); }} onDiscarded={() => { setSession(null); writeSessionId(null); }} renderCandidate={(value, handlers) => <AuthoringCandidateView session={value} onSessionChange={adoptSession} onDirtyChange={handlers.onDirtyChange} onApplyBlockerChange={handlers.onApplyBlockerChange} />} />
       </> : null}
-      <EnhancedFilePicker referenceDocumentsOnly open={filePickerOpen} onClose={() => setFilePickerOpen(false)} onConfirm={selections => { setFiles(current => [...current, ...selections.filter(item => !current.some(f => f.file.file_id === item.file.file_id))]); setFilePickerOpen(false); }} excludeFileIds={new Set(resources.map(r => r.file_id).filter((id): id is string => !!id))} maxFiles={8} />
+      <EnhancedFilePicker referenceDocumentsOnly authoringBindableOnly open={filePickerOpen} onClose={() => setFilePickerOpen(false)} onConfirm={selections => { setFiles(current => [...current, ...selections.filter(item => !current.some(f => f.file.file_id === item.file.file_id))]); setFilePickerOpen(false); }} excludeFileIds={new Set(resources.map(r => r.file_id).filter((id): id is string => !!id))} maxFiles={8} />
     </div>
   );
 }

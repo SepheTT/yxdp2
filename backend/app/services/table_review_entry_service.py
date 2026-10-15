@@ -52,8 +52,13 @@ def require_workflow(conn, skill_id, version_id, user_id, is_admin, *, allow_dra
 
 
 def file_path(conn, file_id, user_id, is_admin):
+    return file_path_and_name(conn, file_id, user_id, is_admin)[0]
+
+
+def file_path_and_name(conn, file_id, user_id, is_admin):
     from app.services.general_task_service import _resolve_runtime_files
-    return require_local_path(_resolve_runtime_files(conn, [file_id], user_id=user_id, is_admin=is_admin)[0])
+    row = _resolve_runtime_files(conn, [file_id], user_id=user_id, is_admin=is_admin)[0]
+    return require_local_path(row), str(row.get('original_name') or '')
 
 
 def inspect_table(path, sheet=None, *, generic=False, confirmed_header_rows=None):

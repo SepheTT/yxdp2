@@ -81,6 +81,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
         onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false);
         void action(async () => { const source=epoch.current; const [id] = await uploadFiles([file]); if(source!==epoch.current)return; setFileId(id);
           const result = await inspect({ ...identity, file_id: id }); setInspection(result); edit(initialMapping(result), false); }); }} /></label>}
+    {!trial && preselectedFileId && fileId === preselectedFileId && inspection?.file_name ? <p role="note" className="text-sm text-muted-foreground">已带入文件：{inspection.file_name}（重新选择可替换）</p> : null}
     {inspection && mapping ? <>
       <div className="grid gap-3 md:grid-cols-3">
         <label>工作表<select className="block w-full rounded-md border p-2" aria-label="工作表" value={mapping.sheet} disabled={busy || !canRun}

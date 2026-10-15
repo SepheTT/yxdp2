@@ -35,7 +35,7 @@ class TableToolInputsTests(unittest.TestCase):
     def inspect(self, trial=None, graph=None, child=None):
         target = {'version': {'compiled_dsl_json': self.graph if graph is None else graph}}
         with patch('app.services.table_review_entry_service.require_workflow', return_value=target), \
-             patch('app.services.table_review_entry_service.file_path', return_value=self.path), \
+             patch('app.services.table_review_entry_service.file_path_and_name', return_value=(self.path, '原始表.csv')), \
              patch.object(service, 'fetch_one', side_effect=[self.version if child is None else child, trial]) as read:
             result = api.inspect_table_review_endpoint(api.TableReviewInspectRequest(
                 skill_id='batch', skill_version_id='batch-v1', file_id='file'), None, self.user)
@@ -80,6 +80,10 @@ class TableToolInputsTests(unittest.TestCase):
         self.version['skill_config_json']['tool_bindings'] = {}
         result, _ = self.inspect({'options_json': {'check_runner_trial': {'stage': 'fill', 'mapping': {'tool_inputs': bindings}}}})
         self.assertEqual(result['tool_bindings_default'], {'module_one': {'value': '名称'}})
+
+    def test_inspect_returns_original_file_name_for_hand_off_display(self):
+        result, _ = self.inspect()
+        self.assertEqual(result['file_name'], '原始表.csv')
 
     def test_config_filtered_empty_does_not_fall_back_to_trial(self):
         self.version['skill_config_json']['tool_bindings'] = {'module_one': {'value': '已删除'}}
