@@ -35,7 +35,8 @@ class ContinueEditFormEntryTests(unittest.TestCase):
         self.assertEqual(result['editor_kind'], 'form')
 
     def test_business_labels_do_not_make_ordinary_skill_chart_studio(self):
-        self.assertEqual(self.contract()['editor_kind'], 'conversation')
+        self.assertEqual(self.contract()['editor_kind'], 'prompt')
+        self.assertEqual(self.contract(role='member')['editor_kind'], 'conversation')
 
     def test_chart_studio_has_actual_clinical_runtime(self):
         for adapter in ['clinical_case', 'clinical_event', 'clinical_table_batch']:
