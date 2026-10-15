@@ -200,10 +200,10 @@ if __name__ == '__main__':
 
 
 class AuthoringCheckScopeFlagOffTests(unittest.TestCase):
-    """Until the runtime branch ships, table forms keep producing the existing contract."""
+    """An explicit opt-out keeps the existing table contract."""
 
     def setUp(self):
-        flag = patch.dict('os.environ', {'CHECK_RUNNER_AUTHORING': ''})
+        flag = patch.dict('os.environ', {'CHECK_RUNNER_AUTHORING': '0'})
         flag.start()
         self.addCleanup(flag.stop)
 

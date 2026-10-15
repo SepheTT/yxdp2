@@ -1,1 +1,158 @@
 """Generic check runner (check_runner/v1)."""
+
+
+def _safe_call(call, warnings, name, empty):
+    from copy import deepcopy
+    from app.llm.client import LLMCallCancelled
+    from app.llm.provider_quota import ProviderQuotaExhausted
+    from app.services.general_run_lifecycle_service import GeneralRunCancelled
+    from app.services.general_workflow_v2_executors import RunCancelled
+
+    def invoke(*args, **kwargs):
+        try:
+            return call(*args, **kwargs)
+        except (LLMCallCancelled, ProviderQuotaExhausted, GeneralRunCancelled, RunCancelled):
+            raise
+        except Exception as exc:
+            if isinstance(exc, ValueError) and str(exc) == 'CANCELLED':
+                raise
+            # Exception messages may contain provider internals; persist only a stable code.
+            warning = f'check_runner_{name}_error'
+            if warning not in warnings: warnings.append(warning)
+            if str(exc) in ('label_package_hash_mismatch', 'ddi_package_hash_mismatch') and str(exc) not in warnings:
+                warnings.append(str(exc))
+            return deepcopy(empty)
+    return invoke
+
+
+def _tool_inputs(unit, name, bindings):
+    from app.services.check_runner.tools import REGISTRY
+    selected = bindings.get(name, {})
+    return {key: str(unit.fields[selected[key]]) for key, _, _ in REGISTRY[name].inputs
+            if key in selected and unit.fields.get(selected[key]) is not None
+            and str(unit.fields[selected[key]]).strip()}
+
+
+def _basis_providers(host_conn, *, run_id, actor, registry, units, bindings, warnings):
+    # Task 1.5b owns these entry points; imports stay local until the branches are combined.
+    from app.services.check_runner import labels
+    from app.services import label_library
+    rows = [labels.row(_tool_inputs(unit, 'drug_label', bindings)) for unit in units]
+    package = _safe_call(label_library.load, warnings, 'label_package', None)()
+    # A failing hospital catalogue must not also take the package fallback down.
+    hospital = _safe_call(labels.hospital_reader, warnings, 'hospital_labels', None)(
+        host_conn, run_id=run_id, actor=actor, registry=registry, rows=rows)
+    return {'drug_label': labels.provider(hospital=hospital, package=package)}
+
+
+def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, deps=None):
+    from copy import deepcopy
+    import json
+    from app.services.check_runner import basis, cells, contract, ddi, ledger, report, scope
+    from app.services.check_runner.model import CheckItem, Group, Scope, Unit
+    from app.services.common_result_exit_service import submit_result
+
+    deps = deps or {}
+    declaration = contract.declaration(version_meta)
+    if declaration is None:
+        raise ValueError('check_runner_declaration_required')
+    config = version_meta.get('skill_config') or version_meta.get('skill_config_json') or {}
+    if isinstance(config, str): config = json.loads(config)
+    bindings = contract.validate_tool_bindings(config.get('tool_bindings', {}))
+    # Runtime table preparation freezes the user's confirmed module-column selection.
+    if obj.get('tool_inputs') is not None:
+        bindings = contract.validate_tool_bindings(obj['tool_inputs'])
+    warnings = []
+    group = Group('g1', str(obj.get('group_key') or '组1'), tuple(f'u{i+1}' for i in range(len(obj['rows']))))
+    units = []
+    for unit_id, row in zip(group.unit_ids, obj['rows']):
+        fields = deepcopy(row.get('fields', {}))
+        text = row.get('original_text') or '；'.join(f'{k}：{v}' for k, v in fields.items())
+        source = dict(file_id=obj['file_id'], file_hash=obj['file_hash'], sheet=obj['sheet'], row=row['row'])
+        units.append(Unit(unit_id, group.group_id, text, fields, source))
+    scopes = [Scope(**s) for s in declaration['scopes']]
+    checks = [CheckItem(**{k: c[k] for k in ('check_id', 'label', 'instruction', 'scope_id', 'tools', 'no_concern_requires_basis')})
+              for c in declaration['checks']]
+    context = dict(source_kind='general_run', source_id=run_id, general_run_id=run_id, run_id=run_id)
+    should_continue = deps.get('should_continue')
+    def check():
+        if should_continue is not None and should_continue() is False:
+            from app.llm.client import LLMCallCancelled
+            raise LLMCallCancelled('CANCELLED')
+    # The model reads the author's whole text (incl. notes and corrections), not only the check quotes.
+    rule_text = deps.get('rule_text') or '\n'.join(dict.fromkeys(c['source_quote'] for c in declaration['checks']))
+    check()
+    emit('check_runner_scope', 'running', '正在判断范围')
+    scope_call = deps.get('scope_call') or scope.model_call(host_conn, source_context=context, should_continue=should_continue)
+    decisions = scope.resolve(units, scopes, rule_text, call=scope_call)
+    expected = ledger.expected_cells(checks, scopes, units, [group], decisions)
+    basis_items, basis_gaps, pairs, package, accepted = [], {}, [], None, {}
+    if expected:
+        check()
+        from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
+        registry = deps.get('registry') or HostReceiptRegistry(request_id=run_id, scope=SCOPE_SKILL_KB, run_id=run_id)
+        enabled_tools = {t for c in checks if any(k[0] == c.check_id for k in expected) for t in c.tools}
+        if 'drug_interaction_db' in enabled_tools:
+            package = deps['ddi_package'] if 'ddi_package' in deps else _safe_call(
+                deps.get('load_ddi_package', ddi.load), warnings, 'ddi_package', None)()
+            if package is not None:
+                by_scope = {s.scope_id: s for s in scopes}
+                name_of = lambda u: _tool_inputs(u, 'drug_interaction_db', bindings).get('name')
+                for c in checks:
+                    targets = [target for check_id, target in expected if check_id == c.check_id]
+                    if 'drug_interaction_db' in c.tools and targets:
+                        pairs.extend(ddi.pair_records(group, units, c,
+                            dict(mode=by_scope[c.scope_id].mode, unit_ids=targets), package, name_of=name_of))
+        emit('check_runner_basis', 'running', '正在准备依据')
+        if 'providers' in deps:
+            providers = deps['providers']
+        elif 'drug_label' in enabled_tools:
+            providers = _safe_call(_basis_providers, warnings, 'providers', {})(host_conn,
+                run_id=run_id, actor=user_id, registry=registry, units=units, bindings=bindings, warnings=warnings)
+        else:
+            providers = {}
+        if 'kb_search' in deps:
+            kb_search = deps['kb_search']
+        else:
+            from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
+            def build_search():
+                ids = _resolve_bound_doc_ids(host_conn, skill_id=version_meta['skill_id'], user_id=user_id,
+                                            is_admin=deps.get('is_admin', False), kb_scope=deps.get('kb_scope'))
+                return basis.build_kb_search(host_conn, run_id=run_id, actor=user_id,
+                    skill_id=version_meta['skill_id'], bound_doc_ids=ids, registry=registry)
+            kb_search = _safe_call(build_search, warnings, 'kb_search', None)() or (lambda query, limit: [])
+        providers = {name: _safe_call(call, warnings, name, {'results': [], 'reason_codes': ['module_error']})
+                     for name, call in providers.items()}
+        basis_items, basis_gaps = basis.collect(targets=expected, units=units, groups=[group], check_items=checks,
+            tool_bindings=bindings, tool_options=config.get('tool_options', {}), providers=providers,
+            kb_search=_safe_call(kb_search, warnings, 'kb_search', []))
+        check()
+        emit('check_runner_cells', 'running', '正在逐项检查')
+        cell_call = deps.get('cells_call') or cells.model_call(host_conn, source_context=context, should_continue=should_continue)
+        accepted = cells.run_group(group, units, checks, scopes, decisions, expected, basis_items, pairs, rule_text, call=cell_call)
+    if deps.get('revalidate') is not None and deps['revalidate']() != obj:
+        raise ValueError('check_runner_input_changed')
+    binding = report.binding_for(run_id=run_id, version_id=version_meta['skill_version_id'], obj=obj)
+    value = report.object_report(binding=binding, group=group, units=units, scopes=scopes, checks=checks,
+        decisions=decisions, cells=list(accepted.values()), pairs=pairs, basis=basis_items, basis_gaps=basis_gaps,
+        ddi_package=package.version if package is not None else None)
+    report.validate_report(value, binding=binding)
+    check()
+    result = submit_result(dict(status='success', output_object=value, warnings=warnings), version=version_meta,
+        original_input=deps.get('original_input', obj), run_id=run_id,
+        check_runner_binding=binding, check_runner_object=obj)
+    emit('check_runner_complete', result['status'], '检查结果已保存')
+    return result
+
+
+def _host_object(conn, run_id, user_input, binding):
+    from app.core.database import fetch_one, loads_json
+    from app.services.check_items_contract import table_host_input
+    obj = table_host_input(conn, run_id, user_input, binding)
+    if binding is not None:
+        parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (binding['parent_run_id'],))
+        marker = loads_json(parent['inputs_json'], {}).get('_table_review', {})
+        mapping = loads_json(marker.get('inputs', {}).get('mapping'), {})
+        if mapping.get('tool_inputs') is not None:
+            obj = {**obj, 'tool_inputs': mapping['tool_inputs']}
+    return obj

@@ -17,8 +17,8 @@ SCOPE_KEYS = ('scope_id', 'scope_text', 'scope_mode', 'requires', 'tools')
 
 
 def authoring_enabled():
-    """New table capabilities get the scoped contract only once its runtime branch is live."""
-    return os.environ.get('CHECK_RUNNER_AUTHORING') == '1'
+    """The scoped runtime is available; authors may explicitly disable new declarations."""
+    return os.environ.get('CHECK_RUNNER_AUTHORING', '1') == '1'
 
 
 def legacy_checks(checks):

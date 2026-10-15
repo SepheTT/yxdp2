@@ -3742,6 +3742,28 @@ def run_tool_runtime_agent(
     global flag is off / the skill didn't declare it). Phase A only accepts it; the
     convergence gate + verifier that consume it land in A4.
     """
+    from app.services.check_runner.contract import declaration as runner_declaration
+    if runner_declaration(version_meta) is not None:
+        from app.services.check_runner import run_table_object, _host_object
+        from app.services.common_result_exit_service import submission_input
+        from app.core.database import fetch_one
+        if run_tool_context and run_tool_context.encounter_context:
+            raise ValueError('check_runner_input_invalid')
+        obj = _host_object(host_conn, run_id, user_input, table_object_binding)
+        original = submission_input(version_meta, user_input, conn=host_conn, run_id=run_id)
+        def progress(event_type, status, label, *, detail='', payload=None):
+            if progress_callback is not None:
+                progress_callback(dict(event_type=event_type, status=status, label=label,
+                                       detail=detail, payload=payload or {}))
+        def should_continue():
+            row = fetch_one(host_conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
+            return bool(row and row['status'] != 'cancelled' and not row.get('cancel_requested_at'))
+        return run_table_object(host_conn, run_id=run_id, version_meta=version_meta, obj=obj,
+            user_id=run_tool_context.user_id if run_tool_context else '', emit=progress,
+            deps=dict(original_input=original, should_continue=should_continue, rule_text=system_prompt,
+                      kb_scope=run_tool_context.kb_scope if run_tool_context else None,
+                      is_admin=bool(run_tool_context and run_tool_context.is_admin),
+                      revalidate=lambda: _host_object(host_conn, run_id, user_input, table_object_binding)))
     settings = get_settings()
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
     timeout = settings.sandbox_timeout_seconds
