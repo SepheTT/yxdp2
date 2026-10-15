@@ -228,7 +228,7 @@ def project_generation(g):
     return {k: deepcopy(g.get(k)) for k in ('source_revision', 'source_hash', 'assembler_version', 'prepared_hash',
         'catalog_revision', 'checks', 'checks_status', 'checks_error', 'checks_review_hash', 'issues', 'notices',
         'preview', 'external_assets', 'candidate', 'apply_result', 'preview_run_id',
-        'workflow_cards', 'step_node_map', 'projection', 'warnings', 'bundle_assets')}
+        'workflow_cards', 'step_node_map', 'projection', 'warnings', 'bundle_assets', 'platform_modules')}
 
 
 def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None):
@@ -261,7 +261,7 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
 
 
 def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False,
-                 retry_checks=False, no_concern_reference_check_ids=None, llm_client=None):
+                 retry_checks=False, no_concern_reference_check_ids=None, scope_overrides=None, llm_client=None):
     row = forms._owned(conn, form_draft_id, user_id)
     if parse_form(row['form_json']).mode == 'workflow':
         from app.services.workflow_form_service import prepare_workflow_form
@@ -315,6 +315,24 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             status = 'organized'
         except Exception:
             checks, status, checks_error = [], 'failed', '检查项整理失败，原文已保留；可重试或只核对原文。'
+    from app.services.check_runner.contract import authoring_enabled
+    if form.processing == 'table' and checks and authoring_enabled():
+        from app.services.skill_brief import scoped_table_checks
+        checks, _ = scoped_table_checks(checks, source_text=form.checks)
+    if scope_overrides is not None:
+        from app.schemas.authoring_form import CheckScopeOverride
+        if (form.processing != 'table' or not authoring_enabled()
+                or not set(scope_overrides) <= {c['check_id'] for c in checks}):
+            raise forms.AuthoringFormError('form_check_selection_invalid')
+        checks = deepcopy(checks)
+        for c in checks:
+            if c['check_id'] in scope_overrides:
+                override = CheckScopeOverride.model_validate(scope_overrides[c['check_id']]).model_dump()
+                c.update(override)
+        try:
+            checks, _ = scoped_table_checks(checks, source_text=form.checks)
+        except ValueError as exc:
+            raise forms.AuthoringFormError('form_check_selection_invalid') from exc
     if no_concern_reference_check_ids is not None:
         if not set(no_concern_reference_check_ids) <= {c['check_id'] for c in checks}:
             raise forms.AuthoringFormError('form_check_selection_invalid')
@@ -325,6 +343,10 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     if candidate:
         state, summary, external = freeze_form_assets(conn, form, generation, candidate, previous=previous, user_id=user_id, is_admin=is_admin)
         generation.update(bundle_asset_state=state, bundle_assets=summary)
+    from app.services.check_runner.tools import REGISTRY
+    # Scope controls are offered only while new table capabilities use the scoped contract.
+    generation['platform_modules'] = ([dict(name=name, label=tool.label) for name, tool in REGISTRY.items()]
+                                      if authoring_enabled() else [])
     generation.update(catalog_revision=catalog['catalog_revision'], route=brief['route'], checks=checks,
         checks_status=status, checks_error=checks_error, issues=errors, notices=notices + [NOTICE],
         external_assets=external, candidate=candidate,

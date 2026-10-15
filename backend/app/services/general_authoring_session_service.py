@@ -876,7 +876,7 @@ def _projected_model_config(raw: Any) -> dict[str, Any]:
     return projected
 
 
-def _projected_result_contract(raw: Any) -> dict[str, Any]:
+def _projected_result_contract(raw: Any, *, check_runner=None) -> dict[str, Any]:
     """Keep a real authoring contract; otherwise fall back to text.
 
     A historical version's output JSON Schema is *not* evidence that the skill
@@ -888,19 +888,19 @@ def _projected_result_contract(raw: Any) -> dict[str, Any]:
 
     if isinstance(raw, dict) and raw:
         try:
-            return ResultContract.model_validate(raw).model_dump()
+            return ResultContract.model_validate(raw, context={'check_runner': check_runner}).model_dump()
         except ValidationError:
             pass
     return dict(_BASELINE_FALLBACK_RESULT_CONTRACT)
 
 
-def _projected_output_schema(raw: Any) -> dict[str, Any]:
+def _projected_output_schema(raw: Any, *, check_runner=None) -> dict[str, Any]:
     schema = raw if isinstance(raw, dict) else {}
     return {
         "source": "prompt_editor",
         "fields": _projected_fields(schema.get("fields")),
         "model_config": _projected_model_config(schema.get("model_config")),
-        "result_contract": _projected_result_contract(schema.get("result_contract")),
+        "result_contract": _projected_result_contract(schema.get("result_contract"), check_runner=check_runner),
     }
 
 
@@ -985,7 +985,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
             # projection metadata such as skill_meta, which is not editable
             # authoring input and must not show up as a false deletion.
             "input_schema": _projected_input_schema(input_schema),
-            "output_schema": _projected_output_schema(output_schema),
+            "output_schema": _projected_output_schema(output_schema, check_runner=(loads_json(row.get("skill_config_json"), {}) or {}).get("check_runner")),
         }
         if runtime_mode == "default":
             spec["prompt_template"] = str(row.get("logic_notes") or "")
@@ -1009,7 +1009,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
         from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
         spec["tool_runtime_tools"] = (load_tool_runtime_tools(row.get("tool_runtime_tools_json")) or {}).get("enabled_tools", [])
         baseline_config = loads_json(row.get("skill_config_json"), {}) or {}
-        for key in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format"):
+        for key in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", "check_runner"):
             if key in baseline_config:
                 spec[key] = deepcopy(baseline_config[key])
         spec["external_operations"] = candidate_external_operations(
@@ -2908,7 +2908,8 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None):
     tools. Failed/ambiguous output leaves the requirement card unchanged.
     """
     from app.schemas.general_authoring import TableChecksOrganizeOutput
-    from app.services.skill_brief import table_check_declaration
+    from app.services.skill_brief import scoped_table_checks
+    from app.services.check_runner.tools import REGISTRY
     client = llm_client or LLMClient()
     resolved = _assert_route_stable(conn, session)
     from pydantic import ValidationError
@@ -2916,22 +2917,33 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None):
         draft, _ = client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK,resolved=resolved,
         output_model=TableChecksOrganizeOutput,source_context=_turn_source_context(session['session_id'],user_id),
         context=dict(object_type='table_checks',user_requirement=raw,
-            instruction='只整理用户明确写出的业务检查要点，语义归并成检查清单，不机械按换行切分。'
+            platform_modules=[dict(name=name, purpose=tool.purpose) for name, tool in REGISTRY.items()],
+            instruction='只整理用户明确写出的检查要点，语义归并成检查清单，不机械按换行切分。'
                 '不要把输出字段、资料来源、展示要求当作检查项，不新增专业标准或阈值。'
                 '返回turn_type=checks及checks列表：每项含简短label、instruction（检查什么、怎么判断，只用用户写的内容）'
-                '和从需求原文逐字复制的source_quote。no_concern_basis_roles默认为[object_original]；用户要求该项判未发现问题也必须引用资料原文时，填[object_original,reference_original]，不得省略对象原文。用户没写出任何可检查的要点时返回turn_type=ask并在assistant_text说明需要补写什么。'))
+                '和从需求原文逐字复制的source_quote。scope_text保留范围原话及条件，scope_mode填each（逐个）或group（整组）；'
+                '未写范围时scope_text填每组、scope_mode填group。检查项需要用到下列平台能力时，在tools填其名字，未用到填空列表。'
+                'no_concern_basis_roles默认为[object_original]；用户要求该项判未发现问题也必须引用资料原文时，填[object_original,reference_original]，不得省略对象原文。用户没写出任何可检查的要点时返回turn_type=ask并在assistant_text说明需要补写什么。'))
     except ValidationError as exc:
         raise AuthoringError('candidate_invalid', '检查清单整理结果格式不完整，请重试；仍失败请把检查要点逐条写明。') from exc
     if draft.get('turn_type') != 'checks' or not draft.get('checks'):
-        raise AuthoringError('candidate_invalid', draft.get('assistant_text') or '请写明业务检查要点。')
+        raise AuthoringError('candidate_invalid', draft.get('assistant_text') or '请写明检查要点。')
     checks = [dict(c, check_id=f'check_{i}',
                    no_concern_basis_roles=c.get('no_concern_basis_roles',['object_original']))
               for i, c in enumerate(draft['checks'], 1)]
-    contract = table_check_declaration(checks)
-    if any(not isinstance(c.get('source_quote'),str) or not c['source_quote'].strip() or c['source_quote'] not in raw
-           for c in contract['checks']):
-        raise AuthoringError('candidate_invalid','检查项必须对应你写出的检查要点原文，请重新整理。')
-    return contract['checks']
+    from app.services.check_runner.contract import authoring_enabled, legacy_checks
+    if not authoring_enabled():
+        from app.services.skill_brief import table_check_declaration
+        contract = table_check_declaration(legacy_checks(checks))
+        if any(not isinstance(c.get('source_quote'),str) or not c['source_quote'].strip() or c['source_quote'] not in raw
+               for c in contract['checks']):
+            raise AuthoringError('candidate_invalid','检查项必须对应你写出的检查要点原文，请重新整理。')
+        return contract['checks']
+    try:
+        rows, _ = scoped_table_checks(checks, source_text=raw)
+    except ValueError as exc:
+        raise AuthoringError('candidate_invalid', '检查项及范围必须对应你写出的检查要点，请重新整理。') from exc
+    return rows
 
 
 def operate_bundle_asset(conn, *, session_id, payload, user_id, is_admin=False, store=None):

@@ -6,7 +6,8 @@ from pathlib import PurePosixPath
 import yaml
 
 from app.schemas.authoring_form import AuthoringFormInput
-from app.services.skill_brief import digest, table_check_declaration
+from app.services.check_runner.contract import authoring_enabled, legacy_checks
+from app.services.skill_brief import digest, check_runner_declaration, table_check_declaration
 
 ASSEMBLER_VERSION = 'authoring_form_assembler_v2'
 SECTIONS = (
@@ -67,9 +68,13 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         spec.update(template=template.reference(), material_plan=template.default_plan(),
                     output_schema=template.catalog(privileged=True)['output_schema'])
     else:
-        contract = table_check_declaration(checks) if form.processing == 'table' else dict(kind='text', description=form.output)
+        contract = ((check_runner_declaration(checks, source_text=form.checks) if authoring_enabled()
+                     else table_check_declaration(legacy_checks(checks)))
+                    if form.processing == 'table' else dict(kind='text', description=form.output))
         spec['output_schema'] = _output_schema(dict(input_schema=spec['input_schema'], output_schema=dict(result_contract=contract)))
     if form.processing == 'table':
+        if authoring_enabled():
+            spec['check_runner'] = {'version': 1}
         spec['tool_runtime_tools'].append('read_skill_kb_section')
     spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
     candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,

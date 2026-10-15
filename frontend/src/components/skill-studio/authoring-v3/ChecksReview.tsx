@@ -10,6 +10,17 @@ export function ChecksReview({ prepared, raw, table, busy, disabled, reviewed, o
   onPrepare: (options?: Omit<PrepareAuthoringFormRequest, "expected_revision">) => void;
 }) {
   const organized = prepared?.checks_status === "organized" && prepared.checks.length > 0;
+  const updateScope = (check: AuthoringFormPrepared["checks"][number], patch: Partial<NonNullable<PrepareAuthoringFormRequest["scope_overrides"]>[string]>) => {
+    onReview(false);
+    const shared = ("requires" in patch || "scope_mode" in patch) && check.scope_id;
+    const affected = shared ? prepared?.checks.filter(item => item.scope_id === check.scope_id) || [check] : [check];
+    onPrepare({ scope_overrides: Object.fromEntries(affected.map(item => [item.check_id, {
+      scope_text: item.scope_text || "每组", scope_mode: item.scope_mode || "group",
+      requires: item.requires || null, tools: item.tools || [], ...patch,
+    }])) });
+  };
+  const eachScopes = Array.from(new Map((prepared?.checks || []).filter(check => check.scope_mode === "each" && check.scope_id)
+    .map(check => [check.scope_id!, check])).values());
   return <div className="min-w-0 space-y-3 rounded-md border p-3" data-testid="checks-review">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-sm font-medium">{table ? "逐项清单核对" : "检查项核对"}</p>
@@ -22,6 +33,34 @@ export function ChecksReview({ prepared, raw, table, busy, disabled, reviewed, o
     {organized && <ol className="space-y-3 text-sm">{prepared.checks.map((check, index) => <li key={check.check_id} className="space-y-2 border-t pt-3">
       <p className="font-medium">{index + 1}. {check.label}</p><p className="whitespace-pre-wrap break-words">{check.instruction}</p>
       <blockquote className="whitespace-pre-wrap break-words border-l-2 pl-2 text-xs text-muted-foreground">原文：{check.source_quote}</blockquote>
+      {table && !!prepared.platform_modules?.length && <div className="space-y-2 text-xs">
+        <p>范围：{check.scope_text || "每组"}（{check.scope_mode === "each" ? "逐个" : check.requires
+          ? `只查含‘${eachScopes.find(scope => scope.scope_id === check.requires)?.scope_text || check.requires}’的组` : "整组"}）</p>
+        <label className="flex flex-wrap items-center gap-2">范围原话
+          <input key={prepared.prepared_hash} aria-label={`${check.label}范围原话`} className="rounded border p-1" defaultValue={check.scope_text || "每组"}
+            disabled={busy || disabled} onChange={() => onReview(false)} onBlur={event => {
+              if (event.target.value.trim() && event.target.value !== (check.scope_text || "每组")) updateScope(check, { scope_text: event.target.value });
+            }} />
+        </label>
+        <label className="flex items-center gap-2">检查方式
+          <select aria-label={`${check.label}检查方式`} value={check.scope_mode || "group"} disabled={busy || disabled}
+            onChange={event => updateScope(check, { scope_mode: event.target.value as "each" | "group", requires: null })}>
+            <option value="each">逐个</option><option value="group">整组</option>
+          </select>
+        </label>
+        {check.scope_mode !== "each" && <label className="flex items-center gap-2">依附范围
+          <select aria-label={`${check.label}依附范围`} value={check.requires || ""} disabled={busy || disabled}
+            onChange={event => updateScope(check, { requires: event.target.value || null })}>
+            <option value="">所有组</option>{eachScopes.map(scope => <option key={scope.scope_id} value={scope.scope_id}>{scope.scope_text}</option>)}
+          </select>
+        </label>}
+        <p>使用平台能力：{(prepared.platform_modules || []).filter(module => check.tools?.includes(module.name)).map(module => module.label).join("、") || "无"}</p>
+        {(prepared.platform_modules || []).map(module => <label key={module.name} className="flex items-center gap-2">
+          <Checkbox aria-label={`${check.label}使用${module.label}`} checked={check.tools?.includes(module.name) || false} disabled={busy || disabled}
+            onCheckedChange={value => updateScope(check, { tools: value === true ? [...(check.tools || []), module.name]
+              : (check.tools || []).filter(name => name !== module.name) })} />{module.label}
+        </label>)}
+      </div>}
       {table && <label className="flex items-start gap-2 text-xs leading-5">
         <Checkbox aria-label={`${check.label}未见问题须引资料`} disabled={busy || disabled}
           checked={check.no_concern_basis_roles?.includes("reference_original") || false}

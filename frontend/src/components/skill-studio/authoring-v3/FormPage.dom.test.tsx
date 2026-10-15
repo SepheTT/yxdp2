@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
-import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormPrepared, LibraryFile } from "@/lib/api";
+import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest, LibraryFile } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/skill-studio/create", pretendToBeVisual: true });
 for (const key of ["self", "window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "Element", "Node", "NodeFilter", "DocumentFragment", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "FocusEvent", "localStorage"] as const) {
@@ -934,4 +934,42 @@ test('F06 failed professional route read cannot expose an unchecked editor link'
   professionalReadFailure = true; await generate();
   assert.equal(!!screen.queryByRole('link', { name: /专业编辑器/ }), false);
   assert.ok(screen.getByRole('button', { name: '开始试跑' }));
+});
+
+
+const { ChecksReview } = require("./ChecksReview") as typeof import("./ChecksReview");
+function setupScopedChecks() {
+  const requests: Array<Omit<PrepareAuthoringFormRequest, "expected_revision"> | undefined> = [];
+  const reviews: boolean[] = [];
+  const prepared: AuthoringFormPrepared = { source_revision: 0, prepared_hash: "hash", checks_status: "organized", issues: [],
+    platform_modules: [{ name: "module_one", label: "能力一" }],
+    checks: [{ check_id: "check_1", label: "检查一", instruction: "核对名称", source_quote: "核对名称", scope_id: "scope_1", scope_text: "范围一", scope_mode: "each", tools: [] },
+      { check_id: "check_2", label: "检查二", instruction: "核对名称", source_quote: "核对名称", scope_id: "scope_2", scope_text: "每组", scope_mode: "group", requires: "scope_1", tools: ["module_one"] }] };
+  render(<ChecksReview prepared={prepared} raw="核对名称" table busy={false} disabled={false} reviewed
+    onReview={value => reviews.push(value)} onPrepare={request => requests.push(request)} />);
+  return { requests, reviews };
+}
+
+test("shows original ranges, dependency and projected module labels", () => {
+  setupScopedChecks();
+  assert.ok(screen.getByText("范围：范围一（逐个）"));
+  assert.ok(screen.getByText("范围：每组（只查含‘范围一’的组）"));
+  assert.ok(screen.getByText("使用平台能力：能力一"));
+});
+
+test("range, mode, dependency and tools persist through prepare and clear review", () => {
+  const { requests, reviews } = setupScopedChecks();
+  const range = screen.getByRole("textbox", { name: "检查二范围原话" });
+  fireEvent.change(range, { target: { value: "含范围一的组" } });
+  assert.equal(reviews.at(-1), false);
+  fireEvent.blur(range);
+  assert.equal(requests.at(-1)?.scope_overrides?.check_2.scope_text, "含范围一的组");
+  fireEvent.change(screen.getByRole("combobox", { name: "检查二检查方式" }), { target: { value: "each" } });
+  assert.equal(requests.at(-1)?.scope_overrides?.check_2.scope_mode, "each");
+  assert.equal(requests.at(-1)?.scope_overrides?.check_2.requires, null);
+  fireEvent.change(screen.getByRole("combobox", { name: "检查二依附范围" }), { target: { value: "" } });
+  assert.equal(requests.at(-1)?.scope_overrides?.check_2.requires, null);
+  fireEvent.click(screen.getByRole("checkbox", { name: "检查二使用能力一" }));
+  assert.deepEqual(requests.at(-1)?.scope_overrides?.check_2.tools, []);
+  assert.ok(reviews.every(value => value === false));
 });
