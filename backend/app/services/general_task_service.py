@@ -2881,6 +2881,10 @@ def _validate_general_authoring_result_contract(version: dict[str, Any], result:
     if runner is not None:
         if result.get('output_object') is None and result.get('status') == 'failed':
             return
+        if (result.get('output_object') or {}).get('kind') == 'trial':
+            from app.services.check_runner import validate_trial_submission
+            validate_trial_submission(result, version=version)
+            return
         runner_report.validate_submission(result, version=version)
         return
     if result.get('status') == 'failed':
@@ -5446,6 +5450,9 @@ def _execute_deep_agent(
 
     if execution_protocol == "tool_runtime_v1":
         from app.services.tool_runtime.run_tool_context import RunToolContext
+        from app.services.check_runner import resolve_trial
+
+        trial = resolve_trial(conn, run_id, version_meta, runtime_options)
 
         encounter_context = None
         if conn is not None and fetch_one(conn, "SELECT run_id FROM encounter_run_bindings WHERE run_id=%s", (run_id,)):
@@ -5500,6 +5507,7 @@ def _execute_deep_agent(
             ),
         )
         return run_tool_runtime_agent(
+            check_runner_trial=trial,
             packet_snapshot=(runtime_options or {}).get('_packet_execution'),
             run_id=run_id,
             system_prompt=system_prompt,

@@ -5,6 +5,7 @@ path so new protocol failures cannot regress existing skills.
 """
 from __future__ import annotations
 from app.llm.provider_quota import find_quota_error
+from app.services.check_runner import TrialOptions
 
 import json
 from copy import deepcopy
@@ -3735,6 +3736,7 @@ def run_tool_runtime_agent(
     evidence_input: Any = None,
     table_object_binding: dict | None = None,
     packet_snapshot: dict | None = None,
+    check_runner_trial: TrialOptions | None = None,
 ) -> dict:
     """Run imported bundle skills with structured tool-calling in the sandbox.
 
@@ -3744,13 +3746,11 @@ def run_tool_runtime_agent(
     """
     from app.services.check_runner.contract import declaration as runner_declaration
     if runner_declaration(version_meta) is not None:
-        from app.services.check_runner import run_table_object, _host_object
+        from app.services.check_runner import run_table_object, run_trial, resolve_trial, _host_object
         from app.services.common_result_exit_service import submission_input
         from app.core.database import fetch_one
         if run_tool_context and run_tool_context.encounter_context:
             raise ValueError('check_runner_input_invalid')
-        obj = _host_object(host_conn, run_id, user_input, table_object_binding)
-        original = submission_input(version_meta, user_input, conn=host_conn, run_id=run_id)
         def progress(event_type, status, label, *, detail='', payload=None):
             if progress_callback is not None:
                 progress_callback(dict(event_type=event_type, status=status, label=label,
@@ -3758,6 +3758,14 @@ def run_tool_runtime_agent(
         def should_continue():
             row = fetch_one(host_conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
             return bool(row and row['status'] != 'cancelled' and not row.get('cancel_requested_at'))
+        if check_runner_trial is not None:
+            check_runner_trial = resolve_trial(host_conn, run_id, version_meta, {'check_runner_trial': check_runner_trial})
+        if check_runner_trial is not None:
+            return run_trial(host_conn, run_id=run_id, version_meta=version_meta, options=check_runner_trial,
+                emit=progress, deps=dict(should_continue=should_continue,
+                    kb_scope=run_tool_context.kb_scope if run_tool_context else None))
+        obj = _host_object(host_conn, run_id, user_input, table_object_binding)
+        original = submission_input(version_meta, user_input, conn=host_conn, run_id=run_id)
         return run_table_object(host_conn, run_id=run_id, version_meta=version_meta, obj=obj,
             user_id=run_tool_context.user_id if run_tool_context else '', emit=progress,
             deps=dict(original_input=original, should_continue=should_continue, rule_text=system_prompt,

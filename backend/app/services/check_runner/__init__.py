@@ -1,4 +1,7 @@
 """Generic check runner (check_runner/v1)."""
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
 
 
 def _safe_call(call, warnings, name, empty):
@@ -156,3 +159,253 @@ def _host_object(conn, run_id, user_input, binding):
         if mapping.get('tool_inputs') is not None:
             obj = {**obj, 'tool_inputs': mapping['tool_inputs']}
     return obj
+
+
+class TableMapping(BaseModel):
+    model_config = {'extra': 'forbid', 'strict': True}
+    sheet: str = Field(min_length=1)
+    header_rows: list[int]
+    data_start_row: int
+    column_mapping: dict[str, str]
+    mapping_version: Literal['user-table-coordinates/v1'] = 'user-table-coordinates/v1'
+    group_key_field: str | None = None
+    group_continuation: Literal['previous'] | None = None
+    supply_days_mapping: dict[str, str] | None = None
+    tool_inputs: dict[str, dict[str, str]] | None = None
+
+
+class TrialOptions(BaseModel):
+    model_config = {'extra': 'forbid', 'strict': True}
+    stage: Literal['list', 'fill']
+    limit: int = Field(default=5, ge=1, le=10)
+    mapping: TableMapping
+    file_id: str = Field(min_length=1)
+    list_run_id: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode='after')
+    def list_reference(self):
+        if self.stage == 'fill' and self.list_run_id is None:
+            raise ValueError('check_runner_trial_list_required')
+        if self.stage == 'list' and self.list_run_id is not None:
+            raise ValueError('check_runner_trial_list_invalid')
+        return self
+
+
+def trial_inputs(version, inputs, options):
+    """The preview host supplies required text; resource inputs keep their own gates."""
+    from app.core.database import loads_json
+    from app.services.check_runner.contract import declaration
+    if declaration(version) is None:
+        raise ValueError('check_runner_trial_version_required')
+    TrialOptions.model_validate(options)
+    schema = version.get('input_schema') or loads_json(version.get('input_schema_json'), {})
+    result = dict(inputs)
+    for field in schema.get('fields', []):
+        if (field.get('required') and field.get('type') in ('text', 'textarea', 'string', 'long_text')
+                and not str(result.get(field['key']) or '').strip()):
+            result[field['key']] = '试做：整表样例'
+    return result
+
+
+def _trial_host(conn, run_id, version_meta):
+    from app.core.database import fetch_one, loads_json
+    from app.services.check_runner.contract import declaration
+    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    if not row or row.get('run_purpose') != 'studio_eval':
+        return None
+    options = loads_json(row.get('options_json'), {})
+    if 'check_runner_trial' not in options:
+        return None
+    saved = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+        (row['skill_id'], row['skill_version_id']))
+    if (not saved or any(row[k] != version_meta.get(k) or saved.get(k) != row[k]
+                         for k in ('skill_id', 'skill_version_id'))
+            or declaration(saved) is None or declaration(saved) != declaration(version_meta)):
+        raise ValueError('check_runner_trial_version_required')
+    selected = TrialOptions.model_validate(options['check_runner_trial'])
+    frozen = loads_json(row.get('skill_version_snapshot_json'), {})
+    if frozen.get('_check_runner_contract') != declaration(saved):
+        raise ValueError('清单已过期，请重新列清单' if selected.stage == 'fill' else 'check_runner_trial_version_changed')
+    inputs = loads_json(row.get('inputs_json'), {})
+    if (options.get('_table_object_binding') is not None or inputs.get('_table_object_binding') is not None
+            or inputs.get('_table_review') is not None
+            or fetch_one(conn, 'SELECT run_id FROM encounter_run_bindings WHERE run_id=%s', (run_id,))):
+        raise ValueError('check_runner_trial_object_bound')
+    return row, saved, selected
+
+
+def resolve_trial(conn, run_id, version_meta, runtime_options):
+    """Requests cannot self-assert purpose, version, actor or trial options."""
+    if not isinstance(runtime_options, dict) or 'check_runner_trial' not in runtime_options:
+        return None
+    host = _trial_host(conn, run_id, version_meta)
+    return host[2] if host is not None else None
+
+
+def _trial_digest(value):
+    import hashlib
+    import json
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
+        separators=(',', ':')).encode()).hexdigest()
+
+
+def _trial_material(conn, row, version, options, *, expected_hash=None):
+    import hashlib
+    from app.services.table_review_entry_service import file_path
+    from app.services.table_prescription_material import prepare_table_prescriptions
+    from app.services.check_runner.contract import declaration
+    from app.services.check_runner.tools import REGISTRY
+    declared = declaration(version)
+    enabled = {name for check in declared['checks'] for name in check['tools']}
+    definitions = [dict(tool=name, inputs=[dict(key=k, required=required) for k, _, required in REGISTRY[name].inputs])
+                   for name in sorted(enabled)]
+    path = file_path(conn, options.file_id, row['user_id'], bool(row.get('caller_is_admin')))
+    if expected_hash is not None and hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash:
+        raise ValueError('清单已过期，请重新列清单')
+    material = prepare_table_prescriptions(path, file_id=options.file_id, generic=True,
+        tool_definitions=definitions, **options.mapping.model_dump())
+    return material
+
+
+def _trial_projection(material):
+    from copy import deepcopy
+    from app.services.check_runner.model import Group, Unit
+    groups, units, objects = [], [], {}
+    for obj in material['objects']:
+        group_id = None if any(g.get('reason') == 'group_key_missing' for g in obj['gaps']) else f'g{len(groups)+1}'
+        ids = []
+        for row in obj['rows']:
+            unit_id = f'u{len(units)+1}'; ids.append(unit_id)
+            units.append(Unit(unit_id, group_id, '；'.join(f'{k}：{v}' for k, v in row['fields'].items()),
+                deepcopy(row['fields']), dict(file_id=material['file_id'], file_hash=material['file_hash'],
+                                            sheet=material['sheet'], row=row['row'])))
+        if group_id is not None:
+            groups.append(Group(group_id, obj.get('group_key') or f'组{len(groups)+1}', tuple(ids)))
+            objects[group_id] = dict(deepcopy(obj), file_id=material['file_id'], file_hash=material['file_hash'],
+                sheet=material['sheet'], **({'tool_inputs': material['tool_inputs']} if 'tool_inputs' in material else {}))
+    # Source order remains stable even when repeated keys are gathered into one group.
+    units.sort(key=lambda unit: unit.source['row'])
+    return groups, units, objects
+
+
+def _trial_floor(value):
+    from app.services.check_runner import report
+    floors = [report.evidence_floor(obj) for obj in value['objects']]
+    return dict(schema_version='evidence_floor/v1', findings=[f for floor in floors for f in floor['findings']],
+                needs_manual=bool(value['coverage']['scope_pending']) or any(f['needs_manual'] for f in floors))
+
+
+def validate_trial_submission(result, *, version, run_id=None, original_input=None, check_input=False):
+    from app.services.common_result_exit_service import verify_submission
+    from app.services.check_runner import contract, report
+    trace = result.get('trace') or {}; trace = trace.get('agent_trace', trace)
+    receipt = trace.get('result_submission') or {}
+    expected_run = run_id if run_id is not None else receipt.get('run_id')
+    if (contract.declaration(version) is None or not expected_run or not verify_submission(result,
+            run_id=expected_run, version_id=version.get('skill_version_id'), original_input=original_input, check_input=check_input)):
+        raise ValueError('check_runner_trial_host_submission_required')
+    value = result['output_object']
+    if value.get('schema_version') != 'check_runner/v1' or value.get('kind') != 'trial' or value.get('stage') not in ('list', 'fill'):
+        raise ValueError('check_runner_trial_report_invalid')
+    for obj in value['objects']:
+        if obj['binding']['run_id'] != expected_run or obj['binding']['skill_version_id'] != version['skill_version_id']:
+            raise ValueError('check_runner_trial_report_invalid')
+        report.validate_report(obj, binding=obj['binding'])
+        report.validate_declaration(obj, contract.declaration(version))
+    if (result.get('status') == 'success' and (value['coverage']['scope_pending']
+            or any(obj['completion']['technical_incomplete'] for obj in value['objects']))):
+        raise ValueError('check_runner_execution_status_invalid')
+    if trace.get('evidence_floor') != _trial_floor(value):
+        raise ValueError('check_runner_trial_floor_invalid')
+    return result
+
+
+def run_trial(host_conn, *, run_id, version_meta, options: TrialOptions, emit, deps=None):
+    from copy import deepcopy
+    from dataclasses import asdict
+    import json
+    from app.core.database import fetch_one, loads_json
+    from app.services.check_runner import contract, ledger, scope
+    from app.services.check_runner.model import CheckItem, Scope, ScopeDecision
+    from app.services.common_result_exit_service import seal_submission
+    from app.services.general_task_service import _build_system_prompt
+    host = _trial_host(host_conn, run_id, version_meta)
+    if host is None:
+        raise ValueError('check_runner_trial_host_required')
+    row, version, options = host  # Always use the persisted options and exact Version.
+    deps = deps or {}
+    def check():
+        if deps.get('should_continue') is not None and deps['should_continue']() is False:
+            from app.llm.client import LLMCallCancelled
+            raise LLMCallCancelled('CANCELLED')
+    check()
+    declared = contract.declaration(version)
+    rule_text = _build_system_prompt(version, conn=host_conn, available_tools=frozenset())
+    identity = dict(file_id=options.file_id,
+        mapping_hash=_trial_digest(options.mapping.model_dump()),
+        scope_decl_hash=_trial_digest(dict(declaration=declared, rule_text=rule_text)))
+    previous, saved = None, {}
+    if options.stage == 'fill':
+        previous = fetch_one(host_conn, 'SELECT * FROM general_runs WHERE run_id=%s', (options.list_run_id,))
+        saved = loads_json((previous or {}).get('output_object_json'), {})
+        if (not previous or previous.get('run_purpose') != 'studio_eval' or previous.get('status') != 'success'
+                or any(previous.get(k) != row[k] for k in ('user_id', 'skill_id', 'skill_version_id'))
+                or saved.get('kind') != 'trial' or saved.get('stage') != 'list'
+                or any(saved.get('material', {}).get(k) != v for k, v in identity.items())):
+            raise ValueError('清单已过期，请重新列清单')
+        validate_trial_submission(dict(output_object=saved, output=previous.get('output'), trace=loads_json(previous.get('trace_json'), {})),
+            version=version, run_id=options.list_run_id)
+    material = _trial_material(host_conn, row, version, options, expected_hash=saved.get('material', {}).get('file_hash'))
+    identity['file_hash'] = material['file_hash']
+    groups, units, objects = _trial_projection(material)
+    scopes = [Scope(**s) for s in declared['scopes']]
+    checks = [CheckItem(**{k: c[k] for k in ('check_id', 'label', 'instruction', 'scope_id', 'tools', 'no_concern_requires_basis')})
+              for c in declared['checks']]
+    emit('check_runner_scope', 'running', '正在判断范围')
+    if options.stage == 'list':
+        context = dict(source_kind='general_run', source_id=run_id, general_run_id=run_id, run_id=run_id)
+        call = deps.get('scope_call') or scope.model_call(host_conn, source_context=context, should_continue=deps.get('should_continue'))
+        decisions = scope.resolve(units, scopes, rule_text, call=call)
+    else:
+        if saved.get('material') != identity:
+            raise ValueError('清单已过期，请重新列清单')
+        if [(u['unit_id'], u['source'], u['group_id']) for u in saved['units']] != [(u.unit_id, u.source, u.group_id) for u in units]:
+            raise ValueError('清单已过期，请重新列清单')
+        decisions = [ScopeDecision(**{k: u[k] for k in ('unit_id', 'scope_ids', 'reason_label', 'reason', 'status', 'origin')}) for u in saved['units']]
+    check()
+    expected = ledger.expected_cells(checks, scopes, units, groups, decisions)
+    by_unit = {d.unit_id: d for d in decisions}
+    reports, warnings, failed = [], [], False
+    if options.stage == 'fill':
+        selected = [g for g in groups if any(target == g.group_id or target in g.unit_ids for _, target in expected)][:options.limit]
+        for group in selected:
+            check()
+            obj = objects[group.group_id]
+            local = {f'u{i+1}': by_unit[uid] for i, uid in enumerate(group.unit_ids)}
+            def saved_scope(messages, tool):
+                return {'decisions': [dict(unit_id=uid, scope_ids=d.scope_ids, reason_label=d.reason_label, reason=d.reason)
+                                      for uid, d in local.items() if d.status == 'decided']}
+            def revalidate():
+                current = _trial_material(host_conn, row, version, options, expected_hash=material['file_hash'])
+                if current != material:
+                    raise ValueError('清单已过期，请重新列清单')
+                return deepcopy(obj)
+            result = run_table_object(host_conn, run_id=run_id, version_meta=version, obj=obj,
+                user_id=row['user_id'], emit=emit, deps={**deps, 'scope_call': saved_scope, 'rule_text': rule_text,
+                    'is_admin': bool(row.get('caller_is_admin')), 'revalidate': revalidate,
+                    'original_input': loads_json(row.get('inputs_json'), {})})
+            reports.append(result['output_object']); warnings.extend(result.get('warnings', []))
+            failed = failed or result['status'] != 'success'
+    value = dict(schema_version='check_runner/v1', kind='trial', stage=options.stage,
+        coverage=ledger.coverage(units, groups, decisions), groups=[asdict(g) for g in groups],
+        units=[dict(**asdict(u), **{k: v for k, v in asdict(by_unit[u.unit_id]).items() if k != 'unit_id'}) for u in units],
+        objects=reports, material=identity, list_run_id=run_id if options.stage == 'list' else options.list_run_id)
+    check()
+    if _trial_material(host_conn, row, version, options, expected_hash=material['file_hash']) != material:
+        raise ValueError('清单已过期，请重新列清单')
+    result = dict(status='failed' if failed or value['coverage']['scope_pending'] else 'success',
+        output_object=value, output=json.dumps(value, ensure_ascii=False), warnings=list(dict.fromkeys(warnings)),
+        check_runner_report_active=True, evidence_floor_active=True, trace={'evidence_floor': _trial_floor(value)})
+    result['verification_status'] = 'needs_manual' if result['trace']['evidence_floor']['needs_manual'] else 'verified'
+    if result['status'] == 'failed': result['error_stage'] = 'check_runner_incomplete'
+    return seal_submission(result, run_id=run_id, version=version, original_input=loads_json(row.get('inputs_json'), {}))
