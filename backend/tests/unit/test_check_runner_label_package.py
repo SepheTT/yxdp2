@@ -1,0 +1,220 @@
+"""Synthetic export construction and read-only package queries."""
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from app.services.check_runner import labels
+from scripts.labels.build_label_package import build
+
+
+class PackageTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.source = self.root / 'source.json'
+        self.out = self.root / 'package'
+        self.records = [self.record('1', '甲药片', '通过'),
+                        self.record('2', '乙药注射液', '已修正'),
+                        self.record('3', '丙药口服溶液', '剔除'),
+                        self.record('4', '甲药片', '待确认')]
+        self.write_source()
+
+    def record(self, record_id, name, conclusion):
+        return {
+            '主表': {'来源网站': 'site_a', '记录ID': record_id, '通用名称': name,
+                   '商品名称': '名称甲', '英文名称': 'Name A', '企业名称': '某甲公司',
+                   '持有人名称': '某甲公司', '剂型': '片剂',
+                   '来源URL': 'https://example.invalid/labels/' + record_id,
+                   '抓取时间': '2026-10-01T00:00:00Z', '核准日期': '2025-01-01',
+                   '说明书修订日期': '2026-01-01', '用法用量': '整节说明一',
+                   '禁忌': '整节说明二', '药物相互作用': '整节说明三',
+                   '原始JSON': {'ignored': '忽略'}, '联系电话': '000', '价格': 1},
+            '规格列表': [{'序号': 1, '规格': '10mg'}],
+            '章节条目': [{'字段名': '用法用量', '条目序号': 1, '内容': '条目二',
+                       '表格JSON': [['列一', '列二'], ['值一', '值二']]},
+                      {'字段名': '用法用量', '条目序号': 0, '内容': '条目一',
+                       '表格JSON': None}],
+            '批准文号列表': [{'序号': 1, '规格': '10mg', '文号类型': '国药准字',
+                          '批准文号': '国药准字 h 00000001', '原文': '国药准字 h 00000001'}],
+            '分类路径': [{'一级分类': '一级甲', '二级分类': '二级甲', '三级分类': '三级甲',
+                       '成分ID': 'component_a', '成分名称': '甲药', '英文名称': 'Component A'},
+                      {'一级分类': '一级甲', '二级分类': '二级甲', '三级分类': '三级乙',
+                       '成分ID': 'component_a', '成分名称': '甲药', '英文名称': 'Component A'}],
+            '质检': {'结论': conclusion}, '质检问题': [], '修正记录': [], '标签': [],
+        }
+
+    def write_source(self):
+        self.source.write_text(json.dumps({'meta': {'db': 'synthetic_export'},
+                                           '说明书': self.records}, ensure_ascii=False), encoding='utf-8')
+
+    def package(self):
+        build(self.source, self.out, package_version='test-v1')
+        package = labels.load(self.out)
+        self.addCleanup(package.close)
+        return package
+
+    def manifest(self, out=None):
+        return json.loads(((out or self.out) / 'manifest.json').read_text(encoding='utf-8'))
+
+    def test_counts_manifest_and_selected_fields(self):
+        package = self.package()
+        manifest = self.manifest()
+        self.assertEqual(manifest['schema'], 'label_package/v1')
+        self.assertEqual(manifest['counts'], dict(labels=2, skipped_by_qc={'剔除': 1, '待确认': 1},
+                                                  sections=6, items=4, approvals=2, ingredients=1))
+        self.assertEqual(manifest['source'], dict(database='synthetic_export', websites=['site_a']))
+        self.assertEqual(manifest['data_license'], '未确认（待商务确认）')
+        self.assertEqual(manifest['input_sha256'], hashlib.sha256(self.source.read_bytes()).hexdigest())
+        self.assertEqual(manifest['sqlite_sha256'], hashlib.sha256((self.out / 'labels.sqlite').read_bytes()).hexdigest())
+        self.assertTrue(manifest['built_at'])
+        row = package.by_name('甲药片')[0]
+        self.assertEqual(row['label_id'], 'site_a:1')
+        self.assertEqual(row['manufacturer'], '某甲公司')
+        self.assertEqual(row['qc_result'], '通过')
+        self.assertEqual(row['revised_at'], '2026-01-01')
+        approval = package.conn.execute('SELECT * FROM approvals LIMIT 1').fetchone()
+        self.assertEqual((approval['specification'], approval['approval_type'], approval['approval_number'],
+                          approval['original']), ('10mg', '国药准字', 'H00000001', '国药准字 h 00000001'))
+        ingredient = package.conn.execute('SELECT * FROM ingredients').fetchone()
+        self.assertEqual(tuple(ingredient), ('component_a', '甲药', 'Component A'))
+        self.assertEqual(package.conn.execute('SELECT COUNT(*) FROM label_ingredients').fetchone()[0], 2)
+        self.assertEqual(package.conn.execute('SELECT COUNT(*) FROM label_categories').fetchone()[0], 4)
+        self.assertEqual(package.conn.execute('SELECT specification FROM specs LIMIT 1').fetchone()[0], '10mg')
+        columns = {r[1] for r in package.conn.execute('PRAGMA table_info(labels)')}
+        self.assertTrue({'原始JSON', '联系电话', '传真', '价格'}.isdisjoint(columns))
+        self.assertEqual({r[0] for r in package.conn.execute('SELECT DISTINCT section FROM sections')},
+                         {'用法用量', '禁忌', '药物相互作用'})
+        self.assertNotIn('忽略', '\n'.join(package.conn.iterdump()))
+
+    def test_missing_and_empty_qc_are_excluded(self):
+        del self.records[0]['质检']
+        self.records[1]['质检'] = None
+        self.write_source()
+        package = self.package()
+        self.assertEqual(package.by_approval('H00000001'), [])
+        self.assertEqual(self.manifest()['counts']['skipped_by_qc'], {'剔除': 1, '待确认': 1, '未提供': 2})
+
+    def test_duplicate_identity_rejected_and_no_partial_package(self):
+        self.records.append(deepcopy(self.records[0]))
+        self.write_source()
+        with self.assertRaisesRegex(ValueError, '^label_duplicate_id$'):
+            build(self.source, self.out, package_version='test-v1')
+        self.assertFalse((self.out / 'labels.sqlite').exists())
+        self.assertFalse((self.out / 'manifest.json').exists())
+
+    def test_same_record_id_on_another_site_is_distinct(self):
+        self.records[1]['主表'].update({'来源网站': 'site_b', '记录ID': '1'})
+        self.write_source()
+        package = self.package()
+        self.assertEqual([r['label_id'] for r in package.by_approval('H00000001')], ['site_a:1', 'site_b:1'])
+        self.assertEqual(self.manifest()['source']['websites'], ['site_a', 'site_b'])
+
+    def test_deterministic_and_jsonl_equivalent(self):
+        self.package()
+        second, third = self.root / 'second', self.root / 'third'
+        build(self.source, second, package_version='test-v2')
+        jsonl = self.root / 'source.jsonl'
+        jsonl.write_text('\n'.join(json.dumps(r, ensure_ascii=False) for r in self.records) + '\n', encoding='utf-8')
+        build(jsonl, third, package_version='test-v1')
+        self.assertEqual((self.out / 'labels.sqlite').read_bytes(), (second / 'labels.sqlite').read_bytes())
+        self.assertEqual((self.out / 'labels.sqlite').read_bytes(), (third / 'labels.sqlite').read_bytes())
+        self.assertEqual(self.manifest()['counts'], self.manifest(third)['counts'])
+        self.assertIsNone(self.manifest(third)['source']['database'])
+
+    def test_existing_database_is_not_overwritten(self):
+        self.out.mkdir()
+        database = self.out / 'labels.sqlite'
+        database.write_bytes(b'keep')
+        with self.assertRaises(FileExistsError):
+            build(self.source, self.out, package_version='test-v1')
+        self.assertEqual(database.read_bytes(), b'keep')
+
+    def test_queries_and_section_item_precedence(self):
+        package = self.package()
+        self.assertEqual(len(package.by_approval('国药准字 h 00000001')), 2)
+        self.assertEqual(len(package.by_name('甲药片')), 1)
+        self.assertEqual(package.by_name('名称不存在'), [])
+        self.assertEqual(package.by_approval('H00000009'), [])
+        items = package.section('site_a:1', '用法用量')
+        self.assertEqual([r['item_no'] for r in items], [0, 1])
+        self.assertEqual(items[1]['table_json'], [['列一', '列二'], ['值一', '值二']])
+        self.assertEqual(package.section('site_a:1', '禁忌'), '整节说明二')
+        self.assertIsNone(package.section('site_a:1', '缺少小节'))
+        self.assertIsNone(package.section('missing', '禁忌'))
+        self.assertEqual(package.version, 'test-v1')
+        for text in ('synthetic_export', 'site_a', 'test-v1', '未确认（待商务确认）'):
+            self.assertIn(text, package.source_label)
+
+    def test_no_configuration_and_environment_path(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(labels.load())
+        package = self.package()
+        with patch.dict(os.environ, {'CHECK_RUNNER_LABEL_PACKAGE': str(self.out)}):
+            self.assertIs(labels.load(), package)
+
+    def test_tampered_and_missing_database_rejected(self):
+        build(self.source, self.out, package_version='test-v1')
+        database = self.out / 'labels.sqlite'
+        database.write_bytes(database.read_bytes() + b'changed')
+        with self.assertRaisesRegex(ValueError, '^label_package_hash_mismatch$'):
+            labels.load(self.out)
+        database.unlink()
+        with self.assertRaisesRegex(ValueError, '^label_package_hash_mismatch$'):
+            labels.load(self.out)
+
+    def test_cached_load_hashes_only_once_and_close_allows_reload(self):
+        build(self.source, self.out, package_version='test-v1')
+        with patch.object(labels.hashlib, 'sha256', wraps=hashlib.sha256) as digest:
+            package = labels.load(self.out)
+            self.addCleanup(package.close)
+            self.assertIs(labels.load(self.out / '.'), package)
+            self.assertEqual(digest.call_count, 1)
+        package.close()
+        reloaded = labels.load(self.out)
+        self.addCleanup(reloaded.close)
+        self.assertEqual(len(reloaded.by_name('甲药片')), 1)
+
+    def test_concurrent_loads_share_one_verification(self):
+        build(self.source, self.out, package_version='test-v1')
+        with patch.object(labels.hashlib, 'sha256', wraps=hashlib.sha256) as digest:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first, second = list(pool.map(labels.load, [self.out, self.out]))
+            self.addCleanup(first.close)
+            self.assertIs(first, second)
+            self.assertEqual(digest.call_count, 1)
+
+    def test_changed_manifest_hash_cannot_reuse_cache(self):
+        self.package()
+        manifest = self.manifest()
+        manifest['sqlite_sha256'] = '0' * 64
+        (self.out / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, '^label_package_hash_mismatch$'):
+            labels.load(self.out)
+
+    def test_read_only_and_worker_thread_queries(self):
+        package = self.package()
+        with self.assertRaises(sqlite3.OperationalError):
+            package.conn.execute('DELETE FROM labels')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(package.by_name, ['甲药片', '乙药注射液']))
+        self.assertEqual([len(r) for r in results], [1, 1])
+
+    def test_command_line_prints_counts(self):
+        result = subprocess.run([sys.executable, 'scripts/labels/build_label_package.py',
+                                 '--source', str(self.source), '--out', str(self.out),
+                                 '--package-version', 'test-v1'], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(result.stdout), self.manifest()['counts'])
+
+
+if __name__ == '__main__':
+    unittest.main()
