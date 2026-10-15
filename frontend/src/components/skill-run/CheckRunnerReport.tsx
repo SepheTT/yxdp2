@@ -18,7 +18,7 @@ export type CheckRunnerReportValue = {
   group: {label: string}; checks: {check_id: string; label: string}[]; units: Unit[]; cells: Cell[];
   basis: {basis_id: string; title: string; text: string; source_ref: string; page_no?: number | null; locator: {provider?: string}}[];
   basis_gap_details?: BasisGap[]; pairs: {pair_id: string; unit_a: string; unit_b: string; status_label: string; level_label: string; mechanism?: string; source?: string}[];
-  completion: {technical_incomplete: boolean};
+  completion: {technical_incomplete: boolean}; verdict?: string;
 };
 type FrozenRef = {file_id: string; file_hash: string; sheet: string; coordinate: string};
 function sourceMatches(report: CheckRunnerReportValue, unit: Unit, frozenRefs?: Record<string, FrozenRef>) {

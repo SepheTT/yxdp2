@@ -1,4 +1,5 @@
 import type { ArtifactMeta, ChatInlineArtifact } from "./api";
+import type { CheckRunnerReportValue } from "@/components/skill-run/CheckRunnerReport";
 import type { KnowledgeGrounding } from "./knowledge-grounding";
 import {
   validateRichArtifactManifest,
@@ -45,6 +46,8 @@ export type RunSkillResultPayload = {
     hidden_sidecar_paths?: string[];
   };
   results?: Array<Record<string, unknown>>;
+  /** Host-saved structured result of the run (e.g. a check_runner/v1 report). */
+  output_object?: unknown;
   /** v5: artifact metas embedded in tool_result JSON (stream + replay unified) */
   artifact_metas?: ArtifactMeta[];
   session_files?: Array<{
@@ -128,6 +131,46 @@ export function parseRunSkillResult(result: unknown): RunSkillResultPayload | nu
     return result as RunSkillResultPayload;
   }
   return null;
+}
+
+/**
+ * A host-saved check_runner/v1 object report carried by a run_skill result.
+ * Only the shape the shared report component reads is accepted; anything else
+ * keeps the ordinary text rendering.
+ */
+export function checkRunnerReportFromRunSkillResult(
+  parsedResult: RunSkillResultPayload | null,
+): CheckRunnerReportValue | null {
+  const value = parsedResult?.output_object;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const report = value as Record<string, unknown>;
+  const binding = report.binding as Record<string, unknown> | undefined;
+  const tableRef = binding?.table_ref as Record<string, unknown> | undefined;
+  const completion = report.completion as Record<string, unknown> | undefined;
+  if (
+    report.schema_version !== "check_runner/v1"
+    || report.kind !== "object"
+    || !["checks", "units", "cells", "basis", "pairs"].every((key) => Array.isArray(report[key]))
+    || !tableRef || typeof tableRef !== "object" || !Array.isArray(tableRef.row_indices)
+    || !completion || typeof completion !== "object"
+  ) {
+    return null;
+  }
+  return value as CheckRunnerReportValue;
+}
+
+/** One reading line for a check report: overall verdict plus per-conclusion counts. */
+export function checkRunnerReportSummary(report: CheckRunnerReportValue): string {
+  const counts = new Map<string, number>();
+  for (const cell of report.cells) {
+    const label = cell.code_label || "未标注";
+    counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  const verdict = typeof report.verdict === "string" && report.verdict.trim() ? report.verdict.trim() : "未给出";
+  const parts = Array.from(counts, ([label, count]) => `${label} ${count} 项`).join("，");
+  return parts
+    ? `检查结论：${verdict}（共 ${report.cells.length} 项：${parts}）`
+    : `检查结论：${verdict}`;
 }
 
 export function sessionFilesFromRunSkillResult(

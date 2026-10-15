@@ -259,6 +259,36 @@ def validate_declaration(value, declaration):
         raise ValueError('check_runner_report_basis_required')
 
 
+def chat_text(value, limit=2000):
+    """Plain reading text of a saved object report for a chat message.
+
+    The run output stays the report JSON (the host contract); Chat stores this
+    text instead so history, copy and replay never surface raw JSON. The
+    structured report itself travels in the tool result's ``output_object``.
+    """
+    cells = value.get('cells') or []
+    checks = {c.get('check_id'): c.get('label') for c in value.get('checks') or []}
+    counts = {}
+    for cell in cells:
+        label = cell.get('code_label') or LABELS.get(cell.get('code'), '')
+        counts[label] = counts.get(label, 0) + 1
+    head = f"检查结论：{value.get('verdict') or '未给出'}"
+    if counts:
+        head += f"（共 {len(cells)} 项：" + '，'.join(f'{k} {n} 项' for k, n in counts.items()) + '）'
+    lines = [head]
+    if (value.get('completion') or {}).get('technical_incomplete'):
+        lines.append('部分检查未完成，请核对核查清单。')
+    several = len({c.get('target_id') for c in cells}) > 1
+    for cell in cells:
+        target = str(cell.get('target_label') or '')
+        target = f"（{target[:30]}{'…' if len(target) > 30 else ''}）" if several and target else ''
+        gap = f"（{cell['gap_label']}）" if cell.get('gap_label') else ''
+        lines.append(f"- {checks.get(cell.get('check_id'), '')}{target}：{cell.get('code_label', '')}{gap}。"
+                     f"{cell.get('explanation') or ''}")
+    text = '\n'.join(lines)
+    return text if len(text) <= limit else text[:limit - 1] + '…'
+
+
 def evidence_floor(value):
     return dict(schema_version='evidence_floor/v1', findings=[],
                 needs_manual=value['verdict'] == '需人工' or value['completion']['technical_incomplete'])

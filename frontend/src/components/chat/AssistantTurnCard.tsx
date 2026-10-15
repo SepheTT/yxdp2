@@ -45,6 +45,7 @@ import type {
   AgentActivitySelectionCandidate,
 } from "./agentActivity";
 import { capabilitySelectionCandidateLabel } from "./capabilitySelection";
+import { CheckRunnerReport } from "@/components/skill-run/CheckRunnerReport";
 
 type AssistantTurnCardProps = {
   view: AssistantTurnView;
@@ -530,6 +531,14 @@ export function AssistantTurnCard({
                 knowledgeGrounding={knowledgeGrounding}
                 onSelectKnowledgeSource={onSelectKnowledgeSource}
               />
+            ))}
+          </div>
+        ) : null}
+
+        {!selection && !isFailure && view.checkRunnerReports?.length ? (
+          <div className="space-y-3" data-assistant-check-reports="true">
+            {view.checkRunnerReports.map((item) => (
+              <CheckRunnerReport key={item.key} report={item.report} />
             ))}
           </div>
         ) : null}

@@ -5,7 +5,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, CircleDot, Loader2, Square, X
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 
-export type ExecutionStatus = "running" | "success" | "failed" | "cancelled" | "degraded" | "recorded";
+export type ExecutionStatus = "running" | "success" | "failed" | "cancelled" | "degraded" | "recorded" | "skipped";
 export type ExecutionStep = {
   id: string | number;
   title: string;
@@ -16,7 +16,7 @@ export type ExecutionStep = {
 
 const labels: Record<ExecutionStatus, string> = {
   running: "进行中", success: "已完成", failed: "未完成", cancelled: "已停止",
-  degraded: "已降级完成", recorded: "已记录",
+  degraded: "已降级完成", recorded: "已记录", skipped: "未执行",
 };
 
 export function executionDuration(ms?: number): string | undefined {
