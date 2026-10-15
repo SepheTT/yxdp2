@@ -1663,6 +1663,9 @@ def validate_candidate_for_session(
     if (session.get('form_source') or {}).get('mode') == 'workflow':
         from app.services.workflow_form_service import validate_workflow_form_source
         selection_errors.extend(validate_workflow_form_source(conn, session, candidate, user_id=user_id, is_admin=is_admin))
+    # A revision never carries bindings: they stay on the skill and submit strips
+    # them, so check the chosen basis against the bindings the host keeps.
+    bound = candidate if str(session.get('operation') or 'create') != 'revise' else {**candidate, 'resources': session.get('resources') or []}
     if session.get('form_source') and session['form_source'].get('mode', 'ability') == 'ability':
         from app.services.skill_brief import make_brief, route_errors, choice_errors
         source = session['form_source']
@@ -1673,12 +1676,12 @@ def validate_candidate_for_session(
         if refreshed['platform_gaps']:
             selection_errors.append('form_contract_unavailable')
         if source['processing'] != 'material':
-            selection_errors.extend(choice_errors(refreshed, candidate))
+            selection_errors.extend(choice_errors(refreshed, bound))
     if session.get("brief"):
         from app.services.skill_brief import assert_coverage, make_brief, choice_errors, route_errors
         try:
             assert_coverage(session, candidate)
-            selection_errors.extend(choice_errors(session["brief"], candidate))
+            selection_errors.extend(choice_errors(session["brief"], bound))
             brief = session["brief"]
             refreshed = make_brief(brief["raw_text"], brief["choices"], brief_catalog, revision=brief["revision"],
                 resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"],table_checks=brief.get("table_checks"))

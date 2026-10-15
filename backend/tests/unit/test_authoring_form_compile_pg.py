@@ -496,6 +496,26 @@ class FormCompilePGTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.generate(draft, prepared)
 
+    def test_table_revise_with_basis_files_keeps_bindings_and_regenerates(self):
+        fid = self.asset('guide.md', b'guideline')
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
+                owner_user_id,index_status,is_searchable,created_at,upload_status,parse_status)
+                VALUES(%s,%s,'formal','guideline','library_upload',%s,'success',true,'test','success','success')''', (str(uuid4()), fid, self.user))
+        draft = self.create('table', basis_file_ids=[fid])
+        first = self.generate(draft, self.prepare(draft))
+        form = AuthoringFormInput(**draft['form'])
+        form.notes = '试做后补充的说明'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
+        revised = self.generate(updated, self.prepare(updated))
+        self.assertEqual(revised['skill_id'], first['skill_id'])
+        self.assertNotEqual(revised['version_id'], first['version_id'])
+        with self.connection() as conn:
+            bound = conn.execute('''SELECT d.source_file_id FROM skill_kb_bindings b JOIN kb_documents d ON d.doc_id=b.doc_id
+                WHERE b.skill_id=%s AND b.enabled''', (first['skill_id'],)).fetchall()
+        self.assertEqual([r['source_file_id'] for r in bound], [fid])
+
     def test_reference_switch_after_applied_requires_professional_binding_owner(self):
         draft = self.create()
         self.generate(draft, self.prepare(draft))
