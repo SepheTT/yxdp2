@@ -770,7 +770,8 @@ def _draft_skill_config(draft):
     config = {k:spec[k] for k in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format") if spec.get(k)}
     config.update({k:spec[k] for k in CONTENT_FIELDS if k in spec})
     contract = (spec.get('output_schema') or {}).get('result_contract') or {}
-    if spec.get('check_runner') is not None or contract.get('schema_version') == 'check_runner/v1':
+    # The marker follows its contract; a revision that removed the contract leaves no stale marker.
+    if contract.get('schema_version') == 'check_runner/v1' or contract.get('kind') == 'check_runner_report':
         from app.services.check_runner.contract import declaration
         config['check_runner'] = spec.get('check_runner')
         declaration(dict(spec, skill_config=config))

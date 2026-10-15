@@ -252,6 +252,7 @@ class AuthoringGapsPG(unittest.TestCase):
                 (applied['apply_result']['skill_version_id'],)).fetchone()
             self.assertNotIn('table_batch_intent',json.loads(row['authoring_meta_json']))
             self.assertNotIn('table_review_contract',json.loads(row['skill_config_json']))
+            self.assertNotIn('check_runner',json.loads(row['skill_config_json']))
 
 
 class AuthoringResourceBoundaryTests(unittest.TestCase):

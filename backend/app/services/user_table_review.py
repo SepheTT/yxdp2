@@ -301,9 +301,10 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
     agent = trace.get('agent_trace') or {}
     output_object = loads_json(row.get('output_object_json'), None)
     new_items = isinstance(output_object, dict) and output_object.get('schema_version') == 'check_items/v1'
+    runner_items = isinstance(output_object, dict) and output_object.get('schema_version') == 'check_runner/v1'
     # The host-persisted child floor is the finding-level authority. Receipts
     # have already been checked against actual deliveries in that runtime.
-    if isinstance(agent, dict) and ('evidence_floor' in agent or new_items):
+    if isinstance(agent, dict) and ('evidence_floor' in agent or new_items or runner_items):
         if (agent.get('result_submission') and ctx.user_table_child.get('run_id')
                 and ctx.user_table_child['run_id'] != child_run_id):
             raise NodeFailure('workflow_skill_source_invalid', '子运行对象身份无法验证')
@@ -313,7 +314,7 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
                 'output_object': output_object, 'trace': agent},
                 run_id=child_run_id, version_id=str(frozen['skill_version_id']),
                 parent_version=getattr(ctx, 'evidence_version', None),original_input=loads_json(row.get('inputs_json'),None),
-                check_input=new_items)
+                check_input=new_items or runner_items)
             agent = deepcopy(adopted['trace'])
             from app.services.common_result_exit_service import adopted_floor
             agent['evidence_floor']=adopted_floor(adopted)
@@ -327,6 +328,7 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
                    and s.get('source_ref') and s.get('origin_run_id') == child_run_id and s.get('excerpt')}
         ctx.user_table_child.update(status=row['status'],
             **({'check_items_report':deepcopy(adopted['output_object'])} if new_items else {}),
+            **({'check_runner_report':deepcopy(adopted['output_object'])} if runner_items else {}),
             evidence_floor=deepcopy(agent['evidence_floor']),
             evidence_version=loads_json(row.get('skill_version_snapshot_json'), {}) or {},
             source_refs=list(sources.values()), rejected_citations=[], tool_calls=agent.get('tool_calls') or [],
@@ -392,6 +394,15 @@ def _child_basis(text, sources, child_run_id):
 def extract_child_result(obj, text, child, fmt):
     from app.services.table_finding_evidence import record_basis
     validate_result_format(fmt)
+    if child.get('check_runner_report') is not None:
+        from app.services.check_runner.report import project_for_table
+        report = child['check_runner_report']
+        refs = report['binding']['table_ref']
+        if (refs['row_indices'] != obj['row_indices']
+                or any(k in obj and obj[k] != refs[k] for k in ('file_id', 'file_hash', 'sheet'))
+                or report['binding']['run_id'] != child.get('run_id')):
+            raise ValueError('check_runner_table_projection_identity_invalid')
+        return project_for_table(report, {**fmt, 'item_key': obj['item_key']})
     if child.get('check_items_report') is not None:
         return _extract_child_items(obj, child)
     if 'evidence_floor' in child:
@@ -605,6 +616,9 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
                    'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
                    'child_run':item_ctx.user_table_child}
             status,error_code,safe_reason='success',None,None
+            if value.get('check_runner_report', {}).get('completion', {}).get('technical_incomplete'):
+                status,error_code,safe_reason='failed','check_runner_incomplete','部分检查未完成，可重跑'
+
             if item_ctx.document_section_definition is not None:
                 from app.services.document_section_organize import section_outcome
                 status,error_code,safe_reason=section_outcome(value.get('table',{}))
@@ -625,6 +639,17 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
                         conn.commit()
                     raise ProviderQuotaExhausted() from exc
             # A persistence failure stops dispatch. Never return an unsaved success.
+            partial_result = None
+            child = item_ctx.user_table_child or {}
+            if child.get('check_runner_report') is not None:
+                try:
+                    result_config = next(n['config'] for n in (definition or ctx.user_table_definition)['nodes']
+                        if n['id'] == iteration_id)['body']['nodes']
+                    fmt = next(n['config']['result_format'] for n in result_config if n['type'] == 'table_review_result')
+                    partial_result = extract_child_result(loads_json(row['frozen_input_json'], {}), '', child, fmt)
+                except (ValueError, KeyError, TypeError, StopIteration):
+                    # An invalid child stays a failure; its report cannot become the saved result.
+                    partial_result = None
             reason = str(exc)[:500] if isinstance(exc, NodeFailure) else f'{type(exc).__name__}: {str(exc)[:400]}'
             logger.warning('table object %s failed: %s', row['item_index'], reason)
             with ctx.conn_factory() as conn:
@@ -634,7 +659,8 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
                 store.update_table(conn,row,status='pending' if unfinished else 'failed',retry=row['status'] != 'running',
                                    cost=child.get('cost') if item_ctx.document_section_definition is not None else None,
                                    safe_reason=reason, error_code=getattr(exc,'code','workflow_table_item_failed'),
-                                   result={'tool_calls':item_ctx.user_table_calls,'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
+                                   result={**({'result':partial_result} if partial_result is not None else {}),
+                                           'tool_calls':item_ctx.user_table_calls,'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
                                            'child_run':deepcopy(item_ctx.user_table_child),'safe_reason':reason})
             # Execution failures belong to this object; persistence exceptions
             # from the UPDATE above still stop the table rather than fake success.
@@ -642,7 +668,9 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
             if isinstance(exc, RunCancelled): raise
             if item_ctx.document_section_definition is not None and getattr(exc,'code',None) in ('workflow_skill_source_invalid','document_section_identity_drift','workflow_skill_unavailable'):
                 raise
-            return {'item_index':row['item_index'],'status':'pending' if unfinished else 'failed','error_code':getattr(exc,'code','workflow_table_item_failed'),'safe_reason':reason}
+            return {'item_index':row['item_index'],'status':'pending' if unfinished else 'failed',
+                    **({'result':partial_result} if partial_result is not None else {}),
+                    'error_code':getattr(exc,'code','workflow_table_item_failed'),'safe_reason':reason}
         finally:
             item_ctx.user_table_stop.set()
     loop = next(n for n in (definition or ctx.user_table_definition)['nodes'] if n['id'] == iteration_id)
@@ -712,7 +740,7 @@ def summary(conn,run_id,*,user_id):
     items=[]; counts=Counter()
     for r in store.items(conn,run_id):
         obj=loads_json(r['frozen_input_json'],{}); saved=loads_json(r['result_json'],{}) or {}
-        result=saved.get('result'); status=result['verdict'] if result else 'technical_failures' if r['status']=='failed' else 'pending'
+        result=saved.get('result'); status='technical_failures' if r['status']=='failed' else result['verdict'] if r['status']=='success' and result else 'pending'
         counts['total']+=1; counts[status]+=1
         items.append(dict(item_index=r['item_index'],item_key=r['item_key'],group_key=obj.get('group_key'),
                           row_indices=obj['row_indices'],rows=obj.get('rows',[]),status=status,execution_status=r['status'],attempt=r['attempt'],

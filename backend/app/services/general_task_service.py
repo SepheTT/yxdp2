@@ -2182,7 +2182,7 @@ def run_skill_sync(
         # the shape of the result) so a non-ECL run can never pick up the branch.
         ecl_active = result.get("evidence_convergence_active") is True
         structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
-                                    or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
+                                    or result.get('check_runner_report_active') is True or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
         run_cancel_row = fetch_one(
             conn,
             "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
@@ -2876,6 +2876,13 @@ def _attach_workflow_child_grounding(
 
 def _validate_general_authoring_result_contract(version: dict[str, Any], result: dict[str, Any]) -> None:
     """Enforce only the narrow result contract written by general authoring."""
+    from app.services.check_runner import contract as runner_contract, report as runner_report
+    runner = runner_contract.declaration(version)
+    if runner is not None:
+        if result.get('output_object') is None and result.get('status') == 'failed':
+            return
+        runner_report.validate_submission(result, version=version)
+        return
     if result.get('status') == 'failed':
         from app.services.check_items_contract import declaration
         if declaration(version) is not None:
@@ -5389,6 +5396,8 @@ def _execute_deep_agent(
         "evidence_convergence_json": version.get("evidence_convergence_json"),
         "completion_contract": completion_resolution.to_public_dict(),
     }
+    if 'evidence_required' in version:
+        version_meta['evidence_required'] = version['evidence_required']
     from app.services.material_blocks.skill_input import config as input_config
     if input_config(version).get('local_rules'):
         version_meta['logic_notes'] = version.get('logic_notes')
@@ -5835,7 +5844,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
             structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
-                                        or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
+                                        or result.get('check_runner_report_active') is True or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
                 agent_trace=result.get("trace"),

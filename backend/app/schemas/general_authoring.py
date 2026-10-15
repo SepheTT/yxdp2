@@ -291,6 +291,19 @@ class SkillDraftSpec(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
+    def drop_stale_check_runner_marker(cls, value: Any) -> Any:
+        """The marker follows its contract: an edit that removes the contract also removes the marker.
+
+        The reverse is never inferred; a check_runner contract still requires the marker set by authoring.
+        """
+        if isinstance(value, dict) and value.get('check_runner') is not None:
+            contract = ((value.get('output_schema') or {}).get('result_contract') or {}) if isinstance(value.get('output_schema'), dict) else {}
+            if contract.get('schema_version') != 'check_runner/v1' and contract.get('kind') != 'check_runner_report':
+                value = {k: v for k, v in value.items() if k != 'check_runner'}
+        return value
+
+    @model_validator(mode="before")
+    @classmethod
     def normalize_patient_record_output(cls, value: Any) -> Any:
         from app.services.patient_record_result_contract import normalize_result_contract
 
