@@ -1264,11 +1264,45 @@ export async function downloadSupplementSource(runId: string, sourceRef: string)
   return downloadKnowledgeSourceFile(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/supplement-sources/${encodeURIComponent(sourceRef)}/download`);
 }
 
+export type CheckRunnerTrialOptions = {
+  stage: "list" | "fill"; limit?: number; mapping: import('@/components/skill-run/table-review-types').TableMapping;
+  file_id: string; list_run_id?: string | null;
+};
+export type CheckRunnerTrialReport = {
+  schema_version: "check_runner/v1"; kind: "trial"; stage: "list" | "fill";
+  coverage: {total: number; included: number; by_scope: Record<string, number>; reference: number;
+    unassigned: string[]; scope_pending: string[]; reason_groups: Record<string, string[]>};
+  groups: {group_id: string; label: string; unit_ids: string[]}[];
+  units: {unit_id: string; group_id: string | null; text: string; fields: Record<string, unknown>; source: Record<string, unknown>;
+    scope_ids: string[]; reason_label: string; reason: string; status: "decided" | "pending"; origin: "model" | "retry" | "host"}[];
+  objects: import('@/components/skill-run/CheckRunnerReport').CheckRunnerReportValue[];
+  material: {file_id: string; file_hash: string; mapping_hash: string; scope_decl_hash: string}; list_run_id: string;
+};
+export type CheckRunnerTrialInspection = import('@/components/skill-run/table-review-types').TableInspection & {
+  scopes: {scope_id: string; text: string; mode: "each" | "group"; requires?: string | null}[];
+  tool_inputs: import('@/components/skill-run/table-review-types').TableToolInput[];
+};
+export type CheckRunnerTrialPreview = import('@/components/skill-run/table-review-types').TablePreview & {mapping_hash: string; file_hash: string};
+export type CheckRunnerTrialStatus = {
+  skill_id: string; skill_version_id: string; status: "list" | "fill" | null; label: string | null;
+  list_run: {run_id: string; stage: "list"; created_at: string; output_object: CheckRunnerTrialReport} | null;
+  fill_run: {run_id: string; stage: "fill"; created_at: string; output_object: CheckRunnerTrialReport} | null;
+};
+export function getCheckRunnerTrialStatus(skillId: string, versionId: string) {
+  return requestJson<CheckRunnerTrialStatus>(`/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/trial-status`);
+}
+export function inspectCheckRunnerTrial(payload: {skill_id: string; skill_version_id: string; file_id: string; sheet?: string}) {
+  return requestJson<CheckRunnerTrialInspection>(`/skill-editor/${encodeURIComponent(payload.skill_id)}/versions/${encodeURIComponent(payload.skill_version_id)}/trial-inspect`, {method:'POST', body:JSON.stringify({file_id:payload.file_id, sheet:payload.sheet})});
+}
+export function previewCheckRunnerTrial(payload: {skill_id: string; skill_version_id: string; file_id: string; mapping: CheckRunnerTrialOptions['mapping']}) {
+  return requestJson<CheckRunnerTrialPreview>(`/skill-editor/${encodeURIComponent(payload.skill_id)}/versions/${encodeURIComponent(payload.skill_version_id)}/trial-preview`, {method:'POST', body:JSON.stringify({file_id:payload.file_id, mapping:payload.mapping})});
+}
+
 export type SavedVersionPreviewPayload = {
   inputs: Record<string, unknown>;
   input_files?: string[];
   supplementary_files?: SupplementaryFileInput[];
-  runtime_options?: Record<string, unknown>;
+  runtime_options?: Record<string, unknown> & {check_runner_trial?: CheckRunnerTrialOptions};
 };
 
 export function requestSavedVersionPreviewStream(skillId: string, versionId: string,
@@ -8220,9 +8254,9 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * `/general-tasks/{run_id}` cannot see (it reads a production-only view), so
  * polling must use this owner-scoped Studio endpoint instead.
  */
-export type SavedVersionPreviewDetail = {
+export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
-  output_object?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue | null;
+  output_object?: TOutput | null;
   run_id: string;
   skill_id: string;
   skill_version_id: string;

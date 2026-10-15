@@ -4,12 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getLegacySkillStudioEntryHref } from "@/lib/skill-studio-navigation";
 import { useAuth } from "@/lib/auth-context";
 import { canAccessProductCapability, matchProductCapability } from "@/lib/product-capabilities";
-import { toast } from "sonner";
+import { PublishControls } from "./PublishControls";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import TestRunner from "@/components/skill-editor/TestRunner";
 import { EncounterSelector, type EncounterInput } from "@/components/skill-run/EncounterSelector";
@@ -18,7 +16,7 @@ import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePrevie
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { ApiRequestError, cancelSavedVersionPreview, downloadLibraryFile, getLibraryFileTextPreview,
-  getPublishGateReadinessFromError, getSavedVersionPreview, getSkillDetail, listSkillVersions, publishSkillVersion,
+  getPublishGateReadinessFromError, getSavedVersionPreview, getSkillDetail, listSkillVersions,
   uploadChatFiles, type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
 import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
 
@@ -106,12 +104,8 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   const [token, setToken] = useState(0);
   const [inputStale, setInputStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [checked, setChecked] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
-  const [releaseNote, setReleaseNote] = useState("");
-  const [scope, setScope] = useState("正在读取使用范围…");
   const obsolete = stale || inputStale;
   const active = uploadingInput || running || detail?.status === "running" || detail?.status === "queued";
   const current = useRef({ obsolete, disabled, form }); current.current = { obsolete, disabled, form };
@@ -125,13 +119,11 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   const inputFiles = form.processing === "encounter" || !inputFile ? [] : [inputFile];
   const outputSamples = form.assets.filter(a => a.role === "output_sample");
 
-  useEffect(() => { if (obsolete) { setChecked(false); setConfirmOpen(false); } }, [obsolete]);
   useEffect(() => {
     let live = true; setProfessionalHref(null);
     void getSkillDetail(version.skill_id).then(skill => { if (live) {
       setProfessionalHref(getLegacySkillStudioEntryHref(skill, "advanced"));
-      setScope(({ user: "仅本人", shared: "共享", system: "系统" } as Record<string, string>)[skill.visibility_scope || ""] || "请在专业编辑器中核对使用范围");
-    } }).catch(() => { if (live) setScope("暂时无法读取使用范围，请在专业编辑器中核对"); });
+    } }).catch(() => { /* The professional entry stays unavailable until verified. */ });
     void listSkillVersions(version.skill_id).then(versions => {
       if (live && versions.some(item => item.skill_version_id === version.version_id && item.is_published)) setPublished(true);
     }).catch(() => { /* A failed read is not proof of publication; the publish gate still owns transitions. */ });
@@ -158,7 +150,7 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   }, [running, detail, version]);
   function changeInput(action: () => void) {
     if (active || publishing) return;
-    action(); if (detail || hasRun.current) setInputStale(true); setChecked(false);
+    action(); if (detail || hasRun.current) setInputStale(true);
   }
   const onRunChange = useCallback((snapshot: { runId: string | null; running: boolean; detail: SavedVersionPreviewDetail | null; error?: string | null }) => {
     setRunning(snapshot.running);
@@ -174,22 +166,6 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
         .finally(() => setLinking(false));
     }
   }, [version]);
-  async function publish() {
-    if (!checked || !valid || !detail || publishing) return;
-    setPublishing(true); onPublishingChange?.(true); setError(null);
-    const source = runEpoch.current;
-    try {
-      const latest = await getSavedVersionPreview(detail.run_id);
-      if (!trialCanPublish(latest, version) || current.current.obsolete || current.current.disabled || source !== runEpoch.current) {
-        setChecked(false); setError("试跑结果已失效，请重新试跑并核对。"); return;
-      }
-      const result = await publishSkillVersion(version.skill_id, version.version_id, releaseNote);
-      setPublished(true); setConfirmOpen(false); toast.success("能力已发布");
-      if (result.warnings?.length) setError(result.warnings.join("；"));
-      await onPublished?.(version.version_id);
-    } catch (reason) { setError(publishError(reason)); }
-    finally { setPublishing(false); onPublishingChange?.(false); }
-  }
   return <Card className="min-w-0" data-testid="authoring-trial"><CardHeader><CardTitle className="text-base">试跑与发布</CardTitle>
     <p className="text-sm text-muted-foreground">草稿已保存。使用实际输入试跑，对照结果后再发布。</p>
     {canOpenProfessional ? <a className="text-sm text-primary underline" href={editorUrl}>高级配置与试跑核对（专业编辑器）</a> : <p className="text-sm text-muted-foreground">专业编辑器仅供管理员使用；你可以在本页试跑与发布。</p>}</CardHeader>
@@ -228,10 +204,12 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
         <div className="flex flex-wrap gap-2">
           {active ? <Button variant="outline" disabled={!detail?.run_id} onClick={() => {
             if (detail) void cancelSavedVersionPreview(detail.run_id).then(() => getSavedVersionPreview(detail.run_id)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
-          }}>停止试跑</Button> : valid ? <><Button onClick={() => { setChecked(false); setError(null); setConfirmOpen(true); }}>发布能力</Button>
-            <Button variant="outline" disabled={linking} onClick={() => { hasRun.current = true; setChecked(false); setDetail(null); setError(null); runEpoch.current += 1; setToken(v => v + 1); }}>重新试跑</Button></>
+          }}>停止试跑</Button> : valid ? <><PublishControls version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking}
+              formatError={publishError} onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
+              onPublished={async id => { setPublished(true); await onPublished?.(id); }} />
+            <Button variant="outline" disabled={linking} onClick={() => { hasRun.current = true; setDetail(null); setError(null); runEpoch.current += 1; setToken(v => v + 1); }}>重新试跑</Button></>
             : <Button disabled={stale || disabled || publishing || linking} onClick={() => {
-              hasRun.current = true; setChecked(false); setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
+              hasRun.current = true; setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
             }}>开始试跑</Button>}
         </div>
       </>}
@@ -248,17 +226,6 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
           </TabsList>{outputSamples.map(a => <TabsContent key={a.file_id} value={a.file_id}><OutputSample id={a.file_id} file={files[a.file_id]} /></TabsContent>)}</Tabs>
         </section>}
       </div>
-      <Dialog open={confirmOpen && !obsolete} onOpenChange={open => { if (!publishing) setConfirmOpen(open); }}>
-        <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto"><DialogHeader><DialogTitle>确认发布能力</DialogTitle>
-          <DialogDescription>发布的是这次试跑对应的已保存版本。平台仍会检查发布条件。</DialogDescription></DialogHeader>
-          <p className="break-words text-sm">{form.name} · 使用范围：{scope}</p>
-          <p className="text-xs text-muted-foreground">请核对检查项、试跑结果、输出样例及目录。保存在文件库的外部文件尚未进入目录。</p>
-          <label className="space-y-2 text-sm">版本说明（选填）<Textarea value={releaseNote} disabled={publishing} onChange={event => setReleaseNote(event.target.value)} /></label>
-          <label className="flex items-start gap-2 text-sm"><Checkbox aria-label="我已看过检查项和试跑结果" checked={checked} disabled={publishing}
-            onCheckedChange={value => setChecked(value === true)} />我已看过检查项和试跑结果</label>
-          {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}
-          <DialogFooter><Button disabled={!checked || !valid || publishing} onClick={() => void publish()}>{publishing ? "正在发布…" : "确认发布"}</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
+
     </CardContent></Card>;
 }

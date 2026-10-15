@@ -18,6 +18,7 @@ import { AssetRoleDialog, AssetRoleSelect, type UploadedAsset } from "./AssetRol
 import { ChecksReview } from "./ChecksReview";
 import { DirectoryPreview } from "./DirectoryPreview";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
+import { TrialPanel } from "./TrialPanel";
 import { TrialCompare } from "./TrialCompare";
 import { SectionFields } from "./SectionFields";
 import { assetPath, noBasisNotice, processingOptions, sections } from "./form-content";
@@ -47,6 +48,15 @@ function FormEntryPage() {
   const { form, prepared, busy, loading, dirty, conflict } = state;
   const analysis = useAuthoringAnalysis(form, state.draft, dirty);
   const [publishing, setPublishing] = useState(false);
+  const trialContract = useRef<{versionId: string; scoped: boolean} | null>(null);
+  if (state.generated && trialContract.current?.versionId !== state.generated.version_id) {
+    const generation = [state.draft?.generation, state.draft?.last_applied_generation].find(item => item?.apply_result?.version_id === state.generated?.version_id);
+    const candidate = generation?.candidate || prepared?.candidate;
+    const spec = candidate?.skill_spec as {check_runner?: {version?: number}; output_schema?: {result_contract?: {schema_version?: string}}} | undefined;
+    trialContract.current = {versionId: state.generated.version_id, scoped: spec?.check_runner?.version === 1
+      && spec.output_schema?.result_contract?.schema_version === "check_runner/v1"};
+  }
+
   const [pickerOpen, setPickerOpen] = useState(false);
   const [resumeOpen, setResumeOpen] = useState(false);
   const [files, setFiles] = useState<Record<string, LibraryFile>>({});
@@ -252,8 +262,9 @@ function FormEntryPage() {
             {prepared.issues.map((issue, index) => <p key={index} className="break-words">{issue.code === "form_contract_unavailable" ? "当前选择的处理方式暂不可用，请调整选择后重新核对。" : "message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>}
         </aside>
       </div>
-      {!workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none"><TrialCompare key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
-        stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined} /></div>}
+      {!workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none">{trialContract.current?.scoped ? <TrialPanel key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
+        revision={state.draft?.revision || 0} onNotesChange={notes => update({ notes })} stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined} /> : <TrialCompare key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
+        stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined} />}</div>}
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4 shadow-sm">
         <div role="status" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
           <p>{busy ? "正在处理…" : dirty ? "有未保存的修改" : state.draft ? "已保存" : "填写后会自动保存，也可以手动保存"}</p>

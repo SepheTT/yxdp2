@@ -348,6 +348,67 @@ def _project_saved_version_preview(
     return payload
 
 
+class CheckRunnerTrialInspectRequest(BaseModel):
+    file_id: str = Field(min_length=1)
+    sheet: str | None = None
+
+
+class CheckRunnerTrialPreviewRequest(BaseModel):
+    file_id: str = Field(min_length=1)
+    mapping: dict
+
+
+def _require_check_runner_trial_version(conn, skill_id, version_id, current_user):
+    from app.services.check_runner.contract import declaration
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id=%s AND execution_profile='general_flexible'", (skill_id,))
+    if not skill or (current_user.role != 'admin' and
+            (skill.get('owner_user_id') or skill.get('updated_by')) != current_user.user_id):
+        raise HTTPException(404, 'Skill not found')
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
+    if not version:
+        raise HTTPException(404, 'Skill version not found')
+    try:
+        if declaration(dict(version)) is None:
+            raise ValueError('check_runner_trial_version_required')
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(422, 'check_runner_trial_version_required') from exc
+    return dict(version)
+
+
+@router.post('/{skill_id}/versions/{version_id}/trial-inspect')
+def api_inspect_check_runner_trial(skill_id: str, version_id: str, payload: CheckRunnerTrialInspectRequest,
+                                  conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.check_runner.contract import declaration
+    from app.services.check_runner.tools import REGISTRY
+    from app.services.table_review_entry_service import file_path, inspect_table
+    version = _require_check_runner_trial_version(conn, skill_id, version_id, current_user)
+    declared = declaration(version)
+    enabled = sorted({name for check in declared['checks'] for name in check['tools']})
+    try:
+        result = inspect_table(file_path(conn, payload.file_id, current_user.user_id, current_user.role == 'admin'), payload.sheet, generic=True)
+    except ValueError as exc:
+        raise HTTPException(422, 'check_runner_trial_mapping_invalid') from exc
+    return dict(result, scopes=declared['scopes'], tool_inputs=[dict(tool=name, label=REGISTRY[name].label,
+        inputs=[dict(key=key, label=label, required=required) for key, label, required in REGISTRY[name].inputs]) for name in enabled])
+
+
+@router.post('/{skill_id}/versions/{version_id}/trial-preview')
+def api_preview_check_runner_trial(skill_id: str, version_id: str, payload: CheckRunnerTrialPreviewRequest,
+                                  conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.check_runner import TrialOptions, _trial_material, _trial_digest
+    version = _require_check_runner_trial_version(conn, skill_id, version_id, current_user)
+    try:
+        options = TrialOptions.model_validate(dict(stage='list', file_id=payload.file_id, mapping=payload.mapping))
+        material = _trial_material(conn, dict(user_id=current_user.user_id, caller_is_admin=current_user.role == 'admin'), version, options)
+        stats = material['structure_preview']
+        return dict(counts=stats, ready=bool(stats['rows']), material_hash=_trial_digest(material),
+            mapping_hash=_trial_digest(options.mapping.model_dump()), file_hash=material['file_hash'],
+            samples=[dict(rows=o['row_indices'], fields={'分组键': o['group_key'] or ''}, gaps=o['gaps'],
+                          object_rows=o['rows']) for o in material['objects']])
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(422, 'check_runner_trial_mapping_invalid') from exc
+
+
 def _valid_check_runner_trial(row):
     from app.services.check_runner.report import validate_report
     try:
