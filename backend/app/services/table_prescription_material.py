@@ -42,7 +42,10 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                                 terminology_ref: dict | None = None,
                                 terminology_snapshot: VocabularySnapshot | None = None,
                                 generic: bool = False, group_key_field: str | None = None,
-                                supply_days_mapping: dict[str,str] | None = None) -> dict:
+                                supply_days_mapping: dict[str,str] | None = None,
+                                group_continuation: str | None = None,
+                                tool_inputs: dict[str, dict[str, str]] | None = None,
+                                tool_definitions: list[dict] | None = None) -> dict:
     legacy = terminology_ref is not None and terminology_ref.get('mode') == 'legacy'
     if legacy:
         if terminology_snapshot is not None:
@@ -138,18 +141,34 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                     "levels": [resolved(row, col)[0] for row in header_rows]}
                    for col in range(1, width + 1)]
         if generic:
+            if group_continuation not in (None, 'previous'):
+                raise TableMaterialError('group_continuation_invalid')
+            bindings = {} if tool_inputs is None else tool_inputs
+            definitions = {d['tool']: d['inputs'] for d in tool_definitions or []}
+            if not isinstance(bindings, dict) or set(bindings) - definitions.keys():
+                raise TableMaterialError('tool_inputs_invalid')
+            for tool, inputs in definitions.items():
+                selected = bindings.get(tool, {})
+                if (not isinstance(selected, dict) or set(selected) - {i['key'] for i in inputs}
+                        or any(not isinstance(column, str) or (column and column not in columns)
+                               for column in selected.values())):
+                    raise TableMaterialError('tool_inputs_invalid')
+                if any(i['required'] and not selected.get(i['key']) for i in inputs):
+                    raise TableMaterialError('tool_inputs_required')
             calculation_mapping = supply_days_mapping or {}
             if (not isinstance(calculation_mapping,dict) or set(calculation_mapping)-{'specification','quantity','dose','frequency','route','packaging','raw_name','dosage_form'}
                     or any(f not in columns for f in calculation_mapping.values())):
                 raise TableMaterialError('calculation_mapping_invalid')
             objects, groups = [], {}
+            previous_identity = None
             for row in range(data_start_row, rows + 1):
                 cells = {field: resolved(row, col) for field, col in columns.items()}
                 if not any(value for value, _ in cells.values()):
                     continue
                 key = cells[group_key_field][0] if group_key_field else None
-                # Blank keys remain individual objects; never infer membership.
                 identity = ('key', key) if key else ('row', row)
+                if group_key_field and not key and group_continuation == 'previous' and previous_identity is not None:
+                    identity = previous_identity
                 if identity not in groups:
                     item_key = hashlib.sha256(json.dumps([file_id, file_hash, sheet, identity], ensure_ascii=False).encode()).hexdigest()
                     obj = dict(item_key=item_key, group_key=key, row_indices=[], rows=[], cell_refs={}, gaps=[])
@@ -158,6 +177,7 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                     groups[identity] = obj
                     objects.append(obj)
                 obj = groups[identity]
+                previous_identity = identity
                 obj['row_indices'].append(row)
                 material_row={'row': row, 'fields': {f: v for f, (v, _) in cells.items()}}
                 if calculation_mapping:
@@ -174,6 +194,8 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                         sheet=sheet, header_rows=header_rows, data_start_row=data_start_row,
                         column_mapping=column_mapping, mapping_version=mapping_version,
                         group_key_field=group_key_field, supply_days_mapping=calculation_mapping, headers=headers, objects=objects,
+                        **({'group_continuation': group_continuation} if group_continuation is not None else {}),
+                        **({'tool_inputs': tool_inputs} if tool_inputs is not None else {}),
                         structure_preview={'objects': len(objects), 'rows': sum(len(o['rows']) for o in objects),
                                            'missing_group_keys': sum(bool(o['gaps']) for o in objects)})
         content = load_content()
