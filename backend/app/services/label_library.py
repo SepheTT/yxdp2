@@ -18,6 +18,23 @@ LEVEL_LABEL = {
     'ingredient': '仅成分一致，非同一产品，仅供参考',
 }
 
+QA_SECTION_RULES = (
+    (('合用', '一起', '同服', '相互作用'), '药物相互作用'),
+    (('剂量', '用量', '怎么吃', '一次', '每日'), '用法用量'),
+    (('孕', '哺乳'), '孕妇及哺乳期妇女用药'),
+    (('儿童', '小儿'), '儿童用药'),
+    (('老年', '老人'), '老年用药'),
+    (('禁忌', '禁用', '不能用'), '禁忌'),
+    (('副作用', '不良反应'), '不良反应'),
+    (('适应症', '治什么', '用于'), '适应症'),
+    (('注意',), '注意事项'),
+)
+QA_DEFAULT_SECTIONS = ('适应症', '用法用量', '禁忌', '药物相互作用')
+
+
+def qa_sections(question):
+    return [section for words, section in QA_SECTION_RULES if any(w in question for w in words)] or list(QA_DEFAULT_SECTIONS)
+
 
 def _approval_number(value):
     number = re.sub(r'\s+', '', value).upper()
@@ -77,6 +94,8 @@ class Package:
     def __init__(self, conn, manifest):
         self.conn = conn
         self.version = manifest['package_version']
+        self.sqlite_sha256 = manifest['sqlite_sha256']
+        self.data_license = manifest['data_license']
         source = manifest['source']
         self.source_label = ' · '.join(filter(None, [source.get('database'), *source['websites'],
                                                     manifest['data_license'], self.version]))
@@ -101,6 +120,21 @@ class Package:
     def by_name(self, name) -> list[dict]:
         return [dict(row) for row in self.conn.execute(
             'SELECT * FROM labels WHERE generic_name=? ORDER BY label_id', (name,))]
+
+    def vocabulary(self):
+        """Names locate candidates; they do not confirm a product identity."""
+        with self._lookup_lock:
+            if not hasattr(self, '_vocabulary'):
+                names = {}
+                for row in self.conn.execute('SELECT generic_name,trade_name FROM labels ORDER BY label_id'):
+                    for name in row:
+                        if name and len(name.strip()) >= 2:
+                            names.setdefault(name.strip(), set()).add(row['generic_name'])
+                for row in self.conn.execute('SELECT name FROM ingredients ORDER BY ingredient_id'):
+                    if row['name'] and len(row['name'].strip()) >= 2:
+                        names.setdefault(row['name'].strip(), set()).add(row['name'].strip())
+                self._vocabulary = names
+            return self._vocabulary
 
     def section(self, label_id, section) -> list[dict] | str | None:
         """Return ordered items (decoded tables), or the full section text, or None."""
@@ -201,13 +235,21 @@ class Package:
 
 
 def load(path=None) -> Package | None:
-    path = path if path is not None else os.environ.get('CHECK_RUNNER_LABEL_PACKAGE')
+    path = path if path is not None else (os.environ.get('LABEL_LIBRARY_PACKAGE') or os.environ.get('CHECK_RUNNER_LABEL_PACKAGE'))
     if not path:
         return None
     path = Path(path).resolve()
     with _load_lock:
         manifest = json.loads((path / 'manifest.json').read_text(encoding='utf-8'))
-        cache_key = (path, manifest.get('sqlite_sha256'))
+        database = path / 'labels.sqlite'
+        try:
+            stat = database.stat()
+        except FileNotFoundError as exc:
+            raise ValueError('label_package_hash_mismatch') from exc
+        # Reuse verification only while both the bytes' file identity and the
+        # manifest are unchanged, including a version/license-only upgrade.
+        cache_key = (path, json.dumps(manifest, sort_keys=True),
+                     stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
         if cache_key in _packages:
             return _packages[cache_key]
         digest = hashlib.sha256()
@@ -219,7 +261,9 @@ def load(path=None) -> Package | None:
             raise ValueError('label_package_hash_mismatch') from exc
         if digest.hexdigest() != manifest.get('sqlite_sha256'):
             raise ValueError('label_package_hash_mismatch')
-        conn = sqlite3.connect((path / 'labels.sqlite').as_uri() + '?mode=ro',
+        # The standalone file is the hashed authority; never read unverified
+        # WAL/journal sidecars as additional package content.
+        conn = sqlite3.connect((path / 'labels.sqlite').as_uri() + '?mode=ro&immutable=1',
                                uri=True, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         try:

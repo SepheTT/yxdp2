@@ -52,8 +52,10 @@ def accept_context(conn, *, session, actor, is_admin, question, scope):
     history.reverse()
     # Capacity boundary, never use prior assistant text as source authority.
     history = [{"role": h["role"], "content": h["content"][:2000]} for h in history]
+    from app.services.label_qa_source_service import freeze_source
     return freeze(question=question, actor=actor, session_id=session["session_id"],
-        context=context, history=history, scope=scope)
+        context=context, history=history, scope=scope,
+        package_source=freeze_source(actor_user_id=actor, scope=scope, context=context))
 
 
 def load_turn(turn_id):
@@ -230,6 +232,8 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
         phase = replace(budget,
             max_actions=max(budget.action_count, budget.max_actions - 1),
             max_total_bytes=max(budget.consumed_bytes, budget.max_total_bytes - 4096))
+    if any(u.get('source_type') == 'label_package' for u in previously_read):
+        previously_read = [u for u in previously_read if u.get('source_type') != 'label_package']
     try:
         units, trace = _retrieve(frozen, query, phase, deadline, check_execution,
                                 previously_read, progress)
@@ -441,8 +445,13 @@ def admit_units(frozen, sources, units):
             from app.services.document_source_reading_service import _require_structural_identity
             _require_structural_identity(original)
         unit = dict(original)
-        identity = {k: unit[k] for k in ("doc_id", "parse_run_id", "projection_id",
-            "chunk_id", "source_unit_id", "evidence_text_hash", "source_identity")}
+        if unit.get('source_type') == 'label_package':
+            from app.services.label_qa_source_service import revalidate_source, source_identity
+            revalidate_source(unit, snapshot=frozen.get('package_source') or {}, actor=frozen['actor_user_id'])
+            identity = source_identity(unit)
+        else:
+            identity = {k: unit[k] for k in ("doc_id", "parse_run_id", "projection_id",
+                "chunk_id", "source_unit_id", "evidence_text_hash", "source_identity")}
         unit["candidate_id"] = "unit:" + digest({"frozen_hash": frozen["hash"], "identity": identity})[:32]
         existing = next((v for v in sources.values() if v["candidate_id"] == unit["candidate_id"]), None)
         if existing is not None:
@@ -453,6 +462,14 @@ def admit_units(frozen, sources, units):
 
 
 def model_sources(sources, version=LEGACY_VERSION):
+    if any(u.get('source_type') == 'label_package' for u in sources.values()):
+        from app.services.label_qa_source_service import public_metadata
+        ordinary = {k: u for k, u in sources.items() if u.get('source_type') != 'label_package'}
+        values = {v['citation']: v for v in model_sources(ordinary, version)} if ordinary else {}
+        return [values[key] if key in values else {
+            'citation': key, 'unit_ref': unit['candidate_id'], 'document_title': unit['doc_title'],
+            'page_no': None, 'locator': unit['paragraph_id'], 'text': unit['text'],
+            **public_metadata(unit)} for key, unit in sources.items()]
     from app.services.agent_controlled_excerpt_tool_service import _public_units
     if version == LEGACY_VERSION:
         values = _public_units(list(sources.values()), {"medical_document_evidence": True,
@@ -664,12 +681,48 @@ def revalidate(conn, frozen, sources, *, deadline=None):
     from app.services.document_retrieval_gateway import AuthorizationContext
     from app.services.document_source_reading_service import revalidate_selected_query_units
     auth = AuthorizationContext(kind="user_chat", actor_user_id=frozen["actor_user_id"], session_id=frozen["chat_session_id"])
+    if frozen.get('package_source'):
+        allowed = {d['source_document_id'] for d in frozen['context'].get('documents', [])}
+        if any(u.get('source_type') != 'label_package' and u.get('doc_id') not in allowed for u in sources.values()):
+            raise ValueError('source_qa_source_outside_frozen_scope')
+    for unit in sources.values():
+        if unit.get('source_type') == 'label_package':
+            from app.services.label_qa_source_service import revalidate_source, source_identity
+            revalidate_source(unit, snapshot=frozen.get('package_source') or {}, actor=frozen['actor_user_id'])
+            expected = 'unit:' + digest({'frozen_hash': frozen['hash'], 'identity': source_identity(unit)})[:32]
+            if unit.get('candidate_id') != expected:
+                raise ValueError('source_qa_issued_identity_changed')
     for doc in frozen["context"].get("documents", []):
         units = [u for u in sources.values() if u["doc_id"] == doc["source_document_id"]]
         if units:
             if any(u.get("source_type") == "figure_text" for u in units) and frozen.get("figure_text_policy") != FIGURE_TEXT_POLICY:
                 raise ValueError("source_qa_figure_text_policy_required")
             revalidate_selected_query_units(conn, context=_figure_text_context(frozen, doc), authorization_context=auth, selected_candidates=units)
+
+
+def read_package_sources(frozen, sources, traces):
+    from app.services.label_qa_source_service import read_sources
+    if (frozen.get('package_source') or {}).get('available'):
+        with get_conn() as conn:
+            units, trace = read_sources(conn, frozen=frozen, delivered_units=list(sources.values()))
+    else:
+        units, trace = read_sources(None, frozen=frozen, delivered_units=[])
+    traces.append({'package_source': trace, 'model_reading_scope_omitted': True})
+    delivered = []
+    for unit in units:
+        tentative = dict(sources)
+        admit_units(frozen, tentative, [unit])
+        _, size = generation_messages(frozen, tentative, traces, None, False)
+        # Keep existing evidence and correction/lookup headroom. Supplemental
+        # originals have their own allowance and never spend KB reading credit.
+        if size > frozen['max_input_bytes'] - 8192:
+            trace['reason_codes'].append('model_input_capacity_exceeded')
+            continue
+        delivered.extend(k for k in tentative if k not in sources)
+        sources.update(tentative)
+    trace['model_delivered_ids'] = delivered
+    trace['model_delivered_count'] = len(delivered)
+    return trace
 
 
 def table_answer(turn_id, token, frozen, request, sources, budget, deadline):
@@ -873,6 +926,8 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             trace["elapsed_seconds"] = time.monotonic() - retrieval_started
         traces.append(trace)
         admit_units(frozen, sources, units)
+        if enhanced is None and frozen.get('package_source'):
+            await asyncio.to_thread(read_package_sources, frozen, sources, traces)
         deferred_facts = initial_fact_delivery(frozen, sources, traces)
         if enhanced is not None:
             enhanced.set_navigation(traces)

@@ -81,7 +81,7 @@ def resolve_mode(session: dict, requested: str | None, *, enabled: bool,
 
 
 def freeze(*, question: str, actor: str, session_id: str, context: dict,
-           history: list, scope: dict) -> dict:
+           history: list, scope: dict, package_source: dict | None = None) -> dict:
     value = {"version": VERSION, "mode": "source_qa", "actor_user_id": actor,
         "chat_session_id": session_id, "question": question, "context": context,
         "history": history, "scope": scope, "allowed_effect": "read_text",
@@ -96,6 +96,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "model_view_policy": MODEL_VIEW_POLICY,
         "caption_navigation_policy": CAPTION_NAVIGATION_POLICY,
         "figure_text_policy": FIGURE_TEXT_POLICY}
+    if package_source is not None:
+        value['package_source'] = package_source
     from app.core.config import get_settings
     if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
         value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
@@ -334,6 +336,7 @@ def generation_system(version, operation_notice_policy=None, evidence_policy=Non
 
 def source_recognition_notice(sources, source_ids):
     """Host text is persisted with the new answer, including copy/export paths."""
+    source_ids = [ref for ref in source_ids if sources[ref].get('source_type') != 'label_package']
     if not source_ids:
         return ""
     from app.services.document_evidence_status_service import NOTICE
@@ -402,8 +405,13 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
         "sources": {k: {"title": v.get("doc_title") or v.get("title"),
                         "page": v.get("page_no") if "page_no" in v else v.get("page"),
                         "locator": v.get("paragraph_id") or v.get("locator"),
+                        **({"source_type": v['source_type'],
+                            **{key: v['source_metadata'][key] for key in
+                               ('match_label', 'package_version', 'data_license')}}
+                           if v.get('source_type') == 'label_package' else {}),
                         **({"recognition": v.get("evidence_recognition"), "recognition_notice": (
                             "图中文字：程序识别、未人工核对" if v.get("source_type") == "figure_text"
                             else "程序识别；人工核验状态未确认")}
-                           if frozen and frozen.get("recognition_policy") == RECOGNITION_POLICY else {})}
+                           if frozen and frozen.get("recognition_policy") == RECOGNITION_POLICY
+                           and v.get('source_type') != 'label_package' else {})}
                     for k, v in sources.items() if k in used}}
