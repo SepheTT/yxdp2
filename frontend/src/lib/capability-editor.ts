@@ -1,7 +1,7 @@
 import type { CapabilityLibraryItem } from './api';
 
 export function capabilityEditorLabel(authoring: CapabilityLibraryItem['authoring']): string {
-  return ({ form: '创建能力表单', conversation: '对话编辑器', chart_studio: '病历工作室',
+  return ({ form: '创建能力表单', conversation: '对话编辑器', prompt: '提示词编辑器', chart_studio: '病历工作室',
     workflow_v2: '流程画布', workflow_legacy: '流程画布', package_report: '能力包管理', none: '无法编辑' })[authoring.editor_kind];
 }
 export function capabilityEditorBlockedLabel(reason?: string | null): string | null {

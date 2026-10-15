@@ -99,6 +99,8 @@ class EntryAuditPermissionsTests(unittest.TestCase):
 
     def test_installer_can_read_resource_manifest_but_not_body_or_rules(self):
         installed = {'skill_version_id': 'installed', 'version_label': 'installed', 'is_published': 1}
+        self.enterContext(patch.object(resources, 'list_skill_bindings', return_value=[]))
+        self.enterContext(patch.object(resources, 'fetch_all', return_value=[]))
         with patch.object(resources, '_load_skill', return_value=self.skill), patch.object(resources, 'fetch_one', return_value=installed), patch.object(resources, '_exact_file_group', return_value={'kind': 'package_file', 'state': 'empty', 'items': []}) as files, patch.object(resources, '_rule_asset_group') as rules:
             result = resources.get_skill_resources(self.conn, 'private', viewer_user_id='installer', role='member')
         self.assertEqual(result['version']['skill_version_id'], 'installed')

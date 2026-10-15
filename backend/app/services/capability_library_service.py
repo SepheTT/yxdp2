@@ -360,6 +360,13 @@ def derive_editor_contract(
             "blocked_reason": None,
         }
 
+    if role == "admin":
+        return {
+            "editor_kind": "prompt",
+            "editor_url": f"/skill-studio/prompt/{skill_id}?version_id={version_id}",
+            "blocked_reason": None,
+        }
+
     return {
         "editor_kind": "conversation",
         "editor_url": (

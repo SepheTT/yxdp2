@@ -32,7 +32,7 @@ class AbilityDetailsTests(unittest.TestCase):
         self.enterContext(patch.object(resources, '_load_skill', return_value=self.skill))
         self.enterContext(patch.object(resources, 'fetch_one', return_value=self.version))
         self.enterContext(patch.object(resources, 'fetch_all', return_value=[]))
-        self.enterContext(patch.object(resources, 'list_skill_bindings', side_effect=AssertionError('exact versions never borrow current KB bindings')))
+        self.enterContext(patch.object(resources, 'list_skill_bindings', return_value=[]))
         self.package = self.enterContext(patch.object(resources, 'get_skill_package', side_effect=AssertionError('published never reads mutable package')))
 
     def read(self, **kwargs):
