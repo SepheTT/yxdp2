@@ -2901,6 +2901,39 @@ def _organize_table_checks(conn, session, *, user_id, llm_client=None):
     return organize_checks(conn, session, raw=session['brief']['raw_text'], user_id=user_id, llm_client=llm_client)
 
 
+def _quote_text_with_offsets(text):
+    """Normalize typography only, retaining offsets into the untouched source."""
+    punctuation = str.maketrans({'“': '"', '”': '"', '「': '"', '」': '"', '『': '"', '』': '"',
+        '‘': "'", '’': "'", '。': '.', '、': ',', '【': '[', '】': ']'})
+    chars, offsets = [], []
+    for index, char in enumerate(text):
+        if char.isspace():
+            continue
+        if 0xFF01 <= ord(char) <= 0xFF5E:
+            char = chr(ord(char) - 0xFEE0)
+        chars.append(char.translate(punctuation))
+        offsets.append(index)
+    return ''.join(chars), offsets
+
+
+def _align_check_quotes(checks, raw):
+    normalized, offsets = _quote_text_with_offsets(raw)
+    errors = []
+    for number, check in enumerate(checks, 1):
+        quote = check['source_quote']
+        if quote.strip() and quote in raw:
+            continue
+        needle, _ = _quote_text_with_offsets(quote)
+        start = normalized.find(needle) if needle else -1
+        reason = ('source_quote_not_found' if start < 0 else
+                  'source_quote_ambiguous' if normalized.find(needle, start + 1) >= 0 else None)
+        if reason:
+            errors.append(dict(item=number, reason_code=reason))
+        else:
+            check['source_quote'] = raw[offsets[start]:offsets[start + len(needle) - 1] + 1]
+    return errors
+
+
 def organize_checks(conn, session, *, raw, user_id, llm_client=None):
     """Creation model organizes explicit requirements before the user confirms C.
 
@@ -2912,22 +2945,33 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None):
     from app.services.check_runner.tools import REGISTRY
     client = llm_client or LLMClient()
     resolved = _assert_route_stable(conn, session)
-    from pydantic import ValidationError
-    try:
-        draft, _ = client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK,resolved=resolved,
-        output_model=TableChecksOrganizeOutput,source_context=_turn_source_context(session['session_id'],user_id),
-        context=dict(object_type='table_checks',user_requirement=raw,
+    context = dict(object_type='table_checks',user_requirement=raw,
             platform_modules=[dict(name=name, purpose=tool.purpose) for name, tool in REGISTRY.items()],
             instruction='只整理用户明确写出的检查要点，语义归并成检查清单，不机械按换行切分。'
                 '不要把输出字段、资料来源、展示要求当作检查项，不新增专业标准或阈值。'
                 '返回turn_type=checks及checks列表：每项含简短label、instruction（检查什么、怎么判断，只用用户写的内容）'
                 '和从需求原文逐字复制的source_quote。scope_text保留范围原话及条件，scope_mode填each（逐个）或group（整组）；'
                 '未写范围时scope_text填每组、scope_mode填group。检查项需要用到下列平台能力时，在tools填其名字，未用到填空列表。'
-                'no_concern_basis_roles默认为[object_original]；用户要求该项判未发现问题也必须引用资料原文时，填[object_original,reference_original]，不得省略对象原文。用户没写出任何可检查的要点时返回turn_type=ask并在assistant_text说明需要补写什么。'))
-    except ValidationError as exc:
-        raise AuthoringError('candidate_invalid', '检查清单整理结果格式不完整，请重试；仍失败请把检查要点逐条写明。') from exc
-    if draft.get('turn_type') != 'checks' or not draft.get('checks'):
-        raise AuthoringError('candidate_invalid', draft.get('assistant_text') or '请写明检查要点。')
+                'no_concern_basis_roles默认为[object_original]；用户要求该项判未发现问题也必须引用资料原文时，填[object_original,reference_original]，不得省略对象原文。用户没写出任何可检查的要点时返回turn_type=ask并在assistant_text说明需要补写什么。')
+    for attempt in range(2):
+        try:
+            draft, _ = client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK, resolved=resolved,
+                output_model=TableChecksOrganizeOutput, source_context=_turn_source_context(session['session_id'],user_id),
+                context=deepcopy(context))
+        except ValidationError as exc:
+            raise AuthoringError('checks_output_invalid', '检查清单整理结果格式不完整，请把检查要点逐条写明后重试。') from exc
+        if draft.get('turn_type') != 'checks' or not draft.get('checks'):
+            raise AuthoringError('checks_empty', '未整理出检查项，请写明检查要点后重试。')
+        errors = _align_check_quotes(draft['checks'], raw)
+        if not errors:
+            break
+        if attempt == 1:
+            detail = '；'.join(f"第 {e['item']} 项的原话" +
+                ('在原文里找不到' if e['reason_code'] == 'source_quote_not_found' else '在原文里有多处匹配，无法唯一定位') +
+                f"（{e['reason_code']}）" for e in errors)
+            raise AuthoringError('checks_source_quote_invalid', detail + '，请检查是否改动过原文，或把对应检查要点逐条写明。')
+        context.update(quote_errors=errors, previous_checks=draft['checks'], instruction=context['instruction'] +
+            '上次整理中quote_errors所列检查项的原话未通过定位。请重新返回完整清单，对这些项逐字复制原文中可唯一定位的完整片段，不改写标点或空白。')
     checks = [dict(c, check_id=f'check_{i}',
                    no_concern_basis_roles=c.get('no_concern_basis_roles',['object_original']))
               for i, c in enumerate(draft['checks'], 1)]

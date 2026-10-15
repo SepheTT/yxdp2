@@ -29,7 +29,7 @@ export function ChecksReview({ prepared, raw, table, busy, disabled, reviewed, o
     </div>
     <p className="text-xs leading-5 text-muted-foreground">只整理你写的检查项，原文保持不变。请核对是否遗漏或改变了意思。</p>
     {!prepared && <p className="text-sm text-muted-foreground">{raw.trim() ? "整理后在这里逐项核对。" : "还没有填写检查项。"}</p>}
-    {prepared?.checks_status === "failed" && <p role="status" className="text-sm text-danger-fg">检查项整理失败，原文已保留，请重试。{table ? "表格检查需要逐项清单。" : "也可以只核对原文。"}</p>}
+    {prepared?.checks_status === "failed" && <p role="status" className="text-sm text-danger-fg">{prepared.checks_error || "检查项整理失败，原文已保留；可重试或只核对原文。"}{table ? "表格检查需要逐项清单。" : "也可以只核对原文。"}</p>}
     {organized && <ol className="space-y-3 text-sm">{prepared.checks.map((check, index) => <li key={check.check_id} className="space-y-2 border-t pt-3">
       <p className="font-medium">{index + 1}. {check.label}</p><p className="whitespace-pre-wrap break-words">{check.instruction}</p>
       <blockquote className="whitespace-pre-wrap break-words border-l-2 pl-2 text-xs text-muted-foreground">原文：{check.source_quote}</blockquote>
