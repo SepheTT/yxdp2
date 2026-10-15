@@ -361,6 +361,17 @@ test("organizing failure keeps raw text; table cannot confirm a fabricated list"
   assert.equal(screen.queryByRole("checkbox", { name: "我已核对检查项" }), null);
   prepareResult = null; await click("整理检查项"); assert.ok(screen.getByText("1. 重复用药"));
 });
+test("organizing failure shows the server item reason and keeps retry available", async () => {
+  stored = draft({ ...emptyForm, processing: "table", checks: "合成检查原文" });
+  prepareResult = { source_revision: 0, checks_status: "failed", checks: [], issues: [],
+    checks_error: "第 3 项的原话在原文里找不到，请检查是否改动过原文（checks_source_quote_invalid）。原文已保留；可重试或只核对原文。" };
+  await mount(true); await click("整理检查项");
+  assert.ok(screen.getByText(/第 3 项的原话在原文里找不到/));
+  assert.ok(screen.getByText(/checks_source_quote_invalid/));
+  assert.equal(input("checks").value, "合成检查原文");
+  assert.equal((screen.getByRole("button", { name: "整理检查项" }) as HTMLButtonElement).disabled, false);
+  assert.equal(screen.queryByRole("checkbox", { name: "我已核对检查项" }), null);
+});
 test("six asset roles restore with the correct planned paths, without declaring binary materialized", async () => {
   stored = draft({ ...emptyForm, assets: assetRoles.map(role => ({ file_id: role.key, role: role.key })) }); await mount(true);
   for (const role of assetRoles) assert.ok(screen.getAllByText(new RegExp(assetPath(role.key, `${role.key}.md`).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).length > 0);

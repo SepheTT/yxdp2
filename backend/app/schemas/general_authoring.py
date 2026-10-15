@@ -76,12 +76,38 @@ class OrganizedTableCheck(PacketCheckFields):
         return self
 
 
+class TableCheckOrganizeItem(BaseModel):
+    """Model-authored checklist only; packet content belongs to the host."""
+    model_config = {'extra': 'ignore'}
+    label: str = Field(min_length=1)
+    instruction: str = Field(min_length=1)
+    source_quote: str
+    scope_text: str = Field(default='每组', min_length=1)
+    scope_mode: Literal['each', 'group'] = 'group'
+    tools: list[str] = Field(default_factory=list)
+    no_concern_basis_roles: list[Literal['object_original','reference_original']] = Field(default_factory=lambda: ['object_original'])
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        for key in ('scope_text', 'scope_mode', 'tools'):
+            if key not in self.model_fields_set:
+                value.pop(key, None)
+        return value
+
+    @model_validator(mode='after')
+    def validate_no_concern_roles(self):
+        if self.no_concern_basis_roles not in (['object_original'], ['object_original','reference_original']):
+            raise ValueError('check_items_table_roles_invalid')
+        return self
+
+
 class TableChecksOrganizeOutput(BaseModel):
     """Organizing step output only; ids and minimum basis roles are host-assigned."""
     model_config = {'extra':'forbid'}
     turn_type: Literal['checks','ask']
     assistant_text: str = ''
-    checks: list[OrganizedTableCheck] = Field(default_factory=list)
+    checks: list[TableCheckOrganizeItem] = Field(default_factory=list)
 
 
 class CheckDeclaration(PacketCheckFields):

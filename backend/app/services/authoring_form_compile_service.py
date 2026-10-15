@@ -6,6 +6,7 @@ No form model writes prose/config, and no new execution/publication path exists.
 from __future__ import annotations
 
 from copy import deepcopy
+import logging
 from pathlib import Path
 import re
 from uuid import uuid4
@@ -23,6 +24,8 @@ from app.services.authoring_form_assembler import (
 )
 from app.services.general_authoring_draft_store import GeneralAuthoringDraftStore, DraftNotFound, DraftConflict
 from app.services.skill_brief import digest, make_brief, choice_errors
+
+logger = logging.getLogger(__name__)
 
 NOTICE = '当前未发现平台硬限制，请核对检查项并试跑。'
 NO_BASIS_NOTICE = '没有提供依据资料，回答只能依靠模型自身知识，同一问题多次回答的结论和格式可能不一致；如需稳定、有出处的回答，请上传指南/说明书等作为依据。'
@@ -305,16 +308,23 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         conn.commit()
     resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in form.basis_file_ids], user_id=user_id, is_admin=is_admin)
     bundle, external, asset_errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin)
-    checks, status, checks_error = generation.get('checks') or [], generation.get('checks_status', 'empty'), None
+    checks, status, checks_error = generation.get('checks') or [], generation.get('checks_status', 'empty'), generation.get('checks_error')
     if form.checks.strip() and (retry_checks or not generation.get('checks_status')):
         try:
             resolved = sessions._resolve_route(conn)
             route = sessions.route_provenance(conn, resolved)
             checks = sessions.organize_checks(conn, dict(session_id=generation['session_id'], authoring_model_provenance=route),
                                               raw=form.checks, user_id=user_id, llm_client=llm_client)
-            status = 'organized'
-        except Exception:
-            checks, status, checks_error = [], 'failed', '检查项整理失败，原文已保留；可重试或只核对原文。'
+            status, checks_error = 'organized', None
+        except Exception as exc:
+            reason = exc.reason_code if isinstance(exc, sessions.AuthoringError) else 'checks_organize_failed'
+            # Exception text and tracebacks may contain model output or source text.
+            logger.warning('checks_organize_failed exception_type=%s cause_type=%s reason_code=%s',
+                type(exc).__name__, type(exc.__cause__).__name__ if exc.__cause__ else 'none', reason)
+            detail = (exc.detail if reason in ('checks_source_quote_invalid', 'checks_output_invalid', 'checks_empty')
+                      else '检查项整理失败，请稍后重试；仍失败请把检查要点逐条写明。')
+            checks, status = [], 'failed'
+            checks_error = f'{detail}（{reason}）原文已保留；可重试或只核对原文。'
     from app.services.check_runner.contract import authoring_enabled
     if form.processing == 'table' and checks and authoring_enabled():
         from app.services.skill_brief import scoped_table_checks
