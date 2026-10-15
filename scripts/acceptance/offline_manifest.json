@@ -74,8 +74,8 @@
     "tests.unit.test_patient_record_material_blocks_pg",
     "tests.unit.test_skill_run_patient_record_result",
     "tests.unit.test_label_catalog",
-    "tests.unit.test_label_reason_labels",
-    "tests.unit.test_l7_label_sections"
+    "tests.unit.test_l7_label_sections",
+    "tests.unit.test_label_reason_labels"
   ],
   "创建助手资料与表格关联": [
     "tests.unit.test_authoring_gaps_batch1",
@@ -347,10 +347,6 @@
   ],
   "说明书章节审查修复": [
     "tests.unit.test_label_section_review_fixes"
-  ],
-  "说明书数据包与只读浏览": [
-    "tests.unit.test_check_runner_label_package",
-    "tests.unit.test_label_library_browse"
   ],
   "AI批注真实模型输出安全分类与失败文案": [
     "tests.unit.test_annotation_output_diagnostics"
@@ -624,6 +620,31 @@
     "tests.unit.test_storage_guard",
     "tests.unit.test_storage_phase1"
   ],
+  "F3启动播种尊重管理员能力生命周期": [
+    "tests.unit.test_seed_lifecycle",
+    "tests.unit.test_seed_lifecycle_pg",
+    "tests.unit.test_sample_skill_bootstrap",
+    "tests.unit.test_skill_lifecycle_service",
+    "tests.unit.test_ppi_single_agentic_skill_bundle",
+    "tests.unit.test_ppi_rule_asset_bootstrap",
+    "tests.unit.test_skill_delete_api",
+    "tests.unit.test_skill_normalizer_publish_gate",
+    "tests.unit.test_skill_normalizer_publish_readiness",
+    "tests.unit.test_publish_gate_errors",
+    "tests.unit.test_document_targeted_publish_gate",
+    "tests.unit.test_authoring_source_dispatch_is_version_scoped",
+    "tests.unit.test_workflow_v2_publish_proof.TestPublishBypassRoutes.test_bootstrap_seeding_refuses_a_v2_definition"
+  ],
+  "能力专属对话检查报告以可读报告呈现": [
+    "tests.unit.test_chat_check_runner_report"
+  ],
+  "能力决策前被拦下的步骤显示未执行与原因": [
+    "tests.unit.test_pi_activity_capability_gate_step"
+  ],
+  "说明书数据包与只读浏览": [
+    "tests.unit.test_check_runner_label_package",
+    "tests.unit.test_label_library_browse"
+  ],
   "检查器定向检索与一次资料补查": [
     "tests.unit.test_check_runner_targeted_basis",
     "tests.unit.test_check_runner_targeted_basis_f4b",
@@ -632,11 +653,5 @@
     "tests.unit.test_check_runner_ledger",
     "tests.unit.test_check_runner_table_object",
     "tests.unit.test_check_runner_report"
-  ],
-  "能力专属对话检查报告以可读报告呈现": [
-    "tests.unit.test_chat_check_runner_report"
-  ],
-  "能力决策前被拦下的步骤显示未执行与原因": [
-    "tests.unit.test_pi_activity_capability_gate_step"
   ]
 }

@@ -555,180 +555,103 @@ class SampleSkillBootstrapTests(unittest.TestCase):
 
 
 class SeedSelectionAfterCustomPublishTests(unittest.TestCase):
-    """publish_version (skill_service) demotes every other version to
-    is_published=0 when a user publishes a custom draft on top of a sample
-    skill. _resolve_selected_skill_snapshots picks the latest published
-    version, so the seed (with skill_config.pipeline + pipeline_plan) used
-    to be silently dropped — chart_qc V2 dispatch fell back to V1 because
-    the selected published version had no pipeline_plan.
+    """管理员决定优先：自定义版本发布后，重启不能重新宣告种子发布。
 
-    Bootstrap re-asserts is_published=1 + bumps created_at on the seed row
-    every startup so the seed wins the selection again.
+    没有管理员自定义时仍选中带 pipeline_plan 的样板种子；种子升级
+    遇到管理员生效版本时只追加草稿，V2 分发继续消费被选版本的配置。
     """
 
     _ENV_KEYS = ("LLM_MOCK_MODE", "STORAGE_ROOT")
 
-    @classmethod
-    def setUpClass(cls):
-        cls._schema_env = _save_env('PG_SCHEMA')
-        set_up_temp_pg_schema(cls, prefix='seed_selection')
-        os.environ['PG_SCHEMA'] = cls.schema
-        clear_runtime_caches()
-
-    @classmethod
-    def tearDownClass(cls):
-        try:
-            tear_down_temp_pg_schema(cls)
-        finally:
-            _restore_env(cls._schema_env)
-            clear_runtime_caches()
-
-    def setUp(self) -> None:
+    def setUp(self):
         self.tmp_dir = tempfile.TemporaryDirectory()
-        root = Path(self.tmp_dir.name)
-        self._saved_env = _save_env(*self._ENV_KEYS)
+        self.addCleanup(self.tmp_dir.cleanup)
+        self._saved_env = _save_env(*self._ENV_KEYS, "PG_SCHEMA")
+        self.addCleanup(_restore_env, self._saved_env)
+        self.addCleanup(clear_runtime_caches)
         os.environ["LLM_MOCK_MODE"] = "true"
-        os.environ["STORAGE_ROOT"] = str(root / "storage")
-        get_settings.cache_clear()
-
+        os.environ["STORAGE_ROOT"] = str(Path(self.tmp_dir.name) / "storage")
+        clear_runtime_caches()
+        set_up_temp_pg_schema(self, prefix="seed_selection")
+        self.addCleanup(tear_down_temp_pg_schema, self)
+        os.environ["PG_SCHEMA"] = self.schema
+        clear_runtime_caches()
         init_db()
         with get_conn() as conn:
             ensure_seed_data(conn)
             conn.commit()
 
-    def tearDown(self) -> None:
-        close_pool()
-        _restore_env(self._saved_env)
-        get_settings.cache_clear()
-        self.tmp_dir.cleanup()
-
-    def test_bootstrap_repromotes_seed_after_custom_publish(self) -> None:
-        """Simulate the dirty-dev-DB scenario: someone publishes a custom
-        draft for sample-case-chart-qc-v1 that has no pipeline. After the
-        next bootstrap, _resolve_selected_skill_snapshots must select the
-        seed v1.0.0 again (which has pipeline_plan), not the custom draft.
-        """
-        import json
+    def _install_custom_published_version(self, conn):
         import uuid
+        from app.core.database import execute, fetch_one
 
-        from app.core.database import execute, fetch_one as _fetch_one
+        skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code=%s", ("sample-case-chart-qc-v1",))
+        skill_id = str(skill["skill_id"])
+        custom_id = str(uuid.uuid4())
+        execute(conn, """INSERT INTO skill_versions(
+            skill_version_id, skill_id, version_label, logic_notes,
+            skill_config_json, is_published, release_note, created_at, authoring_source)
+            VALUES (%s,%s,%s,%s,%s,0,%s,%s,'manual')""",
+            (custom_id, skill_id, "custom", "administrator content", '{"clinical_domains":["chart_qc"]}',
+             "user_draft", "2025-01-01T00:00:00Z"))
+        # Emulate publish_version's final state without invoking unrelated gates.
+        execute(conn, "UPDATE skill_versions SET is_published=0 WHERE skill_id=%s", (skill_id,))
+        execute(conn, "UPDATE skill_versions SET is_published=1, release_note='custom_publish' WHERE skill_version_id=%s", (custom_id,))
+        conn.commit()
+        return skill_id, custom_id
+
+    def test_bootstrap_preserves_admin_publication_across_two_restarts(self):
+        from app.core.database import fetch_all
         from app.services.review_service import _resolve_selected_skill_snapshots
 
         with get_conn() as conn:
-            skill = _fetch_one(
-                conn,
-                "SELECT skill_id FROM skills WHERE skill_code = %s",
-                ("sample-case-chart-qc-v1",),
-            )
-            self.assertIsNotNone(skill)
-            skill_id = str(skill["skill_id"])
+            skill_id, custom_id = self._install_custom_published_version(conn)
+            before = fetch_all(conn, "SELECT * FROM skill_versions WHERE skill_id=%s ORDER BY skill_version_id", (skill_id,))
+            for _ in range(2):
+                ensure_seed_data(conn)
+                conn.commit()
+                snapshots = _resolve_selected_skill_snapshots(conn, [skill_id])
+                self.assertEqual(str(snapshots[0]["skill_version_id"]), custom_id)
+                self.assertEqual(fetch_all(conn, "SELECT * FROM skill_versions WHERE skill_id=%s ORDER BY skill_version_id", (skill_id,)), before)
 
-            # 1. Insert a custom draft WITHOUT a pipeline. Same shape as a
-            # user-authored version: skill_config_json carries other fields
-            # but no "pipeline" key.
-            custom_version_id = str(uuid.uuid4())
-            custom_config = {
-                "clinical_domains": ["chart_qc"],
-                "required_case_views": ["patient_facts"],
-            }
-            execute(
-                conn,
-                """
-                INSERT INTO skill_versions(
-                  skill_version_id, skill_id, version_label, clinical_intent,
-                  logic_notes, contraindication_notes, input_schema_json,
-                  output_schema_json, skill_config_json, rule_templates_json,
-                  risk_mapping_rules_json, compiled_dsl_json, validation_result,
-                  validation_messages_json, is_published, release_note, created_at,
-                  entry_shell_policy
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    custom_version_id,
-                    skill_id,
-                    "v0.0.0-custom-draft",
-                    "user custom draft",
-                    "no pipeline",
-                    None,
-                    "{}",
-                    "{}",
-                    json.dumps(custom_config),
-                    "[]",
-                    "[]",
-                    "{}",
-                    "pass",
-                    "[]",
-                    0,
-                    "user_draft",
-                    # Past timestamp; the dirty-DB scenario is "user published a
-                    # custom draft after seed bootstrap, then we re-bootstrap".
-                    # The fix relies on the re-bootstrap pinning the seed row's
-                    # created_at to "now" so it beats this earlier-published row.
-                    "2025-01-01T00:00:00Z",
-                    "case_workspace",
-                ),
-            )
-            conn.commit()
+    def test_seed_code_change_after_admin_publish_appends_one_unpublished_draft(self):
+        from unittest.mock import patch
+        from app.core.database import fetch_all
+        from app.services import bootstrap
+        from app.services.review_service import _resolve_selected_skill_snapshots
 
-            # 2. Emulate publish_version's effect (skill_service.py:2297-2306):
-            # demote every other version for this skill, then promote the
-            # custom draft. We bypass the sandbox-pass guard to simulate the
-            # dirty-dev-DB end state directly.
-            execute(
-                conn,
-                "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s",
-                (skill_id,),
-            )
-            execute(
-                conn,
-                """
-                UPDATE skill_versions
-                   SET is_published = 1, release_note = %s
-                 WHERE skill_id = %s AND skill_version_id = %s
-                """,
-                ("custom_publish", skill_id, custom_version_id),
-            )
-            conn.commit()
+        with get_conn() as conn:
+            skill_id, custom_id = self._install_custom_published_version(conn)
+            before = fetch_all(conn, "SELECT * FROM skill_versions WHERE skill_id=%s", (skill_id,))
+            changed = [dict(s, logic_notes=s["logic_notes"] + " revised seed") for s in bootstrap.SAMPLE_SKILLS]
+            with patch.object(bootstrap, "SAMPLE_SKILLS", changed):
+                for _ in range(2):
+                    ensure_seed_data(conn)
+                    conn.commit()
+                    versions = fetch_all(conn, "SELECT * FROM skill_versions WHERE skill_id=%s", (skill_id,))
+                    added = [v for v in versions if v["skill_version_id"] not in {old["skill_version_id"] for old in before}]
+                    self.assertEqual(len(added), 1)
+                    self.assertEqual(added[0]["is_published"], 0)
+                    self.assertEqual(added[0]["authoring_source"], "manual")
+                    self.assertEqual(str(_resolve_selected_skill_snapshots(conn, [skill_id])[0]["skill_version_id"]), custom_id)
 
-            # 3. Confirm the dirty-DB state: the published version is now the
-            # custom draft and it has no pipeline.
-            current = _fetch_one(
-                conn,
-                """
-                SELECT skill_version_id, skill_config_json
-                FROM skill_versions
-                WHERE skill_id = %s AND is_published = 1
-                ORDER BY created_at DESC, skill_version_id DESC
-                LIMIT 1
-                """,
-                (skill_id,),
-            )
-            self.assertEqual(str(current["skill_version_id"]), custom_version_id)
-            self.assertNotIn("pipeline", json.loads(current["skill_config_json"]))
+    def test_without_custom_publication_selected_seed_keeps_pipeline_plan(self):
+        import json
+        from app.core.database import fetch_one
+        from app.services.review_service import _resolve_selected_skill_snapshots
 
-            # 4. Re-run bootstrap. This must re-promote the seed and stamp
-            # created_at = now so the seed beats the custom draft in
-            # _resolve_selected_skill_snapshots' ORDER BY.
+        with get_conn() as conn:
+            skill_id = str(fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code=%s", ("sample-case-chart-qc-v1",))["skill_id"])
             ensure_seed_data(conn)
             conn.commit()
-
-            # 5. The selection that review creation uses must now pick the
-            # seed (which has pipeline) — V2 dispatch will route correctly.
-            snapshots = _resolve_selected_skill_snapshots(conn, [skill_id])
-            self.assertEqual(len(snapshots), 1)
-            picked_id = str(snapshots[0]["skill_version_id"])
-            picked_row = _fetch_one(
-                conn,
-                "SELECT release_note, skill_config_json FROM skill_versions WHERE skill_version_id = %s",
-                (picked_id,),
-            )
-            self.assertEqual(str(picked_row["release_note"]), "seed")
-            picked_config = json.loads(picked_row["skill_config_json"])
-            self.assertIn(
-                "pipeline",
-                picked_config,
-                msg=f"Selected version {picked_id} must carry skill_config.pipeline so V2 dispatch can route",
-            )
+            selected = _resolve_selected_skill_snapshots(conn, [skill_id])[0]
+            row = fetch_one(conn, "SELECT skill_version_id, authoring_meta_json, authoring_source, skill_config_json FROM skill_versions WHERE skill_version_id=%s", (selected["skill_version_id"],))
+            from app.services.seed_skill_policy import is_seed_version
+            self.assertTrue(is_seed_version(row))
+            self.assertEqual(row["authoring_source"], "manual")
+            config = json.loads(row["skill_config_json"])
+            self.assertIn("pipeline", config)
+            self.assertIn("pipeline_plan", config)
 
 
 class SampleSkillBootstrapDslTests(unittest.TestCase):

@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
 from app.retrieval.pg_fts import ensure_pg_schema, get_retrieval_chunks_table
 from app.services.ppi_rule_asset_bootstrap import bootstrap_ppi_rule_assets
+from app.services.seed_skill_policy import ensure_seed_version, lock_seed_skill, seed_policy
 from app.services.skill_normalizer.publish_gate import assert_child_completion_contract
 
 logger = logging.getLogger(__name__)
@@ -489,10 +490,9 @@ def _ensure_sample_skill(
     assert_child_completion_contract(None, {"input_schema_json": dumps_json(input_schema)},
                                      caller="bootstrap_seed_skill")
     skill_config = _compile_seed_pipeline_config(skill_config, capability_type)
-    skill = fetch_one(conn, "SELECT skill_id, status, archived_by FROM skills WHERE skill_code = %s FOR UPDATE", (skill_code,))
-    # An administrator's lifecycle decision survives deployment. Hold the row
-    # lock through the seed update so concurrent archiving cannot be overwritten.
-    if skill and skill["status"] == "archived" and skill.get("archived_by") != "system":
+    # Definition checks need no database; take the lifecycle row lock only after them.
+    skill, skip = lock_seed_skill(conn, skill_code)
+    if skip:
         return str(skill["skill_id"])
     if not skill:
         skill_id = str(uuid.uuid4())
@@ -554,104 +554,25 @@ def _ensure_sample_skill(
             ),
         )
 
-    version = fetch_one(
-        conn,
-        """
-        SELECT skill_version_id
-        FROM skill_versions
-        WHERE skill_id = %s AND release_note = 'seed'
-        ORDER BY created_at DESC, skill_version_id DESC
-        LIMIT 1
-        """,
-        (skill_id,),
-    )
-    if not version:
-        version_id = str(uuid.uuid4())
-        execute(
-            conn,
-            """
-            INSERT INTO skill_versions(
-              skill_version_id, skill_id, version_label, clinical_intent,
-              logic_notes, contraindication_notes, input_schema_json,
-              output_schema_json, skill_config_json, rule_templates_json,
-              risk_mapping_rules_json, compiled_dsl_json, validation_result,
-              validation_messages_json, is_published, release_note, created_at,
-              entry_shell_policy
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                version_id,
-                skill_id,
-                "v1.0.0",
-                clinical_intent,
-                logic_notes,
-                None,
-                dumps_json(input_schema),
-                dumps_json(output_schema),
-                dumps_json(skill_config),
-                "[]",
-                "[]",
-                dumps_json(compiled_dsl),
-                "pass",
-                "[]",
-                1,
-                "seed",
-                now,
-                entry_shell_policy,
-            ),
-        )
-    else:
-        # Bump created_at on every bootstrap so the seed row stays the freshest
-        # *published* version for this sample skill. Reason: publish_version
-        # (skill_service.py) demotes every other version to is_published=0 when
-        # a user publishes a custom draft on top, which left dirty dev DBs in
-        # a state where a manually-published draft without skill_config.pipeline
-        # was selected by _resolve_selected_skill_snapshots' "latest published"
-        # ORDER BY. Re-asserting is_published=1 + created_at=now ensures the
-        # seed (which carries skill_config.pipeline + pipeline_plan) wins the
-        # selection for sample skills that the V2 dispatch needs to route.
-        execute(
-            conn,
-            """
-            UPDATE skill_versions
-            SET version_label = %s,
-                clinical_intent = %s,
-                logic_notes = %s,
-                contraindication_notes = %s,
-                input_schema_json = %s,
-                output_schema_json = %s,
-                skill_config_json = %s,
-                rule_templates_json = %s,
-                risk_mapping_rules_json = %s,
-                compiled_dsl_json = %s,
-                validation_result = %s,
-                validation_messages_json = %s,
-                is_published = %s,
-                release_note = %s,
-                entry_shell_policy = %s,
-                created_at = %s
-            WHERE skill_version_id = %s
-            """,
-            (
-                "v1.0.0",
-                clinical_intent,
-                logic_notes,
-                None,
-                dumps_json(input_schema),
-                dumps_json(output_schema),
-                dumps_json(skill_config),
-                "[]",
-                "[]",
-                dumps_json(compiled_dsl),
-                "pass",
-                "[]",
-                1,
-                "seed",
-                entry_shell_policy,
-                now,
-                str(version["skill_version_id"]),
-            ),
-        )
+    policy = seed_policy(skill_code)
+    ensure_seed_version(conn, skill_id=skill_id, values={
+        'version_label': 'v1.0.0',
+        'clinical_intent': clinical_intent,
+        'logic_notes': logic_notes,
+        'contraindication_notes': None,
+        'input_schema_json': dumps_json(input_schema),
+        'output_schema_json': dumps_json(output_schema),
+        'skill_config_json': dumps_json(skill_config),
+        'rule_templates_json': '[]',
+        'risk_mapping_rules_json': '[]',
+        'compiled_dsl_json': dumps_json(compiled_dsl),
+        'validation_result': 'pass',
+        'validation_messages_json': '[]',
+        'is_published': 1,
+        'release_note': 'seed',
+        'entry_shell_policy': entry_shell_policy,
+    },
+                        now=now, required=bool(policy and policy.required))
     return skill_id
 
 
@@ -789,6 +710,9 @@ def _ppi_single_agentic_launch_contract(manifest: dict[str, Any]) -> dict[str, A
 
 
 def _ensure_ppi_single_agentic_skill(conn, *, now: str) -> str | None:
+    skill, skip = lock_seed_skill(conn, PPI_SINGLE_AGENTIC_SKILL_CODE)
+    if skip:
+        return str(skill["skill_id"])
     bundle_root = PPI_SINGLE_AGENTIC_TEMPLATE_DIR
     skill_md_path = bundle_root / "SKILL.md"
     sqlite_path = bundle_root / "references" / "ppi_distilled_kb.sqlite"
@@ -869,7 +793,6 @@ def _ensure_ppi_single_agentic_skill(conn, *, now: str) -> str | None:
             package_params + (now,),
         )
 
-    skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (PPI_SINGLE_AGENTIC_SKILL_CODE,))
     if not skill:
         skill_id = str(uuid.uuid4())
         execute(
@@ -947,52 +870,39 @@ def _ensure_ppi_single_agentic_skill(conn, *, now: str) -> str | None:
             ),
         )
 
-    version = fetch_one(
-        conn,
-        """
-        SELECT skill_version_id
-        FROM skill_versions
-        WHERE skill_id = %s AND release_note = %s
-        ORDER BY created_at DESC, skill_version_id DESC
-        LIMIT 1
-        """,
-        (skill_id, PPI_SINGLE_AGENTIC_RELEASE_NOTE),
-    )
-    version_id = str(version["skill_version_id"]) if version else str(uuid.uuid4())
-    version_values = (
-        "v1.0.0",
-        "标准 Agent Skill 版 PPI-Single 处方点评；使用蒸馏 SQLite 知识库和只读查询工具，输出说明书/指南/文献原文依据。",
-        skill_md,
-        dumps_json(PPI_SINGLE_AGENTIC_INPUT_SCHEMA),
-        dumps_json(PPI_SINGLE_AGENTIC_OUTPUT_SCHEMA),
-        dumps_json(PPI_SINGLE_AGENTIC_SKILL_CONFIG),
-        dumps_json({"rules": [], "compile_meta": {"general_skill": True, "package_hash": package_hash}}),
-        "pass",
-        dumps_json(["ppi_single_agentic_seed_bundle"]),
-        1,
-        PPI_SINGLE_AGENTIC_RELEASE_NOTE,
-        "deep_agent",
-        "deep_agent",
-        "tool_runtime_v1",
-        dumps_json(agent_policy),
-        str(manifest.get("pack_format") or "deep_agent_bundle"),
-        str(skill_md_path),
-        PPI_SINGLE_AGENTIC_PACKAGE_ID,
-        "ppi_single_agentic",
-        str(bundle_root),
-        "ready",
-        "ready",
-        "compatible",
-        dumps_json(compatibility_report),
-        dumps_json(launch_contract),
-        "chat",
-        dumps_json(["ppi_single_agentic_findings_v1"]),
-        "ppi-single-agentic/v1.0.0",
-        package_hash,
-        "repo_seed_skill_template",
-        "platform_seed",
-        now,
-    )
+    version_values = {
+        'version_label': 'v1.0.0',
+        'clinical_intent': '标准 Agent Skill 版 PPI-Single 处方点评；使用蒸馏 SQLite 知识库和只读查询工具，输出说明书/指南/文献原文依据。',
+        'logic_notes': skill_md,
+        'input_schema_json': dumps_json(PPI_SINGLE_AGENTIC_INPUT_SCHEMA),
+        'output_schema_json': dumps_json(PPI_SINGLE_AGENTIC_OUTPUT_SCHEMA),
+        'skill_config_json': dumps_json(PPI_SINGLE_AGENTIC_SKILL_CONFIG),
+        'compiled_dsl_json': dumps_json({'rules': [], 'compile_meta': {'general_skill': True, 'package_hash': package_hash}}),
+        'validation_result': 'pass',
+        'validation_messages_json': dumps_json(['ppi_single_agentic_seed_bundle']),
+        'is_published': 1,
+        'release_note': PPI_SINGLE_AGENTIC_RELEASE_NOTE,
+        'runtime_adapter': 'deep_agent',
+        'runtime_mode': 'deep_agent',
+        'execution_protocol': 'tool_runtime_v1',
+        'agent_policy_json': dumps_json(agent_policy),
+        'pack_format': str(manifest.get('pack_format') or 'deep_agent_bundle'),
+        'skill_md_path': str(skill_md_path),
+        'package_id': PPI_SINGLE_AGENTIC_PACKAGE_ID,
+        'source_ref': 'ppi_single_agentic',
+        'bundle_root_path': str(bundle_root),
+        'bundle_status': 'ready',
+        'runtime_status': 'ready',
+        'compatibility_status': 'compatible',
+        'compatibility_report_json': dumps_json(compatibility_report),
+        'launch_contract_json': dumps_json(launch_contract),
+        'entry_shell_policy': 'chat',
+        'output_object_types_json': dumps_json(['ppi_single_agentic_findings_v1']),
+        'method_version': 'ppi-single-agentic/v1.0.0',
+        'method_compile_hash': package_hash,
+        'source_type': 'repo_seed_skill_template',
+        'authoring_source': 'platform_seed',
+    }
     # Package install/upgrade writes is_published=1 directly, so it runs the same
     # Child completion gate as every other route into published state. The row
     # does not exist yet on first install, so the gate is handed the exact values
@@ -1000,7 +910,6 @@ def _ensure_ppi_single_agentic_skill(conn, *, now: str) -> str | None:
     assert_child_completion_contract(
         None,
         {
-            "skill_version_id": version_id,
             "skill_id": skill_id,
             "runtime_mode": "deep_agent",
             "runtime_adapter": "deep_agent",
@@ -1012,65 +921,9 @@ def _ensure_ppi_single_agentic_skill(conn, *, now: str) -> str | None:
         },
         caller="bootstrap_package_install",
     )
-    if version:
-        execute(
-            conn,
-            """
-            UPDATE skill_versions
-               SET version_label = %s,
-                   clinical_intent = %s,
-                   logic_notes = %s,
-                   input_schema_json = %s,
-                   output_schema_json = %s,
-                   skill_config_json = %s,
-                   compiled_dsl_json = %s,
-                   validation_result = %s,
-                   validation_messages_json = %s,
-                   is_published = %s,
-                   release_note = %s,
-                   runtime_adapter = %s,
-                   runtime_mode = %s,
-                   execution_protocol = %s,
-                   agent_policy_json = %s,
-                   pack_format = %s,
-                   skill_md_path = %s,
-                   package_id = %s,
-                   source_ref = %s,
-                   bundle_root_path = %s,
-                   bundle_status = %s,
-                   runtime_status = %s,
-                   compatibility_status = %s,
-                   compatibility_report_json = %s,
-                   launch_contract_json = %s,
-                   entry_shell_policy = %s,
-                   output_object_types_json = %s,
-                   method_version = %s,
-                   method_compile_hash = %s,
-                   source_type = %s,
-                   authoring_source = %s,
-                   created_at = %s
-             WHERE skill_version_id = %s
-            """,
-            version_values + (version_id,),
-        )
-    else:
-        execute(
-            conn,
-            """
-            INSERT INTO skill_versions(
-              skill_version_id, skill_id, version_label, clinical_intent, logic_notes,
-              input_schema_json, output_schema_json, skill_config_json, compiled_dsl_json,
-              validation_result, validation_messages_json, is_published, release_note,
-              runtime_adapter, runtime_mode, execution_protocol, agent_policy_json,
-              pack_format, skill_md_path, package_id, source_ref, bundle_root_path,
-              bundle_status, runtime_status, compatibility_status, compatibility_report_json,
-              launch_contract_json, entry_shell_policy, output_object_types_json,
-              method_version, method_compile_hash, source_type, authoring_source, created_at
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (version_id, skill_id) + version_values,
-        )
+    policy = seed_policy(PPI_SINGLE_AGENTIC_SKILL_CODE)
+    version_id = ensure_seed_version(conn, skill_id=skill_id, values=version_values,
+                                     now=now, required=bool(policy and policy.required))
 
     execute(
         conn,
@@ -1239,7 +1092,9 @@ def _ensure_platform_demo_package(conn, *, now: str, package_payload: dict[str, 
 def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
     """Bootstrap a platform demo skill with authoring fields (section_schema, facts_contract, etc.)."""
     skill_code = skill_def["skill_code"]
-    skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
+    skill, skip = lock_seed_skill(conn, skill_code)
+    if skip:
+        return str(skill["skill_id"])
     if not skill:
         skill_id = str(uuid.uuid4())
         execute(
@@ -1371,114 +1226,36 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
             (launch_contract_json, now, skill_id),
         )
 
-    version = fetch_one(
-        conn,
-        "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND release_note = 'platform_demo' ORDER BY created_at DESC LIMIT 1",
-        (skill_id,),
-    )
-    if not version:
-        version_id = str(uuid.uuid4())
-        execute(
-            conn,
-            """
-            INSERT INTO skill_versions(
-              skill_version_id, skill_id, version_label, clinical_intent,
-              logic_notes, input_schema_json, output_schema_json,
-              skill_config_json, compiled_dsl_json,
-              section_schema_json, facts_contract_json, report_template_json, authoring_meta_json,
-              validation_result, validation_messages_json,
-              is_published, release_note, runtime_adapter, authoring_bundle_json, runtime_bundle_json,
-              launch_contract_json, package_id, source_ref, bundle_root_path, method_version,
-              method_compile_hash, source_type, authoring_source, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                version_id,
-                skill_id,
-                "v1.0.0",
-                skill_def.get("clinical_intent", ""),
-                skill_def.get("logic_notes", ""),
-                dumps_json(skill_def.get("input_schema") or {}),
-                dumps_json(skill_def.get("output_schema") or {}),
-                dumps_json(skill_def.get("skill_config") or {}),
-                dumps_json(compiled_dsl),
-                dumps_json(section_schema) if section_schema else None,
-                dumps_json(facts_contract) if facts_contract else None,
-                dumps_json(report_template) if report_template else None,
-                dumps_json(authoring_meta) if authoring_meta else None,
-                "pass",
-                "[]",
-                1,
-                "platform_demo",
-                runtime_adapter,
-                authoring_bundle_json,
-                runtime_bundle_json,
-                launch_contract_json,
-                package_id,
-                source_ref,
-                bundle_root_path,
-                method_version,
-                method_compile_hash,
-                "package" if package_id else None,
-                "platform_demo",
-                now,
-            ),
-        )
-    else:
-        if package_id:
-            execute(
-                conn,
-                """
-                UPDATE skill_versions
-                SET runtime_adapter = %s,
-                    authoring_bundle_json = %s,
-                    runtime_bundle_json = %s,
-                    compiled_dsl_json = %s,
-                    launch_contract_json = COALESCE(%s, launch_contract_json),
-                    package_id = %s,
-                    source_ref = %s,
-                    bundle_root_path = %s,
-                    method_version = %s,
-                    method_compile_hash = %s,
-                    source_type = 'package',
-                    authoring_source = COALESCE(authoring_source, 'platform_demo')
-                WHERE skill_version_id = %s
-                """,
-                (
-                    runtime_adapter,
-                    authoring_bundle_json,
-                    runtime_bundle_json,
-                    dumps_json(compiled_dsl),
-                    launch_contract_json,
-                    package_id,
-                    source_ref,
-                    bundle_root_path,
-                    method_version,
-                    method_compile_hash,
-                    version["skill_version_id"],
-                ),
-            )
-        else:
-            execute(
-                conn,
-                """
-                UPDATE skill_versions
-                SET runtime_adapter = COALESCE(runtime_adapter, %s),
-                    authoring_bundle_json = CASE
-                      WHEN authoring_bundle_json IS NULL OR TRIM(authoring_bundle_json) = ''
-                      THEN %s ELSE authoring_bundle_json END,
-                    launch_contract_json = CASE
-                      WHEN launch_contract_json IS NULL OR TRIM(launch_contract_json) = ''
-                      THEN %s ELSE launch_contract_json END
-                WHERE skill_version_id = %s
-                """,
-                (
-                    runtime_adapter,
-                    authoring_bundle_json,
-                    launch_contract_json,
-                    version["skill_version_id"],
-                ),
-            )
+    policy = seed_policy(skill_code)
+    ensure_seed_version(conn, skill_id=skill_id, values={
+        'version_label': 'v1.0.0',
+        'clinical_intent': skill_def.get('clinical_intent', ''),
+        'logic_notes': skill_def.get('logic_notes', ''),
+        'input_schema_json': dumps_json(skill_def.get('input_schema') or {}),
+        'output_schema_json': dumps_json(skill_def.get('output_schema') or {}),
+        'skill_config_json': dumps_json(skill_def.get('skill_config') or {}),
+        'compiled_dsl_json': dumps_json(compiled_dsl),
+        'section_schema_json': dumps_json(section_schema) if section_schema else None,
+        'facts_contract_json': dumps_json(facts_contract) if facts_contract else None,
+        'report_template_json': dumps_json(report_template) if report_template else None,
+        'authoring_meta_json': dumps_json(authoring_meta) if authoring_meta else None,
+        'validation_result': 'pass',
+        'validation_messages_json': '[]',
+        'is_published': 1,
+        'release_note': 'platform_demo',
+        'runtime_adapter': runtime_adapter,
+        'authoring_bundle_json': authoring_bundle_json,
+        'runtime_bundle_json': runtime_bundle_json,
+        'launch_contract_json': launch_contract_json,
+        'package_id': package_id,
+        'source_ref': source_ref,
+        'bundle_root_path': bundle_root_path,
+        'method_version': method_version,
+        'method_compile_hash': method_compile_hash,
+        'source_type': 'package' if package_id else None,
+        'authoring_source': 'platform_demo',
+    },
+                        now=now, required=bool(policy and policy.required))
     return skill_id
 
 
@@ -2201,7 +1978,9 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
 
     # ── Seed default skills ──
     for skill_code, skill_name, review_type in DEFAULT_SKILLS:
-        skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
+        skill, skip = lock_seed_skill(conn, skill_code)
+        if skip:
+            continue
         if skill:
             execute(
                 conn,
@@ -2221,70 +2000,56 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
                     skill["skill_id"],
                 ),
             )
-            continue
+            skill_id = str(skill["skill_id"])
+        else:
+            skill_id = str(uuid.uuid4())
 
-        skill_id = str(uuid.uuid4())
-        version_id = str(uuid.uuid4())
-
-        execute(
-            conn,
-            """
-            INSERT INTO skills(
-              skill_id, skill_name, skill_code, skill_category, applicable_review_type,
-              skill_scope, capability_type, status, visibility_scope, created_at, updated_at, execution_profile
+            execute(
+                conn,
+                """
+                INSERT INTO skills(
+                  skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+                  skill_scope, capability_type, status, visibility_scope, created_at, updated_at, execution_profile
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    skill_id,
+                    skill_name,
+                    skill_code,
+                    "drug",
+                    review_type,
+                    "case",
+                    "medication_analysis",
+                    "published",
+                    "system",
+                    now,
+                    now,
+                    "medical_strict",
+                ),
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                skill_id,
-                skill_name,
-                skill_code,
-                "drug",
-                review_type,
-                "case",
-                "medication_analysis",
-                "published",
-                "system",
-                now,
-                now,
-                "medical_strict",
-            ),
-        )
 
-        execute(
-            conn,
-            """
-            INSERT INTO skill_versions(
-              skill_version_id, skill_id, version_label, clinical_intent,
-              logic_notes, contraindication_notes, input_schema_json,
-              output_schema_json, rule_templates_json, risk_mapping_rules_json,
-              compiled_dsl_json, validation_result, validation_messages_json,
-              is_published, release_note, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                version_id,
-                skill_id,
-                "v1.0.0",
-                "Bootstrap published version",
-                "Bootstrap rule set",
-                None,
-                "{}",
-                "{}",
-                "[]",
-                "[]",
-                '{"rules": []}',
-                "pass",
-                "[]",
-                1,
-                "seed",
-                now,
-            ),
-        )
+        policy = seed_policy(skill_code)
+        ensure_seed_version(conn, skill_id=skill_id, values={
+            'version_label': 'v1.0.0',
+            'clinical_intent': 'Bootstrap published version',
+            'logic_notes': 'Bootstrap rule set',
+            'contraindication_notes': None,
+            'input_schema_json': '{}',
+            'output_schema_json': '{}',
+            'rule_templates_json': '[]',
+            'risk_mapping_rules_json': '[]',
+            'compiled_dsl_json': '{"rules": []}',
+            'validation_result': 'pass',
+            'validation_messages_json': '[]',
+            'is_published': 1,
+            'release_note': 'seed',
+        },
+                            now=now, required=bool(policy and policy.required))
 
     sample_skill_ids: dict[str, str] = {}
     for sample in SAMPLE_SKILLS:
-        sample_skill_ids[sample["skill_code"]] = _ensure_sample_skill(
+        sample_id = _ensure_sample_skill(
             conn,
             now=now,
             skill_code=sample["skill_code"],
@@ -2302,14 +2067,20 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
             compiled_dsl=sample["compiled_dsl"],
             entry_shell_policy=str(sample.get("entry_shell_policy") or "auto"),
         )
+        if not lock_seed_skill(conn, sample["skill_code"])[1]:
+            sample_skill_ids[sample["skill_code"]] = sample_id
 
     _ensure_seed_reference_kb(
         conn,
         now=now,
         skill_ids=[
-            sample_skill_ids["sample-case-medication-analysis-v1"],
-            sample_skill_ids["sample-case-pharma-education-v1"],
-            sample_skill_ids["sample-case-chart-qc-v1"],
+            sample_skill_ids[code]
+            for code in (
+                "sample-case-medication-analysis-v1",
+                "sample-case-pharma-education-v1",
+                "sample-case-chart-qc-v1",
+            )
+            if code in sample_skill_ids
         ],
         ensure_retrieval_schema=ensure_retrieval_schema,
     )
@@ -2323,6 +2094,8 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
                 with demo_path.open("r", encoding="utf-8") as fp:
                     demo_def = json.load(fp)
                 demo_id = _ensure_platform_demo_skill(conn, now=now, skill_def=demo_def)
+                if lock_seed_skill(conn, demo_def["skill_code"])[1]:
+                    continue
                 platform_demo_ids.append(demo_id)
                 if str(demo_def.get("skill_code") or "") in {
                     "platform-ppi-table-batch-v1",
@@ -2354,11 +2127,9 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
     _ensure_ppi_single_agentic_skill(conn, now=now)
 
     _ensure_seed_chart_qc_rule_assets(conn, now=now)
-    _ensure_seed_directory_table(
-        conn,
-        now=now,
-        skill_id=sample_skill_ids["sample-general-directory-query-v1"],
-    )
+    directory_id = sample_skill_ids.get("sample-general-directory-query-v1")
+    if directory_id:
+        _ensure_seed_directory_table(conn, now=now, skill_id=directory_id)
 
     # ── Nanobot gateway identity binding ──
     # UPSERT: insert or fix stale/inactive record. Role = 'member' (was 'reviewer').

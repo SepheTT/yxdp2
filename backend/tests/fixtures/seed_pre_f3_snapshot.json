@@ -1,0 +1,94 @@
+{
+  "source_commit": "f59da1465939ac15587492b2ac90b3f953aa4f50",
+  "scope": "origin/main modeled skills/skill_versions/skill_packages plus seed-owned migration columns; generated IDs/times and only dedicated JSON seed identity omitted; authoring_source included; auxiliary KB/rule/directory writes substituted",
+  "skills": {
+    "stroke-med-v1": {
+      "skill": "629a7ea8fd24e51f384ea167660d5e90e0fc6e23a2e54b956baa1b43a54a4e4c",
+      "versions": [
+        "cf910b60c8bb472431adddbc3eb5ce6ced149ea3c8e7c4167b7bda102e23a4e7"
+      ]
+    },
+    "pneumonia-med-v1": {
+      "skill": "9f52410c26451deb01050f15640c4cd475978b12dab31081696b6c4947d7320f",
+      "versions": [
+        "cf910b60c8bb472431adddbc3eb5ce6ced149ea3c8e7c4167b7bda102e23a4e7"
+      ]
+    },
+    "ppi-med-v1": {
+      "skill": "ec26f8c6f8561e8fc6d8ddf5dfcb5b7f80a1d41ce1d3ca76367b045fc8d6fadd",
+      "versions": [
+        "cf910b60c8bb472431adddbc3eb5ce6ced149ea3c8e7c4167b7bda102e23a4e7"
+      ]
+    },
+    "abx-med-v1": {
+      "skill": "88cd9ecc9210ec22568bff5af271f96118742c18b11053f2490b0e549252c262",
+      "versions": [
+        "cf910b60c8bb472431adddbc3eb5ce6ced149ea3c8e7c4167b7bda102e23a4e7"
+      ]
+    },
+    "sample-case-medication-analysis-v1": {
+      "skill": "39c62684db6ad5de5ab6c26013b51bfa66f9edd303b3bc6f447eed90ebd46aca",
+      "versions": [
+        "525f66a75a4c8fd6dd2f66b1d0385f1327838ea2ef0e9f569c7227474fa05759"
+      ]
+    },
+    "sample-case-pharma-education-v1": {
+      "skill": "a37be6005fee8aacfcd5639430ea4944a8761eba462f128ce223ee3f0cc5f123",
+      "versions": [
+        "97e718cc0baaec96eac3efab48a1058e3116c17f12c9416f35a1f1b7d71e68bf"
+      ]
+    },
+    "sample-case-chart-qc-v1": {
+      "skill": "908a421ab8ef07c1e78a3c9bb7d4e19b683b4e885225869037dae302c52c2579",
+      "versions": [
+        "74fcc5c202944e6b57272791ac26489eab7dc9eb00d23adc32ddbe195214cd58"
+      ]
+    },
+    "sample-general-directory-query-v1": {
+      "skill": "43e246834101a23fab9a00a1897435f241c2c793ecf6fbc3d10d7c49343dfc9c",
+      "versions": [
+        "54204869c9f5adfdb506c5e721cf6bbc799d7d3b9e320fd2c6989528185862de"
+      ]
+    },
+    "platform-chart-qc-v2": {
+      "skill": "585e676010f9ab8d9de60eeb756502fcfcf5f83efaf0e87095500c932ec2dbe8",
+      "versions": [
+        "b521ec545a94dadc769688af61fc405094f7fe5d467045696a3b05909c36f665"
+      ]
+    },
+    "platform-neurology-med-risk-v1": {
+      "skill": "9d044eb611226adb306b4972c6f662a74b1f573ae585c7b2afa8fdce708e2b75",
+      "versions": [
+        "7abfdd481e2f902fb9154afcfdf08ebbf70696ea008c03933a847d0bb716d4fe"
+      ]
+    },
+    "platform-ppi-analysis-v1": {
+      "skill": "6e0e1e070dcb3b4418d7381ffed14184e535f3a8d74398f259ac123e54602bc7",
+      "versions": [
+        "72506c1fc85481a3a39ddfe8b7129f770540ff21c085a723c18b8b3b08f85e78"
+      ]
+    },
+    "platform-ppi-table-batch-v1": {
+      "skill": "7ee911d93737f10b250cdccc98fbb2fedf2ad3bd1df6ceebc8d72bf21814f695",
+      "versions": [
+        "13e9c128b5f15e60882e42b4c880c380556c0e3da744453ad060c4c4eec7fbd6"
+      ]
+    },
+    "platform-ppi-single-json-v1": {
+      "skill": "c07a2d10d675e5a52092080201f29d64963c4b649336d755bdb8094e9e0f3391",
+      "versions": [
+        "7e1c2819ea8f4b9e8beabc60561352b5cd656a6c27ca449be1bdc9de04c4f6db"
+      ]
+    },
+    "platform-ppi-single-agentic-v1": {
+      "skill": "1d211a69bc696dad0060ff9131d0e03cf2d4b3116b1e118e68649e1eb22413d9",
+      "versions": [
+        "de2e42b9ad81d04e807de06056b91685639c63d757cd84bc4293db272425f7cd"
+      ]
+    }
+  },
+  "skill_packages": [
+    "0251e0f9eb433102cd7014b33ec6a7a3e33985129e5a580cc5dc4fa11c2fdd50",
+    "da39613dbff0c0e4e0e943d7b2b515da01acc260f80a56015387e124f8282e22"
+  ]
+}
