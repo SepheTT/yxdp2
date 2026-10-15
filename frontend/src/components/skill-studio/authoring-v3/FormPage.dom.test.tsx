@@ -402,6 +402,8 @@ test("asset role dialog uses the existing Select and displays all six landing pa
 });
 test("basis picker is restricted to reference documents and selected IDs persist separately", async () => {
   await mount(); await click("选择依据资料"); assert.equal(pickerProps.referenceDocumentsOnly, true);
+  // Same server predicate as resource binding: files that prepare would refuse are never offered.
+  assert.equal(pickerProps.authoringBindableOnly, true);
   await click("选定指南"); await click("保存草稿");
   assert.deepEqual(calls.find(call => call.name === "create")!.args[0].form.basis_file_ids, ["guide"]);
   assert.deepEqual(stored.form.assets, []); assert.ok(screen.getByText("指南.pdf"));
@@ -886,6 +888,67 @@ test("BIN-PR3 replacement target survives saved revision and stores explicit old
   assert.equal(form.asset_operations[0].before_sha256,target.sha256);
 });
 
+
+test("after generating in this session, file removal and replacement target what that generation wrote", async () => {
+  const oldTarget = { asset_ref: "old-ref", path: "assets/templates/旧.xlsx", size_bytes: 8, sha256: "c".repeat(64), editable: false, source_kind: "library_file", source_file_id: "old" };
+  const target = { asset_ref: "new-ref", path: "assets/templates/报告.xlsx", size_bytes: 8, sha256: "d".repeat(64), editable: false, source_kind: "library_file", source_file_id: "binary" };
+  stored = draft({ ...emptyForm, name: "文件能力", purpose: "用途", input: "输入", output: "输出", assets: [{ file_id: "binary", role: "template" }, { file_id: "spare", role: "template" }] });
+  stored.revision = 1;
+  stored.last_applied_generation = { ...prepared(), source_revision: 0, bundle_assets: { schema_version: "authoring_bundle_assets/v1", asset_revision: 1, files: [oldTarget] },
+    apply_result: { skill_id: "skill-one", version_id: "version-old", editor_url: "/skills/skill-one/edit" } };
+  prepareResult = { ...prepared(), bundle_assets: { schema_version: "authoring_bundle_assets/v1", asset_revision: 2, files: [target] } };
+  const confirmations: string[] = [];
+  window.confirm = message => { confirmations.push(message || ""); return true; };
+  await mount(true); await click("核对并准备草稿"); await click("生成草稿");
+  assert.equal(calls.filter(c => c.name === "get").length, 1);
+  const replace = screen.getByLabelText("替换目标 spare.md") as HTMLSelectElement;
+  assert.deepEqual([...replace.options].map(o => o.textContent), ["保留为新增文件", target.path]);
+  await click("移除文件 报告.xlsx");
+  assert.ok(confirmations.at(-1)!.includes(target.path)); assert.ok(confirmations.at(-1)!.includes(target.sha256));
+  await click("保存草稿");
+  const op = calls.filter(c => c.name === "update").at(-1)!.args[1].form.asset_operations[0];
+  assert.deepEqual([op.action, op.target_ref, op.before_sha256, op.confirmed], ["delete", target.asset_ref, target.sha256, true]);
+});
+
+test("a delete the server still requires is listed and confirmed in place, then re-checked", async () => {
+  const pending = { asset_ref: "pending-ref", path: "assets/samples/input/样例.csv", sha256: "e".repeat(64) };
+  stored = draft({ ...emptyForm, name: "文件能力", purpose: "用途", input: "输入", output: "输出" });
+  delayedPrepare = () => Promise.reject(new api.ApiRequestError(409, "asset_delete_confirmation_required", "asset_delete_confirmation_required",
+    "asset_delete_confirmation_required", { code: "asset_delete_confirmation_required", files: [pending] }));
+  await mount(true); await click("核对并准备草稿");
+  const alert = screen.getByRole("alert");
+  assert.ok(within(alert).getByText(pending.path)); assert.ok(alert.textContent!.includes("e".repeat(12)));
+  assert.ok(alert.textContent!.includes("请在下方确认从新版本删除"));
+  delayedPrepare = null;
+  await click("确认删除并重新核对"); await settle();
+  const op = calls.filter(c => c.name === "update").at(-1)!.args[1].form.asset_operations[0];
+  assert.deepEqual([op.action, op.target_ref, op.before_sha256, op.confirmed], ["delete", pending.asset_ref, pending.sha256, true]);
+  assert.equal(calls.filter(c => c.name === "prepare").length, 2);
+  assert.equal(screen.queryByText(pending.path), null);
+  assert.ok(button("生成草稿"));
+});
+
+test("a refusal with a server-written reason shows that reason, not the generic 422 sentence", async () => {
+  const reason = "资料“指南.pdf”无法绑定：文件不存在、已归档或当前账号无权访问。";
+  stored = draft(fullForm());
+  delayedPrepare = () => Promise.reject(new api.ApiRequestError(422, reason, undefined, reason, reason));
+  await mount(true); await click("核对并准备草稿");
+  assert.ok(screen.getByText(`${reason}原文仍保留在本页。`));
+  assert.equal(screen.queryByText(/填写内容或所选文件未通过检查/), null);
+});
+
+test("formError names known codes in Chinese, shows unknown codes, and never shows raw internals", () => {
+  const { formError } = require("./use-authoring-form") as typeof import("./use-authoring-form");
+  const fail = (status: number, code: string | undefined, detail: unknown) => new api.ApiRequestError(status,
+    typeof detail === "string" ? detail : code || "x", code, typeof detail === "string" ? detail : code, detail);
+  assert.match(formError(fail(422, "form_basis_not_reference", "form_basis_not_reference")), /不是已分类的正式参考资料/);
+  assert.match(formError(fail(422, "resource_not_accessible", "resource_not_accessible")), /无权绑定/);
+  assert.match(formError(fail(422, "asset_manifest_invalid", "asset_manifest_invalid")), /原因码：asset_manifest_invalid/);
+  assert.match(formError(fail(409, "some_new_conflict", "some_new_conflict")), /原因码：some_new_conflict/);
+  assert.equal(formError(fail(422, "xyz_code", { code: "xyz_code", message: "检查项第 3 条缺少原文。" })), "检查项第 3 条缺少原文。原文仍保留在本页。");
+  for (const raw of ['Traceback (most recent call last):\n  File "/app/x.py", line 1', "KeyError: 'file_id' at /srv/app", "资料出错\nTraceback"])
+    assert.equal(formError(fail(422, undefined, raw)), "填写内容或所选文件未通过检查，请核对文本长度、文件数量和资料权限后重试。原文仍保留在本页。");
+});
 
 test("no-basis notice is visible before and after generation without blocking creation", async () => {
   const { noBasisNotice } = await import("./form-content");

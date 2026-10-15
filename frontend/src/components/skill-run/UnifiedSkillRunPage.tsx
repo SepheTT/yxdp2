@@ -446,6 +446,7 @@ function groupKbBindingsByCollection(bindings: KbBinding[]): KbBindingCollection
 export function UnifiedSkillRunPage({
   skillId,
   versionId = null,
+  preselectedFileId = null,
   fixedEncounter = null,
   batchSelectionKey = null,
   batchInitiallyOpen = false,
@@ -457,6 +458,8 @@ export function UnifiedSkillRunPage({
    * form the user fills in and the version that executes are the same one.
    */
   versionId?: string | null;
+  /** A file handed over from Chat; the table preparation surface opens with it selected. */
+  preselectedFileId?: string | null;
   fixedEncounter?: EncounterInput | null;
   batchSelectionKey?: string | null;
   batchInitiallyOpen?: boolean;
@@ -1772,6 +1775,7 @@ export function UnifiedSkillRunPage({
       <h1 className="mb-4 text-xl font-semibold">{config.skill_name}</h1>
       {config.can_run === false ? <p role="alert">{config.block_message}</p> : null}
       <TableReviewPrepare generic={config.table_review_profile === 'user_table_review/v1'} key={config.selected_version_id} skillId={skillId} versionId={config.selected_version_id || ''}
+        preselectedFileId={preselectedFileId || undefined}
         canRun={config.can_run !== false && Boolean(config.selected_version_id) && maintenanceStatus?.create_accept !== false} />
     </Main></>;
   }

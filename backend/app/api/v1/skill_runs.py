@@ -981,14 +981,16 @@ class TableReviewStartRequest(TableReviewPreviewRequest):
 @router.post("/table-review/inspect")
 def inspect_table_review_endpoint(payload: TableReviewInspectRequest, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role('member'))):
-    from app.services.table_review_entry_service import require_workflow, file_path, inspect_table
+    from app.services.table_review_entry_service import require_workflow, file_path_and_name, inspect_table
     target=require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin',allow_draft=True)
     from app.services.user_table_review import qualified_definition
     from app.core.database import loads_json
     definition=loads_json(target['version'].get('compiled_dsl_json'),{})
     generic=qualified_definition(definition)
     try:
-        result=inspect_table(file_path(conn, payload.file_id, current_user.user_id, current_user.role == 'admin'), payload.sheet,generic=generic)
+        path, file_name=file_path_and_name(conn, payload.file_id, current_user.user_id, current_user.role == 'admin')
+        result=inspect_table(path, payload.sheet,generic=generic)
+        result['file_name']=file_name
         if generic:
             from app.services.table_review_tool_inputs import inspect_tool_inputs
             result.update(inspect_tool_inputs(conn, definition, result))

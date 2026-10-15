@@ -29,7 +29,8 @@ mock('next/navigation',{useRouter:()=>({push:()=>{}})});
 const {TableReviewPrepare:RealPrepare}=require('@/components/skill-run/TableReviewPrepare');
 mock('@/components/skill-run/TableReviewPrepare',{TableReviewPrepare:(props:any)=>{prepared=props;return <button onClick={()=>{props.onInspected?.(inspected());props.onPrepared({fileId:'file1',mapping,materialHash:'hash1'});}}>确认列对应</button>;}});
 mock('@/components/skill-editor/TestRunner',{__esModule:true,default:(props:any)=>{runner=props;return null;}});
-const {render,fireEvent,cleanup,waitFor}=require('@testing-library/react');
+const {render,fireEvent,cleanup,waitFor,screen:rtlScreen}=require('@testing-library/react');
+const screen=()=>rtlScreen;
 const {TrialPanel}=require('./TrialPanel');
 const form:any={name:'名称',processing:'table',notes:'原说明',assets:[{file_id:'file1',role:'input_sample'}]};
 const props:any={version:{skill_id:'skill1',version_id:'version1'},form,files:{file1:{original_name:'样例.csv'}},revision:1,stale:false,disabled:false,previewRunId:null,recordPreview:async(id:string)=>{recorded.push(id);},onNotesChange:()=>{}};
@@ -55,7 +56,7 @@ test('file and mapping edits mark restored results old',async()=>{
  const view=await restore();fireEvent.click(view.getByText('确认列对应'));await React.act(async()=>prepared.onPrepared(null));assert.ok(view.getByText('结果是旧的'));
 });
 test('list preview carries typed options and late run callback is discarded after revision change',async()=>{
- const view=render(<TrialPanel {...props}/>);fireEvent.click(view.getByText('确认列对应'));fireEvent.click(view.getByText('列清单'));
+ const view=render(<TrialPanel {...props}/>);fireEvent.click(await view.findByText('确认列对应'));fireEvent.click(view.getByText('列清单'));
  assert.equal(runner.runtimeOptions.check_runner_trial.stage,'list');assert.equal(runner.runtimeOptions.check_runner_trial.limit,5);assert.deepEqual(runner.runtimeOptions.check_runner_trial.mapping,mapping);
  const old=runner.onSavedVersionRunChange;view.rerender(<TrialPanel {...props} revision={2}/>);await React.act(async()=>old({runId:'list1',running:false,detail:snapshot()}));assert.equal(view.queryByText('6 行都看过了'),null);
 });
@@ -108,8 +109,36 @@ test('switching samples away and back still rejects the original late recovery',
  assert.equal(view.queryByText('6 行都看过了'),null);assert.ok(view.getByText('结果是旧的'));
 });
 test('an earlier run cannot overwrite a newer run with identical inputs',async()=>{
- const view=render(<TrialPanel {...props}/>);fireEvent.click(view.getByText('确认列对应'));fireEvent.click(view.getByText('列清单'));const old=runner.onSavedVersionRunChange;
+ const view=render(<TrialPanel {...props}/>);fireEvent.click(await view.findByText('确认列对应'));fireEvent.click(view.getByText('列清单'));const old=runner.onSavedVersionRunChange;
  await React.act(async()=>old({runId:'list1',running:false,detail:snapshot()}));fireEvent.click(view.getByText('列清单'));
  const newer=report();newer.coverage.total=7;await React.act(async()=>runner.onSavedVersionRunChange({runId:'list2',running:false,detail:snapshot(newer,'list2')}));
  await React.act(async()=>old({runId:'list1',running:false,detail:snapshot()}));assert.ok(view.getByText('7 行都看过了'));assert.equal(view.queryByText('6 行都看过了'),null);
+});
+
+const grouped={...mapping,group_key_field:'名称',group_continuation:'previous',tool_inputs:{module1:{name:'名称'}}};
+test('reload continues from the latest list mapping: unchanged it can fill, edited it turns old',async()=>{
+ const value=report();value.coverage.scope_pending=[];
+ status={skill_id:'skill1',skill_version_id:'version1',list_run:{run_id:'list1',stage:'list',output_object:value,mapping:grouped},fill_run:null};
+ const view=render(<TrialPanel {...props} form={{...form,assets:[{file_id:'file2',role:'input_sample'},...form.assets]}} files={{...props.files,file2:{original_name:'其他.csv'}}}/>);
+ await view.findByText('6 行都看过了');await view.findByText('确认列对应');
+ assert.equal((view.getByLabelText('输入样例文件') as HTMLSelectElement).value,'file1');
+ assert.equal(prepared.preselectedFileId,'file1');assert.deepEqual(prepared.restoredMapping,grouped);
+ assert.equal(view.queryByText('结果是旧的'),null);
+ const fill=view.getByText('试填前 5 组') as HTMLButtonElement;assert.equal(fill.disabled,false);
+ fireEvent.click(fill);assert.deepEqual(runner.runtimeOptions.check_runner_trial.mapping,grouped);assert.equal(runner.runtimeOptions.check_runner_trial.list_run_id,'list1');
+ cleanup();
+ render(<TrialPanel {...props}/>);await screen().findByText('确认列对应');
+ await React.act(async()=>{prepared.onMappingChange();prepared.onPrepared(null);});
+ assert.ok(screen().getByText('结果是旧的'));assert.equal((screen().getByText('试填前 5 组') as HTMLButtonElement).disabled,true);
+});
+test('real column UI shows the restored grouping, continuation and module columns without invalidating them',async()=>{
+ const values:any[]=[];let invalidated=0;
+ const view=render(<RealPrepare skillId="skill1" versionId="version1" preselectedFileId="file1" generic trial restoredMapping={grouped} onMappingChange={()=>invalidated++} onPrepared={(v:any)=>values.push(v)}/>);
+ await view.findByLabelText('列对应：名称');assert.equal(inspectCalls[0].sheet,'表1');
+ assert.equal((view.getByLabelText('分组键列') as HTMLSelectElement).value,'名称');
+ assert.equal((view.getByLabelText('分组列为空的行并入上一行所在组') as HTMLInputElement).checked,true);
+ assert.equal((view.getByLabelText('模块一 · 名称') as HTMLSelectElement).value,'名称');
+ assert.ok(view.getByText(/已沿用最近一次试做的列对应/));assert.deepEqual(values,[]);
+ fireEvent.change(view.getByLabelText('分组键列'),{target:{value:''}});
+ assert.equal(invalidated,1);assert.deepEqual(values,[null]);assert.equal(view.queryByText(/已沿用最近一次试做的列对应/),null);
 });

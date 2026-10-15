@@ -19,6 +19,13 @@ PostgreSQL test database. By default that database is `pharmacy_review_test`.
 Set `TEST_PG_DSN` to another loopback `*_test` database when necessary; a
 production database name or remote host is rejected before any test runs.
 
+Other entrypoints skip that bootstrap: running a test file directly
+(`python backend/tests/unit/test_x.py`) or discovering from a subdirectory
+(`-m unittest discover -s backend/tests/unit`, or `cd backend/tests/unit`).
+Their settings would be the development ones (database `pharmacy_review`, the
+running Redis, `~/.yxdp2/storage`), so `get_settings()` raises in any
+unittest/pytest run that has not loaded `tests.support.test_env`.
+
 The bootstrap may connect once to the local `postgres` maintenance database to
 create the test database. It never copies application data. Set
 `TEST_ISOLATION_REPORT_DIR` to retain database-connection and rejected-network

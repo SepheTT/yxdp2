@@ -131,6 +131,14 @@ function FormEntryPage() {
       asset_operations: [...(current.asset_operations || []), { operation_id: crypto.randomUUID(), action: 'replace',
         target_ref: target.asset_ref, before_sha256: target.sha256, file_id: newFileId, confirmed: true }] });
   }
+  function confirmPendingDeletes() {
+    const current = formRef.current;
+    if (current.mode === 'workflow') return;
+    // The server named these exact targets; deleting only affects the next version.
+    state.change({ ...current, asset_operations: [...(current.asset_operations || []), ...state.pendingDeletes.map(f => ({
+      operation_id: crypto.randomUUID(), action: 'delete' as const, target_ref: f.asset_ref, before_sha256: f.sha256, confirmed: true }))] });
+    void state.prepare();
+  }
   function openPreview(path: string) {
     setPreviewPath(path);
     if (!prepared?.preview) void state.prepare();
@@ -149,7 +157,15 @@ function FormEntryPage() {
       {loading && <p role="status">正在加载保存的填写内容…</p>}
       {state.error && <div role="alert" className="space-y-3 rounded-md border p-4 text-sm">
         {state.loadFailedId && <Button variant="outline" disabled={loading} onClick={() => void state.load(state.loadFailedId!)}>重新加载填写内容</Button>}
-        <p>{state.error}</p>{conflict && <div className="flex flex-wrap gap-2">
+        <p>{state.error}</p>
+        {!workflow && state.pendingDeletes.length > 0 && <div className="space-y-2">
+          <p className="font-medium">待确认从新版本删除的文件</p>
+          <ul className="space-y-1">{state.pendingDeletes.map(f => <li key={f.asset_ref} className="break-all text-xs">
+            <span className="font-medium">{f.path}</span><span className="ml-2 text-muted-foreground">旧 SHA-256：{f.sha256.slice(0, 12)}…</span></li>)}</ul>
+          <p className="text-xs text-muted-foreground">只从下一个版本删除；文件库原件和已生成的旧版本会保留。如要保留文件，请重新添加到随附文件。</p>
+          <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0} onClick={confirmPendingDeletes}>确认删除并重新核对</Button>
+        </div>}
+        {conflict && <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={busy || loading} onClick={() => {
             if (state.draft && window.confirm("重新加载会替换本页未保存的内容。请先复制需要保留的原文。确定重新加载？")) void state.load(state.draft.form_draft_id);
           }}>重新加载服务器内容</Button><p className="text-xs text-muted-foreground">不重新加载时，可以继续查看、复制本页原文。</p>
@@ -285,7 +301,7 @@ function FormEntryPage() {
           : <Button disabled={busy || disabled || uploading || pending.length > 0 || missing.length > 0} onClick={() => void state.prepare()}>核对并准备草稿</Button>)}
       </div>
     </Main>
-    <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly maxFiles={100} excludeFileIds={new Set(form.basis_file_ids)} onClose={() => setPickerOpen(false)}
+    <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly authoringBindableOnly maxFiles={100} excludeFileIds={new Set(form.basis_file_ids)} onClose={() => setPickerOpen(false)}
       onConfirm={selection => {
         update({ basis_file_ids: [...new Set([...formRef.current.basis_file_ids, ...selection.map(item => item.file.file_id)])] });
         setFiles(value => ({ ...value, ...Object.fromEntries(selection.map(item => [item.file.file_id, item.file])) }));

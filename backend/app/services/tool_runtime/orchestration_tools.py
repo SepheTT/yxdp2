@@ -695,6 +695,7 @@ def _candidate_is_actionable(candidate: dict[str, Any]) -> bool:
         return str(target.get("kind") or "") in {
             "pinned_skill_chat",
             "case_workspace",
+            "run_page",
         }
     return False
 

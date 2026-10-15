@@ -530,6 +530,17 @@ function chooseSubtitle(params: {
   return "正在准备";
 }
 
+/**
+ * What the run actually did decides the label: a run that discovered, offered
+ * or called capabilities is task handling, not answer verification.
+ */
+export function agentActivityModeLabel(view: AgentActivityView, mode?: "source_qa", taskRoute = false): string {
+  if (mode === "source_qa") return "资料问答";
+  return taskRoute || view.awaitingUserSelection || view.selection || view.discovery || view.skillCalls.length > 0
+    ? "任务处理"
+    : "增强核验";
+}
+
 export function buildAgentActivityView(
   runProgress?: RunProgressState | null,
   options: { isComplete?: boolean; mode?: "source_qa" } = {},
