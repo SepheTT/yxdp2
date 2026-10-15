@@ -40,6 +40,19 @@ class OrganizeChecksTests(unittest.TestCase):
                 self.assertEqual(rows[0]['source_quote'], raw)
                 self.assertEqual(len(contexts), 1)
 
+    def test_quote_joining_two_places_of_the_text_anchors_on_its_first_part(self):
+        raw = '1. 检查一：核对名称。\n2. 检查二：核对编号。\n\n检查一的补充说明：名称须与登记一致。'
+        joined = '1. 检查一：核对名称。\n\n检查一的补充说明：名称须与登记一致。'
+        for enabled in (0, 1):
+            with self.subTest(enabled=enabled):
+                rows, contexts, _ = self.organize(raw, [self.reply(joined)], enabled)
+                self.assertEqual(rows[0]['source_quote'], '1. 检查一：核对名称。')
+                self.assertEqual(len(contexts), 1)
+        # Every part must be found; one invented part still fails after the single retry.
+        with self.assertRaises(sessions.AuthoringError) as caught:
+            self.organize(raw, [self.reply('1. 检查一：核对名称。\n原文没有的一段话。')], 1)
+        self.assertEqual(caught.exception.reason_code, 'checks_source_quote_invalid')
+
     def test_packet_fields_absent_from_schema_and_invalid_extras_ignored(self):
         extra = dict(local_instructions=123, focus_fields='bad', references='bad', local_rule_ids=123,
                      aspects='bad', input_scope='bad', basis_policy='model-invented')
