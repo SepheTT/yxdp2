@@ -91,6 +91,8 @@ export function NewTaskComposer() {
   }, [searchParams]);
   const [sourceQaEnabled, setSourceQaEnabled] = useState(false);
   const [sourceQaMode, setSourceQaMode] = useState<"source_qa" | "enhanced">("enhanced");
+  const [labelLibraryAvailable, setLabelLibraryAvailable] = useState(false);
+  const [includeLabelLibrary, setIncludeLabelLibrary] = useState<boolean | undefined>();
   const [models, setModels] = useState<ChatModel[]>([]);
   const [runtimeUnavailable, setRuntimeUnavailable] = useState<string | null>(null);
   const [skills, setSkills] = useState<SkillItem[]>([]);
@@ -124,6 +126,7 @@ export function NewTaskComposer() {
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
   const [referencePickerOpen, setReferencePickerOpen] = useState(false);
+  const includeLibrary = includeLabelLibrary ?? !(referencedFiles.length || attachedFiles.length);
 
   useEffect(() => {
     let cancelled = false;
@@ -136,6 +139,7 @@ export function NewTaskComposer() {
       setRuntimeUnavailable(modelResult.error);
       setSourceQaEnabled(Boolean(modelResult.catalog?.source_qa_enabled));
       setSourceQaMode(modelResult.catalog?.source_qa_default_enabled ? "source_qa" : "enhanced");
+      setLabelLibraryAvailable(Boolean(modelResult.catalog?.label_library_qa_available));
       const modelList = modelResult.catalog?.models ?? [];
       setModels(modelList);
       setSelectedModelId(
@@ -235,6 +239,8 @@ export function NewTaskComposer() {
       content: input,
       answerMode,
       ...(sourceQaEnabled ? {sourceQaMode: requestedSkillId || readyFiles.length ? "enhanced" as const : sourceQaMode} : {}),
+      ...(sourceQaEnabled && sourceQaMode === "source_qa" && !requestedSkillId && !readyFiles.length
+        ? {includeLabelLibrary: includeLibrary} : {}),
       selectedDocumentIds,
       selectedCollectionIds: [],
       requestedSkillId,
@@ -285,7 +291,7 @@ export function NewTaskComposer() {
     referencedFiles,
     requestedSkillId,
     requestedSkillVersionId,
-    selectedModelId, sourceQaEnabled, sourceQaMode,
+    selectedModelId, sourceQaEnabled, sourceQaMode, includeLibrary,
   ]);
 
   const handleFileSelect = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
@@ -410,6 +416,7 @@ export function NewTaskComposer() {
         </div>
 
         {sourceQaEnabled && <SourceQaModeControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== "idle"}
+          libraryAvailable={labelLibraryAvailable} includeLibrary={includeLibrary} onLibraryChange={setIncludeLabelLibrary}
           taskReason={requestedSkillId || attachedFiles.length ? "已选择专用能力或附加文件，需要任务处理" : undefined} />}
         {patientPicker ? <PatientRecordPicker open onClose={() => setPatientPicker(false)} /> : null}
         <ChatInputArea

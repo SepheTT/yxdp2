@@ -26,8 +26,12 @@ mock('../layout/header',{Header:()=>null});
 mock('../layout/main',{Main:({children}:React.PropsWithChildren)=> <div>{children}</div>});
 mock('./RunHistoryDrawer',{RunHistoryDrawer:()=>null});
 mock('../document-distillation/DocumentSetPickerDialog',{DocumentSetPickerDialog:()=>null});
+mock('./ReferencedFilePicker',{ReferencedFilePicker:({open,onConfirm,onClose}: {open:boolean;onConfirm:(files:unknown[])=>void;onClose:()=>void})=>open ?
+ <button onClick={()=>{onConfirm([{file_id:'synthetic-reference',doc_id:'11111111-1111-4111-8111-111111111111',original_name:'合成资料.txt',is_searchable:true,storage_status:'available'}]);onClose();}}>选择合成资料</button> : null});
 const api=require('../../lib/api');
-mock('../../lib/api',{...api,listChatModels:async()=>({models:[],selection_locked:false}),listSkills:async()=>[{skill_id:'synthetic-skill',skill_name:'合成能力',skill_code:'synthetic',skill_category:'synthetic',status:'published'}],listDistilledDocuments:async()=>({documents:[]})});
+let sourceQaEnabled=false;
+let libraryAvailable=false;
+mock('../../lib/api',{...api,listChatModels:async()=>({models:[],selection_locked:false,source_qa_enabled:sourceQaEnabled,source_qa_default_enabled:sourceQaEnabled,label_library_qa_available:libraryAvailable}),listSkills:async()=>[{skill_id:'synthetic-skill',skill_name:'合成能力',skill_code:'synthetic',skill_category:'synthetic',status:'published'}],listDistilledDocuments:async()=>({documents:[]})});
 mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role:'admin',access_profile:'chat_first'}})});
 const requests: {url:string;body:Record<string,unknown>}[]=[];
 const dispatchAttempts: Record<string,unknown>[]=[];
@@ -55,7 +59,7 @@ globalThis.fetch=async(url,init)=>{
   if(responseMode==='hold')return new Promise<Response>(resolve=>{releaseResponse=resolve;});
   return new Response('0:"合成结果"\nd:{"finishReason":"stop"}\n',{status:200,headers:{'content-type':'text/plain','x-vercel-ai-data-stream':'v1'}});
  }
- return Response.json({session_id:currentSessionId,session_type:sessionType,pinned_skill_id:sessionType==='pinned_skill'?'synthetic-skill':undefined,runtime_kind:sessionType==='chat'?'pi_v1':'legacy',message_count:history.length,messages:history,runProgressByToolCall:progress,items:[]});
+ return Response.json({session_id:currentSessionId,session_type:sessionType,pinned_skill_id:sessionType==='pinned_skill'?'synthetic-skill':undefined,runtime_kind:sessionType==='chat'?'pi_v1':'legacy',source_qa_enabled:sourceQaEnabled,source_qa_mode:'source_qa',label_library_qa_available:libraryAvailable,message_count:history.length,messages:history,runProgressByToolCall:progress,items:[]});
 };
 async function main(){
  const {render,fireEvent,screen,waitFor,cleanup,act}=await import('@testing-library/react');
@@ -161,6 +165,51 @@ async function main(){
  const {NewTaskComposer}=await import('./NewTaskComposer');
  const {readPendingFirstTurn,writePendingFirstTurn}=await import('./first-turn');
  function NewTaskEntry(){const [entered,setEntered]=React.useState(false);navigate=()=>setEntered(true);return entered?<ChatSessionPage/>:<NewTaskComposer/>;}
+ sourceQaEnabled=true;libraryAvailable=true;
+ for(const includeLibrary of [false,true]){
+  currentSessionId='new-source-qa-'+includeLibrary;sessionStorage.clear();
+  render(<React.StrictMode><NewTaskEntry/></React.StrictMode>);
+  await waitFor(()=>assert.equal((screen.getByRole('checkbox',{name:'药品说明书库'}) as HTMLInputElement).checked,true));
+  if(!includeLibrary)fireEvent.click(screen.getByRole('checkbox',{name:'药品说明书库'}));
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'甲药片的合成问题'}});
+  const before=requests.length;
+  fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
+  await waitFor(()=>assert.equal(requests.length,before+1));
+  assert.equal(requests[before].body.source_qa_mode,'source_qa');
+  assert.equal(requests[before].body.include_label_library,includeLibrary);
+  await waitFor(()=>assert.equal(readPendingFirstTurn(sessionStorage,currentSessionId),null));
+  await waitFor(()=>assert.equal((screen.getByRole('checkbox',{name:'药品说明书库'}) as HTMLInputElement).checked,includeLibrary));
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'乙药注射液的合成追问'}});
+  fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
+  await waitFor(()=>assert.equal(requests.length,before+2));
+  assert.equal(requests[before+1].body.include_label_library,includeLibrary);
+  cleanup();
+ }
+ for(const includeLibrary of [false,true]){
+  currentSessionId='new-scoped-source-qa-'+includeLibrary;sessionStorage.clear();
+  render(<NewTaskEntry/>);
+  await waitFor(()=>assert.equal((screen.getByRole('checkbox',{name:'药品说明书库'}) as HTMLInputElement).checked,true));
+  fireEvent.click(screen.getByRole('button',{name:'添加内容'}));
+  fireEvent.click(screen.getByText('引用资料库文件'));
+  fireEvent.click(screen.getByRole('button',{name:'选择合成资料'}));
+  assert.equal((screen.getByRole('checkbox',{name:'药品说明书库'}) as HTMLInputElement).checked,false);
+  if(includeLibrary)fireEvent.click(screen.getByRole('checkbox',{name:'药品说明书库'}));
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'甲药片的合成资料问题'}});
+  const before=requests.length;
+  fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
+  await waitFor(()=>assert.equal(requests.length,before+1));
+  assert.equal(requests[before].body.source_qa_mode,'source_qa');
+  assert.equal(requests[before].body.include_label_library,includeLibrary);
+  assert.deepEqual(requests[before].body.referenced_file_ids,['synthetic-reference']);
+  await waitFor(()=>assert.equal(readPendingFirstTurn(sessionStorage,currentSessionId),null));
+  cleanup();
+ }
+ libraryAvailable=false;
+ render(<NewTaskComposer/>);
+ await waitFor(()=>assert.ok(screen.getByRole('combobox',{name:'回答模式'})));
+ assert.equal(screen.queryByRole('checkbox',{name:'药品说明书库'}),null);cleanup();
+ sourceQaEnabled=false;
+ console.log('Source QA new task DOM: default checked, opt-out first request and follow-up continuity, scoped default/opt-in, unavailable hidden = 5 passed');
  for(const selected of [false,true]){
   currentSessionId='new-task-'+selected;sessionStorage.clear();
   const view=render(<React.StrictMode><NewTaskEntry/></React.StrictMode>);
