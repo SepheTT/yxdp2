@@ -74,9 +74,10 @@ def accept(expected, submitted: list[dict]) -> tuple[dict[tuple, Cell], list[tup
     return accepted, [key for key in expected if key not in accepted]
 
 
-def finalize(expected, accepted, *, gap_for_missing='not_submitted') -> dict:
+def finalize(expected, accepted, *, gap_for_missing='not_submitted', failure_reason_for_missing=None) -> dict:
     return {key: accepted[key] if key in accepted else
-            Cell(key[0], key[1], 'not_checked', origin='host', gap=gap_for_missing)
+            Cell(key[0], key[1], 'not_checked', origin='host', gap=gap_for_missing,
+                 failure_reason=failure_reason_for_missing)
             for key in expected}
 
 
@@ -121,8 +122,13 @@ def completion(cells, coverage) -> dict:
         status = 'partial'
     else:
         status = 'complete'
-    return dict(total=len(cells), counts=counts, status=status, gaps=gaps,
-                technical_incomplete=bool(missing or pending))
+    result = dict(total=len(cells), counts=counts, status=status, gaps=gaps,
+                  technical_incomplete=bool(missing or pending))
+    failures = [dict(check_id=c.check_id, target_id=c.target_id, reason_code=c.failure_reason)
+                for c in cells if c.failure_reason]
+    if failures:
+        result['call_failures'] = failures
+    return result
 
 
 def group_verdict(cells) -> str:

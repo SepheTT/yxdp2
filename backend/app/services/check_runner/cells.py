@@ -1,7 +1,11 @@
 """Per-group cell submission, missing-cell retry and host-side citation checks."""
 from collections import Counter
+import json
 import logging
 import re
+
+import httpx
+from pydantic import ValidationError
 
 from app.llm.client import LLMCallCancelled
 from app.llm.provider_quota import ProviderQuotaExhausted
@@ -15,13 +19,30 @@ logger = logging.getLogger(__name__)
 # Generic references to supplied material; these checks can only downgrade a cell.
 BASIS_CLAIM_TERMS = ('依据', '资料', '文献', '指南', '说明书', '规定', '标准')
 _MATERIAL = '(?:' + '|'.join(map(re.escape, BASIS_CLAIM_TERMS)) + ')'
+# A title alone is not a claim. Require a content predicate, optionally after locators.
+_BOOK = (r'《[^《》\n]+》\s*(?:第?[0-9０-９一二三四五六七八九十百千万零〇两]+[条章节表页]\s*)*'
+         r'(?:中|内|里|上)?(?:的)?(?:原文|正文|内容|条款)?\s*'
+         r'(?:关于[^。！？\n《》]{1,40}?的)?\s*[：:，,]?\s*')
 _BASIS_CLAIM = re.compile(
     _MATERIAL + r'(?:中|内|里|上)?(?:的)?(?:原文|正文|内容|条款)?\s*[：:，,]?\s*'
     r'(?:明确|并|曾|也|均|都|尚|仍|已|未|没有|不|无|有|称|'
     r'要求|规定|指出|提到|说明|表明|建议|推荐|支持|显示|记载|标明|列出|提及|写|载明|'
     r'允许|禁止|认为|应|需|必须|可)'
     r'|(?:根据|依据|按照|参照|符合|遵循|基于)[^。！？\n]{0,16}' + _MATERIAL
+    + '|' + _BOOK + r'(?:规定|要求|指出|推荐|建议|明确|载明|未要求|没有要求|禁止|允许)'
 )
+_SOURCE_QUOTE = re.compile(
+    r'(?:对象原文|条目原文|用户原文|原文)(?:为|写明|记载|内容为)?\s*[:：]?\s*'
+    r'(?:“([^”\n]+)”|「([^」\n]+)」|"([^"\n]+)")')
+
+
+def _claims_basis(explanation, source_texts):
+    # Only exact, explicitly quoted text from cited objects is a restatement.
+    # New assertions outside that quote still require basis IDs, even with unit IDs.
+    def unquote(match):
+        quote = next(part for part in match.groups() if part is not None)
+        return '' if any(quote in text for text in source_texts) else match.group()
+    return _BASIS_CLAIM.search(_SOURCE_QUOTE.sub(unquote, explanation)) is not None
 
 SYSTEM = (
     '你是能力执行平台里的“填格”步骤。严格按能力原文填写本次列出的每一格，'
@@ -115,7 +136,19 @@ def model_call(conn, *, source_context, should_continue=None):
     return call
 
 
-def _submit(messages, call):
+def _failure_reason(exc):
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+        return 'timeout'
+    if isinstance(exc, httpx.HTTPError):
+        return 'provider_error'
+    if isinstance(exc, (json.JSONDecodeError, ValidationError)):
+        return 'tool_output_invalid'
+    return 'unknown'
+
+
+def _submit(messages, call, *, stage):
+    event = ('check_runner_supplement_rejudge_failed' if stage == 'supplement'
+             else 'check_runner_cells_call_failed')
     try:
         result = call(messages, TOOL)
     except (LLMCallCancelled, ProviderQuotaExhausted, GeneralRunCancelled, RunCancelled):
@@ -123,14 +156,19 @@ def _submit(messages, call):
     except Exception as exc:
         if isinstance(exc, ValueError) and str(exc) == 'CANCELLED':
             raise
-        return None
+        reason = _failure_reason(exc)
+        # Never log exception text/traceback: provider errors can contain request data.
+        logger.warning('%s stage=%s reason_code=%s error_type=%s',
+                       event, stage, reason, type(exc).__name__)
+        return None, reason
     if not isinstance(result, dict) or not isinstance(result.get('cells'), list):
-        return None
-    return result['cells']
+        logger.warning('%s stage=%s reason_code=tool_output_invalid', event, stage)
+        return None, 'tool_output_invalid'
+    return result['cells'], None
 
 
-def _validate_sources(cell, check, unit_ids, basis_ids, pairs):
-    unresolved = (not set(cell.unit_ids).issubset(unit_ids)
+def _validate_sources(cell, check, units_by_id, basis_ids, pairs):
+    unresolved = (not set(cell.unit_ids).issubset(units_by_id)
                   or not set(cell.basis_ids).issubset(basis_ids)
                   or not set(cell.pair_ids).issubset(pairs))
     if cell.code == 'issue' and not (cell.unit_ids or cell.basis_ids
@@ -141,7 +179,8 @@ def _validate_sources(cell, check, unit_ids, basis_ids, pairs):
     elif cell.code == 'no_concern' and check.no_concern_requires_basis and not cell.basis_ids:
         gap, prefix = 'basis_required', '【待人工核对】未引用要求的依据：'
     # A cell already left to manual review may say what material is missing ("依据不足").
-    elif cell.code != 'manual_required' and not cell.basis_ids and _BASIS_CLAIM.search(cell.explanation):
+    elif cell.code != 'manual_required' and not cell.basis_ids and _claims_basis(
+            cell.explanation, [units_by_id[ref].text for ref in cell.unit_ids]):
         gap, prefix = 'basis_claim_unsupported', '【待人工核对】资料内容断言缺少依据编号：'
     else:
         return
@@ -159,15 +198,16 @@ def run_group(group, units, check_items, scopes, decisions, expected, basis, pai
         return {}
     messages = build_messages(group, units, check_items, scopes, decisions, expected,
                               basis, pairs, rule_text)
-    rows = _submit(messages, call)
+    rows, failure_reason = _submit(messages, call, stage='initial')
     if rows is None:
-        return ledger.finalize(expected, {}, gap_for_missing='call_failed')
+        return ledger.finalize(expected, {}, gap_for_missing='call_failed',
+                               failure_reason_for_missing=failure_reason)
     accepted, missing = ledger.accept(expected, rows)
     gap_for_missing = 'not_submitted'
     if missing:
         messages = build_messages(group, units, check_items, scopes, decisions, missing,
                                   basis, pairs, rule_text)
-        rows = _submit(messages, call)
+        rows, failure_reason = _submit(messages, call, stage='retry')
         if rows is None:
             gap_for_missing = 'call_failed'
         else:
@@ -176,12 +216,12 @@ def run_group(group, units, check_items, scopes, decisions, expected, basis, pai
                 cell.origin = 'retry'
             accepted.update(retried)
     checks = {check.check_id: check for check in check_items}
-    unit_ids = {unit.unit_id for unit in _group_units(group, units)}
+    units_by_id = {unit.unit_id: unit for unit in _group_units(group, units)}
     basis_ids = {item.basis_id for item in basis}
     # Aggregate counts do not deliver individual record IDs; only expanded hits do.
     pair_by_id = {pair.pair_id: pair for pair in _group_pairs(group, pairs) if pair.status == 'hit'}
     for cell in accepted.values():
-        _validate_sources(cell, checks[cell.check_id], unit_ids, basis_ids, pair_by_id)
+        _validate_sources(cell, checks[cell.check_id], units_by_id, basis_ids, pair_by_id)
     pending = [key for key, cell in accepted.items()
                if cell.code == 'manual_required' and not cell.gap and cell.need]
     if pending and kb_search is not None:
@@ -199,18 +239,20 @@ def run_group(group, units, check_items, scopes, decisions, expected, basis, pai
             messages[1]['content'] += ('\n\n这是补查后的重判，仅重判本次列出的格子；依据条包含原依据和新增依据。'
                 + '\n待补资料：\n' + '\n'.join(
                     f'{key[0]} | {key[1]} | {accepted[key].need}' for key in pending))
-            rows = _submit(messages, call)
+            rows, rejudge_failure = _submit(messages, call, stage='supplement')
             if rows is None:
                 stats['rejudge_failed_calls'] += 1
-                logger.warning('check_runner_supplement_rejudge_failed pending_cells=%d', len(pending))
+                for key in pending:
+                    accepted[key].failure_reason = rejudge_failure
             else:
                 revised, _ = ledger.accept(pending, rows)
                 basis_ids = {item.basis_id for item in basis}
                 for key, cell in revised.items():
-                    _validate_sources(cell, checks[cell.check_id], unit_ids, basis_ids, pair_by_id)
+                    _validate_sources(cell, checks[cell.check_id], units_by_id, basis_ids, pair_by_id)
                     cell.origin = 'supplement'
                     stats['changed_cells'] += cell.code != accepted[key].code
                     accepted[key] = cell
     if supplement_stats is not None:
         supplement_stats.update(stats)
-    return ledger.finalize(expected, accepted, gap_for_missing=gap_for_missing)
+    return ledger.finalize(expected, accepted, gap_for_missing=gap_for_missing,
+                           failure_reason_for_missing=failure_reason)

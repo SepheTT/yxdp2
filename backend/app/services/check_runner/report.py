@@ -7,7 +7,7 @@ import re
 
 from app.services.check_runner import ledger
 from app.services.check_runner.model import (
-    BasisItem, Cell, CheckItem, Group, LABELS, LEVEL_LABEL, PAIR_STATUS, PairRecord,
+    BasisItem, CALL_FAILURE_REASONS, Cell, CheckItem, Group, LABELS, LEVEL_LABEL, PAIR_STATUS, PairRecord,
     Scope, ScopeDecision, Unit,
 )
 
@@ -246,7 +246,15 @@ def _validate(value, binding):
                 or row['code'] == 'issue' and not any(row[k] for k in ('unit_ids', 'basis_ids', 'pair_ids'))):
             raise ValueError('check_runner_report_cell_invalid')
         keys.append(key)
-        cells.append(Cell(**{k: row[k] for k in ('check_id', 'target_id', 'code', 'explanation', 'unit_ids', 'basis_ids', 'pair_ids', 'origin', 'gap')}))
+        reason = row.get('failure_reason')
+        if reason is not None and (
+                not isinstance(reason, str) or reason not in CALL_FAILURE_REASONS
+                or not (row['gap'] == 'call_failed' and row['code'] == 'not_checked' and row['origin'] == 'host'
+                        or row['code'] == 'manual_required' and not row['gap']
+                        and value['completion'].get('supplement', {}).get('rejudge_failed_calls'))):
+            raise ValueError('check_runner_report_failure_reason_invalid')
+        cells.append(Cell(**{k: row[k] for k in ('check_id', 'target_id', 'code', 'explanation', 'unit_ids', 'basis_ids', 'pair_ids', 'origin', 'gap')},
+                          failure_reason=reason))
     if set(keys) != set(expected):
         raise ValueError('check_runner_report_cells_incomplete')
     coverage = ledger.coverage(units, [group], decisions)
