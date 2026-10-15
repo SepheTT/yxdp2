@@ -50,11 +50,103 @@ def object_report(*, binding, group, units, scopes, checks, decisions, cells, pa
                        ('scope_ids', 'reason_label', 'reason', 'status')}) for u in units],
         scopes=[asdict(s) for s in scopes],
         checks=[dict(check_id=c.check_id, label=c.label, scope_id=c.scope_id) for c in checks],
+        pair_modules=['drug_interaction_db'] if any('drug_interaction_db' in c.tools for c in checks) else [],
         cells=rendered_cells,
         pairs=[dict(**{k: v for k, v in asdict(p).items() if k != 'group_id'},
                     status_label=PAIR_STATUS[p.status], level_label=LEVEL_LABEL.get(p.level, '未分级')) for p in pairs],
-        basis=[asdict(b) for b in basis], basis_gaps=deepcopy(basis_gaps), coverage=coverage,
+        basis=[asdict(b) for b in basis], basis_gaps=deepcopy(basis_gaps),
+        basis_gap_details=basis_gap_details({'basis_gaps': basis_gaps}), coverage=coverage,
         completion=ledger.completion(cells, coverage), verdict=ledger.group_verdict(cells), ddi_package=ddi_package)
+
+
+def basis_gap_details(value):
+    from app.services.label_library import REASON_LABELS
+    from app.services.material_blocks.label_catalog import REASONS
+    from app.services.check_runner.tools import REGISTRY
+    labels = {**REASONS, **REASON_LABELS, 'module_error': '资料模块出错'}
+    return [dict(module=name, module_label=REGISTRY[name].label if name in REGISTRY else name,
+                 unit_id=unit_id, reason_code=code, reason_label=labels.get(code, '其他原因'))
+            for name, units in value.get('basis_gaps', {}).get('module_missing', {}).items()
+            for unit_id, codes in units.items() for code in codes]
+
+
+def source_matches(value, unit, frozen_refs=None):
+    ref = value['binding']['table_ref']
+    source = unit.get('source') or {}
+    return (all(source.get(k) == ref[k] for k in ('file_id', 'file_hash', 'sheet'))
+            and type(source.get('row')) is int and source['row'] in ref['row_indices']
+            and (frozen_refs is None or any(
+                all(r.get(k) == source.get(k) for k in ('file_id', 'file_hash', 'sheet'))
+                and re.fullmatch(r'[A-Z]+([1-9][0-9]*)', r.get('coordinate', ''))
+                and int(re.search(r'[0-9]+$', r['coordinate'])[0]) == source['row']
+                for r in frozen_refs.values())))
+
+
+def table_summary(projection):
+    """Count frozen rows once; unknown scope never invents an expected cell."""
+    rows = dict(total=0, included=0, reference=0, unassigned=0, scope_pending=0, unchecked=0)
+    counts = dict.fromkeys(LABELS, 0)
+    pending = dict(objects=0, rows=0)
+    pair_counts = dict.fromkeys(PAIR_STATUS, 0)
+    details, cells, sources = [], [], []
+    zero = unresolved = technical = 0
+    for item in projection['items']:
+        value = (item.get('result') or {}).get('check_runner_report') or {}
+        state = item.get('execution_status') or item.get('status')
+        waiting = not value or state in ('pending', 'queued', 'running')
+        units_by_row = {}
+        for unit in value.get('units', []):
+            units_by_row.setdefault(unit.get('source', {}).get('row'), []).append(unit)
+        unassigned = {g.get('row') for g in item.get('gaps', []) if g.get('reason') == 'group_key_missing'}
+        unknown_rows = 0
+        for row in item['row_indices']:
+            units = units_by_row.get(row, [])
+            reason = ''
+            if row in unassigned:
+                category, reason = 'unassigned', '缺少分组号'
+            elif waiting:
+                category, reason = 'unchecked', item.get('safe_reason') or '尚未取得报告'
+                unknown_rows += 1
+            elif not units or any(u.get('status') == 'pending' for u in units):
+                category, reason = 'scope_pending', '范围尚未判定'
+                unknown_rows += 1
+            elif any(u.get('scope_ids') for u in units):
+                category = 'included'
+            else:
+                category, reason = 'reference', '；'.join(dict.fromkeys(u.get('reason', '') for u in units))
+            rows['total'] += 1; rows[category] += 1
+            details.append(dict(item_index=item['item_index'], row=row, category=category, reason=reason))
+        if unknown_rows:
+            pending['objects'] += 1; pending['rows'] += unknown_rows
+        if not value:
+            continue
+        if not value.get('cells') and not unknown_rows and not waiting:
+            zero += 1
+        checks = {c['check_id']: c['label'] for c in value['checks']}
+        for cell in value.get('cells', []):
+            counts[cell['code']] += 1
+            is_technical = cell['code'] == 'not_checked' or cell.get('gap') in ledger.TECHNICAL_GAPS
+            technical += is_technical
+            unresolved += cell.get('gap') == 'source_unresolved'
+            cells.append(dict(object_id=str(item['item_index']), check_id=cell['check_id'],
+                target_id=cell['target_id'], label=checks[cell['check_id']],
+                status='not_checked' if is_technical else 'manual_required' if cell['code'] == 'manual_required' else 'done',
+                reason=cell.get('explanation') or cell.get('gap_label') or ''))
+        for pair in value.get('pairs', []):
+            pair_counts[pair['status']] += 1
+            if pair.get('source') and pair['source'] not in sources:
+                sources.append(pair['source'])
+    judged = sum(counts[c] for c in ('issue', 'no_concern', 'not_applicable', 'out_of_scope'))
+    missing = sum(c['status'] == 'not_checked' for c in cells)
+    manual = sum(c['status'] == 'manual_required' for c in cells)
+    # Needs-manual is a delivered business conclusion, not a coverage gap (same rule as ledger.completion).
+    gaps = bool(pending['objects'] or rows['unassigned'] or missing or pair_counts['db_unavailable'])
+    return dict(rows=rows, row_details=details, pending_scope=pending, zero_cell_objects=zero,
+        cells=dict(expected=len(cells), judged=judged, manual_required=manual,
+                   not_checked=missing, technical_incomplete=technical, counts=counts),
+        items=cells, source_unresolved=unresolved,
+        pairs=dict(total=sum(pair_counts.values()), counts=pair_counts, sources=sources),
+        status='partial' if gaps and cells else 'not_completed' if gaps else 'complete')
 
 
 def _unique(rows, key):

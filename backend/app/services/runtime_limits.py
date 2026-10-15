@@ -351,6 +351,16 @@ def workflow_cumulative(graph, skills):
 
 def table_completion(projection, marker):
     """Public coverage is independent of the ledger's persistence success."""
+    if projection.get('check_runner_summary') is not None or any(
+            (i.get('result') or {}).get('check_runner_report') for i in projection['items']):
+        from app.services.check_runner.report import table_summary
+        summary = table_summary(projection)
+        cells = summary['cells']
+        expected, resolved = cells['expected'], cells['judged']
+        return dict(expected=expected, submitted=expected-cells['not_checked'], resolved=resolved,
+            missing=cells['not_checked'], status=summary['status'], items=summary['items'],
+            pending_scope=summary['pending_scope'],
+            notice=f"已判断 {resolved}/{expected} 格；尚待范围判断 {summary['pending_scope']['objects']} 个对象、{summary['pending_scope']['rows']} 行")
     frozen = marker.get('runtime_limits') or {}
     checks = (frozen.get('checks', []) if marker['kind']=='ppi_table_review/v1' else
               [c for b in frozen.values() for c in b.get('checks', [])])

@@ -29,6 +29,7 @@ import { UserTableReviewSummary } from './UserTableReviewSummary';
 import { TableReviewSummary } from './TableReviewSummary';
 import { BatchCheckSummary } from './BatchCheckSummary';
 import { RunArtifactDownload } from './RunArtifactDownload';
+import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
 
 function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
@@ -47,6 +48,8 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
   ].filter(Boolean)));
   const statusMeta = getSkillRunStatusMeta(detail.status);
   const hasOutput = output !== undefined && output !== null && output !== "";
+  const runnerReport = (analysis.output_object as {schema_version?: string; kind?: string} | undefined)?.schema_version === 'check_runner/v1'
+    && (analysis.output_object as {kind?: string}).kind === 'object' ? analysis.output_object as CheckRunnerReportValue : null;
   const patientReport = (analysis.patient_record_report || (analysis.output_object as {schema_version?: string} | undefined)?.schema_version === "check_items/v1") && analysis.output_object
     ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue | CheckItemsReportValue : null;
 
@@ -79,7 +82,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
         </div>
       ) : null}
 
-      {patientReport ? <PatientRecordReport report={patientReport} /> : hasOutput ? (
+      {runnerReport ? <CheckRunnerReport report={runnerReport}/> : patientReport ? <PatientRecordReport report={patientReport} /> : hasOutput ? (
         <section className="space-y-3" aria-labelledby="run-result-output-heading">
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
           {typeof output === "string" ? (
