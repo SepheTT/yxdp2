@@ -268,6 +268,7 @@ function FormEntryPage() {
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4 shadow-sm">
         <div role="status" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
           <p>{busy ? "正在处理…" : dirty ? "有未保存的修改" : state.draft ? "已保存" : "填写后会自动保存，也可以手动保存"}</p>
+          {!busy && state.error && <p className="text-danger-fg">上一步没有完成，原因见页面顶部。<button type="button" className="ml-1 underline" onClick={() => window.scrollTo?.({ top: 0, behavior: "smooth" })}>查看原因</button></p>}
           {missing.length > 0 && <p>以后生成前需要填写：{missing.map(item => item.title).join("、")}。现在可以先保存。</p>}
         </div>
         {!workflow && state.generated && !state.generationStale && <>
