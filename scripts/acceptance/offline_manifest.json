@@ -618,5 +618,11 @@
     "tests.unit.test_upload_service.TestRegisterCopiedFile",
     "tests.unit.test_storage_guard",
     "tests.unit.test_storage_phase1"
+  ],
+  "能力专属对话检查报告以可读报告呈现": [
+    "tests.unit.test_chat_check_runner_report"
+  ],
+  "能力决策前被拦下的步骤显示未执行与原因": [
+    "tests.unit.test_pi_activity_capability_gate_step"
   ]
 }
