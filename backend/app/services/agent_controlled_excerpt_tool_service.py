@@ -2375,7 +2375,37 @@ def _explicit_source_pages(question: str) -> list[int]:
     return sorted(pages) if len(pages) <= MAX_FIND_UNITS else []
 
 
-def _budgeted_result(
+def _budgeted_result(conn: Any, **kwargs: Any) -> dict[str, Any]:
+    from copy import deepcopy
+    from app.services.supplemental_answer_source_service import owns
+    state = kwargs["host_state"]
+    units = state.get("read_units") or state.get("issued_units") or []
+    previous_refs = {unit.get("candidate_id") for row in kwargs["prior"]
+                     for unit in (row.get("_host_state") or {}).get("read_units") or []}
+    independent = [unit for unit in units if owns(unit) and unit.get("candidate_id") not in previous_refs]
+    if kwargs["phase"] != "query" or not independent:
+        return _budgeted_source_result(conn, **kwargs)
+    original = deepcopy(kwargs)
+    result = _budgeted_source_result(conn, **kwargs)
+    failure = ((result.get("publication_result") or {}).get("retrieval_meta") or {}).get("failure_kind") or ""
+    if "input_budget" not in failure:
+        return result
+    # Optional sources cannot make the existing evidence undeliverable. Retry
+    # the same budget calculation with its original KB workset and limits.
+    state = original["host_state"]
+    omitted_refs = {unit.get("candidate_id") for unit in independent}
+    for key in ("read_units", "issued_units"):
+        if key in state:
+            state[key] = [unit for unit in state[key] if unit.get("candidate_id") not in omitted_refs]
+    state["candidate_count"] = len(units) - len(independent)
+    trace = state.setdefault("supplemental_sources", {})
+    trace.setdefault("reason_codes", []).append("model_input_capacity_exceeded")
+    trace["model_delivered_count"] = 0
+    original["units"] = [unit for unit in original.get("units", []) if unit.get("unit_ref") not in omitted_refs]
+    return _budgeted_source_result(conn, **original)
+
+
+def _budgeted_source_result(
     conn: Any,
     *,
     invocation: dict[str, Any],
@@ -3374,16 +3404,19 @@ def _record_read_request(
 def _public_units(
     units: list[dict[str, Any]], policy: dict[str, Any] | None = None
 ) -> list[dict[str, Any]]:
+    from app.services.supplemental_answer_source_service import owns
     medical = bool((policy or {}).get("medical_document_evidence"))
     result = [
         {
             "unit_ref": item["candidate_id"],
-            "evidence_role": "complete_canonical_unit",
+            "evidence_role": "verified_source_excerpt" if owns(item) else "complete_canonical_unit",
             "page_no": item["page_no"],
             "locator": item["paragraph_id"],
             "text": item["text"],
             "document_id": item["doc_id"],
             "document_title": item.get("doc_title") or "",
+            **({"source_type": item["source_type"], "source_metadata": item["source_metadata"]}
+               if "source_metadata" in item else {}),
             **({"evidence_recognition": dict(item["evidence_recognition"])} if "evidence_recognition" in item else {}),
             **({"source_type": item.get("source_type")} if medical else {}),
             **(
@@ -3420,7 +3453,8 @@ def _scope_contexts(context: dict[str, Any]) -> list[dict[str, Any]]:
     try:
         documents = controlled_scope_documents(context)
         targets = set((context.get("delivery_requirement") or {}).get("target_document_ids") or [])
-        return [doc for doc in documents if not targets or doc["source_document_id"] in targets]
+        return [doc for doc in documents if doc.get("context_type") == "document_source_qa"
+                and (not targets or doc["source_document_id"] in targets)]
     except ValueError as exc:
         raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
 
@@ -3664,14 +3698,20 @@ def _revalidate_scoped_candidates(
 ) -> list[dict[str, Any]]:
     contexts = _context_by_doc_id(context)
     grouped: dict[str, list[dict[str, Any]]] = {}
+    from app.services.supplemental_answer_source_service import owns, revalidate_unit
+    independent = {}
     for item in selected_candidates:
+        if owns(item):
+            checked = revalidate_unit(context, item, actor=authorization_context.actor_user_id)
+            independent[checked["candidate_id"]] = checked
+            continue
         doc_id = str(item.get("doc_id") or "")
         if doc_id not in contexts:
             raise AgentControlledExcerptToolError(
                 "agent_controlled_selected_scope_escape", status_code=409
             )
         grouped.setdefault(doc_id, []).append(item)
-    verified_by_ref: dict[str, dict[str, Any]] = {}
+    verified_by_ref: dict[str, dict[str, Any]] = dict(independent)
     for doc_id, values in grouped.items():
         for item in revalidate_selected_query_units(
             conn,
@@ -4316,9 +4356,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             invocation["_host_query_diagnostics"] = diagnostics
             retrieval_kwargs, retrieval_policy = _controlled_retrieval_kwargs(
                 question, context, deadline_monotonic=deadline_monotonic,
-            )
+            ) if doc_ids else ({}, {"strategy": "not_requested"})
             diagnostics.update(stage="retrieval", embedding_elapsed_ms=round((time.monotonic() - query_started)*1000, 1))
-            candidates, meta = retrieve_dual_layer_candidates(
+            candidates, meta = ([], {"retrieval_status": "complete"}) if not doc_ids else retrieve_dual_layer_candidates(
                 conn,
                 query=question,
                 scope={"ordinary_kb_doc_ids": doc_ids},
@@ -4383,7 +4423,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             structurally_unusable_candidate_count = 0
             if len(scope_contexts) > 1:
                 _begin_scoped_action(budget)
-            if not query_candidates:
+            if not query_candidates and scope_contexts:
                 target_budget = budget if len(scope_contexts) == 1 else _scoped_budget(budget)
                 empty_read = prepare_query_read(
                     question=question,
@@ -4477,6 +4517,12 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "small_document_full_read": bool(reads)
                 and all(bool(item.get("small_document_full_read")) for item in reads),
             }
+            from app.services.supplemental_answer_source_service import read_sources as read_supplemental_sources
+            supplemental_units, supplemental_trace = read_supplemental_sources(
+                conn, context=context, delivered_units=read["citeable_units"])
+            read["citeable_units"].extend(supplemental_units)
+            if supplemental_units:
+                read["status"] = "ok"
             issued: list[dict[str, Any]] = []
             for candidate in read.get("citeable_units") or []:
                 value = dict(candidate)
@@ -4519,6 +4565,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 state.update(
                     {
                         "read_units": issued,
+                        **({"supplemental_sources": supplemental_trace}
+                           if "supplemental_answer_sources" in context else {}),
                         "browse_cursors": browse_starts,
                         "discovered_document_ids": discovered_document_ids,
                         "scope_kind": str(context.get("scope_kind") or ""),

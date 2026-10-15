@@ -189,32 +189,43 @@ export type ControlledFullExcerptPublication = {
   document?: {
     document_id: string;
     document_title: string;
-    parse_run_id: string;
-    projection_id: string;
-    source_file_id: string;
-    source_file_sha256: string;
-    document_ir_hash: string;
+    parse_run_id?: string;
+    projection_id?: string;
+    source_file_id?: string;
+    source_file_sha256?: string;
+    document_ir_hash?: string;
+    source_type?: "label_package";
+    package_version?: string;
+    sqlite_sha256?: string;
+    data_license?: string;
+    source?: string;
   };
   documents?: Array<{
     document_id: string;
     document_title: string;
-    parse_run_id: string;
-    projection_id: string;
-    source_file_id: string;
-    source_file_sha256: string;
-    document_ir_hash: string;
+    parse_run_id?: string;
+    projection_id?: string;
+    source_file_id?: string;
+    source_file_sha256?: string;
+    document_ir_hash?: string;
+    source_type?: "label_package";
+    package_version?: string;
+    sqlite_sha256?: string;
+    data_license?: string;
+    source?: string;
   }>;
   excerpts: Array<{
     unit_ref: string;
     source_ref: string;
     chunk_id: string;
     source_unit_id: string;
-    page_no: number;
+    page_no: number | null;
     locator: string;
     text: string;
     content_hash: string;
     context_completeness: "not_evaluated";
-    source_type?: "paragraph" | "heading" | "table_row";
+    source_type?: "paragraph" | "heading" | "table_row" | "label_package";
+    source_metadata?: {match_label: string; package_version: string; data_license: string; [key: string]: unknown};
     structural_ref?: {
       unit_kind: "table_row";
       table_id: string;
@@ -257,12 +268,13 @@ export type ControlledFullExcerptPublication = {
     source_ref: string;
     document_id: string;
     document_title: string;
-    parse_run_id: string;
-    projection_id: string;
-    page_no: number;
+    parse_run_id?: string;
+    projection_id?: string;
+    page_no: number | null;
     locator: string;
     content_hash: string;
-    source_type?: "paragraph" | "heading" | "table_row";
+    source_type?: "paragraph" | "heading" | "table_row" | "label_package";
+    source_metadata?: {match_label: string; package_version: string; data_license: string; [key: string]: unknown};
     structural_ref?: ControlledFullExcerptPublication["excerpts"][number]["structural_ref"];
   }>;
   medical_support: "not_evaluated";
@@ -615,11 +627,25 @@ export function isControlledExcerptPublication(
   const document = documents[0];
   const excerpts = value.excerpts;
   const sources = value.sources;
-  if (!["document_id", "document_title", "parse_run_id", "projection_id", "source_file_id", "source_file_sha256", "document_ir_hash"]
+  const independentDocument = (doc: Record<string, unknown>) => doc.source_type === "label_package"
+    && ["document_id", "document_title", "package_version", "sqlite_sha256", "data_license", "source"]
+      .every(key => isNonEmptyString(doc[key]));
+  if (!independentDocument(document) && !["document_id", "document_title", "parse_run_id", "projection_id", "source_file_id", "source_file_sha256", "document_ir_hash"]
     .every((key) => isNonEmptyString(document[key]))) return false;
   if (!excerpts.every((rawExcerpt) => {
     if (!isRecord(rawExcerpt)) return false;
     if (multi && !isRecord(rawExcerpt.document)) return false;
+    if (rawExcerpt.source_type === "label_package") {
+      const owner = rawExcerpt.document;
+      return isRecord(owner) && independentDocument(owner) && rawExcerpt.page_no === null
+        && isRecord(rawExcerpt.source_metadata)
+        && rawExcerpt.source_metadata.package_version === owner.package_version
+        && rawExcerpt.source_metadata.sqlite_sha256 === owner.sqlite_sha256
+        && rawExcerpt.context_completeness === "not_evaluated"
+        && documents.some(doc => JSON.stringify(doc) === JSON.stringify(owner))
+        && ["unit_ref", "source_ref", "chunk_id", "source_unit_id", "locator", "text", "content_hash"]
+          .every(key => isNonEmptyString(rawExcerpt[key]));
+    }
     return ["unit_ref", "source_ref", "chunk_id", "source_unit_id", "locator", "text", "content_hash"]
       .every((key) => isNonEmptyString(rawExcerpt[key]))
       && Number.isInteger(rawExcerpt.page_no)
@@ -649,6 +675,13 @@ export function isControlledExcerptPublication(
     const excerpt = excerpts[index];
     if (!isRecord(excerpt)) return false;
     const owner = multi && isRecord(excerpt.document) ? excerpt.document : document;
+    if (excerpt.source_type === "label_package") {
+      return rawSource.source_type === excerpt.source_type && rawSource.page_no === null
+        && rawSource.source_ref === excerpt.source_ref && rawSource.document_id === owner.document_id
+        && rawSource.document_title === owner.document_title && rawSource.locator === excerpt.locator
+        && rawSource.content_hash === excerpt.content_hash
+        && JSON.stringify(rawSource.source_metadata) === JSON.stringify(excerpt.source_metadata);
+    }
     return ["source_ref", "document_id", "document_title", "parse_run_id", "projection_id", "locator", "content_hash"]
       .every((key) => isNonEmptyString(rawSource[key]))
       && Number.isInteger(rawSource.page_no)

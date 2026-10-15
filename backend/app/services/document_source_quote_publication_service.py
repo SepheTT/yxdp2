@@ -113,6 +113,9 @@ def _object_hash(value: Any) -> str:
 
 
 def _document_identity(context: dict[str, Any]) -> dict[str, Any]:
+    from app.services.supplemental_answer_source_service import CONTEXT_TYPE
+    if context.get("context_type") == CONTEXT_TYPE:
+        return dict(context["document_identity"])
     return {
         "document_id": str(context.get("source_document_id") or ""),
         "document_title": str(context.get("document_title") or ""),
@@ -129,11 +132,13 @@ def controlled_scope_documents(context: dict[str, Any]) -> list[dict[str, Any]]:
 
     if str(context.get("context_type") or "") == "document_source_qa":
         return [context]
+    from app.services.supplemental_answer_source_service import source_contexts
+    independent = source_contexts(context)
     documents = context.get("documents")
     if (
         str(context.get("context_type") or "") != SCOPE_CONTEXT_TYPE
         or not isinstance(documents, list)
-        or not documents
+        or (not documents and not independent)
         or any(
             not isinstance(item, dict)
             or str(item.get("context_type") or "") != "document_source_qa"
@@ -160,7 +165,7 @@ def controlled_scope_documents(context: dict[str, Any]) -> list[dict[str, Any]]:
         ):
             document["medical_evidence_contract"] = dict(shared_medical_contract)
         projected.append(document)
-    return projected
+    return projected + independent
 
 
 def controlled_scope_identity(context: dict[str, Any]) -> dict[str, Any]:
@@ -171,6 +176,8 @@ def controlled_scope_identity(context: dict[str, Any]) -> dict[str, Any]:
         "scope_kind": str(context.get("scope_kind") or ""),
         "documents": [_document_identity(item) for item in documents],
         "retrieval_policy": dict(context.get("controlled_retrieval_policy") or {}),
+        **({"supplemental_answer_sources": context["supplemental_answer_sources"]}
+           if "supplemental_answer_sources" in context else {}),
     }
 
 
@@ -273,6 +280,9 @@ def _validate_full_unit(
 ) -> dict[str, Any]:
     if not isinstance(candidate, dict):
         raise ValueError("document_source_excerpt_unit_invalid")
+    from app.services.supplemental_answer_source_service import owns, excerpt
+    if owns(candidate):
+        return excerpt(context, candidate)
     document_context = _context_for_candidate(context, candidate)
     expected_scope = _expected_evidence_scope(document_context)
     text = candidate.get("text")
@@ -424,7 +434,7 @@ def _render_published(
                 f"### 原文单元 {index}",
                 "",
                 f"资料：{title}",
-                f"位置：第 {excerpt['page_no']} 页；"
+                (f"位置：第 {excerpt['page_no']} 页；" if excerpt["page_no"] is not None else "位置：") +
                 f"{_inline_markdown(excerpt['locator'])}",
                 f"来源标识：{excerpt['source_ref']}",
                 "",
@@ -474,6 +484,10 @@ def _publication(
     sources = []
     for item in safe_excerpts:
         owner = item.get("document") or document or {}
+        from app.services.supplemental_answer_source_service import owns, source_row
+        if owns(item):
+            sources.append(source_row(item))
+            continue
         sources.append({
             "source_ref": item["source_ref"],
             "document_id": owner["document_id"],
@@ -1368,6 +1382,12 @@ def _validate_publication(
     ):
         raise ValueError("document_source_excerpt_publication_invalid")
     for excerpt in publication["excerpts"]:
+        from app.services.supplemental_answer_source_service import owns, revalidate_excerpt
+        if owns(excerpt):
+            revalidate_excerpt(context, excerpt)
+            if excerpt["document"] not in documents:
+                raise ValueError("document_source_excerpt_publication_invalid")
+            continue
         expected_excerpt_keys = {
             "unit_ref",
             "source_ref",
@@ -1630,6 +1650,10 @@ def revalidate_controlled_excerpt_sources_for_commit(
         }
         single_document_id = next(iter(contexts_by_id)) if len(contexts_by_id) == 1 else ""
         for excerpt in excerpts:
+            from app.services.supplemental_answer_source_service import owns, revalidate_excerpt
+            if owns(excerpt):
+                revalidate_excerpt(context, excerpt, actor=authorization_context.actor_user_id)
+                continue
             document_id = str(
                 (excerpt.get("document") or {}).get("document_id")
                 or single_document_id
@@ -1637,7 +1661,7 @@ def revalidate_controlled_excerpt_sources_for_commit(
             if document_id not in contexts_by_id:
                 raise ValueError("document_source_excerpt_unit_invalid")
             owned_by_id[document_id].append(excerpt)
-        if sum(len(items) for items in owned_by_id.values()) != len(excerpts):
+        if sum(len(items) for items in owned_by_id.values()) != sum(not owns(item) for item in excerpts):
             raise ValueError("document_source_excerpt_unit_invalid")
         for document_id, document_context in contexts_by_id.items():
             owned = owned_by_id[document_id]

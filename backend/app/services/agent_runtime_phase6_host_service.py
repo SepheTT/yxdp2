@@ -642,6 +642,7 @@ def create_default_host_run_from_binding(
             ),
             pinned_document_context=pinned_document,
             user_request=frozen_target["execution_request"],
+            include_supplemental_sources=True,
         )
         frozen_target["composable_qfo_enabled"] = True
         frozen_target["composable_parent_runtime_contract"] = (
