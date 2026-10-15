@@ -32,7 +32,7 @@ function gapText(gap: BasisGap) {
   return `${gap.module_label}：${gap.reason_label}${gap.reason_label==='其他原因' ? `（${gap.reason_code}）` : ''}`;
 }
 
-export function CheckRunnerReport({report, frozenRefs}: {report: CheckRunnerReportValue; frozenRefs?: Record<string, FrozenRef>}) {
+export function CheckRunnerReport({report, frozenRefs, initialView = "report", onCorrection}: {report: CheckRunnerReportValue; frozenRefs?: Record<string, FrozenRef>; initialView?: "report" | "checklist"; onCorrection?: () => void}) {
   const [selected,setSelected]=useState<string | null>(null);
   const checks=Object.fromEntries(report.checks.map(c=>[c.check_id,c.label]));
   const units=Object.fromEntries(report.units.map(u=>[u.unit_id,u]));
@@ -60,7 +60,7 @@ export function CheckRunnerReport({report, frozenRefs}: {report: CheckRunnerRepo
   }
   return <div className="space-y-4" data-testid="check-runner-report">
     {report.completion.technical_incomplete && <p role="status">部分检查未完成，请核对核查清单。</p>}
-    <Tabs defaultValue="report">
+    <Tabs defaultValue={initialView}>
       <TabsList aria-label="结果视图"><TabsTrigger value="report">报告</TabsTrigger><TabsTrigger value="checklist">核查清单</TabsTrigger></TabsList>
       <TabsContent value="report" className="space-y-3">
         {!report.cells.length && <p>本组尚无应查格；请核对范围说明。</p>}
@@ -68,7 +68,7 @@ export function CheckRunnerReport({report, frozenRefs}: {report: CheckRunnerRepo
           <h3 className="font-medium">{checks[cell.check_id]} · {cell.target_label} · {cell.code_label}</h3>
           <p className="whitespace-pre-wrap">{cell.explanation}</p>
           {cell.gap_label && <p>缺口：{cell.gap_label}</p>}{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}
-          {sources(cell)}
+          {sources(cell)}{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}
         </article>)}
         {report.units.map(u=><p key={u.unit_id}>{sourceMatches(report,u,frozenRefs) ? u.text : '条目出处待核对'} · {u.status==='pending' ? '没判出来' : u.scope_ids.length ? '纳入检查' : '作参考'} · {u.reason_label}：{u.reason}</p>)}
       </TabsContent>
@@ -76,7 +76,7 @@ export function CheckRunnerReport({report, frozenRefs}: {report: CheckRunnerRepo
         <TableHeader><TableRow>{['检查项','条目','结论','说明与缺口','出处'].map(label=><TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
         <TableBody>{report.cells.map(cell=><TableRow key={`${cell.check_id}:${cell.target_id}`}>
           <TableCell>{checks[cell.check_id]}</TableCell><TableCell>{cell.target_label}</TableCell><TableCell>{cell.code_label}</TableCell>
-          <TableCell><p>{cell.explanation}</p><p>{cell.gap_label}</p>{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}</TableCell><TableCell>{sources(cell)}</TableCell>
+          <TableCell><p>{cell.explanation}</p>{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}<p>{cell.gap_label}</p>{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}</TableCell><TableCell>{sources(cell)}</TableCell>
         </TableRow>)}</TableBody>
       </Table></TabsContent>
     </Tabs>
