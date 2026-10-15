@@ -13,5 +13,5 @@ class AuthoringTrialFrontendTests(unittest.TestCase):
         result = subprocess.run([str(deps / '.bin/tsx'), 'src/components/skill-studio/authoring-v3/TrialTransport.dom.test.tsx'],
             cwd=frontend, env=dict(os.environ, NODE_PATH=str(deps)), capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('tests 5', result.stdout)
+        self.assertIn('tests 6', result.stdout)
         self.assertIn('pass 5', result.stdout)
