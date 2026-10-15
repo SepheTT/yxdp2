@@ -240,6 +240,7 @@ class TableObjectPersistencePGTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.conn.rollback()
         cls.conn.execute(f'DROP SCHEMA {cls.schema} CASCADE')
+        cls.conn.execute('RESET search_path')
         cls.conn.commit()
         cls.manager.__exit__(None, None, None)
 
