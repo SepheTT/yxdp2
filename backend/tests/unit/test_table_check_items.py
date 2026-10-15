@@ -3,6 +3,7 @@ from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 from io import BytesIO
 import json
+import os
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, MagicMock
@@ -390,6 +391,8 @@ class TableItemsAuthoringPG(unittest.TestCase):
     connection=creation_fixture.AuthoringGapsPG.connection
     setUp=creation_fixture.AuthoringGapsPG.setUp
 
+    # Legacy check_items path, kept for CHECK_RUNNER_AUTHORING=0; the scoped path is covered in test_authoring_check_scope.
+    @patch.dict(os.environ, {'CHECK_RUNNER_AUTHORING': '0'})
     def test_one_line_two_semantic_checks_review_edit_confirm_and_save(self):
         import uuid
         from app.services import general_authoring_session_service as sessions

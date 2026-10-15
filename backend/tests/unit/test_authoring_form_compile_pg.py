@@ -94,6 +94,7 @@ class FormCompilePGTests(unittest.TestCase):
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s', (result['skill_id'],)).fetchone()['n'], 1)
 
+    @patch.dict(os.environ, {'CHECK_RUNNER_AUTHORING': '0'})
     def test_table_contract_and_publish_materializes_existing_batch_owner(self):
         draft = self.create('table')
         prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])
@@ -106,6 +107,29 @@ class FormCompilePGTests(unittest.TestCase):
         self.assertEqual(json.loads(row['skill_config_json'])['table_review_contract'], 'frozen_table_items_v1')
         self.assertIn('table_batch_intent', json.loads(row['authoring_meta_json']))
         # Publish only inside the isolated test schema through the unchanged gate.
+        from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
+        with self.connection() as conn:
+            from app.services.skill_service import publish_version
+            publish_version(conn, result['skill_id'], result['version_id'], None, user_id=self.user, is_admin=True)
+            entry = materialize_table_batch_after_publish(conn, skill_id=result['skill_id'], version_id=result['version_id'])
+            self.assertEqual(materialize_table_batch_after_publish(conn, skill_id=result['skill_id'], version_id=result['version_id']), entry)
+            batch = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (entry['skill_version_id'],)).fetchone()
+            self.assertEqual(batch['runtime_mode'], 'workflow')
+            self.assertFalse(batch['is_published'])
+
+    def test_scoped_table_contract_and_publish_materializes_existing_batch_owner(self):
+        draft = self.create('table')
+        prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])
+        self.assertFalse(prepared['issues'], prepared)
+        result = self.generate(draft, prepared)
+        row = self.row(result)
+        contract = json.loads(row['output_schema_json'])['result_contract']
+        self.assertEqual((contract['schema_version'], contract['kind']), ('check_runner/v1', 'check_runner_report'))
+        self.assertTrue(contract['checks'][0]['no_concern_requires_basis'])
+        config = json.loads(row['skill_config_json'])
+        self.assertEqual(config['check_runner'], {'version': 1})
+        self.assertNotIn('table_review_contract', config)
+        self.assertIn('table_batch_intent', json.loads(row['authoring_meta_json']))
         from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
         with self.connection() as conn:
             from app.services.skill_service import publish_version
