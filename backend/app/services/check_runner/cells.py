@@ -1,5 +1,6 @@
 """Per-group cell submission, missing-cell retry and host-side citation checks."""
 from collections import Counter
+import logging
 import re
 
 from app.llm.client import LLMCallCancelled
@@ -8,6 +9,8 @@ from app.services.check_runner import ledger, llm, tools
 from app.services.check_runner.model import CODES, LABELS, LEVEL_LABEL, PAIR_STATUS, Cell
 from app.services.general_run_lifecycle_service import GeneralRunCancelled
 from app.services.general_workflow_v2_executors import RunCancelled
+
+logger = logging.getLogger(__name__)
 
 # Generic references to supplied material; these checks can only downgrade a cell.
 BASIS_CLAIM_TERMS = ('依据', '资料', '文献', '指南', '说明书', '规定', '标准')
@@ -28,6 +31,8 @@ SYSTEM = (
     '其余状态的记录不能单独支撑问题。'
     '作者要求“未见问题也须引资料”的检查项，“未见可疑”必须引至少一个依据编号。'
     '拿不准写“需人工”并说缺什么；不加入能力原文没有的要求。\n'
+    '只有因为资料不足而判“需人工”时，才填写可选 need，用一句话说明还缺哪段资料才能判断；'
+    '其他情况不填 need。\n'
     '结论代码：' + '；'.join(f'{code}={LABELS[code]}' for code in CODES)
     + '。只通过 submit_cells 工具提交。'
 )
@@ -43,6 +48,7 @@ TOOL = {'type': 'function', 'function': {
                 'target_id': {'type': 'string'},
                 'conclusion_code': {'type': 'string', 'enum': list(CODES)},
                 'explanation': {'type': 'string'},
+                'need': {'type': 'string', 'description': '仅资料不足而需人工时，一句话说明缺少的资料。'},
                 'unit_ids': {'type': 'array', 'items': {'type': 'string'}},
                 'basis_ids': {'type': 'array', 'items': {'type': 'string'}},
                 'pair_ids': {'type': 'array', 'items': {'type': 'string'}},
@@ -144,7 +150,11 @@ def _validate_sources(cell, check, unit_ids, basis_ids, pairs):
 
 
 def run_group(group, units, check_items, scopes, decisions, expected, basis, pairs,
-              rule_text, *, call) -> dict[tuple, Cell]:
+              rule_text, *, call, kb_search=None, tool_bindings=None, supplement_stats=None,
+              basis_gaps=None) -> dict[tuple, Cell]:
+    stats = dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0)
+    if supplement_stats is not None:
+        supplement_stats.update(stats)
     if not expected:
         return {}
     messages = build_messages(group, units, check_items, scopes, decisions, expected,
@@ -172,4 +182,35 @@ def run_group(group, units, check_items, scopes, decisions, expected, basis, pai
     pair_by_id = {pair.pair_id: pair for pair in _group_pairs(group, pairs) if pair.status == 'hit'}
     for cell in accepted.values():
         _validate_sources(cell, checks[cell.check_id], unit_ids, basis_ids, pair_by_id)
+    pending = [key for key, cell in accepted.items()
+               if cell.code == 'manual_required' and not cell.gap and cell.need]
+    if pending and kb_search is not None:
+        from app.services.check_runner import basis as basis_service
+        stats['triggered_cells'] = len(pending)
+        queries = [(key[0], key[1], accepted[key].need + ' ' + basis_service.identification_name(
+            key[1], units, [group], check_items, tool_bindings or {})) for key in pending]
+        added = basis_service.supplement(queries, basis, kb_search,
+                                        truncated_ids=(basis_gaps or {}).get('truncated', ()))
+        stats['added_basis'] = len(added)
+        if added:
+            basis.extend(added)
+            messages = build_messages(group, units, check_items, scopes, decisions, pending,
+                                      basis, pairs, rule_text)
+            messages[1]['content'] += ('\n\n这是补查后的重判，仅重判本次列出的格子；依据条包含原依据和新增依据。'
+                + '\n待补资料：\n' + '\n'.join(
+                    f'{key[0]} | {key[1]} | {accepted[key].need}' for key in pending))
+            rows = _submit(messages, call)
+            if rows is None:
+                stats['rejudge_failed_calls'] += 1
+                logger.warning('check_runner_supplement_rejudge_failed pending_cells=%d', len(pending))
+            else:
+                revised, _ = ledger.accept(pending, rows)
+                basis_ids = {item.basis_id for item in basis}
+                for key, cell in revised.items():
+                    _validate_sources(cell, checks[cell.check_id], unit_ids, basis_ids, pair_by_id)
+                    cell.origin = 'supplement'
+                    stats['changed_cells'] += cell.code != accepted[key].code
+                    accepted[key] = cell
+    if supplement_stats is not None:
+        supplement_stats.update(stats)
     return ledger.finalize(expected, accepted, gap_for_missing=gap_for_missing)

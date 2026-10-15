@@ -63,7 +63,7 @@ class CheckRunnerCellsTests(unittest.TestCase):
         row = params['properties']['cells']['items']
         self.assertEqual(set(row['required']), {'check_id', 'target_id', 'conclusion_code',
                                               'explanation', 'unit_ids', 'basis_ids', 'pair_ids'})
-        self.assertEqual(set(row['properties']), set(row['required']))
+        self.assertEqual(set(row['properties']), set(row['required']) | {'need'})
         self.assertEqual(row['properties']['conclusion_code']['enum'], list(CODES))
         for field in ('unit_ids', 'basis_ids', 'pair_ids'):
             self.assertEqual(row['properties'][field], {'type': 'array', 'items': {'type': 'string'}})

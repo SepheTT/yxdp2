@@ -27,13 +27,16 @@ def binding_for(*, run_id, version_id, obj):
 
 
 def object_report(*, binding, group, units, scopes, checks, decisions, cells, pairs,
-                  basis, basis_gaps, ddi_package):
+                  basis, basis_gaps, ddi_package, supplement_stats=None):
     by_unit = {d.unit_id: d for d in decisions}
     unit_ids, basis_ids, pair_ids = ({u.unit_id for u in units}, {b.basis_id for b in basis},
                                     {p.pair_id for p in pairs if p.status == 'hit'})
     targets = {u.unit_id: u.text for u in units}
     targets[group.group_id] = group.label
     coverage = ledger.coverage(units, [group], decisions)
+    completion = ledger.completion(cells, coverage)
+    if supplement_stats is not None:
+        completion['supplement'] = deepcopy(supplement_stats)
     rendered_cells = []
     for cell in cells:
         row = asdict(cell)
@@ -56,7 +59,7 @@ def object_report(*, binding, group, units, scopes, checks, decisions, cells, pa
                     status_label=PAIR_STATUS[p.status], level_label=LEVEL_LABEL.get(p.level, '未分级')) for p in pairs],
         basis=[asdict(b) for b in basis], basis_gaps=deepcopy(basis_gaps),
         basis_gap_details=basis_gap_details({'basis_gaps': basis_gaps}), coverage=coverage,
-        completion=ledger.completion(cells, coverage), verdict=ledger.group_verdict(cells), ddi_package=ddi_package)
+        completion=completion, verdict=ledger.group_verdict(cells), ddi_package=ddi_package)
 
 
 def basis_gap_details(value):
@@ -238,7 +241,8 @@ def _validate(value, binding):
         if (row['code_label'] != LABELS[row['code']]
                 or row['gap_label'] != (GAP_LABELS[row['gap']] if row['gap'] else '')
                 or row['target_label'] != target_labels[row['target_id']]
-                or row['origin'] not in ('model', 'retry', 'host') or not isinstance(row['explanation'], str)
+                or row['origin'] not in ('model', 'retry', 'host', 'supplement') or not isinstance(row['explanation'], str)
+                or row.get('need') is not None and not isinstance(row['need'], str)
                 or row['code'] == 'issue' and not any(row[k] for k in ('unit_ids', 'basis_ids', 'pair_ids'))):
             raise ValueError('check_runner_report_cell_invalid')
         keys.append(key)
@@ -246,7 +250,23 @@ def _validate(value, binding):
     if set(keys) != set(expected):
         raise ValueError('check_runner_report_cells_incomplete')
     coverage = ledger.coverage(units, [group], decisions)
-    if value['coverage'] != coverage or value['completion'] != ledger.completion(cells, coverage) or value['verdict'] != ledger.group_verdict(cells):
+    completion = ledger.completion(cells, coverage)
+    if 'supplement' in value['completion']:
+        stats = value['completion']['supplement']
+        if (not isinstance(stats, dict) or set(stats) != {
+                'triggered_cells', 'added_basis', 'changed_cells', 'rejudge_failed_calls'}
+                or any(type(v) is not int or v < 0 for v in stats.values())
+                or stats['changed_cells'] != sum(c.origin == 'supplement' and c.code != 'manual_required' for c in cells)
+                or sum(c.origin == 'supplement' for c in cells) > stats['triggered_cells']
+                or stats['triggered_cells'] > len(cells) or stats['added_basis'] > len(basis_ids)
+                or stats['rejudge_failed_calls'] > 1
+                or stats['rejudge_failed_calls'] and (
+                    not stats['triggered_cells'] or not stats['added_basis'] or any(c.origin == 'supplement' for c in cells))
+                or not stats['triggered_cells'] and stats['added_basis']
+                or not stats['added_basis'] and any(c.origin == 'supplement' for c in cells)):
+            raise ValueError('check_runner_report_accounting_invalid')
+        completion['supplement'] = stats
+    if value['coverage'] != coverage or value['completion'] != completion or value['verdict'] != ledger.group_verdict(cells):
         raise ValueError('check_runner_report_accounting_invalid')
 
 

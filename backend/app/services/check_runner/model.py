@@ -70,8 +70,9 @@ class Cell:
     unit_ids: list[str] = field(default_factory=list)
     basis_ids: list[str] = field(default_factory=list)
     pair_ids: list[str] = field(default_factory=list)
-    origin: Literal['model', 'retry', 'host'] = 'model'
+    origin: Literal['model', 'retry', 'host', 'supplement'] = 'model'
     gap: str | None = None
+    need: str | None = None
 
 
 PAIR_STATUS = {
