@@ -187,6 +187,14 @@ def _read_sources(conn, *, frozen, delivered_units):
     candidates = []
     for name in names:
         found = package.find({'name': name}, sections)
+        # A delivered section that only points elsewhere ("请参见【用法用量】") brings that section along.
+        wanted = list(sections)
+        for result in found['results'][:MAX_SECTIONS]:
+            wanted += [ref for ref in label_library.section_references(result['text']) if ref not in wanted]
+        drug_sections = sections
+        if wanted != sections:
+            drug_sections = wanted
+            found = package.find({'name': name}, drug_sections)
         trace['reason_codes'].extend(found['reason_codes'])
         if found['selection']:
             product = package.conn.execute('SELECT generic_name FROM labels WHERE label_id=?',
@@ -197,12 +205,12 @@ def _read_sources(conn, *, frozen, delivered_units):
         results = found['results']
         if sections == list(label_library.QA_DEFAULT_SECTIONS):
             results = sorted(results, key=lambda r: len(r['text']))
-        for result in results[:MAX_SECTIONS]:
+        for result in results[:MAX_SECTIONS + len(drug_sections) - len(sections)]:
             for item_no, text in _parts(package, result['locator']['label_id'], result['section']):
                 if text.strip():
                     candidates.append(dict(label_id=result['locator']['label_id'], section=result['section'],
                         item_no=item_no, match_level=result['locator']['level'], title=result['title'],
-                        query_name=name, selected_sections=sections))
+                        query_name=name, selected_sections=drug_sections))
     # The same text found through two names keeps its strongest match level, never the weaker one.
     rank = {level: n for n, level in enumerate(label_library.LEVEL_LABEL)}
     best = {}

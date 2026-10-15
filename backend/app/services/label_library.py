@@ -20,7 +20,7 @@ LEVEL_LABEL = {
 
 QA_SECTION_RULES = (
     (('合用', '一起', '同服', '相互作用'), '药物相互作用'),
-    (('剂量', '用量', '怎么吃', '一次', '每日'), '用法用量'),
+    (('剂量', '用量', '用法', '怎么吃', '怎么用', '如何用', '服用', '一次', '每日'), '用法用量'),
     (('孕', '哺乳'), '孕妇及哺乳期妇女用药'),
     (('儿童', '小儿'), '儿童用药'),
     (('老年', '老人'), '老年用药'),
@@ -30,6 +30,11 @@ QA_SECTION_RULES = (
     (('注意',), '注意事项'),
 )
 QA_DEFAULT_SECTIONS = ('适应症', '用法用量', '禁忌', '药物相互作用')
+
+
+def section_references(text):
+    """Sections a label section defers to, e.g. "请参见【用法用量】"."""
+    return list(dict.fromkeys(re.findall(r'(?:参见|详见|参阅|见)\s*【([^】]{2,20})】', text or '')))
 
 
 def qa_sections(question):
