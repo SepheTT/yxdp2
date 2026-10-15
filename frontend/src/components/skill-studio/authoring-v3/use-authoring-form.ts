@@ -33,6 +33,7 @@ export function formError(error: unknown) {
       content_release_managed: "该能力由内容发布管理，请在来源环境修改后重新发布。",
       form_version_source_unavailable: "无法还原该版本的填写原稿，请返回能力详情核对版本。",
       form_platform_issues: "平台目前做不到的要求还未解决，请重新核对并按提示修改后生成。原文仍保留在本页。",
+      candidate_invalid: "生成的草稿没有通过平台检查，未保存为新版本。请重新核对后再生成；仍失败请联系管理员查看服务日志。原文仍保留在本页。",
       form_platform_check_unavailable: "暂时无法核对平台是否支持这些要求，请稍后重新核对再生成。",
       form_prepare_required: "请先核对当前填写内容，再生成草稿。",
       form_review_required: "检查项核对已失效，请重新核对后生成。",

@@ -796,6 +796,7 @@ test("server dependency freshness change is reflected on focus", async () => {
 test("server rejects generate even when AI was unused and raw text stays intact", async () => {
   await analysisMount({ checks: "" }); await click("核对并准备草稿"); generationFailure = new api.ApiRequestError(422, "blocked", "form_platform_issues");
   await click("生成草稿"); assert.ok(screen.getByText(/平台目前做不到的要求还未解决，请重新核对/)); assert.equal(input("purpose").value, "用途原文");
+  assert.ok(screen.getByText(/上一步没有完成，原因见页面顶部/)); assert.ok(screen.getByRole("button", { name: "查看原因" }));
   assert.equal(calls.filter(c => c.name === "analysis-begin").length, 0); assert.equal(screen.queryByRole("button", { name: "开始试跑" }), null);
 });
 
