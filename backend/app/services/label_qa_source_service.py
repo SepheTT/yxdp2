@@ -6,7 +6,7 @@ import sqlite3
 
 from app.core.database import fetch_all
 from app.retrieval.linearrag.medical_ner import extract_entities
-from app.retrieval.linearrag.drug_normalizer import normalize_query_drug_terms, extract_drug_aliases_from_query
+from app.retrieval.linearrag.drug_normalizer import normalize_query_drug_terms
 from app.services import label_library
 from app.services.material_blocks import label_catalog
 
@@ -68,8 +68,13 @@ def recognize_names(question, package):
     for _, _, name in sorted(spans):
         targets = vocabulary[name]
         names.append(next(iter(targets)) if len(targets) == 1 else name)
-    terms = normalize_query_drug_terms(extract_entities(question, include_spacy=False))
-    terms += extract_drug_aliases_from_query(question)
+    # Only general recognizer hits with their own place in the question count: a hit that overlaps a
+    # library name ("和克" inside "…和克拉霉素") or starts with a conjunction is a fragment, not a drug.
+    # Position-less alias expansion is not used; trade names are already in the library vocabulary.
+    entities = [e for e in extract_entities(question, include_spacy=False)
+                if not any(e.start < end and e.end > start for start, end, _ in spans)
+                and e.text[:1] not in '和与及或跟同']
+    terms = normalize_query_drug_terms(entities)
     for term in terms:
         base = label_catalog.name_form(term)[0]
         # A term inside an already recognized longer name ("甲药" in "甲药片") is the same mention.
