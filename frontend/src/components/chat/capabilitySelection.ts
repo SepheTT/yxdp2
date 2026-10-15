@@ -211,7 +211,10 @@ export type CapabilitySelectionDispatcherOptions = {
 /** The host-owned product entry of a dedicated candidate; only same-origin paths. */
 export function dedicatedCapabilityEntryHref(candidate: AgentActivitySelectionCandidate): string | null {
   const entry = candidate.validatedTarget.product_entry;
-  return typeof entry === "string" && entry.startsWith("/") && !entry.startsWith("//") ? entry : null;
+  if (typeof entry !== "string" || !entry.startsWith("/") || entry.startsWith("//")) return null;
+  // A run page takes one input file; carry the file the user attached in Chat.
+  const fileId = candidate.validatedTarget.kind === "run_page" ? candidate.handoffContext?.fileIds[0] : undefined;
+  return fileId ? `${entry}${entry.includes("?") ? "&" : "?"}file_id=${encodeURIComponent(fileId)}` : entry;
 }
 
 export function dispatchCapabilitySelection(
