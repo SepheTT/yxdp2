@@ -117,6 +117,45 @@ class PickerFolderListTests(unittest.TestCase):
         self.assertEqual(self.listing(hidden)['total'],0)
         self.assertEqual(set(f['file_id'] for f in self.listing(personal,q='目标',page_size=100)['items']),set(expected))
 
+    def test_authoring_bindable_listing_offers_exactly_what_binding_accepts(self):
+        from app.services.general_authoring_service import ResourceBindingError, _resolve_resources
+        folder = self.folder('依据')
+        own = self.files(folder, 2, prefix='自己')
+        others = self.files(folder, 2, owner=self.user + '-other', prefix='他人')
+        shared = self.files(folder, 1, owner=self.user + '-other', scope='shared', prefix='共享')
+
+        def ids(**filters):
+            return {f['file_id'] for f in list_library_files(self.conn, user_id=self.user, is_admin=True, folder_id=folder,
+                storage_status='usable', reference_documents_only=True, page_size=100, **filters)['items']}
+        # An admin can read another user's private file, but binding rejects it.
+        self.assertTrue(set(others) <= ids())
+        self.assertEqual(ids(authoring_bindable_only=True), set(own) | set(shared))
+        counts = {f['folder_id']: f['file_count'] for f in list_folders(self.conn, user_id=self.user, is_admin=True,
+            file_filters={'storage_status': 'usable', 'reference_documents_only': True, 'authoring_bindable_only': True})}
+        self.assertEqual(counts[folder], 3)
+        for file_id in set(own) | set(shared):
+            self.assertEqual(_resolve_resources(self.conn, resources=[dict(file_id=file_id, role='reference')],
+                                                user_id=self.user, is_admin=True)[0]['file_id'], file_id)
+        for file_id in others:
+            with self.assertRaises(ResourceBindingError):
+                _resolve_resources(self.conn, resources=[dict(file_id=file_id, role='reference')], user_id=self.user, is_admin=True)
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_db] = lambda: self.conn
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(self.user, 'admin', 'Synthetic', 'test')
+        client = TestClient(app)
+        params = dict(reference_documents_only='true', authoring_bindable_only='true')
+        with patch('app.api.v1.library._system_kb_enabled', return_value=True):
+            page = client.get('/library/files', params=dict(params, folder_id=folder, storage_status='usable')).json()['data']
+            folders = client.get('/library/folders', params=dict(params, count_for_picker='true')).json()['data']['folders']
+        self.assertEqual({f['file_id'] for f in page['items']}, set(own) | set(shared))
+        self.assertEqual(next(f['file_count'] for f in folders if f['folder_id'] == folder), 3)
+
     def test_hidden_system_kb_count_matches_feature_flag(self):
         system = self.folder('系统',owner='system',scope='system')
         self.files(system,22,source='system_kb_upload',owner='system',scope='system')

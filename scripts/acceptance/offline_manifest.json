@@ -303,7 +303,8 @@
   ],
   "创建能力PR4试跑指针精确版本恢复与既有发布门和离线DOM": [
     "tests.unit.test_authoring_form_trial_pg",
-    "tests.unit.test_authoring_form_trial_frontend"
+    "tests.unit.test_authoring_form_trial_frontend",
+    "tests.unit.test_check_runner_summary_export.TrialStatusPGTests"
   ],
   "创建能力PR5精确版本详情运行权限与默认入口": [
     "tests.unit.test_ability_details",

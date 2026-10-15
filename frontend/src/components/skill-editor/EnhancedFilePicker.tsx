@@ -43,6 +43,8 @@ const ROLE_OPTIONS: { value: FileRole; label: string; hint: string }[] = [
 type EnhancedFilePickerProps = {
   /** Authoring/binding references use the server's formal-document filter. */
   referenceDocumentsOnly?: boolean;
+  /** Only files the server's authoring resource binding accepts (same predicate, server-side). */
+  authoringBindableOnly?: boolean;
   open: boolean;
   onClose: () => void;
   onConfirm: (files: SelectedFileWithRole[]) => void;
@@ -64,6 +66,7 @@ export default function EnhancedFilePicker({
   excludeFileIds = new Set(),
   maxFiles = DEFAULT_MAX_FILES,
   referenceDocumentsOnly = false,
+  authoringBindableOnly = false,
 }: EnhancedFilePickerProps) {
   // ── Selection state (persists across pages/folders) ──
   const [selectedFiles, setSelectedFiles] = useState<Map<string, SelectedFileWithRole>>(new Map());
@@ -150,6 +153,7 @@ export default function EnhancedFilePicker({
       const res = await listLibraryFiles({
         category: category === "all" ? undefined : category,
         reference_documents_only: referenceDocumentsOnly,
+        authoring_bindable_only: authoringBindableOnly || undefined,
         scope: effectiveScope as "system" | "user" | undefined,
         folder_id: folderId ?? undefined,
         q: searchText || undefined,
@@ -170,7 +174,7 @@ export default function EnhancedFilePicker({
     } finally {
       if (request === requestSequence.current) setLoading(false);
     }
-  }, [category, scope, folderId, searchText, page, listRefreshKey, referenceDocumentsOnly]);
+  }, [category, scope, folderId, searchText, page, listRefreshKey, referenceDocumentsOnly, authoringBindableOnly]);
 
   useEffect(() => {
     if (open) void loadFiles();
@@ -364,6 +368,7 @@ export default function EnhancedFilePicker({
               pickerFilters={{
                 category: category === "all" ? undefined : category,
                 reference_documents_only: referenceDocumentsOnly,
+                authoring_bindable_only: authoringBindableOnly || undefined,
                 q: searchText || undefined,
               }}
             />
@@ -418,6 +423,7 @@ export default function EnhancedFilePicker({
             {referenceDocumentsOnly && (
               <p className="shrink-0 px-3 py-2 text-xs text-muted-foreground border-b border-faint">
                 仅显示来自资料库上传、知识库上传或文档蒸馏，且类型为指南、论文、共识、药品说明书或制度的正式参考资料；未分类、已删除或存储缺失的文件不计入可选数量。索引未就绪的资料仍可绑定，检索前需完成索引。
+                {authoringBindableOnly && "只列出当前账号可以绑定的资料（自己的文件、共享资料和系统资料）；他人的私有文件不能绑定，不会出现在这里。"}
               </p>
             )}
 
