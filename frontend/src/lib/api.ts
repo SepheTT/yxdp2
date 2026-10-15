@@ -4538,7 +4538,9 @@ export type AuthoringFormPrepared = {
   assembler_version?: string;
   catalog_revision?: string;
   prepared_hash?: string;
-  checks: Array<{ check_id: string; label: string; instruction: string; source_quote: string; no_concern_basis_roles?: string[] }>;
+  checks: Array<{ check_id: string; label: string; instruction: string; source_quote: string; no_concern_basis_roles?: string[];
+    scope_id?: string; scope_text?: string; scope_mode?: "each" | "group"; requires?: string | null; tools?: string[] }>;
+  platform_modules?: Array<{ name: string; label: string }>;
   checks_status?: "empty" | "organized" | "failed";
   checks_error?: string | null;
   checks_review_hash?: string;
@@ -4557,6 +4559,7 @@ export type AuthoringFormPrepared = {
 };
 export type PrepareAuthoringFormRequest = {
   expected_revision: number; retry_checks?: boolean; no_concern_reference_check_ids?: string[];
+  scope_overrides?: Record<string, { scope_text: string; scope_mode: "each" | "group"; requires: string | null; tools: string[] }>;
 };
 export type GenerateAuthoringFormRequest = {
   expected_revision: number; prepared_hash: string; checks_review_hash: string; review_mode?: "organized" | "raw_only";

@@ -2061,7 +2061,7 @@ def create_skill_version(
     # is how a binding is added *and* removed, always into a new version.
     if "skill_config" not in payload:
         previous_config = loads_json((prev_structured_version or {}).get("skill_config_json"), {}) or {}
-        for key in ("material_plan", "template", "packet_execution", "shared_instructions", "local_rules", "object_scope"):
+        for key in ("material_plan", "template", "packet_execution", "shared_instructions", "local_rules", "object_scope", "check_runner"):
             if key in previous_config:
                 skill_config[key] = previous_config[key]
         # A packet declaration and its existing v1 marker are one contract.
@@ -2077,6 +2077,10 @@ def create_skill_version(
     skill_config = normalize_material_config(skill_config, payload.get('input_schema') or {},
         runtime_mode=runtime_mode, execution_protocol=execution_protocol, new_version=True)
     from app.services.check_items_contract import declaration as check_items_declaration
+    from app.services.check_runner.contract import declaration as runner_declaration
+    runner_declaration(dict(skill_config=skill_config, output_schema=payload.get('output_schema') or {},
+        input_schema=payload.get('input_schema') or {}, runtime_mode=runtime_mode, execution_protocol=execution_protocol,
+        authoring_meta=payload.get('authoring_meta') or {}))
     check_items_declaration(dict(skill_config=skill_config,output_schema=payload.get('output_schema') or {}))
     assert_template_selection(skill_config, privileged=caller_is_admin)
     _assert_external_operations_allowed(
@@ -3172,6 +3176,11 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
     # to apply a record-reading or knowledge-only candidate. Script/code/Node requirements still
     # use the original sandbox preflight, including for encounter skills.
     host_record_runtime = False
+    from app.services.check_runner.contract import declaration as runner_declaration
+    try:
+        runner_declaration(version)
+    except (ValueError, TypeError) as exc:
+        errors.append(str(exc))
     input_schema = loads_json(version.get("input_schema_json"), {})
     has_encounter = any(
         isinstance(field, dict) and field.get("type") == "encounter"

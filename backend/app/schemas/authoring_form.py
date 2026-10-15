@@ -120,10 +120,19 @@ class ReopenAuthoringFormRequest(BaseModel):
     version_id: FileId
 
 
+class CheckScopeOverride(BaseModel):
+    model_config = {'extra': 'forbid'}
+    scope_text: str = Field(min_length=1)
+    scope_mode: Literal['each', 'group']
+    requires: str | None = None
+    tools: list[str] = Field(default_factory=list)
+
+
 class PrepareAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)
     retry_checks: bool = False
+    scope_overrides: dict[str, CheckScopeOverride] | None = None
     no_concern_reference_check_ids: list[str] | None = Field(default=None, max_length=100)
 
 

@@ -220,7 +220,10 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
         content["route"]["batch_proof"]["quote"] = inherited_text(child)
         content["route"]["batch_proof"]["surface"] = "encounter_batch_summary_v1"
     if paired_table and table_checks is not None:
-        content['table_checks'] = table_check_declaration(table_checks)['checks']
+        from app.services.check_runner.contract import authoring_enabled, legacy_checks
+        content['table_checks'] = (scoped_table_checks(table_checks, source_text=raw_text)[0]
+            if authoring_enabled() and any('scope_text' in c for c in table_checks)
+            else table_check_declaration(legacy_checks(table_checks))['checks'])
         content['notices'].append('逐项检查清单按你的要求整理；请核对、修改后确认，未写明的专业标准不会补入。')
     content["content_hash"] = digest({k: v for k, v in content.items() if k != "confirmation"})
     return content
@@ -357,16 +360,19 @@ def build_table_reviewer_candidate(session):
     """One ordinary host-tool Skill; the V2 batch uses this same published version."""
     assert_confirmed(session)
     brief = session['brief']
+    from app.services.check_runner.contract import authoring_enabled, legacy_checks
+    runner = authoring_enabled() and any('scope_text' in c for c in brief.get('table_checks', []))
     return dict(object_type='skill', display_name='表格单对象审核',
         description='审核一个表格对象；发布后自动准备逐对象调用此版本的表格批量草稿。',
         skill_spec=dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1',
             input_schema=dict(source='prompt_editor', fields=[dict(key='input', label='一个审核对象的文字', type='text', required=True)]),
-            output_schema=dict(source='prompt_editor', fields=[], result_contract=table_check_declaration(brief.get('table_checks'))),
+            output_schema=dict(source='prompt_editor', fields=[], result_contract=(check_runner_declaration(brief.get('table_checks')) if runner else table_check_declaration(legacy_checks(brief.get('table_checks'))))),
             system_prompt='每次只审核输入的一个对象，严格按用户已确认的要求逐项审核，不补充专业标准。'
                 '需要资料依据时检索已绑定资料；无实际返回依据或不能判断时写需人工。'
                 '按宿主交付的对象ID与检查项ID，用append_table_rows逐项提交结论代码、说明和原文引用。'
                 '未见问题和不适用须该对象原文；问题须对象与资料原文。最后仅输出{"complete":true}。'
                 + retained_block(brief),
+            **({'check_runner': {'version': 1}} if runner else {}),
             evidence_required=True, tool_runtime_tools=['search_skill_kb','read_skill_kb_section'],
             bundle_files=[dict(path='references/method.md', content=retained_block(brief))]),
         resources=deepcopy(session.get('resources') or []), environment_requirements=[], open_questions=[])
@@ -446,9 +452,14 @@ def choice_errors(brief, candidate):
         if needs_runtime_input and not any(f.get("type") == required_type and f.get("required") for f in fields):
             errors.append("brief_input_not_connected")
         kind = ((spec.get("output_schema") or {}).get("result_contract") or {}).get("kind")
-        if paired_table and ((spec.get('output_schema') or {}).get('result_contract') or {}).get('checks') != table_check_declaration(brief.get('table_checks'))['checks']:
-            errors.append('brief_check_items_changed')
-        if kind != ('json' if document_table_choices(ch) else 'table_review_report' if paired_table else {"report": "patient_record_report"}.get(ch["result"], ch["result"])):
+        from app.services.check_runner.contract import is_marker
+        runner = paired_table and is_marker(spec.get('check_runner'))
+        if paired_table:
+            actual = (spec.get('output_schema') or {}).get('result_contract') or {}
+            expected = check_runner_declaration(brief.get('table_checks')) if runner else table_check_declaration(brief.get('table_checks'))
+            if any(actual.get(k) != expected.get(k) for k in (('scopes', 'checks', 'kind') if runner else ('checks',))):
+                errors.append('brief_check_items_changed')
+        if kind != ('json' if document_table_choices(ch) else 'check_runner_report' if runner else 'table_review_report' if paired_table else {"report": "patient_record_report"}.get(ch["result"], ch["result"])):
             errors.append("brief_result_not_connected")
         if document_table_choices(ch) and ((spec.get('output_schema') or {}).get('result_contract') or {}).get('export_formats') != ['xlsx']:
             errors.append('brief_result_not_connected')
@@ -602,3 +613,48 @@ def table_check_declaration(checks):
             scope_basis_roles=['object_original'],no_concern_basis_roles=check.get('no_concern_basis_roles',['object_original'])))
     return validate_declaration(dict(kind='table_review_report',description='逐项审核结论和原文依据',
         schema_version=SCHEMA,object_collection='table_objects',checks=normalized,export_formats=['xlsx']))
+
+
+def scoped_table_checks(checks, *, source_text=None):
+    """Assign scope identities and dependencies once; preserve explicit cancellation."""
+    from app.services.check_runner.contract import validate_contract
+    if not checks:
+        raise ValueError('请先核对并确认逐项检查清单')
+    rows, scopes, by_text = deepcopy(checks), [], {}
+    for check in rows:
+        text, mode = check.get('scope_text', '每组'), check.get('scope_mode', 'group')
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError('check_runner_scope_invalid')
+        key = ''.join(text.split())
+        if key not in by_text:
+            scope = dict(scope_id=f'scope_{len(scopes) + 1}', text=text, mode=mode, requires=None)
+            by_text[key] = scope
+            scopes.append(scope)
+        scope = by_text[key]
+        if scope['mode'] != mode:
+            raise ValueError('check_runner_scope_invalid')
+        check.update(scope_id=scope['scope_id'], scope_text=text, scope_mode=mode, tools=check.get('tools', []))
+    each = [s for s in scopes if s['mode'] == 'each']
+    for scope in scopes:
+        members = [c for c in rows if c['scope_id'] == scope['scope_id']]
+        explicit = {c['requires'] for c in members if 'requires' in c}
+        if len(explicit) > 1:
+            raise ValueError('check_runner_scope_invalid')
+        if explicit:
+            scope['requires'] = explicit.pop()
+        elif scope['mode'] == 'group':
+            text = ''.join(scope['text'].split())
+            matches = [s for s in each if re.sub(r'^每(?:个|条|项)', '', ''.join(s['text'].split())) in text]
+            scope['requires'] = (matches[0]['scope_id'] if len(matches) == 1 else
+                                 each[0]['scope_id'] if len(each) == 1 else None)
+        for c in members:
+            c['requires'] = scope['requires']
+    contract = validate_contract(dict(schema_version='check_runner/v1', kind='check_runner_report', scopes=scopes,
+        checks=[dict(check_id=c['check_id'], label=c['label'], instruction=c['instruction'], source_quote=c['source_quote'],
+            scope_id=c['scope_id'], tools=c['tools'], no_concern_requires_basis=c.get('no_concern_requires_basis',
+                'reference_original' in c.get('no_concern_basis_roles', []))) for c in rows], export_formats=['xlsx']), source_text=source_text)
+    return rows, contract
+
+
+def check_runner_declaration(checks, *, source_text=None):
+    return scoped_table_checks(checks, source_text=source_text)[1]

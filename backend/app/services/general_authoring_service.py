@@ -53,7 +53,7 @@ def _new_deep_agent_policy(spec: dict[str, Any]) -> dict[str, Any]:
     contract = (spec.get("output_schema") or {}).get("result_contract") or {}
     policy = {
         "sandbox_image": "skill-runtime:latest",
-        "allow_code_execution": spec.get("execution_protocol") != "tool_runtime_v1" or contract.get("kind") not in {"text", "json", "table_review_report"},
+        "allow_code_execution": spec.get("execution_protocol") != "tool_runtime_v1" or contract.get("kind") not in {"text", "json", "table_review_report", "check_runner_report"},
         "allowed_paths": ["/input", "/work", "/output"],
         "network_enabled": False,
     }
@@ -770,6 +770,10 @@ def _draft_skill_config(draft):
     config = {k:spec[k] for k in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format") if spec.get(k)}
     config.update({k:spec[k] for k in CONTENT_FIELDS if k in spec})
     contract = (spec.get('output_schema') or {}).get('result_contract') or {}
+    if spec.get('check_runner') is not None or contract.get('schema_version') == 'check_runner/v1':
+        from app.services.check_runner.contract import declaration
+        config['check_runner'] = spec.get('check_runner')
+        declaration(dict(spec, skill_config=config))
     if contract.get('schema_version') == 'check_items/v1':
         from app.services.check_items_contract import validate_declaration, TABLE_MARKER, MARKER, PER_OBJECT_MARKER
         validate_declaration(contract)
@@ -1313,9 +1317,10 @@ def _revise_deep_agent_skill(
     skill_id = str(base["skill_id"])
     meta = _authoring_meta(draft)
     contract = (spec.get("output_schema") or {}).get("result_contract") or {}
-    if (contract.get("schema_version") == "check_items/v1"
+    if ((contract.get("schema_version") == "check_items/v1"
             and contract.get("kind") == "table_review_report"
-            and contract.get("object_collection") == "table_objects"):
+            and contract.get("object_collection") == "table_objects")
+            or (spec.get("check_runner") == {"version": 1} and contract.get("schema_version") == "check_runner/v1")):
         baseline = fetch_one(conn, """SELECT authoring_meta_json FROM skill_versions
             WHERE skill_id=%s AND skill_version_id=%s""", (skill_id, base["version_id"]))
         baseline_meta = loads_json((baseline or {}).get("authoring_meta_json"), {}) or {}
