@@ -348,6 +348,10 @@
   "说明书章节审查修复": [
     "tests.unit.test_label_section_review_fixes"
   ],
+  "说明书数据包与只读浏览": [
+    "tests.unit.test_check_runner_label_package",
+    "tests.unit.test_label_library_browse"
+  ],
   "AI批注真实模型输出安全分类与失败文案": [
     "tests.unit.test_annotation_output_diagnostics"
   ],

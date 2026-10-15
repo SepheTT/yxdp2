@@ -17,6 +17,7 @@ import FolderTree from "@/components/library/FolderTree";
 import DuplicateFileManagerDialog from "@/components/library/DuplicateFileManagerDialog";
 import FileTable from "@/components/library/FileTable";
 import FileDetailPanel from "@/components/library/FileDetailPanel";
+import LabelLibraryBrowser, { LabelLibraryTab, useLabelLibraryPackage } from "@/components/library/LabelLibraryBrowser";
 import { StorageIntegrityManagerDialog } from "@/components/library/StorageIntegrityManagerDialog";
 import UploadDialog from "@/components/library/UploadDialog";
 import { LibraryDocumentOrganizationDialog } from "@/components/document-distillation/LibraryDocumentOrganizationDialog";
@@ -52,6 +53,8 @@ export default function LibraryPage() {
   const { user } = useAuth();
   const canManage = user?.role === "admin" || user?.role === "member";
   const isAdmin = user?.role === "admin";
+  const labelPackage = useLabelLibraryPackage(canManage);
+  const [isLabelTab, setIsLabelTab] = useState(false);
   const [systemKbEnabled, setSystemKbEnabled] = useState(false);
   const [featureFlagsLoaded, setFeatureFlagsLoaded] = useState(false);
   const initialCategory = searchParams.get("category");
@@ -126,6 +129,7 @@ export default function LibraryPage() {
   useEffect(() => {
     const params = new URLSearchParams(searchParamString);
     const nextCategory = params.get("category");
+    setIsLabelTab(false);
     const nextScope = params.get("scope");
     setActiveCategory(
       nextCategory === "chat_attachments" || nextCategory === "ai_generated" || nextCategory === "system_knowledge_base"
@@ -496,8 +500,10 @@ export default function LibraryPage() {
           <div className="library-topbar-lead">
             <h1 className="library-topbar-title">资料库</h1>
             <Tabs
-              value={activeCategory}
+              value={isLabelTab ? "label_library" : activeCategory}
               onValueChange={(value) => {
+                setIsLabelTab(value === "label_library");
+                if (value === "label_library") { selectFile(null); return; }
                 fileEntryRequest.current += 1;
                 setFileEntryNotice(""); setFileEntryFailed(false);
                 setSelectedFolderId(null);
@@ -520,10 +526,11 @@ export default function LibraryPage() {
                 {systemKbEnabled ? (
                   <TabsTrigger value="system_knowledge_base">系统知识库</TabsTrigger>
                 ) : null}
+                <LabelLibraryTab info={labelPackage} />
               </TabsList>
             </Tabs>
           </div>
-          <div className="library-topbar-actions">
+          {!isLabelTab ? <div className="library-topbar-actions">
             <Button
               variant="outline"
               className="h-9 px-4"
@@ -560,12 +567,12 @@ export default function LibraryPage() {
                 上传文件
               </Button>
             ) : null}
-          </div>
+          </div> : null}
         </section>
 
         {fileEntryNotice ? <p role="status" className="text-sm text-muted-foreground">{fileEntryNotice}{fileEntryFailed ? <Button variant="link" size="sm" onClick={() => setFileEntryRetry((value) => value + 1)}>重试打开文件</Button> : null}</p> : null}
 
-        <div className={`library-page ${isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"}`.trim()}>
+        {isLabelTab && labelPackage?.available ? <LabelLibraryBrowser info={labelPackage} /> : <div className={`library-page ${isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"}`.trim()}>
           {(isMyFilesTab || isSystemKbTab) && !isCompact ? (
             <aside className="library-sidebar">
               <div className="library-pane-header">
@@ -662,9 +669,9 @@ export default function LibraryPage() {
               {detailPanel}
             </aside>
           )}
-        </div>
+        </div>}
 
-        {isCompact && (isMyFilesTab || isSystemKbTab) ? (
+        {!isLabelTab && isCompact && (isMyFilesTab || isSystemKbTab) ? (
           <Sheet open={directoryOpen} onOpenChange={setDirectoryOpen}>
             <SheetContent side="left">
               <SheetHeader><SheetTitle>目录导航</SheetTitle></SheetHeader>
@@ -684,7 +691,7 @@ export default function LibraryPage() {
           </Sheet>
         ) : null}
 
-        {canManage ? (
+        {canManage && !isLabelTab ? (
           <>
             {organizeFileId && selectedFile ? (
               <LibraryDocumentOrganizationDialog

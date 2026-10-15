@@ -55,6 +55,10 @@
   grid-template-columns: minmax(0, 1fr) 310px;
 }
 
+.library-page.label-library-page {
+  grid-template-columns: minmax(0, 1fr) minmax(400px, 46%);
+}
+
 .library-sidebar,
 .library-main,
 .library-detail {
