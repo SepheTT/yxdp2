@@ -207,6 +207,24 @@ class LabelQaSourceTests(unittest.TestCase):
         self.assertTrue(units)
         self.assertEqual({u['source_metadata']['match_level'] for u in units}, {'name'})
 
+    def test_section_that_defers_elsewhere_brings_the_referenced_section(self):
+        records = json.loads(self.source.read_text())['说明书']
+        records[0]['主表']['儿童用药'] = '请参见【用法用量】。'
+        records[0]['主表']['用法用量'] = '每日十毫升合成说明'
+        records[0]['章节条目'] = []
+        source = self.root / 'xref.json'; source.write_text(json.dumps({'说明书': records}, ensure_ascii=False))
+        out = self.root / 'xref-package'; build(source, out, package_version='test-xref')
+        with patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': str(out)}):
+            frozen = self.frozen('甲药片儿童用药要注意什么')
+            units, _ = self.read(frozen)
+            texts = [u['text'] for u in units]
+            self.assertIn('每日十毫升合成说明', texts)
+            for unit in units:  # the referenced section survives the same re-validation
+                self.service().revalidate_source(unit, snapshot=frozen['package_source'], actor='u')
+        from app.services import label_library
+        self.assertIn('用法用量', label_library.qa_sections('甲药儿童怎么用'))
+        self.assertEqual(label_library.section_references('详见【注意事项】，并参见【用法用量】'), ['注意事项', '用法用量'])
+
     def test_maximum_sections_drugs_and_chars(self):
         units, trace = self.read(self.frozen('甲药片和乙药注射液的剂量、儿童、禁忌、相互作用'))
         self.assertLessEqual(sum(len(u['text']) for u in units), 6000)
