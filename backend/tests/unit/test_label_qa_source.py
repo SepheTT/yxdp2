@@ -192,8 +192,7 @@ class LabelQaSourceTests(unittest.TestCase):
 
     def test_same_label_reached_by_name_and_ingredient_keeps_strongest_level(self):
         service = self.service()
-        with patch.object(service, 'normalize_query_drug_terms', return_value=['甲药']), \
-             patch.object(service, 'extract_drug_aliases_from_query', return_value=[]):
+        with patch.object(service, 'normalize_query_drug_terms', return_value=['甲药']):
             package = service.label_library.load()
             self.assertEqual(service.recognize_names('甲药片儿童怎么用', package), ['甲药片'])
         # A salt name differs from its ingredient name, so the ingredient reaches the same label one level weaker.
@@ -224,6 +223,21 @@ class LabelQaSourceTests(unittest.TestCase):
         from app.services import label_library
         self.assertIn('用法用量', label_library.qa_sections('甲药儿童怎么用'))
         self.assertEqual(label_library.section_references('详见【注意事项】，并参见【用法用量】'), ['注意事项', '用法用量'])
+
+    def test_recognizer_fragments_overlapping_library_names_or_led_by_conjunctions_are_ignored(self):
+        from app.retrieval.linearrag.medical_ner import MedicalEntity
+        service = self.service()
+        package = service.label_library.load()
+        question = '甲药片和乙药注射液能一起用吗'
+        hits = [MedicalEntity(text='片和', type='DRUG', start=2, end=4),       # overlaps 甲药片
+                MedicalEntity(text='和乙', type='DRUG', start=3, end=5),       # conjunction-led fragment
+                MedicalEntity(text='丙药', type='DRUG', start=13, end=15)]     # its own place: kept
+        seen = []
+        with patch.object(service, 'extract_entities', return_value=hits), \
+             patch.object(service, 'normalize_query_drug_terms', side_effect=lambda entities: seen.extend(e.text for e in entities) or [e.text for e in entities]):
+            names = service.recognize_names(question, package)
+        self.assertEqual(seen, ['丙药'])
+        self.assertEqual(names, ['甲药片', '乙药注射液', '丙药'])
 
     def test_maximum_sections_drugs_and_chars(self):
         units, trace = self.read(self.frozen('甲药片和乙药注射液的剂量、儿童、禁忌、相互作用'))
