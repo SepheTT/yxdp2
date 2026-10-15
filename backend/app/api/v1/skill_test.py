@@ -457,8 +457,10 @@ def _project_check_runner_trial_status(conn, skill_id, version_id, *, user_id):
         _, error = bound_run_read_access(conn, row['run_id'], user_id)
         if error:
             continue
+        # The owner's own run input lets a reload continue from the exact mapping that run confirmed.
+        mapping = loads_json(row.get('options_json'), {}).get('check_runner_trial', {}).get('mapping')
         stages[value['stage']] = dict(run_id=row['run_id'], stage=value['stage'],
-            created_at=row['created_at'], output_object=value)
+            created_at=row['created_at'], output_object=value, mapping=mapping)
         if len(stages) == 2:
             break
     status = 'fill' if 'fill' in stages else 'list' if 'list' in stages else None

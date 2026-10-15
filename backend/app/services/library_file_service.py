@@ -83,6 +83,7 @@ def library_file_base_where(
     folder_id: Optional[str] = None, q: Optional[str] = None,
     lifecycle_status: Optional[str] = None, storage_status: Optional[str] = None,
     hide_system_kb: bool = False, reference_documents_only: bool = False,
+    authoring_bindable_only: bool = False,
 ) -> tuple[list[str], list]:
     """Shared file predicates for picker folder counts and paginated lists.
 
@@ -98,6 +99,14 @@ def library_file_base_where(
     if reference_documents_only:
         from app.core.knowledge_reference_policy import reference_document_where
         where_clauses.append(reference_document_where('kd', 'f'))
+
+    if authoring_bindable_only:
+        # Readable is not bindable (e.g. an admin reads others' private files);
+        # authoring pickers offer exactly what resource binding accepts.
+        from app.services.general_authoring_service import bindable_file_where
+        bindable_sql, bindable_params = bindable_file_where(user_id=user_id, is_admin=is_admin)
+        where_clauses.append(bindable_sql)
+        params.extend(bindable_params)
 
     if scope in ("system", "user"):
         where_clauses.append("f.visibility_scope = %s")
@@ -188,6 +197,7 @@ def list_library_files(
     identity_state: Optional[str] = None,
     hide_system_kb: bool = False,
     reference_documents_only: bool = False,
+    authoring_bindable_only: bool = False,
     page: int = 1,
     page_size: int = 20,
 ) -> dict[str, Any]:
@@ -197,6 +207,7 @@ def list_library_files(
         folder_id=folder_id, q=q, lifecycle_status=lifecycle_status,
         storage_status=storage_status, hide_system_kb=hide_system_kb,
         reference_documents_only=reference_documents_only,
+        authoring_bindable_only=authoring_bindable_only,
     )
 
     if index_status:
@@ -286,6 +297,7 @@ def list_library_files(
             conn, user_id=user_id, is_admin=is_admin, category=category, scope=scope,
             folder_id=folder_id, q=q, lifecycle_status=lifecycle_status,
             storage_status=storage_status, hide_system_kb=hide_system_kb,
+            authoring_bindable_only=authoring_bindable_only,
         )
         other_clauses.extend(["kd.doc_type = 'other'", "f.source_channel = ANY(%s)"])
         other_params.append(list(REFERENCE_FILE_SOURCES))
