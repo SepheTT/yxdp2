@@ -126,7 +126,7 @@ class SupplementCellsTests(unittest.TestCase):
         self.assertEqual((result['c1', 'u1'].code, result['c1', 'u1'].origin), ('no_concern', 'supplement'))
         self.assertIsNone(result['c1', 'u1'].need)
         self.assertEqual(result['c2', 'u1'].code, 'no_concern')
-        self.assertEqual(self.stats, dict(triggered_cells=1, added_basis=1, changed_cells=1, rejudge_failed_calls=0))
+        self.assertEqual(self.stats, dict(triggered_cells=1, added_basis=1, changed_cells=1, rejudge_failed_calls=0, ref_followed=0, ref_added=0))
 
     def test_no_need_or_platform_gap_does_not_search(self):
         for fields in ({'need': ''}, {'need': '  '}, {'need': None}, {'need': 1},
@@ -138,7 +138,7 @@ class SupplementCellsTests(unittest.TestCase):
                 self.run_cells(model, search, expected=[('c1', 'u1')])
                 model.assert_called_once()
                 search.assert_not_called()
-                self.assertEqual(self.stats, dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0))
+                self.assertEqual(self.stats, dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0, ref_followed=0, ref_added=0))
         model = Mock(return_value={'cells': [{k: v for k, v in row().items() if k != 'need'}]})
         search = Mock()
         self.run_cells(model, search, expected=[('c1', 'u1')])
@@ -172,7 +172,7 @@ class SupplementCellsTests(unittest.TestCase):
                 self.assertEqual((result['c1', 'u1'].code, result['c1', 'u1'].origin), ('manual_required', 'model'))
                 self.assertEqual(len(self.basis), 1)
                 model.assert_called_once()
-                self.assertEqual(self.stats, dict(triggered_cells=1, added_basis=0, changed_cells=0, rejudge_failed_calls=0))
+                self.assertEqual(self.stats, dict(triggered_cells=1, added_basis=0, changed_cells=0, rejudge_failed_calls=0, ref_followed=0, ref_added=0))
 
     def test_rejudge_failure_invalid_or_missing_submission_preserves_original(self):
         for outcome in (OSError('unavailable'), None, {'cells': []}, {'cells': [row(conclusion_code='invalid')]}):
@@ -215,7 +215,7 @@ class SupplementCellsTests(unittest.TestCase):
         self.assertEqual(model.call_count, 2)
         self.assertEqual(search.call_args_list, [call('所需章节 名称甲', 3), call('另一章节 名称甲', 3)])
         self.assertEqual(result['c2', 'u1'].origin, 'model')
-        self.assertEqual(self.stats, dict(triggered_cells=2, added_basis=2, changed_cells=1, rejudge_failed_calls=0))
+        self.assertEqual(self.stats, dict(triggered_cells=2, added_basis=2, changed_cells=1, rejudge_failed_calls=0, ref_followed=0, ref_added=0))
 
     def test_one_failed_search_does_not_discard_another_need_result(self):
         model = Mock(side_effect=[{'cells': [row(), row('c2', need='另一章节')]},
@@ -226,7 +226,7 @@ class SupplementCellsTests(unittest.TestCase):
         self.assertEqual(model.call_count, 2)
         self.assertEqual(result['c1', 'u1'].origin, 'model')
         self.assertEqual(result['c2', 'u1'].origin, 'supplement')
-        self.assertEqual(self.stats, dict(triggered_cells=2, added_basis=1, changed_cells=1, rejudge_failed_calls=0))
+        self.assertEqual(self.stats, dict(triggered_cells=2, added_basis=1, changed_cells=1, rejudge_failed_calls=0, ref_followed=0, ref_added=0))
 
     def test_supplemented_report_round_trip_and_stats_validation(self):
         from backend.tests.unit.test_check_runner_report import sample
@@ -234,7 +234,7 @@ class SupplementCellsTests(unittest.TestCase):
         binding = value['binding']
         value['cells'][0]['origin'] = 'supplement'
         value['cells'][0]['need'] = '缺少章节'
-        value['completion']['supplement'] = dict(triggered_cells=1, added_basis=1, changed_cells=1, rejudge_failed_calls=0)
+        value['completion']['supplement'] = dict(triggered_cells=1, added_basis=1, changed_cells=1, rejudge_failed_calls=0, ref_followed=0, ref_added=0)
         report.validate_report(value, binding=binding)
         for bad in ({'triggered_cells': 0, 'added_basis': 1, 'changed_cells': 1, 'rejudge_failed_calls': 0},
                     {'triggered_cells': 1, 'added_basis': 0, 'changed_cells': 1, 'rejudge_failed_calls': 0},
@@ -265,7 +265,7 @@ class SupplementCellsTests(unittest.TestCase):
         self.assertEqual(result['status'], 'success')
         self.assertEqual(search.call_args_list, [call('检查一 名称甲', 4),
             call('核对名称 名称甲', 4), call('所需章节 名称甲', 3)])
-        self.assertEqual(value['completion']['supplement'], dict(triggered_cells=1, added_basis=1, changed_cells=1, rejudge_failed_calls=0))
+        self.assertEqual(value['completion']['supplement'], dict(triggered_cells=1, added_basis=1, changed_cells=1, rejudge_failed_calls=0, ref_followed=0, ref_added=0))
         self.assertEqual(value['cells'][0]['origin'], 'supplement')
         self.assertEqual(value['basis'][0]['source_ref'], 'new')
         self.assertEqual(projection.call_args.args[1], ['new'])
@@ -284,6 +284,6 @@ class SupplementCellsTests(unittest.TestCase):
         self.assertEqual(result['status'], 'success')
         self.assertEqual(result['output_object']['cells'][0]['code'], 'manual_required')
         self.assertEqual(result['output_object']['completion']['supplement'],
-                         dict(triggered_cells=1, added_basis=0, changed_cells=0, rejudge_failed_calls=0))
+                         dict(triggered_cells=1, added_basis=0, changed_cells=0, rejudge_failed_calls=0, ref_followed=0, ref_added=0))
         self.assertIn('check_runner_kb_search_error', result['warnings'])
         deps['cells_call'].assert_called_once()

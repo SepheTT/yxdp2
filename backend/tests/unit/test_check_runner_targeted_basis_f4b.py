@@ -91,7 +91,7 @@ class SupplementVisibilityTests(unittest.TestCase):
                         [('c1', 'u1'), ('c2', 'u1')], [], [], '规则', call=model,
                         kb_search=Mock(return_value=[source(text='private material text')]), supplement_stats=stats)
                 self.assertEqual(stats, dict(triggered_cells=2, added_basis=1, changed_cells=0,
-                                             rejudge_failed_calls=1))
+                                             rejudge_failed_calls=1, ref_followed=0, ref_added=0))
                 self.assertTrue(all(c.code == 'manual_required' and c.origin == 'model' for c in result.values()))
                 self.assertEqual(len(logs.records), 1)
                 self.assertIn('check_runner_supplement_rejudge_failed', logs.output[0])
@@ -115,7 +115,7 @@ class SupplementVisibilityTests(unittest.TestCase):
         self.assertEqual(value['basis_gaps']['truncated'], ['b1'])
         self.assertEqual(value['cells'][0]['basis_ids'], ['b2'])
         self.assertEqual(value['completion']['supplement'], dict(triggered_cells=1, added_basis=1,
-                                                                changed_cells=1, rejudge_failed_calls=0))
+                                                                changed_cells=1, rejudge_failed_calls=0, ref_followed=0, ref_added=0))
         report.validate_report(value, binding=value['binding'])
 
     def test_report_changed_cells_is_exact_and_counts_only_nonmanual_supplements(self):
@@ -128,7 +128,7 @@ class SupplementVisibilityTests(unittest.TestCase):
             value['verdict'] = ledger.group_verdict([cells.Cell('c1', 'u1', code)])
             expected = int(code != 'manual_required')
             value['completion']['supplement'] = dict(triggered_cells=1, added_basis=1,
-                changed_cells=expected, rejudge_failed_calls=0)
+                changed_cells=expected, rejudge_failed_calls=0, ref_followed=0, ref_added=0)
             report.validate_report(value, binding=value['binding'])
             value['completion']['supplement']['changed_cells'] = 1 - expected
             with self.assertRaisesRegex(ValueError, 'accounting_invalid'):
@@ -136,7 +136,7 @@ class SupplementVisibilityTests(unittest.TestCase):
 
     def test_report_validates_rejudge_failure_count(self):
         value = sample()
-        stats = dict(triggered_cells=1, added_basis=1, changed_cells=0, rejudge_failed_calls=1)
+        stats = dict(triggered_cells=1, added_basis=1, changed_cells=0, rejudge_failed_calls=1, ref_followed=0, ref_added=0)
         value['completion']['supplement'] = stats
         report.validate_report(value, binding=value['binding'])
         for invalid in (-1, True, 2, '1'):

@@ -253,9 +253,13 @@ def _validate(value, binding):
     completion = ledger.completion(cells, coverage)
     if 'supplement' in value['completion']:
         stats = value['completion']['supplement']
-        if (not isinstance(stats, dict) or set(stats) != {
-                'triggered_cells', 'added_basis', 'changed_cells', 'rejudge_failed_calls'}
+        required = {'triggered_cells', 'added_basis', 'changed_cells', 'rejudge_failed_calls'}
+        if (not isinstance(stats, dict) or set(stats) not in (
+                required, required | {'ref_followed', 'ref_added'})
                 or any(type(v) is not int or v < 0 for v in stats.values())
+                or stats.get('ref_added', 0) > stats['added_basis']
+                or stats.get('ref_added', 0) > stats.get('ref_followed', 0) * 6
+                or stats.get('ref_followed', 0) and not stats['triggered_cells']
                 or stats['changed_cells'] != sum(c.origin == 'supplement' and c.code != 'manual_required' for c in cells)
                 or sum(c.origin == 'supplement' for c in cells) > stats['triggered_cells']
                 or stats['triggered_cells'] > len(cells) or stats['added_basis'] > len(basis_ids)

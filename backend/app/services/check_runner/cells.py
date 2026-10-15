@@ -31,7 +31,8 @@ SYSTEM = (
     '其余状态的记录不能单独支撑问题。'
     '作者要求“未见问题也须引资料”的检查项，“未见可疑”必须引至少一个依据编号。'
     '拿不准写“需人工”并说缺什么；不加入能力原文没有的要求。\n'
-    '只有因为资料不足而判“需人工”时，才填写可选 need，用一句话说明还缺哪段资料才能判断；'
+    '只有因为资料不足而判“需人工”时，才填写可选 need，一句话写清要查的对象'
+    '（名称、剂型、条目名等）和方面；不必写文档标题；'
     '其他情况不填 need。\n'
     '结论代码：' + '；'.join(f'{code}={LABELS[code]}' for code in CODES)
     + '。只通过 submit_cells 工具提交。'
@@ -48,7 +49,7 @@ TOOL = {'type': 'function', 'function': {
                 'target_id': {'type': 'string'},
                 'conclusion_code': {'type': 'string', 'enum': list(CODES)},
                 'explanation': {'type': 'string'},
-                'need': {'type': 'string', 'description': '仅资料不足而需人工时，一句话说明缺少的资料。'},
+                'need': {'type': 'string', 'description': '仅资料不足而需人工时，一句话写清要查的对象（名称、剂型、条目名等）和方面；不必写文档标题。'},
                 'unit_ids': {'type': 'array', 'items': {'type': 'string'}},
                 'basis_ids': {'type': 'array', 'items': {'type': 'string'}},
                 'pair_ids': {'type': 'array', 'items': {'type': 'string'}},
@@ -151,8 +152,9 @@ def _validate_sources(cell, check, unit_ids, basis_ids, pairs):
 
 def run_group(group, units, check_items, scopes, decisions, expected, basis, pairs,
               rule_text, *, call, kb_search=None, tool_bindings=None, supplement_stats=None,
-              basis_gaps=None) -> dict[tuple, Cell]:
-    stats = dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0)
+              basis_gaps=None, warnings=None) -> dict[tuple, Cell]:
+    stats = dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0,
+                 ref_followed=0, ref_added=0)
     if supplement_stats is not None:
         supplement_stats.update(stats)
     if not expected:
@@ -187,10 +189,12 @@ def run_group(group, units, check_items, scopes, decisions, expected, basis, pai
     if pending and kb_search is not None:
         from app.services.check_runner import basis as basis_service
         stats['triggered_cells'] = len(pending)
-        queries = [(key[0], key[1], accepted[key].need + ' ' + basis_service.identification_name(
-            key[1], units, [group], check_items, tool_bindings or {})) for key in pending]
+        queries = [(key[0], key[1], ' '.join(part for part in (
+            re.sub(r'《[^》]*》', '', accepted[key].need).strip(),
+            basis_service.declared_identification_name(
+                key[1], units, [group], check_items, tool_bindings or {})) if part)) for key in pending]
         added = basis_service.supplement(queries, basis, kb_search,
-                                        truncated_ids=(basis_gaps or {}).get('truncated', ()))
+            truncated_ids=(basis_gaps or {}).get('truncated', ()), ref_stats=stats, warnings=warnings)
         stats['added_basis'] = len(added)
         if added:
             basis.extend(added)

@@ -648,6 +648,7 @@
   "检查器定向检索与一次资料补查": [
     "tests.unit.test_check_runner_targeted_basis",
     "tests.unit.test_check_runner_targeted_basis_f4b",
+    "tests.unit.test_check_runner_supplement_table_refs",
     "tests.unit.test_check_runner_basis",
     "tests.unit.test_check_runner_cells",
     "tests.unit.test_check_runner_ledger",

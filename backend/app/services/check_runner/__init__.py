@@ -90,7 +90,8 @@ def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, dep
     decisions = scope.resolve(units, scopes, rule_text, call=scope_call)
     expected = ledger.expected_cells(checks, scopes, units, [group], decisions)
     basis_items, basis_gaps, pairs, package, accepted = [], {}, [], None, {}
-    supplement_stats = dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0)
+    supplement_stats = dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0,
+                            ref_followed=0, ref_added=0)
     registry = None
     if expected:
         check()
@@ -130,13 +131,13 @@ def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, dep
         kb_search = _safe_call(kb_search, warnings, 'kb_search', [])
         basis_items, basis_gaps = basis.collect(targets=expected, units=units, groups=[group], check_items=checks,
             tool_bindings=bindings, tool_options=config.get('tool_options', {}), providers=providers,
-            kb_search=kb_search)
+            kb_search=kb_search, warnings=warnings)
         check()
         emit('check_runner_cells', 'running', '正在逐项检查')
         cell_call = deps.get('cells_call') or cells.model_call(host_conn, source_context=context, should_continue=should_continue)
         accepted = cells.run_group(group, units, checks, scopes, decisions, expected, basis_items, pairs, rule_text,
             call=cell_call, kb_search=kb_search, tool_bindings=bindings, supplement_stats=supplement_stats,
-            basis_gaps=basis_gaps)
+            basis_gaps=basis_gaps, warnings=warnings)
     if deps.get('revalidate') is not None and deps['revalidate']() != obj:
         raise ValueError('check_runner_input_changed')
     binding = report.binding_for(run_id=run_id, version_id=version_meta['skill_version_id'], obj=obj)

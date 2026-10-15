@@ -55,7 +55,7 @@ class CollectTests(unittest.TestCase):
         self.assertEqual([r.basis_id for r in rows], ['b1', 'b2'])
         self.assertTrue(all(isinstance(row, BasisItem) for row in rows))
         self.assertEqual(asdict(rows[0]), dict(basis_id='b1', kind='guideline', **result()))
-        self.assertEqual(gaps, dict(module_missing={}, no_guideline=[], truncated=[]))
+        self.assertEqual(gaps, dict(module_missing={}, no_guideline=[], truncated=[], ref_followed=0, ref_added=0))
 
     def test_deduplicates_across_targets_checks_and_modules_with_continuous_ids(self):
         self.checks[0] = CheckItem('c1', '检查一', '核对', 's1', ('drug_label',))
@@ -98,7 +98,7 @@ class CollectTests(unittest.TestCase):
             providers={'drug_label': Mock(return_value=dict(results=[], reason_codes=['not_found']))})
         self.assertEqual(rows, [])
         self.assertEqual(gaps, dict(module_missing={'drug_label': {'u1': ['not_found'], 'u2': ['not_found']}},
-                                   no_guideline=['c1', 'c2'], truncated=[]))
+                                   no_guideline=['c1', 'c2'], truncated=[], ref_followed=0, ref_added=0))
 
     def test_one_missed_target_does_not_mark_check_with_another_hit_as_missing(self):
         rows, gaps = self.collect(targets=[('c1', 'u1'), ('c1', 'u2')],
@@ -138,7 +138,7 @@ class CollectTests(unittest.TestCase):
         self.checks[0] = CheckItem('c1', '检查一', '核对', 's1', ('drug_label',))
         rows, gaps = self.collect(providers={'drug_label': Mock(return_value=dict(results=[result()], reason_codes=[]))})
         self.assertEqual([r.kind for r in rows], ['label'])
-        self.assertEqual(gaps, dict(module_missing={}, no_guideline=['c1'], truncated=[]))
+        self.assertEqual(gaps, dict(module_missing={}, no_guideline=['c1'], truncated=[], ref_followed=0, ref_added=0))
 
     def test_budget_zero_and_invalid_budgets(self):
         rows, _ = self.collect(max_chars=0, kb_search=Mock(return_value=[result()]))
@@ -150,7 +150,7 @@ class CollectTests(unittest.TestCase):
     def test_empty_targets_do_no_work(self):
         search, provider = Mock(), Mock()
         rows, gaps = self.collect(targets=[], kb_search=search, providers={'drug_label': provider})
-        self.assertEqual((rows, gaps), ([], dict(module_missing={}, no_guideline=[], truncated=[])))
+        self.assertEqual((rows, gaps), ([], dict(module_missing={}, no_guideline=[], truncated=[], ref_followed=0, ref_added=0)))
         search.assert_not_called()
         provider.assert_not_called()
 
