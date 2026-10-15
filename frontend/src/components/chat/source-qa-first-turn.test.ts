@@ -14,7 +14,8 @@ for (const includeLabelLibrary of [true, false]) {
   assert.equal(handoff.contractVersion, 2);
   assert.equal(handoff.includeLabelLibrary, includeLabelLibrary);
   assert.equal(pendingFirstTurnRequestBody(handoff).include_label_library, includeLabelLibrary);
-  for (const task of [{sourceQaMode: 'enhanced' as const}, {requestedSkillId: 'skill'},
+  assert.equal(pendingFirstTurnRequestBody({...handoff, sourceQaMode: 'enhanced'}).include_label_library, includeLabelLibrary);
+  for (const task of [{requestedSkillId: 'skill'},
     {files: [{fileId: 'upload', displayName: '附件'}]}, {sourceQaMode: undefined}]) {
     assert.equal('include_label_library' in pendingFirstTurnRequestBody({...handoff, ...task}), false);
   }

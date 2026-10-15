@@ -239,7 +239,7 @@ export function NewTaskComposer() {
       content: input,
       answerMode,
       ...(sourceQaEnabled ? {sourceQaMode: requestedSkillId || readyFiles.length ? "enhanced" as const : sourceQaMode} : {}),
-      ...(sourceQaEnabled && sourceQaMode === "source_qa" && !requestedSkillId && !readyFiles.length
+      ...(sourceQaEnabled && !requestedSkillId && !readyFiles.length
         ? {includeLabelLibrary: includeLibrary} : {}),
       selectedDocumentIds,
       selectedCollectionIds: [],
