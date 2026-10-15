@@ -13,7 +13,7 @@ export function SourceQaModeControl({mode, onChange, disabled=false, taskReason,
           <option value="source_qa">资料问答</option><option value="enhanced">增强核验</option>
         </select><span className="text-xs text-muted-foreground">对下一次请求生效</span>
       </div>
-      {mode === "source_qa" && libraryAvailable && <label className="mt-2 flex items-center gap-2">
+      {libraryAvailable && <label className="mt-2 flex items-center gap-2">
         <input type="checkbox" checked={includeLibrary} disabled={disabled} onChange={e => onLibraryChange?.(e.target.checked)} />
         药品说明书库
       </label>}

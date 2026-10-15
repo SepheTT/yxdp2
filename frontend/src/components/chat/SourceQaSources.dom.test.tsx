@@ -59,7 +59,7 @@ async function main() {
   cleanup();
   render(<SourceQaModeControl mode="enhanced" onChange={() => {}} libraryAvailable
     includeLibrary onLibraryChange={() => {}} />);
-  assert.equal(screen.queryByRole("checkbox", {name: "药品说明书库"}), null);
+  assert.equal((screen.getByRole("checkbox", {name: "药品说明书库"}) as HTMLInputElement).checked, true);
   cleanup();
   const labelSource = {title: "甲药片（某甲公司，H00000001）", locator: "【儿童用药】 · 第 1 条",
     source_type: "label_package", match_label: "通用名一致，规格未对上或未提供",

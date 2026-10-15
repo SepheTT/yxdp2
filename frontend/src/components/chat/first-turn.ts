@@ -219,7 +219,8 @@ export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChat
     client_message_id: pending.submissionId,
     ...(pending.sourceQaMode ? {source_qa_mode: pending.requestedSkillId || pending.files.length ? "enhanced" as const : pending.sourceQaMode} : {}),
   };
-  if (body.source_qa_mode === "source_qa" && pending.includeLabelLibrary !== undefined) {
+  // Both answer modes use the label library; a skill or attached files make it a task, where the option does not apply.
+  if (pending.sourceQaMode && !pending.requestedSkillId && !pending.files.length && pending.includeLabelLibrary !== undefined) {
     body.include_label_library = pending.includeLabelLibrary;
   }
   const fileIds = pending.files.map((file) => file.fileId);

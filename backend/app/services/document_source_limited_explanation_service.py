@@ -178,7 +178,7 @@ def model_evidence_unit_view(unit: dict[str, Any]) -> dict[str, Any]:
     result = {key: copy.deepcopy(unit[key]) for key in (
         "unit_ref", "document_ref", "document_id", "document_title", "document_version",
         "usage", "evidence_role", "page_no", "locator", "source_type", "text", "evidence_recognition",
-        "reading_status", "section_context",
+        "reading_status", "section_context", "source_metadata",
     ) if key in unit}
     if not isinstance(result.get("text"), str) or not result.get("unit_ref"):
         raise ValueError("limited_explanation_model_view_invalid")
@@ -325,8 +325,9 @@ def _is_structured_medical_context(context: dict[str, Any]) -> bool:
 
 
 def _source_rows(document: dict[str, Any] | None, excerpts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from app.services.supplemental_answer_source_service import owns, source_row
     return [
-        {
+        source_row(item) if owns(item) else {
             "source_ref": item["source_ref"],
             "document_id": (item.get("document") or document)["document_id"],
             "document_title": (item.get("document") or document)["document_title"],
@@ -902,6 +903,7 @@ def build_isolated_review_context(
                    if tool_contract_version in {"default-agent-controlled-excerpt-tool/v21", DECISION_REVIEW_TOOL_VERSION} and unit.get("reading_status") == "group_not_fully_read" else {}),
                 **({"reading_group": copy.deepcopy(unit["reading_group"]), "reading_group_chunk_id": unit["chunk_id"]}
                    if tool_contract_version in {"default-agent-controlled-excerpt-tool/v21", DECISION_REVIEW_TOOL_VERSION} and unit.get("reading_group") is not None else {}),
+                **({"source_metadata": checked["source_metadata"]} if "source_metadata" in checked else {}),
                 **({"source_type": checked["source_type"]} if "source_type" in checked else {}),
                 **({"structural_ref": checked["structural_ref"]} if "structural_ref" in checked else {}),
                 **({"evidence_recognition": checked["evidence_recognition"]} if "evidence_recognition" in checked else {}),

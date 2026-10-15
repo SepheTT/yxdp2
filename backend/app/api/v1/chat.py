@@ -4220,6 +4220,25 @@ def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
                 **(public_metadata(source) if source.get('source_type') == 'label_package' else {})}
 
 
+@router.get("/sessions/{session_id}/messages/{message_id}/evidence-sources/{source_ref}")
+def api_get_supplemental_evidence_source(
+    session_id: str,
+    message_id: str,
+    source_ref: str,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    from app.services.supplemental_answer_source_service import load_published_source
+    with get_conn() as conn:
+        _require_session_owner(conn, session_id, current_user.user_id)
+        try:
+            return load_published_source(conn, session_id=session_id, message_id=message_id,
+                source_ref=source_ref, actor=current_user.user_id)
+        except ValueError as exc:
+            code = str(exc)
+            status = 403 if code == 'reading_permission_denied' else 404 if code == 'independent_source_not_found' else 409
+            raise HTTPException(status, code) from exc
+
+
 @router.post("/sessions/{session_id}/fast-answer")
 async def api_fast_answer(
     session_id: str,
@@ -4670,6 +4689,8 @@ async def api_send_message(
                             else {}
                         ),
                     }
+                    if req.include_label_library is not None:
+                        kb_scope['include_label_library'] = req.include_label_library
                     dispatch_context = {
                         "caller_role": _user_role,
                         "runtime_file_ids": list(runtime_upload_ids) + list(runtime_ref_ids),
@@ -4680,7 +4701,7 @@ async def api_send_message(
                         if structured_target:
                             raise HTTPException(409, "当前会话限定为文档问答，无法执行所选能力；请在普通聊天中使用该能力。")
                         dispatch_context.pop("structured_skill_target", None)
-                        dispatch_context["kb_scope"] = {"doc_ids": [pinned_document_context["source_document_id"]]}
+                        dispatch_context["kb_scope"] = {**kb_scope, "doc_ids": [pinned_document_context["source_document_id"]]}
                         dispatch_context["document_composable_context"] = pinned_document_context
                     from app.services.agent_controlled_excerpt_contract_service import (
                         load_controlled_publication_contract,
