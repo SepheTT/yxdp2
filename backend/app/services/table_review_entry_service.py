@@ -185,10 +185,10 @@ def inspect_table(path, sheet=None, *, generic=False, confirmed_header_rows=None
         if book: book.close()
 
 
-def preview(conn, *, file_id, mapping, user_id, generic=False):
+def preview(conn, *, file_id, mapping, user_id, generic=False, tool_definitions=None):
     if generic:
         from app.services.user_table_review import read_material
-        material=read_material(conn,{'file':file_id,'mapping':json.dumps(mapping)},user_id)
+        material=read_material(conn,{'file':file_id,'mapping':json.dumps(mapping)},user_id,tool_definitions=tool_definitions)
         stats=material['structure_preview']
         return {'counts':stats,'ready':1<=stats['objects']<=60,'material_hash':table.digest(material),
             'samples':[{'rows':o['row_indices'],'fields':{'分组键':o['group_key'] or ''},'gaps':o['gaps'],'medications':[], 'object_rows':o['rows']} for o in material['objects']]}
