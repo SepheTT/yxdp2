@@ -9042,6 +9042,7 @@ export type ChatModel = {
 export type ChatModelCatalog = {
   source_qa_enabled?: boolean;
   source_qa_default_enabled?: boolean;
+  label_library_qa_available?: boolean;
   runtime_kind: "legacy" | "pi_v1";
   selection_locked: boolean;
   models: ChatModel[];

@@ -4900,12 +4900,16 @@ def api_list_models(
     current_user: CurrentUser = Depends(get_current_user),
 ):
     from app.services.agent_runtime_chat_adapter import AgentChatAdapterError, model_catalog
+    from app.services.label_qa_source_service import availability as package_availability
 
     try:
         with get_conn() as conn:
+            settings = get_settings()
+            source_qa_enabled = source_qa_enabled_for_user(settings, current_user.user_id)
             return {**model_catalog(conn, user_id=current_user.user_id, session_id=session_id),
-                "source_qa_enabled": source_qa_enabled_for_user(get_settings(), current_user.user_id),
-                "source_qa_default_enabled": source_qa_enabled_for_user(get_settings(), current_user.user_id) and get_settings().source_qa_default_enabled}
+                "source_qa_enabled": source_qa_enabled,
+                "source_qa_default_enabled": source_qa_enabled and settings.source_qa_default_enabled,
+                "label_library_qa_available": package_availability()['available'] if source_qa_enabled else False}
     except AgentChatAdapterError as exc:
         raise HTTPException(exc.status_code, exc.code) from exc
 

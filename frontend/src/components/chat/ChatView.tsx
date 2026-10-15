@@ -758,8 +758,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     }
     return latestKbFastAnswerScope(initialMessages);
   });
-  const [includeLabelLibrary, setIncludeLabelLibrary] = useState<boolean | undefined>();
-  useEffect(() => { setIncludeLabelLibrary(undefined); }, [sessionId]);
+  const [includeLabelLibrary, setIncludeLabelLibrary] = useState<boolean | undefined>(initialSubmission?.includeLabelLibrary);
+  useEffect(() => { setIncludeLabelLibrary(initialSubmission?.includeLabelLibrary); }, [sessionId]);
   // Referenced library files — persist across messages until user removes them
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>(() => (
     initialSubmission?.referencedFiles.map((file) => ({
