@@ -211,6 +211,14 @@ def declaration(run):
     # automatic lookup block. The frozen version marker owns this capability.
     if frozen.get('record_reading_contract') in ('skill_loop_v1', 'bound_document_v1', 'bound_document_items_v1', 'bound_document_items_per_object_v1'):
         return {**plan, 'medication_kb_lookup': True}
+    if snap.get('_check_runner_contract') is not None:
+        from app.services.check_runner.contract import validate_contract
+        try:
+            contract = validate_contract(snap['_check_runner_contract'])
+        except ValueError:
+            return plan
+        if any('drug_label' in check['tools'] for check in contract['checks']):
+            return {**plan, 'medication_kb_lookup': True}
     return plan
 
 

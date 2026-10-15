@@ -450,6 +450,10 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
     if packet_snapshot is not None:
         from app.services.per_check_packet_contract import public_packet_snapshot
         snapshot['packet_execution'] = public_packet_snapshot(packet_snapshot)
+    from app.services.check_runner.contract import declaration as check_runner_declaration
+    check_runner_contract = check_runner_declaration(version)
+    if check_runner_contract is not None:
+        snapshot['_check_runner_contract'] = check_runner_contract
     return {key: value for key, value in snapshot.items() if value is not None}
 
 
