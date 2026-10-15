@@ -20,6 +20,9 @@ def label(value):
 
 
 def render_workbook(projection):
+    if projection.get('check_runner_summary') is not None or any(
+            (i.get('result') or {}).get('check_runner_report') for i in projection['items']):
+        return render_check_runner_workbook(projection)
     from app.services.table_review_export_service import _manual_reasons, _basis_check, _basis_text
     from app.services.check_items_contract import LABELS
     from app.services.runtime_limits import stop_label
@@ -122,3 +125,58 @@ def render_workbook(projection):
         if sheet.max_row == 1:
             book.remove(sheet)
     return finish_workbook(book, last_sheet='技术明细')
+
+
+def render_check_runner_workbook(projection):
+    from app.services.check_runner.report import basis_gap_details, source_matches
+    from app.services.check_runner.tools import REGISTRY
+    book = Workbook()
+    results = book.active; results.title = '检查结果'
+    checklist = book.create_sheet('核查清单')
+    declarations = {c['check_id']: c['label'] for c in projection.get('check_runner_checks', [])}
+    for item in projection['items']:
+        value = (item.get('result') or {}).get('check_runner_report') or {}
+        declarations.update({c['check_id']: c['label'] for c in value.get('checks', [])})
+    append_row(results, ['对象', '原行', '总体结论', *declarations.values(), '执行状态', '未完成原因'])
+    append_row(checklist, ['对象', '检查项', '条目', '结论', '说明', '缺口', '原表行', '依据标题', '依据原文', '资料缺口'])
+    pair_sheets = {}
+    for item in projection['items']:
+        value = (item.get('result') or {}).get('check_runner_report') or {}
+        name = object_label(item)
+        cells = value.get('cells', [])
+        state = item.get('execution_status') or item.get('status')
+        missing = item.get('safe_reason') or ('尚未取得报告' if not value else
+            '部分检查未完成' if state == 'failed' or value.get('completion', {}).get('technical_incomplete') else '')
+        append_row(results, [name, '、'.join(map(str, item['row_indices'])), (item.get('result') or {}).get('verdict'),
+            *['\n'.join(f"{c['target_label']}：{c['code_label']}" for c in cells if c['check_id'] == key) for key in declarations],
+            EXECUTION_LABELS.get(state, '执行状态待核对'), missing])
+        checks = {c['check_id']: c['label'] for c in value.get('checks', [])}
+        units = {u['unit_id']: u for u in value.get('units', [])}
+        basis = {b['basis_id']: b for b in value.get('basis', [])}
+        gaps = basis_gap_details(value)
+        for cell in cells:
+            unit_ids = list(dict.fromkeys([cell['target_id'], *cell['unit_ids']]))
+            if cell['target_id'] not in units:
+                unit_ids = list(units)
+            originals = [u for key in unit_ids if (u := units.get(key)) is not None]
+            location = '\n'.join(f"{u['source']['sheet']} · 第{u['source']['row']}行：{u['text']}"
+                if source_matches(value, u, item.get('cell_refs')) else '原表行未对上，待人工核对' for u in originals)
+            selected = [basis[key] for key in cell['basis_ids'] if key in basis]
+            reasons = '\n'.join(f"{g['module_label']}：{g['reason_label']}" +
+                (f"（{g['reason_code']}）" if g['reason_label'] == '其他原因' else '')
+                for g in gaps if g['unit_id'] in unit_ids)
+            append_row(checklist, [name, checks[cell['check_id']], cell['target_label'], cell['code_label'],
+                cell['explanation'], cell.get('gap_label'), location,
+                '\n'.join(b['title'] for b in selected), '\n\n'.join(b['text'] for b in selected), reasons])
+        modules = value.get('pair_modules', []) or (['drug_interaction_db'] if value.get('pairs') else [])
+        for module in modules:
+            if module not in pair_sheets:
+                sheet = book.create_sheet(REGISTRY[module].label)
+                append_row(sheet, ['对象', '检查项', '条目一', '条目二', '状态', '分级', '机制原文', '来源与许可'])
+                pair_sheets[module] = sheet
+            for pair in value.get('pairs', []):
+                append_row(pair_sheets[module], [name, checks.get(pair['check_id']),
+                    units.get(pair['unit_a'], {}).get('text', pair['unit_a']),
+                    units.get(pair['unit_b'], {}).get('text', pair['unit_b']), pair['status_label'],
+                    pair['level_label'], pair.get('mechanism'), pair.get('source')])
+    return finish_workbook(book)

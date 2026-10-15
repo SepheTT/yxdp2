@@ -87,6 +87,7 @@ def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, dep
     decisions = scope.resolve(units, scopes, rule_text, call=scope_call)
     expected = ledger.expected_cells(checks, scopes, units, [group], decisions)
     basis_items, basis_gaps, pairs, package, accepted = [], {}, [], None, {}
+    registry = None
     if expected:
         check()
         from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
@@ -95,14 +96,13 @@ def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, dep
         if 'drug_interaction_db' in enabled_tools:
             package = deps['ddi_package'] if 'ddi_package' in deps else _safe_call(
                 deps.get('load_ddi_package', ddi.load), warnings, 'ddi_package', None)()
-            if package is not None:
-                by_scope = {s.scope_id: s for s in scopes}
-                name_of = lambda u: _tool_inputs(u, 'drug_interaction_db', bindings).get('name')
-                for c in checks:
-                    targets = [target for check_id, target in expected if check_id == c.check_id]
-                    if 'drug_interaction_db' in c.tools and targets:
-                        pairs.extend(ddi.pair_records(group, units, c,
-                            dict(mode=by_scope[c.scope_id].mode, unit_ids=targets), package, name_of=name_of))
+            by_scope = {s.scope_id: s for s in scopes}
+            name_of = lambda u: _tool_inputs(u, 'drug_interaction_db', bindings).get('name')
+            for c in checks:
+                targets = [target for check_id, target in expected if check_id == c.check_id]
+                if 'drug_interaction_db' in c.tools and targets:
+                    pairs.extend(ddi.pair_records(group, units, c,
+                        dict(mode=by_scope[c.scope_id].mode, unit_ids=targets), package, name_of=name_of))
         emit('check_runner_basis', 'running', '正在准备依据')
         if 'providers' in deps:
             providers = deps['providers']
@@ -138,7 +138,14 @@ def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, dep
         ddi_package=package.version if package is not None else None)
     report.validate_report(value, binding=binding)
     check()
-    result = submit_result(dict(status='success', output_object=value, warnings=warnings), version=version_meta,
+    trace = {}
+    if registry is not None:
+        from app.services.knowledge_source_projection_service import project_receipt_refs_with_usage
+        used = {key for cell in value['cells'] for key in cell['basis_ids']}
+        trace['knowledge_grounding'] = project_receipt_refs_with_usage(registry,
+            [b['source_ref'] for b in value['basis'] if b['basis_id'] in used], usage='formal_evidence')
+    result = submit_result(dict(status='success', output_object=value, warnings=warnings, trace=trace,
+        **({'knowledge_grounding': trace['knowledge_grounding']} if trace else {})), version=version_meta,
         original_input=deps.get('original_input', obj), run_id=run_id,
         check_runner_binding=binding, check_runner_object=obj)
     emit('check_runner_complete', result['status'], '检查结果已保存')

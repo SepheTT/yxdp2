@@ -18,6 +18,12 @@ LEVEL_LABEL = {
     'ingredient': '仅成分一致，非同一产品，仅供参考',
 }
 
+REASON_LABELS = {
+    'no_drug_label': '没找到这个药的说明书',
+    'label_package_unavailable': '说明书数据包未安装',
+    'section_heading_missing': '说明书缺所需章节',
+}
+
 
 def _approval_number(value):
     number = re.sub(r'\s+', '', value).upper()

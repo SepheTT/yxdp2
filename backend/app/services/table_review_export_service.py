@@ -15,6 +15,13 @@ STATUS_LABELS = {'skipped': '无PPI跳过', 'technical_failures': '技术失败'
 
 
 def workbook_bytes(projection):
+    if projection.get('schema_version') == 'check_runner/v1' and projection.get('kind') == 'object':
+        from app.services.user_table_review_export_service import render_check_runner_workbook
+        ref = projection['binding']['table_ref']
+        return render_check_runner_workbook(dict(items=[dict(item_index=0, item_key=ref['item_key'],
+            group_key=projection['group']['label'], row_indices=ref['row_indices'],
+            execution_status='failed' if projection['completion']['technical_incomplete'] else 'success',
+            result=dict(verdict=projection['verdict'], check_runner_report=projection))]))
     if projection.get('schema_version') == 'check_items/v1':
         return check_items_workbook_bytes(projection)
     if 'columns' in projection and 'rows' in projection:

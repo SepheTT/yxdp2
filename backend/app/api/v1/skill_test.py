@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import get_db, get_user_id, require_role
 from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
-from app.core.database import execute, fetch_one, get_conn, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.chat_stream import stream_chat_completion
 from app.llm.data_stream_format import (
     data_stream_headers,
@@ -346,6 +346,70 @@ def _project_saved_version_preview(
     if validated is not None:
         payload["knowledge_grounding"] = validated
     return payload
+
+
+def _valid_check_runner_trial(row):
+    from app.services.check_runner.report import validate_report
+    try:
+        value = loads_json(row.get('output_object_json'), {})
+        option = loads_json(row.get('options_json'), {}).get('check_runner_trial', {})
+        if (row['status'] != 'success' or value.get('schema_version') != 'check_runner/v1'
+                or value.get('kind') != 'trial' or value.get('stage') not in ('list', 'fill')
+                or value['stage'] != option.get('stage') or value['coverage']['scope_pending']
+                or not isinstance(value['units'], list) or not value['units']
+                or value['coverage']['total'] != len(value['units'])
+                or any(u.get('status', 'decided') != 'decided' for u in value['units'])
+                or not isinstance(value['groups'], list) or not isinstance(value['objects'], list)
+                or any(not value['material'].get(k) for k in ('file_id', 'file_hash', 'mapping_hash', 'scope_decl_hash'))):
+            return None
+        if value['stage'] == 'fill':
+            if not value.get('list_run_id') or not value['objects']:
+                return None
+            for obj in value['objects']:
+                validate_report(obj, binding=obj['binding'])
+                if (obj['completion']['technical_incomplete'] or row.get('skill_version_id')
+                        and obj['binding']['skill_version_id'] != row['skill_version_id']):
+                    return None
+        elif value['objects']:
+            return None
+        return value
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def _project_check_runner_trial_status(conn, skill_id, version_id, *, user_id):
+    """Latest usable trials belong to this owner and this saved version only."""
+    from app.services.patient_record_run_access import bound_run_read_access
+    version = fetch_one(conn, '''SELECT v.skill_version_id FROM skill_versions v
+        JOIN skills s ON s.skill_id=v.skill_id WHERE s.skill_id=%s AND v.skill_version_id=%s
+        AND COALESCE(NULLIF(s.owner_user_id,''),s.updated_by)=%s''', (skill_id, version_id, user_id))
+    if not version:
+        raise HTTPException(404, 'Skill version not found')
+    stages = {}
+    for row in fetch_all(conn, '''SELECT run_id,skill_version_id,status,options_json,output_object_json,created_at
+        FROM general_runs WHERE user_id=%s AND skill_id=%s AND skill_version_id=%s
+        AND run_purpose='studio_eval' AND status='success' ORDER BY created_at DESC,run_id DESC''',
+        (user_id, skill_id, version_id)):
+        value = _valid_check_runner_trial(row)
+        if value is None or value['stage'] in stages:
+            continue
+        _, error = bound_run_read_access(conn, row['run_id'], user_id)
+        if error:
+            continue
+        stages[value['stage']] = dict(run_id=row['run_id'], stage=value['stage'],
+            created_at=row['created_at'], output_object=value)
+        if len(stages) == 2:
+            break
+    status = 'fill' if 'fill' in stages else 'list' if 'list' in stages else None
+    return dict(skill_id=skill_id, skill_version_id=version_id, status=status,
+        label={'list': '列过清单', 'fill': '试填完成'}.get(status),
+        list_run=stages.get('list'), fill_run=stages.get('fill'))
+
+
+@router.get('/{skill_id}/versions/{version_id}/trial-status')
+def api_check_runner_trial_status(skill_id: str, version_id: str, conn=Depends(get_db),
+                                 current_user: CurrentUser = Depends(require_role('viewer'))):
+    return _project_check_runner_trial_status(conn, skill_id, version_id, user_id=current_user.user_id)
 
 
 def _resolve_prompt_template(
