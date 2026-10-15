@@ -834,6 +834,16 @@ async function main() {
   assert.equal(dedicatedErrors, 3);
   assert.equal(capabilitySelectionCandidateLabel(entryShellCandidate, 0), "1. 正式工作台 · 打开该能力继续");
 
+  // A run page receives the first file the user attached in Chat; other targets never do.
+  const runPageCandidate = { ...entryShellCandidate,
+    validatedTarget: { kind: "run_page", product_entry: "/skills/skill-shell/run?skill_version_id=v1" },
+    handoffContext: { ...entryShellCandidate.handoffContext!, fileIds: ["file a", "file-b"] } };
+  assert.equal(dispatchCapabilitySelection(runPageCandidate, "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
+  assert.equal(dedicatedNavigations.at(-1), "/skills/skill-shell/run?skill_version_id=v1&file_id=file%20a");
+  assert.equal(dispatchCapabilitySelection({ ...pinnedCandidate,
+    handoffContext: { ...pinnedCandidate.handoffContext!, fileIds: ["file-1"] } }, "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
+  assert.equal(dedicatedNavigations.at(-1), "/skills/skill-pinned/chat");
+
   console.log("ChatView capability selection request tests passed");
 }
 

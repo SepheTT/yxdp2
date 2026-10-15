@@ -307,6 +307,7 @@ export function PendingChatTurnStatus({
   pendingUserMessage,
   assistantHasDefaultAgentTool = false,
   requestUsesDirectEndpoint = false,
+  requestIsTask = false,
   kbFastProgress,
   runProgressByToolCall,
 }: {
@@ -316,6 +317,7 @@ export function PendingChatTurnStatus({
   pendingUserMessage?: Pick<Message, "id" | "role"> | null;
   assistantHasDefaultAgentTool?: boolean;
   requestUsesDirectEndpoint?: boolean;
+  requestIsTask?: boolean;
   kbFastProgress?: KbAnswerProgress | null;
   runProgressByToolCall: Record<string, RunProgressState>;
 }) {
@@ -359,7 +361,7 @@ export function PendingChatTurnStatus({
     >
       <PiChatExecutionRail
         activity={runProgressByToolCall[toolCallId]?.activity}
-        pendingKind={requestUsesDirectEndpoint ? "kb_fast_answer" : undefined}
+        pendingKind={requestUsesDirectEndpoint ? "kb_fast_answer" : requestIsTask ? "task" : undefined}
         pendingProgress={requestUsesDirectEndpoint ? kbFastProgress : undefined}
         onSelectRef={ignoreKnowledgeSourceSelection}
       />
@@ -690,6 +692,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       : "excerpt",
   );
   const [activeRequestTransport, setActiveRequestTransport] = useState<ChatRequestTransport | null>(null);
+  // A request carrying a capability or files goes through task handling, not answer verification.
+  const [activeRequestTaskRoute, setActiveRequestTaskRoute] = useState(false);
   const activeRequestTransportRef = useRef<ChatRequestTransport | null>(null);
   const evidenceFirstRequestActiveRef = useRef(false);
   const chatDataLengthRef = useRef(0);
@@ -697,9 +701,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const beginActiveRequest = useCallback((
     transport: ChatRequestTransport,
     answerMode?: KbAnswerMode | null,
+    taskRoute = false,
   ) => {
     activeRequestTransportRef.current = transport;
     setActiveRequestTransport(transport);
+    setActiveRequestTaskRoute(taskRoute);
     evidenceFirstRequestActiveRef.current = isOneShotEvidenceRequest(transport, answerMode);
     if (transport === "fast_answer") {
       kbFastProgressDataCursorRef.current = chatDataLengthRef.current;
@@ -1143,7 +1149,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     initialSubmissionStartedRef.current = pending.submissionId;
     setStreamError(null);
     shouldFollowScrollRef.current = true;
-    beginActiveRequest(configuredRequestTransport, pending.answerMode);
+    beginActiveRequest(configuredRequestTransport, pending.answerMode,
+      Boolean(pending.requestedSkillId || pending.files.length || pending.referencedFiles.length));
     void append(
       {
         id: pending.submissionId,
@@ -1208,7 +1215,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       setSubmitting: setCapabilitySelectionSubmitting,
       clearInput: () => setInput(""),
       append: (message, options) => {
-        beginActiveRequest(configuredRequestTransport, kbAnswerMode);
+        beginActiveRequest(configuredRequestTransport, kbAnswerMode, true);
         return append(message, options);
       },
       confirmDedicated: (message) => window.confirm(message),
@@ -1775,7 +1782,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
       const hasReferences = referencedFiles.length > 0;
       if (!input.trim() && !hasAttachments && !hasReferences) return;
-      beginActiveRequest(configuredRequestTransport, requestAnswerMode);
+      beginActiveRequest(configuredRequestTransport, requestAnswerMode,
+        Boolean(selectedMenuSkillId || session.default_skill_id || hasAttachments || hasReferences));
       // SDK handleSubmit clears input before HTTP acceptance and hides AbortError.
       // Own the draft until acceptance, including pre-request failures.
       const submission = {
@@ -1820,6 +1828,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       kbAnswerMode,
       referencedFiles,
       selectCapability,
+      session.default_skill_id,
       setMessages,
       submitBlockedReason,
     ]
@@ -2101,7 +2110,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     }
     const pending = initialSubmissionRef.current;
     if (pending && !initialSubmissionAcceptedRef.current) {
-      beginActiveRequest(configuredRequestTransport, pending.answerMode);
+      beginActiveRequest(configuredRequestTransport, pending.answerMode,
+        Boolean(pending.requestedSkillId || pending.files.length || pending.referencedFiles.length));
       void reload({
         body: pending.requestedSkillId
           ? { requested_skill_id: pending.requestedSkillId }
@@ -2510,6 +2520,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                         suppressStreamingBadge={requestUsesDirectEndpoint}
                         chatArtifactsEnabled={chatArtifactsEnabled}
                         isLatestAssistantMessage={idx === lastAssistantIdx}
+                        activeTaskRoute={idx === lastAssistantIdx && isStreaming && activeRequestTaskRoute}
                         isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
                         runProgressByToolCall={msgProgress}
                         documentMode={documentMode}
@@ -2578,6 +2589,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                   )),
                 )}
                 requestUsesDirectEndpoint={requestUsesDirectEndpoint}
+                requestIsTask={activeRequestTaskRoute}
                 kbFastProgress={kbFastProgress}
                 runProgressByToolCall={runProgressByToolCall}
               />
@@ -3107,6 +3119,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   suppressStreamingBadge = false,
   chatArtifactsEnabled = false,
   isLatestAssistantMessage = false,
+  activeTaskRoute = false,
   isInitialHistoryMessage = false,
   runProgressByToolCall = {},
   documentMode = false,
@@ -3144,6 +3157,8 @@ export const MessageBubble = React.memo(function MessageBubble({
   suppressStreamingBadge?: boolean;
   chatArtifactsEnabled?: boolean;
   isLatestAssistantMessage?: boolean;
+  /** The in-flight request carried a capability or files (task handling). */
+  activeTaskRoute?: boolean;
   isInitialHistoryMessage?: boolean;
   runProgressByToolCall?: Record<string, RunProgressState>;
   documentMode?: boolean;
@@ -3298,6 +3313,7 @@ export const MessageBubble = React.memo(function MessageBubble({
         autoOpenedRef={autoOpenedRef}
         hydratedRef={hydratedRef}
         runProgress={block.runProgress}
+        taskRoute={activeTaskRoute}
         defaultAgentResultPromoted={false}
         defaultAgentActivityCompact={false}
         onSelectCapability={onSelectCapability}
@@ -3483,6 +3499,7 @@ export const MessageBubble = React.memo(function MessageBubble({
           {isPiDefaultAgentTurn ? (
             <PiChatExecutionRail
               activity={piActivity}
+              taskRoute={activeTaskRoute}
               grounding={knowledgeGrounding}
               selectedRef={selectedKnowledgeSourceRef}
               onSelectRef={setSelectedKnowledgeSourceRef}
@@ -3595,6 +3612,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   if (prev.chatStatus !== next.chatStatus) return false;
   if (prev.chatArtifactsEnabled !== next.chatArtifactsEnabled) return false;
   if (prev.isLatestAssistantMessage !== next.isLatestAssistantMessage) return false;
+  if (prev.activeTaskRoute !== next.activeTaskRoute) return false;
   if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
   if (prev.isStreaming !== next.isStreaming) return false; // streaming→complete must re-render for artifact parsing
   if (prev.suppressStreamingBadge !== next.suppressStreamingBadge) return false;
@@ -3722,6 +3740,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   chatStatus = "ready",
   capabilitySelectionSubmitting = false,
   sessionId,
+  taskRoute = false,
 }: {
   inv: {
     toolCallId: string;
@@ -3735,6 +3754,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   autoOpenedRef?: React.RefObject<Set<string>>;
   hydratedRef?: React.RefObject<boolean>;
   runProgress?: RunProgressState;
+  taskRoute?: boolean;
   defaultAgentResultPromoted?: boolean;
   defaultAgentActivityCompact?: boolean;
   onSelectCapability?: CapabilitySelectionHandler;
@@ -3932,6 +3952,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     return (
       <AgentActivityCard
         runProgress={runProgress}
+        taskRoute={taskRoute}
         isComplete={isComplete}
         toolCallId={inv.toolCallId}
         actionSlot={defaultAgentResultPromoted ? null : capabilitySelectionActionSlot || defaultAgentActionSlot}
@@ -4153,6 +4174,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     prev.inv.args === next.inv.args &&
     prev.onOpenArtifact === next.onOpenArtifact &&
     prev.runProgress === next.runProgress &&
+    prev.taskRoute === next.taskRoute &&
     prev.defaultAgentResultPromoted === next.defaultAgentResultPromoted &&
     prev.defaultAgentActivityCompact === next.defaultAgentActivityCompact
   );
