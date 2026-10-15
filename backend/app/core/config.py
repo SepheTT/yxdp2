@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import re
+import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -600,8 +601,34 @@ def _auto_jwt_secret() -> str:
     return secret
 
 
+def _unisolated_test_run() -> bool:
+    """A unittest/pytest run that did not load tests.support.test_env first.
+
+    Only test_env sets ``_yxdp2_test_isolated``. YXDP2_TEST_MODE and
+    ``_yxdp2_test_mode`` merely skip .env, and scripts that use a real database
+    on purpose set them too, so they say nothing about isolation.
+    """
+    if getattr(builtins, "_yxdp2_test_isolated", False):
+        return False
+    if "_pytest" in sys.modules:
+        return True
+    main = sys.modules.get("__main__")
+    if getattr(getattr(main, "__spec__", None), "name", None) == "unittest.__main__":
+        return True
+    return Path(getattr(main, "__file__", None) or "").name.startswith("test_")
+
+
 @lru_cache(maxsize=1)
 def _get_settings_cached() -> Settings:
+    if _unisolated_test_run():
+        # Unisolated settings resolve to the development PostgreSQL, Redis and storage.
+        raise RuntimeError(
+            "tests must run with tests.support.test_env isolation; this test run skipped it, "
+            "so settings would point at the development database, Redis and storage. "
+            "From the repository root run backend/.venv/bin/python -m unittest "
+            "backend.tests.unit.<module> (or -m unittest discover -s backend/tests); running a "
+            "test file directly or discovering from backend/tests/unit bypasses that setup."
+        )
     repo_root = _detect_repo_root()
     if not (os.getenv("YXDP2_TEST_MODE") == "1" or getattr(builtins, "_yxdp2_test_mode", False)):
         _load_env_file(repo_root / ".env")

@@ -22,8 +22,11 @@ require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, expo
     artifacts: [], warnings: [] }),
 } } as never;
 globalThis.fetch = async (url: any, init: any) => {
-  requests.push({ url: String(url), payload: JSON.parse(init.body) });
+  requests.push({ url: String(url), payload: JSON.parse(init.body), signal: init.signal });
   if (mode === "network") throw new Error("连接中断");
+  // Like a browser: an abort before the response arrives rejects the request.
+  await new Promise(resolve => setTimeout(resolve, 0));
+  if (init.signal?.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
   return { ok: mode !== "http", status: 422, headers: { get: () => mode === "no-id" ? null : "run" },
     text: async () => JSON.stringify({ detail: { error: "missing_required_fields", fields: ["input"] } }),
     body: { getReader: () => ({ read: async () => {
@@ -34,10 +37,11 @@ globalThis.fetch = async (url: any, init: any) => {
 };
 const { render, cleanup } = require("@testing-library/react");
 const { default: TestRunner } = require("@/components/skill-editor/TestRunner");
-async function run() {
-  render(<TestRunner promptTemplate="" inputs={{ input: "  原文\n " }} inputFiles={["sample"]}
+async function run(strict = false) {
+  const runner = <TestRunner promptTemplate="" inputs={{ input: "  原文\n " }} inputFiles={["sample"]}
     modelConfig={{ model: "", temperature: 0, max_tokens: 0 }} skillId="skill" skillVersionId="version"
-    savedVersionPreview hideControls suppressDetailPolling autoRunToken={1} onSavedVersionRunChange={(s: unknown) => snapshots.push(s)} />);
+    savedVersionPreview hideControls suppressDetailPolling autoRunToken={1} onSavedVersionRunChange={(s: unknown) => snapshots.push(s)} />;
+  render(strict ? <React.StrictMode>{runner}</React.StrictMode> : runner);
   await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
   return snapshots.at(-1);
 }
@@ -62,4 +66,9 @@ test("broken stream recovers real terminal detail and failed persisted status st
   mode = "broken-stream"; let final = await run(); assert.equal(final.detail.output, "持久答案"); assert.equal(final.detail.status, "success");
   cleanup(); snapshots.length = 0; mode = "failed"; final = await run(); assert.equal(final.detail.status, "failed");
   assert.equal(final.detail.error_text, "authoring_result_text_empty");
+});
+test("development strict mode remount neither aborts nor duplicates the auto run", async () => {
+  const final = await run(true);
+  assert.equal(requests.length, 1); assert.equal(requests[0].signal.aborted, false);
+  assert.equal(final.detail.status, "success"); assert.equal(final.running, false); assert.equal(final.error, undefined);
 });

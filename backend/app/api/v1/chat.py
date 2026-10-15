@@ -241,6 +241,20 @@ def _compute_run_idle_seconds(conn, run_row: dict, *, now: Optional[datetime] = 
     return max(0, int((current_time - last_activity_at).total_seconds()))
 
 
+def _pinned_skill_summary_text(tool_result_data: dict) -> str:
+    """Assistant text persisted after a pinned run; never a raw structured report."""
+    value = tool_result_data.get("output_object")
+    if (
+        isinstance(value, dict)
+        and value.get("schema_version") == "check_runner/v1"
+        and value.get("kind") == "object"
+    ):
+        from app.services.check_runner.report import chat_text
+
+        return chat_text(value)
+    return str(tool_result_data.get("output") or "技能执行完成。")[:2000]
+
+
 def _build_recovered_pinned_skill_tool_result(
     skill_name: str,
     run_row: dict,
@@ -277,12 +291,19 @@ def _build_recovered_pinned_skill_tool_result(
         output = output.strip() or f"⚠️ 技能执行失败: {error_text}"
         if error_text and error_text not in warnings:
             warnings.append(error_text)
+    output_object = None
+    if run_row.get("output_object_json"):
+        try:
+            output_object = json.loads(run_row["output_object_json"])
+        except (json.JSONDecodeError, TypeError):
+            output_object = None
 
     payload = build_skill_tool_result(
         skill_name,
         {
             "run_id": run_row.get("run_id"),
             "output": output,
+            "output_object": output_object,
             "runtime_mode": run_row.get("runtime_mode") or "default",
             "artifacts": artifacts,
             "warnings": warnings,
@@ -681,8 +702,8 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
         conn,
         """
         SELECT gr.run_id, gr.status, gr.runtime_mode, gr.created_at, gr.started_at, gr.ended_at,
-               gr.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
-               gr.options_json,
+               gr.duration_ms, gr.error_text, gr.output, gr.output_object_json, gr.output_artifacts_json,
+               gr.warnings_json, gr.options_json,
                EXISTS (SELECT 1 FROM encounter_run_bindings erb WHERE erb.run_id=gr.run_id) AS patient_record_bound
         FROM general_runs gr
         WHERE gr.external_run_id IS NULL
@@ -3002,7 +3023,7 @@ async def _handle_pinned_skill_turn(
 
         # 8. Write assistant text summary
         duration_ms = int((_time.time() - t0) * 1000)
-        summary = str(tool_result_data.get("output") or "技能执行完成。")[:2000]
+        summary = _pinned_skill_summary_text(tool_result_data)
         with get_conn() as conn:
             assistant = append_message(
                 conn, session_id, "assistant", summary,

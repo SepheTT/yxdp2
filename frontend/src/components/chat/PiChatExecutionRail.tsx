@@ -38,14 +38,17 @@ function ExecutionContent({
   onOpenOriginal,
   pendingKind,
   pendingProgress,
+  taskRoute = false,
 }: {
   activity?: PiChatActivity;
   grounding?: KnowledgeGrounding | null;
   selectedRef?: string | null;
   onSelectRef: (sourceRef: string) => void;
   onOpenOriginal?: (sourceRef: string) => void;
-  pendingKind?: "kb_fast_answer";
+  pendingKind?: "kb_fast_answer" | "task";
   pendingProgress?: PendingExecutionProgress | null;
+  /** The in-flight request carried a capability or files (task handling). */
+  taskRoute?: boolean;
 }) {
   const [adminOpen, setAdminOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -65,7 +68,7 @@ function ExecutionContent({
   return (
     <>
     <ExecutionProcessCard
-      modeLabel={isKbFastPending ? "资料检索" : "增强核验"}
+      modeLabel={isKbFastPending ? "资料检索" : taskRoute || pendingKind === "task" || activity?.actions.some(action => action.kind === "skill_call") ? "任务处理" : "增强核验"}
       status={activity?.run_status || "running"}
       durationMs={elapsed}
       count={activity?.actions.length || 0}
@@ -147,8 +150,10 @@ export function PiChatExecutionRail(props: {
   selectedRef?: string | null;
   onSelectRef: (sourceRef: string) => void;
   onOpenOriginal?: (sourceRef: string) => void;
-  pendingKind?: "kb_fast_answer";
+  pendingKind?: "kb_fast_answer" | "task";
   pendingProgress?: PendingExecutionProgress | null;
+  /** The in-flight request carried a capability or files (task handling). */
+  taskRoute?: boolean;
 }) {
   return <ExecutionContent {...props} />;
 }

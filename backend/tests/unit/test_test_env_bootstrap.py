@@ -3,6 +3,8 @@
 import os
 import builtins
 import asyncio
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,6 +86,51 @@ class TestEnvironmentBootstrapTests(unittest.TestCase):
         finally:
             config._load_env_file = original
             config.get_settings.cache_clear()
+
+    def test_rejected_database_is_named_in_the_error(self):
+        with self.assertRaisesRegex(ValueError, "'pharmacy_review'"):
+            test_env.validate_test_pg_dsn("host=127.0.0.1 dbname=pharmacy_review")
+
+    def test_test_runs_that_skip_isolation_cannot_load_settings(self):
+        # A test file run directly or discovered as a top-level module never imports
+        # tests.support.test_env, so its settings would be the development ones.
+        backend = Path(__file__).resolve().parents[2]
+        probe = "from app.core.config import get_settings\nget_settings()\nprint('settings-loaded')\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "test_probe_direct.py").write_text(probe)
+            (root / "probe_case.py").write_text(
+                "import unittest\n"
+                "class Probe(unittest.TestCase):\n"
+                "    def test_settings(self):\n"
+                "        from app.core.config import get_settings\n"
+                "        get_settings()\n"
+            )
+            (root / "probe_script.py").write_text(probe)
+            env = {
+                "PATH": os.environ.get("PATH", ""),
+                "PYTHONPATH": str(backend),  # without tests/support: no sitecustomize bootstrap
+                "PYTHONDONTWRITEBYTECODE": "1",
+                # Scripts set this only to skip .env; it is not test isolation.
+                "YXDP2_TEST_MODE": "1",
+                "LLM_MOCK_MODE": "true",
+                "JWT_SECRET": "probe",
+                "STORAGE_ROOT": str(root / "storage"),
+                "PG_DSN": "postgresql://127.0.0.1:1/pharmacy_review",  # never connected
+            }
+
+            def run(*args):
+                return subprocess.run(
+                    [sys.executable, *args], cwd=root, env=env, capture_output=True, text=True, timeout=120
+                )
+
+            for result in (run("test_probe_direct.py"), run("-m", "unittest", "probe_case")):
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("tests.support.test_env isolation", result.stderr)
+                self.assertNotIn("settings-loaded", result.stdout)
+            script = run("probe_script.py")
+            self.assertEqual(script.returncode, 0, script.stderr)
+            self.assertIn("settings-loaded", script.stdout)
 
 
 if __name__ == "__main__":

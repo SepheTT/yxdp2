@@ -87,6 +87,10 @@ def _valid_total(value: Any) -> int | None:
 
 
 _REVISION_FAILURE_TEXT = "回答未通过来源支持核验，后续修订未形成有效的新候选，本轮未发布答案。"
+# The capability-decision gate refused the call before the tool ran (see
+# CapabilityDecisionState): a host control transfer, not a failure of the tool.
+_CAPABILITY_DECISION_PENDING_CODE = "capability_discovery_required"
+_CAPABILITY_DECISION_PENDING_TEXT = "需先确定使用哪个能力，确定前平台不执行这一步"
 
 
 def _revision_failure(result: dict[str, Any]) -> bool:
@@ -165,6 +169,11 @@ def _tool_action(row: dict[str, Any]) -> dict[str, Any]:
         status = "failed"
     elif tool_name == "search_skill_kb" and str(result.get("retrieval_status") or "") == "degraded":
         status = "degraded"
+    elif receipt_status in {"failed", "rejected"} and result.get("code") == _CAPABILITY_DECISION_PENDING_CODE:
+        # Shown, with its reason, as a step that did not run — not as a tool
+        # failure (e.g. an attachment that could not be read).
+        status = "skipped"
+        summary = _CAPABILITY_DECISION_PENDING_TEXT
     elif receipt_status == "succeeded":
         status = "success"
     elif receipt_status == "cancelled":
@@ -367,7 +376,8 @@ def project_pi_chat_activity(
         "duration_ms": _duration_ms(host.get("created_at"), ended_at),
         "actions": actions,
         "summary": {
-            "tool_calls": len(rows),
+            # A step refused before it ran is shown, but it is not an action taken.
+            "tool_calls": len(rows) - sum(1 for action in actions if action.get("status") == "skipped"),
             "adopted_documents": adopted_documents,
             "verification": verification,
             **({"omitted_actions": omitted_actions} if omitted_actions else {}),

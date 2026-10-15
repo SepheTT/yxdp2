@@ -140,6 +140,23 @@ class ResourceBindingError(ValueError):
     reason_code = "resource_binding_invalid"
 
 
+def bindable_file_where(*, user_id: str, is_admin: bool, table_alias: str = "f") -> tuple[str, list[Any]]:
+    """The one file predicate deciding whether a library file may be bound as an
+    authoring resource. Pickers filter with it so they never offer what binding rejects."""
+    from app.services.visibility_policy import visibility_where_for_files
+
+    vis_sql, vis_params = visibility_where_for_files(
+        user_id=user_id,
+        is_admin=is_admin,
+        table_alias=table_alias,
+    )
+    return (
+        f"{table_alias}.lifecycle_status = 'active'"
+        f" AND {exclude_private_source_channels(f'{table_alias}.source_channel')}"
+        f" AND {vis_sql}"
+    ), vis_params
+
+
 def _resolve_resources(
     conn,
     *,
@@ -147,15 +164,9 @@ def _resolve_resources(
     user_id: str,
     is_admin: bool,
 ) -> list[dict[str, Any]]:
-    from app.services.visibility_policy import visibility_where_for_files
-
     resolved: list[dict[str, Any]] = []
     seen: set[str] = set()
-    vis_sql, vis_params = visibility_where_for_files(
-        user_id=user_id,
-        is_admin=is_admin,
-        table_alias="f",
-    )
+    bindable_sql, bindable_params = bindable_file_where(user_id=user_id, is_admin=is_admin)
     for resource in resources:
         file_id = str(resource.get("file_id") or "").strip()
         role = str(resource.get("role") or "").strip()
@@ -172,13 +183,11 @@ def _resolve_resources(
             FROM files f
             LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
             WHERE f.file_id = %s
-              AND f.lifecycle_status = 'active'
-              AND {exclude_private_source_channels('f.source_channel')}
-              AND {vis_sql}
+              AND {bindable_sql}
             ORDER BY d.created_at DESC NULLS LAST
             LIMIT 1
             """,
-            (file_id, *vis_params),
+            (file_id, *bindable_params),
         )
         name = str((row or {}).get('original_name') or resource.get('display_name') or file_id)
         if not row:

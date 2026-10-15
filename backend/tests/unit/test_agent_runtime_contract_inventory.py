@@ -25,9 +25,12 @@ class AgentRuntimeContractInventoryTests(unittest.TestCase):
             "does not prove that a readable knowledge-base asset is absent",
             prompt,
         )
+        # Attached files open only after the capability decision, so the prompt
+        # must not tell the model to inspect them first.
+        self.assertIn("call list_skills first with a focused term from the request", prompt)
         self.assertEqual(
             default_agent_system_prompt_sha256(),
-            "baaa4eddb9ea6d81afb537b3ea4cdd6f139cf874c59fb9b91abc18ce7c3b0aa5",
+            "cd9523c8a4015e9fd4266dbf2f6d3cc7f119428e428995354cbb5e221098bab9",
         )
 
     def test_schema_directory_python_and_typescript_inventories_are_exact(self) -> None:

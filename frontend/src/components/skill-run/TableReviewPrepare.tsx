@@ -7,7 +7,7 @@ import { uploadFiles, inspectTableReview, previewTableReview, startTableReview, 
 import type { TableInspection, TableMapping, TablePreview, TableToolInput } from './table-review-types';
 import { calculationFields, groupingSuggestion, matchCalculationColumns } from './table-review-preparation';
 
-export function TableReviewPrepare({ skillId, versionId, canRun = true, generic = false, toolInputs = [], toolBindings, onPrepared, preselectedFileId, trial = false, onInspected, onMappingChange }: { skillId: string; versionId: string; canRun?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; trial?: boolean; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void }) {
+export function TableReviewPrepare({ skillId, versionId, canRun = true, generic = false, toolInputs = [], toolBindings, onPrepared, preselectedFileId, trial = false, restoredMapping, onInspected, onMappingChange }: { skillId: string; versionId: string; canRun?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void }) {
   const router = useRouter();
   const [fileId, setFileId] = useState(preselectedFileId || '');
   const [inspection, setInspection] = useState<TableInspection | null>(null);
@@ -17,11 +17,12 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
   const [priorRun, setPriorRun] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [reused, setReused] = useState(false);
   const epoch = useRef(0);
   const scope = `${skillId}:${versionId}:${preselectedFileId || ''}`;
   const scopeRef = useRef(scope);
   if (scopeRef.current !== scope) { scopeRef.current = scope; epoch.current += 1; }
-  const selectedTools = trial ? (inspection as CheckRunnerTrialInspection | null)?.tool_inputs || [] : toolInputs;
+  const selectedTools = trial ? (inspection as CheckRunnerTrialInspection | null)?.tool_inputs || [] : inspection?.tool_inputs ?? toolInputs;
   toolInputs = selectedTools;
   async function inspect(payload: Parameters<typeof inspectTableReview>[0]) {
     const source = epoch.current;
@@ -38,10 +39,13 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
   }
   useEffect(() => {
     const source = ++epoch.current;
-    setFileId(preselectedFileId || ''); setInspection(null); setMapping(null); setPreview(null); setConfirmed(false);
+    setFileId(preselectedFileId || ''); setInspection(null); setMapping(null); setPreview(null); setConfirmed(false); setReused(false);
     if (preselectedFileId) void action(async () => {
-      const result = await inspect({skill_id:skillId, skill_version_id:versionId, file_id:preselectedFileId});
-      if(source === epoch.current) {setInspection(result); edit(initialMapping(result), false);}
+      const result = await inspect({skill_id:skillId, skill_version_id:versionId, file_id:preselectedFileId, ...(restoredMapping ? {sheet: restoredMapping.sheet} : {})});
+      if(source !== epoch.current) return;
+      setInspection(result);
+      // The mapping a confirmed run used is shown as-is; showing it does not invalidate that run.
+      if (restoredMapping) { setMapping(restoredMapping); setReused(true); } else edit(initialMapping(result), false);
     });
     return () => { epoch.current += 1; };
   }, [scope]);
@@ -55,11 +59,13 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
     }) && toolInputs.every(d => d.inputs.every(i => !i.required || !!mapping.column_mapping[mapping.tool_inputs?.[d.tool]?.[i.key] || ''])));
   function initialMapping(result: TableInspection) {
     const value = generic && !trial ? matchCalculationColumns(result) : result.mapping;
-    if (!generic || !toolInputs.length || !toolBindings) return value;
-    return {...value, tool_inputs: Object.fromEntries(toolInputs.filter(d => toolBindings[d.tool]).map(d =>
-      [d.tool, Object.fromEntries(d.inputs.filter(i => toolBindings[d.tool][i.key]).map(i => [i.key, toolBindings[d.tool][i.key]]))]))};
+    const definitions = trial ? toolInputs : result.tool_inputs ?? toolInputs;
+    const bindings = trial ? toolBindings : result.tool_bindings_default ?? toolBindings;
+    if (!generic || !definitions.length || !bindings) return value;
+    return {...value, tool_inputs: Object.fromEntries(definitions.filter(d => bindings[d.tool]).map(d =>
+      [d.tool, Object.fromEntries(d.inputs.filter(i => bindings[d.tool][i.key] && (trial || value.column_mapping[bindings[d.tool][i.key]])).map(i => [i.key, bindings[d.tool][i.key]]))]))};
   }
-  function edit(value: TableMapping, changed = true) { if (changed) onMappingChange?.(); setMapping(value); setPreview(null); setConfirmed(false); onPrepared?.(null); }
+  function edit(value: TableMapping, changed = true) { if (changed) onMappingChange?.(); setReused(false); setMapping(value); setPreview(null); setConfirmed(false); onPrepared?.(null); }
   async function action(fn: () => Promise<void>) {
     const source = epoch.current; setBusy(true); setError('');
     try { await fn(); } catch { if (source !== epoch.current) return; onPrepared?.(null); setPreview(null); setConfirmed(false); setError('操作未完成，请核对文件权限、列对应、发布版本及当前运行状态。'); }
@@ -69,15 +75,17 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
     <h2 className="font-semibold">{trial ? "确认列对应" : generic ? "表格逐对象审核" : "PPI处方表点评"}</h2>
     <p className="text-sm text-muted-foreground">{trial ? "选择样例，核对列对应和分组后试做。" : generic ? "上传CSV/XLSX，核对列对应，选择分组键列。最多60个对象，审核结果待人工核对。" : "上传 → 确认列对应 → 核对完整处方 → 运行。最多60张，串行初评，结论待药师审核。"}</p>
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
+    {trial && reused ? <p role="note" className="text-sm text-muted-foreground">已沿用最近一次试做的列对应、分组和平台能力列；改动后需重新预览并确认。</p> : null}
     {!trial && <label className="block">{generic ? "审核表" : "处方表"}（XLSX / CSV）<Input type="file" aria-label={generic ? "上传审核表" : "上传处方表"} accept=".xlsx,.csv" disabled={busy || !canRun}
       onChange={(event) => { const file = event.target.files?.[0]; if (!file) return;
         onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false);
         void action(async () => { const source=epoch.current; const [id] = await uploadFiles([file]); if(source!==epoch.current)return; setFileId(id);
           const result = await inspect({ ...identity, file_id: id }); setInspection(result); edit(initialMapping(result), false); }); }} /></label>}
+    {!trial && preselectedFileId && fileId === preselectedFileId && inspection?.file_name ? <p role="note" className="text-sm text-muted-foreground">已带入文件：{inspection.file_name}（重新选择可替换）</p> : null}
     {inspection && mapping ? <>
       <div className="grid gap-3 md:grid-cols-3">
         <label>工作表<select className="block w-full rounded-md border p-2" aria-label="工作表" value={mapping.sheet} disabled={busy || !canRun}
-          onChange={(e) => { const sheet = e.target.value; onPrepared?.(null); setPreview(null); setConfirmed(false); void action(async () => {
+          onChange={(e) => { const sheet = e.target.value; onPrepared?.(null); setPreview(null); setConfirmed(false); setReused(false); void action(async () => {
             const result = await inspect({ ...identity, sheet }); setInspection(result); edit(initialMapping(result), false); }); }}>
           {inspection.sheets.map((s) => <option key={s}>{s}</option>)}</select></label>
         <label>表头行（逗号分隔）<Input aria-label="表头行" value={mapping.header_rows.join(',')} disabled={busy || !canRun}

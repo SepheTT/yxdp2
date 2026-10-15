@@ -1336,8 +1336,8 @@ export type CheckRunnerTrialInspection = import('@/components/skill-run/table-re
 export type CheckRunnerTrialPreview = import('@/components/skill-run/table-review-types').TablePreview & {mapping_hash: string; file_hash: string};
 export type CheckRunnerTrialStatus = {
   skill_id: string; skill_version_id: string; status: "list" | "fill" | null; label: string | null;
-  list_run: {run_id: string; stage: "list"; created_at: string; output_object: CheckRunnerTrialReport} | null;
-  fill_run: {run_id: string; stage: "fill"; created_at: string; output_object: CheckRunnerTrialReport} | null;
+  list_run: {run_id: string; stage: "list"; created_at: string; output_object: CheckRunnerTrialReport; mapping?: CheckRunnerTrialOptions["mapping"] | null} | null;
+  fill_run: {run_id: string; stage: "fill"; created_at: string; output_object: CheckRunnerTrialReport; mapping?: CheckRunnerTrialOptions["mapping"] | null} | null;
 };
 export function getCheckRunnerTrialStatus(skillId: string, versionId: string) {
   return requestJson<CheckRunnerTrialStatus>(`/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/trial-status`);
@@ -9760,6 +9760,8 @@ export type LibraryFileQuery = {
   page?: number;
   page_size?: number;
   reference_documents_only?: boolean;
+  /** Same server predicate authoring resource binding uses; readable is not always bindable. */
+  authoring_bindable_only?: boolean;
 };
 
 export type DocumentKnowledgeFilter = "all" | "available" | "none";
@@ -9957,6 +9959,7 @@ export async function listLibraryFiles(
     withQuery("/library/files", {
       category: query?.category,
       reference_documents_only: query?.reference_documents_only ? "true" : undefined,
+      authoring_bindable_only: query?.authoring_bindable_only ? "true" : undefined,
       scope: query?.scope,
       folder_id: query?.folder_id,
       q: query?.q,
@@ -10336,7 +10339,7 @@ export async function saveArtifactToLibrary(payload: {
 
 export async function listLibraryFolders(
   scope?: "system" | "user" | "system_kb",
-  pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "q">
+  pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "authoring_bindable_only" | "q">
 ): Promise<{ folders: LibraryFolder[] }> {
   return requestJson<{ folders: LibraryFolder[] }>(
     withQuery("/library/folders", {
@@ -10344,6 +10347,7 @@ export async function listLibraryFolders(
       count_for_picker: pickerFilters ? "true" : undefined,
       category: pickerFilters?.category,
       reference_documents_only: pickerFilters?.reference_documents_only ? "true" : undefined,
+      authoring_bindable_only: pickerFilters?.authoring_bindable_only ? "true" : undefined,
       q: pickerFilters?.q,
     }),
     { headers: libraryHeaders() }
