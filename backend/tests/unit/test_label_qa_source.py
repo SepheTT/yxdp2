@@ -190,6 +190,23 @@ class LabelQaSourceTests(unittest.TestCase):
         self.assertLessEqual(sum(len(u['text']) for u in units), 6000)
         self.assertTrue(all(' · 第 ' not in u['paragraph_id'] or u['paragraph_id'].endswith(('条', '条（节选）')) for u in units))
 
+    def test_same_label_reached_by_name_and_ingredient_keeps_strongest_level(self):
+        service = self.service()
+        with patch.object(service, 'normalize_query_drug_terms', return_value=['甲药']), \
+             patch.object(service, 'extract_drug_aliases_from_query', return_value=[]):
+            package = service.label_library.load()
+            self.assertEqual(service.recognize_names('甲药片儿童怎么用', package), ['甲药片'])
+        # A salt name differs from its ingredient name, so the ingredient reaches the same label one level weaker.
+        records = json.loads(self.source.read_text())['说明书']
+        records[0]['主表']['通用名称'] = '甲药钙片'
+        source = self.root / 'salt.json'; source.write_text(json.dumps({'说明书': records}, ensure_ascii=False))
+        out = self.root / 'salt-package'; build(source, out, package_version='test-salt')
+        with patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': str(out)}), \
+             patch.object(service, 'recognize_names', return_value=['甲药钙片', '甲药']):
+            units, _ = self.read(self.frozen('甲药钙片儿童怎么用'))
+        self.assertTrue(units)
+        self.assertEqual({u['source_metadata']['match_level'] for u in units}, {'name'})
+
     def test_maximum_sections_drugs_and_chars(self):
         units, trace = self.read(self.frozen('甲药片和乙药注射液的剂量、儿童、禁忌、相互作用'))
         self.assertLessEqual(sum(len(u['text']) for u in units), 6000)

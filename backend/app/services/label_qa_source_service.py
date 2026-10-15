@@ -72,7 +72,8 @@ def recognize_names(question, package):
     terms += extract_drug_aliases_from_query(question)
     for term in terms:
         base = label_catalog.name_form(term)[0]
-        if not any(label_catalog.name_form(name)[0] == base for name in names):
+        # A term inside an already recognized longer name ("甲药" in "甲药片") is the same mention.
+        if not any(label_catalog.name_form(name)[0] == base or term in name for name in names):
             names.append(term)
     return list(dict.fromkeys(names))[:MAX_DRUGS]
 
@@ -202,7 +203,14 @@ def _read_sources(conn, *, frozen, delivered_units):
                     candidates.append(dict(label_id=result['locator']['label_id'], section=result['section'],
                         item_no=item_no, match_level=result['locator']['level'], title=result['title'],
                         query_name=name, selected_sections=sections))
-    candidates = list({(c['label_id'], c['section'], c['item_no']): c for c in candidates}.values())
+    # The same text found through two names keeps its strongest match level, never the weaker one.
+    rank = {level: n for n, level in enumerate(label_library.LEVEL_LABEL)}
+    best = {}
+    for c in candidates:
+        key = (c['label_id'], c['section'], c['item_no'])
+        if key not in best or rank[c['match_level']] < rank[best[key]['match_level']]:
+            best[key] = c
+    candidates = list(best.values())
     # Share the text budget fairly: one item per named drug in turn, so a long first
     # label cannot leave a second named drug (e.g. an interaction partner) with nothing.
     queues = [[c for c in candidates if c['query_name'] == name] for name in dict.fromkeys(c['query_name'] for c in candidates)]
