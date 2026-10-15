@@ -74,6 +74,7 @@
     "tests.unit.test_patient_record_material_blocks_pg",
     "tests.unit.test_skill_run_patient_record_result",
     "tests.unit.test_label_catalog",
+    "tests.unit.test_label_reason_labels",
     "tests.unit.test_l7_label_sections"
   ],
   "创建助手资料与表格关联": [
