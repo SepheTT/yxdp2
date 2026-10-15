@@ -3766,12 +3766,21 @@ def run_tool_runtime_agent(
                     kb_scope=run_tool_context.kb_scope if run_tool_context else None))
         obj = _host_object(host_conn, run_id, user_input, table_object_binding)
         original = submission_input(version_meta, user_input, conn=host_conn, run_id=run_id)
-        return run_table_object(host_conn, run_id=run_id, version_meta=version_meta, obj=obj,
+        result = run_table_object(host_conn, run_id=run_id, version_meta=version_meta, obj=obj,
             user_id=run_tool_context.user_id if run_tool_context else '', emit=progress,
             deps=dict(original_input=original, should_continue=should_continue, rule_text=system_prompt,
                       kb_scope=run_tool_context.kb_scope if run_tool_context else None,
                       is_admin=bool(run_tool_context and run_tool_context.is_admin),
                       revalidate=lambda: _host_object(host_conn, run_id, user_input, table_object_binding)))
+        from app.services.table_review_export_service import workbook_bytes
+        output_dir = Path(get_settings().sandbox_staged_dir) / run_id / 'output'
+        output_dir.mkdir(parents=True, exist_ok=True)
+        body = workbook_bytes(result['output_object'])
+        (output_dir / '检查结果.xlsx').write_bytes(body)
+        artifacts = [dict(name='检查结果.xlsx', path='检查结果.xlsx', size_bytes=len(body),
+                          mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')]
+        result['artifacts'] = _persist_artifacts(run_id, output_dir, artifacts)
+        return result
     settings = get_settings()
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
     timeout = settings.sandbox_timeout_seconds
@@ -3909,7 +3918,7 @@ def run_tool_runtime_agent(
 
     def table_artifact(table):
         from app.services.table_review_export_service import workbook_bytes
-        if not isinstance(table, dict) or ('rows' not in table and table.get('schema_version') != 'check_items/v1'):
+        if not isinstance(table, dict) or ('rows' not in table and table.get('schema_version') not in ('check_items/v1', 'check_runner/v1')):
             raise DeepAgentError('structured_table_result_missing')
         output_dir.mkdir(parents=True, exist_ok=True)
         body = workbook_bytes(table)

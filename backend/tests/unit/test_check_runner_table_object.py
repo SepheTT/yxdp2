@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from app.services.check_runner import run_table_object
 from app.services import user_table_review as table
-from backend.tests.unit.test_check_runner_report import object_input, version
+from backend.tests.unit.test_check_runner_report import object_input, version, sample
 
 
 def deps(**overrides):
@@ -140,11 +140,12 @@ class RuntimeBranchTests(unittest.TestCase):
         events=[]
         def execute(conn, **kwargs):
             kwargs['emit']('check_runner_scope', 'running', '正在判断范围')
-            return {'status': 'success'}
+            return {'status': 'success', 'output_object': sample()}
         with patch('app.services.check_items_contract.declaration', side_effect=AssertionError('legacy parsed')), \
              patch.object(check_runner, '_host_object', return_value=object_input()), \
              patch('app.services.common_result_exit_service.submission_input', return_value={'text': '输入'}), \
              patch.object(check_runner, 'run_table_object', side_effect=execute) as run, \
+             patch.object(runtime, '_persist_artifacts', return_value=[]), \
              patch.object(runtime, 'stage_input_files', side_effect=AssertionError('sandbox staged')):
             runtime.run_tool_runtime_agent(run_id='run1', system_prompt='能力全文', user_input='输入', bound_files=[],
                 agent_policy={}, version_meta=version(), progress_callback=events.append)

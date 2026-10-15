@@ -18,6 +18,12 @@ LEVEL_LABEL = {
     'ingredient': '仅成分一致，非同一产品，仅供参考',
 }
 
+REASON_LABELS = {
+    'no_drug_label': '没找到这个药的说明书',
+    'label_package_unavailable': '说明书数据包未安装',
+    'section_heading_missing': '说明书缺所需章节',
+}
+
 QA_SECTION_RULES = (
     (('合用', '一起', '同服', '相互作用'), '药物相互作用'),
     (('剂量', '用量', '用法', '怎么吃', '怎么用', '如何用', '服用', '一次', '每日'), '用法用量'),

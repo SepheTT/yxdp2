@@ -743,11 +743,37 @@ def summary(conn,run_id,*,user_id):
         result=saved.get('result'); status='technical_failures' if r['status']=='failed' else result['verdict'] if r['status']=='success' and result else 'pending'
         counts['total']+=1; counts[status]+=1
         items.append(dict(item_index=r['item_index'],item_key=r['item_key'],group_key=obj.get('group_key'),
+                          gaps=obj.get('gaps',[]), cell_refs=obj.get('cell_refs',{}),
                           row_indices=obj['row_indices'],rows=obj.get('rows',[]),status=status,execution_status=r['status'],attempt=r['attempt'],
                           result=result,tool_calls=saved.get('tool_calls',[]),deliveries=saved.get('deliveries',[]),
                           child_run=saved.get('child_run'),error_code=r['error_code'],safe_reason=r.get('safe_reason')))
     projection = dict(kind=PROFILE,run_id=run_id,status=row['status'],counts=dict(counts),items=items,
                 unfinished=any(i['execution_status'] in ('pending','running') for i in items))
+    from app.services.check_runner.contract import declaration
+    from app.services.check_runner.report import table_summary, basis_gap_details
+    declarations = []
+    for child in marker.get('skills', {}).values():
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (child['skill_version_id'],))
+        if version and (declared := declaration(dict(version))) is not None:
+            declarations.append((version, declared))
+    if declarations or any((i.get('result') or {}).get('check_runner_report') for i in items):
+        projection['check_runner_checks'] = [c for _, d in declarations for c in d['checks']]
+        projection['check_runner_summary'] = table_summary(projection)
+        trial = None
+        if declarations:
+            from app.api.v1.skill_test import _project_check_runner_trial_status
+            version = declarations[0][0]
+            owner = fetch_one(conn, 'SELECT owner_user_id,updated_by FROM skills WHERE skill_id=%s', (version['skill_id'],))
+            if owner and (actor := owner.get('owner_user_id') or owner.get('updated_by')):
+                trial = _project_check_runner_trial_status(conn, version['skill_id'], version['skill_version_id'], user_id=actor)
+                # The table reader sees the status, never the author's sample input.
+                trial = {k: trial[k] for k in ('status', 'label')}
+        projection['check_runner_summary']['trial_status'] = trial if trial and trial['status'] else None
+        for item in items:
+            value = (item.get('result') or {}).get('check_runner_report')
+            if value:
+                item['result'] = deepcopy(item['result'])
+                item['result']['check_runner_report']['basis_gap_details'] = basis_gap_details(value)
     from app.services.runtime_limits import table_completion
     projection['completion']=table_completion(projection,marker)
     return projection
