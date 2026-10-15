@@ -645,6 +645,9 @@
     "tests.unit.test_check_runner_label_package",
     "tests.unit.test_label_library_browse"
   ],
+  "填格书名号出处断言与受控调用失败原因": [
+    "tests.unit.test_check_runner_cells_f5"
+  ],
   "检查器定向检索与一次资料补查": [
     "tests.unit.test_check_runner_targeted_basis",
     "tests.unit.test_check_runner_targeted_basis_f4b",
