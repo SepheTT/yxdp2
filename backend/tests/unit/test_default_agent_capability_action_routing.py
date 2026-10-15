@@ -117,6 +117,18 @@ class CapabilityActionDerivationTests(unittest.TestCase):
         self.assertEqual(action["target"]["kind"], "pinned_skill_chat")
         self.assertEqual(action["target"]["fresh_task_endpoint"], "/api/v1/chat/pinned-sessions/fresh")
 
+    def test_table_review_entry_opens_its_run_page_not_a_chat(self) -> None:
+        row = _capability(can_delegate=False, completion_status="missing", shell="chat")
+        row["table_review_entry"] = True
+        action = derive_default_agent_capability_action(row)
+        self.assertEqual(action["action"], "dedicated")
+        self.assertEqual(action["target"], {"kind": "run_page",
+                                            "product_entry": "/skills/skill-1/run?skill_version_id=version-1"})
+        self.assertIsNone(action["warning"])
+        # A table review that can genuinely run inline still runs inline.
+        inline = dict(_capability(), table_review_entry=True)
+        self.assertEqual(derive_default_agent_capability_action(inline)["action"], "inline")
+
     def test_invalid_child_contract_with_valid_case_target_is_dedicated(self) -> None:
         action = derive_default_agent_capability_action(_capability(
             can_delegate=False,

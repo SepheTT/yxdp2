@@ -95,7 +95,8 @@ export function capabilitySelectionCandidateLabel(
   candidate: AgentActivitySelectionCandidate,
   index: number,
 ): string {
-  return `${index + 1}. ${candidate.name} · ${candidate.launchSummary}`;
+  const summary = candidate.action === "dedicated" ? "打开该能力继续" : candidate.launchSummary;
+  return `${index + 1}. ${candidate.name} · ${summary}`;
 }
 
 export function dedicatedCapabilityClientRequestId(
@@ -207,6 +208,12 @@ export type CapabilitySelectionDispatcherOptions = {
   onError?: (error: unknown) => void;
 };
 
+/** The host-owned product entry of a dedicated candidate; only same-origin paths. */
+export function dedicatedCapabilityEntryHref(candidate: AgentActivitySelectionCandidate): string | null {
+  const entry = candidate.validatedTarget.product_entry;
+  return typeof entry === "string" && entry.startsWith("/") && !entry.startsWith("//") ? entry : null;
+}
+
 export function dispatchCapabilitySelection(
   candidate: AgentActivitySelectionCandidate,
   visibleUserMessage: string,
@@ -224,9 +231,21 @@ export function dispatchCapabilitySelection(
   };
 
   if (candidate.action === "dedicated") {
+    // Ordinary Chat never creates a task on the user's behalf: a dedicated
+    // candidate opens the capability's own host-derived entry instead.
     release();
-    options.onError?.(new Error("dedicated_capability_requires_explicit_entry"));
-    return false;
+    const href = dedicatedCapabilityEntryHref(candidate);
+    if (!href) {
+      options.onError?.(new Error("dedicated_capability_entry_missing"));
+      return false;
+    }
+    try {
+      options.navigate(href);
+      return true;
+    } catch (error) {
+      options.onError?.(error);
+      return false;
+    }
   }
 
   if (!candidate.selectionSourceTurnId) {

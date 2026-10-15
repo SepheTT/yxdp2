@@ -3075,21 +3075,13 @@ function CapabilitySelectionActions({
                 chatStatus !== "ready"
                 || submitting
                 || !onSelectCapability
-                || candidate.action === "dedicated"
-                || !candidate.selectionSourceTurnId
+                || (candidate.action !== "dedicated" && !candidate.selectionSourceTurnId)
               }
               title={candidate.description}
               onClick={() => onSelectCapability?.(candidate, `使用能力：${candidate.name}`)}
             >
-              {candidate.action === "dedicated"
-                ? `${index + 1}. ${candidate.name} · 请从能力中心进入`
-                : capabilitySelectionCandidateLabel(candidate, index)}
+              {capabilitySelectionCandidateLabel(candidate, index)}
             </Button>
-            {candidate.action === "dedicated" && candidate.warning ? (
-              <div className="pl-2 text-[11px] leading-5 text-muted-foreground">
-                {candidate.warning}
-              </div>
-            ) : null}
           </div>
         ))}
       </div>
