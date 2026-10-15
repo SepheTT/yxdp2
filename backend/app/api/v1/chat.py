@@ -1951,11 +1951,13 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
     # the client clock (timezone drift / skew would otherwise mis-fire the
     # 45s stuck-run alert). ISO 8601 UTC.
     from datetime import datetime, timezone
+    from app.services.label_qa_source_service import availability as package_availability
     result = {
         **session_payload,
         "messages": ui_msgs,
         "artifactsEnabled": artifacts_on,
         "source_qa_enabled": source_qa_enabled_for_user(s, current_user.user_id),
+        "label_library_qa_available": package_availability()['available'],
         "runProgressByToolCall": run_progress,
         "server_now": datetime.now(timezone.utc).isoformat(),
     }
@@ -4210,8 +4212,12 @@ def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
                 raise HTTPException(403, "source_qa_source_permission_changed") from exc
             if str(exc) == "reading_source_unavailable":
                 raise HTTPException(404, "source_qa_source_unavailable") from exc
+            if str(exc) == 'label_source_package_changed':
+                raise HTTPException(409, 'label_source_package_changed') from exc
             raise HTTPException(409, "source_qa_source_changed") from exc
-        return {"text": source["text"], "title": source.get("doc_title"), "page": source.get("page_no"), "locator": source.get("paragraph_id")}
+        from app.services.label_qa_source_service import public_metadata
+        return {"text": source["text"], "title": source.get("doc_title"), "page": source.get("page_no"), "locator": source.get("paragraph_id"),
+                **(public_metadata(source) if source.get('source_type') == 'label_package' else {})}
 
 
 @router.post("/sessions/{session_id}/fast-answer")
@@ -4423,6 +4429,8 @@ async def api_send_message(
         }
         if req.source_qa_mode is not None:
             request_identity["source_qa_mode"] = req.source_qa_mode
+        if req.include_label_library is not None:
+            request_identity['include_label_library'] = req.include_label_library
         if req.selection_source_turn_id:
             request_identity["selection_source_turn_id"] = str(
                 req.selection_source_turn_id
@@ -4725,7 +4733,9 @@ async def api_send_message(
                     dispatch_context["answer_mode"] = qa_mode
                     if qa_mode == "source_qa":
                         dispatch_context["source_qa"] = accept_context(conn, session=session,
-                            actor=user_id, is_admin=_user_role == "admin", question=req.content, scope=kb_scope)
+                            actor=user_id, is_admin=_user_role == "admin", question=req.content,
+                            scope={**kb_scope, **({'include_label_library': req.include_label_library}
+                                if req.include_label_library is not None else {})})
                     turn = accept_turn(
                         conn,
                         chat_session_id=session_id,
