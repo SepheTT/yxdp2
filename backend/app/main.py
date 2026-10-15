@@ -358,6 +358,12 @@ async def startup() -> None:
                 except ValueError as exc:
                     # Missing Qwen disables patient model tasks, not raw-file reading.
                     logger.error("Patient-record model tasks unavailable: %s", exc)
+                from app.services.check_runner.llm import ensure_routes as ensure_check_runner_routes
+                try:
+                    with conn.transaction():
+                        ensure_check_runner_routes(conn)
+                except ValueError as exc:
+                    logger.error("Check runner model tasks unavailable: %s", exc)
                 visual_enabled = (
                     settings.knowledge_document_visual_policy != "disabled"
                     and settings.knowledge_document_visual_mode != "off"
