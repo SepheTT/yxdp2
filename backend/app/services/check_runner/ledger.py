@@ -68,6 +68,9 @@ def accept(expected, submitted: list[dict]) -> tuple[dict[tuple, Cell], list[tup
             continue
         accepted[key] = Cell(check_id, target_id, row['conclusion_code'], row['explanation'],
                              **{field: list(row[field]) for field in references})
+        need = row.get('need')
+        if row['conclusion_code'] == 'manual_required' and isinstance(need, str) and need.strip():
+            accepted[key].need = need.strip()
     return accepted, [key for key in expected if key not in accepted]
 
 
