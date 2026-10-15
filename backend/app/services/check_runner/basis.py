@@ -1,6 +1,7 @@
 """Deliver deduplicated source text with a shared, check-balanced budget."""
 from copy import deepcopy
 from itertools import zip_longest
+import re
 
 from app.services.check_runner.model import BasisItem
 from app.services.check_runner.tools import REGISTRY
@@ -11,9 +12,18 @@ SEARCH_TOP_K = 4
 MAX_CHARS = 20000
 SUPPLEMENT_TOP_K = 3
 SUPPLEMENT_MAX_CHARS = 8000
+REF_MAX_CHARS = 4000
+REF_TOP_K = 12
+REF_MAX_ROWS = 6
+
+_TABLE_REF = re.compile(
+    r'(?:详见|参见|参照|同|见)'
+    r'(?P<phrase>[^。！？.!?\n]{0,24}?表\s*(?P<number>\d+)(?!\d)\s*[）)]?)')
+_TABLE_TITLE = re.compile(r'(?:表题\s*[：:]\s*|在[“"]\s*)[（(]?\s*(?:续\s*)?表\s*(\d+)(?!\d)')
+_ROW_HEAD = re.compile(r'表格行[：:]\s*[^：:；;\n]+[：:]\s*([^；;\n]*)')
 
 
-def identification_name(target_id, units, groups, check_items, tool_bindings):
+def declared_identification_name(target_id, units, groups, check_items, tool_bindings):
     """Use only declared name inputs from the object's frozen column bindings."""
     unit_by_id = {unit.unit_id: unit for unit in units}
     group_by_id = {group.group_id: group for group in groups}
@@ -33,9 +43,20 @@ def identification_name(target_id, units, groups, check_items, tool_bindings):
                 value = str(value).strip()
                 if value not in names:
                     names.append(value)
-    original = unit.text if unit is not None else (
-        ' '.join(member.text for member in members) or group_by_id[target_id].label)
-    return ' '.join(names) if names else original[:TARGET_PREFIX_CHARS]
+    return ' '.join(names)
+
+
+def identification_name(target_id, units, groups, check_items, tool_bindings):
+    name = declared_identification_name(target_id, units, groups, check_items, tool_bindings)
+    if name:
+        return name
+    unit_by_id = {unit.unit_id: unit for unit in units}
+    if target_id in unit_by_id:
+        original = unit_by_id[target_id].text
+    else:
+        group = next(group for group in groups if group.group_id == target_id)
+        original = ' '.join(unit_by_id[uid].text for uid in group.unit_ids if uid in unit_by_id) or group.label
+    return original[:TARGET_PREFIX_CHARS]
 
 
 def _source_row(row, kind):
@@ -91,8 +112,53 @@ def _interleave_targets(by_target):
             for check_id, queues in by_check.items()}
 
 
+def _follow_table_refs(delivered, by_target, kb_search, *, excluded, stats, warnings):
+    """Follow only the delivered snapshot, sharing queries but retaining target ownership."""
+    from app.services.check_runner import _safe_call
+    search = _safe_call(kb_search, warnings, 'kb_search', [])
+    items, follow_targets, searched = {}, {}, {}
+    stats.update(ref_followed=0, ref_added=0)
+    for key, refs in by_target.items():
+        follow_targets[key] = []
+        for ref in refs:
+            row = delivered.get(ref)
+            if row is None or not ('表格行：' in row['text'] or '表题：' in row['text']):
+                continue
+            doc_id = row['locator'].get('doc_id')
+            if not doc_id:
+                continue
+            head = _ROW_HEAD.search(row['text'])
+            head = head.group(1).strip() if head else ''
+            for match in _TABLE_REF.finditer(row['text']):
+                number = int(match['number'])
+                identity = (doc_id, number, head)
+                if identity not in searched:
+                    stats['ref_followed'] += 1
+                    query = ' '.join(part for part in (match['phrase'].strip(), f'表{number}', head) if part)
+                    selected = searched[identity] = []
+                    for hit in search(query, REF_TOP_K):
+                        source_ref = hit.get('source_ref')
+                        text = hit.get('text') or ''
+                        title = _TABLE_TITLE.search(text)
+                        if (not source_ref or source_ref in excluded or source_ref in selected
+                                or (hit.get('locator') or {}).get('doc_id') != doc_id
+                                or not ('表格行：' in text or '表题：' in text)
+                                or title is None or int(title[1]) != number):
+                            continue
+                        items.setdefault(source_ref, _source_row(hit, 'guideline'))
+                        selected.append(source_ref)
+                        if len(selected) == REF_MAX_ROWS:
+                            break
+                for source_ref in searched[identity]:
+                    if source_ref not in follow_targets[key]:
+                        follow_targets[key].append(source_ref)
+    followed = _deliver(items, _interleave_targets(follow_targets), REF_MAX_CHARS)
+    stats['ref_added'] = len(followed)
+    return items, followed
+
+
 def collect(*, targets, units, groups, check_items, tool_bindings, tool_options,
-            providers, kb_search, max_chars=MAX_CHARS) -> tuple[list[BasisItem], dict]:
+            providers, kb_search, max_chars=MAX_CHARS, warnings=None) -> tuple[list[BasisItem], dict]:
     if type(max_chars) is not int or max_chars < 0:
         raise ValueError('basis_budget_invalid')
     unit_by_id = {unit.unit_id: unit for unit in units}
@@ -144,6 +210,10 @@ def collect(*, targets, units, groups, check_items, tool_bindings, tool_options,
     by_check = _interleave_targets(_modules_first(by_target, {ref: row['kind'] for ref, row in items.items()}))
     gaps['no_guideline'] = [check_id for check_id in by_check if check_id not in guideline_hits]
     delivered = _deliver(items, by_check, max_chars)
+    followed_items, followed = _follow_table_refs(delivered, by_target, kb_search,
+        excluded=set(items), stats=gaps, warnings=warnings if warnings is not None else [])
+    delivered = {**delivered, **followed}
+    items.update(followed_items)
     basis = []
     # IDs follow first appearance, including when fair selection skips an item.
     for ref, original in items.items():
@@ -156,10 +226,11 @@ def collect(*, targets, units, groups, check_items, tool_bindings, tool_options,
     return basis, gaps
 
 
-def supplement(queries, existing, kb_search, *, truncated_ids=()):
+def supplement(queries, existing, kb_search, *, truncated_ids=(), ref_stats=None, warnings=None):
     """Deliver new retrieved sources once, under a separate object-wide budget."""
     from app.services.check_runner import _safe_call
-    search = _safe_call(kb_search, [], 'kb_search', [])
+    warnings = warnings if warnings is not None else []
+    search = _safe_call(kb_search, warnings, 'kb_search', [])
     seen = {item.source_ref for item in existing if item.basis_id not in truncated_ids}
     items, by_target = {}, {}
     for check_id, target_id, query in queries:
@@ -174,6 +245,11 @@ def supplement(queries, existing, kb_search, *, truncated_ids=()):
             if ref not in by_target[key]:
                 by_target[key].append(ref)
     delivered = _deliver(items, _interleave_targets(by_target), SUPPLEMENT_MAX_CHARS)
+    followed_items, followed = _follow_table_refs(delivered, by_target, search,
+        excluded={item.source_ref for item in existing} | set(items),
+        stats=ref_stats if ref_stats is not None else {}, warnings=warnings)
+    delivered = {**delivered, **followed}
+    items.update(followed_items)
     last_id = max((int(item.basis_id[1:]) for item in existing), default=0)
     return [BasisItem(basis_id=f'b{last_id + i + 1}', **delivered[ref])
             for i, ref in enumerate(ref for ref in items if ref in delivered)]
