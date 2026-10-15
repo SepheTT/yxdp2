@@ -384,16 +384,16 @@ class SsoIdentityAndSettingsTest(unittest.TestCase):
     def test_post_logout_redirect_uri_is_configurable_and_keeps_trailing_slash(self) -> None:
         """登出落点可配；必须逐字符保留（Keycloak 比对登记值时末尾斜杠有意义）。"""
         with get_conn() as conn:
-            view = self._save(conn, post_logout_redirect_uri="http://sso.local.test:8180/")
-            self.assertEqual(view["post_logout_redirect_uri"], "http://sso.local.test:8180/")
+            view = self._save(conn, post_logout_redirect_uri="https://sso.example.com/")
+            self.assertEqual(view["post_logout_redirect_uri"], "https://sso.example.com/")
             config = resolve_sso_login_config(conn)
-            self.assertEqual(config.post_logout_redirect_uri, "http://sso.local.test:8180/")
+            self.assertEqual(config.post_logout_redirect_uri, "https://sso.example.com/")
             # 清空则回到默认推导（<对外地址>/login）
             view2 = self._save(conn, post_logout_redirect_uri="", version=view["version"])
             self.assertEqual(view2["post_logout_redirect_uri"], "http://127.0.0.1:3000/login")
             # 非法值要拒绝
             with self.assertRaises(ValueError):
-                self._save(conn, post_logout_redirect_uri="sso.local.test:8180", version=view2["version"])
+                self._save(conn, post_logout_redirect_uri="sso.example.com:8180", version=view2["version"])
 
     def test_disabled_or_unknown_identity_is_rejected(self) -> None:
         with get_conn() as conn:
