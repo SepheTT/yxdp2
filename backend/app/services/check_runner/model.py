@@ -4,6 +4,8 @@ from typing import Literal
 
 from app.services.check_items_contract import CODES, LABELS
 
+CALL_FAILURE_REASONS = frozenset({'timeout', 'provider_error', 'tool_output_invalid', 'unknown'})
+
 
 @dataclass(frozen=True)
 class Unit:
@@ -73,6 +75,7 @@ class Cell:
     origin: Literal['model', 'retry', 'host', 'supplement'] = 'model'
     gap: str | None = None
     need: str | None = None
+    failure_reason: str | None = None  # Host-owned controlled code; never exception text.
 
 
 PAIR_STATUS = {
