@@ -640,5 +640,18 @@
   ],
   "能力决策前被拦下的步骤显示未执行与原因": [
     "tests.unit.test_pi_activity_capability_gate_step"
+  ],
+  "说明书数据包与只读浏览": [
+    "tests.unit.test_check_runner_label_package",
+    "tests.unit.test_label_library_browse"
+  ],
+  "检查器定向检索与一次资料补查": [
+    "tests.unit.test_check_runner_targeted_basis",
+    "tests.unit.test_check_runner_targeted_basis_f4b",
+    "tests.unit.test_check_runner_basis",
+    "tests.unit.test_check_runner_cells",
+    "tests.unit.test_check_runner_ledger",
+    "tests.unit.test_check_runner_table_object",
+    "tests.unit.test_check_runner_report"
   ]
 }

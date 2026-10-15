@@ -523,6 +523,8 @@ app.include_router(llm_registry_router, prefix=settings.api_prefix)
 
 from app.api.v1.library import router as library_router
 app.include_router(library_router, prefix=settings.api_prefix)
+from app.api.v1.label_library import router as label_library_router
+app.include_router(label_library_router, prefix=settings.api_prefix)
 from app.api.v1.vocabulary import router as vocabulary_router
 app.include_router(vocabulary_router, prefix=settings.api_prefix)
 app.include_router(patient_records_router, prefix=settings.api_prefix)

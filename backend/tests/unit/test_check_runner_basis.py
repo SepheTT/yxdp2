@@ -45,11 +45,13 @@ class CollectTests(unittest.TestCase):
         args.update(kwargs)
         return basis.collect(**args)
 
-    def test_query_uses_check_and_target_text_top_two_and_group_label(self):
-        search = Mock(side_effect=[[result()], [result('ref2')]])
+    def test_query_uses_check_and_instruction_top_four_and_group_text(self):
+        search = Mock(side_effect=[[result()], [], [result('ref2')], []])
         rows, gaps = self.collect(targets=[('c1', 'u1'), ('c2', 'g1')], kb_search=search)
-        self.assertEqual(search.call_args_list, [unittest.mock.call('检查一 条目一', 2),
-                                               unittest.mock.call('检查二 组1', 2)])
+        self.assertEqual(search.call_args_list, [unittest.mock.call('检查一 条目一', 4),
+                                               unittest.mock.call('核对 条目一', 4),
+                                               unittest.mock.call('检查二 条目一 条目二', 4),
+                                               unittest.mock.call('核对 条目一 条目二', 4)])
         self.assertEqual([r.basis_id for r in rows], ['b1', 'b2'])
         self.assertTrue(all(isinstance(row, BasisItem) for row in rows))
         self.assertEqual(asdict(rows[0]), dict(basis_id='b1', kind='guideline', **result()))
@@ -100,13 +102,13 @@ class CollectTests(unittest.TestCase):
 
     def test_one_missed_target_does_not_mark_check_with_another_hit_as_missing(self):
         rows, gaps = self.collect(targets=[('c1', 'u1'), ('c1', 'u2')],
-                                 kb_search=Mock(side_effect=[[], [result()]]))
+                                 kb_search=Mock(side_effect=[[], [], [result()], []]))
         self.assertEqual(len(rows), 1)
         self.assertEqual(gaps['no_guideline'], [])
 
     def test_budget_keeps_each_hit_check_and_delivers_actual_prefixes(self):
         originals = {ref: result(ref, char * 40) for ref, char in [('r1', '甲'), ('r2', '乙'), ('r3', '丙')]}
-        search = Mock(side_effect=[[originals['r1'], originals['r2']], [originals['r3']], []])
+        search = Mock(side_effect=[[originals['r1'], originals['r2']], [], [originals['r3']], [], [], []])
         checks = self.checks + [CheckItem('c3', '检查三', '核对', 's1')]
         rows, gaps = self.collect(targets=[('c1', 'u1'), ('c2', 'u2'), ('c3', 'g1')],
                                  check_items=checks, kb_search=search, max_chars=12)
@@ -127,7 +129,7 @@ class CollectTests(unittest.TestCase):
 
     def test_unused_share_returns_to_next_round_and_ids_follow_first_appearance(self):
         rows, gaps = self.collect(targets=[('c1', 'u1'), ('c2', 'u2')], max_chars=12,
-            kb_search=Mock(side_effect=[[result('r1', '甲' * 40), result('r2', '乙' * 40)], [result('r3', '丙')]]))
+            kb_search=Mock(side_effect=[[result('r1', '甲' * 40), result('r2', '乙' * 40)], [], [result('r3', '丙')], []]))
         self.assertEqual([(r.basis_id, r.source_ref) for r in rows], [('b1', 'r1'), ('b2', 'r2'), ('b3', 'r3')])
         self.assertEqual(sum(len(r.text) for r in rows), 12)
         self.assertEqual(gaps['truncated'], ['b1', 'b2'])

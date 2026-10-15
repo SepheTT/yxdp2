@@ -73,6 +73,57 @@ type ApiEnvelope<T> = {
   error: ApiError | null;
 };
 
+export type LabelLibraryPackage = {
+  available: boolean;
+  package_version: string | null;
+  data_license: string | null;
+  source_label: string | null;
+  label_count: number;
+  reason?: string;
+  reason_code?: string;
+};
+
+export type LabelLibraryEntry = {
+  label_id: string;
+  generic_name: string | null;
+  trade_name: string | null;
+  manufacturer: string | null;
+  specs: (string | null)[];
+  approvals: (string | null)[];
+};
+
+export type LabelLibrarySection = {
+  section: string;
+  text: string | null;
+  items: { item_no: number; content: string | null; table_rows: string[][] }[];
+};
+
+export type LabelLibraryDetail = LabelLibraryEntry & {
+  english_name: string | null;
+  holder: string | null;
+  dosage_form: string | null;
+  approved_at: string | null;
+  revised_at: string | null;
+  ingredients: { name: string | null; english_name: string | null }[];
+  sections: LabelLibrarySection[];
+  package_version: string;
+};
+
+export function getLabelLibraryPackage(): Promise<LabelLibraryPackage> {
+  return requestJson('/label-library/package');
+}
+
+export function listLabelLibraryLabels(q: string, limit: number, offset: number): Promise<{
+  items: LabelLibraryEntry[]; total: number; limit: number; offset: number; package_version: string;
+}> {
+  const params = new URLSearchParams({ q, limit: String(limit), offset: String(offset) });
+  return requestJson(`/label-library/labels?${params}`);
+}
+
+export function getLabelLibraryLabel(labelId: string): Promise<LabelLibraryDetail> {
+  return requestJson(`/label-library/labels/${encodeURIComponent(labelId)}`);
+}
+
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
