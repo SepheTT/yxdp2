@@ -9,10 +9,10 @@ const previews:any[]=[];const prepared:any[]=[];const routes:string[]=[];let fai
 mock('next/navigation',{useRouter:()=>({push:(url:string)=>routes.push(url)})});
 mock('@/lib/api',{
   uploadFiles:async()=>['file'],
-  inspectTableReview:async()=>({sheets:['CSV'],columns:[{column:'A',label:'订单'},{column:'B',label:'价格'}],fields:{订单:'订单',价格:'价格'},mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{订单:'A',价格:'B'},mapping_version:'user-table-coordinates/v1',group_key_field:null}}),
-  previewTableReview:async(p:any)=>{previews.push(p);return {counts:{objects:1,rows:2,missing_group_keys:0},ready:true,material_hash:'hash',samples:[{rows:[2,3],fields:{分组键:'x'},gaps:[],medications:[],object_rows:[{row:2,fields:{订单:'x',价格:'1'}},{row:3,fields:{订单:'x',价格:'2'}}]}]};},
+  inspectTableReview:async()=>({sheets:['CSV'],columns:[{column:'A',label:'分组'},{column:'B',label:'名称'}],fields:{分组:'分组',名称:'名称'},mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{分组:'A',名称:'B'},mapping_version:'user-table-coordinates/v1',group_key_field:null}}),
+  previewTableReview:async(p:any)=>{previews.push(p);return {counts:{objects:1,rows:2,missing_group_keys:0},ready:true,material_hash:'hash',samples:[{rows:[2,3],fields:{分组键:'x'},gaps:[],medications:[],object_rows:[{row:2,fields:{分组:'x',名称:'1'}},{row:3,fields:{分组:'x',名称:'2'}}]}]};},
   startTableReview:async()=>{throw new Error('Studio preparation must not start production');},
-  getTableReviewSummary:async()=>({kind:'user_table_review/v1',owner_user_id:'test-owner',status:'success',completion:{notice:'完成 0/2 项，未完成原因：依据未核实；本次累计输入额度已用完'},counts:{total:1,需人工:1,...(failure?{technical_failures:1}:{})},items:[{item_index:0,group_key:'x',row_indices:[2,3],status:'需人工',result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'差额',basis:[{kind:'record',row:2,column_name:'价格',value:'1',quote:'1'},{kind:'kb',document_name:'通用标准',page_no:4,source_ref:'source-one',quote:'真实原文'}]}]},child_run:{run_id:'child-run',skill_id:'child-skill',skill_version_id:'child-pin',source_refs:[]},tool_calls:[{tool:'search_skill_kb'}],deliveries:[]}]}),
+  getTableReviewSummary:async()=>({kind:'user_table_review/v1',owner_user_id:'test-owner',status:'success',completion:{notice:'完成 0/2 项，未完成原因：依据未核实；本次累计输入额度已用完'},counts:{total:1,需人工:1,...(failure?{technical_failures:1}:{})},items:[{item_index:0,group_key:'x',row_indices:[2,3],status:'需人工',result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'结果',basis:[{kind:'record',row:2,column_name:'名称',value:'1',quote:'1'},{kind:'kb',document_name:'通用标准',page_no:4,source_ref:'source-one',quote:'真实原文'}]}]},child_run:{run_id:'child-run',skill_id:'child-skill',skill_version_id:'child-pin',source_refs:[]},tool_calls:[{tool:'search_skill_kb'}],deliveries:[]}]}),
   downloadTableReview:async()=>new Blob(['test']),cancelSkillRun:async()=>({}),continueBatchCheck:async()=>{retries++;failure=false;return {status:'queued'};}
 });
 const { canExecuteOwnedRun } = require('@/lib/auth-context');
@@ -22,27 +22,63 @@ const {TableReviewPrepare}=require('./TableReviewPrepare');
 const {UserTableReviewSummary}=require('./UserTableReviewSummary');
 void(async()=>{
   const view=render(<TableReviewPrepare generic skillId="skill" versionId="draft" onPrepared={(v:any)=>prepared.push(v)}/>);
-  fireEvent.change(view.getByLabelText('上传审核表'),{target:{files:[new File(['订单,价格\nx,1'],'input.csv',{type:'text/csv'})]}});
+  fireEvent.change(view.getByLabelText('上传审核表'),{target:{files:[new File(['分组,名称\nx,1'],'input.csv',{type:'text/csv'})]}});
   await waitFor(()=>assert.ok(view.getByLabelText('分组键列')));
-  fireEvent.change(view.getByLabelText('分组键列'),{target:{value:'订单'}});
+  fireEvent.change(view.getByLabelText('分组键列'),{target:{value:'分组'}});
   fireEvent.click(view.getByRole('button',{name:'预览审核对象'}));
   await waitFor(()=>assert.equal(previews.length,1));
-  assert.equal(previews[0].mapping.group_key_field,'订单');
+  assert.equal(previews[0].mapping.group_key_field,'分组');
   assert.match(view.container.textContent || '',/审核对象 1 个/);
   assert.doesNotMatch(view.container.textContent || '',/PPI/);
   assert.equal((view.getByRole('button',{name:'确认测试输入'}) as HTMLButtonElement).disabled,true);
-  fireEvent.click(view.getByRole('checkbox'));
+  fireEvent.click(view.getByLabelText('我已核对列对应、分组键和完整审核对象'));
   fireEvent.click(view.getByRole('button',{name:'确认测试输入'}));
   await waitFor(()=>assert.equal(prepared.at(-1)?.materialHash,'hash'));
   assert.equal(prepared.at(-1)?.fileId,'file'); assert.equal(routes.length,0);
   fireEvent.change(view.getByLabelText('数据起始行'),{target:{value:'3'}});
   assert.equal(prepared.at(-1),null,'mapping edits invalidate confirmation');
   cleanup();
+  const toolInputs=[{tool:'lookup',label:'查找',inputs:[{key:'name',label:'名称',required:true},{key:'detail',label:'补充',required:false}]}];
+  const tools=render(<TableReviewPrepare generic skillId="skill" versionId="draft" toolInputs={toolInputs} toolBindings={{lookup:{name:'名称'}}} onPrepared={(v:any)=>prepared.push(v)}/>);
+  fireEvent.change(tools.getByLabelText('上传审核表'),{target:{files:[new File(['synthetic'],'table.csv')]}});
+  await waitFor(()=>assert.ok(tools.getByLabelText('查找 · 名称')));
+  assert.ok(tools.getByText('平台能力需要的列'));
+  assert.equal((tools.getByLabelText('查找 · 名称') as HTMLSelectElement).value,'名称');
+  assert.equal((tools.getByLabelText('分组列为空的行并入上一行所在组') as HTMLInputElement).disabled,true);
+  fireEvent.change(tools.getByLabelText('分组键列'),{target:{value:'分组'}});
+  fireEvent.click(tools.getByLabelText('分组列为空的行并入上一行所在组'));
+  fireEvent.click(tools.getByRole('button',{name:'预览审核对象'}));
+  await waitFor(()=>assert.equal(previews.length,2));
+  assert.equal(previews.at(-1).mapping.group_continuation,'previous');
+  assert.deepEqual(previews.at(-1).mapping.tool_inputs,{lookup:{name:'名称'}});
+  fireEvent.click(tools.getByLabelText('我已核对列对应、分组键和完整审核对象'));
+  fireEvent.click(tools.getByRole('button',{name:'确认测试输入'}));
+  await waitFor(()=>assert.equal(prepared.at(-1)?.mapping.group_continuation,'previous'));
+  fireEvent.change(tools.getByLabelText('查找 · 名称'),{target:{value:''}});
+  assert.equal(prepared.at(-1),null);
+  assert.equal(tools.queryByRole('button',{name:'确认测试输入'}),null);
+  assert.equal((tools.getByRole('button',{name:'预览审核对象'}) as HTMLButtonElement).disabled,true,'required input must be selected');
+  fireEvent.change(tools.getByLabelText('查找 · 名称'),{target:{value:'分组'}});
+  fireEvent.change(tools.getByLabelText('列对应：分组'),{target:{value:''}});
+  assert.equal((tools.getByRole('button',{name:'预览审核对象'}) as HTMLButtonElement).disabled,true,'unmapped columns cannot satisfy inputs');
+  fireEvent.change(tools.getByLabelText('列对应：分组'),{target:{value:'A'}});
+  fireEvent.click(tools.getByLabelText('分组列为空的行并入上一行所在组'));
+  fireEvent.click(tools.getByRole('button',{name:'预览审核对象'}));
+  await waitFor(()=>assert.equal(previews.length,3));
+  assert.equal(previews.at(-1).mapping.group_continuation,undefined);
+  fireEvent.change(tools.getByLabelText('查找 · 补充'),{target:{value:'名称'}});
+  assert.equal(prepared.at(-1),null);
+  cleanup();
+  const inactive=render(<TableReviewPrepare generic skillId="skill" versionId="draft"/>);
+  fireEvent.change(inactive.getByLabelText('上传审核表'),{target:{files:[new File(['synthetic'],'table.csv')]}});
+  await waitFor(()=>assert.ok(inactive.getByLabelText('分组键列')));
+  assert.equal(inactive.queryByText('平台能力需要的列'),null);
+  cleanup();
   const summary=render(<UserTableReviewSummary runId="run"/>);
   await waitFor(()=>assert.match(summary.container.textContent || '',/依据未核实/));
   assert.match(summary.container.textContent || '',/完成 0\/2 项/);
-  assert.match(summary.container.textContent || '',/差额/);
-  assert.match(summary.container.textContent || '',/原表第 2 行 · 价格/);
+  assert.match(summary.container.textContent || '',/结果/);
+  assert.match(summary.container.textContent || '',/原表第 2 行 · 名称/);
   assert.match(summary.container.textContent || '',/资料原文 · 通用标准 第4页/);
   assert.equal(summary.container.querySelector('blockquote p:nth-child(2)')?.textContent,'1');
   assert.ok(summary.getByText('展开依据（2）'));

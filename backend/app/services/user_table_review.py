@@ -129,7 +129,7 @@ def render_object(obj):
     return '\n'.join(lines)
 
 
-def read_material(conn, inputs, user_id):
+def read_material(conn, inputs, user_id, *, tool_definitions=None):
     from app.services.table_review_entry_service import file_path
     from app.services.patient_record_run_context import load_user
     from app.services.table_prescription_material import prepare_table_prescriptions
@@ -140,7 +140,9 @@ def read_material(conn, inputs, user_id):
     return prepare_table_prescriptions(file_path(conn, inputs['file'], user_id, actor.role=='admin'),
         file_id=inputs['file'], sheet=mapping['sheet'], header_rows=mapping['header_rows'],
         data_start_row=mapping['data_start_row'], column_mapping=mapping['column_mapping'],
-        mapping_version=mapping['mapping_version'], generic=True, group_key_field=mapping.get('group_key_field'),supply_days_mapping=mapping.get('supply_days_mapping'))
+        mapping_version=mapping['mapping_version'], generic=True, group_key_field=mapping.get('group_key_field'),supply_days_mapping=mapping.get('supply_days_mapping'),
+        group_continuation=mapping.get('group_continuation'), tool_inputs=mapping.get('tool_inputs'),
+        tool_definitions=tool_definitions)
 
 
 def prepare(ctx, inputs):
