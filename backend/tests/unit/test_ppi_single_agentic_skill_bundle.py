@@ -279,13 +279,17 @@ class PpiSingleAgenticSkillBundleTest(unittest.TestCase):
         self.assertEqual("clinical_prescription_json", demo["runtime_adapter"])
 
     def test_bootstrap_helper_seeds_agentic_skill_without_sql_placeholder_drift(self):
-        from app.services import bootstrap
+        from app.services import bootstrap, seed_skill_policy
 
         calls = []
 
         def fake_fetch_one(_conn, sql, params=()):
             self.assertEqual(sql.count("%s"), len(params), sql)
             return None
+
+        def fake_fetch_all(_conn, sql, params=()):
+            self.assertEqual(sql.count("%s"), len(params), sql)
+            return []
 
         def fake_execute(_conn, sql, params=()):
             self.assertEqual(sql.count("%s"), len(params), sql)
@@ -295,7 +299,9 @@ class PpiSingleAgenticSkillBundleTest(unittest.TestCase):
             bootstrap,
             "execute",
             side_effect=fake_execute,
-        ):
+        ), patch.object(seed_skill_policy, "fetch_one", side_effect=fake_fetch_one), patch.object(
+            seed_skill_policy, "execute", side_effect=fake_execute,
+        ), patch.object(seed_skill_policy, "fetch_all", side_effect=fake_fetch_all):
             skill_id = bootstrap._ensure_ppi_single_agentic_skill(object(), now="2026-06-05T00:00:00Z")
 
         self.assertTrue(skill_id)

@@ -7,6 +7,7 @@ import logging
 from typing import Any, Optional
 
 from app.core.database import execute, fetch_all, fetch_one
+from app.services.seed_skill_policy import seed_policy
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,12 @@ def get_lifecycle_impact(conn: Any, skill_id: str) -> dict:
     can_restore = status == "archived"
     # can_delete: draft or archived, and no dependencies
     can_delete, block_reasons = _can_delete(status, impact)
+    policy = seed_policy(skill.get("skill_code"))
+    if policy is not None:
+        can_delete = False
+        block_reasons.insert(0, "系统内置能力只能归档，不能删除")
+        if policy.required:
+            can_archive = False
 
     return {
         "skill_id": skill_id,
@@ -115,6 +122,7 @@ def get_lifecycle_impact(conn: Any, skill_id: str) -> dict:
         "replacement_reason": skill.get("replacement_reason"),
         **impact,
         "can_archive": can_archive,
+        "archive_block_reasons": ["平台运行必需的系统内置能力不能归档"] if policy and policy.required else [],
         "can_restore": can_restore,
         "can_delete": can_delete,
         "delete_block_reasons": block_reasons,
@@ -156,9 +164,12 @@ def archive_skill(
     """Archive a published skill. Returns skill + impact summary."""
     from app.services.chat_service import utc_now_iso
 
-    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s FOR UPDATE", (skill_id,))
     if not skill:
         raise ValueError("skill not found")
+    policy = seed_policy(skill.get("skill_code"))
+    if policy and policy.required:
+        raise ValueError("平台运行必需的系统内置能力不能归档")
     if skill.get("status") != "published":
         raise ValueError("only published skills can be archived")
 
@@ -289,6 +300,13 @@ def guarded_delete_skill(conn: Any, skill_id: str, *, force: bool = False) -> di
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s FOR UPDATE", (skill_id,))
     if not skill:
         raise ValueError("skill not found")
+
+    if seed_policy(skill.get("skill_code")) is not None:
+        return {
+            "deleted": False,
+            "error": "SKILL_DELETE_BUILTIN_FORBIDDEN",
+            "message": "系统内置能力只能归档，不能删除",
+        }
 
     # Lock the skill and its versions before checking audit references: even
     # an audit with no version cannot race the check and subsequent deletion.

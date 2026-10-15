@@ -617,5 +617,20 @@
     "tests.unit.test_upload_service.TestRegisterCopiedFile",
     "tests.unit.test_storage_guard",
     "tests.unit.test_storage_phase1"
+  ],
+  "F3启动播种尊重管理员能力生命周期": [
+    "tests.unit.test_seed_lifecycle",
+    "tests.unit.test_seed_lifecycle_pg",
+    "tests.unit.test_sample_skill_bootstrap",
+    "tests.unit.test_skill_lifecycle_service",
+    "tests.unit.test_ppi_single_agentic_skill_bundle",
+    "tests.unit.test_ppi_rule_asset_bootstrap",
+    "tests.unit.test_skill_delete_api",
+    "tests.unit.test_skill_normalizer_publish_gate",
+    "tests.unit.test_skill_normalizer_publish_readiness",
+    "tests.unit.test_publish_gate_errors",
+    "tests.unit.test_document_targeted_publish_gate",
+    "tests.unit.test_authoring_source_dispatch_is_version_scoped",
+    "tests.unit.test_workflow_v2_publish_proof.TestPublishBypassRoutes.test_bootstrap_seeding_refuses_a_v2_definition"
   ]
 }
