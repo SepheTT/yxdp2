@@ -2918,19 +2918,36 @@ def _quote_text_with_offsets(text):
 
 def _align_check_quotes(checks, raw):
     normalized, offsets = _quote_text_with_offsets(raw)
+
+    def locate(text):
+        needle, _ = _quote_text_with_offsets(text)
+        start = normalized.find(needle) if needle else -1
+        if start < 0:
+            return None, 'source_quote_not_found'
+        if normalized.find(needle, start + 1) >= 0:
+            return None, 'source_quote_ambiguous'
+        return raw[offsets[start]:offsets[start + len(needle) - 1] + 1], None
+
     errors = []
     for number, check in enumerate(checks, 1):
         quote = check['source_quote']
         if quote.strip() and quote in raw:
             continue
-        needle, _ = _quote_text_with_offsets(quote)
-        start = normalized.find(needle) if needle else -1
-        reason = ('source_quote_not_found' if start < 0 else
-                  'source_quote_ambiguous' if normalized.find(needle, start + 1) >= 0 else None)
+        span, reason = locate(quote)
+        if reason == 'source_quote_not_found':
+            # A check's rule often sits in two places of the author's text (the numbered line plus a later
+            # paragraph); the model joins them. Each part must still be a unique verbatim part of the text,
+            # and the first part (the check's own line) becomes the anchor.
+            parts = [part for part in re.split(r'\n+', quote) if len(_quote_text_with_offsets(part)[0]) >= 4]
+            located = [locate(part) for part in parts] if len(parts) > 1 else []
+            if located and all(found for found, _ in located):
+                span, reason = located[0][0], None
+            elif located:
+                reason = next(r for found, r in located if not found)
         if reason:
             errors.append(dict(item=number, reason_code=reason))
         else:
-            check['source_quote'] = raw[offsets[start]:offsets[start + len(needle) - 1] + 1]
+            check['source_quote'] = span
     return errors
 
 
