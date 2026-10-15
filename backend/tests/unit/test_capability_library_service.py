@@ -88,6 +88,42 @@ def draft_version(skill_id: str, *, runtime_mode: str = "default", fmt: str | No
 
 
 class CapabilityLibraryServiceTests(unittest.TestCase):
+    def test_editor_contract_role_and_specialized_editor_matrix(self):
+        from app.schemas.capability_library import CapabilityAuthoring
+
+        cases = [
+            ('admin', 'skill', {}, {}, 'prompt', '/skill-studio/prompt/a%2Fb?version_id=v%2F1'),
+            ('member', 'skill', {}, {}, 'conversation', '/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=a%2Fb&version_id=v%2F1'),
+            ('admin', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
+            ('member', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
+            ('admin', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'chart_studio', '/skill-studio/chart/a%2Fb?version_id=v%2F1'),
+            ('member', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'chart_studio', None),
+            ('admin', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v2","nodes":[]}'}, 'workflow_v2', '/skill-studio/flow/a%2Fb?format=general_workflow_v2&version_id=v%2F1'),
+            ('member', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v2","nodes":[]}'}, 'workflow_v2', '/skill-studio/flow/a%2Fb?format=general_workflow_v2&version_id=v%2F1'),
+            ('admin', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v1"}'}, 'workflow_legacy', '/skill-studio/flow/a%2Fb?version_id=v%2F1'),
+        ]
+        for role, kind, skill_fields, version_fields, expected_kind, expected_url in cases:
+            with self.subTest(role=role, kind=expected_kind):
+                result = derive_editor_contract(
+                    {**skill('a/b', scope='user'), **skill_fields}, ability_kind=kind,
+                    editable_version={**draft_version('a/b'), 'skill_version_id': 'v/1', **version_fields},
+                    role=role, can_manage=True,
+                )
+                self.assertEqual(result['editor_kind'], expected_kind)
+                self.assertEqual(result['editor_url'], expected_url)
+                CapabilityAuthoring.model_validate(result)
+
+    def test_prompt_editor_preserves_management_and_version_gates(self):
+        for role in ('admin', 'member', 'viewer'):
+            with self.subTest(role=role):
+                result = derive_editor_contract(skill('s', scope='shared'), ability_kind='skill',
+                    editable_version=draft_version('s'), role=role, can_manage=False)
+                self.assertIsNone(result['editor_url'])
+                self.assertEqual(result['blocked_reason'], 'not_owner')
+        result = derive_editor_contract(skill('s', scope='user'), ability_kind='skill',
+            editable_version=None, role='admin', can_manage=True)
+        self.assertEqual(result['blocked_reason'], 'no_editable_draft')
+
     def test_unpublished_selector_requires_a_version_newer_than_current_publish(self):
         selected = {
             "skill_id": "skill-new-draft",

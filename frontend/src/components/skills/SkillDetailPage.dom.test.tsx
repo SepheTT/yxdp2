@@ -88,7 +88,7 @@ function select(id: string) { fireEvent.change(screen.getByLabelText("当前版�
 
 test("three primary tabs, readonly text and manifest-only binary", async () => {
   reset(); await mount(); for (const name of ["能力文件", "版本", "运行记录"]) assert.ok(screen.getByRole("tab", { name }));
-  assert.ok(screen.getByText("assets/example.docx")); assert.ok(screen.getByText("仅文件信息"));
+  assert.ok(screen.getByText("example.docx")); assert.ok(screen.getByText("仅文件信息"));
   fireEvent.click(screen.getByRole("button", { name: "查看" })); await waitFor(() => assert.ok(screen.queryByText("原文-v1")));
 });
 test("copied binary displays exact-version hash and origin without a source-file preview", async () => {
@@ -171,11 +171,77 @@ test("exact selected version is downloaded; unpublished directory has no false d
   assert.equal(screen.getByRole("button", { name: "下载目录包" }).disabled, true);
 });
 test("professional edit is exact-version and route/role/flag aware", async () => {
-  reset(); await mount(); assert.match(screen.getByRole("link", { name: "专业编辑" }).getAttribute("href"), /^\/skill-studio\/ai-create\?mode=revise&object_type=skill&skill_id=s&version_id=v1&returnTo=/);
+  reset(); editorOverride = { editor_kind: 'prompt', editor_url: '/skill-studio/prompt/s?version_id=v1' };
+  await mount(); assert.match(screen.getByRole("link", { name: "专业编辑" }).getAttribute("href"), /^\/skill-studio\/prompt\/s\?version_id=v1&returnTo=/);
+  assert.equal(screen.getByRole('link', { name: '专业编辑' }).title, '提示词编辑器');
+  cleanup(); reset(); role = 'member'; await mount();
+  assert.match(screen.getByRole('link', { name: '专业编辑' }).getAttribute('href'), /^\/skill-studio\/ai-create\?mode=revise&object_type=skill&skill_id=s&version_id=v1&returnTo=/);
   cleanup(); reset(); role = "member"; detail.skill_category = "workflow"; await mount(); assert.ok(screen.getByRole("link", { name: "专业编辑" }));
   for (const [nextRole, flag] of [["viewer", true], ["admin", false]] as const) {
     cleanup(); reset(); role = nextRole; enabled = flag; await mount(); assert.equal(screen.queryByRole("link", { name: "专业编辑" }), null);
   }
+});
+
+test('readonly resource tree nests paths, keeps preview and folds empty groups', async () => {
+  reset();
+  resourceDelay = async id => ({ ...resource(id), groups: [
+    { kind: 'package_file', items: [
+      ...resource(id).groups[0].items,
+      { resource_id: 'nested', path: 'references/nested/guide.md', size_bytes: 8, content: '参考正文' },
+      { resource_id: 'script', path: 'scripts/check.py', content: 'print(1)' },
+    ] },
+    { kind: 'kb_document', items: [
+      { resource_id: 'doc', title: '已绑定文档', index_status: 'success', file_id: 'f', actions: { read: { state: 'ready' }, preview: { state: 'ready' }, bind: { state: 'disabled', reason_code: 'permission_denied' } } },
+      { resource_id: 'denied-1', title: '不应出现的标题', file_id: 'secret-file', actions: { read: { state: 'disabled', reason_code: 'permission_denied' } } },
+    ] },
+    { kind: 'sample_file', items: [] }, { kind: 'data_table', items: [] }, { kind: 'rule_asset', items: [] },
+  ] });
+  await mount();
+  assert.equal(screen.queryByRole('tab', { name: '目录文件' }), null);
+  assert.equal(screen.queryByRole('tab', { name: '随附资料' }), null);
+  const tree = screen.getByRole('list', { name: '能力资源目录' });
+  assert.match(tree.textContent, /能力名称.*v1/);
+  const guide = screen.getByText('guide.md');
+  assert.equal(guide.closest('ul')?.parentElement?.querySelector(':scope > summary')?.textContent, 'nested/');
+  assert.equal(guide.closest('ul')?.parentElement?.parentElement?.closest('details')?.querySelector(':scope > summary')?.textContent, 'references/');
+  for (const name of ['文件包目录（4）', '绑定资料（2）']) {
+    assert.equal(screen.getByText(name).closest('details')?.open, true);
+  }
+  assert.ok(screen.getByText('样例文件（1）'));
+  for (const name of ['数据表（0）', '规则资产（0）']) {
+    assert.equal(screen.getByText(name).closest('details')?.open, false);
+  }
+  assert.ok(screen.getByText('脚本（1）'));
+  assert.ok(screen.getByText('已绑定文档'));
+  assert.ok(screen.getByText('索引：成功 · 可读'));
+  assert.ok(screen.getByText('无权查看'));
+  assert.equal(screen.queryByText('不应出现的标题'), null);
+  assert.equal(tree.innerHTML.includes('secret-file'), false);
+  const row = guide.closest('li')!;
+  fireEvent.click(row.querySelector('button')!);
+  await waitFor(() => assert.ok(screen.queryByText('参考正文')));
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: '下载目录包' }));
+  await waitFor(() => assert.ok(calls.some(c => c[0] === 'download' && c[2] === 'v1')));
+});
+
+test('empty sample group is collapsed and version attachments stay in the tree', async () => {
+  reset(); noFiles = true;
+  resourceDelay = async id => ({ ...resource(id), groups: [...resource(id).groups,
+    { kind: 'attached_file', items: [{ resource_id: 'f', file_id: 'f', title: '随附模板', actions: { read: { state: 'ready' }, preview: { state: 'ready' } } }] },
+  ] });
+  await mount();
+  assert.equal(screen.getByText('样例文件（0）').closest('details')?.open, false);
+  assert.ok(screen.getByText('随附资料（1）'));
+  assert.equal(screen.getByRole('link', { name: '查看资料' }).getAttribute('href'), '/library?file_id=f');
+});
+
+test('all detail readers see resource groups without acquiring file-content access', async () => {
+  reset(); role = 'viewer'; detail.owner_user_id = 'other'; await mount();
+  assert.ok(screen.getByRole('list', { name: '能力资源目录' }));
+  assert.ok(screen.getByText('绑定资料（0）'));
+  assert.equal(screen.queryByRole('button', { name: '查看' }), null);
+  assert.equal(screen.queryByRole('button', { name: '下载目录包' }), null);
 });
 test('form and managed detail entries consume the common backend contract', async () => {
   reset(); editorOverride = { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=s&version_id=v1', blocked_reason: null };
