@@ -28,6 +28,9 @@ REASONS = {
     'label_pediatric_missing': '对应说明书儿童用药章未交付',
     'section_heading_missing': '对应说明书缺章',
     'label_order_unreliable': '对应说明书章节顺序异常',
+    'label_medication_not_frozen': '本次运行的说明书确认目录里没有为这个药选定说明书',
+    'label_package_hash_mismatch': '说明书数据包校验未通过，已停用',
+    'label_window_discontinuity': '说明书章节原文分段拼接不连续，未交付',
 }
 
 

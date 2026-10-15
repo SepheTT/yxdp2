@@ -14,7 +14,7 @@ import {PublishControls, previewMatches} from './PublishControls';
 
 type SavedVersionPreviewDetail = PreviewDetail<unknown>;
 
-type Prepared = {fileId: string; mapping: CheckRunnerTrialOptions['mapping']; materialHash: string; mappingHash?: string; fileHash?: string};
+type Prepared = {fileId: string; mapping: CheckRunnerTrialOptions['mapping']; materialHash?: string; mappingHash?: string; fileHash?: string};
 function trialReport(detail: PreviewDetail<unknown> | null): CheckRunnerTrialReport | null {
   const value=detail?.output_object;
   return value && typeof value==='object' && 'schema_version' in value && value.schema_version==='check_runner/v1' && 'kind' in value && value.kind==='trial' ? value as CheckRunnerTrialReport : null;
@@ -31,6 +31,8 @@ export function TrialPanel({version,form,files,revision,stale,disabled,previewRu
   const [old,setOld]=useState(false), [running,setRunning]=useState(false), [linking,setLinking]=useState(false), [publishing,setPublishing]=useState(false);
   const [request,setRequest]=useState<{token:number; options:CheckRunnerTrialOptions; context:string} | null>(null);
   const [error,setError]=useState(''), [correction,setCorrection]=useState<string | null>(null), [corrections,setCorrections]=useState<string[]>([]), [notice,setNotice]=useState('');
+  // Until the saved trials are read, the column UI would show auto-detected defaults that disagree with them.
+  const [restoring,setRestoring]=useState(!stale), [restored,setRestored]=useState<Prepared | null>(null);
   const base=`${version.skill_id}:${version.version_id}:${revision}`;
   const initial=useRef(base);
   const inputKey=`${base}:${stale}:${file}:${JSON.stringify(prepared?.mapping || null)}`;
@@ -54,18 +56,25 @@ export function TrialPanel({version,form,files,revision,stale,disabled,previewRu
         return run ? {run_id:run.run_id, skill_id:version.skill_id,skill_version_id:version.version_id,run_purpose:'studio_eval',status:'success',runtime_mode:'deep_agent',output_object:run.output_object,artifacts:[],warnings:[]} : null;
       }
       setListed(restore(value.list_run));if(!restoredPointer.current)setDetail(restore(value.fill_run || value.list_run));
-    }).catch(()=>{if(live && current.current===source)setError('无法恢复试做状态，请重试。');});
+      // Continue from the exact input the latest list confirmed, so an unchanged reload can still fill.
+      const material=value.list_run?.output_object.material, mapping=value.list_run?.mapping;
+      if(material && mapping && samples.some(a=>a.file_id===material.file_id)) {
+        const input={fileId:material.file_id,mapping,mappingHash:material.mapping_hash,fileHash:material.file_hash};
+        setFile(material.file_id);setRestored(input);setPrepared(input);
+      }
+    }).catch(()=>{if(live && current.current===source)setError('无法恢复试做状态，请重试。');}).finally(()=>{if(mounted.current)setRestoring(false);});
     return ()=>{live=false;};
   },[base]);
+  const awaitingRestore=restoring && base===initial.current && !stale;
   useEffect(()=>{
-    if(!previewRunId || localRun.current)return;
+    if(!previewRunId || localRun.current || awaitingRestore)return;
     const source=current.current;let live=true;
     void getSavedVersionPreview(previewRunId).then(value=>{
       if(!live || current.current!==source || localRun.current || !previewMatches(value,version))return;
       if(trialReport(value) || ['running','queued'].includes(value.status)) {restoredPointer.current=true;setDetail(value);if(trialReport(value)?.stage==='list')setListed(value);}
     }).catch(()=>{if(live && current.current===source)setError('无法恢复保存的试做，请重试。');});
     return ()=>{live=false;};
-  },[base,previewRunId]);
+  },[base,previewRunId,awaitingRestore]);
   useEffect(()=>{
     if(!detail || !['running','queued'].includes(detail.status) || obsolete)return;
     const source=current.current;let live=true;
@@ -112,8 +121,9 @@ export function TrialPanel({version,form,files,revision,stale,disabled,previewRu
       <label className="block space-y-2 text-sm">输入样例文件<select aria-label="输入样例文件" className="h-10 w-full rounded-md border bg-background px-3" value={file} disabled={disabled || active || publishing} onChange={e=>{setFile(e.target.value);setPrepared(null);setInspection(null);setOld(true);}}>
         {samples.map(a=><option key={a.file_id} value={a.file_id}>{files[a.file_id]?.original_name || '文件信息暂不可用'}</option>)}
       </select></label>
-      <TableReviewPrepare key={`${base}:${file}`} skillId={version.skill_id} versionId={version.version_id} generic trial preselectedFileId={file}
-        canRun={!disabled && !stale && !active && !publishing} onInspected={setInspection} onMappingChange={()=>{if(report || list)setOld(true);}} onPrepared={preparedChange}/>
+      {awaitingRestore ? <p role="status">正在恢复上次试做的设置…</p> : <TableReviewPrepare key={`${base}:${file}`} skillId={version.skill_id} versionId={version.version_id} generic trial preselectedFileId={file}
+        restoredMapping={restored?.fileId===file ? restored.mapping : undefined}
+        canRun={!disabled && !stale && !active && !publishing} onInspected={setInspection} onMappingChange={()=>{if(report || list)setOld(true);}} onPrepared={preparedChange}/>}
       <div className="flex flex-wrap gap-2"><Button disabled={!prepared || disabled || stale || active || linking || publishing} onClick={()=>start('list')}>列清单</Button>
         <Button disabled={!prepared || !sameMaterial || listed?.status!=='success' || obsolete || disabled || active || linking || publishing} onClick={()=>start('fill')}>试填前 5 组</Button>
         {active && <Button variant="outline" disabled={!detail?.run_id} onClick={()=>{if(detail)void cancelSavedVersionPreview(detail.run_id).catch(()=>setError('停止请求未完成，请重试。'));}}>停止试做</Button>}

@@ -9,6 +9,13 @@ import {skillRunKnowledgeSourceOwner} from '@/lib/knowledge-source-preview';
 
 type Unit = {unit_id: string; text: string; scope_ids: string[]; status: string; reason_label: string; reason: string;
   source: {file_id?: string; file_hash?: string; sheet?: string; row?: number}};
+/** Long object text (a whole row or message) is shortened in titles; the full text stays in the tooltip. */
+const LABEL_MAX = 40;
+export function shortLabel(text: string): string {
+  const flat = String(text ?? "").replace(/\s+/g, " ").trim();
+  return flat.length > LABEL_MAX ? `${flat.slice(0, LABEL_MAX)}…` : flat;
+}
+
 type Cell = {check_id: string; target_id: string; target_label: string; code: string; code_label: string;
   explanation: string; gap?: string | null; gap_label?: string; unit_ids: string[]; basis_ids: string[]; pair_ids: string[]};
 export type BasisGap = {module_label: string; unit_id: string; reason_code: string; reason_label: string};
@@ -18,7 +25,7 @@ export type CheckRunnerReportValue = {
   group: {label: string}; checks: {check_id: string; label: string}[]; units: Unit[]; cells: Cell[];
   basis: {basis_id: string; title: string; text: string; source_ref: string; page_no?: number | null; locator: {provider?: string}}[];
   basis_gap_details?: BasisGap[]; pairs: {pair_id: string; unit_a: string; unit_b: string; status_label: string; level_label: string; mechanism?: string; source?: string}[];
-  completion: {technical_incomplete: boolean};
+  completion: {technical_incomplete: boolean}; verdict?: string;
 };
 type FrozenRef = {file_id: string; file_hash: string; sheet: string; coordinate: string};
 function sourceMatches(report: CheckRunnerReportValue, unit: Unit, frozenRefs?: Record<string, FrozenRef>) {
@@ -65,7 +72,7 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
       <TabsContent value="report" className="space-y-3">
         {!report.cells.length && <p>本组尚无应查格；请核对范围说明。</p>}
         {report.cells.map(cell=><article key={`${cell.check_id}:${cell.target_id}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
-          <h3 className="font-medium">{checks[cell.check_id]} · {cell.target_label} · {cell.code_label}</h3>
+          <h3 className="font-medium">{checks[cell.check_id]} · <span title={cell.target_label}>{shortLabel(cell.target_label)}</span> · {cell.code_label}</h3>
           <p className="whitespace-pre-wrap">{cell.explanation}</p>
           {cell.gap_label && <p>缺口：{cell.gap_label}</p>}{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}
           {sources(cell)}{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}
@@ -75,7 +82,7 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
       <TabsContent value="checklist"><Table>
         <TableHeader><TableRow>{['检查项','条目','结论','说明与缺口','出处'].map(label=><TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
         <TableBody>{report.cells.map(cell=><TableRow key={`${cell.check_id}:${cell.target_id}`}>
-          <TableCell>{checks[cell.check_id]}</TableCell><TableCell>{cell.target_label}</TableCell><TableCell>{cell.code_label}</TableCell>
+          <TableCell>{checks[cell.check_id]}</TableCell><TableCell title={cell.target_label}>{shortLabel(cell.target_label)}</TableCell><TableCell>{cell.code_label}</TableCell>
           <TableCell><p>{cell.explanation}</p>{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}<p>{cell.gap_label}</p>{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}</TableCell><TableCell>{sources(cell)}</TableCell>
         </TableRow>)}</TableBody>
       </Table></TabsContent>
