@@ -152,8 +152,7 @@ def replay_accepted_turn(
 ) -> dict[str, Any] | None:
     """Replay a first-acceptance snapshot before resolving mutable context."""
 
-    if not _CLIENT_ID_RE.fullmatch(str(client_message_id or "")):
-        raise AgentChatAdapterError("client_message_id_invalid", status_code=422)
+    validate_client_message_id(client_message_id)
     if lock_session:
         session = fetch_one(
             conn,
@@ -223,6 +222,15 @@ def model_catalog(conn, *, user_id: str, session_id: str | None = None) -> dict[
         )
     selection_locked = bool(active_binding) or bool(session and int(session.get("message_count") or 0) > 0)
     return {"runtime_kind": "pi_v1", "selection_locked": selection_locked, "models": models}
+
+
+def validate_client_message_id(client_message_id: Any) -> str:
+    """Single source for the client-message-id contract shared by every ingress."""
+
+    value = str(client_message_id or "")
+    if not _CLIENT_ID_RE.fullmatch(value):
+        raise AgentChatAdapterError("client_message_id_invalid", status_code=422)
+    return value
 
 
 def validate_pi_model(conn, model_name: str | None) -> None:
@@ -367,8 +375,7 @@ def accept_turn(
     selection_skill_id: str | None = None,
     selection_skill_version_id: str | None = None,
 ) -> dict[str, Any]:
-    if not _CLIENT_ID_RE.fullmatch(str(client_message_id or "")):
-        raise AgentChatAdapterError("client_message_id_invalid", status_code=422)
+    validate_client_message_id(client_message_id)
     context = dict(dispatch_context)
     # Idempotency is bound only to fields the client can replay exactly.  The
     # frozen dispatch context may contain inherited files or resolved KB scope;
@@ -821,12 +828,23 @@ def _json_array(value: Any) -> list[Any]:
     return list(value) if isinstance(value, list) else []
 
 
-def _existing_terminal_projection(
+TERMINAL_RUN_STATUSES = frozenset({"success", "failed", "cancelled"})
+
+
+def read_terminal_receipt(
     conn,
     *,
     chat_session_id: str,
     runtime_run_id: str,
 ) -> dict[str, Any]:
+    """Read the persisted terminal receipt of one run.
+
+    Single source for every reader of ``run:<id>:terminal``: the payload prefers
+    ``tool_result_json`` over ``content``, an unparsable payload degrades to an
+    empty result instead of raising, and an unknown persisted status is reported
+    as ``failed`` instead of leaking a status no consumer understands.
+    """
+
     final = fetch_one(
         conn,
         "SELECT message_id,content,artifact_json FROM chat_messages WHERE session_id=%s AND runtime_ref_id=%s",
@@ -844,21 +862,44 @@ def _existing_terminal_projection(
         except json.JSONDecodeError:
             payload = {}
     stored_result = dict(payload) if isinstance(payload, dict) else {}
+    persisted_status = str(stored_result.get("status") or "")
+    return {
+        "status": persisted_status if persisted_status in TERMINAL_RUN_STATUSES else "failed",
+        "error_code": stored_result.get("error_code"),
+        "stored_result": stored_result,
+        "final_message": final or {},
+        "final_text": str((final or {}).get("content") or ""),
+    }
+
+
+def _existing_terminal_projection(
+    conn,
+    *,
+    chat_session_id: str,
+    runtime_run_id: str,
+) -> dict[str, Any]:
+    receipt = read_terminal_receipt(
+        conn,
+        chat_session_id=chat_session_id,
+        runtime_run_id=runtime_run_id,
+    )
+    stored_result = receipt["stored_result"]
+    final = receipt["final_message"]
     safe_result = {
         "contract_version": PI_DEFAULT_AGENT_TERMINAL_CONTRACT,
         "run_id": str(stored_result.get("run_id") or runtime_run_id),
-        "status": str(stored_result.get("status") or "failed"),
-        "error_code": stored_result.get("error_code"),
+        "status": receipt["status"],
+        "error_code": receipt["error_code"],
         **({"input_capacity_chars": stored_result["input_capacity_chars"]} if "input_capacity_chars" in stored_result else {}),
     }
     from app.services.chat_artifact_service import extract_knowledge_grounding
 
-    grounding = extract_knowledge_grounding((final or {}).get("artifact_json"))
+    grounding = extract_knowledge_grounding(final.get("artifact_json"))
     return {
-        "status": safe_result["status"],
-        "final_text": str((final or {}).get("content") or ""),
+        "status": receipt["status"],
+        "final_text": receipt["final_text"],
         "safe_result": safe_result,
-        "knowledge_grounding_message_id": (final or {}).get("message_id") if grounding else None,
+        "knowledge_grounding_message_id": final.get("message_id") if grounding else None,
         "knowledge_grounding": grounding,
         "deduplicated": True,
     }
