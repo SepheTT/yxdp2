@@ -8,7 +8,7 @@ import {KnowledgeSourcePreviewDialog} from '@/components/knowledge-sources/Knowl
 import {skillRunKnowledgeSourceOwner} from '@/lib/knowledge-source-preview';
 
 type Unit = {unit_id: string; text: string; scope_ids: string[]; status: string; reason_label: string; reason: string;
-  source: {file_id?: string; file_hash?: string; sheet?: string; row?: number}};
+  source: {file_id?: string; file_hash?: string; sheet?: string; row?: number; item_index?: number; quote?: string}};
 /** Long object text (a whole row or message) is shortened in titles; the full text stays in the tooltip. */
 const LABEL_MAX = 40;
 export function shortLabel(text: string): string {
@@ -25,7 +25,7 @@ export type CheckRunnerReportValue = {
   group: {label: string}; checks: {check_id: string; label: string}[]; units: Unit[]; cells: Cell[];
   basis: {basis_id: string; title: string; text: string; source_ref: string; page_no?: number | null; locator: {provider?: string}}[];
   basis_gap_details?: BasisGap[]; pairs: {pair_id: string; unit_a: string; unit_b: string; status_label: string; level_label: string; mechanism?: string; source?: string}[];
-  completion: {technical_incomplete: boolean}; verdict?: string;
+  completion: {technical_incomplete: boolean; item_split?: {column: string; accepted: number; discarded: number; reason: string | null}}; verdict?: string;
 };
 type FrozenRef = {file_id: string; file_hash: string; sheet: string; coordinate: string};
 function sourceMatches(report: CheckRunnerReportValue, unit: Unit, frozenRefs?: Record<string, FrozenRef>) {
@@ -53,7 +53,7 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
     return <details className="mt-2"><summary className="cursor-pointer text-primary">查看出处</summary>
       {cell.gap==='source_unresolved' && <p>待人工核对：出处未对上</p>}
       {originals.map(unit=><div key={unit.unit_id}>{sourceMatches(report,unit,frozenRefs)
-        ? <><p>{unit.source.sheet} · 第{unit.source.row}行</p><blockquote className="whitespace-pre-wrap">{unit.text}</blockquote></>
+        ? <><p>{unit.source.sheet} · 第{unit.source.row}行{unit.source.item_index ? ` · 识别出的第 ${unit.source.item_index} 条` : ''}</p><blockquote className="whitespace-pre-wrap">{unit.text}</blockquote></>
         : <p>原表行未对上，待人工核对</p>}</div>)}
       {report.basis.filter(b=>cell.basis_ids.includes(b.basis_id)).map(b=><div key={b.basis_id} className="space-y-2">
         <p>{b.title}{b.page_no ? ` · 第${b.page_no}页` : ''}</p>
@@ -67,6 +67,10 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
   }
   return <div className="space-y-4" data-testid="check-runner-report">
     {report.completion.technical_incomplete && <p role="status">部分检查未完成，请核对核查清单。</p>}
+    {report.completion.item_split && <details><summary>条目识别详情</summary>
+      <p>从「{report.completion.item_split.column}」识别出 {report.completion.item_split.accepted} 条，丢弃 {report.completion.item_split.discarded} 条。</p>
+      {report.completion.item_split.reason && <p>{report.completion.item_split.reason === 'item_split_empty' ? '没有识别出可核对的条目，按原行继续检查。' : '条目识别没完成，按原行继续检查。'}</p>}
+    </details>}
     <Tabs defaultValue={initialView}>
       <TabsList aria-label="结果视图"><TabsTrigger value="report">报告</TabsTrigger><TabsTrigger value="checklist">核查清单</TabsTrigger></TabsList>
       <TabsContent value="report" className="space-y-3">

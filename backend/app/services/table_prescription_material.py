@@ -44,7 +44,7 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                                 generic: bool = False, group_key_field: str | None = None,
                                 supply_days_mapping: dict[str,str] | None = None,
                                 group_continuation: str | None = None,
-                                tool_inputs: dict[str, dict[str, str]] | None = None,
+                                tool_inputs: dict[str, dict[str, str | dict[str, str]]] | None = None,
                                 tool_definitions: list[dict] | None = None) -> dict:
     legacy = terminology_ref is not None and terminology_ref.get('mode') == 'legacy'
     if legacy:
@@ -147,14 +147,25 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
             definitions = {d['tool']: d['inputs'] for d in tool_definitions or []}
             if not isinstance(bindings, dict) or set(bindings) - definitions.keys():
                 raise TableMaterialError('tool_inputs_invalid')
+            from app.services.check_runner.model import binding_column
+            extraction_columns = set()
             for tool, inputs in definitions.items():
                 selected = bindings.get(tool, {})
-                if (not isinstance(selected, dict) or set(selected) - {i['key'] for i in inputs}
-                        or any(not isinstance(column, str) or (column and column not in columns)
-                               for column in selected.values())):
+                if not isinstance(selected, dict) or set(selected) - {i['key'] for i in inputs}:
                     raise TableMaterialError('tool_inputs_invalid')
+                for value in selected.values():
+                    try:
+                        column = binding_column(value)
+                    except ValueError as exc:
+                        raise TableMaterialError('tool_inputs_invalid') from exc
+                    if column not in columns:
+                        raise TableMaterialError('tool_inputs_invalid')
+                    if isinstance(value, dict):
+                        extraction_columns.add(column)
                 if any(i['required'] and not selected.get(i['key']) for i in inputs):
                     raise TableMaterialError('tool_inputs_required')
+            if len(extraction_columns) > 1:
+                raise TableMaterialError('tool_inputs_split_columns_conflict')
             calculation_mapping = supply_days_mapping or {}
             if (not isinstance(calculation_mapping,dict) or set(calculation_mapping)-{'specification','quantity','dose','frequency','route','packaging','raw_name','dosage_form'}
                     or any(f not in columns for f in calculation_mapping.values())):

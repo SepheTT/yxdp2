@@ -51,7 +51,7 @@ def _basis_providers(host_conn, *, run_id, actor, registry, units, bindings, war
 def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, deps=None):
     from copy import deepcopy
     import json
-    from app.services.check_runner import basis, cells, contract, ddi, ledger, report, scope
+    from app.services.check_runner import basis, cells, contract, ddi, items, ledger, report, scope
     from app.services.check_runner.model import CheckItem, Group, Scope, Unit
     from app.services.common_result_exit_service import submit_result
 
@@ -85,9 +85,23 @@ def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, dep
     # The model reads the author's whole text (incl. notes and corrections), not only the check quotes.
     rule_text = deps.get('rule_text') or '\n'.join(dict.fromkeys(c['source_quote'] for c in declaration['checks']))
     check()
+    split_stats = None
+    if items.extraction(bindings)[0] is not None:
+        emit('check_runner_items', 'running', '正在识别条目')
+        prepared = deps.get('_prepared_items')
+        if prepared is None:
+            item_call = deps.get('items_call') or items.model_call(host_conn, source_context=context, should_continue=should_continue)
+            prepared = items.prepare(group, units, bindings, call=item_call, warnings=warnings)
+        group, units, bindings, split_stats = prepared
+        from dataclasses import replace
+        units = [replace(u, unit_id=f'u{i+1}', group_id='g1') for i, u in enumerate(units)]
+        group = replace(group, group_id='g1', unit_ids=tuple(u.unit_id for u in units))
+        if split_stats and split_stats['reason'] and split_stats['reason'] not in warnings:
+            warnings.append(split_stats['reason'])
+        check()
     emit('check_runner_scope', 'running', '正在判断范围')
     scope_call = deps.get('scope_call') or scope.model_call(host_conn, source_context=context, should_continue=should_continue)
-    decisions = scope.resolve(units, scopes, rule_text, call=scope_call)
+    decisions = scope.resolve(units, scopes, rule_text, call=scope_call, groups=[group])
     expected = ledger.expected_cells(checks, scopes, units, [group], decisions)
     basis_items, basis_gaps, pairs, package, accepted = [], {}, [], None, {}
     supplement_stats = dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0,
@@ -143,7 +157,8 @@ def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, dep
     binding = report.binding_for(run_id=run_id, version_id=version_meta['skill_version_id'], obj=obj)
     value = report.object_report(binding=binding, group=group, units=units, scopes=scopes, checks=checks,
         decisions=decisions, cells=list(accepted.values()), pairs=pairs, basis=basis_items, basis_gaps=basis_gaps,
-        ddi_package=package.version if package is not None else None, supplement_stats=supplement_stats)
+        ddi_package=package.version if package is not None else None, supplement_stats=supplement_stats,
+        item_split=split_stats)
     report.validate_report(value, binding=binding)
     check()
     trace = {}
@@ -183,7 +198,7 @@ class TableMapping(BaseModel):
     group_key_field: str | None = None
     group_continuation: Literal['previous'] | None = None
     supply_days_mapping: dict[str, str] | None = None
-    tool_inputs: dict[str, dict[str, str]] | None = None
+    tool_inputs: dict[str, dict[str, str | dict[str, str]]] | None = None
 
 
 class TrialOptions(BaseModel):
@@ -337,8 +352,8 @@ def run_trial(host_conn, *, run_id, version_meta, options: TrialOptions, emit, d
     from dataclasses import asdict
     import json
     from app.core.database import fetch_one, loads_json
-    from app.services.check_runner import contract, ledger, scope
-    from app.services.check_runner.model import CheckItem, Scope, ScopeDecision
+    from app.services.check_runner import contract, items, ledger, scope
+    from app.services.check_runner.model import CheckItem, Group, Scope, ScopeDecision, Unit
     from app.services.common_result_exit_service import seal_submission
     from app.services.general_task_service import _build_system_prompt
     host = _trial_host(host_conn, run_id, version_meta)
@@ -370,6 +385,35 @@ def run_trial(host_conn, *, run_id, version_meta, options: TrialOptions, emit, d
     material = _trial_material(host_conn, row, version, options, expected_hash=saved.get('material', {}).get('file_hash'))
     identity['file_hash'] = material['file_hash']
     groups, units, objects = _trial_projection(material)
+    raw_units = units
+    split_prepared, split_stats, warnings = {}, {}, []
+    config = loads_json(version.get('skill_config') or version.get('skill_config_json'), {})
+    bindings = contract.validate_tool_bindings(material.get('tool_inputs', config.get('tool_bindings', {})))
+    if items.extraction(bindings)[0] is not None:
+        context = dict(source_kind='general_run', source_id=run_id, general_run_id=run_id, run_id=run_id)
+        item_call = deps.get('items_call') or items.model_call(host_conn, source_context=context, should_continue=deps.get('should_continue'))
+        expanded_groups, expanded_units = [], [u for u in units if u.group_id is None]
+        for group in groups:
+            check()
+            members = [u for u in raw_units if u.unit_id in group.unit_ids]
+            if options.stage == 'list':
+                prepared = items.prepare(group, members, bindings, call=item_call, warnings=warnings)
+            else:
+                # The sealed list is the reviewed snapshot: never extract again during fill.
+                saved_group = next(g for g in saved['groups'] if g['group_id'] == group.group_id)
+                current_group = Group(**{**saved_group, 'unit_ids': tuple(saved_group['unit_ids'])})
+                current_units = [Unit(**{k: u[k] for k in ('unit_id', 'group_id', 'text', 'fields', 'source')})
+                                 for u in saved['units'] if u['group_id'] == group.group_id]
+                stats = saved['item_split'][group.group_id]
+                resolved = items.runtime_bindings(members, bindings) if stats['accepted'] else {
+                    m: {k: items.binding_column(v) for k, v in inputs.items()} for m, inputs in bindings.items()}
+                prepared = current_group, current_units, resolved, stats
+                if stats['reason']:
+                    warnings.append(stats['reason'])
+            split_prepared[group.group_id] = prepared
+            split_stats[group.group_id] = prepared[3]
+            expanded_groups.append(prepared[0]); expanded_units.extend(prepared[1])
+        groups, units = expanded_groups, sorted(expanded_units, key=lambda u: u.source['row'])
     scopes = [Scope(**s) for s in declared['scopes']]
     checks = [CheckItem(**{k: c[k] for k in ('check_id', 'label', 'instruction', 'scope_id', 'tools', 'no_concern_requires_basis')})
               for c in declared['checks']]
@@ -377,7 +421,7 @@ def run_trial(host_conn, *, run_id, version_meta, options: TrialOptions, emit, d
     if options.stage == 'list':
         context = dict(source_kind='general_run', source_id=run_id, general_run_id=run_id, run_id=run_id)
         call = deps.get('scope_call') or scope.model_call(host_conn, source_context=context, should_continue=deps.get('should_continue'))
-        decisions = scope.resolve(units, scopes, rule_text, call=call)
+        decisions = scope.resolve(units, scopes, rule_text, call=call, groups=groups)
     else:
         if saved.get('material') != identity:
             raise ValueError('清单已过期，请重新列清单')
@@ -387,7 +431,7 @@ def run_trial(host_conn, *, run_id, version_meta, options: TrialOptions, emit, d
     check()
     expected = ledger.expected_cells(checks, scopes, units, groups, decisions)
     by_unit = {d.unit_id: d for d in decisions}
-    reports, warnings, failed = [], [], False
+    reports, failed = [], False
     if options.stage == 'fill':
         selected = [g for g in groups if any(target == g.group_id or target in g.unit_ids for _, target in expected)][:options.limit]
         for group in selected:
@@ -405,6 +449,7 @@ def run_trial(host_conn, *, run_id, version_meta, options: TrialOptions, emit, d
             result = run_table_object(host_conn, run_id=run_id, version_meta=version, obj=obj,
                 user_id=row['user_id'], emit=emit, deps={**deps, 'scope_call': saved_scope, 'rule_text': rule_text,
                     'is_admin': bool(row.get('caller_is_admin')), 'revalidate': revalidate,
+                    '_prepared_items': split_prepared.get(group.group_id),
                     'original_input': loads_json(row.get('inputs_json'), {})})
             reports.append(result['output_object']); warnings.extend(result.get('warnings', []))
             failed = failed or result['status'] != 'success'
@@ -412,6 +457,8 @@ def run_trial(host_conn, *, run_id, version_meta, options: TrialOptions, emit, d
         coverage=ledger.coverage(units, groups, decisions), groups=[asdict(g) for g in groups],
         units=[dict(**asdict(u), **{k: v for k, v in asdict(by_unit[u.unit_id]).items() if k != 'unit_id'}) for u in units],
         objects=reports, material=identity, list_run_id=run_id if options.stage == 'list' else options.list_run_id)
+    if split_stats:
+        value['item_split'] = split_stats
     check()
     if _trial_material(host_conn, row, version, options, expected_hash=material['file_hash']) != material:
         raise ValueError('清单已过期，请重新列清单')

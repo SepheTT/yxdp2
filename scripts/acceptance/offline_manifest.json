@@ -33,6 +33,9 @@
     "tests.unit.test_table_append_stall",
     "tests.unit.test_organize_rows_rejected"
   ],
+  "一格多个条目识别与逐字核对": [
+    "tests.unit.test_check_runner_items"
+  ],
   "逐对象分组与失败隔离": [
     "tests.unit.test_user_table_call_skill",
     "tests.unit.test_user_table_formal_start.PublishedTableStartTests.test_published_call_skill_table_formal_start",
