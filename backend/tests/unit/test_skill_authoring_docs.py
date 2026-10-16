@@ -345,9 +345,8 @@ class TestRepoEntryFactualCorrections(unittest.TestCase):
         required = (
             "start-local-stack",
             "Colima",
-            "chart_qc_0603",
+            "platform_default_agent_chat",
             "storage/dev-processes",
-            "Chart-QC Flow Validation",
         )
         for phrase in required:
             self.assertIn(

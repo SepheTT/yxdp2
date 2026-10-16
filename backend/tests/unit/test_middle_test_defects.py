@@ -8,8 +8,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 import uuid
 
-from langgraph.graph import StateGraph, START, END
-from app.graph.state import GraphState
 from app.retrieval import pg_fts, pg_qdrant_stack
 from app.services import source_qa_contract as contract, source_qa_service as qa
 from app.services import llm_registry_service as registry
@@ -49,20 +47,6 @@ class RetrievalDDLTests(unittest.TestCase):
                 self.assertGreater(pg_fts.count_retrieval_chunks(source_scope='case'), 0)
             reader.rollback()
         pg_fts.delete_retrieval_chunks_by_run(key, source_scope='case')
-
-
-class GraphConfigTests(unittest.TestCase):
-    def test_real_stategraph_keeps_config_through_two_nodes(self):
-        seen = []
-        graph = StateGraph(GraphState)
-        def capture(state):
-            seen.append(state['llm_config_version'])
-            return {'status': 'running'}
-        graph.add_node('first', capture); graph.add_node('second', capture)
-        graph.add_edge(START, 'first'); graph.add_edge('first', 'second'); graph.add_edge('second', END)
-        result = graph.compile().invoke({'run_id': 'offline', 'llm_config_version': 42})
-        self.assertEqual(seen, [42, 42]); self.assertEqual(result['llm_config_version'], 42)
-
 
 
 class RouteSeedTests(unittest.TestCase):

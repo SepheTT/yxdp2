@@ -55,7 +55,7 @@ def build_document_scan_bundle(
 
     Existing callers that do not pass ``classifier`` keep their current
     behaviour. Only the chat deep-agent prewarm path opts into ``"llm"``;
-    the LangGraph review workflow stays on ``"regex"``.
+    other callers stay on ``"regex"``.
     """
     checklists_by_category = _build_checklists_by_category(facts_contract)
     scan_result = scan_document_sections(

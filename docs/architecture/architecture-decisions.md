@@ -2,7 +2,7 @@
 
 **状态：Approved**  
 **适用范围：** `docs/architecture/` 下全部 v2.1 文档及后续 Codex 实施。  
-**优先级：** 本文件仅次于 `docs/00_READ_FIRST_FOR_CODER_CLAUDE.md` 与 `docs/METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md`。其他架构文档与本文件冲突时，以本文件为准。
+**优先级：** 本文件仅次于根目录 `00_READ_FIRST_FOR_CODER_CLAUDE.md` 与 `tasks/skill-framework-v2/goal-2026-10-16.md`。其他架构文档与本文件冲突时，以本文件为准。
 
 ## D-01 单机构部署
 

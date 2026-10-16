@@ -1021,7 +1021,7 @@ def _build_document_runtime_prewarm(version_meta: dict[str, Any], input_dir: Pat
     source_file, parsed_text = source
     # Opt-in LLM section classifier — only the chat deep-agent prewarm
     # path forwards classifier="llm" when DOCUMENT_SECTION_LLM_CLASSIFIER_ENABLED
-    # is on. LangGraph review workflow and other callers stay on "regex".
+    # is on. Other callers stay on "regex".
     classifier_requested = "llm" if getattr(get_settings(), "document_section_llm_classifier_enabled", False) else "regex"
     scan_bundle = build_document_scan_bundle(
         parsed_text=parsed_text,

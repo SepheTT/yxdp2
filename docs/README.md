@@ -1,13 +1,14 @@
-# Pharmacy Review MVP
+# docs
 
-本目录用于沉淀“药学点评项目”的长期上下文。
+平台长期文档。开发入口先读根目录 `00_READ_FIRST_FOR_CODER_CLAUDE.md`。
 
 ## 入口文件
-- `API_MAPPING_SPEC.md`：当前产品入口、运行路径和 API owner
+- `../tasks/skill-framework-v2/goal-2026-10-16.md`：现行方向、验收标准与分期
+- `skill-authoring/SKILL_CREATION_PROTOCOL.md`：创建或改造技能前必读的流程
 - `skill-authoring/SKILL_CAPABILITY_SOURCES.md`：技能创建的实时能力事实源
+- `architecture/architecture-decisions.md`：业务 Agent 层架构决策
+- `DEPLOYMENT.md`、`hospital-offline-deployment-runbook-2026-06-09.md`：部署
 
 ## 使用约定
-- 后续讨论先核对当前代码与上述入口文档
-- 重大变更建议新增 ADR 文档，例如：
-  - `ADR-001-xxx.md`
-  - `ADR-002-xxx.md`
+- 讨论先核对当前代码与上述入口文档；文档与代码冲突时以代码为准并顺手修文档。
+- 被取代的文档直接删除（版本历史可查），不保留“仅供参考”的旧稿。

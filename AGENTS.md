@@ -4,13 +4,13 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project Overview
 
-Pharmacy Review MVP (药学点评系统) — an evidence-constrained medication review system. Uploads patient case PDFs, runs LangGraph workflow to extract facts, reason against clinical skills/rules, retrieve evidence from knowledge base, and produce auditable reports.
+General AI agent platform; healthcare is the application scenario, not the platform's identity. Users describe a job in plain language and the authoring assistant turns it into a **skill** (one job: requirements, judgement rules, output format) or a **workflow** (several steps or skills chained, including "run per record/row, then summarise"). At run time the model reads the skill and decides which generic platform tools to call (patient-record tools, knowledge retrieval, label/interaction data, tables, files, sandboxed code execution) and answers in the format the skill asks for. Business rules live in skill content, never in platform code. (Direction set 2026-10-16; table skills still run on the checker until the Now switch lands.)
 
-**Core invariant:** Every finding must cite evidence. Non-`insufficient_info` findings without evidence are forced to `status=blocked`. No black-box conclusions allowed.
+The platform itself only provides thin generic shells: citation checking, batch execution, coverage (nothing silently skipped), capacity (large material fetched on demand — target, not yet built), tolerant output parsing, and traceability. Current direction and acceptance criteria: `tasks/skill-framework-v2/goal-2026-10-16.md`.
 
-**Priority docs (override older docs on conflict):**
-1. `00_READ_FIRST_FOR_CODER_CLAUDE.md` — highest priority developer guide
-2. `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` — canonical architecture spec (Method Distillation + Evidence-constrained Runtime)
+**Core invariant:** Every conclusion must be traceable to its source text or reference; no black-box conclusions. Target (Now, not yet uniform across runtimes): an item whose citation cannot be verified is downgraded to "待人工核对" instead of discarding the whole report.
+
+**Priority docs:** `00_READ_FIRST_FOR_CODER_CLAUDE.md` — current developer guide (overrides older docs on conflict); `tasks/skill-framework-v2/goal-2026-10-16.md` — current direction.
 
 ## Decision and Execution Standard (Required)
 
@@ -67,7 +67,7 @@ Local stack rules:
 - This is a **native local dev** startup path, not Docker/compose for app or DB services.
 - Colima is guarded as external data: expected `~/.colima -> /Volumes/KIOXIA1T/colima`.
 - Never delete, reset, prune, recreate, or `rm -rf` Colima, Lima disks, Docker data, or `/Volumes/KIOXIA1T/colima`.
-- Startup refuses to continue if the local DB does not contain sentinel skill `chart_qc_0603` (`病历质控0603`), to avoid silently mounting/starting the wrong database.
+- Startup refuses to continue if the local DB does not contain sentinel skill `platform_default_agent_chat` (the platform's built-in default assistant, never retired with business skills), to avoid silently mounting/starting the wrong database.
 - Process logs and pid files live under `storage/dev-processes/`.
 - KB repair has one automatic owner: backend startup. Restarting only `kb-worker` does not run repair; on a long-running backend use the admin `POST /api/v1/kb/repair` endpoint for an explicit repair pass.
 
@@ -108,66 +108,26 @@ Note: Frontend uses custom `NEXT_DIST_DIR` — dev builds go to `.next-dev`, pro
 docker-compose up -d   # PostgreSQL 16, Redis 7, Qdrant v1.11
 ```
 
-### Chart-QC Flow Validation
-Use this script instead of ad hoc SQL/Python when re-checking the current Chart-QC `max_parallel=2` flow, cancel handling, and cross-skill smoke.
-
-```bash
-# Read-only summary mode: reuse existing run IDs and regenerate the validation pack.
-PYTHONPATH=backend backend/.venv/bin/python scripts/chart_qc_flow_validation.py \
-  --full-flow-run-id <chart_qc_success_run_id> \
-  --cancel-run-id <chart_qc_cancelled_run_id> \
-  --general-run-id <general_skill_success_run_id> \
-  --medication-run-id <medication_skill_success_run_id>
-
-# Execute mode: launches real backend runs; backend + worker must already be running.
-PYTHONPATH=backend backend/.venv/bin/python scripts/chart_qc_flow_validation.py --execute
-
-# Execute mode with a real local PDF. Use a sanitized upload filename so local
-# PHI-bearing paths/names are not written into committed artifacts.
-PYTHONPATH=backend backend/.venv/bin/python scripts/chart_qc_flow_validation.py \
-  --execute \
-  --case-input-file /absolute/path/to/real-case.pdf \
-  --upload-filename chart-qc-validation.pdf
-```
-
-The script writes `tasks/chart-qc-flow-validation-pack-YYYY-MM-DD.{json,md}` by default and intentionally keeps `max_parallel=3/4` experiments out of scope.
-
 ## Architecture
 
 ### Stack
-- **Backend:** FastAPI + LangGraph + SQLAlchemy (Python >=3.9)
+- **Backend:** FastAPI + SQLAlchemy Core + psycopg (Python >=3.9)
 - **Frontend:** Next.js 14.2 (App Router) + TypeScript + React 18
 - **Databases:** PostgreSQL 16 (via psycopg), Qdrant (vectors), Redis (job queue via arq)
 - **LLM:** OpenAI-compatible API with mock mode (`LLM_MOCK_MODE=true`). Uses `instructor` + Pydantic for structured output.
 
-### LangGraph Workflow (`backend/app/graph/`)
+### Runtimes (what executes what)
 
-The review pipeline is a LangGraph `StateGraph` sharing `GraphState` (TypedDict in `state.py`):
-
-```
-ingest_case →[blocked?]→ parse_pdf → chunk_and_index → extract_patient_facts
-→ load_skill_version →[blocked?]→ gate_rules → pre_retrieve_kb
-→ run_skill_reasoning → aggregate_findings → strategy_review
-  →[revise?]→ (loop back to run_skill_reasoning)
-  →[continue]→ apply_guardrails → generate_report → finalize
-```
-
-Key patterns:
-- Conditional edges handle blocked/error states (skip to finalize)
-- `strategy_review` can loop back to `run_skill_reasoning` for multi-round refinement
-- Each standalone node: `def node_name(state: GraphState) -> GraphState`
-- Nodes needing DB get `conn` injected via closure in `workflow.py`
-- Graph wired in `workflow.py`, individual nodes in `graph/nodes/`
-
-### GraphState Keys (most important)
-- `run_id`, `case_id` — identity
-- `parsed_text`, `parsed_pages`, `chunks` — document processing output
-- `patient_facts`, `clinical_decision_facts` — extracted clinical data
-- `gated_rules`, `per_rule_evidence` — skill reasoning inputs
-- `findings` — list of dicts with `finding_type`, `risk_level`, `evidence[]`, `blocked`
-- `report` — final output dict with `final_outcome`, `overall_summary`, `findings`
-- `flags` — `GraphFlags(blocked, insufficient_info)` for conditional routing
-- `skill_dsl_bundle`, `skill_meta_bundle` — loaded skill definitions
+- **Default assistant chat:** `backend/app/api/v1/chat.py` + Node runtime in `agent-runtime/` — the only ordinary-chat runtime (`AGENT_RUNTIME_ENABLED`); when off or not ready, chat fails closed; source Q&A in `services/source_qa_service.py`.
+- **Skills (model calls tools):** `services/deep_agent_tool_runtime_service.py` (`tool_runtime_v1`); generic tools in `services/tool_runtime/` (knowledge search/section read, patient-record tools, files, table rows, sandboxed code execution).
+- **Record skills' prepared material and per-item ledger:** `services/material_blocks/` (record per-object / packet checks use the `check_items/v1` ledger).
+- **Workflows:** `services/general_workflow_v2_*` (per-item, batch, summary); table batch entry `services/user_table_review.py`; record batch `services/batch_check_service.py`.
+- **Checker (table cell-by-cell):** `services/check_runner/` — table skills still compile to it today; no new features. Target: table skills switch to model-calls-tools and the checker stays only as baseline/fallback.
+- **Patient-record centre:** `services/patient_record_*` (PDF/HIS import, document structuring, fact extraction, record tools, record report).
+- **Knowledge ingest and retrieval:** `services/canonical_ingest_service.py` + `backend/app/retrieval/`.
+- **Authoring and release:** `services/authoring_form_*`, `services/general_authoring_*`; publishing in `services/skill_service.py`; cross-environment content release in `services/content_release_service.py` / `content_deployment_service.py`.
+- **Model routing:** `services/llm_registry_service.py`; banned-model gate `core/forbidden_models.py`.
+- **Retired 2026-10-16:** the LangGraph review pipeline, `medical_strict`, the old chart-QC chain, PPI-specific flows, the clinical-bundle trial sandbox, old editors and seeded sample skills. `backend/app/graph/` keeps only a few parts still referenced by current code — do not build on them.
 
 ### Retrieval Stack (`backend/app/retrieval/`)
 
@@ -193,15 +153,10 @@ PostgreSQL only (via `psycopg` with `dict_row`). Table definitions in `database_
 
 ### Frontend Routes (`frontend/src/app/`)
 
-- `(admin)/` — skills management, KB upload, sandbox testing, releases, audits
-- `(reviewer)/` — review list, create review, review detail with findings
+- `(admin)/skill-studio` — authoring (form + workflow cards, trial, publish); `(admin)/library`, `kb` — knowledge; `(admin)/skill-assets` — cross-environment content release; admin/config pages
+- `(reviewer)/chat` — assistant chat; `(reviewer)/patient-records` — record centre and record batch; `(reviewer)/scheduled-tasks`
+- `skills/[skillId]` — skill detail (versions, rollback, "对话自动选用") and run page; `my-skills`; `skill-runs` — run records
 - API client in `frontend/src/lib/api.ts` — all backend calls + TypeScript types
-
-### Key Services (`backend/app/services/`)
-
-- `review_service.py` — orchestrates review workflow, SSE streaming
-- `skill_service.py` — skill CRUD, publish versions, import from markdown
-- `kb_service.py` — KB document indexing, rebinding to skills
 
 ## Environment Variables
 
@@ -224,8 +179,8 @@ REDIS_URL=redis://127.0.0.1:6379
 
 ## Conventions
 
-- **Evidence enforcement is runtime-specific:** case-review findings use the graph evidence binding/validation path (`qc_verifier/rule_gate.py:check_evidence_integrity`, called inside `bind_evidence`); tool-runtime text citations (`tool_runtime/kb_citation_audit.py`), structured result contracts (`tool_runtime/evidence_contract.py`), and Evidence Tokens (`tool_runtime/evidence_tokens.py`) have separate validators. When changing a skill, identify and verify the selected runtime's actual evidence mechanism and failure semantics.
+- **Evidence enforcement is runtime-specific:** tool-runtime text citations (`tool_runtime/kb_citation_audit.py`), structured result contracts (`tool_runtime/evidence_contract.py`), Evidence Tokens (`tool_runtime/evidence_tokens.py`), record reports (`services/patient_record_result_contract.py`) and checker cells (`services/check_runner/cells.py`, `report.py`) have separate validators. When changing a skill, identify and verify the selected runtime's actual evidence mechanism and failure semantics.
 - **Audit metadata is runtime- and lifecycle-specific:** verify the selected runtime's persisted run/audit fields, and separately verify skill-version/package provenance and publish-gate requirements; do not assume one universal four-field run contract.
 - **Commit messages:** conventional format `feat:`, `fix:`, `chore:`
-- **Output structure:** 问题点 + 触发条件 + 推理链路 + 证据段落 + 建议动作
-- **Method Studio → Runtime:** "Skill" in code maps to "Method" in architecture docs. Skill Studio = Method Studio.
+- **Results show what matters (current for the table checker, target for all check-type results):** list issues and needs-manual items (problem, reason, source, suggestion); normal items are only counted; anything not checked is stated. Execution still records full coverage internally.
+- **Retire with the new:** a change that supersedes old UI, APIs, data or artifacts removes them in the same batch (or records why and when); never keep an old capability alive just to serve old artifacts. Before removing something "superseded by X", confirm X covers every entry point that used it (table / record / document / batch).
