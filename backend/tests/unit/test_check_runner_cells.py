@@ -67,6 +67,17 @@ class CheckRunnerCellsTests(unittest.TestCase):
         self.assertEqual(row['properties']['conclusion_code']['enum'], list(CODES))
         for field in ('unit_ids', 'basis_ids', 'pair_ids'):
             self.assertEqual(row['properties'][field], {'type': 'array', 'items': {'type': 'string'}})
+        # The model writes its reasoning before committing to a conclusion code.
+        self.assertEqual(list(row['properties'])[:4], ['check_id', 'target_id', 'explanation', 'conclusion_code'])
+        self.assertEqual(row['required'][:4], ['check_id', 'target_id', 'explanation', 'conclusion_code'])
+
+    def test_prompt_puts_author_rules_before_manual_fallback(self):
+        self.assertIn('先写 explanation', cells.SYSTEM)
+        self.assertLess(cells.SYSTEM.index('能力原文写明了某种情形怎么判'), cells.SYSTEM.index('拿不准写“需人工”'))
+        self.assertIn('不得以“对象里可能有没写出的情况”为由改判“需人工”', cells.SYSTEM)
+        need = cells.TOOL['function']['parameters']['properties']['cells']['items']['properties']['need']['description']
+        for text in (cells.SYSTEM, need):
+            self.assertIn('对象本身没写的信息', text)
 
     def test_messages_order_plain_lines_and_host_metadata_stays_private(self):
         messages = self.messages()
