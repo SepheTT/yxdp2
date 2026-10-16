@@ -98,7 +98,8 @@
     "tests.unit.test_small_batch2.PublishedReviewerBindings"
   ],
   "表题页眉过滤与跨页续表": [
-    "tests.unit.test_small_batch2.TableCaption"
+    "tests.unit.test_small_batch2.TableCaption",
+    "tests.unit.test_document_table_continuation_projection"
   ],
   "空批恢复与审计字段导出回归": [
     "tests.unit.test_small_batch3"

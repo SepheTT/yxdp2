@@ -694,6 +694,7 @@ def _resolve_v3_derived_layers(
 
     embedding_identity = _embedding_identity_from_settings()
     from app.services.document_reading_group_service import READING_GROUP_POLICY
+    from app.services.document_retrieval_projection_service import TABLE_CONTINUATION_POLICY
     from app.services.document_structure_contract import FIGURE_TEXT_POLICY
     projection_identity = projection_v3_identity_hash(
         document_ir_hash=ir_hash,
@@ -705,6 +706,7 @@ def _resolve_v3_derived_layers(
             "parent_max_tokens": contract.PARENT_TOKEN_CAP,
             "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
             "reading_group_policy": READING_GROUP_POLICY,
+            "table_continuation_policy": TABLE_CONTINUATION_POLICY,
             "figure_text_policy": FIGURE_TEXT_POLICY,
         },
         lexical_analyzer_version=contract.LEXICAL_ANALYZER_VERSION,
