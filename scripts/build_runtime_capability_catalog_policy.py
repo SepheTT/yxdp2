@@ -20,6 +20,17 @@ SOURCE_CATALOGS_SHA256 = 'ec67a56ee342a0bc765c949288ba6d0e1312811631f15dec4b28f0
 DECISION_REF = 'tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB'
 DYNAMIC = {'external_operations', 'live_rules', 'db_packages', 'llm_models'}
 PENDING_KEEP = {('runtime_declarations', 'adapter:default_chat_agent'), ('guardrail_contracts', 'ecl')}
+# Code removed after the frozen inventory (user-confirmed 2026-10-16 retirement of legacy pages).
+# Their frozen decisions stay as history; tests require each one to be absent from code.
+REMOVED_CODE_KEYS = frozenset({
+    ('frontend_navigation', 'agent_admin.eval'), ('frontend_navigation', 'agent_admin.eval_benchmark'),
+    ('frontend_navigation', 'agent_admin.eval_iteration'), ('frontend_navigation', 'agent_admin.package_detail'),
+    ('frontend_navigation', 'agent_admin.packages'), ('frontend_navigation', 'agent_admin.sandbox'),
+    ('frontend_navigation', 'agents.catalog'), ('frontend_navigation', 'agents.skill_run_compat'),
+    ('frontend_navigation', 'agents.skill_workspace_compat'), ('frontend_navigation', 'agents.writing'),
+    ('frontend_navigation', 'tasks.review_batch_compat'), ('frontend_navigation', 'tasks.review_detail_compat'),
+    ('frontend_navigation', 'tasks.review_new_compat'), ('frontend_navigation', 'tasks.reviews_compat'),
+})
 # Explicit code additions after the frozen inventory; never infer a keep verdict.
 NEW_CODE_KEYS = {
     ('workflow_v2', 'document_prepare'): 'workflow.document_prepare',
