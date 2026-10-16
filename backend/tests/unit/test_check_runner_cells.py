@@ -173,25 +173,34 @@ class CheckRunnerCellsTests(unittest.TestCase):
                 self.assertEqual(result[('c1', 'u1')].origin, 'retry')
                 self.assertEqual(result[('c2', 'g1')].origin, 'model')
 
-    def test_first_call_failure_marks_every_expected_cell_without_retry(self):
-        for failure in (OSError('call failed'), None, [], {}, {'cells': None}):
+    def test_first_call_failure_marks_every_expected_cell_after_one_transient_retry(self):
+        # Malformed replies are retried once; an unclassified exception is not.
+        for failure, calls in ((OSError('call failed'), 1), (None, 2), ([], 2), ({}, 2), ({'cells': None}, 2)):
             with self.subTest(failure=failure):
-                call = Mock(side_effect=[failure])
+                call = Mock(side_effect=[failure, failure])
                 result = self.run_group(call)
                 self.assertTrue(all((c.code, c.gap, c.origin) ==
                                     ('not_checked', 'call_failed', 'host') for c in result.values()))
-                call.assert_called_once()
+                self.assertEqual(call.call_count, calls)
+
+    def test_transient_failure_then_success_keeps_every_cell(self):
+        for failure in (None, {'cells': 'invalid'}, TimeoutError('slow')):
+            with self.subTest(failure=failure):
+                call = Mock(side_effect=[failure, {'cells': [submission(), submission('c2', 'g1')]}])
+                result = self.run_group(call)
+                self.assertFalse([c for c in result.values() if c.gap == 'call_failed'])
+                self.assertEqual(call.call_count, 2)
 
     def test_retry_failure_preserves_first_accepted_cell(self):
-        for failure in (RuntimeError('call failed'), None, {}, {'cells': 'invalid'}):
+        for failure, calls in ((RuntimeError('call failed'), 2), (None, 3), ({}, 3), ({'cells': 'invalid'}, 3)):
             with self.subTest(failure=failure):
-                call = Mock(side_effect=[{'cells': [submission()]}, failure])
+                call = Mock(side_effect=[{'cells': [submission()]}, failure, failure])
                 result = self.run_group(call)
                 self.assertEqual(result[('c1', 'u1')].code, 'no_concern')
                 missing = result[('c2', 'g1')]
                 self.assertEqual((missing.code, missing.gap, missing.origin),
                                  ('not_checked', 'call_failed', 'host'))
-                self.assertEqual(call.call_count, 2)
+                self.assertEqual(call.call_count, calls)
 
     def test_still_missing_after_successful_retry_is_not_submitted(self):
         call = Mock(return_value={'cells': []})
