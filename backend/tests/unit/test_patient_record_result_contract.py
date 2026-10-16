@@ -55,6 +55,22 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(saved['facts'][0]['record_refs'][0]['quality'], 'needs_review')
         self.assertEqual(self.report['facts'][0]['record_refs'][0], {'source_ref':'record','excerpt':self.source['excerpt']})
 
+    def test_missing_encounter_ref_is_filled_by_host_but_a_different_one_is_rejected(self):
+        # The host knows which encounter it delivered; an omitted echo must not discard a valid report.
+        self.report.pop('encounter_ref')
+        result = self.validate()
+        self.assertEqual(result['status'], 'success', result['audit'])
+        self.assertEqual(result['output_object']['encounter_ref'], {'encounter_id': 'e', 'version_id': 'v'})
+        self.assertEqual(len(result['output_object']['issues']), 1)
+        self.assertIn('encounter_ref_filled_by_host', result['audit']['warnings'])
+        wrapped = self.validate({'report': copy.deepcopy(self.report)})
+        self.assertEqual(wrapped['status'], 'success', wrapped['audit'])
+        self.assertEqual(wrapped['audit']['warnings'].count('encounter_ref_filled_by_host'), 1)
+        self.report['encounter_ref'] = {'encounter_id': 'other', 'version_id': 'v'}
+        rejected = self.validate()
+        self.assertNotEqual(rejected['status'], 'success')
+        self.assertEqual(rejected['output_object']['issues'], [])
+
     def test_notes_are_visible_without_counting_as_issues_or_changing_ledger(self):
         self.report['notes'] = [dict(text='未使用目标药，无法开展专项检查'),
             dict(text='体重未记录，剂量无法核对', fact_ids=['f1'])]
