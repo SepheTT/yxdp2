@@ -25,9 +25,7 @@
 
 ### 1.3 当前系统现状
 
-- `chat_tools.py`（line 248）：`general_flexible` 仍为 Prompt + LLM 文本输出模式，不具备脚本执行能力
-- `sandbox_service.py`（line 118）：现有 sandbox 不是为线上 Skill 运行用户生成脚本设计的
-- 平台尚无代码执行型 Skill Runtime
+通用执行已由 `general_task_service` 派发至 `deep_agent` / `tool_runtime_v1`，代码执行由 `sandbox_adapter` 隔离。下文保留方案研究背景，现行能力以这些 owner 和 `infra/skill-runtime` 为准。
 
 ---
 
@@ -328,7 +326,6 @@ Stars                    64k+           8.1k   ~2k           ~1k           ~1k
 自部署难度               中              高      中            低            低
 生产验证                 ✅ 多企业       ✅      ✅ 阿里巴巴   ⚠️            ❌
 多LLM支持                ✅ 100+        ❌      ❌            ❌            ❌
-LangGraph 兼容           ✅              ❌      ❌            ✅            ❌
 集成到你平台的成本       中（2-3周）     高      中            低但上层重     中
 ```
 

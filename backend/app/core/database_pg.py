@@ -1338,20 +1338,6 @@ review_run_events = Table(
     Index("idx_review_run_events_run_seq", "run_id", "seq", unique=True),
 )
 
-case_structured_facts = Table(
-    "case_structured_facts",
-    metadata,
-    Column("case_id", String, ForeignKey("review_cases.case_id"), primary_key=True),
-    Column("case_version", Integer, nullable=False),
-    Column("patient_facts_json", Text, nullable=False),
-    Column("clinical_facts_json", Text, nullable=False),
-    Column("source_run_id", String, ForeignKey("review_runs.run_id")),
-    Column("structured_status", String, nullable=False, server_default="pending"),
-    Column("error_text", Text),
-    Column("created_at", String, nullable=False),
-    Column("updated_at", String, nullable=False),
-    Index("idx_case_structured_facts_source_run", "source_run_id"),
-)
 
 case_document_sections = Table(
     "case_document_sections",
@@ -1370,21 +1356,6 @@ case_document_sections = Table(
     Index("idx_case_doc_sections_source_run", "source_run_id"),
 )
 
-case_medical_record_maps = Table(
-    "case_medical_record_maps",
-    metadata,
-    Column("case_id", String, ForeignKey("review_cases.case_id"), primary_key=True),
-    Column("status", String, nullable=False, server_default="building"),
-    Column("map_json", Text, nullable=False, server_default="{}"),
-    Column("warnings_json", Text),
-    Column("source_run_id", String, ForeignKey("review_runs.run_id")),
-    Column("error_text", Text),
-    Column("updated_by_user_id", String),
-    Column("created_at", String, nullable=False),
-    Column("updated_at", String, nullable=False),
-    Index("idx_case_medical_record_maps_status", "status"),
-    Index("idx_case_medical_record_maps_source_run", "source_run_id"),
-)
 
 rule_collections = Table(
     "rule_collections",
@@ -3156,17 +3127,6 @@ nl_authoring_events = Table(
     Index("idx_nl_authoring_events_version_created", "skill_version_id", "created_at"),
 )
 
-nl_authoring_mapping_gaps = Table(
-    "nl_authoring_mapping_gaps",
-    metadata,
-    Column("id", String, primary_key=True),
-    Column("gap_kind", String, nullable=False),
-    Column("missing_item", String, nullable=False),
-    Column("draft_id", String, ForeignKey("skill_versions.skill_version_id")),
-    Column("created_at", String, nullable=False),
-    Index("idx_nl_authoring_mapping_gaps_kind_item", "gap_kind", "missing_item"),
-    Index("idx_nl_authoring_mapping_gaps_draft", "draft_id"),
-)
 
 nl_authoring_alerts = Table(
     "nl_authoring_alerts",
@@ -3205,19 +3165,6 @@ skill_publish_approval_tokens = Table(
     Index("idx_skill_publish_tokens_consumed", "consumed_at"),
 )
 
-catalog_load_events = Table(
-    "catalog_load_events",
-    metadata,
-    Column("event_id", String, primary_key=True),
-    Column("source_file", String),
-    Column("rule_code", String),
-    Column("level", String, nullable=False),
-    Column("reason", Text),
-    Column("snapshot_accepted", Boolean, nullable=False, server_default="false"),
-    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
-    Index("idx_catalog_load_events_created_at", "created_at"),
-    Index("idx_catalog_load_events_rule", "rule_code", "level"),
-)
 
 artifact_template = Table(
     "artifact_template",
@@ -3305,32 +3252,6 @@ storage_integrity_scan_runs = Table(
 )
 
 
-method_dryrun_runs = Table(
-    "method_dryrun_runs",
-    metadata,
-    Column("run_id", String, ForeignKey("review_runs.run_id", ondelete="CASCADE"), primary_key=True),
-    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
-    Column("catalog_id", String),
-    Column("catalog_version", String),
-    Column("catalog_hash", String),
-    Column("facts_contract_id", String),
-    Column("report_template_id", String),
-    Column("method_compile_hash", String),
-    Column("fixture_set_hash", String),
-    Column("provider_id", String),
-    Column("model_id", String),
-    Column("llm_seed_support", String),
-    Column("dryrun_status", String, nullable=False, server_default="pending"),
-    Column("blocking_reasons_json", Text),
-    Column("assertion_payload_json", Text),
-    Column("approved_at", DateTime(timezone=True)),
-    Column("approved_by", String, ForeignKey("users.user_id")),
-    Column("approval_reason", Text),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("updated_at", DateTime(timezone=True), nullable=False),
-    Index("idx_method_dryrun_runs_skill_version", "skill_version_id"),
-    Index("idx_method_dryrun_runs_status", "dryrun_status", "approved_at"),
-)
 
 publish_attempt_audit = Table(
     "publish_attempt_audit",
@@ -3350,52 +3271,7 @@ publish_attempt_audit = Table(
     Index("idx_publish_attempt_audit_decision_ts", "decision", "ts"),
 )
 
-chart_qc_consistency_gate_runs = Table(
-    "chart_qc_consistency_gate_runs",
-    metadata,
-    Column("gate_run_id", String, primary_key=True),
-    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
-    Column("catalog_hash", String),
-    Column("facts_contract_hash", String),
-    Column("fixture_set_hash", String, nullable=False),
-    Column("n_runs", Integer, nullable=False),
-    Column("case_count", Integer, nullable=False),
-    Column("case_results_json", Text, nullable=False),
-    Column("diff_zero", Boolean, nullable=False, server_default="false"),
-    Column("run_started_at", DateTime(timezone=True), nullable=False),
-    Column("run_completed_at", DateTime(timezone=True), nullable=False),
-    Column("ran_by", String, ForeignKey("users.user_id")),
-    Column("fixture_quality", Text),
-    Column("cutover_deadline_at", DateTime(timezone=True)),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Index("idx_chart_qc_consistency_skill", "skill_version_id", "run_completed_at"),
-    Index("idx_chart_qc_consistency_match", "skill_version_id", "catalog_hash", "fixture_set_hash", "diff_zero"),
-)
 
-chart_qc_finding_cache = Table(
-    "chart_qc_finding_cache",
-    metadata,
-    Column("cache_key_hash", String, primary_key=True),
-    Column("cache_namespace", String, nullable=False),
-    Column("cache_key_material_json", Text, nullable=False),
-    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id")),
-    Column("case_version", String),
-    Column("method_version", String),
-    Column("file_sha256", String),
-    Column("method_compile_hash", String, nullable=False),
-    Column("facts_contract_id", String),
-    Column("catalog_id", String),
-    Column("catalog_version", String),
-    Column("catalog_hash", String),
-    Column("finding_payload_json", Text, nullable=False),
-    Column("report_payload_json", Text),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("updated_at", DateTime(timezone=True), nullable=False),
-    Column("last_accessed_at", DateTime(timezone=True)),
-    Index("idx_chart_qc_finding_cache_version", "skill_version_id", "method_compile_hash", "catalog_hash"),
-    Index("idx_chart_qc_finding_cache_case", "case_version", "file_sha256"),
-    Index("idx_chart_qc_finding_cache_contract", "facts_contract_id", "catalog_hash"),
-)
 
 permission_grant_audit = Table(
     "permission_grant_audit",
@@ -4895,9 +4771,6 @@ _STARTUP_VIEW_TARGET_HASHES = {
     'case_skill_run': '46ca7b12b939682bbcddf3aa932877d64ec49c3f2b599bb2086b44eb16f930c6',
     'production_skill_runs_view': '8db228729fe13304f1306bc1f3b238a4ee26fac6e23c35f5078c31a180cce12a',
     'skill_runs_view': 'c73abb80a2404e7f84520bcaef5c643c2eb151986dd50c666fc59790eaacee00',
-    'v_nl_authoring_evidence_link_monitor': 'c7cb549b35451f9e658af7494f6b78f0df7bbcb33fbe02a9c19cf3e7fd01f1c2',
-    'v_nl_authoring_mapping_gaps': '453bb18e9c1fe3c3e54f2d8a50545cbadacc8e23ea29883c4e3b288cfb8c0ccc',
-    'v_nl_authoring_quality': 'a45a8ccff59d388313b71a36def930487ec6d19893f323cadf281dc1befa89ae',
     'visible_skill_versions': 'fd72f6b2d865308b33da2160423e43841fc5ee0af29b52c35c9a9eed140ca9db',
 }
 
@@ -5955,9 +5828,6 @@ def init_pg_tables() -> None:
                     CHECK (status IN ('draft','pending','published','rejected','deprecated'));
             END IF;
         END $$""",
-        "ALTER TABLE chart_qc_finding_cache ADD COLUMN IF NOT EXISTS facts_contract_id VARCHAR",
-        "ALTER TABLE chart_qc_finding_cache ADD COLUMN IF NOT EXISTS last_accessed_at TIMESTAMP",
-        "CREATE INDEX IF NOT EXISTS idx_chart_qc_finding_cache_contract ON chart_qc_finding_cache (facts_contract_id, catalog_hash)",
         """CREATE TABLE IF NOT EXISTS skill_packages (
            package_id VARCHAR PRIMARY KEY,
            owner_user_id VARCHAR NOT NULL,
@@ -6245,17 +6115,6 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS case_version INTEGER DEFAULT 1",
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS last_structured_at VARCHAR",
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS last_ingest_error_text TEXT",
-        """CREATE TABLE IF NOT EXISTS case_structured_facts (
-           case_id VARCHAR PRIMARY KEY REFERENCES review_cases(case_id),
-           case_version INTEGER NOT NULL,
-           patient_facts_json TEXT NOT NULL,
-           clinical_facts_json TEXT NOT NULL,
-           source_run_id VARCHAR REFERENCES review_runs(run_id),
-           structured_status VARCHAR NOT NULL DEFAULT 'pending',
-           error_text TEXT,
-           created_at VARCHAR NOT NULL,
-           updated_at VARCHAR NOT NULL
-        )""",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS runner_scope VARCHAR DEFAULT 'case'",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS primary_skill_id VARCHAR",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS result_schema_version VARCHAR",
@@ -6302,17 +6161,6 @@ def init_pg_tables() -> None:
            ON nl_authoring_events (event_type, created_at)""",
         """CREATE INDEX IF NOT EXISTS idx_nl_authoring_events_version_created
            ON nl_authoring_events (skill_version_id, created_at)""",
-        """CREATE TABLE IF NOT EXISTS nl_authoring_mapping_gaps (
-           id VARCHAR PRIMARY KEY,
-           gap_kind VARCHAR NOT NULL,
-           missing_item VARCHAR NOT NULL,
-           draft_id VARCHAR REFERENCES skill_versions(skill_version_id),
-           created_at VARCHAR NOT NULL
-        )""",
-        """CREATE INDEX IF NOT EXISTS idx_nl_authoring_mapping_gaps_kind_item
-           ON nl_authoring_mapping_gaps (gap_kind, missing_item)""",
-        """CREATE INDEX IF NOT EXISTS idx_nl_authoring_mapping_gaps_draft
-           ON nl_authoring_mapping_gaps (draft_id)""",
         """CREATE TABLE IF NOT EXISTS nl_authoring_alerts (
            alert_id VARCHAR PRIMARY KEY,
            skill_version_id VARCHAR NOT NULL REFERENCES skill_versions(skill_version_id),
@@ -6419,17 +6267,6 @@ def init_pg_tables() -> None:
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS anchor_owner_kind VARCHAR",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS anchor_owner_id VARCHAR",
         "ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS evidence_status_breakdown_json TEXT",
-        """CREATE TABLE IF NOT EXISTS catalog_load_events (
-           event_id VARCHAR PRIMARY KEY,
-           source_file VARCHAR,
-           rule_code VARCHAR,
-           level VARCHAR NOT NULL,
-           reason TEXT,
-           snapshot_accepted BOOLEAN NOT NULL DEFAULT FALSE,
-           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )""",
-        "CREATE INDEX IF NOT EXISTS idx_catalog_load_events_created_at ON catalog_load_events(created_at)",
-        "CREATE INDEX IF NOT EXISTS idx_catalog_load_events_rule ON catalog_load_events(rule_code, level)",
         """CREATE TABLE IF NOT EXISTS artifact_template (
            template_id VARCHAR PRIMARY KEY,
            artifact_kind VARCHAR NOT NULL,
@@ -6641,23 +6478,6 @@ def init_pg_tables() -> None:
         """CREATE INDEX IF NOT EXISTS idx_case_doc_sections_source_run
            ON case_document_sections (source_run_id)""",
         # Chart-QC 0603: one current medical-record map per case.
-        """CREATE TABLE IF NOT EXISTS case_medical_record_maps (
-           case_id VARCHAR PRIMARY KEY REFERENCES review_cases(case_id),
-           status VARCHAR NOT NULL DEFAULT 'building',
-           map_json TEXT NOT NULL DEFAULT '{}',
-           warnings_json TEXT,
-           source_run_id VARCHAR REFERENCES review_runs(run_id),
-           error_text TEXT,
-           updated_by_user_id VARCHAR,
-           created_at VARCHAR NOT NULL,
-           updated_at VARCHAR NOT NULL
-        )""",
-        """CREATE INDEX IF NOT EXISTS idx_case_medical_record_maps_status
-           ON case_medical_record_maps (status)""",
-        """CREATE INDEX IF NOT EXISTS idx_case_medical_record_maps_source_run
-           ON case_medical_record_maps (source_run_id)""",
-        """CREATE INDEX IF NOT EXISTS idx_case_structured_facts_source_run
-           ON case_structured_facts (source_run_id)""",
         # Migrate existing single-key case_document_sections to composite key
         # (safe if table was just created with composite key — the DO block checks first)
         """DO $$ BEGIN
@@ -8405,80 +8225,6 @@ def init_pg_tables() -> None:
             SELECT *
             FROM skill_runs_view
             WHERE run_purpose = 'production_review'
-        """))
-        conn.execute(text("""
-            CREATE OR REPLACE VIEW v_nl_authoring_quality AS
-            SELECT
-                date_trunc('day', created_at::timestamptz) AS day,
-                count(*) FILTER (WHERE event_type = 'preview') AS preview_count,
-                count(*) FILTER (WHERE event_type = 'compile_failure') AS compile_failure_count,
-                count(*) FILTER (WHERE event_type = 'dryrun') AS dryrun_count,
-                count(*) FILTER (WHERE event_type = 'dryrun' AND success IS TRUE) AS dryrun_success_count,
-                count(*) FILTER (WHERE event_type = 'dryrun' AND success IS FALSE) AS dryrun_failure_count
-            FROM nl_authoring_events
-            GROUP BY day
-            ORDER BY day DESC
-        """))
-        conn.execute(text("""
-            CREATE OR REPLACE VIEW v_nl_authoring_mapping_gaps AS
-            SELECT
-                gap_kind,
-                missing_item,
-                count(*) AS occurrence_count,
-                max(created_at::timestamptz) AS last_seen_at,
-                min(draft_id) AS sample_draft_id,
-                count(*) >= 3 AS adr_trigger_candidate
-            FROM nl_authoring_mapping_gaps
-            GROUP BY gap_kind, missing_item
-            ORDER BY occurrence_count DESC, last_seen_at DESC
-        """))
-        conn.execute(text("""
-            CREATE OR REPLACE VIEW v_nl_authoring_evidence_link_monitor AS
-            WITH nl_production_runs AS (
-                SELECT DISTINCT srv.run_id
-                FROM production_skill_runs_view srv
-                LEFT JOIN review_runs rr
-                  ON rr.run_id = srv.run_id
-                 AND srv.runner_scope = 'case'
-                LEFT JOIN general_runs gr
-                  ON gr.run_id = srv.run_id
-                 AND srv.runner_scope = 'general'
-                LEFT JOIN skill_versions case_sv
-                  ON case_sv.skill_id = srv.skill_id
-                 AND case_sv.is_published = 1
-                LEFT JOIN skill_versions general_sv
-                  ON general_sv.skill_version_id = srv.skill_version_id
-                WHERE COALESCE(rr.external_run_id, gr.external_run_id) IS NULL
-                  AND (
-                    (
-                        srv.runner_scope = 'case'
-                        AND case_sv.authoring_source = 'nl_clinical_method_authoring_v1'
-                    ) OR (
-                        srv.runner_scope = 'general'
-                        AND general_sv.authoring_source = 'nl_clinical_method_authoring_v1'
-                    )
-                )
-            ),
-            finding_stats AS (
-                SELECT
-                    f.finding_id,
-                    f.created_at::timestamptz AS created_at,
-                    EXISTS (
-                        SELECT 1 FROM evidence_links el
-                        WHERE el.finding_id = f.finding_id
-                    ) AS has_evidence
-                    FROM findings f
-                    JOIN nl_production_runs nr ON nr.run_id = f.run_id
-                    WHERE f.created_at::timestamptz > now() - interval '30 days'
-                )
-            SELECT
-                date_trunc('day', created_at) AS day,
-                count(*) FILTER (WHERE NOT has_evidence) * 1.0 / NULLIF(count(*), 0) AS empty_evidence_ratio,
-                count(*) FILTER (WHERE NOT has_evidence) AS findings_without_evidence,
-                count(*) AS findings_total
-            FROM finding_stats
-            GROUP BY day
-            ORDER BY day DESC
         """))
 
         updated_shell_policies = _backfill_general_entry_shell_policies(conn)

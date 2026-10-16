@@ -1,6 +1,5 @@
 export type RichArtifactType = "document" | "table" | "chart" | "file";
 export type RichArtifactRenderer = "document.v1" | "table.v1" | "chart.v1" | "file.v1";
-export type RichChartKind = "bar" | "pie" | "line";
 export type RichTableColumnType = "text" | "number" | "date";
 
 export type RichArtifactCapabilities = {

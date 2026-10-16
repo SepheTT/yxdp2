@@ -23,6 +23,12 @@ PENDING_KEEP = {('runtime_declarations', 'adapter:default_chat_agent'), ('guardr
 # Code removed after the frozen inventory (user-confirmed 2026-10-16 retirement of legacy pages).
 # Their frozen decisions stay as history; tests require each one to be absent from code.
 REMOVED_CODE_KEYS = frozenset({
+    ('repo_packages', 'chart_qc_0514_v1'),
+    ('repo_packages', 'chart_qc_0516_v1'),
+    ('repo_packages', 'chart_qc_0519_v1'),
+    ('repo_packages', 'chart_qc_0603_v1'),
+    ('repo_packages', 'medication_order_safety_v0'),
+    ('repo_packages', 'ppi_table_batch_v1'),
     ('policy_references', 'admin_ui_member_read_api'),
     ('frontend_navigation', 'agent_admin.eval'), ('frontend_navigation', 'agent_admin.eval_benchmark'),
     ('frontend_navigation', 'agent_admin.eval_iteration'), ('frontend_navigation', 'agent_admin.package_detail'),

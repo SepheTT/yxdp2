@@ -141,8 +141,6 @@ _ALLOWED_LOW_LEVEL = {
     ("app/services/document_distillation_lifecycle_service.py", "_source_parse_context", "get_retrieval_chunks_table"),
     ("app/services/document_distillation_publish_service.py", "_targeted_source_ref_valid", "get_retrieval_chunks_table"),
     ("app/services/kb_service.py", "rebuild_remote_index", "get_retrieval_chunks_table"),
-    ("app/services/case_processing_inspector_service.py", "<module>", "get_retrieval_chunks_table"),
-    ("app/services/case_processing_inspector_service.py", "_count_case_chunks", "get_retrieval_chunks_table"),
     # Frozen exact source browse/open owners. They pin run/file or run/chunk;
     # ordinary ranked retrieval is not permitted here.
     ("app/services/document_source_retrieval_service.py", "<module>", "get_retrieval_chunks_table"),
@@ -194,7 +192,6 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/document_distillation_skill_projection_service.py", "_existing_projection_hash", "kb_chunks"),
     ("app/services/document_distillation_lifecycle_service.py", "_set_projected_version_searchable", "kb_chunks"),
     ("app/services/document_distillation_lifecycle_service.py", "_projection_summary", "kb_chunks"),
-    ("app/services/review_evidence_preview_service.py", "resolve_review_kb_evidence_chunk", "kb_chunks"),
     ("app/services/document_parsed_content_service.py", "_generic_items", "kb_chunks"),
     ("app/services/kb_service.py", "_replace_kb_chunk_rows", "kb_chunks"),
     ("app/services/kb_service.py", "_fetch_no_chunk_repair_candidates", "kb_chunks"),
@@ -316,11 +313,6 @@ _EXACT_BROWSE_REQUIREMENTS = {
         "_extract_one_document",
         "kb_chunks",
     ): frozenset({"runtime_file_ids", "file_id", "active_version_predicate"}),
-    (
-        "app/services/review_evidence_preview_service.py",
-        "resolve_review_kb_evidence_chunk",
-        "kb_chunks",
-    ): frozenset({"run_id", "evidence_id", "source_chunk_id", "source_parse_run_id"}),
     (
         "app/services/document_parsed_content_service.py",
         "_generic_items",

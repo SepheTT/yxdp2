@@ -32,7 +32,6 @@ OWNERS = {
  'child_grounding': ('services/general_workflow_runtime.py', '_remint_child_grounding'),
  'live_locator': ('services/general_run_knowledge_source_service.py', '_require_live_locator'),
  'parsed_preview': ('services/document_parsed_content_service.py', '_generic_items'),
- 'review_preview': ('services/review_evidence_preview_service.py', 'resolve_review_kb_evidence_chunk'),
  'skill_excerpt': ('services/skill_normalizer/source_binder.py', '_load_reference_excerpt'),
  'grounded_chat': ('services/document_grounded_chat_service.py', '_canonical_source_chunk'),
  'source_index_view': ('services/document_source_retrieval_service.py', 'read_current_source_chunks'),

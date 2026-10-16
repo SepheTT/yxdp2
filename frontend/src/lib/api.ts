@@ -274,196 +274,6 @@ export type EvidenceItem = {
 
 export type ReviewDocumentSourceKind = "kb" | "case" | "table_cell";
 
-export type FindingItem = {
-  finding_id: string;
-  case_skill_run_id?: string | null;
-  capability_type?: string | null;
-  finding_type: "issue" | "needs_plan" | "ok" | "insufficient" | "reasonable" | "unreasonable" | "to_verify" | "insufficient_info";
-  medication_name?: string | null;
-  conclusion_text?: string | null;
-  citation_summary?: string[];
-  risk_level?: "high" | "medium" | "low" | null;
-  trigger_conditions: Record<string, unknown> | Array<string | Record<string, unknown>>;
-  reasoning_path?: string | null;
-  recommendation?: string | null;
-  confidence_score?: number | null;
-  blocked?: boolean;
-  evidence: EvidenceItem[];
-  dedupe_key?: string | null;
-  target_medications?: string[];
-  insufficient_cause?: string | null;
-  degraded_from?: string | null;
-  raw_reasoning_path?: string | null;
-  // v7: checkpoint provenance
-  source?: "inline" | "library" | "imported" | string | null;
-  rule_ref?: string | null;
-  reference?: string | null;
-};
-
-export type DoctorReportItem = {
-  finding_id: string;
-  finding_type: "issue" | "needs_plan" | "ok" | "insufficient" | "reasonable" | "unreasonable" | "to_verify" | "insufficient_info" | string;
-  risk_level?: "high" | "medium" | "low" | null;
-  problem: string;
-  reason: string;
-  plain_reason?: string | null;
-  recommendation: string;
-  case_condition?: string | null;
-  regimen?: string | null;
-  guideline_clause?: string | null;
-  conflict_point?: string | null;
-  case_evidence: string[];
-  kb_evidence: string[];
-};
-
-export type DoctorReport = {
-  headline: string;
-  counts: {
-    issue: number;
-    needs_plan: number;
-    ok: number;
-    insufficient: number;
-  };
-  items: DoctorReportItem[];
-  markdown: string;
-};
-
-export type ReviewDetail = {
-  run_id: string;
-  case_name?: string | null;
-  patient_id_masked?: string | null;
-  owner_user_id?: string | null;
-  visibility_scope?: string | null;
-  review_types?: ReviewType[];
-  status: RunStatus;
-  result_schema_version?: string | null;
-  final_outcome: FinalOutcome;
-  overall_risk_level?: "high" | "medium" | "low" | null;
-  overall_summary?: string | null;
-  errors?: Array<Record<string, unknown>>;
-  warnings?: Array<Record<string, unknown>>;
-  model_info: string;
-  skill_versions_used: string[];
-  skill_version_bundle?: Array<{
-    review_type?: string | null;
-    skill_id?: string | null;
-    skill_version_id?: string | null;
-    version_label?: string | null;
-    capability_type?: string | null;
-    row_source?: string | null;
-  }>;
-  kb_snapshot_id?: string | null;
-  created_at?: string | null;
-  started_at?: string | null;
-  ended_at?: string | null;
-  duration_ms?: number | null;
-  skill_kb_citation_count?: number;
-  case_record_citation_count?: number;
-  citation_mix_ratio?: number;
-  clinical_outcome?: string | null;
-  case_skill_runs?: CaseSkillRun[];
-  artifacts?: CaseReviewArtifact[];
-  findings: FindingItem[];
-  doctor_report?: DoctorReport | null;
-  llm_runtime_failure?: boolean;
-  // Phase 1: approval fields
-  approval_status?: string | null;
-  approved_by?: string | null;
-  approved_at?: string | null;
-  department_id?: string | null;
-  can_export?: boolean;
-  can_approve?: boolean;
-  can_retry?: boolean;
-  can_share?: boolean;
-  // PR-B4: platform context
-  platform_context?: PlatformContext | null;
-  // v7: platform document outputs (summary/education)
-  platform_document_outputs?: PlatformDocumentOutput[] | null;
-  /** Host-projected KB sources behind this run's findings; absent when none. */
-  knowledge_grounding?: import("@/lib/knowledge-grounding").KnowledgeGrounding | null;
-  trace?: Record<string, unknown> | null;
-  trace_version?: string | null;
-};
-
-export type CaseSkillRunStatus = "pending" | "running" | "succeeded" | "failed" | "cancelled";
-
-export type CaseSkillRunExecutionPath = "v1" | "v2_declarative";
-
-export type CaseSkillRun = {
-  case_skill_run_id: string;
-  review_run_id?: string;
-  skill_id?: string | null;
-  skill_version_id?: string | null;
-  version_label?: string | null;
-  review_type?: string | null;
-  capability_type?: string | null;
-  status: CaseSkillRunStatus;
-  sequence_no: number;
-  attempt_no: number;
-  is_active: boolean;
-  superseded_by?: string | null;
-  started_at?: string | null;
-  completed_at?: string | null;
-  error_text?: string | null;
-  catalog_hash?: string | null;
-  execution_path?: CaseSkillRunExecutionPath | null;
-};
-
-export type CaseSkillRunsResponse = {
-  case_skill_runs: CaseSkillRun[];
-};
-
-export type RetryCaseSkillRunResult = {
-  run_id: string;
-  status: string;
-  runner_scope: "case";
-  case_skill_run: CaseSkillRun;
-};
-
-export type CaseReviewArtifact = {
-  artifact_id: string;
-  review_run_id?: string;
-  case_skill_run_id?: string;
-  artifact_kind: string;
-  template_id?: string | null;
-  title?: string | null;
-  status: string;
-  content_json?: unknown;
-  created_at?: string | null;
-  updated_at?: string | null;
-};
-
-export type CreateSkillFromBlueprintPayload = {
-  target_artifact_kind: string;
-  name: string;
-  description?: string;
-  template_parameters?: {
-    specialty_focus?: string;
-    attention_points?: string[];
-    allow_section_toggle?: boolean;
-  };
-};
-
-export type CreateSkillFromChatDraftPayload = {
-  target_artifact_kind?: string;
-  conversation_text: string;
-  name?: string;
-  description?: string;
-  template_parameters?: CreateSkillFromBlueprintPayload["template_parameters"];
-};
-
-export type CreateSkillFromDecisionTreeTemplatePayload = {
-  template_id?: string;
-  name?: string;
-  description?: string;
-};
-
-export type CreateSkillFromWeightedScoringTemplatePayload = {
-  template_id?: string;
-  name?: string;
-  description?: string;
-};
-
 export type DecisionTreeCriterionEditPayload = {
   id: string;
   label?: string;
@@ -752,35 +562,6 @@ export type WeightedScoringPreviewBatchResult = {
   edited?: Record<string, number>;
 };
 
-export type CreateSkillFromBlueprintResult = {
-  skill_id: string;
-  skill_version_id: string;
-  skill_code: string;
-  artifact_kind: string;
-  archetype?: string;
-  status: string;
-  template_id?: string;
-  derived?: {
-    name?: string;
-    description?: string;
-    template_parameters?: CreateSkillFromBlueprintPayload["template_parameters"];
-  };
-};
-
-export type ReviewKbEvidenceChunkPreview = {
-  evidence_id: string;
-  source_kind: "kb";
-  source_id: string;
-  source_chunk_id: string;
-  doc_title: string;
-  doc_version?: string | null;
-  page_no?: number | null;
-  paragraph_id?: string | null;
-  quote_text?: string | null;
-  chunk_text: string;
-  original_preview_available: boolean;
-};
-
 export type ReviewDocumentSourceMeta = {
   source_kind: string;
   source_id: string;
@@ -815,28 +596,6 @@ export type ReviewDocumentSourceMeta = {
       }>;
     }>;
   } | null;
-};
-
-export type PlatformDocumentOutput = {
-  unit_name: string;
-  unit_type: "summary" | "education";
-  review_type: string;
-  unit_idx: number;
-  output: {
-    title?: string;
-    summary?: string;
-    body?: string;
-    key_points?: string[];
-    safety_warnings?: string[];
-    source_quotes?: string[];
-    sections?: Array<{
-      heading?: string;
-      content?: string;
-      evidence_quote?: string;
-    }>;
-    [key: string]: unknown;
-  } | null;
-  error?: string;
 };
 
 export type LaunchContractV2Fields = {
@@ -910,11 +669,6 @@ export type PlatformContext = {
   };
   extension_facts?: Record<string, Record<string, { field_count?: number; fields?: Record<string, string> }>>;
   extension_facts_status?: string;
-};
-
-export type CreateReviewResult = {
-  run_id: string;
-  status: RunStatus;
 };
 
 export type SkillItem = {
@@ -2580,8 +2334,6 @@ const REVIEW_TYPE_LABELS: Record<ReviewType, string> = {
 export function reviewTypeLabel(value: string): string {
   return REVIEW_TYPE_LABELS[value as ReviewType] ?? value;
 }
-
-export type SkillProductSupportStatus = "supported" | "pilot" | "planned" | "missing";
 
 function withQuery(path: string, query?: Record<string, string | number | undefined | null>): string {
   if (!query) {
@@ -7890,9 +7642,6 @@ export async function downloadControlledPublication(
   link.click();
   URL.revokeObjectURL(url);
 }
-
-/** Skill Studio AI create endpoint */
-export const STUDIO_AI_CREATE_API = `${API_BASE}/skill-studio/ai-create/messages`;
 
 // ─── Library Files & Folders ─────────────────────────────────────────
 
