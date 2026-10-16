@@ -1,8 +1,0 @@
-{
-  "capabilities": [
-    "clinical_case_runtime",
-    "pharmacy_l1_core_v0_contract",
-    "platform_prompt_reasoning"
-  ],
-  "schema_version": "package-capabilities/v1"
-}

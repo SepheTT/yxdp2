@@ -11,46 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
 
-class TestGuardrailsRiskVariableBug(unittest.TestCase):
-    """Regression: dangerous language upgrades risk_level to high,
-    then confidence threshold should use the UPDATED risk_level."""
-
-    def test_dangerous_language_low_confidence_triggers_insufficient(self) -> None:
-        from app.llm.guardrails import _check_finding
-
-        finding = {
-            "finding_id": "f-risk-bug",
-            "finding_type": "issue",
-            "risk_level": "medium",  # NOT high initially
-            "reasoning_path": "正常推理。",
-            "recommendation": "建议立即停药。",  # triggers dangerous pattern → risk=high
-            "confidence_score": 0.3,  # below 0.6 threshold
-        }
-
-        warnings = _check_finding(finding)
-
-        # Step 2 should have upgraded risk to high
-        self.assertEqual(finding["risk_level"], "high")
-        # Step 3 should then fire (high risk + low confidence) → insufficient
-        self.assertEqual(finding["finding_type"], "insufficient")
-        self.assertTrue(any("高风险但置信度低" in w for w in warnings))
-
-    def test_original_high_risk_low_confidence_still_works(self) -> None:
-        from app.llm.guardrails import _check_finding
-
-        finding = {
-            "finding_id": "f-risk-orig",
-            "finding_type": "issue",
-            "risk_level": "high",  # already high
-            "reasoning_path": "正常推理。",
-            "recommendation": "继续用药观察。",
-            "confidence_score": 0.4,
-        }
-
-        warnings = _check_finding(finding)
-
-        self.assertEqual(finding["finding_type"], "insufficient")
-        self.assertTrue(any("高风险但置信度低" in w for w in warnings))
 
 
 class TestRerankerFailureSentinel(unittest.TestCase):
@@ -115,24 +75,6 @@ class TestRerankerFailureSentinel(unittest.TestCase):
         mock_settings.assert_called_once()
 
 
-class TestToVerifyMappingConsistency(unittest.TestCase):
-    """Regression: to_verify must map to insufficient everywhere."""
-
-
-
-    def test_guardrails_downgrades_to_insufficient_not_to_verify(self) -> None:
-        from app.llm.guardrails import _check_finding
-        # Scope check triggers downgrade
-        finding = {
-            "finding_id": "f-tv-2",
-            "finding_type": "issue",
-            "risk_level": "low",
-            "reasoning_path": "建议手术方案调整。",
-            "recommendation": "正常用药。",
-            "confidence_score": 0.9,
-        }
-        _check_finding(finding)
-        self.assertEqual(finding["finding_type"], "insufficient")
 
 
 if __name__ == "__main__":

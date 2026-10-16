@@ -107,18 +107,6 @@ def cleanup_extra_restrict_refs(conn: Any, skill_id: str) -> None:
     execute(conn, "DELETE FROM skill_version_external_interfaces WHERE skill_id = %s", (skill_id,))
     execute(conn, "DELETE FROM skill_publish_approval_tokens WHERE skill_id = %s", (skill_id,))
     execute(conn, "DELETE FROM publish_attempt_audit WHERE skill_id = %s", (skill_id,))
-    execute(
-        conn,
-        """DELETE FROM chart_qc_consistency_gate_runs
-           WHERE skill_version_id IN (SELECT skill_version_id FROM skill_versions WHERE skill_id = %s)""",
-        (skill_id,),
-    )
-    execute(
-        conn,
-        """DELETE FROM method_dryrun_runs
-           WHERE skill_version_id IN (SELECT skill_version_id FROM skill_versions WHERE skill_id = %s)""",
-        (skill_id,),
-    )
     # qc_run.skill_id is nullable — NULL it instead of deleting historical runs
     execute(conn, "UPDATE qc_run SET skill_id = NULL WHERE skill_id = %s", (skill_id,))
     # skill_packages.materialized_skill_id is nullable — NULL it

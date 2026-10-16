@@ -6,12 +6,6 @@ import type {
 } from "@/lib/api";
 import { agentInputSummary, agentUseModeLabel } from "@/lib/agent-catalog-presenter";
 
-export const PRESENTATION_OPTIONS: Array<{ value: CapabilityPresentation; label: string }> = [
-  { value: "all", label: "全部" },
-  { value: "agent", label: "智能体" },
-  { value: "skill", label: "技能" },
-];
-
 export const RELATION_OPTIONS: Array<{ value: CapabilityRelation; label: string }> = [
   { value: "all", label: "全部关系" },
   { value: "created", label: "我创建的" },

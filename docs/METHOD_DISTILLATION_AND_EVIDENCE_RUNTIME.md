@@ -5,7 +5,7 @@
 
 ## 1. Core Philosophy: Enhanced, Not Replaced
 
-The original architecture remains valid as the execution substrate. However, we are upgrading the **cognitive model** from a simple "Skill-based" approach to a more rigorous **"Method Distillation + Evidence-constrained"** paradigm.
+The platform distills instructions from documents and executes them through the current default assistant, tool runtime, workflow v2, check runner, and patient-record services. Evidence validation belongs to the selected runtime.
 
 - **Old View:** Users configure "Skills" (rules/prompts) manually.
 - **New View:** The system "distills" expert methods from uploaded guidelines/documents (Method Studio) and enforces them during runtime execution (Evidence-constrained Inference).
@@ -22,7 +22,7 @@ We introduce a distinct separation of concerns:
     - *Output:* A structured plan or next-step decision (e.g., "Check Contraindications for Drug X").
 
 2.  **Execution Layer (Runtime):**
-    - *Responsibility:* The LangGraph engine that orchestrates tool calls and state management.
+    - *Responsibility:* The selected runtime that orchestrates tool calls and state management.
     - *Action:* Executes the plan from the Thinking Layer.
 
 3.  **Evidence Layer (Evidence Track):**
@@ -41,27 +41,20 @@ We introduce a distinct separation of concerns:
     2.  **Parse & Chunk:** System breaks it down.
     3.  **Distill:** LLM extracts "Methods" (logic flows, decision trees) from the text.
     4.  **Review:** Expert pharmacist reviews and approves the distilled logic.
-    5.  **Compile:** The approved logic is compiled into a `Method Bundle` (prompts + graph config).
-- **Artifact:** A strictly versioned `Method Bundle` identified by a `method_compile_hash`.
+    5.  **Publish:** The reviewed instructions are published as a version under the selected current skill or workflow contract.
+- **Artifact:** The selected runtime owns version/package provenance; generic content release transports `general_skill` and `general_workflow_v2`.
 
 ### Runtime (The "Run" Phase)
-*The LangGraph Execution Engine.*
+*Current runtime owners: `general_task_service`, `general_workflow_v2_runtime`, `check_runner`, and patient-record services.*
 
 - **Dual-Track Execution:**
     - **Track A (Method):** "According to [Method V1.2], step 1 is to verify patient age."
     - **Track B (Evidence):** "Searching KB for [Drug X age limits]... Found ref [DocID: 123]."
-- **Binding:** The runtime loads a specific `Method Bundle` at the start of a session.
+- **Binding:** Execution binds the selected skill version and its authorized resources through the current runtime owner.
 
 ## 4. Audit & Compliance Fields
 
-To support this rigorous approach, the following fields are mandatory in audit logs and trace data:
-
-| Field | Type | Description |
-| :--- | :--- | :--- |
-| `method_version` | String | Semantic version of the method being executed (e.g., "v1.2.0"). |
-| `method_source_doc_id` | UUID | ID of the original uploaded document the method was distilled from. |
-| `method_compile_hash` | Hash | SHA-256 of the compiled prompt/logic bundle to ensure reproducibility. |
-| `evidence_citations` | Array | List of `{doc_id, chunk_id, score}` used to support the final output. |
+Audit and evidence fields are runtime-specific. Verify the selected runtime's persisted run/trace and evidence validator separately from skill-version/package provenance. Do not treat the removed clinical graph's four fields as a universal contract.
 
 ## 5. Success Metrics
 
@@ -73,8 +66,8 @@ We measure success not just by "correctness" but by adherence to the method:
 
 ## 6. Relationship to Existing Documentation
 
-- **BASELINE.md / PHASE1_...:** These define the project skeleton. They are still valid.
-- **LANGGRAPH:** The nodes described there (Router, Tools) are the *machinery*. This document describes the *fuel*.
+- **API_MAPPING_SPEC.md:** Current frontend/backend entrypoints.
+- **Runtime:** `API_MAPPING_SPEC.md` and `skill-authoring/SKILL_CAPABILITY_SOURCES.md` point to current entrypoints and owners.
 - **UI:** "Skill Studio" screens should be mentally mapped to "Method Studio" workflows.
 
 ## 7. Phase 2 Knowledge Base Strategy (Alignment)

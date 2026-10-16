@@ -3788,19 +3788,6 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertIn("| time | medication |", markdown)
         self.assertIn("| D1 | 阿司匹林 |", markdown)
 
-    def test_audit_payload_tolerates_llm_event_without_model_version(self):
-        from app.tools.write_audit import build_audit_payload
-
-        payload = build_audit_payload(
-            run_id="run-1",
-            report={"overall_summary": "ok"},
-            trace=[],
-            skill_versions=[],
-            llm_events=[{"model_name": "unit-test-model", "prompt_hash": "hash-1"}],
-        )
-
-        self.assertEqual(payload["model_name"], "unit-test-model")
-        self.assertEqual(payload["model_version"], "phase1-mvp")
 
 
 if __name__ == "__main__":

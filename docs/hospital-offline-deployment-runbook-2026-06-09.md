@@ -607,10 +607,10 @@ cd /opt/medai-offline/medai-offline-20260609
 
 1. `/opt/medai/scripts/deploy.sh status`。
 2. `http://127.0.0.1/health`。
-3. DB 中 `chart_qc_0519`、`chart_qc_0603` 是否 published。
+3. 交付清单中的现行技能版本是否已发布。
 4. 已发布版本的 `runtime_status`、`bundle_status` 是否 ready。
 5. external interface 是否已 materialized。
-6. `chart_qc_0519.v1`、`chart_qc_0603.v1` 是否存在 active exposure。
+6. 交付清单中的通用接口是否存在 active exposure。
 7. 如果 `EXTERNAL_API_TOKEN` 已填写，则调用 `/api/v1/external/skills` 检查调用方 token 能否看到两个 API。
 
 通过时会看到：
@@ -653,7 +653,7 @@ import 回执额外包含：`replace_runtime` / `replace_decision`、`replace_sc
 | 后端健康检查 | `http://<DOMAIN_NAME>/health` 返回成功。 |
 | `病历质控0519` | 已发布，runtime ready，bundle ready。 |
 | `病历质控0603` | 已发布，runtime ready，bundle ready。 |
-| external API | `chart_qc_0519.v1` 和 `chart_qc_0603.v1` 为 active。 |
+| external API | 交付清单中的现行通用接口为 active。 |
 | 调用方 token | 如果沿用原 token，调用方继续使用 `Authorization: Bearer <原 token>`。 |
 | 模型密钥 | 院内重新配置，不从中间机导出明文 key。哪些 secret 仍需院内录入以**导入回执**的 `runtime_seed_modes.keys_requiring_manual_entry` 为准（verify 回执的 `effective_config_summary` 只报告 env 级 key 是否 configured，不重复列 DB 级待录入项）。 |
 

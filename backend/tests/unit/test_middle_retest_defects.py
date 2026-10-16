@@ -14,7 +14,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services import skill_run_router_service as router
 from app.services import document_retrieval_gateway as gateway
-from app.services import case_runner_resource_service as resources
 from app.core.database import get_conn
 from app.services import source_qa_service as qa
 from app.services import source_qa_contract as contract

@@ -552,7 +552,7 @@ EMBEDDING_DIM=1024
 4. 切换 embedding 模型且向量维度变化（`EMBEDDING_DIM`）时**必须重建 Qdrant collection**：先备份，再 `scripts/init_qdrant.py --recreate`（源码仓库脚本）
 
 外部 LLM/Embedding 不可达时系统行为：
-- LLM 调用走 `instructor` + httpx，超时由 `LLM_TIMEOUT_SECONDS` 控制（默认 90s）；失败抛错到对应 LangGraph 节点，case 会被标 `blocked`
+- LLM 调用走 `instructor` + httpx，超时由 `LLM_TIMEOUT_SECONDS` 控制（默认 90s）；失败由当前默认助手、工具运行或工作流 v2 的执行 owner 记录；以对应运行状态和错误为准
 - Embedding 调用失败会让 KB ingest job 失败、检索阶段降级
 - 启用 `MODEL_REGISTRY_ENABLED=true` 后，**模型路由配置来自 DB**（`llm_model_registry` 表），env 中的 `LLM_MODEL_NAME` 只作 fallback。registry 模式下要在 admin UI 改
 

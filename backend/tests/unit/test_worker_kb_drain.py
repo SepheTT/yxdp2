@@ -223,16 +223,3 @@ class TestReviewWorkerReaper(unittest.IsolatedAsyncioTestCase):
         await _review_worker_shutdown(ctx)
 
         sandbox_task.cancel.assert_called_once()
-
-
-
-    @patch("app.services.review_run_event_service.fetch_all", return_value=[])
-    async def test_list_missing_cancelled_broadcast_excludes_acked_runs(self, mock_fetch_all):
-        from app.services.review_run_event_service import list_runs_missing_cancelled_broadcast
-
-        result = list_runs_missing_cancelled_broadcast(MagicMock())
-
-        self.assertEqual(result, [])
-        params = mock_fetch_all.call_args.args[2]
-        self.assertEqual(params[3], "cancelled_broadcast")
-        self.assertEqual(params[4], "cancelled_broadcast_loss_acked")

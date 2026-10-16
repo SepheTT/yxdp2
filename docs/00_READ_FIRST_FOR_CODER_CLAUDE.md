@@ -10,6 +10,6 @@
 严禁黑盒结论；非 `insufficient_info` finding 无证据必须 `blocked`。
 审计必须落库：`method_version`、`method_source_doc_id`、`method_compile_hash`、`retrieval_trace`。
 先实现单病种深打样（建议抗菌药或 PPI），再复制到其他 review type。
-代码与接口对齐：`LANGGRAPH_NODE_SPEC.md`、`API_MAPPING_SPEC.md`、`UI_PAGE_FIELDS_SPEC.md`、`DB_DDL_DRAFT.sql`。
+代码与接口对齐：`API_MAPPING_SPEC.md`、`UI_PAGE_FIELDS_SPEC.md`、`DB_DDL_DRAFT.sql`。
 输出要求：问题点 + 触发条件 + 推理链路 + 证据段落 + 建议动作（可追溯）。
 每次提交附变更清单、验证结果、未决风险与下一步计划。

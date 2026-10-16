@@ -1,6 +1,6 @@
 # 外部 API 调用与可调用状态说明
 
-适用范围：院内部署后的病历质控 0519、病历质控 0603，以及可选的医保申诉接口。
+适用范围：院内部署后的现行通用外部接口。具体技能与 external_skill_id 以本次批准的交付清单为准。
 
 ## 1. 调用方真正使用的地址
 
@@ -16,8 +16,6 @@ http://<院内IP或域名>/api/v1
 
 | 名称 | external_skill_id | skill_code | 是否必需 |
 | --- | --- | --- | --- |
-| 病历质控0519 | `chart_qc_0519.v1` | `chart_qc_0519` | required |
-| 病历质控0603 | `chart_qc_0603.v1` | `chart_qc_0603` | required |
 | 医保申诉 | `insurance_appeal.v2` | `insurance_appeal` | optional |
 
 调用方提交任务时填写的是 `external_skill_id`，不是仓库内部的 `skill_code`。
@@ -30,7 +28,7 @@ curl -X POST "$API_BASE/external/skill-runs" \
   -H "Idempotency-Key: caller-unique-id-001" \
   -H "Content-Type: application/json" \
   -d '{
-    "external_skill_id": "chart_qc_0603.v1",
+    "external_skill_id": "<approved-external-skill-id>",
     "input": {},
     "options": {
       "client_reference_id": "hospital-case-001"
