@@ -874,10 +874,11 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
         {version.is_published ? (
           <div className="space-y-2 rounded-lg border border-border-faint bg-secondary/40 px-4 py-2.5 text-sm text-muted-foreground">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="flex-1">这是已发布版本，不能直接修改。新建草稿后可直接改设置，测试通过再发布。</span>
-              <Button size="sm" variant="outline" disabled={creatingDraft} onClick={() => void createDraftFromPublished()}>
+              <span className="flex-1">这是已发布版本，不能直接修改。{viewOnly ? "" : "新建草稿后可直接改设置，测试通过再发布。"}</span>
+              {/* Only offered once permissions are known; a viewer has nothing to click. */}
+              {!viewOnly ? <Button size="sm" variant="outline" disabled={creatingDraft} onClick={() => void createDraftFromPublished()}>
                 {creatingDraft ? "正在新建草稿…" : "新建草稿修改"}
-              </Button>
+              </Button> : null}
             </div>
             {existingDraft ? <div role="status" className="flex flex-wrap items-center gap-3">
               <span>已有未发布的草稿</span>
