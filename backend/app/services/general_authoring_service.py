@@ -784,6 +784,11 @@ def _draft_skill_config(draft):
         from app.services.check_runner.contract import declaration
         config['check_runner'] = spec.get('check_runner')
         declaration(dict(spec, skill_config=config))
+    if contract.get('schema_version') == 'check_items/v1':
+        from app.services.check_items_contract import validate_declaration, TABLE_MARKER, MARKER, PER_OBJECT_MARKER
+        validate_declaration(contract)
+        config['table_review_contract' if contract['kind']=='table_review_report' else 'record_reading_contract'] = (
+            TABLE_MARKER if contract['kind']=='table_review_report' else PER_OBJECT_MARKER if spec.get('object_scope') else MARKER)
     config["external_operations"] = _draft_external_operations(draft)
     return normalize_material_config(config, _input_schema(spec.get("input_schema")),
         runtime_mode=spec.get("runtime_mode"), execution_protocol=spec.get("execution_protocol") or "")

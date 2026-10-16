@@ -39,7 +39,7 @@ class BatchReviewUXTests(TestCase):
             self.assertEqual(view['mapping']['group_key_field'], None)
             self.assertEqual(list(view['duplicate_values']), ['A','B'])
             self.assertEqual(view['duplicate_values']['A'], [dict(value='SYN-002',rows=[3,4])])
-            self.assertNotIn('duplicate_values', inspect_table(path, generic=False))
+            self.assertEqual(inspect_table(path, generic=False)['duplicate_values'], view['duplicate_values'])
 
     def test_duplicate_hint_uses_merged_identifier_and_ignores_formula(self):
         with TemporaryDirectory() as tmp:

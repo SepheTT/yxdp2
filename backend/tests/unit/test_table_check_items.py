@@ -163,11 +163,10 @@ class TableItems(unittest.TestCase):
     def test_schema_and_saved_configuration_accept_checks(self):
         from app.schemas.general_authoring import ResultContract
         from app.services.general_authoring_service import _draft_skill_config
-        raw=self.version['output_schema']['result_contract']
-        with self.assertRaises(ValueError): ResultContract.model_validate(raw)
+        raw=self.version['output_schema']['result_contract'];self.assertEqual(ResultContract.model_validate(raw).model_dump()['checks'],raw['checks'])
         cfg=_draft_skill_config(dict(skill_spec=dict(runtime_mode='deep_agent',execution_protocol='tool_runtime_v1',
             input_schema=dict(fields=[dict(key='input',type='text',required=True)]),output_schema=self.version['output_schema'])))
-        self.assertNotIn('table_review_contract',cfg)
+        self.assertEqual(cfg['table_review_contract'],TABLE_MARKER)
         self.assertNotIn('record_reading_contract',cfg)
 
     def test_existing_authoring_tool_schema_transports_item_declaration(self):
@@ -176,7 +175,7 @@ class TableItems(unittest.TestCase):
         args=dict(runtime_mode='deep_agent',execution_protocol='tool_runtime_v1',evidence_required=True,
             input_schema=dict(fields=[dict(key='input',label='对象',type='text',required=True)]),
             output_schema=dict(result_contract=self.version['output_schema']['result_contract']),system_prompt='审核')
-        with self.assertRaises(Exception): validate(args,_SKILL_TOOL_SCHEMAS['set_skill_spec'])
+        validate(args,_SKILL_TOOL_SCHEMAS['set_skill_spec'])
 
     def test_direct_input_has_honest_text_coordinates(self):
         frozen=table_host_input(None,'run','药名：合成药；剂量：10mg')
@@ -392,7 +391,7 @@ class TableItemsAuthoringPG(unittest.TestCase):
     connection=creation_fixture.AuthoringGapsPG.connection
     setUp=creation_fixture.AuthoringGapsPG.setUp
 
-    # Legacy check_items path, kept for CHECK_RUNNER_AUTHORING=0; the scoped path is covered in test_authoring_check_scope.
+    # With the checker disabled, table authoring produces the current text contract.
     @patch.dict(os.environ, {'CHECK_RUNNER_AUTHORING': '0'})
     def test_one_line_two_semantic_checks_review_edit_confirm_and_save(self):
         import uuid
@@ -425,14 +424,16 @@ class TableItemsAuthoringPG(unittest.TestCase):
             self.assertNotEqual(edited['brief']['content_hash'],reviewed['brief']['content_hash'])
             generated=confirm(edited)
             self.assertEqual(generated['revision'],1,generated.get('turn_validation'))
-            self.assertEqual(self.store.get_session(user_id=self.user,session_id=session['session_id'])['current_valid_snapshot']['skill_spec']['output_schema']['result_contract']['checks'],checks)
+            contract = self.store.get_session(user_id=self.user,session_id=session['session_id'])['current_valid_snapshot']['skill_spec']['output_schema']['result_contract']
+            self.assertEqual(contract['kind'], 'text')
+            self.assertNotIn('schema_version', contract)
             self.model.call_structured_exact.assert_called_once()
             applied=sessions.apply_session(conn,session_id=session['session_id'],expected_revision=1,
                 apply_request_id=uuid.uuid4().hex,brief_review_hash=generated['coverage']['candidate_hash'],
                 user_id=self.user,is_admin=True,store=self.store)
             saved=conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(applied['apply_result']['skill_version_id'],)).fetchone()
-            cfg=json.loads(saved['skill_config_json']);self.assertEqual(cfg['table_review_contract'],TABLE_MARKER)
-            self.assertEqual(json.loads(saved['output_schema_json'])['result_contract']['checks'],checks)
+            cfg=json.loads(saved['skill_config_json']);self.assertNotIn('table_review_contract', cfg)
+            self.assertEqual(json.loads(saved['output_schema_json'])['result_contract']['kind'], 'text')
             self.assertFalse(saved['is_published'])
 
     def test_creation_invented_requirement_quote_is_rejected_before_card_write(self):

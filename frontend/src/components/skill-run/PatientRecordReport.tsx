@@ -1,4 +1,5 @@
 "use client";
+import { CheckItemsReport, type CheckItemsReportValue } from "./CheckItemsReport";
 
 import { ReportSources, type OriginalSource } from "./ReportSources";
 import React, { useState } from "react";
@@ -76,7 +77,12 @@ function issueText(report: PatientRecordReportValue, issue: Issue, field: "probl
   });
 }
 
-export function PatientRecordReport({ report }: { report: PatientRecordReportValue }) {
+export function PatientRecordReport({ report }: { report: PatientRecordReportValue | CheckItemsReportValue }) {
+  if ('schema_version' in report && report.schema_version === 'check_items/v1') return <CheckItemsReport report={report} />;
+  return <LegacyPatientRecordReport report={report as PatientRecordReportValue} />;
+}
+
+function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValue }) {
   const verified = report.facts.filter((f) => f.record_evidence_status === "verified");
   const issues = report.issues.filter((i) => i.record_evidence_status !== "blocked");
   const blocked = report.facts.length - verified.length + report.issues.length - issues.length;

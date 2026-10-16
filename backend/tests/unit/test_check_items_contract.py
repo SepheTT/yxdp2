@@ -242,7 +242,7 @@ class CheckItemsTests(unittest.TestCase):
         from app.services.tool_runtime.bound_record_reader import enabled
         from app.services.material_blocks.skill_input import enabled as loop
         schema=dict(fields=[dict(name='record',type='encounter')]);out=deepcopy(self.version['output_schema'])
-        self.assertTrue(normalize_result_contract(schema,out));self.assertNotIn('schema_version',out['result_contract'])
+        self.assertFalse(normalize_result_contract(schema,out));self.assertEqual(out, self.version['output_schema'])
         self.assertEqual(normalize_material_config(self.version['skill_config'],schema,new_version=True)['record_reading_contract'],MARKER)
         self.assertTrue(enabled(self.version));self.assertTrue(loop(self.version));self.assertIsNone(declaration({}))
         bad=version();bad['skill_config']['record_reading_contract']='bound_document_v1'

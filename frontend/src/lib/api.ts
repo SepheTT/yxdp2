@@ -6925,7 +6925,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * `/general-tasks/{run_id}` cannot see (it reads a production-only view), so
  * polling must use this owner-scoped Studio endpoint instead.
  */
-export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue> = {
+export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
   output_object?: TOutput | null;
   run_id: string;

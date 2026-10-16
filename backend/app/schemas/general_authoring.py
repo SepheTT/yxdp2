@@ -110,24 +110,43 @@ class TableChecksOrganizeOutput(BaseModel):
     checks: list[TableCheckOrganizeItem] = Field(default_factory=list)
 
 
+class CheckDeclaration(PacketCheckFields):
+    model_config = {'extra':'forbid', 'strict': False}
+    check_id: str = Field(pattern=r'^[A-Za-z][A-Za-z0-9_.-]{0,99}$')
+    label: str = Field(min_length=1)
+    instruction: str = Field(min_length=1)
+    source_quote: str | None = None
+    assessed_basis_roles: list[Literal['object_original','reference_original']]
+    scope_basis_roles: list[Literal['object_original','reference_original']]
+    no_concern_basis_roles: list[Literal['object_original','reference_original']] | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize(self,handler):
+        value=handler(self)
+        for key in ('source_quote','no_concern_basis_roles', *CHECK_FIELDS):
+            if value.get(key) is None: value.pop(key,None)
+        return value
+
+
 class ResultContract(BaseModel):
     model_config = {"extra": "forbid"}
 
-    kind: Literal["text", "json", "file", "patient_record_report", "check_runner_report"]
+    kind: Literal["text", "json", "file", "patient_record_report", "table_review_report", "check_runner_report"]
     description: str = Field(min_length=1)
     required_keys: list[str] = Field(default_factory=list)
     export_formats: list[Literal["xlsx"]] | None = None
-    schema_version: Literal['check_runner/v1'] | None = None
+    schema_version: Literal['check_items/v1', 'check_runner/v1'] | None = None
+    object_collection: Literal['medication_entries', 'table_objects'] | None = None
     scopes: list[ScopeDeclaration] | None = None
     result_scope: Literal['issues', 'all'] | None = None
-    checks: list[RunnerCheckDeclaration] | None = Field(default=None,min_length=1,max_length=100)
+    checks: list[CheckDeclaration] | list[RunnerCheckDeclaration] | None = Field(default=None,min_length=1,max_length=100)
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         result = handler(self)
         if not self.export_formats:
             result.pop('export_formats', None)
-        for key in ('schema_version','checks','scopes','result_scope'):
+        for key in ('schema_version','object_collection','checks','scopes','result_scope'):
             if result.get(key) is None:
                 result.pop(key,None)
         return result
@@ -152,7 +171,10 @@ class ResultContract(BaseModel):
             return self
         if self.result_scope is not None or self.scopes is not None or self.kind == 'check_runner_report' or any(isinstance(c, RunnerCheckDeclaration) for c in (self.checks or [])):
             raise ValueError('check_runner_marker_mismatch')
-        if self.checks is not None:
+        if self.schema_version is not None:
+            from app.services.check_items_contract import validate_declaration
+            validate_declaration(self.model_dump())
+        elif self.kind == 'table_review_report' or self.object_collection is not None or self.checks is not None:
             raise ValueError('check_items_schema_required')
         if self.export_formats and self.schema_version is None and (self.kind != "json" or set(normalized) != {"columns", "rows"}):
             raise ValueError("table export requires json columns and rows")

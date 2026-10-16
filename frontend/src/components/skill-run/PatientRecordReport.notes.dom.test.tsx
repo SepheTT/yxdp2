@@ -59,3 +59,16 @@ assert.match(within(result.getByRole("region", { name: "说明" })).getAllByRole
 assert.equal(result.queryByText("后端文本回退"), null);
 cleanup();
 console.log("Patient report notes DOM: 6 cases passed (formats/order/numbering, absent/empty/blank, note-only, result entry)");
+
+// Persisted item reports are recognized by their own schema at the real result entry.
+const itemReport = {schema_version: 'check_items/v1' as const, clinical_review_status: 'pending',
+ completion: {status:'partial',expected_pairs:2,addressed_pairs:2,resolved_pairs:1,model_submitted_pairs:2,host_missing_pairs:0,stop_reason:null,counts:{no_concern:1,manual_required:1}},
+ items: (['no_concern','manual_required'] as const).map(code => ({object_id:code,check_id:'check',object_name:code === 'no_concern' ? '正常对象不展开' : '需要人工的对象',check_label:'检查项',conclusion_code:code,
+ conclusion:'请核对',reason:'合成原因',recommendation:'请药师核对',basis:[],basis_status:{object_original:'verified',reference_original:'not_found'},evidence_floor_verdict:'需人工',gap_reasons:[],clinical_review_status:'pending'}))};
+const itemResult=render(<RunResultRenderer detail={{run_id:'items',status:'success',runner_scope:'general',events:[],
+ analysis_result:{output:'文字回退不应显示',output_object:itemReport}}}/>);
+assert.ok(itemResult.getByRole('region',{name:'逐项检查结果'}));
+assert.ok(itemResult.getByText(/需要人工的对象/));
+assert.equal(itemResult.queryByText(/正常对象不展开/),null);
+assert.equal(itemResult.queryByText('文字回退不应显示'),null);
+cleanup();console.log('Persisted check_items report uses structured result entry: passed');

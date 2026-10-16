@@ -44,7 +44,7 @@ class ItemGuard(unittest.TestCase):
             organized=TableChecksOrganizeOutput.model_validate(dict(turn_type='checks',checks=[c])).model_dump()
             self.assertEqual(organized['checks'][0]['no_concern_basis_roles'],roles)
             contract=table_check_declaration([dict(check_id='c',**organized['checks'][0])])
-            with self.assertRaises(ValueError): ResultContract.model_validate(contract)
+            self.assertEqual(ResultContract.model_validate(contract).model_dump()['checks'], contract['checks'])
 
     def test_correction_rechecks_evidence_and_does_not_infer_issue(self):
         fixture=fixtures.TableItems();fixture.setUp()

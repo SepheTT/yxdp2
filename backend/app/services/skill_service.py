@@ -2011,9 +2011,8 @@ def create_skill_version(
     runner_declaration(dict(skill_config=skill_config, output_schema=payload.get('output_schema') or {},
         input_schema=payload.get('input_schema') or {}, runtime_mode=runtime_mode, execution_protocol=execution_protocol,
         authoring_meta=payload.get('authoring_meta') or {}))
-    if (((payload.get('output_schema') or {}).get('result_contract') or {}).get('schema_version') == 'check_items/v1'
-            or ((payload.get('output_schema') or {}).get('result_contract') or {}).get('kind') == 'table_review_report'):
-        raise ValueError('旧逐项报告已停用，请使用文字结果或检查器')
+    from app.services.check_items_contract import declaration as check_items_declaration
+    check_items_declaration(dict(skill_config=skill_config,output_schema=payload.get('output_schema') or {}))
     assert_template_selection(skill_config, privileged=caller_is_admin)
     _assert_external_operations_allowed(
         conn,

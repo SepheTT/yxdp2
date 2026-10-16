@@ -95,8 +95,9 @@ class PacketContracts(unittest.TestCase):
             input_schema=dict(fields=[dict(key='input', label='原文', type='text', required=True)]),
             output_schema=dict(fields=[], result_contract=v['output_schema']['result_contract']),
             packet_execution=v['skill_config']['packet_execution'], shared_instructions='共用口径')
-        with self.assertRaises(ValueError):
-            SkillDraftSpec.model_validate(spec)
+        saved = SkillDraftSpec.model_validate(spec).model_dump()
+        self.assertEqual(saved['output_schema']['result_contract']['checks'], v['output_schema']['result_contract']['checks'])
+        self.assertEqual(saved['packet_execution'], v['skill_config']['packet_execution'])
 
     def test_optional_null_normalization_is_hash_stable(self):
         v = version(); c = v['output_schema']['result_contract']['checks'][0]

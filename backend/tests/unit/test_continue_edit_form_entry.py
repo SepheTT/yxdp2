@@ -35,14 +35,15 @@ class ContinueEditFormEntryTests(unittest.TestCase):
         self.assertEqual(result['editor_kind'], 'form')
 
     def test_business_labels_do_not_make_ordinary_skill_chart_studio(self):
-        self.assertEqual(self.contract()['editor_kind'], 'prompt')
+        self.assertEqual(self.contract()['editor_kind'], 'conversation')
         self.assertEqual(self.contract(role='member')['editor_kind'], 'conversation')
 
-    def test_chart_studio_has_actual_clinical_runtime(self):
+    def test_retired_clinical_metadata_uses_current_conversation_editor(self):
         for adapter in ['clinical_case', 'clinical_event', 'clinical_table_batch']:
             result = self.contract(skill={'execution_profile': 'medical_strict'}, version={'runtime_adapter': adapter})
-            self.assertEqual(result['editor_kind'], 'chart_studio')
-            self.assertEqual(result['editor_url'], '/skill-studio/chart/s?version_id=v')
+            self.assertEqual(result['editor_kind'], 'conversation')
+            self.assertIn('/skill-studio/ai-create?', result['editor_url'])
+            self.assertIn('version_id=v', result['editor_url'])
 
     def test_form_never_offered_to_nonadmin_nonowner(self):
         result = self.contract(owner=False, role='member', meta={'schema_version': 'general_authoring_apply_v1',
