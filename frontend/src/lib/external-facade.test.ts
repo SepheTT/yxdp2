@@ -151,74 +151,6 @@ test("clinical prescription review curl uses records json and no file upload", (
   );
 });
 
-test("case review setup controls collect kb_doc_ids into admin runtime_options", () => {
-  const source = readFileSync(new URL("../components/skill-editor/ExternalApiPanel.tsx", import.meta.url), "utf8");
-  assert.match(source, /setup_fields/);
-  assert.match(source, /setup_options/);
-  assert.match(source, /开放 API 可用知识库文档/);
-  assert.match(source, /kbDocOptionIdsKey/);
-  assert.match(source, /selectedKbDocIds/);
-  assert.match(source, /kb_doc_ids: selectedKbDocIds/);
-  assert.match(source, /调用方知识库权限/);
-  assert.doesNotMatch(source, /KB 文档 ID/);
-  assert.doesNotMatch(source, /kbDocIdsText/);
-  assert.doesNotMatch(source, /\[needsKbSetup, readiness\]/);
-  assert.match(source, /selected_skill_ids: \[skill\.skill_id\]/);
-  assert.match(source, /clinical_prescription_review/);
-  assert.match(source, /external-prescription-json/);
-  assert.match(source, /请求处方 JSON/);
-  assert.match(source, /records\[\]/);
-  assert.match(source, /createExternalSkillRunJson/);
-  assert.match(source, /当前适配器不接收外部文件/);
-  assert.match(source, /external-case-name/);
-  assert.match(source, /external-patient-context/);
-  assert.match(source, /病例补充信息（可选）/);
-  assert.doesNotMatch(source, /患者上下文 JSON/);
-  assert.match(source, /防重复请求键/);
-  assert.match(source, /客户端业务单号（可选）/);
-  assert.match(source, /需要确认开放 API 可用知识库文档/);
-  assert.match(source, /需要准备开放 API/);
-  assert.match(source, /FACADE_USER_NOT_FOUND/);
-  assert.match(source, /调用方未准备/);
-  assert.match(source, /该调用方尚未完成外部 API 访问身份配置/);
-  assert.match(source, /handleMaterializeProfile/);
-  assert.match(source, /materializingProfile/);
-  assert.match(source, /materializeExternalExposureProfile/);
-  assert.match(source, /readiness_error/);
-  assert.match(source, /开放契约已准备完成，但状态刷新失败/);
-  assert.match(source, /EXTERNAL_PROFILE_NOT_MATERIALIZED/);
-  assert.match(source, /需要配置：\{setupFieldLabels/);
-  assert.match(source, /visibleBlockers/);
-  assert.match(source, /kbSetupSatisfiedInForm/);
-  assert.match(source, /知识库范围已确认/);
-  assert.match(source, /已开放配置/);
-  assert.match(source, /当前开放配置已生效/);
-  assert.match(source, /exposureStatusLabel/);
-  assert.match(source, /停用开放/);
-  assert.match(source, /归档并释放 ID/);
-  assert.match(source, /getAdminExternalExposure/);
-  assert.match(source, /updateAdminExternalExposure/);
-  assert.match(source, /hasCurrentExposure/);
-  assert.match(source, /setExposure\(null\)/);
-  assert.match(source, /usesCustomExternalSkillId/);
-  assert.match(source, /EXTERNAL_SKILL_ID_ALREADY_EXPOSED/);
-  assert.match(source, /defaultInputTextForSkill/);
-  assert.match(source, /defaultCaseNameForSkill/);
-  assert.match(source, /idempotencyKeyPlaceholder: defaultIdempotencyKey/);
-  assert.match(source, /测试病例/);
-  assert.doesNotMatch(source, /客户端引用 ID/);
-  assert.doesNotMatch(source, /请基于上传材料生成医保申诉要点/);
-  assert.doesNotMatch(source, /外部病历质控病例/);
-  assert.doesNotMatch(source, /useState\(["']case-001["']\)/);
-  assert.doesNotMatch(source, /<div className="font-semibold">\{blocker\.code\}<\/div>/);
-  assert.match(source, /parsePatientContextJson/);
-  assert.match(source, /hasFileContractError/);
-  assert.match(source, /external-api-panel:selected-tenant/);
-  assert.match(source, /readStoredExternalTenantId/);
-  assert.match(source, /writeStoredExternalTenantId/);
-  assert.match(source, /handleTenantIdChange/);
-});
-
 test("external api management page uses batch list readiness instead of per-row resolver calls", () => {
   const source = readFileSync(new URL("../app/(admin)/external-apis/page.tsx", import.meta.url), "utf8");
   assert.match(source, /listExternalExposureReadiness/);
@@ -234,11 +166,6 @@ test("external api management page uses batch list readiness instead of per-row 
 
 test("api client exposes batch readiness endpoints", () => {
   const source = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
-  assert.match(source, /getExternalExposureReadinessBatch/);
-  assert.match(source, /materializeExternalExposureProfile/);
-  assert.match(source, /readiness: ExternalExposureReadiness \| null/);
-  assert.match(source, /\/admin\/external\/skills\/\$\{encodeURIComponent\(skillId\)\}\/versions\/\$\{encodeURIComponent\(skillVersionId\)\}\/materialize-profile/);
-  assert.match(source, /\/admin\/external\/skills\/exposure-readiness:batch/);
   assert.match(source, /\/admin\/external\/skills\/exposure-readiness-list/);
 });
 
@@ -252,8 +179,6 @@ test("api client exposes admin run operations for external facade support", () =
   assert.match(source, /rotateAdminExternalExposureKey/);
   assert.match(source, /getAdminExternalExposure/);
   assert.match(source, /updateAdminExternalExposure/);
-  assert.match(source, /cancelExternalSkillRun/);
-  assert.match(source, /createExternalSkillRunJson/);
   assert.match(source, /external_skill_id: params\?\.external_skill_id/);
   assert.match(source, /skill_id: params\?\.skill_id/);
   assert.match(source, /exposure_id: params\?\.exposure_id/);
@@ -282,20 +207,6 @@ test("external api management surfaces exposures, recent runs, and ops actions",
   assert.match(source, /recent-only|最近 50 条审计视图/);
   assert.match(source, /runExternalSkillId/);
   assert.match(source, /runCreatedFrom/);
-});
-
-test("skill detail external api panel wires current-run repair and caller cancel", () => {
-  const source = readFileSync(new URL("../components/skill-editor/ExternalApiPanel.tsx", import.meta.url), "utf8");
-  assert.match(source, /failAdminExternalRun/);
-  assert.match(source, /retryAdminExternalRun/);
-  assert.match(source, /cancelExternalSkillRun/);
-  assert.match(source, /listAdminExternalRuns/);
-  assert.match(source, /ExternalRunResultView/);
-  assert.match(source, /TabsTrigger value="runs"/);
-  assert.match(source, /最近外部调用/);
-  assert.match(source, /\/external-apis\?skill_id=/);
-  assert.match(source, /标记失败/);
-  assert.match(source, /所有开放配置/);
 });
 
 test("external run result debug string strips unsafe keys at any depth", () => {
@@ -411,52 +322,6 @@ test("external run result view routes record_findings_v1 to the rich renderer", 
   assert.match(source, /isRecordFindingsResult/);
   assert.match(source, /RecordFindingsResultView/);
   assert.match(source, /RecordFindingsReportV1/);
-});
-
-test("chart skill workbench exposes external api setup dialog", () => {
-  const source = readFileSync(new URL("../components/chart-skill/ChartSkillWorkbenchV2.tsx", import.meta.url), "utf8");
-  assert.match(source, /ExternalApiPanel/);
-  assert.match(source, /开放 API/);
-  assert.match(source, /按技能类型生成对应的输入示例与调用契约/);
-});
-
-test("skill editor invalid tab query falls back to prompt", () => {
-  const source = readFileSync(new URL("../components/skill-editor/SkillEditorPage.tsx", import.meta.url), "utf8");
-  assert.match(source, /VALID_EDITOR_TABS/);
-  assert.match(source, /normalizeEditorTab/);
-});
-
-test("skill resources overview exposes full resource lists", () => {
-  const source = readFileSync(new URL("../components/skill-editor/SkillResourcesOverviewPanel.tsx", import.meta.url), "utf8");
-  assert.match(source, /ResourcesGroupDialog/);
-  assert.match(source, /查看全部/);
-  assert.match(source, /selectedGroup/);
-  assert.match(source, /lastGroup/);
-  assert.match(source, /共 \{renderedGroup\.count\} 项/);
-  assert.match(source, /detailed/);
-  assert.match(source, /ResourcePreviewButton/);
-  assert.match(source, /LibraryFilePreviewDialog/);
-  assert.match(source, /readSkillPackageFile/);
-  assert.match(source, /getLibraryFile/);
-  assert.match(source, /预览随包文件/);
-  assert.match(source, /预览原始文档/);
-  assert.match(source, /预览规则资产/);
-  assert.match(source, /ruleAssetPreview/);
-  assert.match(source, /rule_card_json/);
-  assert.match(source, /PACKAGE_FILE_DESCRIPTIONS/);
-  assert.match(source, /RULE_ASSET_DESCRIPTIONS/);
-  assert.match(source, /技能运行说明，描述本技能的执行流程、输出要求和使用边界/);
-  assert.doesNotMatch(source, /技能运行说明，告诉执行器如何按 PPI/);
-  assert.match(source, /Agentic 技能操作手册，规定如何接收处方 JSON、调用查询工具、生成结果并完成校验/);
-  assert.match(source, /已蒸馏的 PPI 知识库，保存适应证、剂量、相互作用、给药约束和证据原文/);
-  assert.match(source, /运行时查询工具，agent 通过它查询适应证、剂量方案、DDI、给药约束和完整证据/);
-  assert.match(source, /检查 PPI 的剂量、途径、频次、疗程和给药限制是否完整且合理/);
-  assert.match(source, /max-h-\[90vh\]/);
-  assert.match(source, /sm:max-w-\[1120px\]/);
-  assert.match(source, /overflow-auto/);
-  assert.doesNotMatch(source, /文件，是这个技能包的一部分/);
-  assert.doesNotMatch(source, /xl:grid-cols-3/);
-  assert.doesNotMatch(source, /未展开展示/);
 });
 
 test("sidebar exposes the external api management page", () => {

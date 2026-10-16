@@ -87,10 +87,6 @@ def normalize_result_contract(input_schema, output_schema):
     if not any(f.get('type') == 'encounter' for f in schema_fields({'input_schema': input_schema})):
         return False
     current = output_schema.get('result_contract') or {}
-    if current.get('schema_version') == 'check_items/v1':
-        from app.services.check_items_contract import validate_declaration
-        validate_declaration(current)
-        return False
     contract = {'kind': REPORT_CONTRACT_KIND, 'description': '系统规定的病历报告格式', 'required_keys': []}
     changed = output_schema.get('result_contract') != contract
     output_schema['result_contract'] = contract

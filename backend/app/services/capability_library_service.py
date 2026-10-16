@@ -264,23 +264,6 @@ def derive_ability_kind(
     return "skill"
 
 
-def _is_chart_studio_skill(skill: dict[str, Any], version: dict[str, Any] | None) -> bool:
-    # Input labels (case/record) describe the user's material, not its editor.
-    if form_version_source(version):
-        return False
-    runtime_adapter = str((version or {}).get("runtime_adapter") or "").strip()
-    execution_profile = str(skill.get("execution_profile") or "").strip()
-    source = (_version_object(version, 'runtime_bundle').get('compatibility') or {}).get('source')
-    return bool(
-        source in {'chart_studio', 'legacy_chart_studio_create', 'legacy_chart_studio_update',
-                   'clinical_event_studio_create', 'clinical_event_studio_update'}
-        or (
-            execution_profile == "medical_strict"
-            and runtime_adapter in {"clinical_case", "clinical_event", "clinical_table_batch"}
-        )
-    )
-
-
 def _workflow_requires_fixed_view(version: dict[str, Any]) -> bool:
     # Mirror the existing V2 form's representability boundary, using the host
     # registry rather than a second list of clinical/fixed node names.
@@ -343,9 +326,6 @@ def derive_editor_contract(
             reason = "fixed_workflow_read_only" if _workflow_requires_fixed_view(version) else "not_owner" if not can_manage else None
             return {"editor_kind": "workflow_v2", "editor_url": url if not reason else None,
                     "view_url": url + "&view=readonly" if reason else None, "blocked_reason": reason}
-        if workflow_format in {"general_workflow_v1", "workflow_v1", ""} and can_manage:
-            return {"editor_kind": "workflow_legacy",
-                    "editor_url": f"/skill-studio/flow/{skill_id}?version_id={version_id}", "blocked_reason": None}
         return {"editor_kind": "none", "editor_url": None, "blocked_reason": "not_owner" if not can_manage else "workflow_format_unsupported"}
 
     if not can_manage:
@@ -361,22 +341,6 @@ def derive_editor_contract(
 
     skill_id = quote(str(skill.get("skill_id") or ""), safe="")
     version_id = quote(str(editable_version.get("skill_version_id") or ""), safe="")
-    if _is_chart_studio_skill(skill, editable_version):
-        if role != "admin":
-            return {"editor_kind": "chart_studio", "editor_url": None, "blocked_reason": "admin_editor_only"}
-        return {
-            "editor_kind": "chart_studio",
-            "editor_url": f"/skill-studio/chart/{skill_id}?version_id={version_id}",
-            "blocked_reason": None,
-        }
-
-    if role == "admin":
-        return {
-            "editor_kind": "prompt",
-            "editor_url": f"/skill-studio/prompt/{skill_id}?version_id={version_id}",
-            "blocked_reason": None,
-        }
-
     return {
         "editor_kind": "conversation",
         "editor_url": (

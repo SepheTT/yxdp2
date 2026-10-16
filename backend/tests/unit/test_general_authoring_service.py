@@ -433,7 +433,7 @@ class TestEditorDeepLink(unittest.TestCase):
 
         self.assertEqual(
             _editor_url("skill", "skill-1", "version-2"),
-            "/skill-studio/prompt/skill-1?from=general_authoring&version_id=version-2",
+            "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1&version_id=version-2",
         )
 
     def test_workflow_url_keeps_the_format_and_adds_the_version(self):
@@ -451,7 +451,7 @@ class TestEditorDeepLink(unittest.TestCase):
         self.assertIn("version_id=a%2Fb%3Fc", _editor_url("skill", "skill-1", "a/b?c"))
         self.assertEqual(
             _editor_url("skill", "skill-1"),
-            "/skill-studio/prompt/skill-1?from=general_authoring",
+            "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1&version_id=",
         )
 
     def test_legacy_draft_store_finish_apply_uses_the_same_deep_link(self):

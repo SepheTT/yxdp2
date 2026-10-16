@@ -25,7 +25,6 @@ from app.api.v1.skill_platform import (
 from app.core.config import get_settings
 from app.schemas.auth import CurrentUser
 from app.blueprint.validator import validate_compiled_schema
-from app.services.bootstrap import PLATFORM_DEMO_SKILL_FILES
 from app.services.launch_contract_service import infer_launch_contract
 from app.services.skill_normalizer.create_skill_from_plan import create_skill_from_plan
 from app.services.skill_normalizer.dry_run_planner import dry_run_skill_plan
@@ -903,10 +902,6 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertIn("sha256:compile", params)
         self.assertIn('{"dsl_schema_version": "clinical_table_batch_compiled_dsl/v1"}', params)
 
-    def test_ppi_table_batch_demo_json_is_retired(self) -> None:
-        self.assertIn("ppi_table_batch_v1.json", PLATFORM_DEMO_SKILL_FILES)
-        path = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "demo_skills" / "ppi_table_batch_v1.json"
-        self.assertTrue(path.exists())
 
     def test_create_skill_from_plan_rejects_publish_in_pr1(self) -> None:
         plan = dry_run_skill_plan(

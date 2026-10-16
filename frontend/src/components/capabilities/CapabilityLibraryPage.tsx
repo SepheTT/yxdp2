@@ -111,7 +111,6 @@ const CAPABILITY_MANAGEMENT_SECTIONS: { label: string; items: { label: string; h
       { label: "能力管理", href: "/skills" },
       { label: "市场管理", href: "/admin-market" },
       { label: "内容发布", href: "/skill-assets" },
-      { label: "发布中心", href: "/releases" },
     ],
   },
   {

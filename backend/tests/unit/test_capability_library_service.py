@@ -92,15 +92,15 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         from app.schemas.capability_library import CapabilityAuthoring
 
         cases = [
-            ('admin', 'skill', {}, {}, 'prompt', '/skill-studio/prompt/a%2Fb?version_id=v%2F1'),
+            ('admin', 'skill', {}, {}, 'conversation', '/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=a%2Fb&version_id=v%2F1'),
             ('member', 'skill', {}, {}, 'conversation', '/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=a%2Fb&version_id=v%2F1'),
             ('admin', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
             ('member', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
-            ('admin', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'chart_studio', '/skill-studio/chart/a%2Fb?version_id=v%2F1'),
-            ('member', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'chart_studio', None),
+            ('admin', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'conversation', '/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=a%2Fb&version_id=v%2F1'),
+            ('member', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'conversation', '/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=a%2Fb&version_id=v%2F1'),
             ('admin', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v2","nodes":[]}'}, 'workflow_v2', '/skill-studio/flow/a%2Fb?format=general_workflow_v2&version_id=v%2F1'),
             ('member', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v2","nodes":[]}'}, 'workflow_v2', '/skill-studio/flow/a%2Fb?format=general_workflow_v2&version_id=v%2F1'),
-            ('admin', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v1"}'}, 'workflow_legacy', '/skill-studio/flow/a%2Fb?version_id=v%2F1'),
+            ('admin', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v1"}'}, 'none', None),
         ]
         for role, kind, skill_fields, version_fields, expected_kind, expected_url in cases:
             with self.subTest(role=role, kind=expected_kind):
@@ -336,9 +336,9 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         )
 
         authoring = result["items"][0]["authoring"]
-        self.assertEqual(authoring["editor_kind"], "workflow_legacy")
-        self.assertIn("version_id=draft-legacy", authoring["editor_url"])
-        self.assertNotIn("format=general_workflow_v2", authoring["editor_url"])
+        self.assertEqual(authoring["editor_kind"], "none")
+        self.assertIsNone(authoring["editor_url"])
+        self.assertEqual(authoring["blocked_reason"], "workflow_format_unsupported")
 
     def test_chart_editor_never_leaks_admin_route_to_member(self):
         row = skill("chart", scope="user", owner="member-1")
@@ -350,9 +350,9 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
             role="member",
             can_manage=True,
         )
-        self.assertEqual(contract["editor_kind"], "chart_studio")
-        self.assertIsNone(contract["editor_url"])
-        self.assertEqual(contract["blocked_reason"], "admin_editor_only")
+        self.assertEqual(contract["editor_kind"], "conversation")
+        self.assertIn("/skill-studio/ai-create?", contract["editor_url"])
+        self.assertIsNone(contract["blocked_reason"])
 
     def test_agent_and_skill_share_one_deduplicated_library_and_facets(self):
         rows = [

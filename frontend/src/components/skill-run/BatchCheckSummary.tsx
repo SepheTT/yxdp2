@@ -52,8 +52,6 @@ export function BatchCheckSummary({ runId }: { runId: string }) {
           {item.execution_status === 'running' ? <span>正在执行</span> : null}
           {item.report_url ? <Link className="ml-auto text-primary underline" href={item.report_url}>查看子报告</Link> : null}</div>
         <p title={`就诊 ${item.encounter_id} · 固定版本 ${item.version_id}`} className="text-xs text-muted-foreground">使用固定病历版本</p>
-        {item.completion ? <p>检查组合：已交代 {item.completion.addressed_pairs}/{item.completion.expected_pairs} · 已核对 {item.completion.resolved_pairs} · 需人工 {item.manual_required_pairs} · 范围外 {item.out_of_scope_pairs} · 宿主补缺 {item.completion.host_missing_pairs}</p> : null}
-        {item.check_items?.map(row => <div key={`${row.object_id}:${row.check_id}`} className="text-sm"><p>{row.object_name} · {row.check_label}：{row.conclusion}</p>{row.proposed_conclusion && <p>待核原判断：{row.proposed_conclusion}</p>}<p>原因：{row.reason}</p><p>建议动作：{row.recommendation}</p></div>)}
         {item.safe_reason ? <p>{item.safe_reason}</p> : null}
         <p className="text-sm">问题提示：{item.issue_count ?? '未知'} · 已阻断：{item.blocked_issue_count ?? '未知'} · 未检查：{item.ledger_status === 'not_applicable' ? '不适用' : item.not_checked_count ?? '未知'} · 需人工确认药物类别：{item.class_confirmation_count ?? '未知'}</p>
         {item.expected_complete === false ? <p>范围未全确定</p> : null}

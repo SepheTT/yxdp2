@@ -139,9 +139,6 @@ _ALLOWED_LOW_LEVEL = {
     ("app/services/document_retrieval_gateway.py", "search", "search_kb_hybrid"),
     ("app/services/document_retrieval_gateway.py", "search", "search_kb_linearrag_with_meta"),
     # Seed/projection writers and repair/diagnostic owners.
-    ("app/services/bootstrap.py", "<module>", "get_retrieval_chunks_table"),
-    ("app/services/bootstrap.py", "_ensure_seed_reference_kb", "get_retrieval_chunks_table"),
-    ("app/services/bootstrap.py", "_ensure_seed_ppi_reference_kb", "get_retrieval_chunks_table"),
     ("app/services/document_distillation_skill_projection_service.py", "<module>", "get_retrieval_chunks_table"),
     ("app/services/document_distillation_skill_projection_service.py", "project_current_version_to_skill_kb", "get_retrieval_chunks_table"),
     ("app/services/document_distillation_lifecycle_service.py", "_set_projected_version_searchable", "get_retrieval_chunks_table"),
@@ -197,7 +194,6 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/general_workflow_runtime.py", "_remint_child_grounding", "kb_chunks"),
     ("app/services/storage_cleanup_service.py", "_target_chunk_count", "kb_chunks"),
     ("app/services/storage_cleanup_service.py", "apply_legacy_storage_cleanup", "kb_chunks"),
-    ("app/services/library_file_service.py", "soft_delete_file", "kb_chunks"),
     ("app/services/general_workflow_v2_executors.py", "_extract_one_document", "kb_chunks"),
     ("app/services/document_distillation_skill_projection_service.py", "_existing_projection_hash", "kb_chunks"),
     ("app/services/document_distillation_lifecycle_service.py", "_set_projected_version_searchable", "kb_chunks"),

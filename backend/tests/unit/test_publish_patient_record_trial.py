@@ -179,22 +179,6 @@ class TrialGatePG(unittest.TestCase):
             self.assertEqual(self.ready(conn).kind,'general_skip')
             self.assertTrue(self.ready(conn).approved)
 
-    def test_restore_requires_valid_trial_and_seed_has_no_trial_proof(self):
-        from app.services.skill_lifecycle_service import restore_skill
-        from app.services.bootstrap import _ensure_sample_skill
-        with self.connection() as conn:
-            conn.execute("UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s",(self.svid,))
-            conn.execute("UPDATE skills SET status='archived',archived_at='fixture' WHERE skill_id=%s",(self.sid,))
-            with self.assertRaisesRegex(ValueError,'encounter_trial_run_required'):
-                restore_skill(conn,self.sid)
-            self.chain(conn)
-            self.assertEqual(restore_skill(conn,self.sid)['status'],'published')
-        with self.assertRaisesRegex(ValueError,'encounter_trial_run_required'):
-            _ensure_sample_skill(None,now='fixture',skill_code='fixture',skill_name='fixture',
-                skill_category='general',applicable_review_type='general',skill_scope='general',
-                capability_type='general',execution_profile='general_flexible',clinical_intent='',logic_notes='',
-                input_schema={'fields':[{'key':'record','type':'encounter','required':True}]},
-                output_schema={},skill_config={},compiled_dsl={})
 
     def test_actual_verified_import_activation_requires_local_trial_chain(self):
         from app.services import skill_asset_import_service as imports

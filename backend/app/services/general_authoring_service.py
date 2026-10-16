@@ -784,11 +784,6 @@ def _draft_skill_config(draft):
         from app.services.check_runner.contract import declaration
         config['check_runner'] = spec.get('check_runner')
         declaration(dict(spec, skill_config=config))
-    if contract.get('schema_version') == 'check_items/v1':
-        from app.services.check_items_contract import validate_declaration, TABLE_MARKER, MARKER, PER_OBJECT_MARKER
-        validate_declaration(contract)
-        config['table_review_contract' if contract['kind']=='table_review_report' else 'record_reading_contract'] = (
-            TABLE_MARKER if contract['kind']=='table_review_report' else PER_OBJECT_MARKER if spec.get('object_scope') else MARKER)
     config["external_operations"] = _draft_external_operations(draft)
     return normalize_material_config(config, _input_schema(spec.get("input_schema")),
         runtime_mode=spec.get("runtime_mode"), execution_protocol=spec.get("execution_protocol") or "")
@@ -977,18 +972,9 @@ def _editor_contract(
             ),
         }
 
-    if not is_admin:
-        query = (
-            "mode=revise&object_type=skill"
-            f"&skill_id={encoded_skill_id}"
-            f"&version_id={encoded_version_id}"
-        )
-        return {"editor_kind": "conversation", "editor_url": f"/skill-studio/ai-create?{query}"}
-    suffix = f"&version_id={encoded_version_id}" if encoded_version_id else ""
-    return {
-        "editor_kind": "prompt",
-        "editor_url": f"/skill-studio/prompt/{encoded_skill_id}?from=general_authoring{suffix}",
-    }
+    query = ("mode=revise&object_type=skill"
+        f"&skill_id={encoded_skill_id}&version_id={encoded_version_id}")
+    return {"editor_kind": "conversation", "editor_url": f"/skill-studio/ai-create?{query}"}
 
 
 def _editor_url(object_type: str, skill_id: str, version_id: str = "", workflow_format: str = "") -> str:
@@ -1327,10 +1313,7 @@ def _revise_deep_agent_skill(
     skill_id = str(base["skill_id"])
     meta = _authoring_meta(draft)
     contract = (spec.get("output_schema") or {}).get("result_contract") or {}
-    if ((contract.get("schema_version") == "check_items/v1"
-            and contract.get("kind") == "table_review_report"
-            and contract.get("object_collection") == "table_objects")
-            or (spec.get("check_runner") == {"version": 1} and contract.get("schema_version") == "check_runner/v1")):
+    if spec.get("check_runner") == {"version": 1} and contract.get("schema_version") == "check_runner/v1":
         baseline = fetch_one(conn, """SELECT authoring_meta_json FROM skill_versions
             WHERE skill_id=%s AND skill_version_id=%s""", (skill_id, base["version_id"]))
         baseline_meta = loads_json((baseline or {}).get("authoring_meta_json"), {}) or {}

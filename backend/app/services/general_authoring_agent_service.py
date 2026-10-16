@@ -194,19 +194,11 @@ _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                     "fields": {"type": "array", "items": _FIELD_SCHEMA},
                     "result_contract": _obj(
                         {
-                            "kind": {"type": "string", "enum": ["text", "json", "file", "patient_record_report", "table_review_report"]},
+                            "kind": {"type": "string", "enum": ["text", "json", "file", "patient_record_report"]},
                             "description": _STRING,
                             "required_keys": {"type": "array", "items": _STRING},
-                            "schema_version": {"type":"string","enum":["check_items/v1"]},
-                            "object_collection": {"type":"string","enum":["medication_entries","table_objects"]},
                             "export_formats": {"type":"array","items":{"type":"string","enum":["xlsx"]}},
-                            "checks": {"type":"array","minItems":1,"maxItems":100,"items":_obj({
-                                "check_id":{"type":"string","pattern":r"^[A-Za-z][A-Za-z0-9_.-]{0,99}$"},
-                                "label":_STRING,"instruction":_STRING,"source_quote":_STRING,
-                                "assessed_basis_roles":{"type":"array","items":{"type":"string","enum":["object_original","reference_original"]}},
-                                "scope_basis_roles":{"type":"array","items":{"type":"string","enum":["object_original","reference_original"]}},
-                                "no_concern_basis_roles":{"type":"array","items":{"type":"string","enum":["object_original","reference_original"]}},
-                            },["check_id","label","instruction","assessed_basis_roles","scope_basis_roles"])},
+
                         },
                         ["kind", "description"],
                     ),

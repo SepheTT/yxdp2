@@ -15,12 +15,7 @@ function test(name: string, fn: () => void) {
 
 const testRunnerSource = readFileSync(new URL("./TestRunner.tsx", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("../../lib/api.ts", import.meta.url), "utf8");
-const skillEditorSource = readFileSync(new URL("./SkillEditorPage.tsx", import.meta.url), "utf8");
 const inlineEditorSource = readFileSync(new URL("./InlineSkillEditor.tsx", import.meta.url), "utf8");
-const generalWorkflowEditorSource = readFileSync(
-  new URL("./workflow-mode/GeneralWorkflowEditorPage.tsx", import.meta.url),
-  "utf8",
-);
 
 test("saved-version preview is an explicit opt-in prop, never derived from ids", () => {
   // Deriving it from `skillId && skillVersionId` silently turns every existing
@@ -39,97 +34,6 @@ test("saved-version preview is an explicit opt-in prop, never derived from ids",
     testRunnerSource,
     /const savedVersionPreview = Boolean\(skillId && skillVersionId\);/,
   );
-});
-
-test("the saved general Workflow preview opts in", () => {
-  assert.match(generalWorkflowEditorSource, /\n\s+savedVersionPreview\n/);
-  // The inline editor keeps testing the draft and has no target switch at all.
-  assert.doesNotMatch(inlineEditorSource, /savedVersionPreview/);
-});
-
-test("ordinary skills default to draft; encounter trials use the saved version", () => {
-  assert.match(skillEditorSource, /useState<"draft" \| "saved_version">\("draft"\)/);
-  assert.match(skillEditorSource, /savedVersionPreview=\{useSavedVersionRun\}/);
-  assert.match(
-    skillEditorSource,
-    /const useSavedVersionRun = savedVersionRunAvailable && \(testTarget === "saved_version" \|\| encounterVersion\);/,
-  );
-  assert.match(skillEditorSource, /const encounterVersion = baselineDraft\.input_schema\.some\(\(field\) => field\.type === "encounter"\);/);
-  assert.match(skillEditorSource, /disabled=\{encounterVersion\}/);
-  assert.doesNotMatch(skillEditorSource, /savedVersionPreview=\{Boolean\(/);
-  assert.doesNotMatch(skillEditorSource, /savedVersionPreview\s*$/m);
-});
-
-test("the saved-version target is limited to general_flexible default/deep_agent versions", () => {
-  const availability = skillEditorSource.match(
-    /const savedVersionRunAvailable = Boolean\(([\s\S]*?)\);/,
-  );
-  assert.ok(availability, "savedVersionRunAvailable must stay a single explicit guard");
-  const guard = availability[1];
-  assert.match(guard, /isGeneralFlexible/); // medical_strict never reaches the route
-  assert.match(guard, /selectedVersion/);
-  assert.match(guard, /\["default", "deep_agent"\]\.includes/);
-  // The run executes the persisted row, so the gate reads the saved version's
-  // runtime, never the unsaved draft's.
-  assert.match(guard, /selectedVersion\?\.runtime_mode/);
-  assert.doesNotMatch(guard, /draft\.runtime_mode/);
-});
-
-test("a saved-version run fills the form from the saved input contract", () => {
-  // Unsaved field edits must not shape a request the persisted version rejects.
-  assert.match(
-    skillEditorSource,
-    /const previewFields = useSavedVersionRun \? baselineDraft\.input_schema : draft\.input_schema;/,
-  );
-  assert.match(skillEditorSource, /fields=\{previewFields\.filter\(\(field\) => field\.type !== "encounter"\)\}/);
-  assert.match(skillEditorSource, /<EncounterSelector/);
-  assert.doesNotMatch(skillEditorSource, /<FormPreview\s+fields=\{draft\.input_schema\}/);
-});
-
-test("switching test target remounts the runner so the previous result cannot linger", () => {
-  assert.match(
-    skillEditorSource,
-    /key=\{useSavedVersionRun \? `saved:\$\{selectedVersionId\}` : "draft"\}/,
-  );
-  // A version switch resets the target instead of silently retargeting, and drops
-  // the previous version's test proof so it cannot be attributed to the row just
-  // switched to. The external-write choice is reset by its own owner
-  // (`useExternalWriteRunControl`), which that hook's DOM test covers.
-  const versionSwitchReset = /setTestTarget\("draft"\);[\s\S]{0,600}?\}, \[selectedVersionId\]\);/.exec(
-    skillEditorSource,
-  );
-  assert.ok(versionSwitchReset, "a version switch resets the test target");
-  assert.match(versionSwitchReset![0], /setWriteReadiness\(null\);/);
-  assert.match(versionSwitchReset![0], /setTrialRunId\(null\);/);
-  assert.match(skillEditorSource, /versionKey: selectedVersionId/, "the write control follows it too");
-});
-
-test("both editors honour the exact Version deep link Apply returns", () => {
-  // SkillEditorPage defaults to the published row and GeneralWorkflowEditorPage
-  // to the newest general version, so a revise of a published object would open
-  // the wrong version without this.
-  assert.match(skillEditorSource, /const requestedVersionId = searchParams\.get\("version_id"\);/);
-  assert.match(skillEditorSource, /void loadData\(requestedVersionId \?\? undefined\);/);
-  // An unknown/invisible requested version falls back instead of blanking.
-  assert.match(
-    skillEditorSource,
-    /\?\? versionList\.find\(\(v\) => v\.is_published\)\s*\n\s*\?\? versionList\[0\];/,
-  );
-  assert.match(
-    generalWorkflowEditorSource,
-    /const requestedVersionId = searchParams\.get\("version_id"\);/,
-  );
-  assert.match(generalWorkflowEditorSource, /void reload\(requestedVersionId \?\? undefined\);/);
-  assert.match(
-    generalWorkflowEditorSource,
-    /generalVersions\.find\(\(version\) => version\.skill_version_id === preferredVersionId\)\s*\n?\s*\?\? generalVersions\[0\];/,
-  );
-});
-
-test("the copy states that unsaved edits are excluded from a saved-version run", () => {
-  assert.match(skillEditorSource, /编辑区里未保存的修改不包含在这次运行中/);
-  assert.match(skillEditorSource, /已保存版本（真实 Runtime）/);
-  assert.match(skillEditorSource, /当前编辑内容/);
 });
 
 test("saved-version preview polling never uses the production general-tasks endpoint", () => {

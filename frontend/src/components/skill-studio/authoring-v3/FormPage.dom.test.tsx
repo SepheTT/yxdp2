@@ -547,15 +547,10 @@ test("no sample renders only real results; binary output sample stays file previ
   assert.ok(screen.getAllByText("报告.xlsx", { selector: "p" }).length); assert.ok(button("预览样例")); assert.ok(button("下载样例"));
   assert.equal(screen.queryByText("期望的样例正文"), null);
 });
-test("table trial renders existing per-item report with row, conclusion, evidence and actions", async () => {
+test("table trial uses the current ordinary text result when no checker report is returned", async () => {
   await generate({ processing: "table", checks: "核对重复用药" });
-  preview = trial({ output: null, output_object: { schema_version: "check_items/v1", table_review_contract: "frozen_table_items_v1",
-    table_ref: { sheet: "处方", row_indices: [2, 3] }, overall_verdict: "需核对", clinical_review_status: "pending",
-    completion: { status: "complete", addressed_pairs: 1, expected_pairs: 1, resolved_pairs: 1, model_submitted_pairs: 1, host_missing_pairs: 0, counts: {}, stop_reason: null },
-    items: [{ object_id: "o", check_id: "c", object_name: "处方一", check_label: "重复用药", conclusion_code: "issue", conclusion: "重复待核", reason: "成分相同", recommendation: "人工复核",
-      basis_status: { object_original: "verified", reference_original: "verified" }, basis: [{ role: "object_original", row: 2, document_name: "处方表", quote: "原始表格内容" }], gap_reasons: [], evidence_floor_verdict: "verified" }] } });
-  await click("开始试跑"); assert.ok(screen.getByRole("region", { name: "逐项检查结果" }));
-  for (const text of ["处方一 · 重复用药 · 问题提示", "结论：重复待核", "原因：成分相同", "建议动作：人工复核", "原始表格内容"]) assert.ok(screen.getByText(text));
+  preview = trial({ output: "表格检查文字结果", output_object: null });
+  await click("开始试跑"); assert.ok(screen.getByText("表格检查文字结果"));
 });
 test("every raw field, processing choice, assets and basis changes expire prior trial even after save", async () => {
   for (const key of ["name", ...sections.map(s => s.key), "processing", "assets", "basis_files"]) {
@@ -998,10 +993,9 @@ test("material trial uses temporary chat upload and refuses an unreadable PDF", 
   assert.deepEqual(runnerProps.inputFiles, []);
 });
 
-test('F06 members keep trial and publishing without unusable professional link', async () => {
+test('members can open the current professional mode and retain trial and publishing', async () => {
   trialRole = 'member'; await generate();
-  assert.equal(!!screen.queryByRole('link', { name: /专业编辑器/ }), false);
-  assert.ok(screen.getByText('专业编辑器仅供管理员使用；你可以在本页试跑与发布。'));
+  assert.ok(screen.getByRole('link', { name: /专业编辑器/ }));
   assert.ok(screen.getByRole('button', { name: '开始试跑' }));
 });
 

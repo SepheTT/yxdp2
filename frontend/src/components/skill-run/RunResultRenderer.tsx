@@ -6,7 +6,6 @@ import { RunWarningContent } from "./RunWarningContent";
 import { WorkflowCardRunResults } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults';
 import { patientRecordReportText } from "@/lib/patient-record-report";
 
-import type { CheckItemsReportValue } from "./CheckItemsReport";
 import { EvidenceFloorPanel } from "./EvidenceFloorPanel";
 import { AlertTriangle, FileText } from "lucide-react";
 import type { SkillRunDetail } from "@/lib/api";
@@ -50,8 +49,8 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
   const hasOutput = output !== undefined && output !== null && output !== "";
   const runnerReport = (analysis.output_object as {schema_version?: string; kind?: string} | undefined)?.schema_version === 'check_runner/v1'
     && (analysis.output_object as {kind?: string}).kind === 'object' ? analysis.output_object as CheckRunnerReportValue : null;
-  const patientReport = (analysis.patient_record_report || (analysis.output_object as {schema_version?: string} | undefined)?.schema_version === "check_items/v1") && analysis.output_object
-    ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue | CheckItemsReportValue : null;
+  const patientReport = analysis.patient_record_report && analysis.output_object
+    ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue : null;
 
   if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} />;
   if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'ppi_table_review/v1') {

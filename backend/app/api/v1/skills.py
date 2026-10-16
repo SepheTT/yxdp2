@@ -3794,3 +3794,18 @@ def set_skill_visibility(
         (payload.visibility_scope, skill_id),
     )
     return ok({"skill_id": skill_id, "visibility_scope": payload.visibility_scope})
+
+
+@router.get("/{skill_id}/snapshots/diff")
+def diff_skill_version_snapshots(skill_id: str, a: str, b: str, conn=Depends(get_db),
+                                current_user: CurrentUser = Depends(require_role("member"))):
+    skill = get_skill_detail(conn, skill_id)
+    if not skill:
+        raise HTTPException(404, "skill not found")
+    if check_skill_edit(skill, current_user):
+        raise HTTPException(403, "你没有查看这些版本文件的权限")
+    from app.services.skill_snapshot_service import diff_version_snapshots
+    result = diff_version_snapshots(skill_id, a, b)
+    if result.get("error"):
+        raise HTTPException(404, result["error"])
+    return ok(result)

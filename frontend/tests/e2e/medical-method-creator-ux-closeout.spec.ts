@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { loadE2EEnv } from "./test-env";
-import type { SkillNormalizerMethodRunAssertion } from "../../src/app/(admin)/skills/nl-author/types";
+import type { SkillNormalizerMethodRunAssertion } from "../../src/lib/api/skill-normalizer-types";
 
 type ApiEnvelope<T> = {
   success: boolean;

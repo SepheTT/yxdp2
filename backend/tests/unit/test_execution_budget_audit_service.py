@@ -123,7 +123,7 @@ class TestExecutionBudgetAuditService(unittest.TestCase):
         by_symbol = {row["symbol"]: row for row in MANAGED_BOOTSTRAP_WRITE_PATHS}
 
         self.assertNotIn("default_agent_chat_service.ensure_default_agent_chat_skill", by_symbol)
-        self.assertIn("overwritten", by_symbol["bootstrap._ensure_ppi_single_agentic_skill"]["policy_semantics"])
+        self.assertEqual(by_symbol, {})
 
 
 if __name__ == "__main__":

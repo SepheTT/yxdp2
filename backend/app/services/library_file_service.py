@@ -1090,20 +1090,17 @@ def soft_delete_file(
     row = check_file_delete(conn, file_id=file_id, user_id=user_id, is_admin=is_admin, current_user=current_user)
 
     now = utc_now_iso()
-    if row.get("source_channel") == "chat_upload":
-        doc_rows = fetch_all(
-            conn,
-            "SELECT doc_id FROM kb_documents WHERE source_file_id = %s",
-            (file_id,),
-        )
-        for doc in doc_rows:
-            doc_id = doc.get("doc_id")
-            if not doc_id:
-                continue
-            _delete_remote_doc_indexes(str(doc_id))
-            # Document deletion: explicit all-versions delete (D14).
-            execute(conn, "DELETE FROM kb_chunks WHERE doc_id = %s", (doc_id,))
-        execute(conn, "DELETE FROM kb_documents WHERE source_file_id = %s", (file_id,))
+    from app.services.foreign_key_delete import delete_owned_rows
+    doc_rows = fetch_all(conn, "SELECT doc_id FROM kb_documents WHERE source_file_id = %s", (file_id,))
+    for doc in doc_rows:
+        doc_id = str(doc['doc_id'])
+        _delete_remote_doc_indexes(doc_id)
+        # kb_documents is a projection of documents; removing the canonical row
+        # also reaches structure, parse, distillation and retrieval dependents.
+        if fetch_one(conn, "SELECT document_id FROM documents WHERE document_id=%s", (doc_id,)):
+            delete_owned_rows(conn, 'documents', 'document_id', doc_id)
+        else:
+            delete_owned_rows(conn, 'kb_documents', 'doc_id', doc_id)
     execute(
         conn,
         "UPDATE files SET lifecycle_status = 'deleted' WHERE file_id = %s",

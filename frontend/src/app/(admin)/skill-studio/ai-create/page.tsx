@@ -126,7 +126,7 @@ function buildPromptEditorHrefWithReturn(studioReturnHref: string, skillIdValue:
   const baseHref = normalizeStudioEditorHref(
     skillIdValue,
     editorUrl,
-    `/skill-studio/prompt/${skillIdValue}`,
+    `/skills/${skillIdValue}`,
   );
   return withStudioReturnTo(baseHref, studioReturnHref);
 }
@@ -714,7 +714,7 @@ function ClinicalMethodAuthoringPanel() {
   const hasUnsavedDraftChanges =
     hasPreCreateDraft || hasPostCreateConversationDraft || inlineEditorDirty;
   const inlineEditorHref = useMemo(
-    () => (skillId ? withStudioReturnTo(`/skill-studio/prompt/${skillId}`, studioReturnHref) : null),
+    () => (skillId ? withStudioReturnTo(`/skills/${skillId}`, studioReturnHref) : null),
     [skillId, studioReturnHref],
   );
 

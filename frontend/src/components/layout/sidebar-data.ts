@@ -105,7 +105,6 @@ export const ADMIN_ITEMS = [
   AGENT_EXPOSURE_ITEM,
   CAPABILITY_MATRIX_ITEM,
   capabilityItem('agent_admin.market', Briefcase),
-  capabilityItem('agent_admin.releases', PackageCheck),
   capabilityItem('agent_admin.sandbox_settings', Settings),
   capabilityItem('knowledge_admin.kb', BookOpen),
   RULE_ASSETS_ITEM,

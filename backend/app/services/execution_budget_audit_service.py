@@ -29,32 +29,7 @@ REQUIRED_SHADOW_FAMILY_MIN_WORK_SAMPLES = {
     "artifact_heavy": 1,
     "clinical_contract": 1,
 }
-MANAGED_BOOTSTRAP_WRITE_PATHS = (
-    {
-        "symbol": "bootstrap._ensure_ppi_single_agentic_skill",
-        "selector": "skill_code + release_note=ppi_single_agentic_seed",
-        "write_semantics": "existing skill_version_id updated in place",
-        "policy_semantics": "agent_policy_json overwritten from repo skill.pkg.json on every seed",
-        "source_markers": "source_type=repo_seed_skill_template + authoring_source=platform_seed",
-        "migration_rule": "change repo manifest/bootstrap before or with DB migration",
-    },
-    {
-        "symbol": "bootstrap._ensure_platform_demo_skill",
-        "selector": "skill_code + release_note=platform_demo",
-        "write_semantics": "existing package-backed version fields updated in place",
-        "policy_semantics": "does not currently write agent_policy_json",
-        "source_markers": "source_type=package + authoring_source=platform_demo when package-backed",
-        "migration_rule": "do not infer budget ownership from package identity alone",
-    },
-    {
-        "symbol": "bootstrap._ensure_sample_skill",
-        "selector": "skill_code + release_note=seed",
-        "write_semantics": "existing seed version updated and republished in place",
-        "policy_semantics": "does not currently write agent_policy_json",
-        "source_markers": "release_note=seed; source fields are not populated",
-        "migration_rule": "classify as managed only with seed selector evidence, not owner alone",
-    },
-)
+MANAGED_BOOTSTRAP_WRITE_PATHS = ()
 
 _INTERNAL_TOOL_NAMES = {
     "artifact_file_validation",

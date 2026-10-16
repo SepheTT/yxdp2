@@ -3,7 +3,7 @@ from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import unittest
 from app.services.check_items_contract import LABELS, CODES, declaration
-from app.services.skill_brief import table_check_declaration
+from tests.support.retired_check_items_fixture import table_check_declaration
 from app.services.evidence_floor_service import qualify_item
 from tests.unit import test_table_check_items as fixtures
 
@@ -44,7 +44,7 @@ class ItemGuard(unittest.TestCase):
             organized=TableChecksOrganizeOutput.model_validate(dict(turn_type='checks',checks=[c])).model_dump()
             self.assertEqual(organized['checks'][0]['no_concern_basis_roles'],roles)
             contract=table_check_declaration([dict(check_id='c',**organized['checks'][0])])
-            self.assertEqual(ResultContract.model_validate(contract).model_dump()['checks'][0]['no_concern_basis_roles'],roles)
+            with self.assertRaises(ValueError): ResultContract.model_validate(contract)
 
     def test_correction_rechecks_evidence_and_does_not_infer_issue(self):
         fixture=fixtures.TableItems();fixture.setUp()

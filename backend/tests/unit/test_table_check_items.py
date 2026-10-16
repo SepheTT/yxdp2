@@ -12,7 +12,7 @@ from app.services.check_items_contract import (
     LABELS, TABLE_MARKER, COLUMNS, declaration, bind_table_input, table_host_input, ItemIdentityError, validate_saved)
 from app.services.structured_table_result_service import TableRowAccumulator
 from app.services.tool_loop_budget import ToolLoopBudget
-from app.services.skill_brief import table_check_declaration
+from tests.support.retired_check_items_fixture import table_check_declaration
 from app.services.common_result_exit_service import submit_result, verify_submission, adopt_child_result
 from app.services import user_table_review as table
 from app.services.table_review_export_service import workbook_bytes
@@ -163,10 +163,11 @@ class TableItems(unittest.TestCase):
     def test_schema_and_saved_configuration_accept_checks(self):
         from app.schemas.general_authoring import ResultContract
         from app.services.general_authoring_service import _draft_skill_config
-        raw=self.version['output_schema']['result_contract'];self.assertEqual(ResultContract.model_validate(raw).model_dump()['checks'],raw['checks'])
+        raw=self.version['output_schema']['result_contract']
+        with self.assertRaises(ValueError): ResultContract.model_validate(raw)
         cfg=_draft_skill_config(dict(skill_spec=dict(runtime_mode='deep_agent',execution_protocol='tool_runtime_v1',
             input_schema=dict(fields=[dict(key='input',type='text',required=True)]),output_schema=self.version['output_schema'])))
-        self.assertEqual(cfg['table_review_contract'],TABLE_MARKER)
+        self.assertNotIn('table_review_contract',cfg)
         self.assertNotIn('record_reading_contract',cfg)
 
     def test_existing_authoring_tool_schema_transports_item_declaration(self):
@@ -175,7 +176,7 @@ class TableItems(unittest.TestCase):
         args=dict(runtime_mode='deep_agent',execution_protocol='tool_runtime_v1',evidence_required=True,
             input_schema=dict(fields=[dict(key='input',label='对象',type='text',required=True)]),
             output_schema=dict(result_contract=self.version['output_schema']['result_contract']),system_prompt='审核')
-        validate(args,_SKILL_TOOL_SCHEMAS['set_skill_spec'])
+        with self.assertRaises(Exception): validate(args,_SKILL_TOOL_SCHEMAS['set_skill_spec'])
 
     def test_direct_input_has_honest_text_coordinates(self):
         frozen=table_host_input(None,'run','药名：合成药；剂量：10mg')
@@ -451,8 +452,8 @@ class TableItemsFrontend(unittest.TestCase):
         deps=Path(os.environ.get('FRONTEND_TEST_NODE_MODULES') or frontend/'node_modules')
         env=dict(os.environ,NODE_PATH=str(deps))
         runner=deps/'.bin'/'tsx'
-        for script in ('skill-run/TableCheckItems.dom.test.tsx','skill-run/PatientRecordReport.items.dom.test.tsx',
+        for script in ('skill-run/PatientRecordReport.items.dom.test.tsx',
                        'skill-run/UserTableReview.dom.test.tsx','skill-studio/authoring/SkillBrief.dom.test.tsx'):
-            result=subprocess.run([str(runner),'src/components/'+script],cwd=frontend,env=env,
+            result=subprocess.run(['node','--import','tsx','src/components/'+script],cwd=frontend,env=env,
                 capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)

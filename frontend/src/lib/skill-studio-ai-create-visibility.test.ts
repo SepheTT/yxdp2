@@ -57,8 +57,7 @@ test("studio route matrix opens the member creation loop and keeps governance ad
     "/skill-studio/chart/skill-1",
   ];
   for (const pathname of adminOnly) {
-    assert(isAdminRoute(pathname), `expected ${pathname} to remain admin route`);
-    assert(!isMemberRoute(pathname), `expected ${pathname} not to be member route`);
+    assert(!isAdminRoute(pathname), `retired ${pathname} must have no old administrator entry`);
   }
 });
 

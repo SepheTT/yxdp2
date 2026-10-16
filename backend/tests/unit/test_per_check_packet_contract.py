@@ -7,8 +7,9 @@ import unittest
 from unittest.mock import patch
 
 from app.services import per_check_packet_contract as packet
-from app.schemas.general_authoring import CheckDeclaration, OrganizedTableCheck, SkillDraftSpec
-from app.services.skill_brief import table_check_declaration
+from app.schemas.general_authoring import OrganizedTableCheck, SkillDraftSpec
+from tests.support.retired_check_items_fixture import CheckDeclaration
+from tests.support.retired_check_items_fixture import table_check_declaration
 from app.services.material_blocks.templates import normalize_material_config
 from app.services.general_authoring_service import _draft_skill_config
 from app.services.general_task_service import build_inputs_snapshot, build_skill_version_snapshot, freeze_packet_run_options
@@ -94,9 +95,8 @@ class PacketContracts(unittest.TestCase):
             input_schema=dict(fields=[dict(key='input', label='原文', type='text', required=True)]),
             output_schema=dict(fields=[], result_contract=v['output_schema']['result_contract']),
             packet_execution=v['skill_config']['packet_execution'], shared_instructions='共用口径')
-        draft = SkillDraftSpec.model_validate(spec).model_dump(by_alias=True)
-        self.assertEqual(draft['output_schema']['result_contract']['checks'], [c])
-        self.assertEqual(_draft_skill_config(dict(skill_spec=draft))['packet_execution'], spec['packet_execution'])
+        with self.assertRaises(ValueError):
+            SkillDraftSpec.model_validate(spec)
 
     def test_optional_null_normalization_is_hash_stable(self):
         v = version(); c = v['output_schema']['result_contract']['checks'][0]
@@ -243,7 +243,7 @@ class PacketContracts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'executor_not_available'):
                 packet.require_packet_executor({packet.INTERNAL_KEY: self.freeze()})
             packet.require_packet_executor({})
-            with patch('app.services.deep_agent_tool_runtime_service.run_tool_runtime_agent') as model:
+            with patch('app.services.deep_agent_tool_runtime_service.run_tool_runtime_agent') as model, patch('app.services.general_run_lifecycle_service.check_general_run_control'):
                 from app.services.general_task_service import _execute_deep_agent
                 with self.assertRaisesRegex(ValueError, 'executor_not_available'):
                     _execute_deep_agent('r1', version(), '', None, runtime_options={packet.INTERNAL_KEY: self.freeze()})

@@ -2081,12 +2081,13 @@ def create_skill_version(
     from app.services.material_blocks.templates import normalize_material_config, assert_template_selection
     skill_config = normalize_material_config(skill_config, payload.get('input_schema') or {},
         runtime_mode=runtime_mode, execution_protocol=execution_protocol, new_version=True)
-    from app.services.check_items_contract import declaration as check_items_declaration
     from app.services.check_runner.contract import declaration as runner_declaration
     runner_declaration(dict(skill_config=skill_config, output_schema=payload.get('output_schema') or {},
         input_schema=payload.get('input_schema') or {}, runtime_mode=runtime_mode, execution_protocol=execution_protocol,
         authoring_meta=payload.get('authoring_meta') or {}))
-    check_items_declaration(dict(skill_config=skill_config,output_schema=payload.get('output_schema') or {}))
+    if (((payload.get('output_schema') or {}).get('result_contract') or {}).get('schema_version') == 'check_items/v1'
+            or ((payload.get('output_schema') or {}).get('result_contract') or {}).get('kind') == 'table_review_report'):
+        raise ValueError('旧逐项报告已停用，请使用文字结果或检查器')
     assert_template_selection(skill_config, privileged=caller_is_admin)
     _assert_external_operations_allowed(
         conn,
@@ -2211,27 +2212,8 @@ def create_skill_version(
     workflow_validation_messages: list[Any] | None = None
     if runtime_mode == "workflow":
         raw_workflow = payload.get("workflow_definition") or {}
-        workflow_format = str(raw_workflow.get("format") or "workflow_v1")
-        if workflow_format == "workflow_v1":
-            from app.services.workflow_service import normalize_workflow_definition
-
-            compiled_dsl = normalize_workflow_definition(raw_workflow)
-        elif workflow_format == "general_workflow_v1":
-            from app.services.general_workflow_service import validate_general_workflow_definition
-
-            workflow_validation_result, workflow_validation_messages, compiled_dsl = validate_general_workflow_definition(
-                conn,
-                parent_skill=dict(skill_row),
-                workflow_definition=raw_workflow,
-                user_id=str(skill_row.get("owner_user_id") or skill_row.get("updated_by") or ""),
-                is_admin=caller_is_admin,
-                freeze_versions=True,
-            )
-            if workflow_validation_result == "error":
-                raise ValueError(
-                    "general_workflow_invalid: " + "; ".join((workflow_validation_messages or [])[:8])
-                )
-        elif workflow_format == "general_workflow_v2":
+        workflow_format = str(raw_workflow.get("format") or "")
+        if workflow_format == "general_workflow_v2":
             # V2 has its own registry/validator/runtime; it never falls back to
             # a V1 executor, and the feature flag gates creation as well.
             from app.services.general_workflow_v2_service import compile_workflow_v2_for_version
@@ -2451,40 +2433,9 @@ def delete_skill(conn, skill_id: str) -> None:
     if not row:
         raise ValueError("skill not found")
 
-    # Eval tables: delete in FK order (feedback → gradings → runs → iterations → cases)
-
-    execute(
-        conn,
-        """DELETE FROM sandbox_runs WHERE skill_version_id IN
-           (SELECT skill_version_id FROM skill_versions WHERE skill_id = %s)""",
-        (skill_id,),
-    )
-    execute(
-        conn,
-        """UPDATE general_runs
-           SET parent_run_id = NULL
-           WHERE parent_run_id IN (SELECT run_id FROM general_runs WHERE skill_id = %s)""",
-        (skill_id,),
-    )
-    execute(
-        conn,
-        """DELETE FROM library_saved_artifacts
-           WHERE run_id IN (SELECT run_id FROM general_runs WHERE skill_id = %s)""",
-        (skill_id,),
-    )
-    execute(
-        conn,
-        """DELETE FROM general_run_events
-           WHERE run_id IN (SELECT run_id FROM general_runs WHERE skill_id = %s)""",
-        (skill_id,),
-    )
-    execute(conn, "DELETE FROM general_runs WHERE skill_id = %s", (skill_id,))
-    execute(conn, "DELETE FROM skill_installs WHERE installed_skill_id = %s", (skill_id,))
-    execute(conn, "DELETE FROM skill_market_listings WHERE skill_id = %s", (skill_id,))
+    from app.services.foreign_key_delete import delete_owned_rows
     delete_skill_data_tables(conn, skill_id)
-    execute(conn, "DELETE FROM skill_kb_bindings WHERE skill_id = %s", (skill_id,))
-    execute(conn, "DELETE FROM skill_versions WHERE skill_id = %s", (skill_id,))
-    execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_id,))
+    delete_owned_rows(conn, 'skills', 'skill_id', skill_id, skill_id=skill_id)
 
 
 def create_skill_from_markdown(
@@ -3105,39 +3056,7 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
                 (dumps_json(normalized), result, dumps_json(messages), version_id),
             )
             return {"validation_result": result, "validation_messages": messages}
-        if workflow_format == "general_workflow_v1":
-            from app.services.general_workflow_service import validate_general_workflow_definition
-
-            result, messages, normalized = validate_general_workflow_definition(
-                conn,
-                parent_skill=dict(row),
-                workflow_definition=workflow_def,
-                user_id=str(row.get("owner_user_id") or row.get("updated_by") or ""),
-                is_admin=False,
-                freeze_versions=False,
-            )
-        elif workflow_format == "workflow_v1":
-            from app.services.workflow_service import normalize_workflow_definition, validate_workflow_definition
-
-            result, messages, normalized = validate_workflow_definition(
-                conn,
-                parent_skill=dict(row),
-                workflow_definition=normalize_workflow_definition(workflow_def),
-            )
-        else:
-            raise ValueError("workflow_format_unsupported")
-        execute(
-            conn,
-            """
-            UPDATE skill_versions
-            SET compiled_dsl_json = %s,
-                validation_result = %s,
-                validation_messages_json = %s
-            WHERE skill_version_id = %s
-            """,
-            (dumps_json(normalized), result, dumps_json(messages), version_id),
-        )
-        return {"validation_result": result, "validation_messages": messages}
+        raise ValueError("这个流程版本已停用，请从创建页新建工作流")
 
     result, messages = validate_compiled_skill(
         dsl,
@@ -3536,33 +3455,7 @@ def publish_version(
     if runtime_mode == "workflow":
         workflow_def = loads_json(version.get("compiled_dsl_json"), {})
         workflow_format = str(workflow_def.get("format") or "") if isinstance(workflow_def, dict) else ""
-        if workflow_format == "workflow_v1":
-            from app.services.workflow_service import (
-                freeze_workflow_definition,
-                normalize_workflow_definition,
-                validate_workflow_definition,
-            )
-
-            workflow_def = normalize_workflow_definition(workflow_def)
-            wf_result, wf_messages, normalized = validate_workflow_definition(
-                conn,
-                parent_skill=dict(skill_row or {}),
-                workflow_definition=workflow_def,
-            )
-            frozen = freeze_workflow_definition(conn, normalized) if wf_result != "error" else normalized
-        elif workflow_format == "general_workflow_v1":
-            from app.services.general_workflow_service import validate_general_workflow_definition
-
-            wf_result, wf_messages, frozen = validate_general_workflow_definition(
-                conn,
-                parent_skill=dict(skill_row or {}),
-                workflow_definition=workflow_def,
-                user_id=actor_user_id,
-                is_admin=actor_is_admin,
-                freeze_versions=False,
-            )
-            normalized = frozen
-        elif workflow_format == "general_workflow_v2":
+        if workflow_format == "general_workflow_v2":
             from app.services.general_workflow_v2_service import (
                 assert_workflow_v2_publish_proof,
                 compile_workflow_v2_for_version,
@@ -3895,8 +3788,9 @@ def rollback_skill(conn, skill_id: str, target_version: str) -> None:
     row = fetch_one(
         conn,
         """SELECT skill_version_id FROM skill_versions
-             WHERE skill_id = %s AND version_label = %s FOR UPDATE""",
-        (skill_id, target_version),
+             WHERE skill_id = %s AND (skill_version_id = %s OR version_label = %s)
+             ORDER BY (skill_version_id = %s) DESC FOR UPDATE""",
+        (skill_id, target_version, target_version, target_version),
     )
     if not row:
         raise ValueError("target version not found")

@@ -579,7 +579,7 @@ test('F05 draft restoration wins over workflow query', async () => {
   assert.ok(screen.getByText('处理什么')); assert.equal(calls.some(c => c.name === 'create'), false);
 });
 test('F16 saved workflow breadcrumb returns to my abilities or validated source', async () => {
-  for (const [query, expected] of [['', '/my-skills'], ['?returnTo=%2Freleases', '/releases'], ['?returnTo=https%3A%2F%2Fother.test', '/skill-studio']]) {
+  for (const [query, expected] of [['', '/my-skills'], ['?returnTo=%2Freleases', '/skill-studio'], ['?returnTo=https%3A%2F%2Fother.test', '/skill-studio']]) {
     window.history.replaceState({}, '', '/skill-studio/create' + query);
     render(<FormPage savedVersion={{ skillId: 'flow', versionId: 'precise' }} />); await settle();
     assert.equal(screen.getByRole('link', { name: '能力' }).getAttribute('href'), expected); cleanup();

@@ -14,7 +14,7 @@ import type {
   SkillNormalizerPublishResponse,
   SkillNormalizerReviseRequest,
   SkillNormalizerMethodRunAssertion,
-} from "@/app/(admin)/skills/nl-author/types";
+} from "./skill-normalizer-types";
 
 const API_BASE = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1"

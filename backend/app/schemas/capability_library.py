@@ -55,10 +55,7 @@ class CapabilityAuthoring(BaseModel):
     editor_kind: Literal[
         "form",
         "conversation",
-        "prompt",
         "workflow_v2",
-        "workflow_legacy",
-        "chart_studio",
         "package_report",
         "none",
     ]

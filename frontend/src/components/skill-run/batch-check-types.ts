@@ -15,8 +15,6 @@ export type BatchItem = BatchResource & {
   expected_complete: boolean | null; record_evidence_status: string | null; basis_status: string | null;
   clinical_review_status: string | null; safe_reason: string | null; issues: BatchIssue[];
   summary_notes?: string[];
-  check_items?: import('./CheckItemsReport').CheckItem[];
-  completion?: import('./CheckItemsReport').CheckItemsReportValue['completion'];
   manual_required_pairs?: number; out_of_scope_pairs?: number;
 };
 export type BatchSummary = {

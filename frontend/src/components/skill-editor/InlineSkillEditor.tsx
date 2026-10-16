@@ -411,7 +411,7 @@ export default function InlineSkillEditor({
         <div className="ml-auto flex items-center gap-2">
           {showFullEditorLink ? (
             <a
-              href={fullEditorHref ?? `/skill-studio/prompt/${skillId}`}
+              href={fullEditorHref ?? `/skills/${skillId}`}
               target="_blank"
               rel="noopener noreferrer"
               className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"

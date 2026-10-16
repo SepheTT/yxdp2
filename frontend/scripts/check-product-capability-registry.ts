@@ -156,6 +156,6 @@ const unreachable = PRODUCT_CAPABILITIES.filter((entry) => !capabilityHasReachab
 if (unreachable.length) fail("capabilities without a visible or contextual entry", unreachable);
 
 const releaseEntry = PRODUCT_CAPABILITIES.find((entry) => entry.route === "/releases");
-if (!releaseEntry) fail("/releases is missing from the registry");
+if (releaseEntry) fail("已停用的发布中心不应继续登记");
 
 console.log(`Phase 0 capability registry gate passed: ${physical.length} physical = ${tracked.length} tracked = ${registered.length} registered routes.`);

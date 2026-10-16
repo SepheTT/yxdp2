@@ -2997,8 +2997,7 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None):
               for i, c in enumerate(draft['checks'], 1)]
     from app.services.check_runner.contract import authoring_enabled, legacy_checks
     if not authoring_enabled():
-        from app.services.skill_brief import table_check_declaration
-        contract = table_check_declaration(legacy_checks(checks))
+        contract = {'checks': legacy_checks(checks)}
         if any(not isinstance(c.get('source_quote'),str) or not c['source_quote'].strip() or c['source_quote'] not in raw
                for c in contract['checks']):
             raise AuthoringError('candidate_invalid','检查项必须对应你写出的检查要点原文，请重新整理。')

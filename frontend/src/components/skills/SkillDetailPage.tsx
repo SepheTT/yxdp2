@@ -22,7 +22,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { EmptyState } from "@/components/shared/EmptyState";
 import { useAuth } from "@/lib/auth-context";
 import {
-  ApiRequestError, chartStudioDiffSnapshots, downloadSkillVersionBundle, getAuthoringForm, getSavedVersionPreview,
+  rollbackSkillVersion, updateDefaultAgentAutoSelect, ApiRequestError, diffSkillVersionSnapshots, downloadSkillVersionBundle, getAuthoringForm, getSavedVersionPreview,
   getFeatureFlagsResult, getSkillDetail, getSkillResources, getCapabilityEditor, listSkillRuns, listSkillVersions,
   type ReviewListResponse, type SavedVersionPreviewDetail, type SkillItem, type SkillResourceItem,
   type SkillResourcesResponse, type SkillVersion, type SnapshotDiff, type CapabilityLibraryItem,
@@ -68,6 +68,8 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const [preview, setPreview] = useState<{ title: string; content: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [releaseBusy, setReleaseBusy] = useState(false);
+  const [rollbackReason, setRollbackReason] = useState("");
   const [compareId, setCompareId] = useState("");
   const [diff, setDiff] = useState<SnapshotDiff | null>(null);
   const epoch = useRef(0);
@@ -181,8 +183,19 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   }
   async function compare() {
     const current = epoch.current; setActionError(null);
-    try { const result = await chartStudioDiffSnapshots(skillId, compareId, versionId); if (current === epoch.current) setDiff(result); }
+    try { const result = await diffSkillVersionSnapshots(skillId, compareId, versionId); if (current === epoch.current) setDiff(result); }
     catch (err) { if (current === epoch.current) setActionError(message(err)); }
+  }
+  async function changeRelease(action: "rollback" | "auto", enabled?: boolean) {
+    if (!version || !canAuthor || readOnly) return;
+    setReleaseBusy(true); setActionError(null);
+    try {
+      if (action === "rollback") await rollbackSkillVersion(skillId, version.skill_version_id, rollbackReason.trim() || undefined);
+      else await updateDefaultAgentAutoSelect(skillId, versionId, Boolean(enabled));
+      const [detail, items] = await Promise.all([getSkillDetail(skillId), listSkillVersions(skillId)]);
+      setSkill(detail); setVersions(items); setRollbackReason("");
+    } catch (err) { setActionError(message(err)); }
+    finally { setReleaseBusy(false); }
   }
   const selfHref = withStudioReturnTo(`/skills/${encodeURIComponent(skillId)}?version_id=${encodeURIComponent(versionId)}`, returnTo);
 
@@ -208,6 +221,17 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
           </select>
           {canExport && versionId && skill.execution_profile === "general_flexible" && !isWorkflow && <Button variant="outline" disabled={downloading || !version?.snapshot_digest} title={!version?.snapshot_digest ? "发布并保存目录后可下载" : undefined} onClick={() => void download()}>{downloading ? "正在下载…" : "下载目录包"}</Button>}
         </div>
+        {!readOnly && canAuthor && version && <Card className="space-y-3 p-4">
+          <h2 className="font-medium">发布设置</h2>
+          <label className="flex items-center gap-2"><input type="checkbox" aria-label="对话自动选用" checked={Boolean(version.default_agent_auto_select_enabled)}
+            disabled={user?.role !== "admin" || releaseBusy || !version.is_published || (!version.default_agent_auto_select_enabled && !version.default_agent_auto_select_eligible)}
+            onChange={event => void changeRelease("auto", event.target.checked)} />对话自动选用</label>
+          <p className="text-sm text-muted-foreground">开启后，对话可以自动选择这个已发布版本。不能开启时，请先确认能力已发布且可以用于对话。</p>
+          {!version.is_published && version.snapshot_digest && <div className="flex flex-wrap items-center gap-2">
+            <input aria-label="回滚原因" placeholder="回滚原因（选填）" className="rounded border p-2 text-sm" value={rollbackReason} onChange={event => setRollbackReason(event.target.value)} />
+            <Button variant="outline" disabled={releaseBusy} onClick={() => { if (window.confirm(`确定回滚到 ${version.version_label}？`)) void changeRelease("rollback"); }}>回滚到此版本</Button>
+          </div>}
+        </Card>}
         {actionError && <p role="alert" className="break-words text-sm text-danger-fg">{actionError}</p>}
         {!versionId ? <EmptyState title="还没有保存的版本" description="保存版本后可查看能力文件与运行记录。" /> : <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="w-full sm:w-fit"><TabsTrigger className="flex-1" value="files">{isWorkflow ? '流程步骤' : '能力文件'}</TabsTrigger><TabsTrigger className="flex-1" value="versions">版本</TabsTrigger><TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger></TabsList>

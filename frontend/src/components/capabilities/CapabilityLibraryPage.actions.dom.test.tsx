@@ -145,7 +145,6 @@ const EXPECTED_ITEMS: [string, string][] = [
   ["能力管理", "/skills"],
   ["市场管理", "/admin-market"],
   ["内容发布", "/skill-assets"],
-  ["发布中心", "/releases"],
   ["曝光诊断", "/skills/agent-exposure"],
 ];
 

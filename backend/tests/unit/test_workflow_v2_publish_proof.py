@@ -731,30 +731,6 @@ class TestPublishBypassRoutes(unittest.TestCase):
                 _simple_definition(), caller="verified_package_activation",
             )
 
-    def test_bootstrap_seeding_refuses_a_v2_definition(self) -> None:
-        """Seeding writes ``is_published = 1`` and carries no test proof."""
-
-        from app.services.bootstrap import _ensure_sample_skill
-
-        with self.assertRaises(ValueError) as error:
-            _ensure_sample_skill(
-                MagicMock(),
-                now="2026-08-07",
-                skill_code="demo",
-                skill_name="demo",
-                skill_category="drug",
-                applicable_review_type="x",
-                skill_scope="case",
-                capability_type=None,
-                execution_profile="general_flexible",
-                clinical_intent="",
-                logic_notes="",
-                input_schema={},
-                output_schema={},
-                skill_config={},
-                compiled_dsl=_simple_definition(),
-            )
-        self.assertIn("workflow_v2_publish_route_forbidden", str(error.exception))
 
     def test_a_non_v2_definition_passes_every_guard(self) -> None:
         from app.services.general_workflow_v2_service import assert_no_workflow_v2_definition
