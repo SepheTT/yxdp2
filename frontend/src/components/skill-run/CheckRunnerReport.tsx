@@ -6,6 +6,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {Button} from '@/components/ui/button';
 import {KnowledgeSourcePreviewDialog} from '@/components/knowledge-sources/KnowledgeSourcePreviewDialog';
 import {skillRunKnowledgeSourceOwner} from '@/lib/knowledge-source-preview';
+import {visibleCheckCells} from '@/lib/run-skill-artifacts';
 
 type Unit = {unit_id: string; text: string; scope_ids: string[]; status: string; reason_label: string; reason: string;
   source: {file_id?: string; file_hash?: string; sheet?: string; row?: number; item_index?: number; quote?: string}};
@@ -21,6 +22,7 @@ type Cell = {check_id: string; target_id: string; target_label: string; code: st
 export type BasisGap = {module_label: string; unit_id: string; reason_code: string; reason_label: string};
 export type CheckRunnerReportValue = {
   schema_version: 'check_runner/v1'; kind: 'object';
+  result_scope?: 'issues' | 'all';
   binding: {run_id: string; table_ref: {file_id: string; file_hash: string; sheet: string; row_indices: number[]}};
   group: {label: string}; checks: {check_id: string; label: string}[]; units: Unit[]; cells: Cell[];
   basis: {basis_id: string; title: string; text: string; source_ref: string; page_no?: number | null; locator: {provider?: string}}[];
@@ -43,6 +45,9 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
   const [selected,setSelected]=useState<string | null>(null);
   const checks=Object.fromEntries(report.checks.map(c=>[c.check_id,c.label]));
   const units=Object.fromEntries(report.units.map(u=>[u.unit_id,u]));
+  const issuesOnly = report.result_scope === 'issues';
+  const cells = visibleCheckCells(report);
+  const cleared = report.cells.length - cells.length;
   function gaps(cell: Cell) {
     return (report.basis_gap_details || []).filter(g=>g.unit_id===cell.target_id || cell.unit_ids.includes(g.unit_id)
       || !units[cell.target_id]);
@@ -66,6 +71,7 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
     </details>;
   }
   return <div className="space-y-4" data-testid="check-runner-report">
+    {issuesOnly && <p>其余 {cleared} 项未见问题</p>}
     {report.completion.technical_incomplete && <p role="status">部分检查未完成，请核对核查清单。</p>}
     {report.completion.item_split && <details><summary>条目识别详情</summary>
       <p>从「{report.completion.item_split.column}」识别出 {report.completion.item_split.accepted} 条，丢弃 {report.completion.item_split.discarded} 条。</p>
@@ -75,17 +81,17 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
       <TabsList aria-label="结果视图"><TabsTrigger value="report">报告</TabsTrigger><TabsTrigger value="checklist">核查清单</TabsTrigger></TabsList>
       <TabsContent value="report" className="space-y-3">
         {!report.cells.length && <p>本组尚无应查格；请核对范围说明。</p>}
-        {report.cells.map(cell=><article key={`${cell.check_id}:${cell.target_id}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
+        {cells.map(cell=><article key={`${cell.check_id}:${cell.target_id}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
           <h3 className="font-medium">{checks[cell.check_id]} · <span title={cell.target_label}>{shortLabel(cell.target_label)}</span> · {cell.code_label}</h3>
           <p className="whitespace-pre-wrap">{cell.explanation}</p>
           {cell.gap_label && <p>缺口：{cell.gap_label}</p>}{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}
           {sources(cell)}{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}
         </article>)}
-        {report.units.map(u=><p key={u.unit_id}>{sourceMatches(report,u,frozenRefs) ? u.text : '条目出处待核对'} · {u.status==='pending' ? '没判出来' : u.scope_ids.length ? '纳入检查' : '作参考'} · {u.reason_label}：{u.reason}</p>)}
+        {!issuesOnly && report.units.map(u=><p key={u.unit_id}>{sourceMatches(report,u,frozenRefs) ? u.text : '条目出处待核对'} · {u.status==='pending' ? '没判出来' : u.scope_ids.length ? '纳入检查' : '作参考'} · {u.reason_label}：{u.reason}</p>)}
       </TabsContent>
       <TabsContent value="checklist"><Table>
         <TableHeader><TableRow>{['检查项','条目','结论','说明与缺口','出处'].map(label=><TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
-        <TableBody>{report.cells.map(cell=><TableRow key={`${cell.check_id}:${cell.target_id}`}>
+        <TableBody>{cells.map(cell=><TableRow key={`${cell.check_id}:${cell.target_id}`}>
           <TableCell>{checks[cell.check_id]}</TableCell><TableCell title={cell.target_label}>{shortLabel(cell.target_label)}</TableCell><TableCell>{cell.code_label}</TableCell>
           <TableCell><p>{cell.explanation}</p>{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}<p>{cell.gap_label}</p>{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}</TableCell><TableCell>{sources(cell)}</TableCell>
         </TableRow>)}</TableBody>

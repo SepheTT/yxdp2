@@ -151,14 +151,14 @@ def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, dep
         cell_call = deps.get('cells_call') or cells.model_call(host_conn, source_context=context, should_continue=should_continue)
         accepted = cells.run_group(group, units, checks, scopes, decisions, expected, basis_items, pairs, rule_text,
             call=cell_call, kb_search=kb_search, supplement_stats=supplement_stats,
-            basis_gaps=basis_gaps, warnings=warnings)
+            basis_gaps=basis_gaps, warnings=warnings, result_scope=declaration['result_scope'])
     if deps.get('revalidate') is not None and deps['revalidate']() != obj:
         raise ValueError('check_runner_input_changed')
     binding = report.binding_for(run_id=run_id, version_id=version_meta['skill_version_id'], obj=obj)
     value = report.object_report(binding=binding, group=group, units=units, scopes=scopes, checks=checks,
         decisions=decisions, cells=list(accepted.values()), pairs=pairs, basis=basis_items, basis_gaps=basis_gaps,
         ddi_package=package.version if package is not None else None, supplement_stats=supplement_stats,
-        item_split=split_stats)
+        item_split=split_stats, result_scope=declaration['result_scope'])
     report.validate_report(value, binding=binding)
     check()
     trace = {}

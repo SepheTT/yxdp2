@@ -121,6 +121,21 @@ async function main(){
   await assertReadable(recovered);
   cleanup();
 
+  // F17. An issues-only saved result uses the shared report in Chat, including recovery.
+  const issuesReport={...report,result_scope:'issues',cells:[
+    {...report.cells[0],code:'issue',code_label:'问题提示',explanation:'合成问题说明'},
+    {...report.cells[1],code:'no_concern',code_label:'未见可疑',explanation:'不显示的合成通过理由'},
+  ],verdict:'不合理'};
+  const issues=mount([{id:'a-issues',role:'assistant',content:'',parts:[
+    {type:'tool-invocation',toolInvocation:{toolCallId:'pinned-issues',toolName:'run_skill',args:{},state:'result',
+      result:JSON.stringify({...toolResult('issues-run'),output_object:issuesReport})}},
+  ]}]);
+  await waitFor(()=>assert.ok(issues.container.querySelector('[data-testid="check-runner-report"]')));
+  assert.match(issues.container.textContent||'',/合成问题说明/);
+  assert.match(issues.container.textContent||'',/其余 1 项未见问题/);
+  assert.doesNotMatch(issues.container.textContent||'',/不显示的合成通过理由|未见可疑|合成理由一/);
+  cleanup();
+
   // 4. A non-report output keeps its ordinary text rendering.
   const plain=mount([
     {id:'a-3',role:'assistant',content:'合成纯文字结果',parts:[

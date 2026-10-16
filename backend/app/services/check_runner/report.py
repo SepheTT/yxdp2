@@ -27,7 +27,7 @@ def binding_for(*, run_id, version_id, obj):
 
 
 def object_report(*, binding, group, units, scopes, checks, decisions, cells, pairs,
-                  basis, basis_gaps, ddi_package, supplement_stats=None, item_split=None):
+                  basis, basis_gaps, ddi_package, supplement_stats=None, item_split=None, result_scope='issues'):
     by_unit = {d.unit_id: d for d in decisions}
     unit_ids, basis_ids, pair_ids = ({u.unit_id for u in units}, {b.basis_id for b in basis},
                                     {p.pair_id for p in pairs if p.status == 'hit'})
@@ -48,7 +48,7 @@ def object_report(*, binding, group, units, scopes, checks, decisions, cells, pa
         row.update(target_label=targets[cell.target_id], code_label=LABELS[cell.code],
                    gap_label=GAP_LABELS[cell.gap] if cell.gap else '')
         rendered_cells.append(row)
-    return dict(schema_version='check_runner/v1', kind='object', binding=deepcopy(binding),
+    return dict(schema_version='check_runner/v1', kind='object', result_scope=result_scope, binding=deepcopy(binding),
         group=dict(group_id=group.group_id, label=group.label, **({'context': group.context} if group.context else {})),
         units=[dict(unit_id=u.unit_id, text=u.text, source=deepcopy(u.source),
                     **{k: deepcopy(getattr(by_unit[u.unit_id], k)) for k in
@@ -87,6 +87,20 @@ def source_matches(value, unit, frozen_refs=None):
                 for r in frozen_refs.values())))
 
 
+# Issues-only reports still show cells that were not checked: an unfinished check is not a clear one.
+VISIBLE_IN_ISSUES = ('issue', 'manual_required', 'not_checked')
+
+
+def visible_cells(value):
+    cells = value.get('cells') or []
+    return ([c for c in cells if c['code'] in VISIBLE_IN_ISSUES]
+            if value.get('result_scope') == 'issues' else cells)
+
+
+def clear_count(value):
+    return len(value.get('cells') or []) - len(visible_cells(value))
+
+
 def table_summary(projection):
     """Count frozen rows once; unknown scope never invents an expected cell."""
     rows = dict(total=0, included=0, reference=0, unassigned=0, scope_pending=0, unchecked=0)
@@ -94,7 +108,9 @@ def table_summary(projection):
     pending = dict(objects=0, rows=0)
     pair_counts = dict.fromkeys(PAIR_STATUS, 0)
     details, cells, sources = [], [], []
-    zero = unresolved = technical = 0
+    zero = unresolved = technical = cleared = 0
+    issues_mode = False
+    missing = manual = total = 0
     for item in projection['items']:
         value = (item.get('result') or {}).get('check_runner_report') or {}
         state = item.get('execution_status') or item.get('status')
@@ -128,11 +144,18 @@ def table_summary(projection):
         if not value.get('cells') and not unknown_rows and not waiting:
             zero += 1
         checks = {c['check_id']: c['label'] for c in value['checks']}
+        cleared += clear_count(value)
+        issues_mode = issues_mode or value.get('result_scope') == 'issues'
         for cell in value.get('cells', []):
+            total += 1
             counts[cell['code']] += 1
             is_technical = cell['code'] == 'not_checked' or cell.get('gap') in ledger.TECHNICAL_GAPS
             technical += is_technical
+            missing += is_technical
+            manual += cell['code'] == 'manual_required' and not is_technical
             unresolved += cell.get('gap') == 'source_unresolved'
+            if value.get('result_scope') == 'issues' and cell['code'] not in VISIBLE_IN_ISSUES:
+                continue
             cells.append(dict(object_id=str(item['item_index']), check_id=cell['check_id'],
                 target_id=cell['target_id'], label=checks[cell['check_id']],
                 status='not_checked' if is_technical else 'manual_required' if cell['code'] == 'manual_required' else 'done',
@@ -142,16 +165,14 @@ def table_summary(projection):
             if pair.get('source') and pair['source'] not in sources:
                 sources.append(pair['source'])
     judged = sum(counts[c] for c in ('issue', 'no_concern', 'not_applicable', 'out_of_scope'))
-    missing = sum(c['status'] == 'not_checked' for c in cells)
-    manual = sum(c['status'] == 'manual_required' for c in cells)
     # Needs-manual is a delivered business conclusion, not a coverage gap (same rule as ledger.completion).
     gaps = bool(pending['objects'] or rows['unassigned'] or missing or pair_counts['db_unavailable'])
     return dict(rows=rows, row_details=details, pending_scope=pending, zero_cell_objects=zero,
-        cells=dict(expected=len(cells), judged=judged, manual_required=manual,
+        cells=dict(expected=total, judged=judged, manual_required=manual,
                    not_checked=missing, technical_incomplete=technical, counts=counts),
-        items=cells, source_unresolved=unresolved,
+        items=cells, **({'clear_count': cleared} if issues_mode else {}), source_unresolved=unresolved,
         pairs=dict(total=sum(pair_counts.values()), counts=pair_counts, sources=sources),
-        status='partial' if gaps and cells else 'not_completed' if gaps else 'complete')
+        status='partial' if gaps and total else 'not_completed' if gaps else 'complete')
 
 
 def _unique(rows, key):
@@ -170,6 +191,8 @@ def validate_report(value, *, binding):
 
 
 def _validate(value, binding):
+    if value.get('result_scope', 'all') not in ('issues', 'all'):
+        raise ValueError('check_runner_report_scope_invalid')
     if value['schema_version'] != 'check_runner/v1' or value['kind'] != 'object' or value['binding'] != binding:
         raise ValueError('check_runner_report_binding_invalid')
     if (set(binding) != {'run_id', 'skill_version_id', 'table_ref', 'input_hash'}
@@ -308,8 +331,12 @@ def validate_declaration(value, declaration):
     if (value['scopes'] != declaration['scopes'] or value['checks'] !=
             [{k: c[k] for k in ('check_id', 'label', 'scope_id')} for c in declaration['checks']]):
         raise ValueError('check_runner_report_contract_invalid')
+    # Reports saved before result_scope existed retain the old contract semantics.
+    if 'result_scope' in value and value['result_scope'] != declaration.get('result_scope', 'issues'):
+        raise ValueError('check_runner_report_contract_invalid')
     required = {c['check_id'] for c in declaration['checks'] if c['no_concern_requires_basis']}
-    if any(c['code'] == 'no_concern' and c['check_id'] in required and not c['basis_ids'] for c in value['cells']):
+    if value.get('result_scope') != 'issues' and any(
+            c['code'] == 'no_concern' and c['check_id'] in required and not c['basis_ids'] for c in value['cells']):
         raise ValueError('check_runner_report_basis_required')
 
 
@@ -320,7 +347,7 @@ def chat_text(value, limit=2000):
     text instead so history, copy and replay never surface raw JSON. The
     structured report itself travels in the tool result's ``output_object``.
     """
-    cells = value.get('cells') or []
+    cells = visible_cells(value)
     checks = {c.get('check_id'): c.get('label') for c in value.get('checks') or []}
     counts = {}
     for cell in cells:
@@ -330,6 +357,8 @@ def chat_text(value, limit=2000):
     if counts:
         head += f"（共 {len(cells)} 项：" + '，'.join(f'{k} {n} 项' for k, n in counts.items()) + '）'
     lines = [head]
+    if value.get('result_scope') == 'issues':
+        lines.append(f'其余 {clear_count(value)} 项未见问题')
     if (value.get('completion') or {}).get('technical_incomplete'):
         lines.append('部分检查未完成，请核对核查清单。')
     several = len({c.get('target_id') for c in cells}) > 1
@@ -365,7 +394,7 @@ def project_for_table(value, fmt):
     if value['verdict'] not in mapping: raise ValueError('check_runner_verdict_map_invalid')
     return dict(item_key=item_key, child_run_id=value['binding']['run_id'], verdict=mapping[value['verdict']],
         findings=[dict(check_label=checks[c['check_id']], verdict=verdict(c['code']), reason=c['explanation'],
-                       basis_text='\n'.join(basis[b] for b in c['basis_ids'])) for c in value['cells']],
+                       basis_text='\n'.join(basis[b] for b in c['basis_ids'])) for c in visible_cells(value)],
         check_runner_report=deepcopy(value))
 
 

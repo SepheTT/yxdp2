@@ -128,28 +128,39 @@ def render_workbook(projection):
 
 
 def render_check_runner_workbook(projection):
-    from app.services.check_runner.report import basis_gap_details, source_matches
+    from app.services.check_runner.report import basis_gap_details, source_matches, visible_cells, clear_count
     from app.services.check_runner.tools import REGISTRY
     book = Workbook()
     results = book.active; results.title = '检查结果'
     checklist = book.create_sheet('核查清单')
     declarations = {c['check_id']: c['label'] for c in projection.get('check_runner_checks', [])}
+    has_issues = any(((i.get('result') or {}).get('check_runner_report') or {}).get('result_scope') == 'issues'
+                     for i in projection['items'])
     for item in projection['items']:
         value = (item.get('result') or {}).get('check_runner_report') or {}
         declarations.update({c['check_id']: c['label'] for c in value.get('checks', [])})
-    append_row(results, ['对象', '原行', '总体结论', *declarations.values(), '执行状态', '未完成原因'])
+    if has_issues:
+        displayed_checks = set()
+        for item in projection['items']:
+            value = (item.get('result') or {}).get('check_runner_report') or {}
+            displayed_checks.update(c['check_id'] for c in (
+                visible_cells(value) if value.get('result_scope') == 'issues' else value.get('checks', [])))
+        declarations = {key: label for key, label in declarations.items() if key in displayed_checks}
+    append_row(results, ['对象', '原行', '总体结论', *declarations.values(), '执行状态', '未完成原因',
+                         *(['其余检查'] if has_issues else [])])
     append_row(checklist, ['对象', '检查项', '条目', '结论', '说明', '缺口', '原表行', '依据标题', '依据原文', '资料缺口'])
     pair_sheets = {}
     for item in projection['items']:
         value = (item.get('result') or {}).get('check_runner_report') or {}
         name = object_label(item)
-        cells = value.get('cells', [])
+        cells = visible_cells(value)
         state = item.get('execution_status') or item.get('status')
         missing = item.get('safe_reason') or ('尚未取得报告' if not value else
             '部分检查未完成' if state == 'failed' or value.get('completion', {}).get('technical_incomplete') else '')
         append_row(results, [name, '、'.join(map(str, item['row_indices'])), (item.get('result') or {}).get('verdict'),
             *['\n'.join(f"{c['target_label']}：{c['code_label']}" for c in cells if c['check_id'] == key) for key in declarations],
-            EXECUTION_LABELS.get(state, '执行状态待核对'), missing])
+            EXECUTION_LABELS.get(state, '执行状态待核对'), missing,
+            *([f'其余 {clear_count(value)} 项未见问题' if value.get('result_scope') == 'issues' else ''] if has_issues else [])])
         checks = {c['check_id']: c['label'] for c in value.get('checks', [])}
         units = {u['unit_id']: u for u in value.get('units', [])}
         basis = {b['basis_id']: b for b in value.get('basis', [])}

@@ -47,13 +47,13 @@ class CheckRunnerCellsTests(unittest.TestCase):
     def messages(self, **overrides):
         args = dict(group=self.group, units=self.units, check_items=self.checks,
                     scopes=self.scopes, decisions=self.decisions, expected=self.expected,
-                    basis=self.basis, pairs=self.pairs, rule_text=self.rule_text)
+                    basis=self.basis, pairs=self.pairs, rule_text=self.rule_text, result_scope='all')
         return cells.build_messages(**dict(args, **overrides))
 
     def run_group(self, call, **overrides):
         args = dict(group=self.group, units=self.units, check_items=self.checks,
                     scopes=self.scopes, decisions=self.decisions, expected=self.expected,
-                    basis=self.basis, pairs=self.pairs, rule_text=self.rule_text)
+                    basis=self.basis, pairs=self.pairs, rule_text=self.rule_text, result_scope='all')
         return cells.run_group(**dict(args, call=call, **overrides))
 
     def test_tool_has_exact_fields_and_conclusion_codes(self):

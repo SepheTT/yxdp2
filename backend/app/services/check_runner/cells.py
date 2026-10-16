@@ -1,5 +1,6 @@
 """Per-group cell submission, missing-cell retry and host-side citation checks."""
 from collections import Counter
+from copy import deepcopy
 import json
 import logging
 import re
@@ -86,6 +87,27 @@ TOOL = {'type': 'function', 'function': {
                 'pair_ids': {'type': 'array', 'items': {'type': 'string'}},
             }}}}}}}
 
+# Keep the full-result protocol unchanged for explicit all declarations.
+ISSUES_SYSTEM = SYSTEM.replace(
+    '每格先写 explanation（推理和结论），再填与之一致的 conclusion_code，并给出引用编号。',
+    '只列问题：问题提示或需人工的格放入 findings，先写 explanation（推理和结论），'
+    '再填与之一致的 conclusion_code，并给出引用编号。'
+    '其余已查无问题的格（包括不适用）只放入 clear，按目标编号列检查项编号，'
+    '不写理由、结论或引用。每个应查格必须交到 findings 或 clear，不能漏交。'
+).replace('作者要求“未见问题也须引资料”的检查项，“未见可疑”必须引至少一个依据编号。',
+          'clear 只表示已查无问题，不需要理由或引用。').replace(
+    '；'.join(f'{code}={LABELS[code]}' for code in MODEL_CODES),
+    '；'.join(f'{code}={LABELS[code]}' for code in ('issue', 'manual_required')))
+ISSUES_TOOL = deepcopy(TOOL)
+_params = ISSUES_TOOL['function']['parameters']
+_finding = _params['properties'].pop('cells')
+_finding['items']['properties']['conclusion_code']['enum'] = ['issue', 'manual_required']
+_params['required'] = ['findings', 'clear']
+_params['properties'].update(findings=_finding, clear={
+    'type': 'object', 'description': '已查无问题（含不适用）的格：目标编号对应检查项编号列表，只写编号。',
+    'additionalProperties': {'type': 'array', 'items': {'type': 'string'}}})
+ISSUES_TOOL['function']['description'] = '一次交齐：问题提示或需人工放 findings，已查无问题只在 clear 列编号。'
+
 
 def _group_units(group, units):
     members = set(group.unit_ids)
@@ -97,7 +119,7 @@ def _group_pairs(group, pairs):
 
 
 def build_messages(group, units, check_items, scopes, decisions, expected, basis, pairs,
-                   rule_text) -> list[dict]:
+                   rule_text, *, result_scope='issues') -> list[dict]:
     local_units = _group_units(group, units)
     unit_ids = {unit.unit_id for unit in local_units}
     checks = {check.check_id: check for check in check_items}
@@ -107,7 +129,7 @@ def build_messages(group, units, check_items, scopes, decisions, expected, basis
     for check_id, target_id in expected:
         check = checks[check_id]
         scope = by_scope[check.scope_id]
-        requirement = '未见可疑必须引用依据编号' if check.no_concern_requires_basis else ''
+        requirement = '未见可疑必须引用依据编号' if result_scope == 'all' and check.no_concern_requires_basis else ''
         cell_lines.append(f'{check_id} | {check.label} | {check.instruction} | '
                           f'范围：{scope.scope_id} | {scope.text} | {scope.mode} | '
                           f'依赖范围：{scope.requires or ""} | '
@@ -137,7 +159,8 @@ def build_messages(group, units, check_items, scopes, decisions, expected, basis
             + '\n范围判断（条目编号 | 范围编号 | 状态 | 理由）：\n' + decision_lines
             + '\n\n依据条（编号 | 标题 | 小节 | 页码 | 正文）：\n' + basis_lines
             + '\n\n相互作用记录（命中展开，其余按状态计数）：\n' + '\n'.join(pair_lines))
-    return [{'role': 'system', 'content': SYSTEM}, {'role': 'user', 'content': body}]
+    return [{'role': 'system', 'content': ISSUES_SYSTEM if result_scope == 'issues' else SYSTEM},
+            {'role': 'user', 'content': body}]
 
 
 def model_call(conn, *, source_context, should_continue=None):
@@ -162,18 +185,18 @@ def _failure_reason(exc):
 RETRYABLE_FAILURES = ('timeout', 'provider_error', 'tool_output_invalid')
 
 
-def _submit(messages, call, *, stage):
-    rows, reason = _submit_once(messages, call, stage=stage)
+def _submit(messages, call, *, stage, result_scope='issues'):
+    rows, reason = _submit_once(messages, call, stage=stage, result_scope=result_scope)
     if reason in RETRYABLE_FAILURES:
-        rows, reason = _submit_once(messages, call, stage=stage)
+        rows, reason = _submit_once(messages, call, stage=stage, result_scope=result_scope)
     return rows, reason
 
 
-def _submit_once(messages, call, *, stage):
+def _submit_once(messages, call, *, stage, result_scope='issues'):
     event = ('check_runner_supplement_rejudge_failed' if stage == 'supplement'
              else 'check_runner_cells_call_failed')
     try:
-        result = call(messages, TOOL)
+        result = call(messages, ISSUES_TOOL if result_scope == 'issues' else TOOL)
     except (LLMCallCancelled, ProviderQuotaExhausted, GeneralRunCancelled, RunCancelled):
         raise
     except Exception as exc:
@@ -184,10 +207,13 @@ def _submit_once(messages, call, *, stage):
         logger.warning('%s stage=%s reason_code=%s error_type=%s',
                        event, stage, reason, type(exc).__name__)
         return None, reason
-    if not isinstance(result, dict) or not isinstance(result.get('cells'), list):
+    valid = isinstance(result, dict) and (
+        isinstance(result.get('findings'), list) and isinstance(result.get('clear'), dict)
+        if result_scope == 'issues' else isinstance(result.get('cells'), list))
+    if not valid:
         logger.warning('%s stage=%s reason_code=tool_output_invalid', event, stage)
         return None, 'tool_output_invalid'
-    return result['cells'], None
+    return (result if result_scope == 'issues' else result['cells']), None
 
 
 def _validate_sources(cell, check, units_by_id, basis_ids, pairs):
@@ -213,7 +239,7 @@ def _validate_sources(cell, check, units_by_id, basis_ids, pairs):
 
 def run_group(group, units, check_items, scopes, decisions, expected, basis, pairs,
               rule_text, *, call, kb_search=None, supplement_stats=None,
-              basis_gaps=None, warnings=None) -> dict[tuple, Cell]:
+              basis_gaps=None, warnings=None, result_scope='issues') -> dict[tuple, Cell]:
     stats = dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0,
                  ref_followed=0, ref_added=0)
     if supplement_stats is not None:
@@ -221,21 +247,22 @@ def run_group(group, units, check_items, scopes, decisions, expected, basis, pai
     if not expected:
         return {}
     messages = build_messages(group, units, check_items, scopes, decisions, expected,
-                              basis, pairs, rule_text)
-    rows, failure_reason = _submit(messages, call, stage='initial')
+                              basis, pairs, rule_text, result_scope=result_scope)
+    accept = ledger.accept_issues if result_scope == 'issues' else ledger.accept
+    rows, failure_reason = _submit(messages, call, stage='initial', result_scope=result_scope)
     if rows is None:
         return ledger.finalize(expected, {}, gap_for_missing='call_failed',
                                failure_reason_for_missing=failure_reason)
-    accepted, missing = ledger.accept(expected, rows)
+    accepted, missing = accept(expected, rows)
     gap_for_missing = 'not_submitted'
     if missing:
         messages = build_messages(group, units, check_items, scopes, decisions, missing,
-                                  basis, pairs, rule_text)
-        rows, failure_reason = _submit(messages, call, stage='retry')
+                                  basis, pairs, rule_text, result_scope=result_scope)
+        rows, failure_reason = _submit(messages, call, stage='retry', result_scope=result_scope)
         if rows is None:
             gap_for_missing = 'call_failed'
         else:
-            retried, _ = ledger.accept(missing, rows)
+            retried, _ = accept(missing, rows)
             for cell in retried.values():
                 cell.origin = 'retry'
             accepted.update(retried)
@@ -245,7 +272,8 @@ def run_group(group, units, check_items, scopes, decisions, expected, basis, pai
     # Aggregate counts do not deliver individual record IDs; only expanded hits do.
     pair_by_id = {pair.pair_id: pair for pair in _group_pairs(group, pairs) if pair.status == 'hit'}
     for cell in accepted.values():
-        _validate_sources(cell, checks[cell.check_id], units_by_id, basis_ids, pair_by_id)
+        if result_scope != 'issues' or cell.code != 'no_concern':
+            _validate_sources(cell, checks[cell.check_id], units_by_id, basis_ids, pair_by_id)
     pending = [key for key, cell in accepted.items()
                if cell.code == 'manual_required' and not cell.gap and cell.need]
     if pending and kb_search is not None:
@@ -260,20 +288,21 @@ def run_group(group, units, check_items, scopes, decisions, expected, basis, pai
         if added:
             basis.extend(added)
             messages = build_messages(group, units, check_items, scopes, decisions, pending,
-                                      basis, pairs, rule_text)
+                                      basis, pairs, rule_text, result_scope=result_scope)
             messages[1]['content'] += ('\n\n这是补查后的重判，仅重判本次列出的格子；依据条包含原依据和新增依据。'
                 + '\n待补资料：\n' + '\n'.join(
                     f'{key[0]} | {key[1]} | {accepted[key].need}' for key in pending))
-            rows, rejudge_failure = _submit(messages, call, stage='supplement')
+            rows, rejudge_failure = _submit(messages, call, stage='supplement', result_scope=result_scope)
             if rows is None:
                 stats['rejudge_failed_calls'] += 1
                 for key in pending:
                     accepted[key].failure_reason = rejudge_failure
             else:
-                revised, _ = ledger.accept(pending, rows)
+                revised, _ = accept(pending, rows)
                 basis_ids = {item.basis_id for item in basis}
                 for key, cell in revised.items():
-                    _validate_sources(cell, checks[cell.check_id], units_by_id, basis_ids, pair_by_id)
+                    if result_scope != 'issues' or cell.code != 'no_concern':
+                        _validate_sources(cell, checks[cell.check_id], units_by_id, basis_ids, pair_by_id)
                     cell.origin = 'supplement'
                     stats['changed_cells'] += cell.code != accepted[key].code
                     accepted[key] = cell

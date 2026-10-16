@@ -138,6 +138,7 @@ class ResultContract(BaseModel):
     schema_version: Literal['check_items/v1', 'check_runner/v1'] | None = None
     object_collection: Literal['medication_entries', 'table_objects'] | None = None
     scopes: list[ScopeDeclaration] | None = None
+    result_scope: Literal['issues', 'all'] | None = None
     checks: list[CheckDeclaration] | list[RunnerCheckDeclaration] | None = Field(default=None,min_length=1,max_length=100)
 
     @model_serializer(mode="wrap")
@@ -145,7 +146,7 @@ class ResultContract(BaseModel):
         result = handler(self)
         if not self.export_formats:
             result.pop('export_formats', None)
-        for key in ('schema_version','object_collection','checks','scopes'):
+        for key in ('schema_version','object_collection','checks','scopes','result_scope'):
             if result.get(key) is None:
                 result.pop(key,None)
         return result
@@ -164,9 +165,11 @@ class ResultContract(BaseModel):
             from app.services.check_runner.contract import is_marker, validate_contract
             if not is_marker((info.context or {}).get('check_runner')):
                 raise ValueError('check_runner_marker_mismatch')
+            if self.result_scope is None:
+                self.result_scope = 'issues'
             validate_contract(self.model_dump())
             return self
-        if self.scopes is not None or self.kind == 'check_runner_report' or any(isinstance(c, RunnerCheckDeclaration) for c in (self.checks or [])):
+        if self.result_scope is not None or self.scopes is not None or self.kind == 'check_runner_report' or any(isinstance(c, RunnerCheckDeclaration) for c in (self.checks or [])):
             raise ValueError('check_runner_marker_mismatch')
         if self.schema_version is not None:
             from app.services.check_items_contract import validate_declaration
