@@ -38,12 +38,10 @@ import { ContentGeneralValidation } from "@/components/content-release/ContentGe
 import {
   activateContentDeployment,
   createContentRelease,
-  createSandboxRun,
   downloadContentAsset,
   exportContentRelease,
   getContentDeployment,
   getContentReleaseCandidates,
-  getLatestSandboxRun,
   importContentReceipt,
   installContentDeployment,
   preflightContentDeployment,
@@ -53,7 +51,6 @@ import {
   retryContentDeploymentSmoke,
   runContentWorkflowValidation,
   uploadContentDeployment,
-  uploadSandboxFiles,
   validateContentDeploymentAsset,
   type ContentDeployment,
   type ContentDeploymentItem,
@@ -67,7 +64,6 @@ const STEPS = ["上传发布包", "自动检查", "安装与建索引", "院内�
 
 const FAMILY_LABELS: Record<string, string> = {
   general_skill: "普通能力",
-  clinical_method_bundle: "临床能力",
   general_workflow_v2: "批量与流程能力",
   uploaded_knowledge: "上传知识库",
   distilled_knowledge: "蒸馏知识库",
@@ -210,7 +206,6 @@ export default function ContentReleasePage() {
   const [packageFile, setPackageFile] = useState<File | null>(null);
   const [backupReceipt, setBackupReceipt] = useState<Record<string, unknown> | null>(null);
   const [maintenanceConfirmed, setMaintenanceConfirmed] = useState(false);
-  const [clinicalFile, setClinicalFile] = useState<File | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [recoveryFiles, setRecoveryFiles] = useState<Record<string, Record<string, unknown> | null>>({ handoff: null, backup_receipt: null, restore_result: null });
 
@@ -330,26 +325,15 @@ export default function ContentReleasePage() {
 
   async function validateAll() {
     if (!deployment) return;
-    const clinicalItems = deployment.items.filter((item) => item.family === "clinical_method_bundle" && item.status !== "validated");
-    if (clinicalItems.length && !clinicalFile) return setError("请选择一份不含真实患者信息的院内验证 PDF");
     setBusy("validate");
     setError(null);
     try {
       let next = deployment;
-      let testFileId: string | null = null;
-      if (clinicalItems.length && clinicalFile) testFileId = (await uploadSandboxFiles([clinicalFile]))[0] || null;
       for (const item of next.items) {
         if (item.status === "validated") continue;
         if (item.family === "general_skill" || item.target_refs.source_payload) continue;
         let proofRunId: string | null = null;
-        if (item.family === "clinical_method_bundle") {
-          const versionId = String(item.target_refs.skill_version_id || "");
-          if (!versionId || !testFileId) throw new Error("临床 Skill 的目标版本或验证文件缺失");
-          await createSandboxRun({ skill_version_id: versionId, test_file_id: testFileId, run_mode: "full" });
-          const latest = await getLatestSandboxRun(versionId);
-          if (!latest?.sandbox_run_id) throw new Error("临床 Skill 未生成可核验的 Sandbox 记录");
-          proofRunId = latest.sandbox_run_id;
-        } else if (item.family === "general_workflow_v2") {
+        if (item.family === "general_workflow_v2") {
           const skillId = String(item.target_refs.skill_id || "");
           const versionId = String(item.target_refs.skill_version_id || "");
           const inputs = (item.target_refs.validation_inputs || {}) as Record<string, string>;
@@ -531,7 +515,6 @@ export default function ContentReleasePage() {
                   {viewedStep === 2 ? <div className="space-y-3"><div className="grid gap-2 sm:grid-cols-2"><div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">目标环境</div><div className="mt-1 break-all text-sm font-medium">{deployment?.target_environment_key || "-"}</div></div><div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">目标状态</div><div className="mt-1 font-mono text-sm">{shortHash(deployment?.desired_state_hash)}</div></div></div><div><Label htmlFor="backup-receipt">增量备份回执（首包无需）</Label><Input id="backup-receipt" className="mt-1.5" type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readJsonFile(file).then(setBackupReceipt).catch((caught) => setError(errorText(caught))); }} /></div>{currentAction === "install" ? <label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs text-muted-foreground">确认后才允许进入暂存安装。</span></span></label> : null}{deployment?.blockers.map((blocker) => <Alert key={blocker.code} variant="destructive"><AlertTriangle className="size-4" /><AlertTitle>{blocker.code}</AlertTitle><AlertDescription>{blocker.detail}</AlertDescription></Alert>)}</div> : null}
                   {viewedStep === 3 ? <div className="space-y-3"><label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">从安装开始阻断新的业务写入；知识索引完成前不会进入正式启用。</span></span></label>{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}</div> : null}
                   {viewedStep === 4 ? <div className="space-y-3">
-                    {deployment?.items.some(i => i.family === "clinical_method_bundle") ? <div><Label htmlFor="clinical-file">临床验证 PDF</Label><Input id="clinical-file" className="mt-1.5" type="file" accept="application/pdf,.pdf" onChange={(event) => setClinicalFile(event.target.files?.[0] || null)} /><p className="mt-1.5 text-xs text-muted-foreground">请使用脱敏样例。</p></div> : null}
                     {deployment?.items.map(item => <div key={`${deployment.deployment_id}:${item.asset_key}:${item.target_refs.skill_version_id || "pending"}`}><ItemStatus item={item} />
                       {(item.family === "general_skill" || (item.family === "general_workflow_v2" && Boolean(item.target_refs.source_payload))) ? <ContentGeneralValidation deploymentId={deployment.deployment_id} item={item} disabled={Boolean(busy)} onChange={next => { setDeployment(next); setViewedStep(next.ui_step); }} /> : null}
                     </div>)}

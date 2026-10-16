@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from app.core.database import fetch_all, fetch_one, loads_json
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json
 from app.services.general_workflow_v2_registry import (
     CASE_PORT_PREFIX,
     DEFAULT_OUTPUT_PORT,

@@ -44,8 +44,6 @@ import {
 import {
   getGeneralRunArtifacts,
   getSkillRunAnalysisResult,
-  getSkillRunReportCapabilities,
-  getSkillRunTableBatchReport,
   recordValue,
 } from "@/components/skill-run/skillRunReportShell";
 
@@ -135,8 +133,6 @@ function GeneralSkillRunDetailView({
   const analysisResult = getSkillRunAnalysisResult(detail);
   const output = analysisResult.output;
   const artifacts = getGeneralRunArtifacts(detail);
-  const tableBatchReport = getSkillRunTableBatchReport(detail);
-  const reportCapabilities = getSkillRunReportCapabilities(detail);
   const warnings = Array.isArray(analysisResult.warnings)
     ? analysisResult.warnings
     : [];

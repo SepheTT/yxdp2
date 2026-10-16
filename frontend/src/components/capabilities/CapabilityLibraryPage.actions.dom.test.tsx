@@ -217,8 +217,8 @@ async function run() {
         item.textContent?.trim(),
         item.getAttribute("href") ?? item.querySelector("a")?.getAttribute("href"),
       ]),
-      [...EXPECTED_ITEMS, ["能力矩阵", "/skill-platform/capabilities"]],
-      "the matrix is appended to 诊断与高级治理 when the flag is on",
+      EXPECTED_ITEMS,
+      "retired matrix is absent regardless of stale flag",
     );
     cleanup();
   }

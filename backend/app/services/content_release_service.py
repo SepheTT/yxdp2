@@ -25,10 +25,6 @@ from app.services.content_release_contract import (
     sha256_file,
     sha256_uri,
 )
-from app.services.portable_method_package_export_service import (
-    PortablePackageExportError,
-    export_portable_method_package,
-)
 from app.services import general_skill_release_codec as general_codec
 from app.services.skill_snapshot_service import get_version_snapshot
 
@@ -37,18 +33,9 @@ _CONTENT_RELEASE_STATUSES = frozenset(
     {"draft", "preflight_failed", "preflight_passed", "exported", "failed"}
 )
 _SELECTION_TYPES = frozenset(
-    {"clinical_method_bundle", "general_workflow_v2", "general_skill", "uploaded_knowledge", "distilled_knowledge"}
+    {"general_workflow_v2", "general_skill", "uploaded_knowledge", "distilled_knowledge"}
 )
 _CONTENT_RELEASE_CAPABILITY = "content_release_v1"
-# Executable families are only proven for these two logical pilot assets. New
-# versions keep the same skill_code, so normal incremental replacement remains
-# possible without admitting the test-polluted published Skill inventory.
-_V1_PILOT_EXECUTABLES = frozenset(
-    {
-        ("clinical_method_bundle", "chart_qc_0603"),
-        ("general_workflow_v2", "ga_1abf081037716457cd092613"),
-    }
-)
 _JSON_FIELDS = frozenset(
     {
         "domain_profile_json",
@@ -81,13 +68,6 @@ class ContentAssetPayload:
     files: dict[str, bytes]
 
 
-def _require_v1_pilot_executable(family: str, skill_code: Any) -> None:
-    identity = (str(family or ""), str(skill_code or "").strip())
-    if identity not in _V1_PILOT_EXECUTABLES:
-        raise ContentReleaseError(
-            "unsupported_asset_family",
-            detail=f"V1 尚未验证 executable asset: {identity[1] or 'unknown'}",
-        )
 
 
 def _load_export(conn: Any, release_id: str, *, lock: bool = False) -> dict[str, Any]:
@@ -142,7 +122,6 @@ def list_content_release_candidates(conn: Any) -> dict[str, Any]:
            WHERE s.status='published' AND s.replaced_by_skill_id IS NULL
            ORDER BY s.skill_name,sv.created_at DESC""",
     )
-    skills: list[dict[str, Any]] = []
     workflows: list[dict[str, Any]] = []
     general: list[dict[str, Any]] = []
     seen_skills: set[str] = set()
@@ -182,8 +161,6 @@ def list_content_release_candidates(conn: Any) -> dict[str, Any]:
             and definition.get("format") == "general_workflow_v2"
         )
         if is_workflow_v2:
-            if ("general_workflow_v2", str(row.get("skill_code") or "")) not in _V1_PILOT_EXECUTABLES:
-                continue
             nodes = definition.get("nodes") if isinstance(definition, dict) else []
             if any(
                 isinstance(node, dict) and node.get("type") in {"skill", "external_action"}
@@ -192,14 +169,6 @@ def list_content_release_candidates(conn: Any) -> dict[str, Any]:
                 continue
             target = workflows
             family = "general_workflow_v2"
-        elif (
-            str(row.get("execution_profile") or "") == "medical_strict"
-            and str(row.get("runtime_adapter") or "") == "clinical_case"
-        ):
-            if ("clinical_method_bundle", str(row.get("skill_code") or "")) not in _V1_PILOT_EXECUTABLES:
-                continue
-            target = skills
-            family = "clinical_method_bundle"
         else:
             continue
         target.append(
@@ -269,7 +238,6 @@ def list_content_release_candidates(conn: Any) -> dict[str, Any]:
         "schema_capabilities": sorted(CONTENT_RELEASE_SCHEMA_CAPABILITIES),
         "groups": [
             {"family": "general_skill", "label": "普通能力（含所需资料和自动批量）", "items": general},
-            {"family": "clinical_method_bundle", "label": "临床 Skill", "items": skills},
             {"family": "general_workflow_v2", "label": "Workflow V2", "items": workflows},
             {"family": "uploaded_knowledge", "label": "上传知识库", "items": uploaded},
             {"family": "distilled_knowledge", "label": "蒸馏知识库", "items": distilled},
@@ -282,7 +250,7 @@ def _normalize_selection(raw: Mapping[str, Any]) -> dict[str, Any]:
     if family not in _SELECTION_TYPES:
         raise ContentReleaseError("unsupported_asset_family")
     required = bool(raw.get("required", True))
-    if family in {"clinical_method_bundle", "general_workflow_v2", "general_skill"}:
+    if family in {"general_workflow_v2", "general_skill"}:
         skill_id = str(raw.get("skill_id") or "").strip()
         version_id = str(raw.get("skill_version_id") or raw.get("version_id") or "").strip()
         if not skill_id or not version_id:
@@ -418,142 +386,6 @@ def _asset_prefix(asset_key: str) -> str:
     return f"payload/assets/{digest}"
 
 
-def _portable_clinical_method(
-    conn: Any, selection: Mapping[str, Any], *, exported_at: str
-) -> ContentAssetPayload:
-    skill_id = str(selection["skill_id"])
-    version_id = str(selection["skill_version_id"])
-    row = fetch_one(
-        conn,
-        """SELECT s.skill_code,s.skill_name,s.applicable_review_type,
-                  sv.is_published,sv.runtime_adapter,sv.snapshot_digest,sv.authoring_source,
-                  sv.facts_contract_id,sv.catalog_id,sv.report_template_id,sv.facts_contract_json
-           FROM skills s JOIN skill_versions sv ON sv.skill_id=s.skill_id
-           WHERE s.skill_id=%s AND sv.skill_version_id=%s""",
-        (skill_id, version_id),
-    )
-    if not row:
-        raise ContentReleaseError("skill_version_not_found")
-    _require_v1_pilot_executable("clinical_method_bundle", row.get("skill_code"))
-    if not bool(row.get("is_published")):
-        raise ContentReleaseError("skill_version_not_published")
-    if str(row.get("runtime_adapter") or "") != "clinical_case":
-        raise ContentReleaseError("clinical_method_runtime_unsupported")
-    try:
-        portable = export_portable_method_package(
-            conn, skill_id=skill_id, version_id=version_id, exported_at=exported_at
-        )
-    except (PortablePackageExportError, ValueError) as exc:
-        raise ContentReleaseError("clinical_method_export_failed", detail=str(exc)) from exc
-    asset_key = normalize_asset_key(f"skill:{row['skill_code']}")
-    prefix = _asset_prefix(asset_key)
-    files = {f"{prefix}/method/{path}": data for path, data in portable.files.items()}
-    try:
-        kb_dependency_manifest = json.loads(
-            portable.files["dependencies/kb_dependencies.json"].decode("utf-8")
-        )
-    except (KeyError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ContentReleaseError("clinical_method_kb_dependencies_invalid") from exc
-    raw_kb_dependencies = kb_dependency_manifest.get("dependencies")
-    if not isinstance(raw_kb_dependencies, list):
-        raise ContentReleaseError("clinical_method_kb_dependencies_invalid")
-    kb_binding_dependencies: list[dict[str, Any]] = []
-    for dependency in raw_kb_dependencies:
-        if not isinstance(dependency, dict) or not bool(dependency.get("required", True)):
-            continue
-        doc_id = str(dependency.get("doc_id") or "").strip()
-        if not doc_id:
-            raise ContentReleaseError("clinical_method_kb_dependencies_invalid")
-        kb_binding_dependencies.append(
-            {
-                "asset_key": normalize_asset_key(f"kb:{doc_id}"),
-                "source_doc_id": doc_id,
-                "binding_scope": str(dependency.get("binding_scope") or "specific_skill"),
-                "enabled": bool(dependency.get("enabled", True)),
-                "priority": int(dependency.get("priority") or 0),
-                "binding_role": str(dependency.get("binding_role") or "reference"),
-            }
-        )
-    kb_binding_dependencies.sort(key=lambda item: item["asset_key"])
-    facts_contract = loads_json(row.get("facts_contract_json"), {}) or {}
-    facts_contract_id = str(row.get("facts_contract_id") or facts_contract.get("contract_id") or "").strip() or None
-    catalog_id = str(row.get("catalog_id") or "").strip() or None
-    report_template_id = str(row.get("report_template_id") or "").strip() or None
-    if str(row.get("applicable_review_type") or "") == "chart_qc_case_review":
-        from app.services.skill_normalizer.registry import (
-            is_chart_qc_compatible,
-            list_chart_qc_compatibility_entries,
-        )
-
-        matching = [
-            entry
-            for entry in list_chart_qc_compatibility_entries(include_legacy=True)
-            if entry.review_type == row.get("applicable_review_type")
-            and entry.facts_contract_id == facts_contract_id
-        ]
-        if (not catalog_id or not report_template_id) and len(matching) == 1:
-            catalog_id = catalog_id or matching[0].catalog_id
-            report_template_id = report_template_id or matching[0].report_template_id
-        if not facts_contract_id or not report_template_id or not is_chart_qc_compatible(
-            review_type=str(row.get("applicable_review_type") or ""),
-            catalog_id=catalog_id,
-            facts_contract_id=facts_contract_id,
-            report_template_id=report_template_id,
-            include_legacy=True,
-        ):
-            raise ContentReleaseError("clinical_method_compatibility_metadata_missing")
-    metadata = {
-        "schema_version": "yxdp2_clinical_method_asset/v1",
-        "asset_key": asset_key,
-        "source_skill_id": skill_id,
-        "source_skill_version_id": version_id,
-        "skill_code": row.get("skill_code"),
-        "skill_name": row.get("skill_name"),
-        "authoring_source": row.get("authoring_source") or "manual",
-        "facts_contract_id": facts_contract_id,
-        "catalog_id": catalog_id,
-        "report_template_id": report_template_id,
-        "package_hash": portable.package_hash,
-        "snapshot_digest": row.get("snapshot_digest"),
-        "kb_binding_dependencies": kb_binding_dependencies,
-    }
-    files[f"{prefix}/asset.json"] = canonical_json_bytes(metadata)
-    method_content_hash = str(row.get("snapshot_digest") or "").strip()
-    if not method_content_hash.startswith("sha256:"):
-        method_content_hash = sha256_uri(
-            canonical_json_bytes(
-                {
-                    path: sha256_uri(data)
-                    for path, data in sorted(portable.files.items())
-                    if path not in {"skill.pkg.json", "checksums.json"}
-                }
-            )
-        )
-    stable_content_hash = sha256_uri(
-        canonical_json_bytes(
-            {
-                "method_content_hash": method_content_hash,
-                "authoring_source": metadata["authoring_source"],
-                "facts_contract_id": facts_contract_id,
-                "catalog_id": catalog_id,
-                "report_template_id": report_template_id,
-                "kb_binding_dependencies": kb_binding_dependencies,
-            }
-        )
-    )
-    return ContentAssetPayload(
-        manifest={
-            "asset_type": "skill",
-            "asset_key": asset_key,
-            "family": "clinical_method_bundle",
-            "content_hash": stable_content_hash,
-            "required": bool(selection.get("required", True)),
-            "dependencies": [entry["asset_key"] for entry in kb_binding_dependencies],
-            "payload_prefix": prefix,
-            "source_identity": {"skill_id": skill_id, "skill_version_id": version_id},
-        },
-        files=files,
-    )
 
 
 def _json_value(row: Mapping[str, Any], field: str, default: Any) -> Any:
@@ -863,8 +695,6 @@ def _portable_workflow_v2(conn: Any, selection: Mapping[str, Any], *,
     )
     if not row:
         raise ContentReleaseError("skill_version_not_found")
-    if general_judge is None:
-        _require_v1_pilot_executable("general_workflow_v2", row.get("skill_code"))
     if not bool(row.get("is_published")):
         raise ContentReleaseError("skill_version_not_published")
     if str(row.get("runtime_mode") or "") != "workflow":
@@ -1250,9 +1080,7 @@ def _serialize_release(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
         existing = next((item for item in payloads.values() if item.manifest.get("source_identity", {}).items() >= identity.items()), None)
         if existing:
             continue
-        if family == "clinical_method_bundle":
-            payload = _portable_clinical_method(conn, selection, exported_at=str(row["created_at"]))
-        elif family == "general_workflow_v2":
+        if family == "general_workflow_v2":
             payload = _portable_workflow_v2(conn, selection)
         elif family == "uploaded_knowledge":
             payload = _portable_uploaded_knowledge(conn, selection)
@@ -1270,24 +1098,6 @@ def _serialize_release(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
             raise ContentReleaseError("duplicate_payload_path")
         files.update(payload.files)
         assets.append(payload.manifest)
-
-    assets_by_key = {
-        str(asset.get("asset_key") or ""): asset
-        for asset in assets
-    }
-    for asset in assets:
-        if str(asset.get("family") or "") != "clinical_method_bundle":
-            continue
-        for dependency_key in asset.get("dependencies") or []:
-            dependency = assets_by_key.get(str(dependency_key))
-            if not dependency or str(dependency.get("family") or "") != "uploaded_knowledge":
-                raise ContentReleaseError(
-                    "clinical_method_kb_dependency_asset_missing",
-                    detail=(
-                        f"临床 Skill {asset.get('asset_key')} 依赖知识资产 {dependency_key}，"
-                        "但本次发布包未包含可绑定的上传知识文档"
-                    ),
-                )
 
     total_size = sum(len(value) for value in files.values())
     if len(files) > 2_000 or total_size > 500 * 1024 * 1024:

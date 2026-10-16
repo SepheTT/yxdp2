@@ -1,73 +1,15 @@
-# PPI v2 Walkthrough
+# 通用表格批量与检查器
 
-This walkthrough points to the real PPI v2 bundle. It does not copy the bundle
-into a new example directory, because copied examples drift.
+旧 PPI 平台固定流程及模板播种已经退场。业务方法由用户技能定义，平台不设业务特判。
 
-## Real Files
+当前入口由表单创建页的工作流卡片和专业模式提供。表格逐组执行使用
+`backend/app/services/user_table_review.py`，单对象检查使用
+`backend/app/services/check_runner/__init__.py`，流程编排使用
+`backend/app/services/general_workflow_v2_runtime.py`。病历批量使用
+`backend/app/services/batch_check_service.py`。
 
-- `storage/skill-templates/ppi-single-agentic-v2/skill.pkg.json`
-- `storage/skill-templates/ppi-single-agentic-v2/SKILL.md`
-- `storage/skill-templates/ppi-single-agentic-v2/references/output_contract.md`
-- `storage/skill-templates/ppi-single-agentic-v2/references/required_checks.json`
-- `storage/skill-templates/ppi-single-agentic-v2/scripts/ppi_review_tools.py`
-- `storage/skill-templates/ppi-single-agentic-v2/references/ppi_distilled_kb.sqlite`
+导入使用本地/远程通用技能包。模型调工具走 deep_agent + tool_runtime_v1；代码执行、文件生成
+及沙箱镜像构建继续由当前 sandbox owners 提供。发布使用当前完成合同和病历试跑门禁，
+内容发布支持 general_skill / general_workflow_v2 及其知识依赖。
 
-## What PPI v2 Actually Uses
-
-PPI v2 is a `deep_agent_bundle` with:
-
-```json
-{
-  "suggested_runtime_mode": "deep_agent",
-  "suggested_execution_protocol": "tool_runtime_v1"
-}
-```
-
-It does not declare `tool_runtime_tools`.
-
-The KB evidence path is:
-
-```text
-execute_command
-  -> python /skill/scripts/ppi_review_tools.py search-kb
-  -> local SQLite in /skill/references/ppi_distilled_kb.sqlite
-  -> lead
-  -> resolve-lead
-  -> source-backed evidence fields
-```
-
-`search-kb` returns a lead. A lead is not citeable evidence. `resolve-lead`
-turns the lead into evidence that the finding can cite.
-
-## What PPI v2 Does Not Demonstrate
-
-PPI v2 does not demonstrate:
-
-- `search_skill_kb` host tool
-- Evidence Token
-- `read_case_context`
-- runtime uploaded PDF/Excel/CSV/SQLite files
-- Chart-QC authoring
-
-Do not rewrite PPI v2 into a fake example that claims those capabilities.
-
-## Essential Patterns
-
-These patterns are worth copying into similar bundle-local skills:
-
-- Keep deterministic domain logic in `/skill/scripts`.
-- Keep bundle-local reference assets under `/skill/references`.
-- Tell the agent exactly which script commands exist.
-- Distinguish discovery leads from citeable evidence.
-- Add observe-only required checks for necessary tool invocations.
-- Write a precise `output_contract.md`.
-
-## Incidental PPI Details
-
-These are PPI-specific and should not become global contract rules:
-
-- PPI-specific dimensions such as indication, DDI, dose regimen, and
-  administration.
-- `ppi_distilled_kb.sqlite` schema.
-- `lead_id` hashing scheme.
-- ECL-specific PPI evidence convergence config.
+代码证明不替代真实环境的上传、执行、发布与持久化验收。

@@ -18,8 +18,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   getGeneralRunArtifacts,
   getSkillRunAnalysisResult,
-  getSkillRunReportCapabilities,
-  getSkillRunTableBatchReport,
 } from "./skillRunReportShell";
 import { getSkillRunStatusMeta } from "./skillRunStatus";
 import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRecordReport";
@@ -37,8 +35,6 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
   const analysis = getSkillRunAnalysisResult(detail);
   const output = analysis.output;
   const artifacts = getGeneralRunArtifacts(detail);
-  const tableReport = getSkillRunTableBatchReport(detail);
-  const reportCapabilities = getSkillRunReportCapabilities(detail);
   const warnings = Array.from(new Set([
     ...(Array.isArray(detail.warnings) ? detail.warnings : []),
     ...(Array.isArray(analysis.warnings) ? analysis.warnings : []),

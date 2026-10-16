@@ -40,59 +40,6 @@ class ReasoningUnitWorkbenchFixTests(unittest.TestCase):
 
 
 
-    @patch("app.api.v1.chart_studio.fetch_one")
-    @patch("app.api.v1.chart_studio._check_skill_write_access")
-    def test_validate_authoring_uses_explicit_null_reasoning_schema_override(
-        self,
-        mock_check_access,
-        mock_fetch_one,
-    ) -> None:
-        from app.api.v1.chart_studio import validate_authoring
-        from app.schemas.chart_studio import ValidateAuthoringRequest
-
-        mock_check_access.return_value = None
-        mock_fetch_one.side_effect = [
-            {"skill_id": "skill-1"},
-            {
-                "skill_version_id": "ver-1",
-                "compiled_dsl_json": json.dumps({"rules": []}, ensure_ascii=False),
-                "validation_result": None,
-                "section_schema_json": json.dumps(
-                    {
-                        "sections": [
-                            {
-                                "section_type": "入院记录",
-                                "keywords": ["入院记录"],
-                                "semantic_roles": ["admission_record"],
-                            }
-                        ]
-                    },
-                    ensure_ascii=False,
-                ),
-                "facts_contract_json": json.dumps({}, ensure_ascii=False),
-                "report_template_json": json.dumps({}, ensure_ascii=False),
-                "reasoning_schema_json": json.dumps(
-                    {
-                        "reasoning_units": [
-                            {"unit_id": "dup"},
-                            {"unit_id": "dup"},
-                        ]
-                    },
-                    ensure_ascii=False,
-                ),
-            },
-            {"cnt": 0},
-        ]
-
-        response = validate_authoring(
-            "skill-1",
-            ValidateAuthoringRequest(reasoning_schema=None),
-            conn=object(),
-            current_user=SimpleNamespace(role="admin", user_id="u-1", is_department_head=False, department=None),
-        )
-
-        data = response["data"]
-        self.assertFalse(any(item["code"] == "duplicate_unit_id" for item in data["blockers"]))
 
 
 

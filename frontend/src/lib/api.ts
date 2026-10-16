@@ -364,7 +364,6 @@ export type ReviewDetail = {
   case_skill_runs?: CaseSkillRun[];
   artifacts?: CaseReviewArtifact[];
   findings: FindingItem[];
-  table_batch_report?: Record<string, unknown> | null;
   doctor_report?: DoctorReport | null;
   llm_runtime_failure?: boolean;
   // Phase 1: approval fields
@@ -860,7 +859,7 @@ export type LaunchContract = LaunchContractV2Fields & (
   | {
       mode: "job";
       entry_label: string;
-      result_surface: "review_detail" | "artifact_preview" | "table_batch_report";
+      result_surface: "review_detail" | "artifact_preview";
       supports_inline_edit: boolean;
       export_formats: string[];
       history_mode: "runs";
@@ -1633,143 +1632,8 @@ export type SkillVersion = {
   output_object_types?: string[] | null;
 };
 
-export type SkillAssetExportType = "release" | "backup";
-
-export type SkillAssetExportCreateItem = {
-  skill_id: string;
-  skill_version_id: string;
-  required?: boolean;
-};
-
-export type SkillAssetExportCreatePayload = {
-  export_type: SkillAssetExportType;
-  source_env: string;
-  target_env?: string | null;
-  items: SkillAssetExportCreateItem[];
-};
-
-export type SkillAssetSkippedKbDoc = {
-  doc_id?: string | null;
-  title?: string | null;
-  file_name?: string | null;
-  reason?: string | null;
-  [key: string]: unknown;
-};
-
-export type SkillAssetExportManifestSkill = {
-  skill_id?: string | null;
-  skill_code?: string | null;
-  skill_version_id?: string | null;
-  version_label?: string | null;
-  snapshot_digest?: string | null;
-  asset_path?: string | null;
-  asset_skill_hash?: string | null;
-  method_package_hash?: string | null;
-  external_exposed?: boolean | null;
-  external_interface_exported?: boolean | null;
-  kb_docs?: unknown[];
-  skipped_kb_docs?: SkillAssetSkippedKbDoc[];
-  data_tables?: unknown[];
-  required?: boolean;
-  [key: string]: unknown;
-};
-
-export type SkillAssetExportManifest = {
-  schema_version?: string | null;
-  export_id?: string | null;
-  export_type?: SkillAssetExportType | string | null;
-  source_env?: string | null;
-  target_env?: string | null;
-  created_by?: string | null;
-  package_hash?: string | null;
-  skills?: SkillAssetExportManifestSkill[];
-  [key: string]: unknown;
-};
-
-export type SkillAssetExportSummary = {
-  file_count?: number;
-  total_size_bytes?: number;
-  skill_count?: number;
-  asset_skill_hashes?: Array<{
-    skill_code?: string | null;
-    version_label?: string | null;
-    asset_skill_hash?: string | null;
-  }>;
-  [key: string]: unknown;
-};
-
-export type SkillAssetExportDryRunSuccess = {
-  ok: true;
-  export_id: string;
-  manifest: SkillAssetExportManifest;
-  summary: SkillAssetExportSummary;
-};
-
-export type SkillAssetExportDryRunFailure = {
-  ok: false;
-  export_id: string;
-  error: string;
-};
-
-export type SkillAssetExportDryRunResult = SkillAssetExportDryRunSuccess | SkillAssetExportDryRunFailure;
-
-export type SkillAssetImportCreatePayload = {
-  manifest_path: string;
-  source_git_repo?: string | null;
-  source_git_commit_sha?: string | null;
-};
-
-export type SkillAssetImportedSkill = {
-  skill_id: string;
-  skill_version_id: string;
-  skill_code?: string | null;
-  skill_name?: string | null;
-  version_label?: string | null;
-  package_id?: string | null;
-  created_skill?: boolean;
-  asset_path?: string | null;
-  asset_skill_hash?: string | null;
-  method_package_hash?: string | null;
-  kb_docs?: unknown[];
-  data_tables?: unknown[];
-  external_interface?: unknown;
-  activation_warnings?: string[];
-  [key: string]: unknown;
-};
-
-export type SkillAssetDistributionReceipt = {
-  schema_version?: string | null;
-  command_id?: string | null;
-  import_id?: string | null;
-  distribution_scope?: "system" | string | null;
-  actor_user_id?: string | null;
-  package_hash?: string | null;
-  created_at?: string | null;
-  skills?: Array<Record<string, unknown>>;
-  [key: string]: unknown;
-};
-
-export type SkillAssetImportRunResult = {
-  schema_version?: string | null;
-  ok: true;
-  import_id: string;
-  source_export_id?: string | null;
-  source_git_repo?: string | null;
-  source_git_commit_sha?: string | null;
-  manifest_path?: string | null;
-  package_hash?: string | null;
-  activated?: boolean;
-  distributed?: boolean;
-  distribution_scope?: "system" | string | null;
-  distribution_receipts?: SkillAssetDistributionReceipt[];
-  skills?: SkillAssetImportedSkill[];
-  warnings?: string[];
-  [key: string]: unknown;
-};
-
 export type ContentAssetFamily =
   | "general_skill"
-  | "clinical_method_bundle"
   | "general_workflow_v2"
   | "uploaded_knowledge"
   | "distilled_knowledge";
@@ -1987,7 +1851,7 @@ export type CreateSkillPayload = {
   skill_code: string;
   skill_category: string;
   applicable_review_type: ReviewType;
-  execution_profile?: "medical_strict" | "general_flexible";
+  execution_profile?: "general_flexible";
   skill_scope?: SkillScope | null;
   capability_type?: string | null;
   skill_kind?: "prompt" | "package" | "workflow";
@@ -2109,21 +1973,6 @@ export type KbDocument = {
   latest_ingest_request_status?: string | null;
   latest_ingest_stage?: string | null;
   latest_ingest_failure_code?: string | null;
-};
-
-export type SandboxRunPayload = {
-  skill_version_id: string;
-  test_file_id: string;
-  kb_snapshot_id?: string;
-  run_mode: "quick" | "full";
-};
-
-export type SandboxRunResult = {
-  matched_rules: Record<string, unknown>[];
-  generated_findings: Record<string, unknown>[];
-  evidence_hits: Record<string, unknown>[];
-  warnings: string[];
-  hard_blockers: string[];
 };
 
 export type AuditItem = {
@@ -2734,93 +2583,6 @@ export function reviewTypeLabel(value: string): string {
 
 export type SkillProductSupportStatus = "supported" | "pilot" | "planned" | "missing";
 
-export type SkillPlatformProduct = {
-  product_id: string;
-  title: string;
-  description: string;
-  review_type: string;
-  method_type: string;
-  domain_variant?: string | null;
-  runtime_adapter: string;
-  skill_scope: "case" | "general" | string;
-  execution_profile: string;
-  facts_contract_preset?: string | null;
-  section_schema_preset?: string | null;
-  report_template_preset?: string | null;
-  accepts_file_types: string[];
-  needs_kb_docs: boolean;
-  needs_rule_assets: boolean;
-  generates_rule_assets: boolean;
-  uses_legacy_rule_reasoner: boolean;
-  needs_case_pdf: boolean;
-  support_status: SkillProductSupportStatus;
-  pilot_signoff_required: boolean;
-  canonical_creation_url: string;
-  missing_capabilities: string[];
-  available: boolean;
-  coming_soon: boolean;
-  capability_bundle: Record<string, unknown>;
-};
-
-export type SkillPlatformProductsResponse = {
-  items: SkillPlatformProduct[];
-  total: number;
-};
-
-export type SkillPlanDryRunRequest = {
-  intent?: string;
-  hint?: {
-    product_id: string;
-  };
-};
-
-export type SkillPlanConfirmationAnswers = Record<string, unknown>;
-
-export type SkillPlanConfirmationQuestion = {
-  id: string;
-  required: boolean;
-  answer_type: string;
-  question: string;
-};
-
-export type SkillCreationPlan = {
-  user_intent: string;
-  recommendation: {
-    product_id: string;
-    review_type: string;
-    method_type: string;
-    domain_variant?: string | null;
-    runtime_adapter: string;
-    confidence: number;
-    rationale: string;
-    suggested_capability_bundle: Record<string, unknown>;
-  };
-  confirmation_questions: SkillPlanConfirmationQuestion[];
-  unsupported_segments: Array<Record<string, unknown>>;
-  risk_level: "low" | "medium" | "high";
-  missing_capabilities: string[];
-  fallback_plan?: Record<string, unknown> | null;
-  plan_schema_version: string;
-};
-
-export type SkillPlanDryRunResponse = {
-  plan: SkillCreationPlan;
-};
-
-export type SkillPlatformCreateDraftRequest = {
-  intent?: string;
-  hint: {
-    product_id: string;
-  };
-  confirmation_answers?: SkillPlanConfirmationAnswers;
-};
-
-export type SkillPlatformCreateDraftResponse = {
-  skill_id: string;
-  skill_version_id: string;
-  plan: SkillCreationPlan;
-};
-
 function withQuery(path: string, query?: Record<string, string | number | undefined | null>): string {
   if (!query) {
     return path;
@@ -3372,16 +3134,6 @@ export async function uploadCaseFiles(files: File[]): Promise<string[]> {
   return data.file_ids;
 }
 
-export async function uploadSandboxFiles(files: File[]): Promise<string[]> {
-  const formData = new FormData();
-  for (const file of files) {
-    formData.append("files", file);
-  }
-  formData.append("upload_origin", "sandbox");
-  const data = await requestFormData<{ file_ids: string[] }>("/library/files/upload", formData, userHeaders());
-  return data.file_ids;
-}
-
 export async function uploadFiles(files: File[]): Promise<string[]> {
   return uploadCaseFiles(files);
 }
@@ -3630,46 +3382,6 @@ export async function listSkillRuns(query: ReviewQuery & { skill_id?: string; sk
   );
 }
 
-export async function getReviewDetail(runId: string): Promise<ReviewDetail> {
-  return requestJson<ReviewDetail>(`/skill-runs/${runId}/case-detail`);
-}
-
-export async function createSkillFromBlueprint(
-  payload: CreateSkillFromBlueprintPayload,
-): Promise<CreateSkillFromBlueprintResult> {
-  return requestJson<CreateSkillFromBlueprintResult>("/skills/from-blueprint", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function createSkillFromChatDraft(
-  payload: CreateSkillFromChatDraftPayload,
-): Promise<CreateSkillFromBlueprintResult> {
-  return requestJson<CreateSkillFromBlueprintResult>("/skills/from-chat-draft", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function createSkillFromDecisionTreeTemplate(
-  payload: CreateSkillFromDecisionTreeTemplatePayload,
-): Promise<CreateSkillFromBlueprintResult> {
-  return requestJson<CreateSkillFromBlueprintResult>("/skills/from-decision-tree-template", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function createSkillFromWeightedScoringTemplate(
-  payload: CreateSkillFromWeightedScoringTemplatePayload,
-): Promise<CreateSkillFromBlueprintResult> {
-  return requestJson<CreateSkillFromBlueprintResult>("/skills/from-weighted-scoring-template", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
 export async function saveDecisionTreeVersion(
   skillId: string,
   payload: SaveDecisionTreeVersionPayload,
@@ -3791,45 +3503,6 @@ export async function saveWeightedScoringVersion(
   });
 }
 
-export async function updateReviewArtifact(
-  artifactId: string,
-  contentJson: Record<string, unknown>,
-): Promise<CaseReviewArtifact> {
-  return requestJson<CaseReviewArtifact>(`/review-artifacts/${encodeURIComponent(artifactId)}`, {
-    method: "PATCH",
-    body: JSON.stringify({ content_json: contentJson }),
-  });
-}
-
-export async function confirmReviewArtifact(artifactId: string): Promise<CaseReviewArtifact> {
-  return requestJson<CaseReviewArtifact>(`/review-artifacts/${encodeURIComponent(artifactId)}/confirm`, {
-    method: "POST",
-    body: JSON.stringify({}),
-  });
-}
-
-export async function downloadReviewArtifactMarkdown(artifactId: string): Promise<Blob> {
-  const response = await fetch(
-    `${API_BASE}/review-artifacts/${encodeURIComponent(artifactId)}/export?format=md`,
-    { headers: userHeaders() },
-  );
-  if (!response.ok) {
-    throw new ApiRequestError(response.status, "下载失败，请稍后重试。");
-  }
-  return response.blob();
-}
-
-export async function getReviewCaseSkillRuns(
-  runId: string,
-  includeSuperseded = false,
-): Promise<CaseSkillRunsResponse> {
-  return requestJson<CaseSkillRunsResponse>(
-    withQuery(`/skill-runs/${runId}/case-skill-runs`, {
-      include_superseded: includeSuperseded ? "true" : undefined,
-    }),
-  );
-}
-
 export async function getCaseProcessingSummary(runId: string): Promise<CaseProcessingSummary> {
   return requestJson<CaseProcessingSummary>(`/skill-runs/${runId}/case-processing/summary`);
 }
@@ -3901,15 +3574,6 @@ export async function getCaseProcessingEvidence(
       page: query.page ?? 1,
       page_size: query.page_size ?? 20,
     }),
-  );
-}
-
-export async function getReviewKbEvidenceChunkPreview(
-  runId: string,
-  evidenceId: string,
-): Promise<ReviewKbEvidenceChunkPreview> {
-  return requestJson<ReviewKbEvidenceChunkPreview>(
-    `/skill-runs/${runId}/evidence-links/${evidenceId}/kb-chunk-preview`,
   );
 }
 
@@ -4257,27 +3921,6 @@ async function downloadKnowledgeSourceFile(url: string): Promise<void> {
   URL.revokeObjectURL(objectUrl);
 }
 
-export async function retryReview(runId: string, reason = "manual_retry"): Promise<CreateReviewResult> {
-  return requestJson<CreateReviewResult>(`/skill-runs/${runId}/retry`, {
-    method: "POST",
-    body: JSON.stringify({ reason })
-  });
-}
-
-export async function retryCaseSkillRun(
-  runId: string,
-  caseSkillRunId: string,
-  reason = "retry_failed_skill",
-): Promise<RetryCaseSkillRunResult> {
-  return requestJson<RetryCaseSkillRunResult>(
-    `/skill-runs/${runId}/case-skill-runs/${encodeURIComponent(caseSkillRunId)}/retry`,
-    {
-      method: "POST",
-      body: JSON.stringify({ reason })
-    },
-  );
-}
-
 export async function cancelSkillRun(
   runId: string,
 ): Promise<{ run_id: string; runner_scope: string; status: string; cancel_requested: boolean }> {
@@ -4294,15 +3937,6 @@ export async function cancelChatRun(
   });
 }
 
-export async function downloadReviewReport(runId: string, format: "pdf" | "markdown" | "doctor_markdown"): Promise<Blob> {
-  const response = await fetch(`${API_BASE}/skill-runs/${runId}/export?format=${format}`, {
-    headers: userHeaders(),
-  });
-  if (!response.ok) {
-    throw new ApiRequestError(response.status, "下载失败，请稍后重试。");
-  }
-  return response.blob();
-}
 
 export async function listSkills(filters?: {
   encounter_input?: boolean;
@@ -4394,28 +4028,6 @@ export async function deleteSkill(
   return requestJson(path, {
     method: "DELETE",
     headers: userHeaders(),
-  });
-}
-
-export async function listSkillPlatformProducts(): Promise<SkillPlatformProductsResponse> {
-  return requestJson<SkillPlatformProductsResponse>("/skill-platform/products");
-}
-
-export async function dryRunSkillPlatformPlan(
-  payload: SkillPlanDryRunRequest,
-): Promise<SkillPlanDryRunResponse> {
-  return requestJson<SkillPlanDryRunResponse>("/skill-platform/dry-run", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function createSkillPlatformDraft(
-  payload: SkillPlatformCreateDraftRequest,
-): Promise<SkillPlatformCreateDraftResponse> {
-  return requestJson<SkillPlatformCreateDraftResponse>("/skill-platform/drafts", {
-    method: "POST",
-    body: JSON.stringify(payload),
   });
 }
 
@@ -5341,18 +4953,6 @@ export async function getSkillResources(skillId: string, versionId?: string): Pr
   return requestJson<SkillResourcesResponse>(withQuery(`/skills/${encodeURIComponent(skillId)}/resources`, { version_id: versionId }));
 }
 
-export async function getSkillPackage(
-  packageId: string,
-  params?: { include_system?: boolean },
-): Promise<SkillPackage> {
-  return requestJson<SkillPackage>(
-    withQuery(`/skills/packages/${packageId}`, {
-      include_system:
-        typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
-    }),
-  );
-}
-
 export async function importLocalSkillPackage(
   files: File[],
   options?: { relative_paths?: string[] },
@@ -5727,76 +5327,7 @@ export type UpdateAdminExternalTenantPayload = {
   status?: "active" | "disabled" | string;
 };
 
-export type CaseReviewReportV1 = {
-  schema_version: "case_review_report/v1";
-  final_outcome?: string | null;
-  overall_risk_level?: string | null;
-  overall_summary?: string | null;
-  counts?: Record<string, unknown> | null;
-  actionable_findings?: Array<Record<string, unknown>>;
-  findings?: Array<Record<string, unknown>>;
-  artifacts?: Array<Record<string, unknown>>;
-  doctor_report?: {
-    headline?: string | null;
-    counts?: Record<string, unknown> | null;
-    items?: Array<Record<string, unknown>>;
-  } | null;
-};
-
-export type RecordFindingsFinding = {
-  finding_id?: string | null;
-  finding_status?: string | null;
-  dimension?: string | null;
-  rule_id?: string | null;
-  severity?: string | null;
-  title?: string | null;
-  summary?: string | null;
-  conclusion?: string | null;
-  trigger_reason?: string | null;
-  recommendation?: string | null;
-  action_recommendation?: string | null;
-  evidence?: Array<(Partial<EvidenceItem> & Record<string, unknown>) | Record<string, unknown>>;
-  error_code?: string | null;
-  error_message?: string | null;
-  [key: string]: unknown;
-};
-
-export type RecordFindingsRecord = {
-  record_id?: string | null;
-  row_index?: number | string | null;
-  prescription_no?: string | null;
-  patient_id?: string | null;
-  status?: string | null;
-  findings?: RecordFindingsFinding[];
-  error_code?: string | null;
-  error_message?: string | null;
-  retryable?: boolean | null;
-  [key: string]: unknown;
-};
-
-export type RecordFindingsReportV1 = {
-  schema_version?: string | null;
-  result_schema_version: "record_findings_v1";
-  task_id?: string | null;
-  job_id?: string | null;
-  user_id?: string | null;
-  status?: string | null;
-  progress?: number | null;
-  record_count?: number | null;
-  completed_count?: number | null;
-  failed_count?: number | null;
-  finding_count?: number | null;
-  records?: RecordFindingsRecord[];
-  error_code?: string | null;
-  error_message?: string | null;
-  retryable?: boolean | null;
-  updated_at?: string | null;
-  [key: string]: unknown;
-};
-
 export type ExternalRunResult =
-  | CaseReviewReportV1
-  | RecordFindingsReportV1
   | { schema_version: "unknown"; raw_unavailable: true }
   | { schema_version: "unversioned"; [key: string]: unknown }
   | { schema_version: string; [key: string]: unknown };
@@ -6093,16 +5624,6 @@ export async function updateDefaultAgentAutoSelect(
   return requestJson(
     `/skills/${skillId}/versions/${versionId}/default-agent-auto-select`,
     { method: "PATCH", body: JSON.stringify({ enabled }) },
-  );
-}
-
-export async function revalidateSkillVersion(
-  skillId: string,
-  versionId: string
-): Promise<{ runtime_status: string; runtime_error_text?: string }> {
-  return requestJson<{ runtime_status: string; runtime_error_text?: string }>(
-    `/skills/${skillId}/versions/${versionId}/revalidate`,
-    { method: "PUT" }
   );
 }
 
@@ -6897,29 +6418,6 @@ export async function bindExistingDoc(
   });
 }
 
-export async function createSandboxRun(payload: SandboxRunPayload): Promise<SandboxRunResult> {
-  return requestJson<SandboxRunResult>("/sandbox/runs", {
-    method: "POST",
-    body: JSON.stringify(payload)
-  });
-}
-
-export type LatestSandboxRun = {
-  sandbox_run_id: string;
-  skill_version_id: string;
-  test_file_id: string | null;
-  run_mode: string;
-  passed: boolean;
-  response: SandboxRunResult;
-  created_at: string;
-} | null;
-
-export async function getLatestSandboxRun(skillVersionId: string): Promise<LatestSandboxRun> {
-  return requestJson<LatestSandboxRun>(
-    `/sandbox/runs/latest?skill_version_id=${encodeURIComponent(skillVersionId)}`,
-  );
-}
-
 // ─── Skill Market ────────────────────────────────────────────────────
 
 export type MarketListing = {
@@ -7578,12 +7076,9 @@ export type FeatureFlags = {
   skill_market: boolean;
   general_engine: boolean;
   system_kb_tab: boolean;
-  product_registry_v1: boolean;
-  product_registry_llm_intent: boolean;
   product_shell_v1: boolean;
   agent_catalog_v1: boolean;
   execution_view_v1: boolean;
-  clinical_table_batch: boolean;
   launch_input_validator: boolean;
   launch_contract_v2_infer: boolean;
   selected_skill_snapshot_v1: boolean;
@@ -7606,12 +7101,9 @@ const DEFAULT_FLAGS: FeatureFlags = {
   skill_market: AUDITED_FLAG_DEFAULTS.skill_market as boolean,
   general_engine: AUDITED_FLAG_DEFAULTS.general_engine as boolean,
   system_kb_tab: AUDITED_FLAG_DEFAULTS.system_kb_tab as boolean,
-  product_registry_v1: AUDITED_FLAG_DEFAULTS.product_registry_v1 as boolean,
-  product_registry_llm_intent: AUDITED_FLAG_DEFAULTS.product_registry_llm_intent as boolean,
   product_shell_v1: AUDITED_FLAG_DEFAULTS.product_shell_v1 as boolean,
   agent_catalog_v1: AUDITED_FLAG_DEFAULTS.agent_catalog_v1 as boolean,
   execution_view_v1: AUDITED_FLAG_DEFAULTS.execution_view_v1 as boolean,
-  clinical_table_batch: AUDITED_FLAG_DEFAULTS.clinical_table_batch as boolean,
   launch_input_validator: AUDITED_FLAG_DEFAULTS.launch_input_validator as boolean,
   launch_contract_v2_infer: AUDITED_FLAG_DEFAULTS.launch_contract_v2_infer as boolean,
   selected_skill_snapshot_v1: AUDITED_FLAG_DEFAULTS.selected_skill_snapshot_v1 as boolean,
@@ -9799,16 +9291,6 @@ export async function changePassword(oldPassword: string, newPassword: string): 
 
 // ── Visibility (share/unshare) ───────────────────────────────────
 
-export async function setReviewVisibility(
-  runId: string,
-  visibility: string,
-): Promise<{ run_id: string; visibility_scope: string }> {
-  return requestJson(`/skill-runs/${runId}/visibility`, {
-    method: "PATCH",
-    body: JSON.stringify({ visibility_scope: visibility }),
-  });
-}
-
 export async function setSkillVisibility(
   skillId: string,
   visibility: string,
@@ -10259,12 +9741,6 @@ export async function updateDepartment(
 }
 
 // ── Phase 1: Review Approve ──────────────────────────────────────
-
-export async function approveReview(runId: string): Promise<{ run_id: string; approval_status: string }> {
-  return requestJson<{ run_id: string; approval_status: string }>(`/skill-runs/${runId}/approve`, {
-    method: "POST",
-  });
-}
 
 // ── Phase 1: KB Upload Approval Settings ─────────────────────────
 

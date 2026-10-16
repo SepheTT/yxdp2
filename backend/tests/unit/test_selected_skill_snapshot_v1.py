@@ -50,29 +50,6 @@ class SelectedSkillSnapshotV1Tests(unittest.TestCase):
 
 
 
-    @patch("backend.scripts.backfill_selected_skills_v0_to_v1.fetch_all")
-    def test_backfill_uses_exact_skill_version_when_present(self, mock_fetch_all):
-        from backend.scripts.backfill_selected_skills_v0_to_v1 import _snapshot_for_backfill
-
-        mock_fetch_all.return_value = [self._row(skill_version_id="sv-pinned")]
-        row = {
-            "run_id": "run-1",
-            "skill_ids_json": '["skill-1"]',
-            "selected_skills_json": json.dumps(
-                [
-                    {
-                        "skill_id": "skill-1",
-                        "skill_version_id": "sv-pinned",
-                    }
-                ]
-            ),
-        }
-
-        snapshot = _snapshot_for_backfill(MagicMock(), row)
-
-        self.assertEqual(snapshot[0]["skill_version_id"], "sv-pinned")
-        self.assertEqual(snapshot[0]["sequence_no"], 0)
-        self.assertEqual(snapshot[0]["snapshot_schema_version"], "v1")
 
 
 if __name__ == "__main__":

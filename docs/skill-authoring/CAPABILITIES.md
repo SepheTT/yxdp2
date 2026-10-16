@@ -19,7 +19,7 @@ uses a file path plus a symbol or stable text key, not a bare line number.
 ## Status Values
 
 - `observed_working`: a real bundle or path uses this today.
-- `runtime_supported_undemonstrated`: runtime code supports this, but PPI v2
+- `runtime_supported_undemonstrated`: runtime code supports this, but 通用工具技能
   does not demonstrate it or a real worked example is missing.
 - `future_needed`: the product needs this, but authoring cannot claim it today.
 - `out_of_scope`: deliberately not part of this authoring line.
@@ -57,7 +57,12 @@ uses a file path plus a symbol or stable text key, not a bare line number.
       "id": "sandbox_tools",
       "status": "observed_working",
       "recommendation": "current_default_with_caveat",
-      "tools": ["read_file", "write_file", "list_files", "execute_command"],
+      "tools": [
+        "read_file",
+        "write_file",
+        "list_files",
+        "execute_command"
+      ],
       "summary": "The four sandbox tools available to tool_runtime_v1 skills.",
       "anchors": [
         {
@@ -71,44 +76,11 @@ uses a file path plus a symbol or stable text key, not a bare line number.
       ]
     },
     {
-      "id": "ppi_bundle_local_assets",
-      "status": "observed_working",
-      "recommendation": "conditional",
-      "summary": "PPI v2 uses bundle-local scripts, references, and SQLite through execute_command.",
-      "caveat": "This is the only production-backed PPI KB path today. Use it for frozen/offline bundle assets or when a proven working PPI pattern matters, while documenting that it is a bundle-local workaround relative to the centralized evidence direction.",
-      "anchors": [
-        {
-          "file": "storage/skill-templates/ppi-single-agentic-v2/SKILL.md",
-          "symbol": "search-kb"
-        },
-        {
-          "file": "storage/skill-templates/ppi-single-agentic-v2/SKILL.md",
-          "symbol": "resolve-lead"
-        },
-        {
-          "file": "storage/skill-templates/ppi-single-agentic-v2/scripts/ppi_review_tools.py",
-          "symbol": "sub.add_parser(\"search-kb\")"
-        },
-        {
-          "file": "storage/skill-templates/ppi-single-agentic-v2/scripts/ppi_review_tools.py",
-          "symbol": "sub.add_parser(\"resolve-lead\")"
-        },
-        {
-          "file": "storage/skill-templates/ppi-single-agentic-v2/references/database_schema.md",
-          "symbol": "翻书工具"
-        }
-      ]
-    },
-    {
       "id": "required_check_command_coverage",
       "status": "observed_working",
       "recommendation": "current_default_with_caveat",
-      "summary": "PPI required checks observe command invocation coverage; they never mutate findings.",
+      "summary": "Runtime command coverage uses the declared required-check contract; it does not mutate findings.",
       "anchors": [
-        {
-          "file": "storage/skill-templates/ppi-single-agentic-v2/references/required_checks.json",
-          "symbol": "required_checks"
-        },
         {
           "file": "backend/app/services/tool_runtime/required_coverage.py",
           "symbol": "evaluate_required_coverage"
@@ -121,16 +93,8 @@ uses a file path plus a symbol or stable text key, not a bare line number.
       "recommendation": "architecture_preferred_needs_example",
       "host_tool": "search_skill_kb",
       "summary": "Host KB search for tool_runtime_v1, declared through tool_runtime_tools.",
-      "caveat": "Architecture-preferred platform-KB path. Stage 1 local smoke proved a real platform KB document, binding, search_skill_kb call, Evidence Token mint, and finalizer expansion. This is still not a production default, not a medical-correctness proof, not a weak-model proof, and not a global ECL retirement signal. PPI v2 still uses the bundle-local path.",
+      "caveat": "Architecture-preferred platform-KB path. Stage 1 local smoke proved a real platform KB document, binding, search_skill_kb call, Evidence Token mint, and finalizer expansion. This is still not a production default, not a medical-correctness proof, not a weak-model proof, and not a global ECL retirement signal.",
       "anchors": [
-        {
-          "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/skill.pkg.json",
-          "symbol": "\"tool_runtime_tools\": [\"search_skill_kb\"]"
-        },
-        {
-          "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/SKILL.md",
-          "symbol": "search_skill_kb"
-        },
         {
           "file": "backend/app/services/tool_runtime/tool_authority.py",
           "symbol": "SUPPORTED_TOOL_RUNTIME_HOST_TOOLS"
@@ -152,14 +116,6 @@ uses a file path plus a symbol or stable text key, not a bare line number.
       "summary": "Platform-authored evidence-token contract for final result.json evidence items.",
       "caveat": "Stage 1 local smoke proved token-only result evidence can be expanded by the platform finalizer into source_type, quote_text, doc_title, page_no, provenance.evidence_token_id, and retrieval metadata. This covers source provenance for tokenized result.json evidence only; production default status still requires a production-backed or skill-specific smoke.",
       "anchors": [
-        {
-          "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/SKILL.md",
-          "symbol": "evidence_token_id"
-        },
-        {
-          "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/references/output_contract.md",
-          "symbol": "token-only"
-        },
         {
           "file": "backend/app/services/tool_runtime/evidence_tokens.py",
           "symbol": "EvidenceTokenLedger"
@@ -253,58 +209,29 @@ uses a file path plus a symbol or stable text key, not a bare line number.
       "id": "table_or_view_query_tool_runtime_v1",
       "status": "future_needed",
       "recommendation": "n/a",
-      "summary": "Default/general runtime has table concepts, but this is not a tool_runtime_v1 authoring contract yet."
-    },
-    {
-      "id": "chart_qc_authoring_contract",
-      "status": "runtime_supported_undemonstrated",
-      "recommendation": "conditional",
-      "summary": "Chart-QC authoring should use clinical_method_bundle with section_schema, facts_contract, report_template, and clinical_case runtime adapter.",
-      "caveat": "This checkpoint documents the family boundary and code anchors; it does not publish a new Chart-QC skill or run real PHI.",
-      "anchors": [
-        {
-          "file": "docs/skill-authoring/CHART_QC_AUTHORING.md",
-          "symbol": "clinical_method_bundle"
-        },
-        {
-          "file": "backend/app/services/clinical_method_bundle_service.py",
-          "symbol": "build_clinical_method_bundle"
-        },
-        {
-          "file": "backend/app/services/clinical_method_bundle_service.py",
-          "symbol": "CLINICAL_CASE_RUNTIME_ADAPTER"
-        },
-        {
-          "file": "backend/scripts/create_bingli_zhikong_0508.py",
-          "symbol": "不沿用"
-        },
-        {
-          "file": "backend/scripts/generate_shandong_chart_qc_skill.py",
-          "symbol": "review_type=\"chart_qc_case_review\""
-        },
-        {
-          "file": "backend/app/services/skill_authoring_service.py",
-          "symbol": "load_facts_contract_preset"
-        }
-      ]
+      "summary": "Default/general runtime has table concepts, but this is not a tool_runtime_v1 authoring contract yet.",
+      "anchors": []
     },
     {
       "id": "case_facts_as_evidence",
       "status": "future_needed",
       "recommendation": "n/a",
-      "summary": "Case facts as evidence require Case Evidence Token or another platform-authored evidence mechanism."
+      "summary": "Case facts as evidence require Case Evidence Token or another platform-authored evidence mechanism.",
+      "anchors": []
     },
     {
       "id": "arbitrary_sql_for_agent",
       "status": "out_of_scope",
       "recommendation": "not_recommended",
-      "summary": "Do not expose arbitrary SQL to agent-authored skills."
+      "summary": "Do not expose arbitrary SQL to agent-authored skills.",
+      "anchors": []
     },
     {
       "id": "host_process_tools",
       "status": "out_of_scope",
       "recommendation": "not_recommended",
-      "summary": "HOST_PROCESS tools are deliberately not part of this authoring map."
+      "summary": "HOST_PROCESS tools are deliberately not part of this authoring map.",
+      "anchors": []
     },
     {
       "id": "ecl_retirement",

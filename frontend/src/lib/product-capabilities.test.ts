@@ -81,7 +81,6 @@ for (const [id, surface] of [
   ["agent_admin.studio", "header"],
   ["agent_admin.flow", "contextual"],
   ["agent_admin.assets", "header"],
-  ["agent_admin.capability_matrix", "header"],
   ["agent_admin.market", "header"],
   ["agent_admin.sandbox_settings", "management_directory"],
   ["knowledge.rule_assets", "header"],
@@ -105,10 +104,7 @@ for (const id of [
 ]) {
   assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === id)?.featureFlag, undefined, `${id} must stay unflagged`);
 }
-assert.equal(
-  PRODUCT_CAPABILITIES.find((entry) => entry.id === "agent_admin.capability_matrix")?.featureFlag,
-  "product_registry_v1",
-);
+assert.equal(PRODUCT_CAPABILITIES.some((entry) => entry.id === "agent_admin.capability_matrix"), false);
 assert.equal(getManagementCapabilities(member).some((entry) => entry.route === "/skill-platform/capabilities"), false);
 assert.deepEqual(
   PRODUCT_CAPABILITIES.filter((entry) => entry.showInPrimaryNav).map((entry) => entry.route).sort(),

@@ -40,7 +40,6 @@ export function agentInputSummary(contract?: LaunchContract | null): string {
 
 export function agentOutputSummary(item: AgentCatalogItem): string {
   const contract = item.launch_contract;
-  if (contract?.result_surface === "table_batch_report") return "批量点评报告";
   if (contract?.result_surface === "review_detail") return "点评详情与证据";
   if (contract?.result_surface === "artifact_preview") return "可预览结果与产物";
   if (contract?.result_surface === "chat_session") return "对话结果";
@@ -51,7 +50,6 @@ export function agentOutputSummary(item: AgentCatalogItem): string {
 export function agentUseModeLabel(contract?: LaunchContract | null): string {
   if (contract?.mode === "chat") return "对话";
   if (contract?.mode === "workspace") return "工作台";
-  if (contract?.result_surface === "table_batch_report") return "表格批量";
   return "任务";
 }
 

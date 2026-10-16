@@ -278,11 +278,11 @@ async function run() {
     gaps: [{ code: "coverage_incomplete", fact_ids: [], detail: "逐药检查未完整覆盖" }] };
   render(React.createElement(RunResultRenderer, { detail: { run_id: "ledger", status: "success", runner_scope: "general", events: [], analysis_result: { output_object: ledgerReport, patient_record_report: {} } } }));
   assert.ok(screen.getByRole("heading", { name: "逐药检查台账" }));
-  for (const name of ["未见可疑", "见问题", "未检查"]) assert.ok(screen.getByRole("table", { name }));
+  for (const name of ["见问题", "没查成"]) assert.ok(screen.getByRole("table", { name }));
   const missing = screen.getByRole("alert");
   assert.match(missing.textContent || "", /缺失合成药/);
   assert.ok(missing.classList.contains("text-red-600"));
-  assert.ok(missing.compareDocumentPosition(screen.getByRole("table", { name: "未见可疑" })) & Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(missing.compareDocumentPosition(screen.getByRole("table", { name: "见问题" })) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(screen.getByRole("link", { name: "见问题 I1" }).getAttribute("href"), "#patient-record-issue-I1");
   assert.ok(document.getElementById("patient-record-issue-I1"));
   assert.match(document.body.textContent || "", /模型填写的原文字段未核实/);

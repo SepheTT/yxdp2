@@ -96,11 +96,6 @@ class TestSkillStudioCompatibilityAdapter(unittest.TestCase):
         for forbidden in ("skill_id", "version_id", "creation_token", "activation_hint"):
             self.assertNotIn(forbidden, result)
 
-    def test_legacy_create_and_publish_body_is_fail_closed(self):
-        from app.api.v1.skill_studio import _execute_create_skill_legacy_disabled
-
-        with self.assertRaisesRegex(RuntimeError, "legacy_create_and_publish_disabled"):
-            _execute_create_skill_legacy_disabled({"skill_name": "x"})
 
 
 class TestSavedVersionPreviewSurface(unittest.TestCase):

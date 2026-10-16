@@ -26,19 +26,6 @@ class PublishGateError(ValueError):
     def legacy(self) -> str:
         if self.legacy_message:
             return self.legacy_message
-        if self.code == "audit_field_missing" and self.params.get("field"):
-            return f"audit_field_missing: {self.params['field']}"
-        if self.code == "audit_invariant_violation" and self.params.get("invariant"):
-            return f"audit_invariant_violation: {self.params['invariant']}"
-        if self.code == "canonical_contract_violation" and self.params.get("violation"):
-            return f"canonical_contract_violation: {self.params['violation']}"
-        if self.code == "clinical_table_batch_supported_package_invalid":
-            if self.params.get("subtype"):
-                return f"clinical_table_batch_supported_package_invalid:{self.params['subtype']}"
-            if self.params.get("codes"):
-                return f"clinical_table_batch_supported_package_invalid:{self.params['codes']}"
-        if self.code == "method_run_assertion_failed" and self.params.get("reasons"):
-            return f"method_run_assertion_failed:{self.params['reasons']}"
         return self.code
 
     def __str__(self) -> str:
@@ -47,38 +34,6 @@ class PublishGateError(ValueError):
 
 def parse_legacy_publish_gate_error(raw: str) -> PublishGateError:
     text = str(raw or "").strip()
-    if text.startswith("audit_field_missing:"):
-        return PublishGateError(
-            "audit_field_missing",
-            {"field": text.split(":", 1)[1].strip()},
-            legacy_message=text,
-        )
-    if text.startswith("audit_invariant_violation:"):
-        return PublishGateError(
-            "audit_invariant_violation",
-            {"invariant": text.split(":", 1)[1].strip()},
-            legacy_message=text,
-        )
-    if text.startswith("canonical_contract_violation:"):
-        return PublishGateError(
-            "canonical_contract_violation",
-            {"violation": text.split(":", 1)[1].strip()},
-            legacy_message=text,
-        )
-    if text.startswith("clinical_table_batch_supported_package_invalid:"):
-        suffix = text.split(":", 1)[1].strip()
-        params = {"subtype": suffix} if suffix == "schema" else {"codes": suffix}
-        return PublishGateError(
-            "clinical_table_batch_supported_package_invalid",
-            params,
-            legacy_message=text,
-        )
-    if text.startswith("method_run_assertion_failed:"):
-        return PublishGateError(
-            "method_run_assertion_failed",
-            {"reasons": text.split(":", 1)[1].strip() or "unknown"},
-            legacy_message=text,
-        )
     return PublishGateError(text or "publish_gate_error", legacy_message=text or "publish_gate_error")
 
 

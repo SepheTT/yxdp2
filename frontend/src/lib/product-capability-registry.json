@@ -1002,33 +1002,6 @@
       "backendPolicyRef": "authenticated_admin"
     },
     {
-      "id": "agent_admin.capability_matrix",
-      "label": "能力矩阵",
-      "description": "查看产品能力、运行时和创建入口映射",
-      "route": "/skill-platform/capabilities",
-      "sourceFile": "src/app/(admin)/skill-platform/capabilities/page.tsx",
-      "ownerDomain": "agent_admin",
-      "audience": [
-        "admin"
-      ],
-      "accessProfiles": [
-        "standard"
-      ],
-      "featureFlag": "product_registry_v1",
-      "featureFlagFailurePolicy": "disabled",
-      "searchableKeywords": [
-        "能力矩阵",
-        "Capability Matrix",
-        "产品能力"
-      ],
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
-      "managementGroup": "agent_admin",
-      "showInGlobalSearch": true,
-      "entrySurface": "header",
-      "backendPolicyRef": "admin_ui_member_read_api"
-    },
-    {
       "id": "agent_admin.market",
       "label": "市场管理",
       "description": "管理能力市场和上架状态",

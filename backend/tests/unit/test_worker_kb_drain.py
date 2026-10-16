@@ -154,18 +154,12 @@ class TestContentDeploymentReconcileSweep(unittest.IsolatedAsyncioTestCase):
 class TestReviewWorkerReaper(unittest.IsolatedAsyncioTestCase):
     @patch("app.worker.start_http_server")
     @patch("app.worker.asyncio.create_task")
-    @patch("app.worker._run_nl_authoring_ops_scan_once", return_value={"skipped": True})
     @patch("app.worker._run_sandbox_resource_janitor_once", return_value={"docker_available": True, "removed": 0, "failed": 0})
-    @patch("app.worker._run_cancelled_broadcast_reconcile_once", return_value=0)
-    @patch("app.worker._run_review_reaper_once", return_value=0)
     @patch("app.worker.get_settings")
     async def test_review_worker_startup_exposes_metrics_server(
         self,
         mock_get_settings,
-        _mock_reaper_once,
-        _mock_reconcile_once,
         _mock_sandbox_janitor_once,
-        _mock_ops_scan_once,
         mock_create_task,
         mock_start_http_server,
     ):
@@ -175,7 +169,6 @@ class TestReviewWorkerReaper(unittest.IsolatedAsyncioTestCase):
         reaper_task = AsyncMock()
         mock_create_task.return_value = reaper_task
         mock_get_settings.return_value.worker_metrics_port = 8011
-        mock_get_settings.return_value.review_run_reaper_interval_seconds = 60
         mock_get_settings.return_value.review_run_stale_running_minutes = 40
         mock_get_settings.return_value.review_run_stale_enqueue_minutes = 5
 
@@ -188,16 +181,10 @@ class TestReviewWorkerReaper(unittest.IsolatedAsyncioTestCase):
 
 
     @patch("app.worker.asyncio.create_task")
-    @patch("app.worker._run_nl_authoring_ops_scan_once", return_value={"skipped": True})
     @patch("app.worker._run_sandbox_resource_janitor_once", return_value={"docker_available": True, "removed": 0, "failed": 0})
-    @patch("app.worker._run_cancelled_broadcast_reconcile_once", return_value=0)
-    @patch("app.worker._run_review_reaper_once", return_value=2)
-    async def test_review_worker_startup_runs_janitor_and_starts_reaper(
+    async def test_worker_startup_runs_and_schedules_execution_sandbox_janitor(
         self,
-        _mock_reaper_once,
-        mock_reconcile_once,
         mock_sandbox_janitor_once,
-        mock_ops_scan_once,
         mock_create_task,
     ):
         from app.worker import _review_worker_startup
@@ -205,22 +192,17 @@ class TestReviewWorkerReaper(unittest.IsolatedAsyncioTestCase):
         ctx = {}
         reaper_task = AsyncMock()
         sandbox_task = AsyncMock()
-        ops_task = AsyncMock()
-        mock_create_task.side_effect = [reaper_task, sandbox_task, ops_task]
+        mock_create_task.return_value = sandbox_task
 
         await _review_worker_startup(ctx)
 
-        self.assertIs(ctx["review_reaper_task"], reaper_task)
         self.assertIs(ctx["sandbox_resource_janitor_task"], sandbox_task)
-        self.assertIs(ctx["nl_authoring_ops_task"], ops_task)
-        mock_reconcile_once.assert_called_once()
         mock_sandbox_janitor_once.assert_called_once()
-        mock_ops_scan_once.assert_called_once()
-        self.assertEqual(mock_create_task.call_count, 3)
+        self.assertEqual(mock_create_task.call_count, 1)
         for call in mock_create_task.call_args_list:
             call.args[0].close()
 
-    async def test_review_worker_shutdown_cancels_reaper_task(self):
+    async def test_worker_shutdown_cancels_execution_sandbox_janitor(self):
         from app.worker import _review_worker_shutdown
 
         class _DummyTask:
@@ -233,20 +215,14 @@ class TestReviewWorkerReaper(unittest.IsolatedAsyncioTestCase):
 
                 return _done().__await__()
 
-        reaper_task = _DummyTask()
         sandbox_task = _DummyTask()
-        ops_task = _DummyTask()
         ctx = {
-            "review_reaper_task": reaper_task,
             "sandbox_resource_janitor_task": sandbox_task,
-            "nl_authoring_ops_task": ops_task,
         }
 
         await _review_worker_shutdown(ctx)
 
-        reaper_task.cancel.assert_called_once()
         sandbox_task.cancel.assert_called_once()
-        ops_task.cancel.assert_called_once()
 
 
 

@@ -70,7 +70,6 @@ from app.services.local_skill_package_service import (
 )
 from app.services.remote_skill_package_service import stage_remote_skill_package
 from app.services.compatibility_scanner import MAX_BUNDLE_TOTAL_BYTES, MAX_SINGLE_FILE_BYTES
-from app.services.portable_method_package_export_service import export_portable_method_package
 from app.services.skill_resources_service import SkillResourcesError, get_skill_resources
 from app.services.workflow_service import list_available_skills_for_workflow
 from app.skill_runtime.archetypes import (
@@ -834,34 +833,6 @@ def export_skill(
     )
 
 
-@router.get("/{skill_id}/versions/{version_id}/portable-package")
-def export_portable_skill_package_item(
-    skill_id: str,
-    version_id: str,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("viewer")),
-):
-    from app.services.skill_service import get_skill_detail as _get_detail
-
-    skill = _get_detail(conn, skill_id)
-    if not skill:
-        raise HTTPException(status_code=404, detail="skill not found")
-    deny = check_skill_export(skill, current_user)
-    if deny:
-        raise HTTPException(status_code=403, detail=deny)
-    try:
-        result = export_portable_method_package(conn, skill_id=skill_id, version_id=version_id)
-    except ValueError as exc:
-        _raise_for_value_error(exc)
-    filename = f"{skill_id}_{version_id}.skill.zip"
-    return Response(
-        content=result.zip_bytes(),
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            "X-Portable-Package-Hash": result.package_hash,
-        },
-    )
 
 
 @router.get("/{skill_id}/resources")

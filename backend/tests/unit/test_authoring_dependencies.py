@@ -244,10 +244,10 @@ class HeaderTests(TestCase):
         self.assertEqual(r.validator_checks, ())
         self.assertEqual(r.comparisons[-1].model_information, info('肝肾功能'))
 
-    def test_existing_alias_only_suggests_confirmation(self):
+    def test_business_aliases_do_not_supply_platform_candidates(self):
         self.path.write_text('订单,处方编号\n')
         r = compare_dependencies(contract(required_columns=[{'key': 'prescription_id', 'label': '处方号'}]), self.read())
-        self.assertEqual((r.comparisons[0].status, r.comparisons[0].alias_candidates), ('missing', ('B',)))
+        self.assertEqual((r.comparisons[0].status, r.comparisons[0].alias_candidates), ('missing', ()))
 
     def test_dependency_hash_is_host_facts_not_model_suggestions(self):
         self.assertEqual(self.result('年龄').dependency_hash, self.result('肝肾功能').dependency_hash)

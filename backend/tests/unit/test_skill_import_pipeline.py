@@ -163,34 +163,7 @@ class SkillImportPipelineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish_version(object(), "skill-1", "version-1", None, user_id="author-1")
 
-    def test_validator_stroke_hard_gate(self) -> None:
-        from app.skills_runtime.validator import validate_compiled_skill
 
-        dsl = {
-            "rules": [
-                {"check": f"规则{idx}", "condition": "条件", "rule_type": "decision", "emits_finding": True}
-                for idx in range(7)
-            ],
-            "compile_meta": {"merge_coverage": 0.95},
-        }
-        result, messages = validate_compiled_skill(dsl, review_type="stroke_medication_review")
-
-        self.assertEqual(result, "error")
-        self.assertTrue(any("validation_error_decision_count" in msg for msg in messages))
-
-    def test_validate_skill_dsl_passes_review_type(self) -> None:
-        from app.tools.validate_skill_dsl import validate_skill_dsl
-
-        dsl = {
-            "rules": [
-                {"check": f"规则{idx}", "condition": "条件", "rule_type": "decision", "emits_finding": True}
-                for idx in range(7)
-            ],
-            "compile_meta": {"merge_coverage": 0.95},
-        }
-        result, messages = validate_skill_dsl(dsl, review_type="stroke_medication_review")
-        self.assertEqual(result, "error")
-        self.assertTrue(any("validation_error_decision_count" in msg for msg in messages))
 
     def test_validator_merge_coverage_thresholds(self) -> None:
         from app.skills_runtime.validator import validate_compiled_skill
@@ -261,39 +234,6 @@ class SkillImportPipelineTests(unittest.TestCase):
 
 
 
-    def test_medical_markdown_import_passes_skill_config_to_version(self) -> None:
-        from app.services import skill_service
-
-        captured_payload: dict = {}
-
-        def _capture_version(_conn, _skill_id, payload):
-            captured_payload.update(payload)
-            return "ver-1"
-
-        with (
-            patch.object(skill_service, "_create_skill_with_retry", return_value=("skill-1", "code-1")),
-            patch.object(skill_service, "create_skill_version", side_effect=_capture_version),
-            patch.object(skill_service, "compile_version", return_value={"validation_result": "pass", "validation_messages": []}),
-            patch.object(skill_service, "_write_import_source_file", return_value=("file-1", "/tmp/skill.md")),
-            patch.object(skill_service, "_create_auto_sandbox_run_for_import", return_value=True),
-        ):
-            skill_service._create_medical_skill(
-                object(),
-                "skill.md",
-                "# 用药分析\n\n若存在风险则提示。",
-                None,
-                {
-                    "skill_config": {
-                        "pipeline_plan_status": "valid",
-                        "pipeline_plan": {"steps": [{"step": "llm_reason"}]},
-                    },
-                    "applicable_review_type": "stroke_medication_review",
-                    "capability_type": "pharma_analysis",
-                },
-            )
-
-        self.assertEqual(captured_payload["skill_config"]["pipeline_plan_status"], "valid")
-        self.assertEqual(captured_payload["skill_config"]["pipeline_plan"]["steps"][0]["step"], "llm_reason")
 
     def test_general_markdown_import_rejects_chart_qc_auto_publish(self) -> None:
         from app.services import skill_service

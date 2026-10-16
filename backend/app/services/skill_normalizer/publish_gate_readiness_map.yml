@@ -6,26 +6,6 @@ default:
   fix_hint_zh: "请联系管理员处理此发布阻塞。"
 
 codes:
-  audit_field_missing:
-    severity: error
-    message_zh: "缺少发布审计字段：{field}"
-    fix_hint_zh: "重新编译该版本，确保 method_version / method_compile_hash / source doc 审计字段完整后再发布。"
-
-  audit_invariant_violation:
-    severity: error
-    message_zh: "发布审计链路不一致：{invariant}"
-    fix_hint_zh: "重新绑定来源文档并重新编译；若来源文档权限已变化，请由管理员复核。"
-
-  canonical_contract_violation:
-    severity: error
-    message_zh: "发布契约不符合规范：{violation}"
-    fix_hint_zh: "回到创建/编译流程，使用受支持的 ProductRegistry 产品入口重新生成版本。"
-
-  dryrun_not_approved:
-    severity: error
-    message_zh: "尚未通过发布前 dryrun。"
-    fix_hint_zh: "先运行 authoring dryrun 并完成审批，再重新发布。"
-
   rejected_completion_contract_invalid:
     severity: error
     message_zh: "完成契约不合法：{detail}"
@@ -35,33 +15,3 @@ codes:
     severity: error
     message_zh: "完成契约缺少可用的宿主校验器：{detail}"
     fix_hint_zh: "改用已有确定性宿主校验器的交付格式，或先接通该结构化族的 validator receipt，再重新发布。"
-
-  method_run_assertion_failed:
-    severity: error
-    message_zh: "dryrun 断言未通过：{reasons}"
-    fix_hint_zh: "打开 dryrun 报告，修复阻塞项后重新 dryrun 并审批。"
-
-  clinical_table_batch_supported_package_invalid:
-    severity: error
-    message_zh: "PPI 表格批量包校验失败：{legacy_message}"
-    fix_hint_zh: "重新生成 portable package v2，并确认 manifest、schema、hash 与包内容一致。"
-
-  clinical_table_batch_supported_fixture_approval_missing:
-    severity: error
-    message_zh: "PPI 表格批量缺少已审批 fixture dryrun。"
-    fix_hint_zh: "运行 PPI fixture dryrun，确认通过并审批后再发布。"
-
-  clinical_table_batch_supported_fixture_hash_mismatch:
-    severity: error
-    message_zh: "PPI fixture dryrun hash 与当前版本不一致。"
-    fix_hint_zh: "当前版本已变化；请重新运行并审批 fixture dryrun。"
-
-  clinical_table_batch_supported_rule_refs_missing:
-    severity: error
-    message_zh: "PPI 表格批量没有可发布的规则引用。"
-    fix_hint_zh: "确认 compiled_dsl_json 中存在 runtime_enabled 且 emits_finding 的规则。"
-
-  clinical_table_batch_supported_kb_source_mapping_missing:
-    severity: error
-    message_zh: "PPI 规则缺少 KB / 来源文件映射。"
-    fix_hint_zh: "补齐 rule_asset_sources 的 KB 或来源文件映射后再发布。"

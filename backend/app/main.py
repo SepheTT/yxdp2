@@ -25,8 +25,6 @@ from app.api.v1.kb import router as kb_router
 from app.api.v1.rule_assets import router as rule_assets_router
 from app.api.v1.skill_test import router as skill_test_router
 from app.api.v1.skill_runs import router as skill_runs_router
-from app.api.v1.sandbox import router as sandbox_router
-from app.api.v1.skill_normalizer import router as skill_normalizer_router
 from app.api.v1.skill_assets import router as skill_assets_router
 from app.api.v1.llm_registry import router as llm_registry_router
 from app.api.v1.settings import router as settings_router
@@ -522,7 +520,6 @@ app.include_router(label_library_router, prefix=settings.api_prefix)
 from app.api.v1.vocabulary import router as vocabulary_router
 app.include_router(vocabulary_router, prefix=settings.api_prefix)
 app.include_router(patient_records_router, prefix=settings.api_prefix)
-app.include_router(sandbox_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(offline_delivery_status_router, prefix=settings.api_prefix)
 app.include_router(external_api_readiness_router, prefix=settings.api_prefix)
@@ -532,7 +529,6 @@ app.include_router(internal_agent_runtime_router)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(general_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_runs_router, prefix=settings.api_prefix)
-app.include_router(skill_normalizer_router, prefix=settings.api_prefix)
 app.include_router(skill_assets_router, prefix=settings.api_prefix)
 if settings.feature_scheduler:
     app.include_router(scheduled_tasks_router, prefix=settings.api_prefix)
@@ -546,8 +542,6 @@ app.include_router(skill_run_router, prefix=settings.api_prefix)
 from app.api.v1.features import router as features_router
 app.include_router(features_router, prefix=settings.api_prefix)
 
-from app.api.v1.skill_platform import router as skill_platform_router
-app.include_router(skill_platform_router, prefix=settings.api_prefix)
 
 # Managed external connections belong to the platform administration surface,
 # not to Skill Studio: a published Skill or Workflow must still resolve its

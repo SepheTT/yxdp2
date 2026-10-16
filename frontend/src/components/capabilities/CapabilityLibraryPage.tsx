@@ -104,7 +104,7 @@ const ACTION_LABELS: Record<LifecycleAction, { title: string; verb: string }> = 
   uninstall: { title: "卸载能力", verb: "卸载" },
 };
 
-const CAPABILITY_MANAGEMENT_SECTIONS: { label: string; items: { label: string; href: string; flag?: "product_registry_v1" }[] }[] = [
+const CAPABILITY_MANAGEMENT_SECTIONS: { label: string; items: { label: string; href: string;  }[] }[] = [
   {
     label: "管理与交付",
     items: [
@@ -117,19 +117,18 @@ const CAPABILITY_MANAGEMENT_SECTIONS: { label: string; items: { label: string; h
     label: "诊断与高级治理",
     items: [
       { label: "曝光诊断", href: "/skills/agent-exposure" },
-      { label: "能力矩阵", href: "/skill-platform/capabilities", flag: "product_registry_v1" },
     ],
   },
 ];
 
-export function CapabilityManagementToolsMenu({ role, productRegistryEnabled }: { role?: string; productRegistryEnabled: boolean }) {
+export function CapabilityManagementToolsMenu({ role }: { role?: string }) {
   if (role !== "admin") return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild><Button variant="outline" aria-label="能力管理工具"><Wrench className="size-4" />能力管理工具</Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end" aria-label="能力管理工具菜单">
         {CAPABILITY_MANAGEMENT_SECTIONS.map((section, index) => {
-          const items = section.items.filter((item) => item.flag !== "product_registry_v1" || productRegistryEnabled);
+          const items = section.items;
           if (items.length === 0) return null;
           return (
             <Fragment key={section.label}>
@@ -332,7 +331,7 @@ export function CapabilityLibraryPage(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const [flags, setFlags] = useState({ skill_studio: false, product_registry_v1: false });
+  const [flags, setFlags] = useState({ skill_studio: false });
   const [pendingOp, setPendingOp] = useState<PendingLifecycleOp | null>(null);
   const [executing, setExecuting] = useState(false);
   const isAdmin = user?.role === "admin";
@@ -343,7 +342,7 @@ export function CapabilityLibraryPage(): JSX.Element {
   useEffect(() => {
     let active = true;
     void getFeatureFlagsResult().then((response) => {
-      if (active) setFlags({ skill_studio: response.flags.skill_studio, product_registry_v1: response.flags.product_registry_v1 });
+      if (active) setFlags({ skill_studio: response.flags.skill_studio });
     }).catch(() => undefined);
     return () => { active = false; };
   }, []);
@@ -423,7 +422,7 @@ export function CapabilityLibraryPage(): JSX.Element {
         <section className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div><h1 className="text-page-title">{title}</h1><p className="mt-2 text-sm text-muted-foreground">统一查看你能使用或继续编辑的 Skill 与 Workflow。</p></div>
           <div className="flex flex-wrap gap-2">
-            <CapabilityManagementToolsMenu role={user?.role} productRegistryEnabled={flags.product_registry_v1} />
+            <CapabilityManagementToolsMenu role={user?.role} />
             {canCreate && flags.skill_studio ? <>
               <Button asChild><Link href={withStudioReturnTo("/skill-studio/create", returnTo)}>创建能力</Link></Button>
               <Button asChild variant="outline"><Link href="/skill-studio">进入创作中心<ArrowRight className="size-4" /></Link></Button>

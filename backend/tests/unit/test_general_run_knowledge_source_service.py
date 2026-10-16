@@ -732,9 +732,7 @@ class SkillRunsKnowledgeSourceMirrorTest(unittest.TestCase):
             "resolve_review_kb_evidence_chunk",
             "record_review_document_access",
         ):
-            patcher = patch.object(skill_runs_api, target, _review_tripwire(target))
-            patcher.start()
-            self.addCleanup(patcher.stop)
+            self.assertFalse(hasattr(skill_runs_api, target), "retired review source resolver must be absent")
 
     def _patch_resolver(self, *, returns=None, raises: str | None = None):
         """Patch the one resolver both routes call, recording its kwargs."""

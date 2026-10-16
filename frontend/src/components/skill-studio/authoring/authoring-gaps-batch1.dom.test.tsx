@@ -33,7 +33,6 @@ const {default: EnhancedFilePicker}=require('@/components/skill-editor/EnhancedF
 const {default: FileBindingPicker}=require('@/components/skill-editor/FileBindingPicker');
 const {SkillBriefEditor}=require('./SkillBriefEditor');
 const {AuthoringSessionPanel}=require('./AuthoringSessionPanel');
-const {AuthoringTableBatchNotice}=require('@/components/skill-editor/AuthoringTableBatchNotice');
 const {draftBriefExamples}=require('./skill-brief-examples');
 
 async function main() {
@@ -59,10 +58,7 @@ async function main() {
   fireEvent.change(view.getByLabelText('单对象审核者'),{target:{value:''}});
   assert.equal(changed?.batch_child,null);
   cleanup();
-  const pending=render(<AuthoringTableBatchNotice metadata={{table_batch_intent:{}}} />);
-  assert.match(pending.container.textContent ?? '', /先试跑、核对并发布/);cleanup();
-  const ready=render(<AuthoringTableBatchNotice metadata={{table_batch_intent:{},table_batch_entry:{editor_url:'/skill-studio/flow/batch?version_id=exact'}}} />);
-  assert.equal(ready.getByRole('link').getAttribute('href'),'/skill-studio/flow/batch?version_id=exact');cleanup();
+
   const panel=render(<AuthoringSessionPanel session={{session_id:'s',request_id:'r',object_type:'skill',operation:'create',
     state:'applied_unpublished',revision:1,current:{},can_undo:false,validation:{blocking:[]},conversation:[],
     authoring_route_ready:true,runtime_model_ready:true,resources:[],available_resources:[],resource_mode:'editable',

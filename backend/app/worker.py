@@ -173,30 +173,8 @@ async def _sandbox_resource_janitor_loop(ctx: dict[str, Any]) -> None:
             logger.exception("sandbox resource janitor loop failed")
 
 
-def _run_nl_authoring_ops_scan_once() -> dict[str, Any]:
-    from app.services.skill_normalizer.ops_scan import run_nl_authoring_ops_scan
-
-    return run_nl_authoring_ops_scan()
 
 
-async def _nl_authoring_ops_loop(ctx: dict[str, Any]) -> None:
-    settings = get_settings()
-    interval = max(300, int(settings.nl_authoring_alert_scan_interval_seconds))
-    while True:
-        await asyncio.sleep(interval)
-        try:
-            loop = asyncio.get_running_loop()
-            result = await loop.run_in_executor(None, _run_nl_authoring_ops_scan_once)
-            if not result.get("skipped"):
-                logger.info(
-                    "nl-authoring ops scan: created=%s reminders=%s",
-                    result.get("total_created", 0),
-                    result.get("total_reminders", 0),
-                )
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("nl-authoring ops scan loop failed")
 
 
 async def _warm_review_worker_reranker(ctx: dict[str, Any], settings: Any) -> None:
@@ -263,21 +241,13 @@ async def _review_worker_startup(ctx: dict[str, Any]) -> None:
                 sandbox_result.get("removed"),
                 sandbox_result.get("failed"),
             )
-        ops_result = _run_nl_authoring_ops_scan_once()
-        if not ops_result.get("skipped"):
-            logger.info(
-                "nl-authoring startup ops scan: created=%s reminders=%s",
-                ops_result.get("total_created", 0),
-                ops_result.get("total_reminders", 0),
-            )
     except Exception:
         logger.exception("review-worker startup cleanup failed")
     ctx["sandbox_resource_janitor_task"] = asyncio.create_task(_sandbox_resource_janitor_loop(ctx))
-    ctx["nl_authoring_ops_task"] = asyncio.create_task(_nl_authoring_ops_loop(ctx))
 
 
 async def _review_worker_shutdown(ctx: dict[str, Any]) -> None:
-    for key in ("sandbox_resource_janitor_task", "nl_authoring_ops_task"):
+    for key in ("sandbox_resource_janitor_task",):
         task = ctx.get(key)
         if task is None:
             continue

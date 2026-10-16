@@ -82,7 +82,7 @@ export function capabilityOutputLine(item: SkillCardCopySource): string {
   if (surface === "workspace_editor") {
     return "产出：可继续编辑的内容";
   }
-  if (surface === "artifact_preview" || surface === "table_batch_report") {
+  if (surface === "artifact_preview") {
     return "产出：可预览或下载的结果文件";
   }
   if (surface === "review_detail") {

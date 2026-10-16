@@ -18,7 +18,6 @@ from app.core.storage import (
     resolve_legacy_stored_path,
 )
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
-from app.services.clinical_method_bundle_service import normalize_reasoning_schema_execution_mode
 from app.services.skill_config_service import (
     infer_skill_scope,
     normalize_capability_type,
@@ -1220,51 +1219,6 @@ def _write_import_source_file(conn, *, file_name: str, markdown_text: str) -> tu
     return file_id, str(stored_path)
 
 
-def _create_auto_sandbox_run_for_import(
-    conn,
-    *,
-    skill_version_id: str,
-    test_file_id: str,
-    validation_result: str,
-    validation_messages: list[str],
-    rule_templates: list[dict],
-) -> bool:
-    passed = bool(validation_result in {"pass", "warn"} and len(rule_templates) > 0)
-    response = {
-        "matched_rules": [
-            {
-                "rule_id": str(item.get("id") or f"md_rule_{idx + 1}"),
-                "finding_type": "to_verify",
-                "risk_level": "medium",
-                "trigger_conditions": [str(item.get("condition") or "")[:180]],
-            }
-            for idx, item in enumerate(rule_templates[:8])
-        ],
-        "generated_findings": [],
-        "evidence_hits": [],
-        "warnings": list(dict.fromkeys(["auto_sandbox_from_markdown_import"] + list(validation_messages or []))),
-        "hard_blockers": [] if passed else ["markdown_import_rule_templates_empty_or_invalid"],
-    }
-    execute(
-        conn,
-        """
-        INSERT INTO sandbox_runs(
-          sandbox_run_id, skill_version_id, test_file_id, kb_snapshot_id,
-          run_mode, passed, response_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            str(uuid.uuid4()),
-            skill_version_id,
-            test_file_id,
-            "kb_snapshot_current",
-            "quick",
-            1 if passed else 0,
-            dumps_json(response),
-            utc_now_iso(),
-        ),
-    )
-    return passed
 
 
 def _hydrate_version(row: dict, *, conn=None) -> dict:
@@ -1362,18 +1316,6 @@ def _hydrate_version(row: dict, *, conn=None) -> dict:
     )
     item["default_agent_auto_select_eligible"] = bool(auto_select["eligible"])
     item["default_agent_auto_select_reason"] = auto_select["reason"]
-    catalog_id = str(item.get("catalog_id") or "").strip()
-    if catalog_id and not catalog_id.startswith("__"):
-        try:
-            from app.services.skill_normalizer.chart_qc_catalog_library import load_catalog_detail
-
-            item["chart_qc_catalog"] = load_catalog_detail(catalog_id)
-        except Exception as exc:
-            item["chart_qc_catalog"] = {
-                "catalog_id": catalog_id,
-                "error": str(exc),
-                "rules": [],
-            }
     return item
 
 
@@ -1972,7 +1914,6 @@ def create_skill_version(
     if not skill_row:
         raise ValueError("skill not found")
 
-    # Enforce: medical_strict cannot use advanced runtime modes
     runtime_mode = payload.get("runtime_mode", "default")
     if runtime_mode not in ("default", "deep_agent", "workflow"):
         raise ValueError("invalid runtime_mode: must be 'default', 'deep_agent', or 'workflow'")
@@ -2162,11 +2103,6 @@ def create_skill_version(
     facts_contract = resolved_authoring_bundle.get("facts_contract")
     report_template = resolved_authoring_bundle.get("report_template")
     authoring_meta = resolved_authoring_bundle.get("authoring_meta")
-    reasoning_schema = normalize_reasoning_schema_execution_mode(
-        reasoning_schema,
-        authoring_bundle=resolved_authoring_bundle,
-        validate_deterministic_policy=True,
-    )
     authoring_bundle = payload.get("authoring_bundle")
     if authoring_bundle is None:
         authoring_bundle = {
@@ -3178,8 +3114,10 @@ def _should_warn_missing_kb_bindings(skill_row: dict | None, version: dict | Non
     version = version or {}
     if (skill_row.get("execution_profile") or "") != "general_flexible":
         return True
-    return True
-    return True
+    if version.get("runtime_mode") != "deep_agent":
+        return True
+    if version.get("execution_protocol") != "tool_runtime_v1":
+        return True
 
     raw_tools = version.get("tool_runtime_tools_json")
     if raw_tools in (None, "", {}, []):
@@ -3372,46 +3310,7 @@ def publish_version(
         prefetched_skill=skill_row,
         prefetched_version=version,
     )
-    if readiness.kind == "sandbox_required" and not readiness.approved:
-        sandbox = None if readiness.source_run_id is None else {"sandbox_run_id": readiness.source_run_id}
-        if sandbox is None:
-            input_schema = loads_json(version.get("input_schema_json"), {})
-            source = str(input_schema.get("source") or "").strip().lower()
-            if source == "markdown_import":
-                clinical_intent = str(version.get("clinical_intent") or "").strip()
-                rule_templates = loads_json(version.get("rule_templates_json"), [])
-                auto_text = "\n".join(
-                    [
-                        "# auto sandbox from markdown import",
-                        clinical_intent[:1200] if clinical_intent else "",
-                        *[str((item or {}).get("condition") or "") for item in (rule_templates or [])[:12]],
-                    ]
-                ).strip()
-                test_file_id, _ = _write_import_source_file(
-                    conn,
-                    file_name="auto_sandbox_from_markdown.md",
-                    markdown_text=auto_text or "auto sandbox from markdown import",
-                )
-                _create_auto_sandbox_run_for_import(
-                    conn,
-                    skill_version_id=version_id,
-                    test_file_id=test_file_id,
-                    validation_result=str(version.get("validation_result") or ""),
-                    validation_messages=[],
-                    rule_templates=rule_templates if isinstance(rule_templates, list) else [],
-                )
-                readiness = resolve_publish_readiness(
-                    conn,
-                    skill_id,
-                    version_id,
-                    prefetched_skill=skill_row,
-                    prefetched_version=version,
-                )
-        if not readiness.approved:
-            raise ValueError("latest sandbox run must pass before publish")
-    elif readiness.kind == "dryrun_required" and not readiness.approved:
-        raise ValueError("dryrun_not_approved")
-    elif not readiness.approved:
+    if not readiness.approved:
         raise ValueError(readiness.reason or "publish_readiness_not_approved")
 
     if (
@@ -3832,6 +3731,8 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
         raise ValueError("cannot publish incompatible version")
 
     # Validation 3: deep_agent readiness
+    if version.get("runtime_mode") == "deep_agent" and version.get("runtime_status") != "ready":
+        raise ValueError("deep_agent version must have runtime_status='ready'")
 
     # Validation 4: bundle readiness
     if version.get("bundle_status") is not None:

@@ -31,7 +31,6 @@ class SkillMdParseResult:
     full_content: str                   # complete original text (for storage)
     overrides: dict[str, Any]           # mapped parameters for create_skill_from_markdown
     is_pharma_skill: bool
-    pipeline: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -106,20 +105,8 @@ def parse_skill_md(raw: str) -> SkillMdParseResult:
         if value:
             overrides[key] = value
 
-    pipeline = _normalize_pipeline(frontmatter.get("pipeline"))
-    if pipeline:
-        skill_config = dict(overrides.get("skill_config") or {})
-        skill_config["pipeline"] = pipeline
-        effective_capability = capability_type or _str_field(frontmatter, "capability")
-        if effective_capability:
-            from app.skills_runtime.pipeline_plan import compile_pipeline_plan, pipeline_plan_to_dict
-
-            plan = compile_pipeline_plan(pipeline, capability_type=effective_capability)
-            skill_config["pipeline_plan"] = pipeline_plan_to_dict(plan)
-            skill_config["pipeline_plan_status"] = "valid" if plan.is_valid else "invalid"
-            warnings.extend(plan.errors)
-            warnings.extend(plan.warnings)
-        overrides["skill_config"] = skill_config
+    if frontmatter.get("pipeline"):
+        raise ValueError("declarative pipeline is no longer supported; use general_workflow_v2")
 
     # Review type
     review_type = (
@@ -163,7 +150,6 @@ def parse_skill_md(raw: str) -> SkillMdParseResult:
         full_content=raw,
         overrides=overrides,
         is_pharma_skill=is_pharma,
-        pipeline=pipeline,
         warnings=warnings,
     )
 
@@ -192,45 +178,6 @@ def _str_field(meta: dict, key: str) -> str:
     return str(val).strip()
 
 
-def _normalize_pipeline(raw: Any) -> list[dict[str, Any]]:
-    if not isinstance(raw, list):
-        return []
-    normalized: list[dict[str, Any]] = []
-    for index, item in enumerate(raw):
-        if isinstance(item, str):
-            step = item.strip()
-            config: dict[str, Any] = {}
-        elif isinstance(item, dict):
-            if "step" in item:
-                step = str(item.get("step") or "").strip()
-                config = {
-                    str(key): value
-                    for key, value in item.items()
-                    if str(key) not in {"step", "name"}
-                }
-            elif len(item) == 1:
-                step, value = next(iter(item.items()))
-                step = str(step or "").strip()
-                config = value if isinstance(value, dict) else {"value": value}
-            else:
-                step = str(item.get("name") or "").strip()
-                config = {
-                    str(key): value
-                    for key, value in item.items()
-                    if str(key) != "name"
-                }
-        else:
-            continue
-        if not step:
-            continue
-        normalized.append(
-            {
-                "step": step[:120],
-                "sequence_no": index,
-                "config": config,
-            }
-        )
-    return normalized
 
 
 def _infer_profile(frontmatter: dict) -> tuple[bool, str]:

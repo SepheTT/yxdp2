@@ -6,7 +6,6 @@ from pathlib import Path
 
 from app.core.database import get_conn
 from app.services.knowledge_item_service import (
-    build_ppi_clopidogrel_state,
     import_v3a0_fixtures_to_db,
     load_json,
     project_db_ddi_item_to_asset,

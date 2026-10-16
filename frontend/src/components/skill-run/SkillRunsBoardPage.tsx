@@ -27,9 +27,7 @@ import {
   type RunStatus,
   REVIEW_TYPE_OPTIONS,
   cancelSkillRun,
-  downloadReviewReport,
   listSkillRuns,
-  retryReview,
   reviewTypeLabel,
   getFeatureFlagsResult,
 } from "@/lib/api";
@@ -187,11 +185,9 @@ function SortHeaderButton({
 
 function ReviewTypeBadges({
   record,
-  isCaseRun,
   isTableBatchPilot,
 }: {
   record: ReviewListItem;
-  isCaseRun: boolean;
   isTableBatchPilot: boolean;
 }) {
   return (
@@ -203,7 +199,7 @@ function ReviewTypeBadges({
           </Badge>
         ))
       ) : (
-        <Badge variant="outline">{isCaseRun ? "未标注类型" : "通用运行"}</Badge>
+        <Badge variant="outline">{"通用运行"}</Badge>
       )}
       {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
     </div>
@@ -212,25 +208,17 @@ function ReviewTypeBadges({
 
 function RunActionsMenu({
   record,
-  isCaseRun,
-  canRetry,
   canCancel,
   onView,
-  onDownload,
-  onRetry,
   onCancel,
 }: {
   record: ReviewListItem;
-  isCaseRun: boolean;
-  canRetry: boolean;
   canCancel: boolean;
   onView: () => void;
-  onDownload: (runId: string, format: "markdown" | "pdf" | "doctor_markdown") => void;
-  onRetry: (runId: string) => void;
   onCancel: (runId: string) => void;
 }) {
   const cancelRequested = record.status === "cancel_requested";
-  if (!isCaseRun && !canRetry && !canCancel) return null;
+  if (!canCancel) return null;
 
   return (
     <DropdownMenu>
@@ -249,25 +237,10 @@ function RunActionsMenu({
           <Search className="size-4" />
           查看详情
         </DropdownMenuItem>
-        {isCaseRun ? <DropdownMenuSeparator /> : null}
-        {isCaseRun ? (
-          <DropdownMenuItem onSelect={() => onDownload(record.run_id, "markdown")}>
-            <Download className="size-4" />
-            导出摘要 MD
-          </DropdownMenuItem>
-        ) : null}
-        {isCaseRun ? (
-          <DropdownMenuItem onSelect={() => onDownload(record.run_id, "doctor_markdown")}>
-            <FileText className="size-4" />
-            导出完整报告
-          </DropdownMenuItem>
-        ) : null}
-        {canRetry ? (
-          <DropdownMenuItem onSelect={() => onRetry(record.run_id)}>
-            <RotateCcw className="size-4" />
-            重跑
-          </DropdownMenuItem>
-        ) : null}
+        {null}
+        {null}
+        {null}
+        {null}
         {canCancel ? (
           <DropdownMenuItem
             disabled={cancelRequested}
@@ -327,25 +300,6 @@ export function SkillRunsBoardPage(): JSX.Element {
     }
   }
 
-  async function onRetry(runId: string): Promise<void> {
-    try {
-      const result = await retryReview(runId);
-      if (result.run_id) {
-        toast.success("重跑已创建", {
-          action: {
-            label: "查看新运行",
-            onClick: () => router.push(skillRunDetailHref(result.run_id, window.location.pathname + window.location.search)),
-          },
-        });
-      } else {
-        toast.success("重跑已创建");
-      }
-      await load();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "重跑失败");
-    }
-  }
-
   async function onCancel(runId: string): Promise<void> {
     try {
       const result = await cancelSkillRun(runId);
@@ -353,31 +307,6 @@ export function SkillRunsBoardPage(): JSX.Element {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "取消失败");
-    }
-  }
-
-  async function onDownload(
-    runId: string,
-    format: "markdown" | "pdf" | "doctor_markdown",
-  ): Promise<void> {
-    try {
-      const blob = await downloadReviewReport(runId, format);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      if (format === "pdf") {
-        anchor.download = `${runId}.pdf`;
-      } else if (format === "doctor_markdown") {
-        anchor.download = `${runId}.doctor.md`;
-      } else {
-        anchor.download = `${runId}.md`;
-      }
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "导出失败");
     }
   }
 
@@ -586,11 +515,8 @@ export function SkillRunsBoardPage(): JSX.Element {
 
                 <div className="grid gap-3 px-[16px] py-[12px] md:hidden">
                   {visibleItems.map((record) => {
-                    const isCaseRun = record.runner_scope !== "general";
                     const displayTitle = getSkillRunDisplayTitle(record);
                     const displaySubtitle = getSkillRunDisplaySubtitle(record);
-                    const canRetry =
-                      isCaseRun && canExecuteOwnedRun(authUser, record.operator);
                     const canCancel =
                       canExecuteOwnedRun(authUser, record.operator) &&
                       isCancellableSkillRunStatus(record.status);
@@ -621,12 +547,8 @@ export function SkillRunsBoardPage(): JSX.Element {
                           </div>
                           <RunActionsMenu
                             record={record}
-                            isCaseRun={isCaseRun}
-                            canRetry={canRetry}
                             canCancel={canCancel}
                             onView={() => router.push(skillRunDetailHref(record.run_id, window.location.pathname + window.location.search))}
-                            onDownload={(runId, format) => void onDownload(runId, format)}
-                            onRetry={(runId) => void onRetry(runId)}
                             onCancel={(runId) => void onCancel(runId)}
                           />
                         </div>
@@ -634,7 +556,6 @@ export function SkillRunsBoardPage(): JSX.Element {
                         <div className="mt-3 space-y-2">
                           <ReviewTypeBadges
                             record={record}
-                            isCaseRun={isCaseRun}
                             isTableBatchPilot={isTableBatchPilot}
                           />
                           <div className="grid grid-cols-1 gap-2 text-xs text-muted-foreground">
@@ -654,15 +575,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                           <Button size="sm" className="flex-1" asChild>
                             <Link href={skillRunDetailHref(record.run_id, window.location.pathname + window.location.search)}>查看详情</Link>
                           </Button>
-                          {isCaseRun ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => void onDownload(record.run_id, "markdown")}
-                            >
-                              导出
-                            </Button>
-                          ) : null}
+                          {null}
                         </div>
                       </article>
                     );
@@ -705,11 +618,8 @@ export function SkillRunsBoardPage(): JSX.Element {
                     </TableHeader>
                     <TableBody>
                       {visibleItems.map((record) => {
-                        const isCaseRun = record.runner_scope !== "general";
                         const displayTitle = getSkillRunDisplayTitle(record);
                         const displaySubtitle = getSkillRunDisplaySubtitle(record);
-                        const canRetry =
-                          isCaseRun && canExecuteOwnedRun(authUser, record.operator);
                         const canCancel =
                           canExecuteOwnedRun(authUser, record.operator) &&
                           isCancellableSkillRunStatus(record.status);
@@ -727,7 +637,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                                   {displayTitle}
                                 </Link>
                                 <div className="text-badge text-muted-foreground">
-                                  {isCaseRun ? "点击案例名称查看详情与报告" : "点击名称查看运行详情"}
+                                  {"点击名称查看运行详情"}
                                 </div>
                               </div>
                             </TableCell>
@@ -737,7 +647,6 @@ export function SkillRunsBoardPage(): JSX.Element {
                             <TableCell className="align-top">
                               <ReviewTypeBadges
                                 record={record}
-                                isCaseRun={isCaseRun}
                                 isTableBatchPilot={isTableBatchPilot}
                               />
                             </TableCell>
@@ -772,12 +681,8 @@ export function SkillRunsBoardPage(): JSX.Element {
                                 </Button>
                                 <RunActionsMenu
                                   record={record}
-                                  isCaseRun={isCaseRun}
-                                  canRetry={canRetry}
                                   canCancel={canCancel}
                                   onView={() => router.push(skillRunDetailHref(record.run_id, window.location.pathname + window.location.search))}
-                                  onDownload={(runId, format) => void onDownload(runId, format)}
-                                  onRetry={(runId) => void onRetry(runId)}
                                   onCancel={(runId) => void onCancel(runId)}
                                 />
                               </div>

@@ -73,7 +73,6 @@ export function capabilityUseMode(item: CapabilityLibraryItem): string {
 
 export function capabilityOutputSummary(item: CapabilityLibraryItem): string {
   const contract = item.launch_contract as LaunchContract;
-  if (contract?.result_surface === "table_batch_report") return "批量点评报告";
   if (contract?.result_surface === "review_detail") return "点评详情与证据";
   if (contract?.result_surface === "artifact_preview") return "可预览结果与产物";
   if (contract?.result_surface === "chat_session") return "对话结果";

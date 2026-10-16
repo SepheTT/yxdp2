@@ -3304,19 +3304,6 @@ storage_integrity_scan_runs = Table(
     Index("idx_storage_integrity_scan_runs_started_at", "started_at"),
 )
 
-sandbox_runs = Table(
-    "sandbox_runs",
-    metadata,
-    Column("sandbox_run_id", String, primary_key=True),
-    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
-    Column("test_file_id", String, ForeignKey("files.file_id"), nullable=True),
-    Column("kb_snapshot_id", String),
-    Column("run_mode", String, nullable=False),
-    Column("passed", Integer, nullable=False),
-    Column("response_json", Text, nullable=False),
-    Column("created_at", String, nullable=False),
-    Index("idx_sandbox_runs_skill_version_id", "skill_version_id"),
-)
 
 method_dryrun_runs = Table(
     "method_dryrun_runs",
@@ -7578,7 +7565,6 @@ def init_pg_tables() -> None:
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS folder_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS source_channel VARCHAR DEFAULT 'legacy'",
-            "ALTER TABLE sandbox_runs ALTER COLUMN test_file_id DROP NOT NULL",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS lifecycle_status VARCHAR DEFAULT 'active'",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS inline_context TEXT",
         ]:

@@ -28,7 +28,6 @@ const MODE_LABELS: Record<LaunchMode, string> = {
 const SURFACE_LABELS: Record<LaunchSurface, string> = {
   review_detail: "Review Detail",
   artifact_preview: "Artifact Preview",
-  table_batch_report: "Table Batch Report",
   chat_session: "Chat Session",
   workspace_editor: "Workspace Editor",
 };

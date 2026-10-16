@@ -102,10 +102,6 @@ _SQL_STATEMENT_RE = re.compile(r"\b(?:SELECT|DELETE|UPDATE|INSERT)\b", re.IGNORE
 # sole user-query boundary allowed to compose those adapters.
 _ALLOWED_LOW_LEVEL = {
     # Case-only in-memory search (never a KB/document index query).
-    ("app/graph/nodes/extract_patient_facts.py", "<module>", "search_chunks"),
-    ("app/graph/nodes/extract_patient_facts.py", "extract_patient_facts", "search_chunks"),
-    ("app/graph/nodes/retrieve_evidence.py", "<module>", "search_case_hybrid"),
-    ("app/graph/nodes/retrieve_evidence.py", "_retrieve_for_finding", "search_case_hybrid"),
     ("app/tools/search_chunks.py", "<module>", "hybrid_retrieve"),
     ("app/tools/search_chunks.py", "search_chunks", "hybrid_retrieve"),
     ("app/retrieval/hybrid_search.py", "<module>", "search_semantic"),
@@ -212,8 +208,6 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/canonical_ingest_service.py", "rollback_active_parse_run", "kb_chunks"),
     ("app/services/canonical_ingest_service.py", "rollback_active_projection_pair", "kb_chunks"),
     ("app/services/canonical_ingest_service.py", "_run_v3_projection_flow", "kb_chunks"),
-    ("app/services/skill_normalizer/source_binder.py", "_load_reference_excerpt", "kb_chunks"),
-    ("app/services/skill_normalizer/dryrun_service.py", "_policy_kb_scope_sql", "kb_chunks"),
 }
 
 _AUTHORIZED_RANKED_QUERY_OWNERS = {
@@ -221,10 +215,7 @@ _AUTHORIZED_RANKED_QUERY_OWNERS = {
     ("app/services/document_retrieval_gateway.py", "search", "search_kb_hybrid"),
     ("app/services/document_retrieval_gateway.py", "search", "search_kb_linearrag_with_meta"),
 }
-_CASE_ONLY_QUERY_OWNERS = {
-    ("app/graph/nodes/extract_patient_facts.py", "extract_patient_facts", "search_chunks"),
-    ("app/graph/nodes/retrieve_evidence.py", "_retrieve_for_finding", "search_case_hybrid"),
-}
+_CASE_ONLY_QUERY_OWNERS = set()
 
 # User-reachable direct readers are frozen identity browses, not alternate
 # ranking channels.  Every tuple names the identity words that must remain in
@@ -335,11 +326,6 @@ _EXACT_BROWSE_REQUIREMENTS = {
         "_generic_items",
         "kb_chunks",
     ): frozenset({"doc_id", "_active_chunk_version"}),
-    (
-        "app/services/skill_normalizer/source_binder.py",
-        "_load_reference_excerpt",
-        "kb_chunks",
-    ): frozenset({"doc_id", "active_version_predicate"}),
 }
 _USER_ENTRY_CLASSIFICATIONS = {
     **{owner: "authorized_ranked_query" for owner in _AUTHORIZED_RANKED_QUERY_OWNERS},

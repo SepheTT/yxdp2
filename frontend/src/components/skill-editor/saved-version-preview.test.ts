@@ -15,7 +15,6 @@ function test(name: string, fn: () => void) {
 
 const testRunnerSource = readFileSync(new URL("./TestRunner.tsx", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("../../lib/api.ts", import.meta.url), "utf8");
-const inlineEditorSource = readFileSync(new URL("./InlineSkillEditor.tsx", import.meta.url), "utf8");
 
 test("saved-version preview is an explicit opt-in prop, never derived from ids", () => {
   // Deriving it from `skillId && skillVersionId` silently turns every existing
