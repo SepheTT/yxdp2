@@ -26,8 +26,8 @@ class CheckRunnerRouteTests(unittest.TestCase):
              patch.object(registry, 'upsert_task_route') as upsert:
             self.assertEqual(llm.ensure_routes(conn), 'model-1')
             self.assertEqual({c.kwargs['task_name'] for c in upsert.call_args_list},
-                             {llm.SCOPE_TASK, llm.CELLS_TASK})
-            self.assertEqual(upsert.call_count, 2)
+                             set(llm.TASKS))
+            self.assertEqual(upsert.call_count, 3)
             for call in upsert.call_args_list:
                 self.assertIs(call.args[0], conn)
                 self.assertEqual(call.kwargs['model_id'], 'model-1')
@@ -48,7 +48,7 @@ class CheckRunnerRouteTests(unittest.TestCase):
 
     def test_multiple_providers_require_one_existing_choice(self):
         rows = [self.row(), self.row('model-2')]
-        for routes in ([None, None], [rows[0], rows[1]]):
+        for routes in ([None, None, None], [rows[0], rows[1], None]):
             with self.subTest(routes=routes), patch.object(llm, 'fetch_all', return_value=rows), \
                  patch.object(llm, 'fetch_one', side_effect=routes), \
                  patch.object(registry, 'upsert_task_route') as upsert:
@@ -56,11 +56,11 @@ class CheckRunnerRouteTests(unittest.TestCase):
                     llm.ensure_routes(object())
                 upsert.assert_not_called()
         with patch.object(llm, 'fetch_all', return_value=rows), \
-             patch.object(llm, 'fetch_one', side_effect=[{**rows[1], 'capability': 'chat'}, None]), \
+             patch.object(llm, 'fetch_one', side_effect=[{**rows[1], 'capability': 'chat'}, None, None]), \
              patch.object(registry, 'upsert_task_route') as upsert:
             self.assertEqual(llm.ensure_routes(object()), 'model-2')
-            self.assertEqual(upsert.call_count, 1)
-            self.assertEqual(upsert.call_args.kwargs['task_name'], llm.CELLS_TASK)
+            self.assertEqual(upsert.call_count, 2)
+            self.assertEqual({c.kwargs['task_name'] for c in upsert.call_args_list}, {llm.CELLS_TASK, llm.ITEMS_TASK})
 
     def test_wrong_route_or_capability_is_repaired(self):
         for route in ({**self.row('old-model'), 'capability': 'chat'},
@@ -69,7 +69,7 @@ class CheckRunnerRouteTests(unittest.TestCase):
                  patch.object(llm, 'fetch_one', return_value=route), \
                  patch.object(registry, 'upsert_task_route') as upsert:
                 llm.ensure_routes(object())
-                self.assertEqual(upsert.call_count, 2)
+                self.assertEqual(upsert.call_count, 3)
                 self.assertTrue(all(c.kwargs['model_id'] == 'model-1' for c in upsert.call_args_list))
 
     def test_existing_routes_and_selected_provider_pass_policy_gates(self):
@@ -117,7 +117,7 @@ class CheckRunnerRouteTests(unittest.TestCase):
             ensure.assert_not_called()
 
     def test_tasks_disable_thinking_and_use_explicit_output_budget(self):
-        for task in (llm.SCOPE_TASK, llm.CELLS_TASK):
+        for task in llm.TASKS:
             with self.subTest(task=task), patch.object(settings_service, '_read_setting',
                                                       side_effect=AssertionError('global override')):
                 self.assertEqual(settings_service.get_effective_qwen36_thinking_mode(task_name=task)[0], 'disabled')

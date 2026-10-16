@@ -27,7 +27,7 @@ def binding_for(*, run_id, version_id, obj):
 
 
 def object_report(*, binding, group, units, scopes, checks, decisions, cells, pairs,
-                  basis, basis_gaps, ddi_package, supplement_stats=None):
+                  basis, basis_gaps, ddi_package, supplement_stats=None, item_split=None):
     by_unit = {d.unit_id: d for d in decisions}
     unit_ids, basis_ids, pair_ids = ({u.unit_id for u in units}, {b.basis_id for b in basis},
                                     {p.pair_id for p in pairs if p.status == 'hit'})
@@ -37,6 +37,8 @@ def object_report(*, binding, group, units, scopes, checks, decisions, cells, pa
     completion = ledger.completion(cells, coverage)
     if supplement_stats is not None:
         completion['supplement'] = deepcopy(supplement_stats)
+    if item_split is not None:
+        completion['item_split'] = deepcopy(item_split)
     rendered_cells = []
     for cell in cells:
         row = asdict(cell)
@@ -47,7 +49,7 @@ def object_report(*, binding, group, units, scopes, checks, decisions, cells, pa
                    gap_label=GAP_LABELS[cell.gap] if cell.gap else '')
         rendered_cells.append(row)
     return dict(schema_version='check_runner/v1', kind='object', binding=deepcopy(binding),
-        group=dict(group_id=group.group_id, label=group.label),
+        group=dict(group_id=group.group_id, label=group.label, **({'context': group.context} if group.context else {})),
         units=[dict(unit_id=u.unit_id, text=u.text, source=deepcopy(u.source),
                     **{k: deepcopy(getattr(by_unit[u.unit_id], k)) for k in
                        ('scope_ids', 'reason_label', 'reason', 'status')}) for u in units],
@@ -192,7 +194,10 @@ def _validate(value, binding):
     _unique(value['pairs'], 'pair_id')
     if not scope_ids or not check_ids:
         raise ValueError('check_runner_report_invalid')
-    group = Group(value['group']['group_id'], value['group']['label'], tuple(u['unit_id'] for u in value['units']))
+    group = Group(value['group']['group_id'], value['group']['label'], tuple(u['unit_id'] for u in value['units']),
+                  value['group'].get('context', ''))
+    if not isinstance(group.context, str):
+        raise ValueError('check_runner_report_group_invalid')
     if not group.group_id or group.group_id in unit_ids or not isinstance(group.label, str):
         raise ValueError('check_runner_report_group_invalid')
     scopes = [Scope(**s) for s in value['scopes']]
@@ -208,6 +213,12 @@ def _validate(value, binding):
                 or not row['reason_label'] or not isinstance(row['source'], dict)):
             raise ValueError('check_runner_report_unit_invalid')
         units.append(Unit(row['unit_id'], group.group_id, row['text'], {}, row['source']))
+        source = row['source']
+        if 'item_index' in source or 'quote' in source:
+            if (type(source.get('item_index')) is not int or source['item_index'] < 1
+                    or source.get('quote') != row['text'] or not row['text'].strip()
+                    or row['text'] not in group.context):
+                raise ValueError('check_runner_report_unit_invalid')
         decisions.append(ScopeDecision(**{k: row[k] for k in ('unit_id', 'scope_ids', 'reason_label', 'reason', 'status')}))
     checks = []
     for row in value['checks']:
@@ -278,6 +289,17 @@ def _validate(value, binding):
                 or not stats['added_basis'] and any(c.origin == 'supplement' for c in cells)):
             raise ValueError('check_runner_report_accounting_invalid')
         completion['supplement'] = stats
+    if 'item_split' in value['completion']:
+        stats = value['completion']['item_split']
+        if (not isinstance(stats, dict) or set(stats) != {'column', 'accepted', 'discarded', 'reason'}
+                or not isinstance(stats['column'], str) or not stats['column'].strip()
+                or any(type(stats[k]) is not int or stats[k] < 0 for k in ('accepted', 'discarded'))
+                or stats['accepted'] > 30
+                or stats['accepted'] != sum('item_index' in u.source for u in units)
+                or stats['reason'] not in (None, 'item_split_failed', 'item_split_empty')
+                or bool(stats['accepted']) != (stats['reason'] is None)):
+            raise ValueError('check_runner_report_accounting_invalid')
+        completion['item_split'] = stats
     if value['coverage'] != coverage or value['completion'] != completion or value['verdict'] != ledger.group_verdict(cells):
         raise ValueError('check_runner_report_accounting_invalid')
 

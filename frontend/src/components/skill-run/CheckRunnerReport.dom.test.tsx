@@ -44,4 +44,12 @@ assert.ok(shortened.getByTitle(longLabel), 'the full object text stays available
 assert.doesNotMatch(shortened.container.textContent || '', new RegExp(longLabel));
 assert.match(shortened.container.textContent || '', /一{40}…/);
 cleanup();
-console.log('Check runner report: tabs, saved text, host gap labels, authorized original, source mismatch and long labels passed');
+const split = {...structuredClone(report),
+ units: report.units.map(u=>({...u, source:{...u.source,item_index:1,quote:u.text}})),
+ completion:{technical_incomplete:false,item_split:{column:'清单',accepted:1,discarded:2,reason:null}}};
+const splitView=render(<CheckRunnerReport report={split}/>);
+fireEvent.click(splitView.getByText('查看出处'));
+assert.match(splitView.container.textContent || '',/第2行 · 识别出的第 1 条/);
+assert.match(splitView.container.textContent || '',/识别出 1 条，丢弃 2 条/);
+cleanup();
+console.log('Check runner report: tabs, saved text, host gap labels, authorized original, source mismatch, long labels and split provenance passed');

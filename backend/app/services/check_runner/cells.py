@@ -130,6 +130,7 @@ def build_messages(group, units, check_items, scopes, decisions, expected, basis
                             for module in checks[check_id].tools)
     pair_lines.extend(tools.PAIR_NOTICE[module] for module in modules if module in tools.PAIR_NOTICE)
     body = ('能力原文：\n' + rule_text + '\n\n本组：\n' + group.group_id + ' | ' + group.label
+            + ('\n\n对象原文：\n' + group.context if group.context else '')
             + '\n\n条目（编号 | 内容）：\n' + unit_lines
             + '\n\n要填的格（检查项编号 | 名称 | 原话 | 范围 | 目标）：\n' + '\n'.join(cell_lines)
             + '\n范围判断（条目编号 | 范围编号 | 状态 | 理由）：\n' + decision_lines

@@ -8,8 +8,9 @@ from app.services.llm_registry_service import ResolvedProvider
 
 SCOPE_TASK = 'check_runner_scope_v1'
 CELLS_TASK = 'check_runner_cells_v1'
+ITEMS_TASK = 'check_runner_items_v1'
 MODEL = 'qwen3.8-27b'
-TASKS = (SCOPE_TASK, CELLS_TASK)
+TASKS = (SCOPE_TASK, CELLS_TASK, ITEMS_TASK)
 
 
 def ensure_routes(conn) -> str:
