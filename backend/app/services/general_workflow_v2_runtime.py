@@ -786,7 +786,7 @@ def _run_graph(
         # itself. Never abandon its coordinator in a generic node future.
         controlled_iteration = ('organize_sections' if state.ctx.document_section_definition is not None else
                                 'review_objects' if state.ctx.user_table_definition is not None else
-                                'review_prescriptions' if state.ctx.table_definition is not None else 'check_records')
+                                'check_records')
         if state.batch_check_active and controlled_iteration in ready and controlled_iteration not in writes:
             writes.append(controlled_iteration)
         write_set = set(writes)
@@ -818,9 +818,6 @@ def _run_graph(
                     state.warnings.extend(result.warnings or [])
                 activate(node_id, result.active_ports, ambient | result.control_refs)
                 entry["outputs_summary"] = outputs_summary(result.outputs)
-                if getattr(state.ctx, 'table_item', None) is not None and entry['type'] == 'llm':
-                    for summary in entry['outputs_summary'].values():
-                        summary.pop('preview', None)
                 if state.capture_resume_outputs and owner is None:
                     entry["resume_outputs"] = _resume_snapshot(result.outputs)
             else:
@@ -1130,20 +1127,6 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
                               warnings=['部分对象失败，请重跑失败对象'] if any(v['status']!='success' for v in values) else [],
                               trace={'item_count':len(values),'max_concurrency':concurrency})
 
-        if state.ctx.table_definition is not None and node_id == 'review_prescriptions':
-            from app.services.table_review_service import execute_items
-            values = execute_items(state.ctx, run_item)
-            try:
-                from app.services import workflow_v2_iteration_store as iteration_store
-                with state.ctx.conn_factory() as conn:
-                    rows = iteration_store.items(conn, state.ctx.parent_run_id)
-                from app.services.evidence_miss_guards import annotate_projection
-                _, miss_summary = annotate_projection(rows, [])
-            except Exception:
-                miss_summary = {'consistency_status':'unavailable', 'warning':'run_advisory_unavailable'}
-            return NodeResult(outputs={'items': RuntimeValue(values),
-                'item_statuses': RuntimeValue([{'index': i, 'status': v['status']} for i, v in enumerate(values)]),
-                'count': RuntimeValue(len(values))}, trace={'item_count': len(values), 'max_concurrency': concurrency, 'evidence_miss_summary': miss_summary})
 
         from app.services.workflow_item_dispatch import ItemTask, dispatch_items
         results: list[tuple[int, Any, frozenset[str], dict[str, Any]]] = []
@@ -1267,9 +1250,8 @@ def _exclusive_batch_execution(run):
         from app.services.workflow_v2_iteration_store import executor_lock
         parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (kwargs['parent_run_id'],)) if kwargs.get('run_purpose') == 'studio_eval' else None
         trial_batch = bool(loads_json((parent or {}).get('inputs_json'), {}).get('_batch_check'))
-        from app.services.ppi_review_workflow import qualified_definition
         from app.services.document_section_organize import qualified_definition as document_definition
-        if qualified_definition(kwargs['workflow_definition']) or document_definition(kwargs['workflow_definition']):
+        if document_definition(kwargs['workflow_definition']):
             with executor_lock(conn, kwargs['parent_run_id']) as acquired:
                 if not acquired:
                     raise WorkflowV2RunError('workflow_table_executor_busy', '该批次已有执行者')
@@ -1345,8 +1327,6 @@ def execute_general_workflow_v2(
         skill_version_id=skill_version_id,
         version_is_published=version_is_published,
     )
-    from app.services.ppi_review_workflow import qualified_definition
-    table_active = qualified_definition(definition)
     from app.services.user_table_review import qualified_definition as user_table_definition
     user_table_active = user_table_definition(definition)
     from app.services.document_section_organize import qualified_definition as document_definition
@@ -1396,7 +1376,7 @@ def execute_general_workflow_v2(
         is_admin=is_admin,
     )
 
-    if (table_active or user_table_active or document_active) and scope_plan.test_scope != 'full_workflow':
+    if ((user_table_active or document_active)) and scope_plan.test_scope != 'full_workflow':
         raise WorkflowV2Error('workflow_table_full_scope_required', '固定处方流程必须完整运行')
     registry = WorkflowReceiptRegistry(
         request_id=f"workflow_v2:{parent_run_id}",
@@ -1425,7 +1405,6 @@ def execute_general_workflow_v2(
         external_write_test_mode=resolve_external_write_test_mode(options, run_purpose=run_purpose),
         conn_factory=lambda: bounded_run_connection(conn_factory or _default_conn_factory),
         document_section_definition=definition if document_active else None,
-        table_definition=definition if table_active else None,
         user_table_definition=definition if user_table_active else None,
         deadline=time.monotonic() + run_seconds,
     )
@@ -1437,23 +1416,18 @@ def execute_general_workflow_v2(
         progress_callback=progress_callback,
         manifest=manifest,
         hashes=hashes,
-        batch_check_active=bool(batch_marker) or table_active or user_table_active or document_active,
+        batch_check_active=bool(batch_marker) or (user_table_active or document_active),
     )
     ctx.cancel_check = _make_cancel_check(state)
     ctx.cancel_probe = _make_cancel_probe(state)
     ctx.budget_check = _make_budget_check(state)
     ctx.run_iteration_body = _make_iteration_runner(state)
-    if table_active or user_table_active or document_active:
+    if (user_table_active or document_active):
         ctx.table_journal_drain = lambda: _drain_journal(state)
     # One immutable chat target for the whole run: the snapshot recorded in the
     # proof is the target every ``llm`` node actually calls.
-    if table_active:
-        from app.services.table_review_service import resolve_model
-        chat_target, model_snapshot = resolve_model(conn, parent_run_id)
-        ctx.table_model_snapshot = model_snapshot
-    else:
-        chat_target, model_snapshot = resolve_workflow_v2_model(definition, run_id=parent_run_id)
-    if loads_json((limits_parent or {}).get('skill_version_snapshot_json'), {}).get('_runtime_limits_enabled') and not table_active:
+    chat_target, model_snapshot = resolve_workflow_v2_model(definition, run_id=parent_run_id)
+    if loads_json((limits_parent or {}).get('skill_version_snapshot_json'), {}).get('_runtime_limits_enabled'):
         from app.services.runtime_limits import capacity_limits
         live_options=loads_json(fetch_one(conn,'SELECT options_json FROM general_runs WHERE run_id=%s',(parent_run_id,))['options_json'],{})
         workflow_limits=live_options['_workflow_runtime_limits']
@@ -1461,16 +1435,14 @@ def execute_general_workflow_v2(
             workflow_limits['model_capacity']=capacity_limits(chat_target)
             execute(conn,'UPDATE general_runs SET options_json=%s WHERE run_id=%s',(dumps_json(live_options),parent_run_id))
             conn.commit()
-    if loads_json((limits_parent or {}).get('skill_version_snapshot_json'), {}).get('_runtime_limits_enabled') and not (table_active or user_table_active or document_active):
+    if loads_json((limits_parent or {}).get('skill_version_snapshot_json'), {}).get('_runtime_limits_enabled') and not ((user_table_active or document_active)):
         from app.services.runtime_limits import freeze_pool
         freeze_pool(conn,parent_run_id,dict(schema_version='runtime-limits/v1',
             **workflow_limits['model_capacity'],T=workflow_limits['T'],C=workflow_limits['C']))
         conn.commit()
     if user_table_active:
         ctx.llm_invoke_factory = lambda item_ctx: _make_llm_invoke(chat_target,parent_run_id,user_table_ctx=item_ctx)
-    if table_active:
-        ctx.llm_invoke_factory = lambda item_ctx: _make_llm_invoke(chat_target, parent_run_id, table_ctx=item_ctx)
-    ctx.llm_invoke = _make_llm_invoke(chat_target, parent_run_id, table_ctx=ctx if table_active else None)
+    ctx.llm_invoke = _make_llm_invoke(chat_target, parent_run_id)
 
     record_workflow_v2_run_proof(
         conn,
@@ -1615,7 +1587,7 @@ def execute_general_workflow_v2(
         result['output']=json.dumps(table,ensure_ascii=False)
         from app.services.document_section_organize import qualify_parent
         qualify_parent(result,table)
-    if table_active or user_table_active:
+    if user_table_active:
         result["table_review_active"] = True
         reports = result["output_object"]["reports"]
         result["output_object"]["batch_status"] = "all_succeeded" if all(v["status"] == "success" for v in reports) else "completed_with_failures"
@@ -1645,7 +1617,7 @@ def _grounded_fact_sets_from_outputs(graph: Any, resolver: ValueResolver) -> lis
     return results
 
 
-def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None, user_table_ctx=None) -> Callable[..., str]:
+def _make_llm_invoke(target: Any, run_id: str, *, user_table_ctx=None) -> Callable[..., str]:
     """Bind every ``llm`` node in this run to one already-resolved chat target.
 
     A run therefore cannot record snapshot A in its proof and then call B.
@@ -1671,9 +1643,6 @@ def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None, user_table_ctx
                 workflow_item_attempt=user_table_ctx.user_table_item['attempt'])
         if target is None:
             # Mock / disabled LLM: the existing helper owns that contract.
-            if table_ctx is not None:
-                table_ctx.table_cost.update(logical_calls=table_ctx.table_cost.get('logical_calls', 0) + 1,
-                                            http_attempts=0, prompt_tokens=None, completion_tokens=None)
             text = _call_llm_raw(
                 system_prompt,
                 user_message,
@@ -1681,9 +1650,6 @@ def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None, user_table_ctx
                 max_tokens=max_tokens,
                 source_context=source_context,
             )
-            if table_ctx is not None:
-                from app.services.table_review_service import persist_model_response
-                persist_model_response(table_ctx, dict(table_ctx.table_item), text)
             return text
         from app.core.config import get_settings
         from app.llm.output_sanitizer import sanitize_llm_text
@@ -1692,24 +1658,13 @@ def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None, user_table_ctx
         settings = get_settings()
         def request():
             request_target = target
-            if table_ctx is not None:
-                from dataclasses import replace, is_dataclass
-                if is_dataclass(target):
-                    request_target = replace(target, source_context={**target.source_context,
-                        'workflow_item_key': table_ctx.table_item['item_key'],
-                        'workflow_item_index': table_ctx.table_item['item_index'],
-                        'workflow_item_attempt': table_ctx.table_item['attempt']})
             return post_chat_completion_to_target(
                 request_target,
                 messages=[{'role': 'system', 'content': system_prompt},
                           {'role': 'user', 'content': user_message}],
                 temperature=temperature, max_tokens=max_tokens,
-                **({'max_attempts': 1, 'timeout': NODE_TIMEOUT_SECONDS['llm']} if table_ctx is not None else {}))
-        if table_ctx is not None:
-            from app.services.table_review_service import invoke_model
-            data = invoke_model(table_ctx, request)
-        else:
-            data = request()
+                )
+        data = request()
         text = data["choices"][0]["message"]["content"] or ""
         return sanitize_llm_text(text, strip_think=settings.llm_reasoning_split).strip()
 

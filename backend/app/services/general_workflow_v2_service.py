@@ -1486,17 +1486,16 @@ def validate_general_workflow_v2_definition(
         if dead:
             validator.fail(CODE_GRAPH_INVALID, f"steps cannot reach 输出: {', '.join(dead)}")
 
-    from app.services.ppi_review_workflow import qualified_definition
     from app.services.user_table_review import qualified_definition as user_table_definition
     from app.services.document_section_organize import qualified_definition as document_definition
     if any(n.get('type') in ('document_prepare','document_merge') for n in node_map.values()) and not document_definition(workflow):
         validator.fail(CODE_DEFINITION_INVALID, '文档对象操作仅用于冻结的逐段整理组合')
     validator.document_profile = document_definition(workflow)
-    validator.table_profile = qualified_definition(workflow) or user_table_definition(workflow)
+    validator.table_profile = user_table_definition(workflow)
     if (any(n.get('type') in ('table_prepare', 'table_review_result') for n in node_map.values())
             or any(c.get('type') in ('table_prepare', 'table_review_result') for n in node_map.values()
                    for c in ((n.get('config') or {}).get('body') or {}).get('nodes', []))) and not validator.table_profile:
-        validator.fail(CODE_GRAPH_INVALID, 'table bindings require a controlled PPI or generic user table composition')
+        validator.fail(CODE_GRAPH_INVALID, 'table bindings require a generic user table composition')
     scope = _Scope(name="top", node_map=node_map, outputs={}, upstream=upstream)
     validator.node_execution_estimate = len(node_map)
     for node_id in topo:
@@ -3511,24 +3510,9 @@ def match_workflow_v2_proof_runs(
     hashes = workflow_v2_hashes(workflow_definition)
     required_write_skills = workflow_v2_write_capable_skill_node_ids(workflow_definition)
     allowed_users = {value for value in (str(owner_user_id or "").strip(),) if value}
-    from app.services.ppi_review_workflow import qualified_definition
-    if qualified_definition(workflow_definition):
-        # Compare the same profile-local target that the executor actually used.
-        from app.services.table_review_service import resolve_model
-        from app.services.general_workflow_v2_executors import NodeFailure
-        try:
-            _, current_model_snapshot = resolve_model(conn, f'publish:{version_id}')
-        except NodeFailure as exc:
-            if exc.code != 'workflow_table_model_unqualified':
-                raise
-            # All publish entrypoints map business ValueErrors to 4xx. Keep
-            # executor failures inside the runtime, not at this gate boundary.
-            raise ValueError(f'cannot publish: {exc.code} — {exc}; '
-                             '请配置路由并通过健康检查，再对当前版本完成一次完整测试') from exc
-    else:
-        _, current_model_snapshot = resolve_workflow_v2_model(
-            workflow_definition, run_id=f"publish:{version_id}"
-        )
+    _, current_model_snapshot = resolve_workflow_v2_model(
+        workflow_definition, run_id=f"publish:{version_id}"
+    )
 
     rows = fetch_all(
         conn,

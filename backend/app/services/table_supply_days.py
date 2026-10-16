@@ -51,11 +51,6 @@ def computed_daily_dose_mg(fields: dict, supply: dict) -> Decimal | None:
 def compute_supply_days(fields: dict, cell_refs: dict | None = None, *,
                         snapshot: VocabularySnapshot | None = None,
                         legacy: bool = False, matcher_version: str | None = None) -> dict:
-    if legacy:
-        if snapshot is not None or matcher_version is not None:
-            raise ValueError('terminology_legacy_snapshot_conflict')
-        from app.services._table_supply_days_legacy import compute_supply_days as legacy_compute
-        return legacy_compute(fields, cell_refs)
     snapshot = snapshot or load_seed()
     refs = cell_refs or {}
     raw_frequency = refs.get('frequency', {}).get('raw_text', fields.get('frequency'))

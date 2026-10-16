@@ -13,7 +13,6 @@ import type { SkillRunDetail } from "@/lib/api";
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
 import { type KnowledgeSourceOwner, skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
-import { RunReportTableBatch } from "@/components/RunReportTableBatch";
 import { StructuredResultPreview } from "@/components/shared/StructuredResultPreview";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -26,7 +25,6 @@ import {
 import { getSkillRunStatusMeta } from "./skillRunStatus";
 import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRecordReport";
 import { UserTableReviewSummary } from './UserTableReviewSummary';
-import { TableReviewSummary } from './TableReviewSummary';
 import { BatchCheckSummary } from './BatchCheckSummary';
 import { RunArtifactDownload } from './RunArtifactDownload';
 import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
@@ -54,9 +52,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
     ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue | CheckItemsReportValue : null;
 
   if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} />;
-  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'ppi_table_review/v1') {
-    return <TableReviewSummary runId={detail.run_id} />;
-  }
+
 
   if ((analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1') {
     return <BatchCheckSummary runId={detail.run_id} />;
@@ -102,12 +98,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
         </section>
       ) : null}
 
-      {reportCapabilities.canShowTableBatchReport ? (
-        <section className="space-y-3">
-          <h2 className="text-base font-semibold text-primary">表格结果</h2>
-          <RunReportTableBatch report={tableReport} runId={detail.run_id} />
-        </section>
-      ) : null}
+
 
       <EvidenceFloorPanel value={analysis.evidence_floor} />
 

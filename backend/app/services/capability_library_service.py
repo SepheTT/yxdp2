@@ -79,10 +79,9 @@ def _is_table_review_entry(version: dict[str, Any] | None) -> bool:
     """Same rule the run page uses to open the table preparation surface."""
     if not version:
         return False
-    from app.services.ppi_review_workflow import qualified_definition as ppi_table_definition
     from app.services.user_table_review import qualified_definition as user_table_definition
     definition = loads_json(version.get("compiled_dsl_json"), {})
-    return bool(ppi_table_definition(definition) or user_table_definition(definition))
+    return bool(user_table_definition(definition))
 
 
 def _owner_id(skill: dict[str, Any]) -> str:

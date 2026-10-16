@@ -62,14 +62,6 @@ require.cache[structuredPath] = {
   exports: { StructuredResultPreview: () => <div data-testid="structured-module">结构化结果模块</div> },
 } as never;
 
-const tablePath = require.resolve("@/components/RunReportTableBatch");
-require.cache[tablePath] = {
-  id: tablePath,
-  filename: tablePath,
-  loaded: true,
-  exports: { RunReportTableBatch: () => <div data-testid="table-module">表格结果模块</div> },
-} as never;
-
 const { fireEvent, render, cleanup } = require("@testing-library/react") as typeof import("@testing-library/react");
 const { RunExecutionLog } = require("./RunExecutionLog") as typeof import("./RunExecutionLog");
 const { RunResultRenderer } = require("./RunResultRenderer") as typeof import("./RunResultRenderer");
@@ -85,7 +77,6 @@ const detail: SkillRunDetail = {
     output: "这是可直接阅读的运行结论。",
     artifacts: [{ name: "答复单.docx" }],
     warnings: ["仍需人工复核。"],
-    table_batch_report: { schema_version: "v2", rows: [] },
   },
   events: [],
   platform_context: {} as SkillRunDetail["platform_context"],
@@ -96,7 +87,6 @@ const detail: SkillRunDetail = {
   assert.match(view.container.textContent || "", /这是可直接阅读的运行结论/);
   assert.match(view.container.textContent || "", /答复单\.docx/);
   assert.match(view.container.textContent || "", /仍需人工复核/);
-  assert.ok(view.getByTestId("table-module"));
   assert.ok(view.getByTestId("sources-module"));
   assert.ok(view.getByTestId("platform-module"));
   cleanup();

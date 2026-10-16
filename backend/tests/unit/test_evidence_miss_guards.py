@@ -8,7 +8,6 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from app.services import evidence_miss_guards as guards
 from app.services import general_workflow_v2_executors as ex
 from app.services.material_blocks.label_coverage import summarize
 from tests.unit import test_ppi_clinical_policy as policy_fixtures
@@ -23,110 +22,22 @@ class EvidenceMissTests(unittest.TestCase):
         self.p = self.policy.f.prescription
         self.policy.diagnosis('慢性胃炎')
 
-    def entries(self):
-        return {e['id']:e for e in guards.required_basis(self.p)}
 
-    def passages(self):
-        return [dict(document_id=e['document_id'],page_no=e['pages'][0],
-            text='；\n'.join(e['fragment_alternatives'][0])) for e in self.entries().values()]
 
-    def test_loose_match_punctuation_fullwidth_and_split_units(self):
-        e = self.entries()['gastritis_indication']
-        fragments = [dict(document_id=e['document_id'],page_no='8',text=t)
-            for t in ('表 １６','序号：１','慢 性 胃 炎')]
-        self.assertTrue(guards.passage_matches(e, fragments))
-        for field,value in [('document_id','wrong'),('page_no',9)]:
-            self.assertFalse(guards.passage_matches(e,[{**f,field:value} for f in fragments]))
 
-    def test_doc_page_without_fragment_and_truncated_away_clause_do_not_pass(self):
-        e = self.entries()['gastritis_indication']
-        self.assertFalse(guards.passage_matches(e,[dict(document_id=e['document_id'],page_no=8,text='表16（已截断）')]))
 
-    def test_coverage_lists_expected_actual_and_missing(self):
-        table = guards.coverage(self.p,self.passages())
-        self.assertEqual(table['expected_count'],4)
-        self.assertEqual(table['delivered_count'],4)
-        self.assertFalse(table['key_basis_missing'])
-        missing = guards.coverage(self.p,[])
-        self.assertEqual(set(missing['key_basis_missing']),set(self.entries()))
 
-    def test_acute_supply_more_than_seven_and_mixed_diagnosis(self):
-        self.policy.diagnosis('急性胃炎')
-        self.policy.days(8)
-        self.assertIn('article19',self.entries())
-        self.policy.days(7)
-        self.assertNotIn('article19',self.entries())
-        self.policy.days(8)
-        self.policy.diagnosis('急性胃炎；慢性胃炎')
-        self.assertIn('article19',self.entries())
 
-    def test_partner_trigger_classes_and_renal_srmd(self):
-        for drug, ids in [('阿司匹林肠溶片',{'antithrombotic_risks','antithrombotic_ppi'}),
-            ('华法林钠片',{'antithrombotic_risks','antithrombotic_ppi'}),
-            ('布洛芬片',{'nsaid_risks','nsaid_low_risk'})]:
-            self.policy.partner(drug)
-            self.assertTrue(ids <= self.entries().keys())
-        self.policy.diagnosis('慢性肾功能不全')
-        self.assertTrue({'renal_sup','srmd'} <= self.entries().keys())
-        self.policy.diagnosis('休克；重症')
-        self.assertIn('srmd',self.entries())
 
-    def test_uncertain_negated_and_nonppi_no_false_triggers(self):
-        for diagnosis in ('疑似慢性胃炎','否认慢性胃炎','慢性胃炎？'):
-            self.policy.diagnosis(diagnosis)
-            self.assertNotIn('gastritis_indication',self.entries())
-        self.p['ppi_medication_ids']=[]
-        self.assertEqual(guards.coverage(self.p,[])['expected_count'],0)
 
-    def test_only_this_item_actual_delivery_counts(self):
-        f=self.policy.f
-        e=self.entries()['gastritis_indication']
-        self.policy.evidence('表16 序号1 慢性胃炎',e['document_id'],8)
-        self.assertEqual(guards.delivery_coverage(self.p,[f.delivery],f.registry,'synthetic-run')['delivered_count'],1)
-        self.assertEqual(guards.delivery_coverage({**self.p,'item_key':'other'},[f.delivery],f.registry,'synthetic-run')['delivered_count'],0)
-        self.assertEqual(guards.delivery_coverage(self.p,[],f.registry,'synthetic-run')['delivered_count'],0)
 
     def record(self,serial,verdict='合理',dose='合理'):
         p=deepcopy(self.p); p['item_key']='synthetic-'+str(serial); p['fields']['serial']=str(serial)
         return p, dict(item_key=p['item_key'],verdict=verdict,checks=[dict(check_key='dose',verdict=dose)])
 
-    def test_consistency_normalized_diagnosis_sets_and_dimension_differences(self):
-        a,b=self.record(1),self.record(2,'需人工','不合理')
-        a[0]['fields']['diagnoses']='慢性胃炎；高血压；胃溃疡？'
-        b[0]['fields']['diagnoses']=' 高 血 压 / 慢性胃炎 '
-        alerts=guards.consistency([a,b])
-        self.assertEqual(alerts[0]['dimensions'],['overall','dose'])
-        self.assertEqual(alerts[0]['serials'],['1','2'])
-        self.assertNotIn('胃炎',json.dumps(alerts,ensure_ascii=False))
 
-    def test_different_ppi_partner_class_or_diagnosis_do_not_group(self):
-        a,b=self.record(1),self.record(2,'需人工')
-        b[0]['fields']['diagnoses']='胃溃疡'
-        self.assertFalse(guards.consistency([a,b]))
-        b=self.record(2,'需人工'); b[0]['medications'][0]['drug_identity']['canonical_name']='泮托拉唑'
-        self.assertFalse(guards.consistency([a,b]))
-        b=self.record(2,'需人工'); b[0]['medications'][1]['fields']['raw_name']='阿司匹林肠溶片'
-        self.assertFalse(guards.consistency([a,b]))
 
-    def test_identical_missing_failed_or_uncertain_records_no_alert(self):
-        a,b=self.record(1),self.record(2)
-        self.assertFalse(guards.consistency([a,b,(deepcopy(a[0]),None)]))
-        a[0]['fields']['diagnoses']='疑似慢性胃炎'
-        b[0]['fields']['diagnoses']='慢性胃炎？'
-        b[1]['verdict']='需人工'
-        self.assertFalse(guards.consistency([a,b]))
 
-    def test_annotations_and_checker_error_preserve_verdicts(self):
-        f=self.policy.f
-        result={'verdict':'合理','checks':[{'check_key':'indication','verdict':'合理'}]}
-        before=deepcopy(result)
-        guards.annotate_result(result,self.p,[],f.registry,'synthetic-run')
-        self.assertEqual(result['verdict'],before['verdict'])
-        self.assertEqual(result['checks'],before['checks'])
-        with patch.object(guards,'delivery_coverage',side_effect=ValueError('synthetic')):
-            guards.annotate_result(result,self.p,[],f.registry,'synthetic-run')
-        self.assertEqual(result['key_basis_coverage']['status'],'unavailable')
-        self.assertEqual(result['verdict'],'合理')
 
     def test_result_executor_persists_advisory_after_original_contract(self):
         f=self.policy.f
@@ -140,22 +51,6 @@ class EvidenceMissTests(unittest.TestCase):
         self.assertIn('key_basis_coverage',output.trace)
         self.assertTrue(output.outputs['object'].value['key_basis_missing'])
 
-    def test_projection_summary_and_packet_columns(self):
-        a,b=self.record(1),self.record(2,'需人工')
-        rows=[]
-        for p,r in (a,b):
-            guards.annotate_result(r,p,[],self.policy.f.registry,'synthetic-run')
-            rows.append(dict(item_key=p['item_key'],profile=packets.packet.PROFILE,status='success',
-                frozen_input_json=json.dumps(p),result_json=json.dumps({'result':r})))
-        values,summary=guards.annotate_projection(rows,[dict(item_key=p['item_key']) for p,_ in (a,b)])
-        self.assertEqual(summary['basis_missing_items'],2)
-        self.assertEqual(len(values[0]['same_situation_inconsistency']),1)
-        labels={'items':[{'序号':i,'判定':'合理','理由':'合成'} for i in (1,2)]}
-        compared=packets.packet.compare_ppi(labels,rows,expected_count=2)
-        self.assertEqual(len(compared[0]['row']),len(packets.packet.PPI_HEADERS))
-        self.assertIn('表16',compared[0]['row'][12])
-        self.assertIn('总结论',compared[0]['row'][13])
-        self.assertIn('关键依据缺失',packets.packet.ppi_html(compared,'synthetic'))
 
     def test_real_replay_script_uses_current_executor_delivery_and_safe_output(self):
         script=Path(__file__).resolve().parents[3]/'scripts/probe_ppi_evidence_miss_guards.py'
@@ -366,72 +261,8 @@ class EvidenceMissTests(unittest.TestCase):
             with psycopg.connect(dsn) as cleanup:
                 cleanup.execute('DROP TABLE probe_evguard_snapshot')
 
-    def test_v8_v9_triggers_follow_host_disease_semantics_and_preserve_v6(self):
-        for version in ('v8','v9'):
-            for diagnosis in ('疑似慢性胃炎','慢性胃炎？','不能排除慢性胃炎'):
-                self.policy.diagnosis(diagnosis)
-                self.assertNotIn('gastritis_indication',{e['id'] for e in guards.required_basis(self.p,'v6')})
-                self.assertIn('gastritis_indication',{e['id'] for e in guards.required_basis(self.p,version)})
-            for diagnosis in ('否认慢性胃炎','烧心；反酸'):
-                self.policy.diagnosis(diagnosis)
-                self.assertNotIn('gastritis_indication',{e['id'] for e in guards.required_basis(self.p,version)})
-            self.policy.diagnosis('疑似急性胃炎'); self.policy.days(8)
-            self.assertIn('article19',{e['id'] for e in guards.required_basis(self.p,version)})
 
-    def test_v8_host_dose_provenance_never_counts_as_retrieval_delivery(self):
-        from tests.unit.test_ppi_v8 import PPIv8Tests
-        f=PPIv8Tests();f.setUp();self.addCleanup(f.doCleanups)
-        f.drug()
-        result=f.result()
-        dose=next(c for c in result['checks'] if c['check_key']=='dose')
-        self.assertEqual(dose['verdict'],'合理')
-        self.assertTrue(dose['policy_basis'])
-        before=deepcopy(result['checks'])
-        registry=f.fixture.f.registry
-        guards.annotate_result(result,f.p,[],registry,'synthetic-run',content_version='v8')
-        table=result['key_basis_coverage']
-        self.assertEqual(table['content_version'],'v8')
-        self.assertEqual(table['expected_count'],2)
-        self.assertEqual(table['delivered_count'],0)
-        self.assertEqual(set(table['key_basis_missing']),{'treatment_oral','treatment_injection'})
-        self.assertEqual(result['checks'],before)
-        source=dose['policy_basis'][0]
-        self.assertEqual(source['page_no'],4)
-        self.assertEqual(guards.coverage(f.p,[dict(document_id=source['document_id'],page_no=4,
-            text=source['quote'])],content_version='v8')['delivered_count'],0)
 
-    def test_literal_reuses_search_receipt_with_production_run_identity(self):
-        from app.services.knowledge_source_projection_service import HostReceiptRegistry
-        from app.services.table_review_result_contract import render_guideline_passages, bind_guideline_delivery
-        from app.services.ppi_io_control import retrieve_article19
-        from app.services import document_retrieval_gateway as gateway
-        self.policy.diagnosis('急性胃炎'); self.policy.days(8)
-        entry = self.entries()['article19']
-        text = '第十九条 处方一般不得超过7日用量；急诊处方一般不得超过3日用量。'
-        exact = SimpleNamespace(doc_id=entry['document_id'], active_parse_run_id='parse', active_projection_id='projection')
-        scope = SimpleNamespace(canonical_scopes=(exact,), authoritative_doc_title=lambda d:'公开条文')
-        @contextmanager
-        def connection():
-            yield object()
-        for registry_class, expected in ((HostReceiptRegistry, False), (ex.WorkflowReceiptRegistry, True)):
-            registry = registry_class(request_id='probe', run_id='synthetic-run')
-            # The production search minter does NOT explicitly supply origin_run_id.
-            receipt = registry.mint(document_id=entry['document_id'],document_name='公开条文',usage='formal_evidence',
-                runtime_owner='workflow',chunk_id='clause',page_no=8,parse_run_id='parse',projection_id='projection',excerpt=text)
-            ctx=SimpleNamespace(registry=registry,parent_run_id='synthetic-run',user_id='synthetic',conn_factory=connection)
-            with patch.object(gateway,'resolve_retrieval_scope',return_value=scope), patch.object(gateway,
-                'find_canonical_children_literal',return_value=[dict(evidence_text=text,kb_chunk_id='clause',page_no=8)]):
-                hits=retrieve_article19(ctx,entry['document_id'])
-            self.assertEqual(hits[0]['source_ref'],receipt.source_ref)  # Literal deduplicates the existing identity.
-            passages,_=render_guideline_passages(registry=registry,run_id='synthetic-run',item_key=self.p['item_key'],
-                hits=hits,allowed_document_ids=frozenset({entry['document_id']}),max_chars=60000)
-            deliveries=[bind_guideline_delivery(registry=registry,run_id='synthetic-run',item_key=self.p['item_key'],
-                source_ref=p['source_ref'],delivered_text=p['excerpt'],allowed_document_ids=frozenset({entry['document_id']}))
-                for p in passages]
-            table=guards.delivery_coverage(self.p,deliveries,registry,'synthetic-run')
-            self.assertEqual(next(r['delivered'] for r in table['rows'] if r['basis_id']=='article19'),expected)
-            # Receipt and literal retrieval alone still never count as delivery.
-            self.assertIn('article19',guards.delivery_coverage(self.p,[],registry,'synthetic-run')['key_basis_missing'])
 
     def test_probe_measures_linearrag_nested_calls_without_changing_results(self):
         script=Path(__file__).resolve().parents[3]/'scripts/probe_ppi_evidence_miss_guards.py'

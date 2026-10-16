@@ -454,7 +454,7 @@ def _source_skill_defaults(method_manifest: Mapping[str, Any], method_files: Map
             method.get("method_type") or overrides.get("applicable_review_type") or "general_review"
         ).strip()
         or "general_review",
-        "execution_profile": str(source_skill.get("execution_profile") or overrides.get("execution_profile") or "medical_strict"),
+        "execution_profile": str(source_skill.get("execution_profile") or overrides.get("execution_profile") or "general_flexible"),
         "skill_kind": str(source_skill.get("skill_kind") or overrides.get("skill_kind") or "package"),
         "domain_engine": str(source_skill.get("domain_engine") or overrides.get("domain_engine") or "clinical"),
         "capability_type": str(method.get("capability_type") or overrides.get("capability_type") or "").strip() or None,

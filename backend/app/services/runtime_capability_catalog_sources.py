@@ -217,21 +217,6 @@ def read_definitions(*, settings, role, access_profile, conn=None):
                      inputs={'ports': legacy['input_ports']}, parameters=legacy['config_schema'], outputs=legacy['output_schema'],
                      budgets=legacy['limits'], gate_refs=['guarantee.knowledge_receipt'] if name in ('llm', 'knowledge_retrieval') else [], evidence_boundary=boundary),
             'nodes', legacy, version=spec.node_version))
-    from app.services.ppi_review_workflow import PROFILE, MAX_ITEMS
-    identity = 'template.ppi_table_review'
-    boundary = '模型初评待药师终审；每个不合理问题必须绑定本项实际交付的指南回执，否则需人工。'
-    result.append(_definition('workflow_v2', PROFILE, identity, 'judgement', 'template', 'PPI处方表初评',
-        ('上传表格、确认列对应后逐张处方初评。', '管理员或开发人员试用60张以内处方表时。',
-         '未完成真实验收；不能跳过结构核对或当药师终审。', '按药名和诊断备指南，每处方一次无工具判断并保存。'), boundary,
-        _binding(identity + ':v1:ppi', reason=workflow_reason, runtime_mode='general_workflow_v2',
-                 protocol='general_workflow_v2', profile=PROFILE, selectable_as=[],
-                 prerequisites=['confirmed_table_mapping', 'readable_knowledge_scope', 'qualified_27b_route'],
-                 inputs={'file': 'file', 'mapping': 'text'}, outputs={'reports': 'list<object>'},
-                 budgets={'max_items': MAX_ITEMS, 'max_concurrency': 1, 'max_node_executions': 500},
-                 evidence_boundary=boundary), version=1, variant='ppi',
-        dependencies=['workflow.table_prepare', 'workflow.knowledge_retrieval', 'workflow.llm', 'workflow.table_review_result'],
-        composition={'asset_owner': 'app.services.ppi_review_workflow.fixed_definition',
-                     'knowledge_scope': 'caller_selected_readable_documents'}))
     # Directory theme only: every original profile and its limits remain exact.
     from app.services import agent_controlled_excerpt_contract_service as excerpts
     profiles = sorted({v for k, v in vars(excerpts).items() if k.endswith('CONTRACT_VERSION') and
@@ -266,7 +251,6 @@ def registered_source_keys():
     result.extend(SourceKey(source_id='runtime_authoring', item_id=name) for name in [*patient_tools.CATALOG, SEARCH_SKILL_KB_SPEC.name])
     result.extend(SourceKey(source_id='material_blocks', item_id=b.id) for b in DEFINITIONS)
     result.extend(SourceKey(source_id='material_templates', item_id=t.id + '/v' + str(t.version) + '/' + t.variant) for t in TEMPLATES)
-    result.append(SourceKey(source_id='workflow_v2', item_id='ppi_table_review/v1'))
     result.extend(SourceKey(source_id='workflow_v2', item_id=name) for name in NODE_SPECS)
     result.extend(SourceKey(source_id='input_value_types', item_id='input:' + t) for t in START_FIELD_TYPES)
     result.extend(SourceKey(source_id='input_value_types', item_id='value:' + t) for t in BASE_TYPES)

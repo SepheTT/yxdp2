@@ -3,11 +3,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from app.services.launch_input_validator import (
-    LaunchInputValidationError,
-    validate_launch_input_files,
-    validate_retry_launch_input_files,
-)
+from app.services.launch_input_validator import LaunchInputValidationError, validate_launch_input_files
 
 
 class LaunchInputValidatorTests(unittest.TestCase):
@@ -253,30 +249,6 @@ class LaunchInputValidatorTests(unittest.TestCase):
 
         self.assertEqual(ctx.exception.detail["error"], "invalid_file_type")
 
-    def test_retry_revalidates_original_case_files(self) -> None:
-        with (
-            patch(
-                "app.services.launch_input_validator.fetch_one",
-                return_value={
-                    "run_id": "run-1",
-                    "case_id": "case-1",
-                    "skill_ids_json": '["skill-1"]',
-                    "review_types_json": '["ppi_medication_review"]',
-                    "selected_skills_json": "[]",
-                },
-            ),
-            patch(
-                "app.services.launch_input_validator.fetch_all",
-                side_effect=[
-                    [{"skill_id": "skill-1", "runtime_adapter": "clinical_table_batch"}],
-                    [{"file_id": "file-1", "original_name": "ppi.csv", "file_size_bytes": 10}],
-                ],
-            ),
-        ):
-            result = validate_retry_launch_input_files(object(), "run-1", enabled=True)
-
-        self.assertTrue(result.checked)
-        self.assertEqual(result.file_count, 1)
 
 
 if __name__ == "__main__":

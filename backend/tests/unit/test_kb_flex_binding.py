@@ -212,26 +212,6 @@ class TestApiAdminAuth(unittest.TestCase):
             self.assertEqual(ctx.exception.status_code, 403)
 
 
-class TestStrictModeEnabledOnly(unittest.TestCase):
-    """T-K11: strict-mode pre-check only counts enabled bindings."""
-
-    @patch("app.services.review_service.fetch_all")
-    def test_strict_mode_uses_enabled_case_when(self, mock_fetch_all: MagicMock) -> None:
-        from app.services.review_service import _assert_kb_bindings_ready
-
-        mock_fetch_all.return_value = [
-            {"skill_id": "s1", "skill_name": "Test Skill", "binding_count": 0},
-        ]
-
-        with self.assertRaises(ValueError) as ctx:
-            _assert_kb_bindings_ready(
-                MagicMock(), ["s1"], ["stroke_medication_review"],
-                strict_mode=True, allow_case_only=False,
-            )
-        self.assertIn("strict_mode", str(ctx.exception))
-
-        sql = mock_fetch_all.call_args[0][1]
-        self.assertIn("CASE WHEN skb.enabled IS TRUE", sql)
 
 
 if __name__ == "__main__":

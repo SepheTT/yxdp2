@@ -12,7 +12,6 @@ import { JSDOM } from "jsdom";
 import batchDetailFixture from "./__fixtures__/batch-check-detail.json";
 import type { SkillRunDetail } from "@/lib/api";
 import type { BatchSummary } from "./batch-check-types";
-import type { TableSummary } from "./table-review-types";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/skill-runs/fixture" });
 for (const [key, value] of Object.entries({
@@ -34,22 +33,10 @@ mock("next/link", { __esModule: true, default: React.forwardRef<HTMLAnchorElemen
   ({ children, ...props }, ref) => <a ref={ref} {...props}>{children}</a>,
 ) });
 mock("@/components/layout/header", { Header: ({breadcrumbs}: any) => <header aria-label="面包屑">{breadcrumbs.map((b:any,i:number)=><a key={i} href={b.href}>{b.label}</a>)}</header> });
-mock("@/components/review-detail/ReviewDetailPageView", { ReviewDetailPageView: ({runControls,breadcrumbs}: any) => <div data-testid="case-detail"><nav aria-label="面包屑">{breadcrumbs.map((b:any,i:number)=><a key={i} href={b.href}>{b.label}</a>)}</nav>{runControls}</div> });
 mock("@/components/skill-run/ChartQc0603ResultPanel", { ChartQc0603ResultPanel: () => <div /> });
 
 const batchDetail = batchDetailFixture as SkillRunDetail;
 const batchSummary = batchDetail.analysis_result!.batch_check_summary as BatchSummary;
-const tableSummary: TableSummary = {
-  kind: "ppi_table_review/v1", run_id: "table-fixture", status: "success", unfinished: false,
-  completion: {notice: "完成 0/2 项，未完成原因：本次检查时间已用完"},
-  counts: { total: 1, ppi_prescriptions: 1, non_ppi_prescriptions: 0, ppi_technical_failures: 0,
-    drug_lines: 1, ppi_lines: 1, skipped: 0, 合理: 0, 不合理: 0, 需人工: 1, technical_failures: 0, pending: 0 },
-  by_department: [], by_doctor: [], by_issue_type: [],
-  items: [{ item_index: 0, fields: { prescription_id: "synthetic-prescription" }, status: "需人工",
-    gaps: [], medications: [], attempt: 1, cost: {}, checks: [] }],
-};
-const tableDetail: SkillRunDetail = { ...batchDetail, run_id: tableSummary.run_id,
-  analysis_result: { table_review_summary: tableSummary } };
 let detail = batchDetail;
 let executionViewEnabled = false;
 let flagsAvailable = true;
@@ -75,7 +62,7 @@ mock("@/lib/api", { ...realApi,
     if (denyBatch) throw new Error("access revoked");
     return detail.analysis_result!.batch_check_summary as BatchSummary;
   },
-  getTableReviewSummary: async (runId: string) => { reads.push({ kind: "table", runId }); return tableSummary; },
+  getTableReviewSummary: async (runId: string) => { reads.push({ kind: "table", runId }); return {}; },
   downloadBatchCheck: async (runId: string) => { exportsCalled.push({ kind: "batch", runId }); return blob; },
   downloadTableReview: async (runId: string) => { exportsCalled.push({ kind: "table", runId }); return blob; },
 });
@@ -118,26 +105,6 @@ async function batchCase(enabled: boolean, available = true) {
   denyBatch = false;
   cleanup();
   console.log(`PASS batch page: execution_view_v1=${available ? enabled : "missing"}, rows/counts/links/export/revoked access`);
-}
-async function tableCase(enabled: boolean) {
-  detail = tableDetail; executionViewEnabled = enabled; flagsAvailable = true;
-  reads.length = 0; exportsCalled.length = 0; downloads.length = 0;
-  const view = render(<SkillRunDetailPage runId={detail.run_id} />);
-  await waitFor(() => assert.ok(view.queryByTestId("table-review-summary")));
-  await waitFor(() => assert.match(view.container.textContent || "", /处方总数 1/));
-  assert.match(view.container.textContent || "", /处方 synthetic-prescription · 需人工/);
-  assert.match(view.container.textContent || "", /完成 0\/2 项，未完成原因：本次检查时间已用完/);
-  assert.ok(view.getByRole("heading", { name: "按科室" }));
-  assert.ok(view.getByRole("heading", { name: "按医生工号（原表值）" }));
-  assert.equal(view.queryByTestId("batch-check-summary"), null);
-  assert.match(view.getByLabelText('面包屑').textContent||'',/运行记录/);
-  assert.deepEqual(reads, [{ kind: "table", runId: detail.run_id }]);
-  fireEvent.click(view.getByRole("button", { name: "下载 Excel" }));
-  await waitFor(() => assert.equal(downloads.length, 1));
-  assert.deepEqual(exportsCalled, [{ kind: "table", runId: detail.run_id }]);
-  assert.deepEqual(downloads, [{ blob, filename: "PPI处方点评.xlsx" }]);
-  cleanup();
-  console.log(`PASS PPI page: execution_view_v1=${enabled}, counts/items/groups/export`);
 }
 async function ordinaryCase(enabled: boolean) {
   executionViewEnabled = enabled; flagsAvailable = true; reads.length = 0;
@@ -206,27 +173,11 @@ void (async () => {
     cleanup();
     console.log(`PASS partial Excel download and retry error: execution_view_v1=${enabled}`);
   }
-  await tableCase(false);
-  await tableCase(true);
   await batchCase(false);
   await batchCase(true);
   await batchCase(false, false);
   await queuedBatchCase();
   await ordinaryCase(false);
   await ordinaryCase(true);
-  detail = { ...batchDetail, runner_scope: "case" };
-  const view = render(<SkillRunDetailPage runId={detail.run_id} />);
-  await waitFor(() => assert.ok(view.queryByTestId("case-detail")));
-  assert.equal(view.queryByTestId("batch-check-summary"), null);
-  assert.match(view.getByLabelText('面包屑').textContent||'',/运行记录/);
-  assert.ok(view.getByRole("region", {name:"运行操作"}));
-  cleanup();
-  for(const [returnTo,label] of [['/skill-runs','运行记录'],['/my-skills','我的能力'],['/chat/synthetic','任务'],['/scheduled-tasks','定时任务']]){
-    window.history.replaceState(null,'',`/skill-runs/fixture?returnTo=${encodeURIComponent(returnTo)}`);
-    const crumbs=render(<SkillRunDetailPage runId={detail.run_id}/>);
-    await waitFor(()=>assert.ok(crumbs.queryByTestId('case-detail')));
-    assert.match(crumbs.getByLabelText('面包屑').textContent||'',new RegExp(label));cleanup();
-  }
-  console.log("PASS case run: existing case detail retained");
-  console.log("SkillRunDetailPage summary DOM: 12 scenarios passed");
+  console.log("SkillRunDetailPage summary DOM: current general and batch scenarios passed");
 })().catch((error) => { cleanup(); console.error(error); process.exitCode = 1; });

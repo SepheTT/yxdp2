@@ -52,7 +52,7 @@ class FrozenRerunTests(unittest.TestCase):
         for kind in ('user_table_review/v1','ppi_table_review/v1','encounter_batch_v1'):
             self.row['inputs_json'].pop('_table_review',None); self.row['inputs_json'].pop('_batch_check',None)
             marker=self.marker(kind)
-            with patch('app.services.user_table_review.read_material',return_value={}),patch('app.services.table_review_service.read_material',return_value={}),patch('app.services.table_review_service.digest',return_value='material'):
+            with patch('app.services.user_table_review.read_material',return_value={}),patch('app.services.table_review_service.digest',return_value='material'):
                 payload=self.prepare()
             self.assertEqual(payload['general_input'],marker['inputs'])
             self.assertNotIn('_table_review',payload); self.assertNotIn('_batch_check',payload)

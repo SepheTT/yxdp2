@@ -54,7 +54,7 @@ def parse_skill_md(raw: str) -> SkillMdParseResult:
 
     Profile inference:
       1. Explicit execution_profile / pharma-profile → use it
-      2. Any pharma-* field or review_type present   → medical_strict
+      2. Metadata never selects a legacy execution engine.
       3. Everything else                             → general_flexible
     """
     frontmatter, body = _split_frontmatter(raw)
@@ -234,33 +234,10 @@ def _normalize_pipeline(raw: Any) -> list[dict[str, Any]]:
 
 
 def _infer_profile(frontmatter: dict) -> tuple[bool, str]:
-    """Infer (is_pharma_skill, execution_profile) from frontmatter.
-
-    Rules:
-      1. Explicit execution_profile / pharma-profile → use it
-      2. Any pharma-* prefixed field or review_type → medical_strict
-      3. Otherwise → general_flexible
-    """
-    # Rule 1: explicit profile
-    explicit = (
-        _str_field(frontmatter, "execution_profile")
-        or _str_field(frontmatter, "pharma-profile")
-    )
-    if explicit:
-        return explicit == "medical_strict", explicit
-
-    # Rule 2: pharma-* fields or review_type
-    has_pharma = any(
-        str(key).startswith(prefix)
-        for key in frontmatter
-        for prefix in _PHARMA_FIELD_PREFIXES
-    )
-    has_review_type = bool(frontmatter.get("review_type"))
-
-    if has_pharma or has_review_type:
-        return True, "medical_strict"
-
-    # Rule 3: default to general_flexible
+    """Only explicit current profiles are accepted; metadata cannot select an engine."""
+    explicit = _str_field(frontmatter, "execution_profile") or _str_field(frontmatter, "pharma-profile")
+    if explicit and explicit != "general_flexible":
+        raise ValueError("unsupported execution_profile")
     return False, "general_flexible"
 
 

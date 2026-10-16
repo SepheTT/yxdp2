@@ -78,24 +78,6 @@ class SingleSourceOfTruthTests(unittest.TestCase):
                 education_artifacts.EDUCATION_UNIT_TYPE,
             )
 
-    def test_runtime_and_skill_version_share_helper_module(self) -> None:
-        """Guard against future drift: both call sites must import from the helper."""
-        import app.graph.nodes.load_skill_version as load_module
-        import app.skill_runtime.artifacts as artifacts_module
-        from app.skill_runtime import education_artifacts
-
-        self.assertIs(
-            artifacts_module.is_education_artifact, education_artifacts.is_education_artifact
-        )
-        self.assertIs(
-            artifacts_module.artifact_kind_for_unit_type,
-            education_artifacts.artifact_kind_for_unit_type,
-        )
-        self.assertIs(
-            load_module.unit_type_for_artifact_kind,
-            education_artifacts.unit_type_for_artifact_kind,
-        )
-        self.assertIs(load_module.EDUCATION_UNIT_TYPE, education_artifacts.EDUCATION_UNIT_TYPE)
 
 
 if __name__ == "__main__":

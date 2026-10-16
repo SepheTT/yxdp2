@@ -40,7 +40,6 @@ from app.api.v1.skills import (
     update_regression_suite,
 )
 from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
-from app.graph.workflow import _select_skill_path
 from app.skill_runtime.archetypes import (
     build_decision_tree_authoring_bundle,
     build_linear_artifact_authoring_bundle,
@@ -3710,36 +3709,7 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertTrue(result["platform_document_outputs"][0]["error"])
         self.assertIn("artifact_generation_empty_sections", result["platform_document_outputs"][0]["output"]["raw_output"])
 
-    def test_workflow_routes_artifact_only_skill_without_selected_skill_ids(self):
-        state = {
-            "review_types": ["medication_analysis_case_review"],
-            "runtime_options": {},
-            "skill_meta_bundle": {
-                "medication_analysis_case_review": {
-                    "output_object_types": ["review_artifact"],
-                    "reasoning_mode": "artifact_only",
-                }
-            },
-        }
 
-        self.assertEqual(_select_skill_path(state), "artifact")
-
-    def test_workflow_does_not_route_multi_review_type_to_single_artifact_node(self):
-        state = {
-            "review_types": ["medication_analysis_case_review", "ppi_medication_review"],
-            "runtime_options": {},
-            "skill_meta_bundle": {
-                "medication_analysis_case_review": {
-                    "output_object_types": ["review_artifact"],
-                    "reasoning_mode": "artifact_only",
-                },
-                "ppi_medication_review": {
-                    "reasoning_mode": "rule_based",
-                },
-            },
-        }
-
-        self.assertEqual(_select_skill_path(state), "rules_only")
 
     def test_review_artifact_content_meta_fields_must_be_non_empty(self):
         content = self._valid_artifact_content()

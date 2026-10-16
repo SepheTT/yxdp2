@@ -168,8 +168,8 @@ def resolve_public_run_target(
     reason = decision.get("reason")
     if not decision.get("can_run"):
         if reason == "not_general_flexible":
-            result["block_reason"] = "medical_strict"
-            result["block_message"] = "该技能属于循证医学点评，需要进入点评流程执行"
+            result["block_reason"] = "unsupported_execution_profile"
+            result["block_message"] = "该版本的执行配置已停用"
         elif reason == "archived":
             result["block_reason"] = "archived"
             result["block_message"] = "该技能已下线，请联系管理员"
@@ -423,8 +423,7 @@ def get_run_config_v2(
             block_reason = WORKFLOW_V2_DISABLED_BLOCK_REASON
             block_message = "流程运行已暂时关闭，这个版本现在不能运行；已发布的内容仍然可以查看。"
 
-    from app.services.ppi_review_workflow import qualified_definition, PROFILE
-    table_profile = PROFILE if version and qualified_definition(loads_json(version.get('compiled_dsl_json'), {})) else None
+    table_profile = None
     from app.services.user_table_review import qualified_definition as user_table_definition, PROFILE as USER_TABLE_PROFILE
     if version and user_table_definition(loads_json(version.get('compiled_dsl_json'),{})):
         table_profile=USER_TABLE_PROFILE

@@ -64,31 +64,7 @@ class SeedLifecyclePostgresTests(unittest.TestCase):
             self.seed()
             self.assertEqual([self.rows(table) for table in ("skills", "skill_versions", "skill_packages")], before)
 
-    def test_every_seed_unchanged_then_changed_exactly_once(self):
-        before = self.rows("skill_versions")
-        for _ in range(2):
-            self.seed()
-            self.assertEqual(self.rows("skill_versions"), before)
-        with get_conn() as conn:
-            execute(conn, "UPDATE skill_versions SET logic_notes = 'previous seed content', release_note = 'seed publication'")
-            conn.commit()
-        self.seed()
-        changed = self.rows("skill_versions")
-        self.assertEqual(len(changed), 2 * len(before))
-        original_ids = {v["skill_version_id"] for v in before}
-        for old in before:
-            selected = self.active(old["skill_id"])
-            self.assertNotIn(selected["skill_version_id"], original_ids)
-            self.assertEqual(selected["is_published"], 1)
-        self.seed()
-        self.assertEqual(self.rows("skill_versions"), changed)
 
-    def active(self, skill_id):
-        from app.core.database import fetch_one
-        from app.services.review_service import _resolve_selected_skill_snapshots
-        with get_conn() as conn:
-            selected = _resolve_selected_skill_snapshots(conn, [skill_id])[0]
-            return fetch_one(conn, "SELECT * FROM skill_versions WHERE skill_version_id=%s", (selected["skill_version_id"],))
 
     def publish_customs(self):
         customs = []
@@ -103,49 +79,8 @@ class SeedLifecyclePostgresTests(unittest.TestCase):
             conn.commit()
         return customs
 
-    def test_admin_publish_survives_two_restarts_all_four_paths(self):
-        customs = self.publish_customs()
-        before = self.rows("skill_versions")
-        for _ in range(2):
-            self.seed()
-            self.assertEqual(self.rows("skill_versions"), before)
-            for custom in customs:
-                self.assertEqual(self.active(custom["skill_id"]), custom)
 
-    def test_changed_seed_with_active_admin_adds_one_draft_all_four_paths(self):
-        customs = self.publish_customs()
-        with get_conn() as conn:
-            execute(conn, "UPDATE skill_versions SET logic_notes='previous seed' WHERE authoring_meta_json LIKE %s", ('%_platform_seed_version_id%',))
-            conn.commit()
-        before = self.rows("skill_versions")
-        ids = {v["skill_version_id"] for v in before}
-        for _ in range(2):
-            self.seed()
-            versions = self.rows("skill_versions")
-            added = [v for v in versions if v["skill_version_id"] not in ids]
-            self.assertEqual(len(added), 14)
-            self.assertTrue(all(v["is_published"] == 0 and policy.is_seed_version(v) for v in added))
-            self.assertEqual([v for v in versions if v["skill_version_id"] in ids], before)
-            for custom in customs:
-                self.assertEqual(self.active(custom["skill_id"]), custom)
 
-    def test_any_published_admin_keeps_both_publications_and_existing_selection(self):
-        customs = self.publish_customs()
-        with get_conn() as conn:
-            execute(conn, "UPDATE skill_versions SET is_published=1, created_at='2099-01-01T00:00:00Z', logic_notes='old seed' WHERE authoring_meta_json LIKE %s", ('%_platform_seed_version_id%',))
-            conn.commit()
-        before = self.rows("skill_versions")
-        old_ids = {v["skill_version_id"] for v in before}
-        selected = {v["skill_id"]: self.active(v["skill_id"])["skill_version_id"] for v in customs}
-        for _ in range(2):
-            self.seed()
-            versions = self.rows("skill_versions")
-            self.assertEqual([v for v in versions if v["skill_version_id"] in old_ids], before)
-            added = [v for v in versions if v["skill_version_id"] not in old_ids]
-            self.assertEqual(len(added), 14)
-            self.assertTrue(all(v["is_published"] == 0 for v in added))
-            for skill_id, version_id in selected.items():
-                self.assertEqual(self.active(skill_id)["skill_version_id"], version_id)
 
     def test_all_unpublished_changed_seed_is_not_appended(self):
         with get_conn() as conn:

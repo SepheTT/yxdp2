@@ -17,7 +17,6 @@ from typing import Any, Optional
 from app.services.clinical_method_bundle_service import (
     CLINICAL_EVENT_RUNTIME_ADAPTER,
     CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER,
-    CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
 )
 from app.services.skill_config_service import infer_skill_scope
 
@@ -1137,8 +1136,6 @@ def _resolve_runner_scope(skill: dict[str, Any], version: Optional[dict[str, Any
 
     if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
         return "general"
-    if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
-        return "case"
     if runtime_adapter == CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER:
         return "case"
     if runtime_adapter == "clinical_case" or domain_engine == "clinical":
@@ -1178,24 +1175,6 @@ def _enrich_v2_fields(
     if runner_scope not in _VALID_RUNNER_SCOPES:
         runner_scope = "case"
 
-    if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
-        enriched.update(
-            {
-                "contract_schema_version": "v2",
-                "runner_scope": "case",
-                "result_surface": "table_batch_report",
-                "accepts_file_types": list(_TABLE_BATCH_FILE_TYPES),
-                "requires_upload": True,
-                "max_files_per_run": _DEFAULT_MAX_FILES_PER_RUN,
-                "max_file_size_mb": _DEFAULT_MAX_FILE_SIZE_MB,
-                "needs_kb_docs": True,
-                "needs_rule_assets": True,
-                "generates_rule_assets": False,
-                "uses_legacy_rule_reasoner": False,
-                "needs_case_pdf": False,
-            }
-        )
-        return enriched
 
     if runtime_adapter == CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER:
         enriched.update(

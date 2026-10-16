@@ -6,7 +6,6 @@ from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one, loads_json
-from app.services.clinical_method_bundle_service import CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER
 
 
 TABLE_BATCH_ALLOWED_EXTENSIONS = {"xlsx", "xls", "csv"}
@@ -42,9 +41,7 @@ def validate_launch_input_files(
 ) -> LaunchInputValidationResult:
     """Validate launch files for runtimes with structured file requirements.
 
-    Existing clinical table-batch validation remains adapter-specific. General
-    file skills are gated only when an explicit launch_contract declares file
-    requirements.
+    File skills are gated when an explicit launch_contract declares file requirements.
     """
     explicit_file_ids = _dedupe_strings(file_ids or [])
     explicit_file_metas = [dict(item) for item in (file_metas or []) if isinstance(item, dict)]
@@ -64,20 +61,6 @@ def validate_launch_input_files(
     if not enabled:
         return LaunchInputValidationResult(checked=False)
 
-    metas = skill_metas if skill_metas is not None else _load_skill_metas(conn, skill_ids or [])
-
-    if _has_table_batch_runtime(metas) or _launch_contract_requires_table_batch(launch_contract_snapshot):
-        files = [
-            *_load_effective_files(conn, file_ids=file_ids or [], case_id=case_id),
-            *explicit_file_metas,
-        ]
-        _validate_table_batch_files(files)
-        return LaunchInputValidationResult(
-            checked=True,
-            runtime_adapter=CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
-            file_count=len(files),
-        )
-
     if not _launch_contract_has_file_requirements(contract):
         return LaunchInputValidationResult(checked=False)
 
@@ -93,57 +76,10 @@ def validate_launch_input_files(
     )
 
 
-def validate_retry_launch_input_files(
-    conn: Any,
-    run_id: str,
-    *,
-    enabled: Optional[bool] = None,
-) -> LaunchInputValidationResult:
-    run = fetch_one(
-        conn,
-        """
-        SELECT run_id, case_id, skill_ids_json, selected_skills_json
-        FROM review_runs
-        WHERE run_id = %s
-        """,
-        (run_id,),
-    )
-    if not run:
-        raise LaunchInputValidationError(
-            404,
-            {
-                "error": "resource_not_found",
-                "message": f"review run not found: {run_id}",
-            },
-    )
-    skill_ids = _dedupe_strings(loads_json(run.get("skill_ids_json"), []))
-    return validate_launch_input_files(
-        conn,
-        skill_ids=skill_ids,
-        case_id=str(run.get("case_id") or ""),
-        launch_contract_snapshot=_first_launch_contract_snapshot(
-            loads_json(run.get("selected_skills_json"), [])
-        ),
-        enabled=enabled,
-    )
 
 
-def _has_table_batch_runtime(metas: list[dict[str, Any]]) -> bool:
-    return any(
-        str(meta.get("runtime_adapter") or "").strip() == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER
-        for meta in metas
-    )
 
 
-def _launch_contract_requires_table_batch(snapshot: Optional[dict[str, Any]]) -> bool:
-    contract = _extract_launch_contract(snapshot)
-    if not isinstance(contract, dict):
-        return False
-    if str(contract.get("runtime_adapter") or "").strip() == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
-        return True
-    if str(contract.get("result_surface") or "").strip() == "table_batch_report":
-        return True
-    return False
 
 
 def _extract_launch_contract(snapshot: Optional[dict[str, Any]]) -> dict[str, Any] | None:
@@ -194,41 +130,8 @@ def _positive_int(value: Any) -> int | None:
     return parsed if parsed > 0 else None
 
 
-def _first_launch_contract_snapshot(items: Any) -> dict[str, Any] | None:
-    if isinstance(items, dict):
-        items = items.get("items") if isinstance(items.get("items"), list) else [items]
-    if not isinstance(items, list):
-        return None
-    for item in items:
-        if isinstance(item, dict) and _launch_contract_requires_table_batch(item):
-            return item
-    return None
 
 
-def _load_skill_metas(conn: Any, skill_ids: list[str]) -> list[dict[str, Any]]:
-    selected = _dedupe_strings(skill_ids)
-    if not selected:
-        return []
-    return fetch_all(
-        conn,
-        """
-        SELECT s.skill_id,
-               s.applicable_review_type,
-               s.capability_type,
-               sv.runtime_adapter
-        FROM skills s
-        LEFT JOIN LATERAL (
-            SELECT runtime_adapter
-            FROM skill_versions
-            WHERE skill_id = s.skill_id
-              AND is_published = 1
-            ORDER BY created_at DESC
-            LIMIT 1
-        ) sv ON TRUE
-        WHERE s.skill_id = ANY(%s)
-        """,
-        (selected,),
-    )
 
 
 def _load_effective_files(
@@ -277,49 +180,6 @@ def _load_effective_files(
     )
 
 
-def _validate_table_batch_files(files: list[dict[str, Any]]) -> None:
-    if not files:
-        raise _validation_error(
-            "files_required",
-            "clinical_table_batch requires exactly one Excel/CSV file.",
-            runtime_adapter=CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
-            accepted_file_types=sorted(TABLE_BATCH_ALLOWED_EXTENSIONS),
-            max_files=TABLE_BATCH_MAX_FILES,
-        )
-    if len(files) > TABLE_BATCH_MAX_FILES:
-        raise _validation_error(
-            "too_many_files",
-            "clinical_table_batch accepts only one Excel/CSV file per run.",
-            runtime_adapter=CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
-            file_count=len(files),
-            max_files=TABLE_BATCH_MAX_FILES,
-        )
-
-    file_row = files[0]
-    original_name = str(file_row.get("original_name") or file_row.get("file_id") or "").strip()
-    suffix = Path(original_name).suffix.lower().lstrip(".")
-    if suffix not in TABLE_BATCH_ALLOWED_EXTENSIONS:
-        raise _validation_error(
-            "invalid_file_type",
-            "clinical_table_batch only accepts .xlsx, .xls, or .csv files.",
-            runtime_adapter=CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
-            file_id=str(file_row.get("file_id") or ""),
-            original_name=original_name,
-            actual_extension=suffix or None,
-            accepted_file_types=sorted(TABLE_BATCH_ALLOWED_EXTENSIONS),
-        )
-
-    size = file_row.get("file_size_bytes")
-    if isinstance(size, int) and size > TABLE_BATCH_MAX_FILE_SIZE_BYTES:
-        raise _validation_error(
-            "file_too_large",
-            "clinical_table_batch file exceeds the 50 MB limit.",
-            runtime_adapter=CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
-            file_id=str(file_row.get("file_id") or ""),
-            original_name=original_name,
-            file_size_bytes=size,
-            max_file_size_bytes=TABLE_BATCH_MAX_FILE_SIZE_BYTES,
-        )
 
 
 def _validate_launch_contract_files(contract: dict[str, Any], files: list[dict[str, Any]]) -> None:

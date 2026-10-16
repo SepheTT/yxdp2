@@ -289,7 +289,7 @@ def _trial_material(conn, row, version, options, *, expected_hash=None):
     path = file_path(conn, options.file_id, row['user_id'], bool(row.get('caller_is_admin')))
     if expected_hash is not None and hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash:
         raise ValueError('清单已过期，请重新列清单')
-    material = prepare_table_prescriptions(path, file_id=options.file_id, generic=True,
+    material = prepare_table_prescriptions(path, file_id=options.file_id,
         tool_definitions=definitions, **options.mapping.model_dump())
     return material
 

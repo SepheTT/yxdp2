@@ -73,26 +73,6 @@ class TestQcCatalogShadowVerifierOutput(unittest.TestCase):
         self.assertEqual(payload["verifier_findings"], [])
         self.assertEqual(payload["warnings"][0]["kind"], "catalog_verifier_failure")
 
-    def test_graph_node_copies_verifier_warning_after_sidecar_success(self) -> None:
-        from app.graph.nodes.evaluate_catalog_shadow import evaluate_catalog_shadow
-
-        payload = {
-            "review_run_id": "rr",
-            "shadow_findings": [],
-            "shadow_summary": {},
-            "warnings": [{"kind": "catalog_verifier_failure", "message": "boom"}],
-        }
-        state = {"run_id": "rr", "findings": []}
-        with patch.dict(os.environ, {"JWT_SECRET": "test-secret", "CHART_QC_CATALOG_SHADOW_EVAL": "shadow_run"}, clear=False):
-            get_settings.cache_clear()
-            with patch("app.graph.nodes.evaluate_catalog_shadow.load_active_catalog", return_value={}), patch(
-                "app.graph.nodes.evaluate_catalog_shadow.evaluate_shadow_catalog",
-                return_value=payload,
-            ), patch("app.graph.nodes.evaluate_catalog_shadow._write_sidecar"):
-                evaluate_catalog_shadow(state)
-
-        self.assertEqual(state["warnings"][0]["kind"], "catalog_verifier_failure")
-        self.assertEqual(state["catalog_shadow"], payload)
 
 
 if __name__ == "__main__":
