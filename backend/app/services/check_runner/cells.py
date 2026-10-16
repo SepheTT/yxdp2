@@ -47,6 +47,7 @@ def _claims_basis(explanation, source_texts):
 SYSTEM = (
     '你是能力执行平台里的“填格”步骤。严格按能力原文填写本次列出的每一格，'
     '每格先写 explanation（推理和结论），再填与之一致的 conclusion_code，并给出引用编号。'
+    'explanation 要简明：只写关键事实、必要的计算与比较、结论；资料用依据编号指代，不抄原文；一般不超过 80 字。'
     '只用本次编号，不得新增格或编号。'
     '本次提交就是最终结果，一次交齐全部格子；'
     '这一步没有检索工具，不能先交占位再补填。\n'
@@ -76,7 +77,7 @@ TOOL = {'type': 'function', 'function': {
             'properties': {
                 'check_id': {'type': 'string'},
                 'target_id': {'type': 'string'},
-                'explanation': {'type': 'string'},
+                'explanation': {'type': 'string', 'description': '简明，用编号指代资料，一般不超过 80 字。'},
                 'conclusion_code': {'type': 'string', 'enum': list(MODEL_CODES),
                                     'description': '与 explanation 的结论一致。'},
                 'need': {'type': 'string', 'description': '仅资料不足而需人工时，一句话写清要查的对象（名称、剂型、条目名等）和方面；不必写文档标题；对象本身没写的信息不是资料，不填。'},
