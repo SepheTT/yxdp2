@@ -8,8 +8,8 @@
 
 每个 Codex 任务必须：
 
-1. 先读 `docs/00_READ_FIRST_FOR_CODER_CLAUDE.md`；
-2. 再读 `docs/METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md`；
+1. 先读根目录 `00_READ_FIRST_FOR_CODER_CLAUDE.md`；
+2. 再读 `tasks/skill-framework-v2/goal-2026-10-16.md`；
 3. 再读 `docs/architecture/architecture-decisions.md`；
 4. 读取任务直接相关代码和测试；
 5. 先输出事实、范围、非目标、风险、测试和回滚；

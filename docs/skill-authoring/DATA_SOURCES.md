@@ -67,12 +67,12 @@ bundle scripts to parse them. See `RUNTIME_FILES.md`.
 Database tables or views are not exposed as a `tool_runtime_v1` authoring
 contract in this checkpoint.
 
-### `chart_qc_documents`
+### Patient records
 
-Chart-QC belongs to a different skill family. Use the platform-native
-`clinical_method_bundle` path with `section_schema`, `facts_contract`,
-`report_template`, and `clinical_case` runtime adapter. See
-`CHART_QC_AUTHORING.md`.
+The Chart-QC `clinical_method_bundle` family was retired on 2026-10-16. Record
+skills read patient records through the generic record tools (overview, list,
+search, read original, medication list) registered in
+`backend/app/services/deep_agent_tool_runtime_service.py`.
 
 ### `case_facts_as_evidence`
 
@@ -84,7 +84,3 @@ requires Case Evidence Token or a similar future mechanism.
 If you need platform-governed KB evidence, target
 `platform_references.search_skill_kb` with token-only final evidence and verify
 it with a real-KB smoke for that skill.
-
-If you need the proven PPI path today, use `bundle_assets.local_sqlite` /
-bundle scripts and document that it is a bundle-local workaround rather than the
-centralized evidence-governed path.

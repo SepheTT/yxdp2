@@ -274,12 +274,9 @@ Agent Context Header 只增加：
 ```text
 frontend/src/components/skill-run/UnifiedSkillRunPage.tsx
 frontend/src/components/skill-run/SkillRunDetailPage.tsx
-backend/app/services/review_evidence_preview_service.py
-backend/app/services/finding_evidence_anchor_service.py
-backend/app/services/case_processing_inspector_service.py
 ```
 
-注意：后三项是后端服务及其已有前端展示能力，不是同名 React 组件。
+（原列的三项病例证据后端服务已于 2026-10-16 随旧点评链退场。）
 
 ### 7.4 单 Skill 模式
 
