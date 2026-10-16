@@ -77,6 +77,8 @@ class CheckRunnerCellsTests(unittest.TestCase):
         self.assertIn('不得以“对象里可能有没写出的情况”为由改判“需人工”', cells.SYSTEM)
         # Each submission is final: no placeholders to refill later.
         self.assertIn('本次提交就是最终结果', cells.SYSTEM)
+        # Output length drives cell latency: reason briefly and cite sources by ID.
+        self.assertIn('资料用依据编号指代，不抄原文', cells.SYSTEM)
         self.assertIn('不能先交占位再补填', cells.SYSTEM)
         need = cells.TOOL['function']['parameters']['properties']['cells']['items']['properties']['need']['description']
         for text in (cells.SYSTEM, need):
