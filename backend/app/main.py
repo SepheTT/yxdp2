@@ -22,11 +22,10 @@ from app.api.v1.scheduled_tasks import router as scheduled_tasks_router
 from app.api.v1.market import router as market_router
 from app.api.v1.files import router as files_router
 from app.api.v1.kb import router as kb_router
-from app.api.v1.reviews import router as reviews_router
 from app.api.v1.rule_assets import router as rule_assets_router
-from app.api.v1.sandbox import router as sandbox_router
 from app.api.v1.skill_test import router as skill_test_router
 from app.api.v1.skill_runs import router as skill_runs_router
+from app.api.v1.sandbox import router as sandbox_router
 from app.api.v1.skill_normalizer import router as skill_normalizer_router
 from app.api.v1.skill_assets import router as skill_assets_router
 from app.api.v1.llm_registry import router as llm_registry_router
@@ -421,8 +420,6 @@ async def startup() -> None:
             sandbox_janitor_result.get("removed"),
             sandbox_janitor_result.get("failed"),
         )
-    from app.services.review_service import janitor_cleanup_stale_review_runs
-    janitor_cleanup_stale_review_runs()
     from app.external.worker import janitor_cleanup_stale_external_runs
     with get_conn() as conn:
         janitor_cleanup_stale_external_runs(conn)
@@ -504,7 +501,6 @@ app.include_router(branding_router, prefix=settings.api_prefix)
 app.include_router(users_router, prefix=settings.api_prefix)
 app.include_router(departments_router, prefix=settings.api_prefix)
 app.include_router(files_router, prefix=settings.api_prefix)
-app.include_router(reviews_router, prefix=settings.api_prefix)
 app.include_router(rule_assets_router, prefix=settings.api_prefix)
 app.include_router(skills_from_blueprint_router, prefix=settings.api_prefix)
 app.include_router(skills_router, prefix=settings.api_prefix)

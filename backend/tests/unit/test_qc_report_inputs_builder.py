@@ -108,25 +108,7 @@ class TestQcReportInputsBuilder(unittest.TestCase):
         with self.assertRaises(UnsupportedScopeError):
             build_compiler_applicability_rows(_state(), _catalog(rule))
 
-    def test_graph_node_noops_under_legacy(self) -> None:
-        from app.graph.nodes.build_report_inputs import build_report_inputs
 
-        state = _state()
-        with patch.dict(os.environ, {"JWT_SECRET": "test-secret", "CHART_QC_COMPILER": "legacy"}, clear=False):
-            get_settings.cache_clear()
-            out = build_report_inputs(state)
-        self.assertIs(out, state)
-        self.assertNotIn("report_inputs", state)
-
-    def test_graph_node_runs_under_new_primary(self) -> None:
-        from app.graph.nodes.build_report_inputs import build_report_inputs
-
-        state = _state()
-        with patch.dict(os.environ, {"JWT_SECRET": "test-secret", "CHART_QC_COMPILER": "new_primary"}, clear=False):
-            get_settings.cache_clear()
-            out = build_report_inputs(state)
-        self.assertIs(out, state)
-        self.assertIn("report_inputs", state)
 
 
 if __name__ == "__main__":

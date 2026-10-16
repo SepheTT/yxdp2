@@ -146,7 +146,7 @@ def read_material(conn, inputs, user_id, *, tool_definitions=None):
     return prepare_table_prescriptions(file_path(conn, inputs['file'], user_id, actor.role=='admin'),
         file_id=inputs['file'], sheet=mapping['sheet'], header_rows=mapping['header_rows'],
         data_start_row=mapping['data_start_row'], column_mapping=mapping['column_mapping'],
-        mapping_version=mapping['mapping_version'], generic=True, group_key_field=mapping.get('group_key_field'),supply_days_mapping=mapping.get('supply_days_mapping'),
+        mapping_version=mapping['mapping_version'], group_key_field=mapping.get('group_key_field'),supply_days_mapping=mapping.get('supply_days_mapping'),
         group_continuation=mapping.get('group_continuation'), tool_inputs=mapping.get('tool_inputs'),
         tool_definitions=tool_definitions)
 
@@ -230,7 +230,7 @@ def bind_deliveries(ctx, prompt, refs):
         try:
             deliveries.append(bind_guideline_delivery(registry=ctx.registry,run_id=ctx.parent_run_id,
                 item_key=ctx.user_table_item['item_key'],source_ref=entry['source_ref'],
-                delivered_text=entry['excerpt'],allowed_document_ids=allowed,generic=True))
+                delivered_text=entry['excerpt'],allowed_document_ids=allowed))
         except TableReviewProtocolError:
             continue
     ctx.user_table_deliveries=tuple(deliveries)

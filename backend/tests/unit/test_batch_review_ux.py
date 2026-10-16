@@ -77,14 +77,3 @@ class BatchReviewUXTests(TestCase):
              patch('app.services.general_authoring_service.apply_general_workflow_v2_draft') as apply:
             self.assertEqual(materialize_table_batch_after_publish(None,skill_id='single',version_id='single-v'),{'skill_id':'transported'})
             apply.assert_not_called()
-
-    def test_legacy_ppi_workbook_matches_frozen_baseline(self):
-        from tests.unit.test_ppi_review_s5 import rows_fixture
-        from app.services.table_review_projection import project
-        book=load_workbook(BytesIO(workbook_bytes(project(rows_fixture()))))
-        try:
-            snapshot=[dict(name=s.title,rows=[[dict(value=c.value,type=c.data_type,link=c.hyperlink.target if c.hyperlink else None) for c in row] for row in s]) for s in book]
-            digest=hashlib.sha256(json.dumps(snapshot,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
-            self.assertEqual(digest,'83b532afa4baac5ced9b744f474183818a214738f624fd5afa1556a5b3c8c620')
-        finally:
-            book.close()

@@ -8,8 +8,7 @@ import unittest
 from unittest.mock import patch
 from app.services.terminology_vocabulary import DATA_DIR, LEGACY_REF, load_seed, match_term, project_per_day
 from app.services.table_supply_days import compute_supply_days
-from app.services.table_review_service import read_material, digest
-from tests.unit.test_ppi_review_s1s2 import MAPPING, workbook
+from app.services.table_review_service import digest
 
 class SemanticTests(unittest.TestCase):
     def setUp(self): self.snapshot=load_seed()
@@ -97,36 +96,3 @@ class SupplyTests(unittest.TestCase):
         refs={'frequency':dict(ref_id='freq',raw_text=' Ｑ１２Ｈ '),'dosage_form':dict(ref_id='form',raw_text='注射剂')}
         r=compute_supply_days(dict(specification='40mg',quantity='1瓶',dose='30mg',frequency='Ｑ１２Ｈ',dosage_form='注射剂'),refs)
         self.assertEqual(r['terminology']['frequency']['raw_text'],' Ｑ１２Ｈ ');self.assertEqual(r['raw_inputs']['frequency'],' Ｑ１２Ｈ ');self.assertEqual(r['days'],'0.5');self.assertIn('form',r['input_refs'])
-    def test_legacy_adapter_shape_behavior(self):
-        fields=dict(specification='40mg',quantity='1瓶',dose='30mg',frequency='qd',route='iv');r=compute_supply_days(fields,legacy=True)
-        self.assertEqual(r['version'],'supply-days/v1');self.assertEqual(r['days'],'1');self.assertNotIn('terminology_ref',r);self.assertEqual(compute_supply_days(fields)['status'],'gap')
-        with self.assertRaises(ValueError):compute_supply_days(fields,legacy=True,snapshot=load_seed())
-
-class MaterialPinTests(unittest.TestCase):
-    def setUp(self):
-        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.path=Path(tmp.name)/'synthetic.xlsx';workbook(self.path,(1,))
-        self.inputs=dict(file='synthetic',mapping=json.dumps(dict(sheet='synthetic',header_rows=[1],data_start_row=2,column_mapping=MAPPING)))
-    def read(self,marker=None):
-        # S1 is an offline seed fixture; S2 tests the real DB pointer separately.
-        with patch('app.services.terminology_store.select_for_version', return_value={'snapshot': load_seed()}), patch('app.services.patient_record_run_context.load_user',return_value=SimpleNamespace(role='member')), patch('app.services.general_task_service._resolve_runtime_files',return_value=[{'stored_path':str(self.path)}]):
-            return read_material(None,self.inputs,'synthetic',marker)
-    def test_new_material_pins_all_prescriptions(self):
-        material=self.read();ref=material['terminology_ref'];self.assertEqual(ref,load_seed().ref);self.assertNotEqual(material['vocabulary_version'],ref['seed_version'])
-        for p in material['prescriptions']:
-            self.assertEqual(p['terminology_ref'],ref)
-            for m in p['medications']:self.assertEqual(m['supply_days']['terminology_ref'],ref)
-        rebuilt=self.read(dict(terminology_ref=ref));self.assertEqual(digest(rebuilt),digest(material));self.assertEqual(rebuilt,material)
-    def test_legacy_marker_original_shape(self):
-        material=self.read({});self.assertNotIn('terminology_ref',material);self.assertEqual(self.read(dict(terminology_ref=LEGACY_REF)),material)
-        for p in material['prescriptions']:
-            self.assertNotIn('terminology_ref',p)
-            for m in p['medications']:self.assertEqual(m['supply_days']['version'],'supply-days/v1');self.assertNotIn('raw_text',m['cell_refs']['frequency'])
-    def test_unknown_marker_version_hash_no_fallback(self):
-        for ref in [None, 'unavailable', dict(LEGACY_REF,version='supply-days/unknown'),dict(load_seed().ref,content_hash='wrong'),dict(load_seed().ref,seed_version='missing')]:
-            with self.assertRaises(ValueError):self.read(dict(terminology_ref=ref))
-    def test_raw_cell_whitespace_retained(self):
-        from openpyxl import load_workbook
-        wb=load_workbook(self.path);wb.active['I2']=' 每日\n ２ 次 ';wb.save(self.path);wb.close()
-        material=self.read();m=material['prescriptions'][0]['medications'][0]
-        self.assertEqual(m['cell_refs']['frequency']['raw_text'],' 每日\n ２ 次 ');self.assertEqual(m['supply_days']['terminology']['frequency']['raw_text'],' 每日\n ２ 次 ');self.assertEqual(m['supply_days']['days'],'7')
-        self.assertEqual(self.read(dict(terminology_ref=material['terminology_ref'])),material)

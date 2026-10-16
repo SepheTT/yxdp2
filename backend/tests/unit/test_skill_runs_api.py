@@ -815,15 +815,6 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["status"], "success")
         self.assertEqual(data["analysis_result"]["summary"], "done")
 
-    def test_case_detail_status_treats_partial_failed_as_terminal(self):
-        from app.services.skill_run_router_service import _derive_case_detail_status
-
-        status = _derive_case_detail_status(
-            {"status": "partial_failed"},
-            {"events": [{"type": "skill_failed", "status": "failed"}]},
-        )
-
-        self.assertEqual(status, "partial_failed")
 
     @patch("app.services.skill_run_router_service.list_review_run_events", return_value=[])
     @patch("app.services.skill_run_router_service.get_progress", return_value=None)

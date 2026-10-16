@@ -355,14 +355,10 @@ def _validate_file_policy(
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_file_skill requires 1-5 files")
     if adapter_kind == "general_file_skill" and len(files) > DEFAULT_GENERAL_FILE_SKILL_MAX_FILES:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_file_skill accepts at most 5 files")
-    if adapter_kind == "clinical_table_batch" and len(files) != 1:
-        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "clinical_table_batch requires exactly one Excel/CSV file")
     if max_files and len(files) > max_files:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "too many files")
     for file_payload in files:
         content_type = file_payload.content_type.lower()
-        if adapter_kind == "clinical_table_batch" and not allowed_types:
-            allowed_types = set(TABLE_BATCH_ALLOWED_CONTENT_TYPES)
         if allowed_types and content_type not in allowed_types:
             raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "file content type is not allowed")
         if max_file_size and len(file_payload.data) > max_file_size:

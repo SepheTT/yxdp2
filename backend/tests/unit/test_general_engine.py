@@ -1092,23 +1092,6 @@ class TestMedicalReviewUnchanged(_GeneralTestBase):
         self.assertEqual(resp.json()["detail"]["error"], "reviews_batch_deprecated")
 
 
-class TestGeneralBlockedViaReviews(unittest.TestCase):
-    """T-G13: _apply_engine_routing permanently rejects general skills."""
-
-    @patch("app.services.review_service.route_by_profile", return_value="general")
-    @patch("app.services.review_service._resolve_engine_profile", return_value="general_flexible")
-    @patch("app.services.review_service.get_settings")
-    def test_general_blocked_via_reviews(self, mock_settings, mock_resolve, mock_route):
-        """T-G13: general skills via /reviews -> ValueError mentioning /general-tasks."""
-        mock_settings.return_value.feature_skill_profile_router = True
-        mock_settings.return_value.feature_general_engine = True
-
-        from app.services.review_service import _apply_engine_routing
-
-        conn = MagicMock()
-        with self.assertRaises(ValueError) as ctx:
-            _apply_engine_routing(conn, ["sk-1"], ["ppi_medication_review"])
-        self.assertIn("/general-tasks", str(ctx.exception))
 
 
 class TestCommitBeforeThread(unittest.TestCase):

@@ -28,7 +28,7 @@ class TableContinuationTests(TestCase):
             dict(key='detail', label='补充', required=False)])]
 
     def parse(self, **options):
-        return prepare_table_prescriptions(self.path, file_id='file', generic=True,
+        return prepare_table_prescriptions(self.path, file_id='file',
                                            **{**self.mapping, **options})
 
     def test_continuation_groups_three_and_two_rows(self):

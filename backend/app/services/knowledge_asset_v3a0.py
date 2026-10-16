@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 from app.skills_runtime.prescription_review_engine.asset_loader import compute_asset_content_hash
-from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
 from app.skills_runtime.prescription_review_engine.facts import load_builtin_clinical_dictionaries
 from app.skills_runtime.structured_asset_provenance import quote_hash
 
@@ -242,37 +241,8 @@ def build_source_rag_candidates(items: list[dict[str, Any]]) -> list[dict[str, A
     return candidates
 
 
-def build_ppi_clopidogrel_state() -> dict[str, Any]:
-    return {
-        "review_types": ["ppi_medication_review"],
-        "runtime_adapter": "clinical_prescription_json",
-        "table_patient_facts": [
-            {
-                "patient_id": "v3a0-patient-1",
-                "patient_key": "v3a0-patient-1",
-                "patient_name": "fixture patient",
-                "diagnoses": ["coronary artery disease"],
-                "prescriptions": [
-                    _rx("v3a0-rx-ppi", "奥美拉唑肠溶胶囊"),
-                    _rx("v3a0-rx-clopidogrel", "氯吡格雷片"),
-                ],
-            }
-        ],
-    }
 
 
-def run_direct_ddi_engine_needle(item: dict[str, Any]) -> dict[str, Any]:
-    projection = project_ddi_item_to_asset(item)
-    state = build_ppi_clopidogrel_state()
-    state["asset_rule_source"] = projection.to_state_dict()
-    findings, summary = run_ppi_rule_engine(state)
-    return {
-        "finding_count": len(findings),
-        "rule_ids": [finding.get("rule_id") for finding in findings],
-        "findings": findings,
-        "summary": summary,
-        "content_hash": projection.content_hash,
-    }
 
 
 def _ddi_catalog_entry(item: dict[str, Any]) -> dict[str, Any]:

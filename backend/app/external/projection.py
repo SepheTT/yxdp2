@@ -75,20 +75,6 @@ def external_output_schema_for_result_shape(
         if schema_version:
             schema["result_schema_version"] = schema_version
         return with_envelope(schema)
-    if adapter_kind == "clinical_table_batch" or shape == "table_batch_report":
-        return with_envelope({
-            "schema_version": "external-output/v1",
-            "result_shape": "table_batch_report",
-            "result_schema_version": "table_batch_report_v2",
-            "default_projection": "table_batch_report",
-            "includes_markdown": False,
-            "fields": {
-                "result_schema_version": "table_batch_report_v2",
-                "summary": "object",
-                "human_facing_views": "object",
-                "table_batch_report": "object",
-            },
-        })
     if adapter_kind == "case_review_pdf" or shape == "case_review_report":
         return with_envelope({
             "schema_version": "external-output/v1",
@@ -191,7 +177,7 @@ def normalize_external_output_schema(raw: object, *, adapter_kind: str = "") -> 
     if isinstance(raw, dict):
         result_shape = raw.get("result_shape")
         if (
-            adapter_kind in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
+            False
             or result_shape in {"case_review_report", "table_batch_report", "record_findings", ARTIFACT_JSON_RESULT_SHAPE}
         ):
             normalized = external_output_schema_for_result_shape(

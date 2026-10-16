@@ -16,7 +16,6 @@ CLINICAL_METHOD_BUNDLE_TYPE = "clinical_method_bundle"
 CLINICAL_METHOD_BUNDLE_VERSION = "clinical_case_v1"
 CLINICAL_CASE_RUNTIME_ADAPTER = "clinical_case"
 CLINICAL_EVENT_RUNTIME_ADAPTER = "clinical_event"
-CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER = "clinical_table_batch"
 CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER = "clinical_prescription_json"
 DETERMINISTIC_HINT_BACKED_CHECKPOINT_SOURCES = {"shandong_checklist"}
 HYBRID_DETERMINISTIC_HINT_POLICY = {
@@ -232,8 +231,6 @@ def _normalize_clinical_runtime_adapter(raw: Any) -> str:
     value = str(raw or "").strip().lower()
     if value == CLINICAL_EVENT_RUNTIME_ADAPTER:
         return CLINICAL_EVENT_RUNTIME_ADAPTER
-    if value == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
-        return CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER
     if value == CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER:
         return CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER
     return CLINICAL_CASE_RUNTIME_ADAPTER

@@ -78,7 +78,7 @@ def _frontmatter_value(value: str) -> str:
 def _generated_skill_md(skill: Mapping[str, Any], version: Mapping[str, Any]) -> str:
     skill_name = str(skill.get("skill_name") or "Portable Clinical Method").strip()
     review_type = str(skill.get("applicable_review_type") or "").strip()
-    execution_profile = str(skill.get("execution_profile") or "medical_strict").strip()
+    execution_profile = str(skill.get("execution_profile") or "general_flexible").strip()
     skill_category = str(skill.get("skill_category") or "record").strip()
     clinical_intent = str(version.get("clinical_intent") or "").strip()
     description = clinical_intent or f"Portable clinical method for {review_type or 'clinical review'}"
@@ -215,7 +215,7 @@ def _runtime_dependency_manifest(skill: Mapping[str, Any], version: Mapping[str,
         "runtime_mode": str(version.get("runtime_mode") or "default"),
         "execution_protocol": str(version.get("execution_protocol") or "code_block_v1"),
         "pack_format": "clinical_method_bundle",
-        "execution_profile": str(skill.get("execution_profile") or "medical_strict"),
+        "execution_profile": str(skill.get("execution_profile") or "general_flexible"),
     }
 
 
@@ -260,7 +260,7 @@ def _build_manifest(
             "skill_code": str(skill.get("skill_code") or ""),
             "skill_kind": str(skill.get("skill_kind") or "package"),
             "domain_engine": str(skill.get("domain_engine") or "clinical"),
-            "execution_profile": str(skill.get("execution_profile") or "medical_strict"),
+            "execution_profile": str(skill.get("execution_profile") or "general_flexible"),
         },
         "source_version": {
             "skill_version_id": str(version.get("skill_version_id") or ""),

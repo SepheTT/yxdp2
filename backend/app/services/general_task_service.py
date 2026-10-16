@@ -932,11 +932,10 @@ def _create_general_task_internal(
 
         definition = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {}) or {}
         from app.services.general_workflow_v2_service import workflow_v2_start_fields
-        from app.services.ppi_review_workflow import qualified_definition
         from app.services.user_table_review import qualified_definition as user_table_definition
-        # Both table profiles need the structured form at V2 start_input;
+        # Table workflows need the structured form at V2 start_input;
         # the rendered "file: ...\nmapping: ..." text cannot fill those fields.
-        table_workflow = qualified_definition(definition) or user_table_definition(definition)
+        table_workflow = user_table_definition(definition)
         resource_workflow = (runtime_mode == 'workflow' and definition.get('format') == 'general_workflow_v2'
             and (table_workflow or any(f['type'] in ('encounter', 'list<encounter>') for f in workflow_v2_start_fields(definition))))
         if resource_workflow:

@@ -281,14 +281,6 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertIsNone(contract["view_url"])
         self.assertEqual(contract["blocked_reason"], "not_owner")
 
-    def test_real_fixed_ppi_definition_has_view_entry_not_edit_entry(self):
-        from app.services.ppi_review_workflow import fixed_definition
-        contract = derive_editor_contract(skill("ppi", scope="user"), ability_kind="workflow",
-            editable_version={"skill_version_id": "ppi-draft", "compiled_dsl": fixed_definition(["synthetic-guideline"])},
-            role="admin", can_manage=True)
-        self.assertIsNone(contract["editor_url"])
-        self.assertEqual(contract["blocked_reason"], "fixed_workflow_read_only")
-        self.assertIn("version_id=ppi-draft&view=readonly", contract["view_url"])
 
     def test_backend_form_types_match_existing_frontend_inspector_types(self):
         from pathlib import Path

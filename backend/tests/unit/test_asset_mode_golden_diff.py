@@ -5,9 +5,6 @@ import unittest
 
 from app.core.database import close_pool, get_conn
 from app.core.database_pg import init_pg_tables
-from app.graph.nodes.load_skill_version import load_skill_version
-from app.graph.nodes.run_prescription_review_engine import run_prescription_review_engine
-from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
 from app.skills_runtime.prescription_review_engine.facts import CLINICAL_DICTIONARY_FILES
 from backend.tests.support.asset_v1a_utils import (
     PPI_REVIEW_TYPE,
@@ -55,40 +52,6 @@ class AssetModeGoldenDiffTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         close_pool()
 
-    def _run_asset_mode(
-        self,
-        state: dict,
-        *,
-        rules: dict,
-        dictionaries: dict,
-    ) -> list[dict]:
-        fixture = AssetV1aDbFixture()
-        rule_prefix = f"asset_golden_{fixture.suffix}__"
-        namespaced_rules = _namespace_rules(rules, prefix=rule_prefix)
-        try:
-            with get_conn() as conn:
-                fixture.seed_skill(conn, asset_source_mode="asset", compiled_dsl={"rules": []})
-                fixture.seed_asset(conn, rules=namespaced_rules, dictionaries=dictionaries)
-                conn.commit()
-
-            asset_state = copy.deepcopy(state)
-            asset_state["review_types"] = [PPI_REVIEW_TYPE]
-            asset_state["runtime_options"] = {"selected_skill_ids": [fixture.skill_id]}
-            with get_conn() as conn:
-                loaded = load_skill_version(asset_state, conn)
-                result = run_prescription_review_engine(loaded, conn=conn)
-
-            self.assertFalse((loaded.get("flags") or {}).get("blocked"), loaded.get("errors"))
-            self.assertFalse((result.get("flags") or {}).get("blocked"), result.get("errors"))
-            self.assertIn("asset_rule_source", result)
-            return [
-                _strip_rule_namespace(item, prefix=rule_prefix)
-                for item in (result.get("findings") or [])
-            ]
-        finally:
-            with get_conn() as conn:
-                fixture.cleanup(conn)
-                conn.commit()
 
     def test_converter_preserves_full_dictionary_keyset(self) -> None:
         for case_key, state in iter_fixture_states():
@@ -99,21 +62,6 @@ class AssetModeGoldenDiffTests(unittest.TestCase):
                     set(dictionaries),
                 )
 
-    def test_asset_mode_matches_legacy_golden_findings(self) -> None:
-        for case_key, state in iter_fixture_states():
-            with self.subTest(case=case_key):
-                legacy_findings, _summary = run_ppi_rule_engine(copy.deepcopy(state))
-                rules, dictionaries = legacy_ppi_asset_payload_from_state(state)
-                asset_findings = self._run_asset_mode(
-                    state,
-                    rules=rules,
-                    dictionaries=dictionaries,
-                )
-
-                self.assertEqual(
-                    normalize_findings(legacy_findings),
-                    normalize_findings(asset_findings),
-                )
 
 
 if __name__ == "__main__":

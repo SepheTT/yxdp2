@@ -30,7 +30,7 @@ ADMIN_VALIDATE_FORBIDDEN_REQUEST_FIELDS = (
     EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST - ADMIN_VALIDATE_PUBLIC_OPTION_FIELDS
 )
 SETUP_RESOLVABLE_BLOCKERS = frozenset({"CASE_REVIEW_KB_ALLOWLIST_REQUIRED"})
-_CLINICAL_REVIEW_ADAPTERS = {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
+_CLINICAL_REVIEW_ADAPTERS = frozenset()
 
 
 class ExternalExposureAdminError(Exception):
@@ -705,113 +705,9 @@ def _validated_runtime_options_for_adapter(
     runtime_options: dict[str, Any],
     readiness: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    if adapter_kind not in _CLINICAL_REVIEW_ADAPTERS:
-        return runtime_options
-    return _validate_case_review_runtime_options(
-        conn,
-        adapter_kind=adapter_kind,
-        tenant_id=tenant_id,
-        skill_id=skill_id,
-        runtime_options=runtime_options,
-        kb_docs_required=_readiness_requires_kb_docs(readiness),
-    )
+    return runtime_options
 
 
-def _validate_case_review_runtime_options(
-    conn: Any,
-    *,
-    tenant_id: str | None,
-    skill_id: str,
-    runtime_options: dict[str, Any],
-    adapter_kind: str = "case_review_pdf",
-    kb_docs_required: bool = True,
-) -> dict[str, Any]:
-    adapter_label = adapter_kind or "case_review_pdf"
-    if not tenant_id:
-        raise ExternalExposureAdminError(
-            400,
-            "TENANT_ID_REQUIRED",
-            f"{adapter_label} exposures require a tenant facade user.",
-        )
-    facade_user_id = facade_user_id_for_tenant(tenant_id)
-    selected_skill_ids = _normalize_string_list(runtime_options.get("selected_skill_ids")) or [skill_id]
-    if selected_skill_ids != [skill_id]:
-        raise ExternalExposureAdminError(
-            400,
-            "CASE_REVIEW_SKILL_PIN_INVALID",
-            f"{adapter_label} selected_skill_ids must pin the exposed skill.",
-        )
-    kb_doc_ids = _normalize_string_list(runtime_options.get("kb_doc_ids"))
-    if not kb_docs_required:
-        user = validate_facade_user(conn, facade_user_id)
-        if not user.get("is_active"):
-            raise ExternalExposureAdminError(
-                400,
-                "FACADE_USER_INACTIVE",
-                "The tenant facade user is inactive.",
-            )
-        sanitized = dict(runtime_options)
-        sanitized["selected_skill_ids"] = selected_skill_ids
-        sanitized["kb_doc_ids"] = []
-        return sanitized
-
-    if not kb_doc_ids:
-        raise ExternalExposureAdminError(
-            400,
-            "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
-            f"{adapter_label} requires kb_doc_ids.",
-        )
-
-    try:
-        from app.services.library_access_service import resolve_readable_doc_ids
-        from app.services.review_service import assert_kb_bindings_ready, validate_and_prepare_graph_input
-
-        review_types, validated_skill_ids = validate_and_prepare_graph_input(
-            conn,
-            selected_skill_ids,
-            user_id=facade_user_id,
-            role="member",
-        )
-        assert_kb_bindings_ready(
-            conn,
-            validated_skill_ids,
-            review_types,
-            strict_mode=True,
-            allow_case_only=False,
-        )
-        readable_doc_ids = {
-            str(doc_id)
-            for doc_id in resolve_readable_doc_ids(conn, user_id=facade_user_id, is_admin=False)
-        }
-    except ValueError as exc:
-        raise ExternalExposureAdminError(
-            400,
-            "CASE_REVIEW_SETUP_INVALID",
-            str(exc),
-        ) from exc
-
-    missing_readable = [doc_id for doc_id in kb_doc_ids if doc_id not in readable_doc_ids]
-    if missing_readable:
-        raise ExternalExposureAdminError(
-            400,
-            "CASE_REVIEW_KB_DOC_NOT_READABLE",
-            f"{adapter_label} kb_doc_ids must be readable by the tenant facade user.",
-            details={"kb_doc_ids": missing_readable},
-        )
-
-    bound_doc_ids = _load_bound_reference_doc_ids(conn, selected_skill_ids)
-    allowed_doc_ids = [doc_id for doc_id in kb_doc_ids if doc_id in readable_doc_ids and doc_id in bound_doc_ids]
-    if not allowed_doc_ids:
-        raise ExternalExposureAdminError(
-            400,
-            "CASE_REVIEW_KB_SCOPE_EMPTY",
-            f"{adapter_label} kb_doc_ids must intersect readable reference bindings for the selected skill.",
-        )
-
-    sanitized = dict(runtime_options)
-    sanitized["selected_skill_ids"] = selected_skill_ids
-    sanitized["kb_doc_ids"] = kb_doc_ids
-    return sanitized
 
 
 def _readiness_requires_kb_docs(readiness: dict[str, Any] | None) -> bool:
@@ -954,8 +850,6 @@ def _validate_file_descriptors(exposure: dict[str, Any], files: list[Any]) -> li
         errors.append({"code": "FILES_NOT_ALLOWED", "message": "This exposure does not accept files."})
     if adapter_kind == "case_review_pdf" and len(files) != 1:
         errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires exactly one PDF file."})
-    if adapter_kind == "clinical_table_batch" and len(files) != 1:
-        errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires exactly one Excel/CSV file."})
     if adapter_kind == "general_file_skill" and not 1 <= len(files) <= 5:
         errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires 1-5 files."})
     if max_files and len(files) > max_files:

@@ -268,68 +268,6 @@ class ChartQc0519ResultPolicyTests(unittest.TestCase):
         self.assertIn("系统未能自动抽取", payload["reasoning_path"])
         self.assertNotIn("缺失关键信息：信息不足", json.dumps(normalized, ensure_ascii=False))
 
-    def test_normalizes_unified_skill_run_case_detail_trace(self) -> None:
-        from app.services.chart_qc_0519_result_policy import CHART_QC_0519_PUBLIC_POLICY
-        from app.services.skill_run_router_service import _normalize_case_run_detail
-
-        detail = _normalize_case_run_detail(
-            {
-                "run_id": "run-0519",
-                "runner_scope": "case",
-                "status": "success",
-                "case_snapshot_version": None,
-                "result_schema_version": "case_review_report/v1",
-                "analysis_result_json": None,
-                "derived_views_json": None,
-                "derived_views_status": None,
-                "platform_context_json": None,
-                "error_text": None,
-                "created_at": "2026-06-02T00:00:00Z",
-                "started_at": "2026-06-02T00:00:00Z",
-                "ended_at": "2026-06-02T00:00:01Z",
-                "duration_ms": 1000,
-                "warning_text": None,
-                "trace_json": json.dumps(
-                    {
-                        "trace_version": "phase1_v2",
-                        "run_type": "review",
-                        "unit_outcomes": [
-                            {
-                                "unit_id": "chart_qc_0519_unit_1_1",
-                                "unit_name": "0519·入院",
-                                "checkpoint_id": "1.1.1",
-                                "rule_id": "chart_qc_0519_rule_1_1_1",
-                                "rule_code": "1.1.1",
-                                "rule_name": "入院记录完整",
-                                "status": "insufficient",
-                                "raw_result": "insufficient_info",
-                                "source": "llm",
-                            }
-                        ],
-                        "outcome_summary": {
-                            "total_units": 1,
-                            "total_checkpoints": 1,
-                            "pass": 0,
-                            "na": 0,
-                            "issue": 0,
-                            "needs_plan": 0,
-                            "insufficient": 1,
-                            "skipped": 0,
-                            "error": 0,
-                        },
-                    },
-                    ensure_ascii=False,
-                ),
-            },
-            {"capability_type": "chart_qc"},
-        )
-
-        outcome = detail["trace"]["unit_outcomes"][0]
-        self.assertEqual(outcome["status"], "issue")
-        self.assertEqual(outcome["original_status"], "insufficient")
-        self.assertEqual(outcome["conversion_policy"], CHART_QC_0519_PUBLIC_POLICY)
-        self.assertEqual(detail["trace"]["outcome_summary"]["issue"], 1)
-        self.assertEqual(detail["trace"]["outcome_summary"]["insufficient"], 0)
 
 
 if __name__ == "__main__":

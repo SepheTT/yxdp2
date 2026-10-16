@@ -45,23 +45,7 @@ PORTABLE_PACKAGE_REQUIRED_PREFIXES_V2 = frozenset({
     "examples/",
     "expected_outputs/",
 })
-PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES = frozenset({
-    "source/clinical_dictionaries/drug_classes.json",
-    "source/clinical_dictionaries/drug_master.json",
-    "source/clinical_dictionaries/dose_regimens.json",
-    "source/clinical_dictionaries/sup_risk_factors.json",
-    "source/clinical_dictionaries/gastroprotection_risk_model.json",
-    "source/clinical_dictionaries/hp_eradication_regimens.json",
-    "source/clinical_dictionaries/special_population_guidance.json",
-    "source/clinical_dictionaries/administration_constraints.json",
-    "source/clinical_dictionaries/indication_concepts.json",
-    "source/clinical_dictionaries/dose_table.json",
-    "source/clinical_dictionaries/ddi_catalog.json",
-    "source/clinical_dictionaries/special_population_flags.json",
-    # 2026-05-27 distillation: chemo+GI conditional indication + negative boundaries.
-    "source/clinical_dictionaries/conditional_indications.json",
-    "source/clinical_dictionaries/negative_boundaries.json",
-})
+
 
 # Runtime currently consumes sheet_name; user_select is reserved for V2+ UI semantics.
 _V2_INPUT_KINDS = frozenset({"table_file", "case_pdf"})
@@ -569,15 +553,6 @@ def _validate_v2_manifest_fields(manifest: dict[str, Any]) -> list[PortablePacka
     return issues
 
 
-def _is_v2_ppi_table_batch_manifest(manifest: dict[str, Any]) -> bool:
-    method = manifest.get("method") if isinstance(manifest.get("method"), dict) else {}
-    method_type = str(method.get("method_type") or method.get("review_type") or "").strip()
-    return (
-        str(manifest.get("schema_version") or "").strip() == PORTABLE_PACKAGE_SCHEMA_VERSION_V2
-        and str(method.get("product_id") or "").strip() == "clinical_table_batch_review"
-        and str(method.get("runtime_adapter") or "").strip() == "clinical_table_batch"
-        and method_type == "ppi_medication_review"
-    )
 
 
 def _validate_non_empty_json_object(value: Any, path: str, *, code: str) -> list[PortablePackageIssue]:
@@ -586,156 +561,6 @@ def _validate_non_empty_json_object(value: Any, path: str, *, code: str) -> list
     return []
 
 
-def _validate_v2_ppi_dictionary_files(
-    normalized_files: Mapping[str, bytes],
-) -> list[PortablePackageIssue]:
-    issues: list[PortablePackageIssue] = []
-
-    drug_classes, value_issues = _loads_package_json(
-        normalized_files,
-        "source/clinical_dictionaries/drug_classes.json",
-        "ppi_drug_classes",
-    )
-    issues.extend(value_issues)
-    if not value_issues:
-        issues.extend(_schema_version(drug_classes, "clinical-drug-classes/v1", "source/clinical_dictionaries/drug_classes.json"))
-        classes = drug_classes.get("classes") if isinstance(drug_classes, dict) else None
-        issues.extend(_validate_non_empty_json_object(
-            classes,
-            "source/clinical_dictionaries/drug_classes.json#/classes",
-            code="ppi_drug_classes_empty",
-        ))
-
-    drug_master, value_issues = _loads_package_json(
-        normalized_files,
-        "source/clinical_dictionaries/drug_master.json",
-        "ppi_drug_master",
-    )
-    issues.extend(value_issues)
-    if not value_issues:
-        issues.extend(_schema_version(drug_master, "clinical-drug-master/v1", "source/clinical_dictionaries/drug_master.json"))
-        entries = drug_master.get("entries") if isinstance(drug_master, dict) else None
-        if not isinstance(entries, list):
-            issues.append(_json_issue(
-                "ppi_drug_master_entries_invalid",
-                "source/clinical_dictionaries/drug_master.json#/entries",
-                "drug_master entries must be a list",
-            ))
-
-    dose_regimens, value_issues = _loads_package_json(
-        normalized_files,
-        "source/clinical_dictionaries/dose_regimens.json",
-        "ppi_dose_regimens",
-    )
-    issues.extend(value_issues)
-    if not value_issues:
-        issues.extend(_schema_version(dose_regimens, "clinical-dose-regimens/v1", "source/clinical_dictionaries/dose_regimens.json"))
-        entries = dose_regimens.get("entries") if isinstance(dose_regimens, dict) else None
-        if not isinstance(entries, list):
-            issues.append(_json_issue(
-                "ppi_dose_regimens_entries_invalid",
-                "source/clinical_dictionaries/dose_regimens.json#/entries",
-                "dose_regimens entries must be a list",
-            ))
-
-    for file_name, schema_version, code_prefix in (
-        ("sup_risk_factors.json", "clinical-sup-risk-factors/v1", "ppi_sup_risk_factors"),
-        ("gastroprotection_risk_model.json", "clinical-gastroprotection-risk-model/v1", "ppi_gastroprotection_risk_model"),
-        ("hp_eradication_regimens.json", "clinical-hp-eradication-regimens/v1", "ppi_hp_eradication_regimens"),
-        ("special_population_guidance.json", "clinical-special-population-guidance/v1", "ppi_special_population_guidance"),
-        ("administration_constraints.json", "clinical-administration-constraints/v1", "ppi_administration_constraints"),
-        ("conditional_indications.json", "clinical-conditional-indications/v1", "ppi_conditional_indications"),
-        ("negative_boundaries.json", "clinical-negative-boundaries/v1", "ppi_negative_boundaries"),
-    ):
-        path = f"source/clinical_dictionaries/{file_name}"
-        payload, value_issues = _loads_package_json(normalized_files, path, code_prefix)
-        issues.extend(value_issues)
-        if value_issues:
-            continue
-        issues.extend(_schema_version(payload, schema_version, path))
-        entries = payload.get("entries") if isinstance(payload, dict) else None
-        if not isinstance(entries, list):
-            issues.append(_json_issue(
-                f"{code_prefix}_entries_invalid",
-                f"{path}#/entries",
-                f"{file_name} entries must be a list",
-            ))
-
-    indication_concepts, value_issues = _loads_package_json(
-        normalized_files,
-        "source/clinical_dictionaries/indication_concepts.json",
-        "ppi_indication_concepts",
-    )
-    issues.extend(value_issues)
-    if not value_issues:
-        issues.extend(_schema_version(
-            indication_concepts,
-            "clinical-indication-concepts/v1",
-            "source/clinical_dictionaries/indication_concepts.json",
-        ))
-        concepts = indication_concepts.get("concepts") if isinstance(indication_concepts, dict) else None
-        issues.extend(_validate_non_empty_json_object(
-            concepts,
-            "source/clinical_dictionaries/indication_concepts.json#/concepts",
-            code="ppi_indication_concepts_empty",
-        ))
-
-    dose_table, value_issues = _loads_package_json(
-        normalized_files,
-        "source/clinical_dictionaries/dose_table.json",
-        "ppi_dose_table",
-    )
-    issues.extend(value_issues)
-    if not value_issues:
-        issues.extend(_schema_version(dose_table, "clinical-dose-table/v1", "source/clinical_dictionaries/dose_table.json"))
-        if not isinstance(dose_table.get("entries"), list):
-            issues.append(_json_issue(
-                "ppi_dose_table_entries_invalid",
-                "source/clinical_dictionaries/dose_table.json#/entries",
-                "dose_table entries must be a list",
-            ))
-
-    ddi_catalog, value_issues = _loads_package_json(
-        normalized_files,
-        "source/clinical_dictionaries/ddi_catalog.json",
-        "ppi_ddi_catalog",
-    )
-    issues.extend(value_issues)
-    if not value_issues:
-        issues.extend(_schema_version(ddi_catalog, "clinical-ddi-catalog/v1", "source/clinical_dictionaries/ddi_catalog.json"))
-        coverage_status = str(ddi_catalog.get("coverage_status") or "").strip() if isinstance(ddi_catalog, dict) else ""
-        if coverage_status not in _V2_DDI_COVERAGE_STATUSES:
-            issues.append(_json_issue(
-                "ppi_ddi_catalog_coverage_status_invalid",
-                "source/clinical_dictionaries/ddi_catalog.json#/coverage_status",
-                "DDI coverage_status is unsupported",
-            ))
-        if not isinstance(ddi_catalog.get("interacting_drugs"), list):
-            issues.append(_json_issue(
-                "ppi_ddi_catalog_interacting_drugs_invalid",
-                "source/clinical_dictionaries/ddi_catalog.json#/interacting_drugs",
-                "DDI catalog interacting_drugs must be a list",
-            ))
-
-    special_population, value_issues = _loads_package_json(
-        normalized_files,
-        "source/clinical_dictionaries/special_population_flags.json",
-        "ppi_special_population_flags",
-    )
-    issues.extend(value_issues)
-    if not value_issues:
-        issues.extend(_schema_version(
-            special_population,
-            "clinical-special-population-flags/v1",
-            "source/clinical_dictionaries/special_population_flags.json",
-        ))
-        if not isinstance(special_population.get("keywords"), list):
-            issues.append(_json_issue(
-                "ppi_special_population_keywords_invalid",
-                "source/clinical_dictionaries/special_population_flags.json#/keywords",
-                "special_population_flags keywords must be a list",
-            ))
-    return issues
 
 
 def _validate_v2_payload_files(
@@ -781,8 +606,6 @@ def _validate_v2_payload_files(
                 issues.extend(_validate_v2_expected_output(value, path))
 
     issues.extend(_validate_v2_scripts_policy(manifest, normalized_file_paths))
-    if _is_v2_ppi_table_batch_manifest(manifest):
-        issues.extend(_validate_v2_ppi_dictionary_files(normalized_files))
     return issues
 
 
@@ -865,14 +688,6 @@ def validate_portable_manifest(
         for required in sorted(_required_files_for_schema(schema_version)):
             if required not in normalized_file_paths:
                 issues.append(PortablePackageIssue("package_required_file_missing", "portable package required file is missing", required))
-        if _is_v2_ppi_table_batch_manifest(manifest):
-            for required in sorted(PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES):
-                if required not in normalized_file_paths:
-                    issues.append(PortablePackageIssue(
-                        "package_required_file_missing",
-                        "portable package required file is missing",
-                        required,
-                    ))
         issues.extend(_validate_required_prefixes(normalized_file_paths, schema_version))
         for path in manifest_paths:
             if path not in normalized_file_paths:
@@ -938,7 +753,6 @@ def portable_contract_payload() -> dict[str, Any]:
         },
         "conditional_required_files_by_schema_version": {
             PORTABLE_PACKAGE_SCHEMA_VERSION_V2: {
-                "clinical_table_batch_review/ppi_medication_review": sorted(PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES),
             },
         },
         "rule_pack_allowed_ops_by_schema_version": {

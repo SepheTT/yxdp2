@@ -149,14 +149,6 @@ class ExternalSkillFacadeAdminHelperTests(unittest.TestCase):
 
 
 class ExternalSkillFacadeDefaultHidingTests(unittest.TestCase):
-    @patch("app.services.review_service.fetch_all", return_value=[])
-    @patch("app.services.review_service.fetch_one", return_value={"total": 0})
-    def test_list_reviews_hides_facade_runs_by_default(self, mock_fetch_one, _mock_fetch_all):
-        from app.services.review_service import list_reviews
-
-        list_reviews(MagicMock(), role="admin", user_id="admin")
-        count_sql = mock_fetch_one.call_args.args[1]
-        self.assertIn("rr.external_run_id IS NULL", count_sql)
 
     @patch("app.services.skill_run_router_service.fetch_all", return_value=[])
     @patch("app.services.skill_run_router_service.fetch_one", return_value={"total": 0})

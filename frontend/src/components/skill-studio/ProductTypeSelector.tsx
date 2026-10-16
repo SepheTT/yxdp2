@@ -72,14 +72,7 @@ export const PHASE1_INPATIENT_PRODUCT_OPTION: ProductTypeOption = {
 
 const OPTIONS: ProductTypeOption[] = [
   PHASE1_INPATIENT_PRODUCT_OPTION,
-  {
-    artifactKind: "clinical_decision_tree_report",
-    archetype: "decision_tree",
-    templateId: "ppi_sup_decision_tree_v1",
-    title: "PPI/SUP 决策树",
-    description: "按 SUP 高危因素判断是否建议 PPI 预防，并输出复评动作。",
-    enabled: true,
-  },
+
   {
     artifactKind: "drug_procurement_evaluation_report",
     archetype: "weighted_scoring",

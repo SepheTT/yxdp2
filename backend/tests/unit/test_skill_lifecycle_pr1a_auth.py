@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.api.v1 import skills as skills_api
 from app.api.deps import get_current_user, get_db
 from app.schemas.auth import CurrentUser
-from app.services.skill_run_router_service import SkillRunRouteError, set_case_skill_run_visibility
+from app.services.skill_run_router_service import SkillRunRouteError
 from app.services.skill_service import publish_version
 
 
@@ -97,37 +97,7 @@ class SkillLifecyclePr1AAuthTests(unittest.TestCase):
         self.assertEqual(response["data"]["visibility_scope"], "system")
         mock_execute.assert_called_once()
 
-    @patch("app.services.skill_run_router_service.fetch_one")
-    def test_review_run_system_visibility_requires_admin(self, mock_fetch_one):
-        mock_fetch_one.return_value = {"run_id": "run-1", "owner_user_id": "owner-1"}
 
-        with self.assertRaises(SkillRunRouteError) as raised:
-            set_case_skill_run_visibility(
-                object(),
-                "run-1",
-                visibility_scope="system",
-                user_id="owner-1",
-                role="member",
-            )
-
-        self.assertEqual(raised.exception.status_code, 403)
-        self.assertEqual(raised.exception.detail, "system_visibility_admin_only")
-
-    @patch("app.services.skill_run_router_service.execute")
-    @patch("app.services.skill_run_router_service.fetch_one")
-    def test_admin_can_set_review_run_visibility_system(self, mock_fetch_one, mock_execute):
-        mock_fetch_one.return_value = {"run_id": "run-1", "owner_user_id": "owner-1"}
-
-        result = set_case_skill_run_visibility(
-            MagicMock(),
-            "run-1",
-            visibility_scope="system",
-            user_id="admin-1",
-            role="admin",
-        )
-
-        self.assertEqual(result["visibility_scope"], "system")
-        mock_execute.assert_called_once()
 
 
 class SkillLifecyclePr1ARouteAuthTests(unittest.TestCase):
@@ -304,49 +274,6 @@ class PublishVersionActorHardeningTests(unittest.TestCase):
             )
 
 
-class ReviewRunVisibilityApiAuthTests(unittest.TestCase):
-    def setUp(self) -> None:
-        from app.api.v1.reviews import router as reviews_router
-        from app.api.v1.skill_runs import router as skill_runs_router
-
-        self.app = FastAPI()
-        self.app.include_router(reviews_router, prefix="/api/v1")
-        self.app.include_router(skill_runs_router, prefix="/api/v1")
-        self.client = TestClient(self.app, raise_server_exceptions=False)
-        self.mock_conn = object()
-        self.app.dependency_overrides[get_db] = lambda: self.mock_conn
-        self.app.dependency_overrides[get_current_user] = lambda: _user("member-1")
-
-    def tearDown(self) -> None:
-        self.app.dependency_overrides.clear()
-
-    @patch("app.services.skill_run_router_service.execute")
-    @patch("app.services.skill_run_router_service.fetch_one")
-    def test_reviews_visibility_system_rejects_owner_member(self, mock_fetch_one, mock_execute):
-        mock_fetch_one.return_value = {"run_id": "run-1", "owner_user_id": "member-1"}
-
-        response = self.client.patch(
-            "/api/v1/reviews/run-1/visibility",
-            json={"visibility_scope": "system"},
-        )
-
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["detail"], "system_visibility_admin_only")
-        mock_execute.assert_not_called()
-
-    @patch("app.services.skill_run_router_service.execute")
-    @patch("app.services.skill_run_router_service.fetch_one")
-    def test_skill_runs_visibility_system_rejects_owner_member(self, mock_fetch_one, mock_execute):
-        mock_fetch_one.return_value = {"run_id": "run-1", "owner_user_id": "member-1"}
-
-        response = self.client.patch(
-            "/api/v1/skill-runs/run-1/visibility",
-            json={"visibility_scope": "system"},
-        )
-
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["detail"], "system_visibility_admin_only")
-        mock_execute.assert_not_called()
 
 
 if __name__ == "__main__":

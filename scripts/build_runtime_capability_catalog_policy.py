@@ -34,7 +34,6 @@ NEW_CODE_KEYS = {
     ('policy_references', 'terminology_admin_or_clinical_source_acl'): 'source.policy_references/terminology_admin_or_clinical_source_acl',
     ('workflow_v2', 'table_prepare'): 'workflow.table_prepare',
     ('workflow_v2', 'table_review_result'): 'workflow.table_review_result',
-    ('workflow_v2', 'ppi_table_review/v1'): 'template.ppi_table_review',
     ('input_value_types', 'input:encounter'): 'input.encounter',
     ('input_value_types', 'value:encounter'): 'input.encounter',
     ('input_value_types', 'input:list<encounter>'): 'input.list<encounter>',

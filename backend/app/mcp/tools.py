@@ -249,191 +249,18 @@ def _sanitize_messages(values: object, max_items: int = 3, max_len: int = 120) -
     return out
 
 
-def _strict_mode_summary(detail: dict) -> dict:
-    """Strip sensitive findings/evidence/summary for IM channel safety."""
-    return {
-        "status": detail["status"],
-        "final_outcome": detail.get("final_outcome"),
-        "overall_risk_level": detail.get("overall_risk_level"),
-        "finding_count": len(detail.get("findings", [])),
-        "errors": _sanitize_messages(detail.get("errors", [])),
-        "warnings": _sanitize_messages(detail.get("warnings", [])),
-        "strict_mode": True,
-        "strict_mode_hint": "完整报告请在受控 Web 端查看（需登录/鉴权）",
-    }
 
 
-def _mcp_user_dept(conn, identity: McpIdentity) -> tuple[str | None, bool]:
-    """Look up MCP user's department and is_department_head from DB."""
-    from app.core.database import fetch_one
-    row = fetch_one(
-        conn,
-        "SELECT department, is_department_head FROM users WHERE user_id = %s",
-        (identity.platform_user_id,),
-    )
-    if not row:
-        return None, False
-    return row.get("department") or None, bool(row.get("is_department_head"))
 
 
-def get_review_report_core(conn, identity: McpIdentity, run_id: str) -> dict:
-    """Core logic of get_review_report — extracted for testability.
-
-    Uses unified review access helper + complete report release gate.
-    """
-    from app.services.review_service import get_review_detail
-    from app.services.review_access_policy import check_review_read_access
-    from app.core.config import get_settings
-    from app.core.database import fetch_one
-
-    dept, is_head = _mcp_user_dept(conn, identity)
-
-    acl_error = check_review_read_access(
-        conn,
-        run_id=run_id,
-        user_id=identity.platform_user_id,
-        role=identity.role,
-        department=dept,
-        is_department_head=is_head,
-        im_subject=identity.im_subject,
-    )
-    if acl_error == "run_not_found":
-        raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
-    if acl_error:
-        raise McpToolError("forbidden", acl_error)
-
-    # Complete report release gate (shared with Web export)
-    run = fetch_one(conn, "SELECT status, approval_status FROM review_runs WHERE run_id = %s", (run_id,))
-    if not run or run.get("status") != "success":
-        raise McpToolError("error", "RUN_NOT_EXPORTABLE", "run is not in success status")
-    if run.get("approval_status") == "pending":
-        raise McpToolError("error", "PENDING_APPROVAL", "report is pending approval")
-
-    detail = get_review_detail(
-        conn, run_id,
-        current_user_id=identity.platform_user_id,
-        current_user_role=identity.role,
-        current_user_department=dept,
-        current_user_is_department_head=is_head,
-        im_subject=identity.im_subject,
-    )
-    if detail is None:
-        raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
-
-    settings = get_settings()
-    if settings.im_report_strict_mode:
-        return _strict_mode_summary(detail)
-    return detail
 
 
 def register_tools(mcp: FastMCP) -> None:
     """Register all MCP tools on the FastMCP instance."""
 
-    @mcp.tool(name="create_review", description="Create a medical review from uploaded case files")
-    @mcp_tool_wrapper("create_review")
-    async def create_review(
-        conn, identity: McpIdentity,
-        case_name: str, file_ids: list[str],
-        skill_ids: list[str] | None = None,
-        patient_id_masked: str = "IM_ANONYMOUS",
-        review_types: list[str] | None = None,
-        runtime_options: dict | None = None,
-    ) -> dict:
-        from app.core.config import get_settings
-        from app.schemas.reviews import CreateReviewRequest
-        from app.services.review_service import create_review_queued
 
-        if not get_settings().skill_runs_create_accept:
-            raise McpToolError("error", "SERVICE_UNAVAILABLE", "技能运行入口正在维护中")
-        if not skill_ids and not review_types:
-            raise McpToolError("error", "MISSING_PARAMS", "Either skill_ids or review_types must be provided")
-        payload = CreateReviewRequest(
-            case_name=case_name,
-            patient_id_masked=patient_id_masked,
-            file_ids=file_ids,
-            skill_ids=skill_ids or [],
-            review_types=review_types,
-            runtime_options=runtime_options or {},
-        )
-        try:
-            run_id, status = await create_review_queued(
-                conn, payload,
-                user_id=identity.platform_user_id,
-                role=identity.role,
-            )
-        except ValueError as e:
-            raise _map_service_error(e)
 
-        # Set owner_im_subject for object ACL (psycopg %s style)
-        conn.execute(
-            "UPDATE review_runs SET owner_im_subject = %s WHERE run_id = %s",
-            (identity.im_subject, run_id),
-        )
-        conn.commit()
 
-        return {"run_id": run_id, "status": status}
-
-    @mcp.tool(name="get_review_status", description="Get the status of a review run")
-    @mcp_tool_wrapper("get_review_status")
-    def get_review_status(conn, identity: McpIdentity, run_id: str) -> dict:
-        from app.core.database import fetch_one
-        from app.services.review_access_policy import check_review_read_access
-
-        dept, is_head = _mcp_user_dept(conn, identity)
-        acl_error = check_review_read_access(
-            conn,
-            run_id=run_id,
-            user_id=identity.platform_user_id,
-            role=identity.role,
-            department=dept,
-            is_department_head=is_head,
-            im_subject=identity.im_subject,
-        )
-        if acl_error == "run_not_found":
-            raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
-        if acl_error:
-            raise McpToolError("forbidden", acl_error)
-
-        row = fetch_one(
-            conn,
-            "SELECT run_id, status, final_outcome, overall_risk_level, "
-            "approval_status, created_at, started_at, ended_at, duration_ms "
-            "FROM review_runs WHERE run_id = %s",
-            (run_id,),
-        )
-        if row is None:
-            raise McpToolError("error", "NOT_FOUND", f"Review run {run_id} not found")
-        return row
-
-    @mcp.tool(name="get_review_report", description="Get the full report of a completed review")
-    @mcp_tool_wrapper("get_review_report")
-    def get_review_report(conn, identity: McpIdentity, run_id: str) -> dict:
-        return get_review_report_core(conn, identity, run_id)
-
-    @mcp.tool(name="list_reviews", description="List review runs (filtered by owner)")
-    @mcp_tool_wrapper("list_reviews")
-    def list_reviews(
-        conn, identity: McpIdentity,
-        status: str | None = None,
-        review_type: str | None = None,
-        page: int = 1,
-        page_size: int = 10,
-    ) -> dict:
-        from app.services.review_service import list_reviews as svc_list_reviews
-
-        dept, is_head = _mcp_user_dept(conn, identity)
-        return svc_list_reviews(
-            conn,
-            status=status,
-            review_type=review_type,
-            page=page,
-            page_size=page_size,
-            user_id=identity.platform_user_id,
-            role=identity.role,
-            department=dept,
-            is_department_head=is_head,
-            owner_im_subject=identity.im_subject if identity.role != "admin" else None,
-        )
 
     @mcp.tool(name="search_kb", description="Search the knowledge base")
     @mcp_tool_wrapper("search_kb")
@@ -485,49 +312,6 @@ def register_tools(mcp: FastMCP) -> None:
 
         return list_skills(conn, user_id=identity.platform_user_id, role=identity.role)
 
-    @mcp.tool(
-        name="list_analysis_skills",
-        description="List available analysis skills for create_review. "
-                    "Returns published medical_strict skills with their skill_id and applicable_review_type.",
-    )
-    @mcp_tool_wrapper("list_analysis_skills")
-    def list_analysis_skills(
-        conn, identity: McpIdentity,
-        query: str = "",
-        limit: int = 50,
-        offset: int = 0,
-    ) -> dict:
-        from app.core.database import fetch_all, fetch_one
-        from app.services.visibility_policy import visibility_where
-
-        vis_sql, vis_params = visibility_where(
-            user_id=identity.platform_user_id, role=identity.role, table_alias="s"
-        )
-        where_parts = [
-            f"({vis_sql})",
-            "s.execution_profile = 'medical_strict'",
-            "s.applicable_review_type != 'general_task'",
-            "s.status = 'published'",
-            "NULLIF(BTRIM(s.archived_at), '') IS NULL",
-        ]
-        params: list = list(vis_params)
-        if query:
-            where_parts.append("(s.skill_name ILIKE %s OR s.skill_code ILIKE %s)")
-            like = f"%{query}%"
-            params.extend([like, like])
-
-        where_sql = " AND ".join(where_parts)
-        count_row = fetch_one(conn, f"SELECT COUNT(1) AS total FROM skills s WHERE {where_sql}", tuple(params))
-        total = int(count_row["total"]) if count_row else 0
-
-        rows = fetch_all(
-            conn,
-            f"SELECT s.skill_id, s.skill_name, s.applicable_review_type, s.skill_category "
-            f"FROM skills s WHERE {where_sql} "
-            f"ORDER BY s.skill_name LIMIT %s OFFSET %s",
-            tuple(params) + (limit, offset),
-        )
-        return {"items": rows, "total": total, "offset": offset, "limit": limit}
 
     @mcp.tool(
         name="run_general_task",

@@ -12,8 +12,7 @@ from contextlib import ExitStack
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.schemas.skill_runs import SkillRunCreateRequest
-from app.schemas.reviews import CreateReviewRequest, RuntimeOptions
-from app.services import review_service, skill_run_router_service as router
+from app.services import skill_run_router_service as router
 from app.services import document_retrieval_gateway as gateway
 from app.services import case_runner_resource_service as resources
 from app.core.database import get_conn
@@ -26,74 +25,13 @@ from app.services import general_authoring_session_service as authoring
 
 
 class ReviewScopeFreezeTests(unittest.TestCase):
-    def freeze(self, request, readable=('a', 'b')):
-        payload = SkillRunCreateRequest(skill_id='skill', **request)
-        options = router._build_case_runtime_options(payload)
-        review_service._freeze_review_kb_scope(MagicMock(), options, list(readable))
-        self.assertNotIn('kb_scope', options['skill_run_context'])
-        self.assertNotIn('kb_scope', options)
-        with patch.object(gateway, 'fetch_one', return_value={'run_state': {
-                'owner_user_id': 'u', 'runtime_options_json': options}}):
-            pins, version = gateway._resolve_run_constraints(MagicMock(),
-                gateway.AuthorizationContext(kind='review_run', actor_user_id='u', persisted_run_id='run'),
-                actor_user_id='u', is_admin=False)
-        self.assertEqual(pins, set(options['_accessible_kb_doc_ids']))
-        self.assertIsNone(version)
-        return options
 
-    def test_omitted_scope_freezes_readable_ids_once(self):
-        self.assertEqual(self.freeze({})['_accessible_kb_doc_ids'], ['a', 'b'])
-        self.assertEqual(self.freeze({'kb_scope': {}})['_accessible_kb_doc_ids'], ['a', 'b'])
 
-    def test_explicit_empty_is_empty_and_resource_consumer_does_not_expand(self):
-        options = self.freeze({'kb_scope': {'doc_ids': []}})
-        self.assertEqual(options['_accessible_kb_doc_ids'], [])
-        with patch.object(resources, 'fetch_all', return_value=[{'doc_id':'a', 'folder_id':'f'}]):
-            scope, _ = resources._resolve_reference_scope(MagicMock(), skill_id='skill', runtime_context=options)
-        self.assertEqual(scope['doc_ids'], [])
 
-    def test_requested_docs_are_intersected_not_granted(self):
-        self.assertEqual(self.freeze({'kb_scope': {'doc_ids':['a', 'denied']}})['_accessible_kb_doc_ids'], ['a'])
 
-    def test_collection_is_resolved_at_creation_and_acl_intersected(self):
-        with patch.object(review_service, 'fetch_all', return_value=[{'doc_id':'b'}, {'doc_id':'denied'}]) as fetch:
-            result = self.freeze({'kb_scope': {'collection_ids':['folder']}})
-        self.assertEqual(result['_accessible_kb_doc_ids'], ['b'])
-        self.assertEqual(fetch.call_args.args[2], (['folder'],))
 
-    def test_no_readable_documents_stays_empty(self):
-        self.assertEqual(self.freeze({}, readable=())['_accessible_kb_doc_ids'], [])
 
-    def test_actual_async_review_creation_persists_only_effective_snapshot(self):
-        for request, expected in (({}, ['a','b']), ({'kb_scope':{'doc_ids':[]}}, []),
-                                  ({'kb_scope':{'doc_ids':['a','denied']}}, ['a'])):
-            payload = SkillRunCreateRequest(skill_id='skill', **request)
-            review = CreateReviewRequest(case_name='Synthetic', patient_id_masked='offline', file_ids=[],
-                skill_ids=['skill'], runtime_options=RuntimeOptions(**router._build_case_runtime_options(payload)))
-            with self.subTest(request=request), ExitStack() as stack:
-                patches = {
-                    '_resolve_review_input':(['offline'], ['skill']),
-                    '_resolve_selected_skill_snapshots':[], '_load_files':[],
-                    '_validate_review_launch_input':None, '_apply_engine_routing':'medical_strict',
-                    '_assert_kb_bindings_ready':None, '_ensure_review_case':('case',1),
-                    '_append_review_terminal_event':None,
-                }
-                for name, value in patches.items():
-                    stack.enter_context(patch.object(review_service,name,return_value=value))
-                saved = stack.enter_context(patch.object(review_service,'execute'))
-                queued = stack.enter_context(patch.object(review_service,'_enqueue_review_workflow_job',new_callable=AsyncMock))
-                stack.enter_context(patch('app.services.library_access_service.resolve_readable_doc_ids',return_value=['a','b']))
-                stack.enter_context(patch('app.services.auth_service.get_user_by_id',return_value={'role':'member'}))
-                stack.enter_context(patch('app.services.system_settings_service.get_kb_default_pdf_parse_strategy',return_value='pymupdf'))
-                _, status = review_service.create_review_async(MagicMock(), review, user_id='u')
-                self.assertEqual(status,'queued'); queued.assert_awaited_once()
-                persisted = json.loads(saved.call_args.args[2][9])
-                self.assertEqual(persisted['_accessible_kb_doc_ids'], expected)
-                self.assertNotIn('kb_scope', persisted['skill_run_context'])
 
-    def test_original_175_doc_default_does_not_create_conflicting_empty_scope(self):
-        docs = ['offline-doc-'+str(index) for index in range(175)]
-        self.assertEqual(self.freeze({}, readable=docs)['_accessible_kb_doc_ids'], docs)
 
     def test_frozen_scope_cannot_bypass_current_acl_or_later_expand(self):
         # Only B remains authorized; C was readable later but was never frozen.

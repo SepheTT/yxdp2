@@ -412,7 +412,7 @@ skills = Table(
     Column("updated_by", String),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
-    Column("execution_profile", String, server_default="medical_strict"),
+    Column("execution_profile", String, server_default="general_flexible"),
     Column("skill_kind", String),
     Column("domain_engine", String),
     Column("capability_family", String),
@@ -1157,7 +1157,7 @@ review_runs = Table(
     Column("analysis_result_json", Text),
     Column("derived_views_json", Text),
     Column("derived_views_status", String, server_default="skipped"),
-    Column("engine_profile", String, server_default="medical_strict"),
+    Column("engine_profile", String, server_default="general_flexible"),
     Column("skill_snapshot_json", Text),
     Column("trace_json", Text),
     Column("trace_version", String),
@@ -3447,7 +3447,7 @@ workflow_v2_iteration_items = Table(
     Column("safe_reason", Text),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
-    CheckConstraint("item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL) OR (profile IN ('ppi_table_review/v1','user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='per_check_packet/v1' AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL))", name="workflow_iteration_profile_check"),
+    CheckConstraint("item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL) OR (profile IN ('user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='per_check_packet/v1' AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL))", name="workflow_iteration_profile_check"),
     CheckConstraint("status IN ('pending','running','success','failed')"),
     UniqueConstraint("child_run_id"),
 )
@@ -5129,18 +5129,18 @@ def _ensure_workflow_iteration_table_profile(conn):
     for row in rows:
         name = row[0].replace('"', '""')
         conn.execute(text(f'ALTER TABLE workflow_v2_iteration_items DROP CONSTRAINT "{name}"'))
-    # Expand the named profile check on existing installations, preserving all
-    # prior PPI/encounter bounds. No rows or other constraints are changed.
+    # Replace the named profile check when retired profiles remain.
+    # NOT VALID enforces future writes without scanning historical runs.
     old = conn.execute(text("""SELECT pg_get_constraintdef(oid) FROM pg_constraint
         WHERE conrelid='workflow_v2_iteration_items'::regclass AND conname='workflow_iteration_profile_check'""")).fetchone()
-    if old and ('record_per_object/v1' not in old[0] or 'document_sections/v1' not in old[0] or 'object_scope/v1' not in old[0] or 'per_check_packet/v1' not in old[0]):
+    if old and ('ppi_table_review/' in old[0] or 'record_per_object/v1' not in old[0] or 'document_sections/v1' not in old[0] or 'object_scope/v1' not in old[0] or 'per_check_packet/v1' not in old[0]):
         conn.execute(text('ALTER TABLE workflow_v2_iteration_items DROP CONSTRAINT workflow_iteration_profile_check'))
     _ensure_schema_ddl(conn, """ALTER TABLE workflow_v2_iteration_items ADD CONSTRAINT workflow_iteration_profile_check
         CHECK (item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL)
-        OR (profile IN ('ppi_table_review/v1','user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL
+        OR (profile IN ('user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL
         AND encounter_id IS NULL AND version_id IS NULL)
         OR (profile='per_check_packet/v1' AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL
-        AND encounter_id IS NULL AND version_id IS NULL)))""",
+        AND encounter_id IS NULL AND version_id IS NULL))) NOT VALID""",
         kind="constraint", relation="workflow_v2_iteration_items", name="workflow_iteration_profile_check")
 
 
@@ -5839,7 +5839,7 @@ def init_pg_tables() -> None:
            ON review_document_access_log (source_kind, source_id, created_at)""",
         "ALTER TABLE writing_drafts ADD COLUMN IF NOT EXISTS generation INTEGER NOT NULL DEFAULT 0",
         # PR1 migrations
-        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS execution_profile VARCHAR DEFAULT 'medical_strict'",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS execution_profile VARCHAR DEFAULT 'general_flexible'",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS skill_scope VARCHAR DEFAULT 'general'",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS capability_type TEXT",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS skill_kind VARCHAR",
@@ -6251,7 +6251,7 @@ def init_pg_tables() -> None:
         )""",
         """CREATE UNIQUE INDEX IF NOT EXISTS idx_general_run_events_run_seq
            ON general_run_events (run_id, seq)""",
-        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS engine_profile VARCHAR DEFAULT 'medical_strict'",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS engine_profile VARCHAR DEFAULT 'general_flexible'",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_snapshot_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS run_purpose VARCHAR NOT NULL DEFAULT 'production_review'",
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS case_status VARCHAR DEFAULT 'active'",
@@ -7291,18 +7291,21 @@ def init_pg_tables() -> None:
             WHERE source_type = 'github' AND source_repo IS NOT NULL AND source_path IS NOT NULL
         """))
 
-        # PR1: normalize skills.execution_profile and enforce allowed values
+        # Replace the legacy profile constraint without reinterpreting old skill rows.
+        old_profile_check = conn.execute(text("""SELECT pg_get_constraintdef(oid) FROM pg_constraint
+            WHERE conname='ck_skills_execution_profile' AND conrelid='skills'::regclass""")).fetchone()
+        if old_profile_check and "medical_strict" in old_profile_check[0]:
+            conn.execute(text("ALTER TABLE skills DROP CONSTRAINT ck_skills_execution_profile"))
         conn.execute(
             text(
                 """
                 UPDATE skills
-                SET execution_profile = 'medical_strict'
+                SET execution_profile = 'general_flexible'
                 WHERE execution_profile IS NULL
-                   OR execution_profile NOT IN ('medical_strict', 'general_flexible')
                 """
             )
         )
-        conn.execute(text("ALTER TABLE skills ALTER COLUMN execution_profile SET DEFAULT 'medical_strict'"))
+        conn.execute(text("ALTER TABLE skills ALTER COLUMN execution_profile SET DEFAULT 'general_flexible'"))
         conn.execute(text("ALTER TABLE skills ALTER COLUMN execution_profile SET NOT NULL"))
         conn.execute(
             text(
@@ -7330,7 +7333,7 @@ def init_pg_tables() -> None:
                     ) THEN
                         ALTER TABLE skills
                             ADD CONSTRAINT ck_skills_execution_profile
-                            CHECK (execution_profile IN ('medical_strict', 'general_flexible'));
+                            CHECK (execution_profile = 'general_flexible') NOT VALID;
                     END IF;
                 END $$;
                 """

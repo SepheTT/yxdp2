@@ -145,7 +145,7 @@ class MappingExtractionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'parts.csv'; path.write_text('清单,规格列\n甲件 S1,原规格\n')
             definitions = [dict(tool='parts', inputs=[dict(key='name', required=True), dict(key='spec', required=False)])]
-            kwargs = dict(file_id='file1', sheet='CSV', header_rows=[1], data_start_row=2, generic=True,
+            kwargs = dict(file_id='file1', sheet='CSV', header_rows=[1], data_start_row=2,
                 column_mapping={'清单': 'A', '规格列': 'B'}, tool_definitions=definitions)
             for bindings in ({'parts': {'name': '清单'}}, {'parts': {'name': {'extract_from': '清单'}, 'spec': '规格列'}}):
                 self.assertEqual(prepare_table_prescriptions(path, **kwargs, tool_inputs=bindings)['tool_inputs'], bindings)
