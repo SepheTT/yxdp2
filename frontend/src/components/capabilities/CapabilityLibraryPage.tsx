@@ -111,18 +111,13 @@ const CAPABILITY_MANAGEMENT_SECTIONS: { label: string; items: { label: string; h
       { label: "能力管理", href: "/skills" },
       { label: "市场管理", href: "/admin-market" },
       { label: "内容发布", href: "/skill-assets" },
-      { label: "能力包", href: "/skill-packages" },
       { label: "发布中心", href: "/releases" },
-      { label: "沙箱测试", href: "/sandbox" },
     ],
   },
   {
     label: "诊断与高级治理",
     items: [
       { label: "曝光诊断", href: "/skills/agent-exposure" },
-      { label: "类型治理", href: "/skills/type-registry" },
-      { label: "能力目录", href: "/skills/capability-catalog" },
-      { label: "临床方法创建", href: "/skills/nl-author" },
       { label: "能力矩阵", href: "/skill-platform/capabilities", flag: "product_registry_v1" },
     ],
   },

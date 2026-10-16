@@ -34,7 +34,6 @@ export function normalizeStudioReturnHref(rawHref: string | null | undefined): s
     "/skill-studio",
     "/skills",
     "/my-skills",
-    "/skill-packages",
     "/agents",
     "/releases",
     "/skill-platform/capabilities",
@@ -64,33 +63,6 @@ export function withStudioReturnTo(
   const normalizedStudioReturnHref = normalizeStudioReturnHref(studioReturnHref);
   const url = new URL(href, "https://codex.local");
   url.searchParams.set("returnTo", normalizedStudioReturnHref);
-  return `${url.pathname}${url.search}${url.hash}`;
-}
-
-export function buildEvalWorkbenchHref(
-  skillId: string,
-  studioReturnHref: string | null | undefined,
-  editorHref: string | null | undefined,
-): string {
-  return withStudioEvalContext(
-    `/skill-studio/eval/${skillId}`,
-    skillId,
-    studioReturnHref,
-    editorHref,
-  );
-}
-
-export function withStudioEvalContext(
-  href: string,
-  skillId: string,
-  studioReturnHref: string | null | undefined,
-  editorHref: string | null | undefined,
-): string {
-  const url = new URL(href, "https://codex.local");
-  const params = new URLSearchParams(url.search);
-  params.set("returnTo", normalizeStudioReturnHref(studioReturnHref));
-  params.set("editorHref", normalizeStudioEditorHref(skillId, editorHref));
-  url.search = params.toString();
   return `${url.pathname}${url.search}${url.hash}`;
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -12,16 +13,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { Save, Upload, Loader2, ArrowLeft, FlaskConical, RotateCcw, Check } from "lucide-react";
-import Link from "next/link";
+import { Save, Upload, Loader2, ArrowLeft, RotateCcw, Check } from "lucide-react";
 import type { SkillItem, SkillVersion } from "@/lib/api";
 import { rollbackSkillVersion } from "@/lib/api";
-import {
-  buildEvalWorkbenchHref,
-  normalizeStudioReturnHref,
-  withStudioReturnTo,
-} from "@/lib/skill-studio-navigation";
-
 // ─── Types ───────────────────────────────────────────────────────────
 
 type EditorHeaderProps = {
@@ -131,12 +125,6 @@ export default function EditorHeader({
     skill.execution_profile === "medical_strict" ? "医学" : "通用";
   const profileVariant =
     skill.execution_profile === "medical_strict" ? "destructive" : "secondary";
-  const studioReturnHref = normalizeStudioReturnHref(backHref);
-  const editorHref = backHref.startsWith("/skill-studio")
-    ? withStudioReturnTo(`/skill-studio/prompt/${skill.skill_id}`, studioReturnHref)
-    : `/skills/${skill.skill_id}/edit`;
-  const evalHref = buildEvalWorkbenchHref(skill.skill_id, studioReturnHref, editorHref);
-
   return (
     <div className="flex items-center gap-3 px-4 h-12 border-b border-faint bg-white sticky top-0 z-10">
       <SidebarTrigger className="h-8 w-8 md:hidden shrink-0" />
@@ -218,12 +206,7 @@ export default function EditorHeader({
                 </Badge>
               ) : null}
               {selectedVersion.package_id ? (
-                <Link
-                  href={`/skill-packages/${selectedVersion.package_id}`}
-                  className="text-[10px] text-info-fg hover:underline"
-                >
-                  Package {selectedVersion.package_id.slice(0, 8)}…
-                </Link>
+                <span className="text-[10px] text-muted-foreground">来源包 {selectedVersion.package_id.slice(0, 8)}…</span>
               ) : null}
             </div>
           ) : null}
@@ -247,14 +230,6 @@ export default function EditorHeader({
             回滚到此版本
           </Button>
         )}
-
-        {/* Eval button */}
-        <Link href={evalHref}>
-          <Button variant="outline" size="sm" className="h-8">
-            <FlaskConical className="h-3.5 w-3.5 mr-1.5" />
-            评测
-          </Button>
-        </Link>
 
         {/* Save button */}
         <Button

@@ -57,7 +57,8 @@ class TestPreLifespanWriteFence(unittest.TestCase):
             app.state.startup_complete = previous_startup_state
             app.dependency_overrides.clear()
 
-        self.assertEqual(response.status_code, 410)
+        # The retired route is gone (404/405); a 500 would mean the write fence was queried before startup.
+        self.assertIn(response.status_code, (404, 405))
 
 
 # ─── API Tests ───────────────────────────────────────────────────────
@@ -1074,22 +1075,13 @@ class TestToolCallProtocolFailurePropagation(unittest.TestCase):
 # ─── Regression Tests ────────────────────────────────────────────────
 
 
-class TestMedicalReviewUnchanged(_GeneralTestBase):
-    """T-G12: POST /reviews create path is explicitly deprecated."""
+class TestMedicalReviewRetired(_GeneralTestBase):
+    """T-G12: the retired POST /reviews create and batch routes are no longer registered."""
 
-    def test_medical_review_create_returns_410(self):
-        """T-G12: POST /reviews now returns an explicit deprecation response."""
-        resp = self.client.post("/api/v1/reviews", json={})
-        self.assertEqual(resp.status_code, 410)
-        self.assertEqual(resp.headers.get("deprecation"), "true")
-        self.assertEqual(resp.json()["detail"]["error"], "reviews_create_deprecated")
-
-    def test_medical_review_batch_returns_410(self):
-        """T-G12: POST /reviews/batch now returns an explicit deprecation response."""
-        resp = self.client.post("/api/v1/reviews/batch", json={"file_ids": [], "skill_ids": []})
-        self.assertEqual(resp.status_code, 410)
-        self.assertEqual(resp.headers.get("deprecation"), "true")
-        self.assertEqual(resp.json()["detail"]["error"], "reviews_batch_deprecated")
+    def test_medical_review_create_and_batch_are_gone(self):
+        for path, body in (("/api/v1/reviews", {}), ("/api/v1/reviews/batch", {"file_ids": [], "skill_ids": []})):
+            with self.subTest(path=path):
+                self.assertIn(self.client.post(path, json=body).status_code, (404, 405))
 
 
 class TestGeneralBlockedViaReviews(unittest.TestCase):

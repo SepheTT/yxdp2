@@ -5,7 +5,7 @@ import uuid
 from typing import Any, Optional
 
 from app.core.config import get_settings
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
 
 
 _APP_ROOT = Path(__file__).resolve().parents[1]
@@ -171,57 +171,6 @@ def _hydrate_package(row: dict[str, Any], *, expose_bundle_root_path: bool = Tru
     if not expose_bundle_root_path:
         item["bundle_root_path"] = None
     return item
-
-
-def list_skill_packages(
-    conn: Any,
-    *,
-    owner_user_id: str,
-    is_admin: bool = False,
-    source_type: Optional[str] = None,
-    import_status: Optional[str] = None,
-    materialized_skill_id: Optional[str] = None,
-    include_system: bool = True,
-) -> list[dict[str, Any]]:
-    query = """
-        SELECT p.*, s.skill_name AS materialized_skill_name,
-               inferred.skill_id AS inferred_materialized_skill_id,
-               inferred.skill_version_id AS inferred_materialized_version_id,
-               inferred.skill_name AS inferred_materialized_skill_name
-        FROM skill_packages p
-        LEFT JOIN skills s ON s.skill_id = p.materialized_skill_id
-        LEFT JOIN LATERAL (
-            SELECT sv.skill_id, sv.skill_version_id, skill.skill_name
-            FROM skill_versions sv
-            JOIN skills skill ON skill.skill_id = sv.skill_id
-            WHERE sv.package_id = p.package_id
-            ORDER BY sv.is_published DESC, sv.created_at DESC
-            LIMIT 1
-        ) inferred ON TRUE
-        WHERE 1=1
-    """
-    params: list[Any] = []
-
-    if not is_admin:
-        visible_owners = [owner_user_id]
-        if include_system:
-            visible_owners.extend(["system", "default"])
-        query += " AND p.owner_user_id = ANY(%s)"
-        params.append(visible_owners)
-
-    if source_type:
-        query += " AND p.source_type = %s"
-        params.append(source_type)
-    if import_status:
-        query += " AND p.import_status = %s"
-        params.append(import_status)
-    if materialized_skill_id:
-        query += " AND (p.materialized_skill_id = %s OR (p.materialized_skill_id IS NULL AND inferred.skill_id = %s))"
-        params.extend([materialized_skill_id, materialized_skill_id])
-
-    query += " ORDER BY p.updated_at DESC, p.created_at DESC"
-    rows = fetch_all(conn, query, tuple(params))
-    return [_hydrate_package(row, expose_bundle_root_path=is_admin) for row in rows]
 
 
 def get_skill_package(

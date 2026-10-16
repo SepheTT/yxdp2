@@ -8,7 +8,6 @@ const searchDialog = readFileSync(resolve(root, "src/components/search/GlobalSea
 const home = readFileSync(resolve(root, "src/app/page.tsx"), "utf8");
 const management = readFileSync(resolve(root, "src/app/(admin)/platform-config/page.tsx"), "utf8");
 const managementSections = readFileSync(resolve(root, "src/app/(admin)/platform-config/ManagementCenterSections.tsx"), "utf8");
-const writing = readFileSync(resolve(root, "src/app/(reviewer)/writing/page.tsx"), "utf8");
 
 assert.match(searchHook, /listCapabilityLibrary/);
 assert.doesNotMatch(searchHook, /listSkills/);
@@ -39,6 +38,5 @@ assert.match(
   management,
   /<span className="hidden whitespace-nowrap text-caption text-muted-foreground lg:inline">组织、平台与运行管理<\/span>/,
 );
-assert.match(writing, /redirect\(buildWritingRedirectHref\(\)\)/);
 
 console.log("capability target copy tests passed");

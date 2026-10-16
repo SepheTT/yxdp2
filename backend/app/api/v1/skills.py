@@ -59,7 +59,6 @@ from app.services.skill_service import (
 from app.services.skill_package_service import (
     get_skill_package,
     list_skill_package_files,
-    list_skill_packages,
     read_skill_package_file,
 )
 from app.services.skill_normalizer.restriction import grant_approval_token, lift_restriction
@@ -572,27 +571,6 @@ def get_skills(
         if str(exc) in {"unsupported_sort_by", "unsupported_sort_order"}:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         raise
-
-
-@router.get("/packages")
-def get_skill_packages(
-    source_type: Optional[str] = Query(default=None),
-    import_status: Optional[str] = Query(default=None),
-    materialized_skill_id: Optional[str] = Query(default=None),
-    include_system: bool = Query(default=True),
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("viewer")),
-):
-    items = list_skill_packages(
-        conn,
-        owner_user_id=current_user.user_id,
-        is_admin=current_user.role == "admin",
-        source_type=source_type,
-        import_status=import_status,
-        materialized_skill_id=materialized_skill_id,
-        include_system=include_system,
-    )
-    return ok(items)
 
 
 @router.get("/packages/{package_id}")

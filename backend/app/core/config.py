@@ -284,9 +284,7 @@ class Settings:
     feature_product_registry_llm_intent: bool
     feature_product_shell_v1: bool
     feature_agent_catalog_v1: bool
-    feature_agent_workspace_v1: bool
     feature_execution_view_v1: bool
-    feature_work_context_v1: bool
     feature_clinical_table_batch: bool
     feature_launch_input_validator: bool
     feature_launch_contract_v2_infer: bool
@@ -970,9 +968,7 @@ def _get_settings_cached() -> Settings:
         feature_product_registry_llm_intent=os.getenv("FEATURE_PRODUCT_REGISTRY_LLM_INTENT", "false").lower() in {"1", "true", "yes", "on"},
         feature_product_shell_v1=os.getenv("FEATURE_PRODUCT_SHELL_V1", "true").lower() in {"1", "true", "yes", "on"},
         feature_agent_catalog_v1=os.getenv("FEATURE_AGENT_CATALOG_V1", "true").lower() in {"1", "true", "yes", "on"},
-        feature_agent_workspace_v1=os.getenv("FEATURE_AGENT_WORKSPACE_V1", "false").lower() in {"1", "true", "yes", "on"},
         feature_execution_view_v1=os.getenv("FEATURE_EXECUTION_VIEW_V1", "false").lower() in {"1", "true", "yes", "on"},
-        feature_work_context_v1=os.getenv("FEATURE_WORK_CONTEXT_V1", "false").lower() in {"1", "true", "yes", "on"},
         feature_clinical_table_batch=os.getenv("FEATURE_CLINICAL_TABLE_BATCH", "true").lower() in {"1", "true", "yes", "on"},
         feature_launch_input_validator=os.getenv("FEATURE_LAUNCH_INPUT_VALIDATOR", "false").lower() in {"1", "true", "yes", "on"},
         feature_launch_contract_v2_infer=os.getenv("FEATURE_LAUNCH_CONTRACT_V2_INFER", "false").lower() in {"1", "true", "yes", "on"},

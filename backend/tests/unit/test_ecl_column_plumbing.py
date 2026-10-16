@@ -99,14 +99,6 @@ class TestEclPlumbing(unittest.TestCase):
         publish_version(self.conn, sid, vid, "ecl plumbing test", user_id="author-1")
         self.assertIsNotNone(self._ecl(vid), "publish_version wiped evidence_convergence_json")
 
-    def test_eval_clone_preserves_ecl(self):
-        from app.services.skill_eval_service import _clone_version_with_overlay
-
-        vid = self._make_version(self._make_skill())
-        new_vid = _clone_version_with_overlay(self.conn, vid, {"version_label": "improved"})
-        raw = self._ecl(new_vid)
-        self.assertIsNotNone(raw, "eval-improve clone dropped ECL")
-        self.assertTrue(json.loads(raw)["enabled"])
 
     def test_markdown_create_persists_ecl_via_overrides(self):
         """Covers only the persistence leg: create_skill_from_markdown ->
