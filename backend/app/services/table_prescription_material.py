@@ -154,6 +154,8 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                 if not isinstance(selected, dict) or set(selected) - {i['key'] for i in inputs}:
                     raise TableMaterialError('tool_inputs_invalid')
                 for value in selected.values():
+                    if isinstance(value, str) and not value.strip():
+                        continue  # an empty choice is "not selected"; the required check below reports it
                     try:
                         column = binding_column(value)
                     except ValueError as exc:
