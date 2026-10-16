@@ -188,7 +188,6 @@ class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
             "services/run_artifact_service.py": 1,
             "services/scheduled_task_service.py": 1,
             "services/skill_lifecycle_service.py": 1,
-            "services/skill_normalizer/ops_scan.py": 1,
             "services/skill_run_router_service.py": 5,
         }
         actual_counts: dict[str, int] = {}
@@ -206,10 +205,6 @@ class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
             "services/audit_service.py": ("gr.external_run_id IS NULL", 1),
             "services/scheduled_task_service.py": ("gr.external_run_id IS NULL", 1),
             "services/skill_lifecycle_service.py": (
-                "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
-                1,
-            ),
-            "services/skill_normalizer/ops_scan.py": (
                 "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
                 1,
             ),
