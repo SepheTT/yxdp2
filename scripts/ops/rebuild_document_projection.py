@@ -12,6 +12,9 @@ get it automatically.
 current projection code treats as continuations. --execute runs the existing
 projection_repair request for the active parse version; the previous projection is kept
 and superseded, never edited in place. Output is one JSON line per document.
+
+In a deployed backend container (no repo checkout), copy this file in and run, e.g.
+    docker exec -w /app -e PYTHONPATH=/app <backend-container> python /tmp/rebuild_document_projection.py --dry-run DOC_ID
 """
 from __future__ import annotations
 
@@ -20,9 +23,11 @@ import json
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-BACKEND_ROOT = REPO_ROOT / "backend"
-if str(BACKEND_ROOT) not in sys.path:
+# Inside a repo checkout, import the checkout's backend; inside a deployed backend container there is
+# no repo layout, so copy the script anywhere and run it with PYTHONPATH pointing at the app (e.g. /app).
+_HERE = Path(__file__).resolve()
+BACKEND_ROOT = _HERE.parents[2] / "backend" if len(_HERE.parents) > 2 else None
+if BACKEND_ROOT is not None and BACKEND_ROOT.is_dir() and str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 
