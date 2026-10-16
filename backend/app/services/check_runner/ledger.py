@@ -74,6 +74,27 @@ def accept(expected, submitted: list[dict]) -> tuple[dict[tuple, Cell], list[tup
     return accepted, [key for key in expected if key not in accepted]
 
 
+def accept_issues(expected, submitted):
+    """Findings win, including malformed findings which must not become clear."""
+    findings = submitted['findings']
+    accepted, _ = accept(expected, [r for r in findings if isinstance(r, dict)
+                                   and r.get('conclusion_code') in ('issue', 'manual_required')])
+    mentioned = {(r.get('check_id'), r.get('target_id')) for r in findings
+                 if isinstance(r, dict) and isinstance(r.get('check_id'), str)
+                 and isinstance(r.get('target_id'), str)}
+    allowed = set(expected)
+    for target_id, check_ids in submitted['clear'].items():
+        if not isinstance(target_id, str) or not isinstance(check_ids, list):
+            continue
+        for check_id in check_ids:
+            if not isinstance(check_id, str):
+                continue
+            key = (check_id, target_id)
+            if key in allowed and key not in mentioned:
+                accepted[key] = Cell(check_id, target_id, 'no_concern')
+    return accepted, [key for key in expected if key not in accepted]
+
+
 def finalize(expected, accepted, *, gap_for_missing='not_submitted', failure_reason_for_missing=None) -> dict:
     return {key: accepted[key] if key in accepted else
             Cell(key[0], key[1], 'not_checked', origin='host', gap=gap_for_missing,

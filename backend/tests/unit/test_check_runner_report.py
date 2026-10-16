@@ -13,6 +13,7 @@ def version():
         execution_protocol='tool_runtime_v1', evidence_required=True,
         skill_config_json={'check_runner': {'version': 1}},
         output_schema_json={'result_contract': dict(schema_version='check_runner/v1', kind='check_runner_report',
+            result_scope='all',
             scopes=[dict(scope_id='s1', text='所有条目', mode='each')],
             checks=[dict(check_id='c1', label='检查一', instruction='核对名称', source_quote='核对名称', scope_id='s1')])})
 
@@ -31,7 +32,7 @@ def sample():
         decisions=[ScopeDecision('u1', ['s1'], '已纳入', '在范围内')],
         cells=[Cell('c1', 'u1', 'no_concern', '已核对', basis_ids=['b1'])], pairs=[],
         basis=[BasisItem('b1', 'guideline', '资料一', '章节一', 1, '原文一', 'ref1', {'provider': 'fixture'})],
-        basis_gaps={}, ddi_package=None)
+        basis_gaps={}, ddi_package=None, result_scope='all')
 
 
 class ReportTests(unittest.TestCase):

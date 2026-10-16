@@ -66,6 +66,7 @@ class CheckRunnerContract(BaseModel):
     kind: Literal['check_runner_report']
     description: str = '逐项检查结果和依据'
     required_keys: list[str] = Field(default_factory=list, max_length=0)
+    result_scope: Literal['issues', 'all'] = 'issues'
     scopes: list[ScopeDeclaration] = Field(min_length=1, max_length=100)
     checks: list[CheckDeclaration] = Field(min_length=1, max_length=100)
     export_formats: list[Literal['xlsx']] = Field(default_factory=lambda: ['xlsx'])

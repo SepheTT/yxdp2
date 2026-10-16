@@ -663,5 +663,8 @@
     "tests.unit.test_check_runner_ledger",
     "tests.unit.test_check_runner_table_object",
     "tests.unit.test_check_runner_report"
+  ],
+  "检查器默认只列问题且保留逐格完整性": [
+    "tests.unit.test_check_runner_issues_only"
   ]
 }

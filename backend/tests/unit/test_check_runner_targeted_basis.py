@@ -104,7 +104,7 @@ class SupplementCellsTests(unittest.TestCase):
         args = dict(group=self.group, units=self.units, check_items=self.checks, scopes=self.scopes,
                     decisions=self.decisions, expected=[('c1', 'u1'), ('c2', 'u1')],
                     basis=self.basis, pairs=[], rule_text='能力原文', call=call_model, kb_search=search,
-                    supplement_stats=self.stats)
+                    supplement_stats=self.stats, result_scope='all')
         return cells.run_group(**{**args, **extra})
 
     def test_only_eligible_cells_rejudged_with_old_and_new_sources_once(self):

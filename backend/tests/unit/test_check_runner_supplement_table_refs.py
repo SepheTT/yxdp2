@@ -41,7 +41,7 @@ class QueryDenoisingTests(unittest.TestCase):
         result = cells.run_group(self.group, self.units, self.checks,
             [Scope('s1', '所有设备', 'each')], [ScopeDecision('u1', ['s1'], '纳入', '符合范围')],
             [('c1', 'u1')], original_basis, [], '核对参数', call=model, kb_search=search,
-            supplement_stats=stats)
+            supplement_stats=stats, result_scope='all')
         # Nothing from the object is appended: neither its text nor a bound name column.
         search.assert_called_once_with('缺少和中设备甲功率行原文', basis.SUPPLEMENT_TOP_K)
         self.assertIn(need, model.call_args.args[0][1]['content'])

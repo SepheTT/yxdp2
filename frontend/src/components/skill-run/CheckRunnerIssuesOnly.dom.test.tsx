@@ -1,0 +1,83 @@
+/** F17 synthetic reports at the shared report, table summary and Chat summary surfaces. */
+import assert from 'node:assert/strict';
+import React from 'react';
+import {JSDOM} from 'jsdom';
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {url:'http://localhost/',pretendToBeVisual:true});
+for (const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,
+  HTMLElement:dom.window.HTMLElement,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver,
+  getComputedStyle:dom.window.getComputedStyle.bind(dom.window)})) Object.defineProperty(globalThis,key,{value,configurable:true});
+Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,
+  requestAnimationFrame:dom.window.requestAnimationFrame.bind(dom.window),cancelAnimationFrame:dom.window.cancelAnimationFrame.bind(dom.window)});
+function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
+mock('@/components/knowledge-sources/KnowledgeSourcePreviewDialog',{KnowledgeSourcePreviewDialog:()=>null});
+const {render,fireEvent,cleanup,waitFor}=require('@testing-library/react');
+const {CheckRunnerReport}=require('./CheckRunnerReport');
+const {CheckRunnerSummary}=require('./CheckRunnerSummary');
+const {checkRunnerReportSummary}=require('@/lib/run-skill-artifacts');
+const baseCell={target_id:'u1',target_label:'合成条目',unit_ids:[],basis_ids:[],pair_ids:[],gap:null,gap_label:''};
+const report={schema_version:'check_runner/v1',kind:'object',result_scope:'issues',
+ binding:{run_id:'r1',table_ref:{file_id:'f1',file_hash:'h1',sheet:'合成表',row_indices:[2]}},group:{label:'合成组'},
+ units:[{unit_id:'u1',text:'合成条目',scope_ids:['s1'],status:'decided',reason_label:'纳入',reason:'合成范围',
+   source:{file_id:'f1',file_hash:'h1',sheet:'合成表',row:2}}],
+ checks:[{check_id:'c1',label:'合成问题'},{check_id:'c2',label:'合成人工'},{check_id:'c3',label:'合成通过'},
+  {check_id:'c4',label:'合成不适用'},{check_id:'c5',label:'合成未完成'}],
+ cells:[{...baseCell,check_id:'c1',code:'issue',code_label:'问题提示',explanation:'数量超出合成范围'},
+  {...baseCell,check_id:'c2',code:'manual_required',code_label:'需人工',explanation:'缺少合成条件'},
+  {...baseCell,check_id:'c3',code:'no_concern',code_label:'未见可疑',explanation:'通过理由不显示'},
+  {...baseCell,check_id:'c4',code:'not_applicable',code_label:'不适用',explanation:'不适用理由不显示'},
+  {...baseCell,check_id:'c5',code:'not_checked',code_label:'未检查',explanation:''}],
+ basis:[],pairs:[],completion:{technical_incomplete:true},verdict:'不合理'};
+for (const mode of ['issues','all',undefined]) {
+ const value={...report,result_scope:mode};
+ const view=render(<CheckRunnerReport report={value}/>);
+ const check=()=>{
+  const text=view.container.textContent || '';
+  assert.match(text,/数量超出合成范围/);assert.match(text,/缺少合成条件/);
+  assert.match(text,/部分检查未完成/);
+  assert.equal(text.includes('合成通过'),mode!=='issues');
+  if(mode==='issues') {
+   assert.match(text,/其余 2 项未见问题/);
+   assert.match(text,/合成未完成/);
+   assert.doesNotMatch(text,/通过理由不显示|不适用理由不显示|未见可疑/);
+  } else {
+   assert.match(text,/通过理由不显示/);assert.match(text,/不适用理由不显示/);
+   assert.doesNotMatch(text,/其余 .* 项未见问题/);
+  }
+ };
+ check();
+ assert.equal(view.container.querySelectorAll('article').length,mode==='issues'?3:5);
+ fireEvent.mouseDown(view.getByRole('tab',{name:'核查清单'}),{button:0,ctrlKey:false});
+ check();
+ assert.equal(view.getAllByRole('row').length,mode==='issues'?4:6);
+ const summary=checkRunnerReportSummary(value);
+ assert.equal(summary.includes('未见可疑'),mode!=='issues');
+ cleanup();
+}
+const clearReport={...report,cells:report.cells.slice(2,3),completion:{technical_incomplete:false},verdict:'合理'};
+const clearView=render(<CheckRunnerReport report={clearReport}/>);
+assert.match(clearView.container.textContent || '',/其余 1 项未见问题/);
+assert.equal(clearView.container.querySelectorAll('article').length,0);
+assert.doesNotMatch(clearView.container.textContent || '',/尚无应查格/);
+cleanup();
+const summary={rows:{total:1,included:1,reference:0,unassigned:0,scope_pending:0,unchecked:0},
+ cells:{expected:5,judged:3,manual_required:1,not_checked:1,technical_incomplete:1},clear_count:2,
+ pending_scope:{objects:0,rows:0},zero_cell_objects:0,source_unresolved:0,status:'partial',
+ pairs:{total:0,counts:{},sources:[]},row_details:[]};
+const s=render(<CheckRunnerSummary summary={summary}/>);
+assert.match(s.container.textContent || '',/其余 2 项未见问题/);
+assert.match(s.container.textContent || '',/未检查 1/);
+cleanup();
+mock('@/lib/api',{getTableReviewSummary:async()=>({status:'success',owner_user_id:'owner',counts:{total:1},
+ check_runner_summary:summary,items:[{item_index:0,group_key:'合成组',row_indices:[2],status:'success',execution_status:'success',
+ result:{verdict:'不合理',findings:[],check_runner_report:report},tool_calls:[],deliveries:[]}]}),
+ downloadTableReview:async()=>new Blob(),cancelSkillRun:async()=>({}),continueBatchCheck:async()=>({})});
+mock('@/lib/auth-context',{useAuth:()=>({user:{user_id:'owner',role:'member'}}),canExecuteOwnedRun:()=>true});
+const {UserTableReviewSummary}=require('./UserTableReviewSummary');
+void(async()=>{
+ const table=render(<UserTableReviewSummary runId="r1"/>);
+ await waitFor(()=>assert.match(table.container.textContent || '',/数量超出合成范围/));
+ assert.match(table.container.textContent || '',/缺少合成条件/);
+ assert.match(table.container.textContent || '',/其余 2 项未见问题/);
+ assert.doesNotMatch(table.container.textContent || '',/通过理由不显示|不适用理由不显示/);
+ cleanup();console.log('F17 issues/all/legacy report, checklist, table summary and Chat summary passed');
+})().catch(error=>{console.error(error);process.exitCode=1});

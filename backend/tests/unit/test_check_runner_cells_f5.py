@@ -26,7 +26,7 @@ class CellsF5Tests(unittest.TestCase):
                 item_key='item1', file_id='file1', file_hash='hash1', sheet='sheet1', row_indices=[1, 2])),
             group=self.group, units=self.units[:2], scopes=self.scopes, checks=self.checks,
             decisions=self.decisions[:2], cells=list(result.values()), pairs=self.pairs[:2],
-            basis=self.basis, basis_gaps={}, ddi_package=None, supplement_stats=supplement_stats)
+            basis=self.basis, basis_gaps={}, ddi_package=None, supplement_stats=supplement_stats, result_scope='all')
 
     def test_book_claims_require_basis_for_both_issue_and_no_concern(self):
         texts = ['依据《示例管理办法》第三十五条关于重复提交的规定，应核对',

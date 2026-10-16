@@ -159,17 +159,25 @@ export function checkRunnerReportFromRunSkillResult(
   return value as CheckRunnerReportValue;
 }
 
+/** Cells a reader sees: issues-only reports hide cleared cells but keep issues, needs-manual and unfinished checks. */
+export function visibleCheckCells(report: CheckRunnerReportValue): CheckRunnerReportValue["cells"] {
+  return report.result_scope === "issues"
+    ? report.cells.filter(c => ["issue", "manual_required", "not_checked"].includes(c.code))
+    : report.cells;
+}
+
 /** One reading line for a check report: overall verdict plus per-conclusion counts. */
 export function checkRunnerReportSummary(report: CheckRunnerReportValue): string {
   const counts = new Map<string, number>();
-  for (const cell of report.cells) {
+  const cells = visibleCheckCells(report);
+  for (const cell of cells) {
     const label = cell.code_label || "未标注";
     counts.set(label, (counts.get(label) || 0) + 1);
   }
   const verdict = typeof report.verdict === "string" && report.verdict.trim() ? report.verdict.trim() : "未给出";
   const parts = Array.from(counts, ([label, count]) => `${label} ${count} 项`).join("，");
   return parts
-    ? `检查结论：${verdict}（共 ${report.cells.length} 项：${parts}）`
+    ? `检查结论：${verdict}（共 ${cells.length} 项：${parts}）`
     : `检查结论：${verdict}`;
 }
 

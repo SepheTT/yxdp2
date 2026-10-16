@@ -89,7 +89,7 @@ class SupplementVisibilityTests(unittest.TestCase):
                         [CheckItem(c, '检查', '执行', 's1') for c in ('c1', 'c2')],
                         [Scope('s1', '范围', 'each')], [ScopeDecision('u1', ['s1'], '纳入', '纳入')],
                         [('c1', 'u1'), ('c2', 'u1')], [], [], '规则', call=model,
-                        kb_search=Mock(return_value=[source(text='private material text')]), supplement_stats=stats)
+                        kb_search=Mock(return_value=[source(text='private material text')]), supplement_stats=stats, result_scope='all')
                 self.assertEqual(stats, dict(triggered_cells=2, added_basis=1, changed_cells=0,
                                              rejudge_failed_calls=1, ref_followed=0, ref_added=0))
                 self.assertTrue(all(c.code == 'manual_required' and c.origin == 'model' for c in result.values()))
