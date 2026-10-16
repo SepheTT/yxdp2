@@ -1946,6 +1946,11 @@ def assert_network_policy_edit_allowed(agent_policy: Any, *, caller_is_admin: bo
         raise ValueError("network_permission_admin_required")
 
 
+def stored_validation_messages(workflow_messages: list[Any] | None) -> list[Any]:
+    """A validated workflow with no messages is clean; only an unvalidated one is "not compiled"."""
+    return list(workflow_messages) if workflow_messages is not None else ["not compiled"]
+
+
 def create_skill_version(
     conn,
     skill_id: str,
@@ -2354,7 +2359,7 @@ def create_skill_version(
     )
 
     validation_result = workflow_validation_result or "warn"
-    validation_messages: list[Any] = workflow_validation_messages or ["not compiled"]
+    validation_messages: list[Any] = stored_validation_messages(workflow_validation_messages)
     explicit_compiled_dsl = payload.get("compiled_dsl")
     if runtime_mode != "workflow" and isinstance(explicit_compiled_dsl, dict) and explicit_compiled_dsl:
         compiled_dsl = explicit_compiled_dsl
