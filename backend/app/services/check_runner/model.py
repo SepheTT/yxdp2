@@ -28,7 +28,17 @@ class ToolSpec:
     default_options: dict
 
 
-ToolBindings = dict[str, dict[str, str]]  # 模块名 → 输入键 → 列名
+ToolInputBinding = str | dict[str, str]
+ToolBindings = dict[str, dict[str, ToolInputBinding]]
+
+
+def binding_column(value):
+    """Return the source column, accepting only the two public binding forms."""
+    if isinstance(value, dict) and set(value) == {'extract_from'}:
+        value = value['extract_from']
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError('check_runner_tool_bindings_invalid')
+    return value
 
 
 @dataclass(frozen=True)
@@ -36,6 +46,7 @@ class Group:
     group_id: str
     label: str
     unit_ids: tuple[str, ...]
+    context: str = ''
 
 
 @dataclass(frozen=True)

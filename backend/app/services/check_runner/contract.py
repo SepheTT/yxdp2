@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, StrictBool, field_validator
 from typing import Literal
 
 from app.services.check_runner.ledger import validate_scopes
-from app.services.check_runner.model import Scope, ToolBindings
+from app.services.check_runner.model import Scope, ToolBindings, binding_column
 from app.services.check_runner.tools import REGISTRY
 
 SCHEMA = 'check_runner/v1'
@@ -81,12 +81,19 @@ def validate_tools(tools):
 def validate_tool_bindings(bindings: ToolBindings):
     if not isinstance(bindings, dict):
         raise ValueError('check_runner_tool_bindings_invalid')
+    extraction_columns = set()
     for name, inputs in bindings.items():
         if name not in REGISTRY or not isinstance(inputs, dict):
             raise ValueError('check_runner_tool_bindings_invalid')
         allowed = {key for key, _, _ in REGISTRY[name].inputs}
-        if any(key not in allowed or not isinstance(value, str) or not value.strip() for key, value in inputs.items()):
+        if any(key not in allowed for key in inputs):
             raise ValueError('check_runner_tool_bindings_invalid')
+        for value in inputs.values():
+            column = binding_column(value)
+            if isinstance(value, dict):
+                extraction_columns.add(column)
+    if len(extraction_columns) > 1:
+        raise ValueError('check_runner_item_split_columns_conflict')
     return deepcopy(bindings)
 
 

@@ -49,13 +49,16 @@ def batches(units, limit=40) -> list[list[Unit]]:
     return result
 
 
-def build_messages(batch, scopes, rule_text) -> list[dict]:
+def build_messages(batch, scopes, rule_text, groups=()) -> list[dict]:
     # Plain "id | text" lines: the format the stage-0 experiments validated; sources stay host-side.
     scope_lines = '\n'.join(f'{s.scope_id} | {s.text}' for s in scopes if s.mode == 'each')
     unit_lines = '\n'.join(f'{u.unit_id} | {u.text}' for u in batch)
+    group_ids = {u.group_id for u in batch}
+    context = ''.join('\n\n对象原文：\n' + g.group_id + ' | ' + g.context
+                      for g in groups if g.group_id in group_ids and g.context)
     return [{'role': 'system', 'content': SYSTEM},
             {'role': 'user', 'content': '能力原文：\n' + rule_text + '\n\n逐个检查的范围（编号 | 原话）：\n'
-             + scope_lines + '\n\n条目（编号 | 内容）：\n' + unit_lines}]
+             + scope_lines + context + '\n\n条目（编号 | 内容）：\n' + unit_lines}]
 
 
 def model_call(conn, *, source_context, should_continue=None):
@@ -66,9 +69,9 @@ def model_call(conn, *, source_context, should_continue=None):
     return call
 
 
-def _submit(batch, scopes, rule_text, call):
+def _submit(batch, scopes, rule_text, call, groups=()):
     try:
-        result = call(build_messages(batch, scopes, rule_text), TOOL)
+        result = call(build_messages(batch, scopes, rule_text, groups), TOOL)
     except (LLMCallCancelled, ProviderQuotaExhausted, GeneralRunCancelled, RunCancelled):
         raise
     except Exception as exc:
@@ -97,7 +100,7 @@ def _accept(rows, batch, scope_ids, accepted, *, origin):
         accepted[unit_id] = ScopeDecision(unit_id, valid_ids, label.strip()[:8], reason, origin=origin)
 
 
-def resolve(units, scopes, rule_text, *, call) -> list[ScopeDecision]:
+def resolve(units, scopes, rule_text, *, call, groups=()) -> list[ScopeDecision]:
     accepted = {}
     grouped = []
     each_scopes = [s for s in scopes if s.mode == 'each']
@@ -110,13 +113,13 @@ def resolve(units, scopes, rule_text, *, call) -> list[ScopeDecision]:
             grouped.append(unit)
     scope_ids = {s.scope_id for s in each_scopes}
     for batch in batches(grouped):
-        rows = _submit(batch, each_scopes, rule_text, call)
+        rows = _submit(batch, each_scopes, rule_text, call, groups)
         if rows is None:
             continue
         _accept(rows, batch, scope_ids, accepted, origin='model')
         missing = [unit for unit in batch if unit.unit_id not in accepted]
         if missing:
-            rows = _submit(missing, each_scopes, rule_text, call)
+            rows = _submit(missing, each_scopes, rule_text, call, groups)
             if rows is not None:
                 _accept(rows, missing, scope_ids, accepted, origin='retry')
     return [accepted[unit.unit_id] if unit.unit_id in accepted else

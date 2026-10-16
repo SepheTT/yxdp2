@@ -26,6 +26,8 @@ const WARNING_LABELS: Record<string, string> = {
   capability_discovery_guard_exhausted: "未能在本次运行内完成能力查找。",
   child_skill_failure_observed: "调用的子能力执行失败，请检查执行明细。",
   terminal_result_failed: "本次结果未通过完成校验。",
+  item_split_failed: "条目识别没完成，已按原行继续检查。",
+  item_split_empty: "没有识别出可核对的条目，已按原行继续检查。",
   completion_contract_failed: "本次结果未满足完成要求。",
 };
 

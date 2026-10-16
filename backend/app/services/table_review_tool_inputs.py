@@ -38,6 +38,7 @@ def pinned_tool_definitions(conn, definition):
 
 
 def inspect_tool_inputs(conn, definition, inspection):
+    from app.services.check_runner.model import binding_column
     pinned = _pinned(conn, definition)
     if pinned is None:
         return {}
@@ -60,8 +61,15 @@ def inspect_tool_inputs(conn, definition, inspection):
     defaults = {}
     for tool in inputs:
         selected = bindings.get(tool['tool'], {})
-        columns = {i['key']: selected[i['key']] for i in tool['inputs']
-                   if selected.get(i['key']) in fields}
+        columns = {}
+        for item in tool['inputs']:
+            value = selected.get(item['key'])
+            try:
+                column = binding_column(value)
+            except ValueError:
+                continue
+            if column in fields:
+                columns[item['key']] = value
         if columns:
             defaults[tool['tool']] = columns
     return dict(tool_inputs=inputs, tool_bindings_default=defaults)

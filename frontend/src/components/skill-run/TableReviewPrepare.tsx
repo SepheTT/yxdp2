@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { uploadFiles, inspectTableReview, previewTableReview, startTableReview, reuseTableReviewMapping, inspectCheckRunnerTrial, previewCheckRunnerTrial, type CheckRunnerTrialInspection, type CheckRunnerTrialPreview } from '@/lib/api';
 import type { TableInspection, TableMapping, TablePreview, TableToolInput } from './table-review-types';
+import { bindingColumn, bindingOption, toolBindingsValid } from './table-tool-bindings';
 import { calculationFields, groupingSuggestion, matchCalculationColumns } from './table-review-preparation';
 
 export function TableReviewPrepare({ skillId, versionId, canRun = true, generic = false, toolInputs = [], toolBindings, onPrepared, preselectedFileId, trial = false, restoredMapping, onInspected, onMappingChange }: { skillId: string; versionId: string; canRun?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void }) {
@@ -51,19 +52,14 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
   }, [scope]);
   const identity = { skill_id: skillId, skill_version_id: versionId, file_id: fileId };
   const suggestion = generic && inspection && mapping ? groupingSuggestion(inspection, mapping) : null;
-  const toolInputsValid = !generic || !mapping || (
-    Object.entries(mapping.tool_inputs || {}).every(([tool, inputs]) => {
-      const definition = toolInputs.find(d => d.tool === tool);
-      return definition && Object.entries(inputs).every(([key, column]) =>
-        definition.inputs.some(i => i.key === key) && (!column || !!mapping.column_mapping[column]));
-    }) && toolInputs.every(d => d.inputs.every(i => !i.required || !!mapping.column_mapping[mapping.tool_inputs?.[d.tool]?.[i.key] || ''])));
+  const toolInputsValid = !generic || !mapping || toolBindingsValid(mapping, toolInputs);
   function initialMapping(result: TableInspection) {
     const value = generic && !trial ? matchCalculationColumns(result) : result.mapping;
-    const definitions = trial ? toolInputs : result.tool_inputs ?? toolInputs;
+    const definitions = result.tool_inputs ?? toolInputs;
     const bindings = trial ? toolBindings : result.tool_bindings_default ?? toolBindings;
     if (!generic || !definitions.length || !bindings) return value;
     return {...value, tool_inputs: Object.fromEntries(definitions.filter(d => bindings[d.tool]).map(d =>
-      [d.tool, Object.fromEntries(d.inputs.filter(i => bindings[d.tool][i.key] && (trial || value.column_mapping[bindings[d.tool][i.key]])).map(i => [i.key, bindings[d.tool][i.key]]))]))};
+      [d.tool, Object.fromEntries(d.inputs.filter(i => bindings[d.tool][i.key] && (trial || value.column_mapping[bindingColumn(bindings[d.tool][i.key])])).map(i => [i.key, bindings[d.tool][i.key]]))]))};
   }
   function edit(value: TableMapping, changed = true) { if (changed) onMappingChange?.(); setReused(false); setMapping(value); setPreview(null); setConfirmed(false); onPrepared?.(null); }
   async function action(fn: () => Promise<void>) {
@@ -104,11 +100,13 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
           <option value="">未提供</option>{inspection.columns.map((c) => <option key={c.column} value={c.column}>{c.column} · {c.label || '无表头'}</option>)}</select></label>)}</div>
       {generic && toolInputs.length ? <fieldset className="space-y-2"><legend>平台能力需要的列</legend>
         <div className="grid gap-3 md:grid-cols-3">{toolInputs.flatMap(tool => tool.inputs.map(input => <label key={`${tool.tool}:${input.key}`}>{tool.label} · {input.label}{input.required ? ' *' : ''}
-          <select aria-label={`${tool.label} · ${input.label}`} className="block w-full rounded-md border p-2" disabled={busy || !canRun} value={mapping.tool_inputs?.[tool.tool]?.[input.key] || ''}
-            onChange={e => {const inputs = {...mapping.tool_inputs?.[tool.tool]}; if(e.target.value) inputs[input.key]=e.target.value; else delete inputs[input.key]; edit({...mapping, tool_inputs:{...mapping.tool_inputs,[tool.tool]:inputs}});}}>
-            <option value="">未提供</option>{Object.entries(inspection.fields).filter(([field]) => mapping.column_mapping[field]).map(([field,label]) => <option key={field} value={field}>{label}</option>)}
+          <select aria-label={`${tool.label} · ${input.label}`} className="block w-full rounded-md border p-2" disabled={busy || !canRun} value={bindingOption(mapping.tool_inputs?.[tool.tool]?.[input.key])}
+            onChange={e => {const inputs = {...mapping.tool_inputs?.[tool.tool]}; if(e.target.value) { const extracted = Object.keys(inspection.fields).find(field => bindingOption({extract_from: field}) === e.target.value); inputs[input.key]=extracted ? {extract_from: extracted} : e.target.value; } else delete inputs[input.key]; edit({...mapping, tool_inputs:{...mapping.tool_inputs,[tool.tool]:inputs}});}}>
+            <option value="">未提供</option>
+            <optgroup label="直接取这一列的值">{Object.entries(inspection.fields).filter(([field]) => mapping.column_mapping[field]).map(([field,label]) => <option key={field} value={field}>{label}</option>)}</optgroup>
+            <optgroup label="一格写了多个时，从这一列识别">{Object.entries(inspection.fields).filter(([field]) => mapping.column_mapping[field]).map(([field,label]) => <option key={`extract:${field}`} value={bindingOption({extract_from: field})}>从「{label}」里识别（一格多个）</option>)}</optgroup>
           </select></label>))}</div>
-        {!toolInputsValid ? <p role="alert" className="text-sm">请核对平台能力的输入列，必填输入须选择已对应的列。</p> : null}
+        {!toolInputsValid ? <p role="alert" className="text-sm">请核对平台能力的输入列：必填输入要选列，一次只能从同一列识别条目。</p> : null}
       </fieldset> : null}
       {generic && !trial ? <details><summary>可选：供药天数与每日剂量计算列对应</summary><p className="text-xs">仅按明确单位和固定频次计算，不判断业务合理性；输入缺失时保留计算缺口。</p><div className="grid gap-3 md:grid-cols-3">{Object.entries(calculationFields).map(([k,label])=><label key={k}>{label}<select aria-label={`计算列：${label}`} className="block w-full rounded-md border p-2" disabled={busy || !canRun} value={mapping.supply_days_mapping?.[k] || ''} onChange={e=>{const calc={...mapping.supply_days_mapping}; if(e.target.value) calc[k]=e.target.value; else delete calc[k]; edit({...mapping,supply_days_mapping:calc});}}><option value="">不提供</option>{Object.entries(inspection.fields).filter(([field])=>mapping.column_mapping[field]).map(([field,title])=><option key={field} value={field}>{title}</option>)}</select></label>)}</div></details> : null}
       <div className="flex flex-wrap items-end gap-2">{!trial && <><label>复用我之前运行的列对应<Input aria-label="之前的运行ID" value={priorRun} disabled={busy || !canRun} onChange={(e) => setPriorRun(e.target.value)} /></label>
