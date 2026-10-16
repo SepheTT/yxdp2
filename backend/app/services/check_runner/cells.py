@@ -157,7 +157,18 @@ def _failure_reason(exc):
     return 'unknown'
 
 
+# One malformed or interrupted reply should not fail every cell of an object.
+RETRYABLE_FAILURES = ('timeout', 'provider_error', 'tool_output_invalid')
+
+
 def _submit(messages, call, *, stage):
+    rows, reason = _submit_once(messages, call, stage=stage)
+    if reason in RETRYABLE_FAILURES:
+        rows, reason = _submit_once(messages, call, stage=stage)
+    return rows, reason
+
+
+def _submit_once(messages, call, *, stage):
     event = ('check_runner_supplement_rejudge_failed' if stage == 'supplement'
              else 'check_runner_cells_call_failed')
     try:
