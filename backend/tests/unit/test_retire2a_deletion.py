@@ -116,17 +116,25 @@ class DeleteServiceTests(unittest.TestCase):
             delete.assert_called_once_with(conn,'skills','skill_id','remove',skill_id='remove')
 
 class GuardedDeletionTests(unittest.TestCase):
-    def test_force_delete_delegates_old_runs_packages_and_audit_in_fk_order(self):
+    def test_force_delete_keeps_publish_audit_guard_and_delegates_the_rest_in_fk_order(self):
         from app.services import skill_lifecycle_service as lifecycle
+        skill = {'skill_id':'target','status':'archived'}
+        # A skill with a publication audit is never deleted, even with force: archive instead.
+        with patch.object(lifecycle,'fetch_one',side_effect=[skill, {'present':1}]), \
+             patch.object(lifecycle,'fetch_all',return_value=[]), patch.object(skill_service,'delete_skill') as delete:
+            refused=lifecycle.guarded_delete_skill(MagicMock(),'target',force=True)
+        self.assertFalse(refused['deleted'])
+        self.assertEqual(refused['error'],'SKILL_DELETE_PUBLISH_AUDIT_RETAINED')
+        delete.assert_not_called()
         conn=MagicMock()
-        with patch.object(lifecycle,'fetch_one',return_value={'skill_id':'target','status':'published'}), \
+        with patch.object(lifecycle,'fetch_one',side_effect=[skill, None]), \
              patch.object(lifecycle,'fetch_all',return_value=[]), patch.object(lifecycle,'compute_lifecycle_impact',return_value={}), \
              patch.object(lifecycle,'execute') as write, patch.object(skill_service,'delete_skill') as delete:
             result=lifecycle.guarded_delete_skill(conn,'target',force=True)
         self.assertTrue(result['deleted'])
         delete.assert_called_once_with(conn,'target')
         self.assertFalse(any('DELETE FROM qc_run' in c.args[1] for c in write.call_args_list))
-        self.assertFalse(any('skill_packages' in c.args[1] for c in write.call_args_list))
+        self.assertTrue(any('UPDATE skill_packages SET materialized_skill_id = NULL' in c.args[1] for c in write.call_args_list))
         conn.commit.assert_called_once()
 
     def test_shared_dynamic_table_aborts_without_dropping_other_skill_data(self):
