@@ -75,10 +75,12 @@ def accept(expected, submitted: list[dict]) -> tuple[dict[tuple, Cell], list[tup
 
 
 def accept_issues(expected, submitted):
-    """Findings win, including malformed findings which must not become clear."""
+    """Findings win, including malformed findings which must not become clear.
+
+    A finding keeps the conclusion it states: an explained no-concern cell is recorded as such, never as an issue.
+    """
     findings = submitted['findings']
-    accepted, _ = accept(expected, [r for r in findings if isinstance(r, dict)
-                                   and r.get('conclusion_code') in ('issue', 'manual_required')])
+    accepted, _ = accept(expected, findings)
     mentioned = {(r.get('check_id'), r.get('target_id')) for r in findings
                  if isinstance(r, dict) and isinstance(r.get('check_id'), str)
                  and isinstance(r.get('target_id'), str)}

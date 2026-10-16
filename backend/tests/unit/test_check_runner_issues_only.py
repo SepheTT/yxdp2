@@ -43,8 +43,10 @@ class IssuesCellsTests(unittest.TestCase):
         self.assertIn('不写理由', prompt[0]['content'])
         params = cells.ISSUES_TOOL['function']['parameters']
         self.assertEqual(params['required'], ['findings', 'clear'])
+        # A finding must be able to state the conclusion its explanation reached; a narrower enum forced
+        # explained no-concern cells into "issue" (old60, 10-16: 14 false positives).
         self.assertEqual(params['properties']['findings']['items']['properties']['conclusion_code']['enum'],
-                         ['issue', 'manual_required'])
+                         list(cells.MODEL_CODES))
 
     def test_missing_retries_only_missing_once_and_marks_still_missing(self):
         for recovered in (True, False):
@@ -75,13 +77,22 @@ class IssuesCellsTests(unittest.TestCase):
                 self.assertTrue(cell.explanation.endswith(explanation))
                 call.assert_called_once()
 
-    def test_invalid_or_non_issue_findings_cannot_be_laundered_through_clear(self):
-        for finding in (submission(), submission(conclusion_code='not_applicable'),
-                        submission(conclusion_code='issue', explanation=None)):
-            call = Mock(return_value={'findings': [finding], 'clear': {'u1': ['c1'], 'g1': ['c2']}})
-            result = self.run_group(call)
-            self.assertEqual(call.call_count, 2)
-            self.assertEqual(result[('c1', 'u1')].code, 'not_checked')
+    def test_invalid_findings_cannot_be_laundered_through_clear(self):
+        call = Mock(return_value={'findings': [submission(conclusion_code='issue', explanation=None)],
+                                  'clear': {'u1': ['c1'], 'g1': ['c2']}})
+        result = self.run_group(call)
+        self.assertEqual(call.call_count, 2)
+        self.assertEqual(result[('c1', 'u1')].code, 'not_checked')
+
+    def test_explained_no_concern_findings_keep_their_own_conclusion(self):
+        for code in ('no_concern', 'not_applicable'):
+            with self.subTest(code=code):
+                call = Mock(return_value={'findings': [submission(conclusion_code=code, explanation='合成对象未见可疑')],
+                                          'clear': {'g1': ['c2']}})
+                result = self.run_group(call)
+                call.assert_called_once()
+                self.assertEqual(result[('c1', 'u1')].code, code)
+                self.assertEqual(result[('c1', 'u1')].explanation, '合成对象未见可疑')
 
     def test_clear_ignores_unknown_and_malformed_ids(self):
         accepted, missing = ledger.accept_issues(self.fixture.expected, {'findings': [],
@@ -131,7 +142,8 @@ class IssuesCellsTests(unittest.TestCase):
         self.assertIn('clear 只表示已查无问题', cells.ISSUES_SYSTEM)
         self.assertNotIn('每格先写 explanation', cells.ISSUES_SYSTEM)
         self.assertNotIn('未见问题也须引资料', cells.ISSUES_SYSTEM)
-        self.assertNotIn('no_concern=', cells.ISSUES_SYSTEM)
+        self.assertIn('no_concern=', cells.ISSUES_SYSTEM)
+        self.assertIn('必须与 explanation 的结论一致', cells.ISSUES_SYSTEM)
 
 
 class IssuesContractReportTests(unittest.TestCase):
