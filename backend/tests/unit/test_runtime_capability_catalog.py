@@ -215,7 +215,9 @@ class PolicyTests(unittest.TestCase):
                           if d.source_key.source_id in ('material_blocks','material_templates') or
                           (d.source_key.source_id,d.source_key.item_id) in additions or
                           d.source_key.source_id in {c['catalog_id'] for c in catalogs if c.get('kind')=='subcatalog'}})
-        self.assertFalse({(r['catalog_id'],r['item_id']) for r in rows if r['catalog_id'] not in snapshot_only} - current)
+        removed = set(compiler.REMOVED_CODE_KEYS)
+        self.assertFalse(removed & current, 'a key listed as removed is still registered in code')
+        self.assertFalse({(r['catalog_id'],r['item_id']) for r in rows if r['catalog_id'] not in snapshot_only} - current - removed)
         self.assertEqual({(d.source_key.source_id,d.source_key.item_id) for d in policy.decisions
                           if d.source_key.source_id not in ('material_blocks','material_templates') and
                           (d.source_key.source_id,d.source_key.item_id) not in additions and
