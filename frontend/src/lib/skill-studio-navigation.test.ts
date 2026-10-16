@@ -4,7 +4,6 @@
  */
 import {
   buildStudioReturnView,
-  buildEvalWorkbenchHref,
   getLegacySkillStudioEntryHref,
   getSkillStudioEditorHref,
   getSkillStudioEditorLabel,
@@ -13,7 +12,6 @@ import {
   skillRunDetailHref,
   normalizeStudioEditorHref,
   normalizeStudioReturnHref,
-  withStudioEvalContext,
   withStudioReturnTo,
 } from "./skill-studio-navigation";
 
@@ -49,7 +47,7 @@ test("normalizeStudioReturnHref keeps valid studio paths", () => {
 test("normalizeStudioReturnHref keeps safe skill return paths", () => {
   assert(normalizeStudioReturnHref("/skills?status=published") === "/skills?status=published");
   assert(normalizeStudioReturnHref("/my-skills") === "/my-skills");
-  assert(normalizeStudioReturnHref("/skill-packages/pkg-1") === "/skill-packages/pkg-1");
+  assert(normalizeStudioReturnHref("/skill-packages/pkg-1") === "/skill-studio");
   assert(normalizeStudioReturnHref("/agents/skill-1") === "/agents/skill-1");
 });
 
@@ -130,48 +128,6 @@ test("legacy editor deep links preserve supported cross-editor tabs", () => {
   assert(
     getLegacySkillStudioEntryHref(chartSkill, null)
     === "/skill-studio/chart/skill-1",
-  );
-});
-
-test("buildEvalWorkbenchHref carries sanitized returnTo and editorHref", () => {
-  const href = buildEvalWorkbenchHref("skill-1", "/skill-studio?sort=updated", "/skills/skill-1/edit");
-  assert(
-    href
-    === "/skill-studio/eval/skill-1?returnTo=%2Fskill-studio%3Fsort%3Dupdated&editorHref=%2Fskills%2Fskill-1%2Fedit",
-  );
-});
-
-test("buildEvalWorkbenchHref falls back to generic editor when editorHref is missing or invalid", () => {
-  const href = buildEvalWorkbenchHref("skill-1", "/skill-studio?sort=updated", "https://example.com/editor");
-  assert(
-    href
-    === "/skill-studio/eval/skill-1?returnTo=%2Fskill-studio%3Fsort%3Dupdated&editorHref=%2Fskills%2Fskill-1%2Fedit",
-  );
-});
-
-test("withStudioEvalContext preserves the target path while adding sanitized params", () => {
-  const href = withStudioEvalContext(
-    "/skill-studio/eval/skill-1/benchmark",
-    "skill-1",
-    "/skill-studio?view=workflow",
-    "/skill-studio/prompt/skill-1",
-  );
-  assert(
-    href
-    === "/skill-studio/eval/skill-1/benchmark?returnTo=%2Fskill-studio%3Fview%3Dworkflow&editorHref=%2Fskill-studio%2Fprompt%2Fskill-1",
-  );
-});
-
-test("withStudioEvalContext preserves existing target query params", () => {
-  const href = withStudioEvalContext(
-    "/skill-studio/eval/skill-1?tab=compare",
-    "skill-1",
-    "/skill-studio?view=workflow",
-    "/skill-studio/prompt/skill-1",
-  );
-  assert(
-    href
-    === "/skill-studio/eval/skill-1?tab=compare&returnTo=%2Fskill-studio%3Fview%3Dworkflow&editorHref=%2Fskill-studio%2Fprompt%2Fskill-1",
   );
 });
 

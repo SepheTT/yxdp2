@@ -2452,11 +2452,6 @@ def delete_skill(conn, skill_id: str) -> None:
         raise ValueError("skill not found")
 
     # Eval tables: delete in FK order (feedback → gradings → runs → iterations → cases)
-    execute(conn, "DELETE FROM skill_eval_feedback WHERE case_id IN (SELECT case_id FROM skill_eval_cases WHERE skill_id = %s)", (skill_id,))
-    execute(conn, "DELETE FROM skill_eval_gradings WHERE eval_run_id IN (SELECT eval_run_id FROM skill_eval_runs WHERE iteration_id IN (SELECT iteration_id FROM skill_eval_iterations WHERE skill_id = %s))", (skill_id,))
-    execute(conn, "DELETE FROM skill_eval_runs WHERE iteration_id IN (SELECT iteration_id FROM skill_eval_iterations WHERE skill_id = %s)", (skill_id,))
-    execute(conn, "DELETE FROM skill_eval_iterations WHERE skill_id = %s", (skill_id,))
-    execute(conn, "DELETE FROM skill_eval_cases WHERE skill_id = %s", (skill_id,))
 
     execute(
         conn,

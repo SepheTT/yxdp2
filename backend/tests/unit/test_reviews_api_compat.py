@@ -120,19 +120,14 @@ class TestReviewsApiCompat(unittest.TestCase):
         self.assertEqual(resp.json()["data"]["visibility_scope"], "shared")
         self.assertEqual(mock_set_visibility.call_args.kwargs["visibility_scope"], "shared")
 
-    def test_post_reviews_retry_returns_410_with_skill_runs_link(self):
-        resp = self.client.post(
-            "/api/v1/reviews/run-case-1/retry",
-            json={"reason": "manual_retry"},
-        )
 
-        self.assertEqual(resp.status_code, 410)
-        self.assertEqual(resp.json()["detail"]["error"], "reviews_retry_deprecated")
-        self.assertEqual(resp.headers["link"], '</api/v1/skill-runs>; rel="successor-version"')
-
-    def test_get_reviews_progress_returns_410_with_skill_runs_link(self):
-        resp = self.client.get("/api/v1/reviews/run-case-1/progress")
-
-        self.assertEqual(resp.status_code, 410)
-        self.assertEqual(resp.json()["detail"]["error"], "reviews_progress_deprecated")
-        self.assertEqual(resp.headers["link"], '</api/v1/skill-runs>; rel="successor-version"')
+    def test_retired_endpoints_are_not_registered(self):
+        routes = {(route.path, method) for route in self.app.routes for method in getattr(route, "methods", ())}
+        for path, method in [("/api/v1/reviews", "POST"), ("/api/v1/reviews/batch", "POST"),
+                             ("/api/v1/reviews/{run_id}/retry", "POST"),
+                             ("/api/v1/reviews/{run_id}/progress", "GET")]:
+            self.assertNotIn((path, method), routes)
+        self.assertEqual(self.client.post("/api/v1/reviews").status_code, 405)
+        self.assertEqual(self.client.post("/api/v1/reviews/batch").status_code, 405)
+        self.assertEqual(self.client.post("/api/v1/reviews/run-1/retry").status_code, 404)
+        self.assertEqual(self.client.get("/api/v1/reviews/run-1/progress").status_code, 404)

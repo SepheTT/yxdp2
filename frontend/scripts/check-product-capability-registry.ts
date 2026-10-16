@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,7 +42,7 @@ function gitTrackedPages(): string[] {
     cwd: repoRoot,
     encoding: "utf8",
   }).split("\n")
-    .filter((line) => line.endsWith("/page.tsx"))
+    .filter((line) => line.endsWith("/page.tsx") && existsSync(join(repoRoot, line)))
     .map((line) => line.replace(/^frontend\//, ""))
     .sort();
 }

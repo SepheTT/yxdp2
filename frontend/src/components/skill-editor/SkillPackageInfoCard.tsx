@@ -112,14 +112,6 @@ export function SkillPackageInfoCard({
           </div>
         )}
 
-        <div className="pt-1">
-          <Link
-            href={`/skill-packages/${packageId}`}
-            className="text-sm text-info-fg hover:underline"
-          >
-            查看 package 详情
-          </Link>
-        </div>
       </CardContent>
     </Card>
   );

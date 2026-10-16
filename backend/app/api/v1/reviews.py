@@ -16,7 +16,6 @@ from app.core.config import get_settings
 from app.core.database import execute, fetch_one, loads_json, utc_now_iso
 from app.graph.progress import PHASE_GROUPS
 from app.schemas.common import ok
-from app.schemas.reviews import RetryReviewRequest
 from app.services.review_evidence_preview_service import (
     ReviewEvidencePreviewError,
     etag_matches,
@@ -109,68 +108,10 @@ def _authorize_debug_override(runtime_options, request: Request, debug_token: Op
     _rt_set(runtime_options, "debug_override_requested_at", utc_now_iso())
 
 
-@router.post("")
-def create_review_job(
-    request: Request,
-    x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    del request, x_debug_override_token, conn, current_user
-    raise HTTPException(
-        status_code=410,
-        detail={
-            "error": "reviews_create_deprecated",
-            "message": "请改用 skill-first 入口发起运行：从 /my-skills 或 /market 选择 skill 后进入 /skills/{skillId}/run。",
-        },
-        headers={
-            "Deprecation": "true",
-            "Link": '</api/v1/skill-runs>; rel="successor-version"',
-        },
-    )
-
-
 @router.get("/phases")
 def get_phase_groups():
     """Return the phase group definitions for frontend display."""
     return ok(PHASE_GROUPS)
-
-
-@router.get("/{run_id}/progress")
-async def stream_progress(run_id: str):
-    del run_id
-    raise HTTPException(
-        status_code=410,
-        detail={
-            "error": "reviews_progress_deprecated",
-            "message": "旧的 review 进度订阅入口已下线，请改用 /api/v1/skill-runs/{runId}/events。",
-        },
-        headers={
-            "Deprecation": "true",
-            "Link": '</api/v1/skill-runs>; rel="successor-version"',
-        },
-    )
-
-
-@router.post("/batch")
-def create_batch_review(
-    request: Request,
-    x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    del request, x_debug_override_token, conn, current_user
-    raise HTTPException(
-        status_code=410,
-        detail={
-            "error": "reviews_batch_deprecated",
-            "message": "旧的批量 review 入口已下线，请改用 skill-first 方式逐个从 /my-skills 或 /market 发起运行。",
-        },
-        headers={
-            "Deprecation": "true",
-            "Link": '</api/v1/skill-runs>; rel="successor-version"',
-        },
-    )
 
 
 @router.get("")
@@ -447,29 +388,6 @@ def approve_review(
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return ok(result)
-
-
-@router.post("/{run_id}/retry")
-def retry_review_job(
-    run_id: str,
-    payload: RetryReviewRequest,
-    request: Request,
-    x_debug_override_token: Optional[str] = Header(default=None, alias="X-Debug-Override-Token"),
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    del run_id, payload, request, x_debug_override_token, conn, current_user
-    raise HTTPException(
-        status_code=410,
-        detail={
-            "error": "reviews_retry_deprecated",
-            "message": "请改用 /api/v1/skill-runs/{runId}/retry 重试运行。",
-        },
-        headers={
-            "Deprecation": "true",
-            "Link": '</api/v1/skill-runs>; rel="successor-version"',
-        },
-    )
 
 
 # ── Visibility ────────────────────────────────────────────────────

@@ -5655,23 +5655,6 @@ export async function getSkillResources(skillId: string, versionId?: string): Pr
   return requestJson<SkillResourcesResponse>(withQuery(`/skills/${encodeURIComponent(skillId)}/resources`, { version_id: versionId }));
 }
 
-export async function listSkillPackages(params?: {
-  source_type?: string;
-  import_status?: string;
-  materialized_skill_id?: string;
-  include_system?: boolean;
-}): Promise<SkillPackage[]> {
-  return requestJson<SkillPackage[]>(
-    withQuery("/skills/packages", {
-      source_type: params?.source_type,
-      import_status: params?.import_status,
-      materialized_skill_id: params?.materialized_skill_id,
-      include_system:
-        typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
-    }),
-  );
-}
-
 export async function getSkillPackage(
   packageId: string,
   params?: { include_system?: boolean },
@@ -8501,9 +8484,7 @@ export type FeatureFlags = {
   product_registry_llm_intent: boolean;
   product_shell_v1: boolean;
   agent_catalog_v1: boolean;
-  agent_workspace_v1: boolean;
   execution_view_v1: boolean;
-  work_context_v1: boolean;
   clinical_table_batch: boolean;
   launch_input_validator: boolean;
   launch_contract_v2_infer: boolean;
@@ -8531,9 +8512,7 @@ const DEFAULT_FLAGS: FeatureFlags = {
   product_registry_llm_intent: AUDITED_FLAG_DEFAULTS.product_registry_llm_intent as boolean,
   product_shell_v1: AUDITED_FLAG_DEFAULTS.product_shell_v1 as boolean,
   agent_catalog_v1: AUDITED_FLAG_DEFAULTS.agent_catalog_v1 as boolean,
-  agent_workspace_v1: AUDITED_FLAG_DEFAULTS.agent_workspace_v1 as boolean,
   execution_view_v1: AUDITED_FLAG_DEFAULTS.execution_view_v1 as boolean,
-  work_context_v1: AUDITED_FLAG_DEFAULTS.work_context_v1 as boolean,
   clinical_table_batch: AUDITED_FLAG_DEFAULTS.clinical_table_batch as boolean,
   launch_input_validator: AUDITED_FLAG_DEFAULTS.launch_input_validator as boolean,
   launch_contract_v2_infer: AUDITED_FLAG_DEFAULTS.launch_contract_v2_infer as boolean,
@@ -10551,226 +10530,6 @@ export async function listSkillDataTables(
   });
 }
 
-// ─── Skill Eval Types ────────────────────────────────────────────────
-
-export type EvalAssertion = {
-  text: string;
-  weight: number;
-};
-
-export type EvalCase = {
-  case_id: string;
-  skill_id?: string;
-  case_name: string;
-  input_text: string;
-  input_files?: string[] | null;
-  expected_output?: string | null;
-  assertions: EvalAssertion[];
-  is_active: boolean;
-  created_at?: string;
-  updated_at?: string;
-};
-
-export type EvalIterationStatus =
-  | "pending"
-  | "running"
-  | "grading"
-  | "review"
-  | "completed"
-  | "failed";
-
-export type EvalIterationSummary = {
-  total_cases: number;
-  paired_case_count: number;
-  skipped_case_count: number;
-  with_pass_rate: number;
-  without_pass_rate: number;
-  delta: number;
-  avg_duration_ms: number;
-};
-
-export type EvalConfig = {
-  eval_model: string;
-  eval_temperature: number;
-  grader_model: string;
-  grader_temperature: number;
-  baseline_strategy: "bare_llm" | "previous_version";
-};
-
-export type EvalIteration = {
-  iteration_id: string;
-  skill_id: string;
-  version_id: string;
-  iteration_number: number;
-  status: EvalIterationStatus;
-  progress?: { completed: number; total: number };
-  summary?: EvalIterationSummary;
-  eval_config?: EvalConfig;
-  created_at: string;
-  completed_at?: string | null;
-  runs?: EvalRun[];
-  feedbacks?: EvalFeedbackRecord[];
-};
-
-export type EvalRunGrading = {
-  assertions: { text: string; passed: boolean; evidence: string }[];
-  pass_rate: number | null;
-};
-
-export type EvalRun = {
-  eval_run_id: string;
-  case_id: string;
-  case_snapshot: EvalCase;
-  run_type: "with_skill" | "without_skill";
-  output_text: string | null;
-  duration_ms: number | null;
-  error_text?: string | null;
-  grading?: EvalRunGrading | null;
-};
-
-export type EvalFeedbackRecord = {
-  feedback_id?: string;
-  iteration_id?: string;
-  case_id: string;
-  user_id?: string;
-  feedback_text: string;
-  submitted_at?: string;
-};
-
-export type EvalBenchmark = {
-  skill_id: string;
-  trend: {
-    iteration_number: number;
-    version_id: string;
-    with_pass_rate: number | null;
-    without_pass_rate: number | null;
-    delta: number | null;
-    avg_duration_ms: number | null;
-    paired_case_count: number | null;
-    created_at: string;
-  }[];
-  case_breakdown: {
-    case_id: string;
-    case_name: string;
-    iterations: {
-      iteration_number: number;
-      pass_rate: number | null;
-      duration_ms: number | null;
-    }[];
-  }[];
-};
-
-// ─── Skill Eval API Functions ────────────────────────────────────────
-
-export async function fetchEvalCases(skillId: string): Promise<EvalCase[]> {
-  return requestJson<EvalCase[]>(`/skills/${skillId}/evals/cases`);
-}
-
-export async function createEvalCase(
-  skillId: string,
-  payload: {
-    case_name: string;
-    input_text: string;
-    input_files?: string[];
-    expected_output?: string;
-    assertions?: EvalAssertion[];
-  }
-): Promise<EvalCase> {
-  return requestJson<EvalCase>(`/skills/${skillId}/evals/cases`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function updateEvalCase(
-  skillId: string,
-  caseId: string,
-  payload: Partial<{
-    case_name: string;
-    input_text: string;
-    input_files: string[];
-    expected_output: string;
-    assertions: EvalAssertion[];
-  }>
-): Promise<EvalCase> {
-  return requestJson<EvalCase>(`/skills/${skillId}/evals/cases/${caseId}`, {
-    method: "PUT",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function deactivateEvalCase(
-  skillId: string,
-  caseId: string
-): Promise<{ deactivated: boolean }> {
-  return requestJson(`/skills/${skillId}/evals/cases/${caseId}/deactivate`, {
-    method: "POST",
-  });
-}
-
-export async function runEval(
-  skillId: string,
-  payload: {
-    version_id: string;
-    eval_config?: Partial<EvalConfig>;
-  }
-): Promise<{ iteration_id: string }> {
-  return requestJson(`/skills/${skillId}/evals/run`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function fetchIterations(
-  skillId: string
-): Promise<EvalIteration[]> {
-  return requestJson<EvalIteration[]>(`/skills/${skillId}/evals/iterations`);
-}
-
-export async function fetchIterationDetail(
-  skillId: string,
-  iterationId: string
-): Promise<EvalIteration> {
-  return requestJson<EvalIteration>(
-    `/skills/${skillId}/evals/iterations/${iterationId}`
-  );
-}
-
-export async function submitEvalFeedback(
-  skillId: string,
-  iterationId: string,
-  feedbacks: { case_id: string; feedback_text: string }[]
-): Promise<{ submitted: boolean }> {
-  return requestJson(`/skills/${skillId}/evals/iterations/${iterationId}/feedback`, {
-    method: "POST",
-    body: JSON.stringify({ feedbacks }),
-  });
-}
-
-export async function improveSkill(
-  skillId: string,
-  iterationId: string
-): Promise<{ new_version_id: string; version_label: string }> {
-  return requestJson(`/skills/${skillId}/evals/iterations/${iterationId}/improve`, {
-    method: "POST",
-  });
-}
-
-export async function completeIteration(
-  skillId: string,
-  iterationId: string
-): Promise<{ completed: boolean }> {
-  return requestJson(`/skills/${skillId}/evals/iterations/${iterationId}/complete`, {
-    method: "POST",
-  });
-}
-
-export async function fetchBenchmark(
-  skillId: string
-): Promise<EvalBenchmark> {
-  return requestJson<EvalBenchmark>(`/skills/${skillId}/evals/benchmark`);
-}
-
 // ── User Management (admin) ────────────────────────────────────
 
 export type UserItem = {
@@ -11315,20 +11074,6 @@ export async function getUnifiedSkillRunProgress(
   );
 }
 
-/** Start a skill run stream. Returns raw Response for SSE consumption. */
-export async function startSkillRunStream(
-  skillId: string,
-  inputs: Record<string, string>,
-  signal?: AbortSignal,
-): Promise<Response> {
-  return fetch(`${API_BASE}/skills/${skillId}/run-stream`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...userHeaders() },
-    body: JSON.stringify({ inputs }),
-    signal,
-  });
-}
-
 // ─── Session Runs (execution history) ─────────────────────────
 
 export interface SessionRunArtifact {
@@ -11523,60 +11268,6 @@ export async function rejectKbSubmission(requestId: string, reason?: string): Pr
   return requestJson(`/kb/submissions/${requestId}/reject`, {
     method: "POST",
     body: JSON.stringify({ reason: reason || "" }),
-  });
-}
-
-// ── AI Writing ──────────────────────────────────────────────────────
-
-export type WritingDraft = {
-  user_id: string;
-  title: string;
-  content: string;
-  character_count: number;
-  generation: number;
-  created_at: string;
-  updated_at: string;
-};
-
-export type UpdateWritingDraftBody = {
-  title?: string;
-  content?: string;
-  expected_generation?: number;
-};
-
-export type WritingComposeParams = {
-  prompt: string;
-  current_content?: string;
-  title?: string;
-  mode: "generate" | "continue";
-};
-
-export async function getWritingDraft(): Promise<WritingDraft> {
-  return requestJson("/writing/draft");
-}
-
-export async function updateWritingDraft(
-  data: UpdateWritingDraftBody,
-): Promise<WritingDraft> {
-  return requestJson("/writing/draft", {
-    method: "PATCH",
-    body: JSON.stringify(data),
-  });
-}
-
-export async function deleteWritingDraft(): Promise<{ ok: boolean }> {
-  return requestJson("/writing/draft", { method: "DELETE" });
-}
-
-export function streamWritingCompose(
-  params: WritingComposeParams,
-  signal?: AbortSignal,
-): Promise<Response> {
-  return fetch(`${API_BASE}/writing/ai-compose`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...userHeaders() },
-    body: JSON.stringify(params),
-    signal,
   });
 }
 

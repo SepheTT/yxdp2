@@ -483,10 +483,8 @@ async def shutdown() -> None:
             await reconciler_task
         app.state.agent_runtime_reconciler_task = None
     from app.services.general_task_service import _EXECUTOR
-    from app.services.skill_eval_service import _EVAL_EXECUTOR
     await _stop_mcp_lifespan_if_needed()
     _EXECUTOR.shutdown(wait=False)
-    _EVAL_EXECUTOR.shutdown(wait=False)
     close_pool()
 
 
@@ -544,8 +542,6 @@ if settings.feature_scheduler:
     app.include_router(scheduled_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_test_router, prefix=settings.api_prefix)
 
-from app.api.v1.writing import router as writing_router
-app.include_router(writing_router, prefix=settings.api_prefix)
 
 from app.api.v1.skill_run import router as skill_run_router
 app.include_router(skill_run_router, prefix=settings.api_prefix)
@@ -584,11 +580,9 @@ if settings.feature_skill_studio:
         )
     from app.api.v1.skill_studio import router as skill_studio_router
     from app.api.v1.general_authoring import router as general_authoring_router
-    from app.api.v1.skill_eval import router as skill_eval_router
     from app.api.v1.chart_studio import router as chart_studio_router
     app.include_router(skill_studio_router, prefix=settings.api_prefix)
     app.include_router(general_authoring_router, prefix=settings.api_prefix)
-    app.include_router(skill_eval_router, prefix=settings.api_prefix)
     app.include_router(chart_studio_router, prefix=settings.api_prefix)
 
 if settings.feature_mcp:

@@ -4513,83 +4513,6 @@ library_folders = Table(
 )
 
 
-# ─── Skill Eval Tables ─────────────────────────────────────────────
-
-skill_eval_cases = Table(
-    "skill_eval_cases",
-    metadata,
-    Column("case_id", String, primary_key=True),
-    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
-    Column("case_name", Text, nullable=False),
-    Column("input_text", Text, nullable=False),
-    Column("input_files", Text),
-    Column("context_snapshot_json", Text),
-    Column("expected_output", Text),
-    Column("assertions", Text),
-    Column("is_active", Boolean, server_default="true"),
-    Column("created_at", String, nullable=False),
-    Column("updated_at", String),
-    Index("idx_eval_cases_skill", "skill_id"),
-)
-
-skill_eval_iterations = Table(
-    "skill_eval_iterations",
-    metadata,
-    Column("iteration_id", String, primary_key=True),
-    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
-    Column("version_id", String, nullable=False),
-    Column("iteration_number", Integer, nullable=False),
-    Column("status", String, nullable=False, server_default="pending"),
-    Column("progress_json", Text),
-    Column("summary_json", Text),
-    Column("eval_config_json", Text),
-    Column("created_at", String, nullable=False),
-    Column("completed_at", String),
-    Index("idx_eval_iterations_skill", "skill_id"),
-    Index("uq_eval_iterations_skill_num", "skill_id", "iteration_number", unique=True),
-)
-
-skill_eval_runs = Table(
-    "skill_eval_runs",
-    metadata,
-    Column("eval_run_id", String, primary_key=True),
-    Column("iteration_id", String, ForeignKey("skill_eval_iterations.iteration_id"), nullable=False),
-    Column("case_id", String, ForeignKey("skill_eval_cases.case_id"), nullable=False),
-    Column("case_snapshot", Text, nullable=False),
-    Column("run_type", String, nullable=False),
-    Column("general_run_id", String),
-    Column("output_text", Text),
-    Column("artifacts_json", Text),
-    Column("duration_ms", Integer),
-    Column("error_text", Text),
-    Column("created_at", String, nullable=False),
-    Index("idx_eval_runs_iteration", "iteration_id"),
-)
-
-skill_eval_gradings = Table(
-    "skill_eval_gradings",
-    metadata,
-    Column("grading_id", String, primary_key=True),
-    Column("eval_run_id", String, ForeignKey("skill_eval_runs.eval_run_id"), nullable=False),
-    Column("assertions_json", Text, nullable=False),
-    Column("pass_rate", Float),
-    Column("graded_at", String, nullable=False),
-    Index("idx_eval_gradings_run", "eval_run_id"),
-)
-
-skill_eval_feedback = Table(
-    "skill_eval_feedback",
-    metadata,
-    Column("feedback_id", String, primary_key=True),
-    Column("iteration_id", String, ForeignKey("skill_eval_iterations.iteration_id"), nullable=False),
-    Column("case_id", String, ForeignKey("skill_eval_cases.case_id"), nullable=False),
-    Column("user_id", String, nullable=False, server_default="default"),
-    Column("feedback_text", Text, nullable=False, server_default=""),
-    Column("submitted_at", String, nullable=False),
-    Index("uq_eval_feedback_iter_case_user", "iteration_id", "case_id", "user_id", unique=True),
-)
-
-
 # ─── Skill Regression Suite Tables ───────────────────────────────────
 
 skill_regression_suites = Table(
@@ -5931,7 +5854,6 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_path TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS evidence_convergence_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS tool_runtime_tools_json TEXT",
-        "ALTER TABLE skill_eval_cases ADD COLUMN IF NOT EXISTS context_snapshot_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_file_id VARCHAR REFERENCES files(file_id)",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_config_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS section_schema_json TEXT",

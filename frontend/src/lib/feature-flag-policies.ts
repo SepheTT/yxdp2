@@ -12,9 +12,7 @@ export type AuditedFeatureFlagKey =
   | "product_registry_llm_intent"
   | "product_shell_v1"
   | "agent_catalog_v1"
-  | "agent_workspace_v1"
   | "execution_view_v1"
-  | "work_context_v1"
   | "clinical_table_batch"
   | "launch_input_validator"
   | "launch_contract_v2_infer"
@@ -50,9 +48,7 @@ export const FEATURE_FLAG_POLICIES: Record<AuditedFeatureFlagKey, FeatureFlagPol
   product_registry_llm_intent: { failurePolicy: "disabled", safeDefault: false, rationale: "LLM 意图解析失败时不猜测产品类型" },
   product_shell_v1: { failurePolicy: "fallback_legacy", safeDefault: false, fallbackRoute: "/", rationale: "状态未知时完整保留旧导航和旧路由" },
   agent_catalog_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/my-skills", rationale: "目录状态未知时不展示 Agent 数据并回到既有能力页" },
-  agent_workspace_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/my-skills", rationale: "Phase 1 不开放 Agent 工作区" },
   execution_view_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/skill-runs", rationale: "继续使用现有任务 DTO 和详情页" },
-  work_context_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/", rationale: "继续使用 Phase 1 首页，不拼装跨接口工作上下文" },
   clinical_table_batch: { failurePolicy: "disabled", safeDefault: false, rationale: "影响临床批处理输入契约，状态未知时关闭" },
   launch_input_validator: { failurePolicy: "disabled", safeDefault: false, rationale: "输入校验状态未知时不扩大启动行为" },
   launch_contract_v2_infer: { failurePolicy: "fallback_legacy", safeDefault: false, rationale: "失败时继续使用显式旧 Launch Contract" },
