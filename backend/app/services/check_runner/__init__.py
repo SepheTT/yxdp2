@@ -136,7 +136,7 @@ def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, dep
         emit('check_runner_cells', 'running', '正在逐项检查')
         cell_call = deps.get('cells_call') or cells.model_call(host_conn, source_context=context, should_continue=should_continue)
         accepted = cells.run_group(group, units, checks, scopes, decisions, expected, basis_items, pairs, rule_text,
-            call=cell_call, kb_search=kb_search, tool_bindings=bindings, supplement_stats=supplement_stats,
+            call=cell_call, kb_search=kb_search, supplement_stats=supplement_stats,
             basis_gaps=basis_gaps, warnings=warnings)
     if deps.get('revalidate') is not None and deps['revalidate']() != obj:
         raise ValueError('check_runner_input_changed')

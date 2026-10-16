@@ -75,6 +75,11 @@ class CheckRunnerCellsTests(unittest.TestCase):
         self.assertIn('先写 explanation', cells.SYSTEM)
         self.assertLess(cells.SYSTEM.index('能力原文写明了某种情形怎么判'), cells.SYSTEM.index('拿不准写“需人工”'))
         self.assertIn('不得以“对象里可能有没写出的情况”为由改判“需人工”', cells.SYSTEM)
+        # Each submission is final (no placeholders), and exceptions need every precondition stated.
+        self.assertIn('本次提交就是最终结果', cells.SYSTEM)
+        self.assertIn('不能先交占位再补填', cells.SYSTEM)
+        self.assertIn('逐条核对它的每个前提在对象原文中都明确成立', cells.SYSTEM)
+        self.assertIn('没有可引的依据时判“需人工”，并在 need 写明要查的资料', cells.SYSTEM)
         need = cells.TOOL['function']['parameters']['properties']['cells']['items']['properties']['need']['description']
         for text in (cells.SYSTEM, need):
             self.assertIn('对象本身没写的信息', text)

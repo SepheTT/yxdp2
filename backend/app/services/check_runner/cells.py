@@ -47,14 +47,18 @@ def _claims_basis(explanation, source_texts):
 SYSTEM = (
     '你是能力执行平台里的“填格”步骤。严格按能力原文填写本次列出的每一格，'
     '每格先写 explanation（推理和结论），再填与之一致的 conclusion_code，并给出引用编号。'
-    '只用本次编号，不得新增格或编号。\n'
+    '只用本次编号，不得新增格或编号。'
+    '本次提交就是最终结果，一次交齐全部格子；'
+    '这一步没有检索工具，不能先交占位再补填。\n'
     '能力原文写明了某种情形怎么判（包括对象没写某信息时怎么处理、哪些情况不推测），就照写的判；'
     '这类口径本身就是判断依据，据此判“问题提示”时引用对应条目编号即可；'
-    '不得以“对象里可能有没写出的情况”为由改判“需人工”。\n'
+    '不得以“对象里可能有没写出的情况”为由改判“需人工”。'
+    '套用能力原文中的例外、豁免或从宽条款前，逐条核对它的每个前提在对象原文中都明确成立；'
+    '任一前提要靠推测、换算或类比才成立，就不得套用。\n'
     '没交付给你的资料，不得声称其内容，也不得凭记忆断言资料写了或没写某内容。'
     '“问题提示”至少引用一个本组条目编号或依据编号；命中记录编号也可支撑问题，'
     '其余状态的记录不能单独支撑问题。'
-    '作者要求“未见问题也须引资料”的检查项，“未见可疑”必须引至少一个依据编号。'
+    '作者要求“未见问题也须引资料”的检查项，“未见可疑”必须引至少一个依据编号；没有可引的依据时判“需人工”，并在 need 写明要查的资料。'
     '拿不准写“需人工”并说缺什么；不加入能力原文没有的要求。\n'
     '只有因为资料不足而判“需人工”时，才填写可选 need，一句话写清要查的对象'
     '（名称、剂型、条目名等）和方面；不必写文档标题；'
@@ -197,7 +201,7 @@ def _validate_sources(cell, check, units_by_id, basis_ids, pairs):
 
 
 def run_group(group, units, check_items, scopes, decisions, expected, basis, pairs,
-              rule_text, *, call, kb_search=None, tool_bindings=None, supplement_stats=None,
+              rule_text, *, call, kb_search=None, supplement_stats=None,
               basis_gaps=None, warnings=None) -> dict[tuple, Cell]:
     stats = dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0,
                  ref_followed=0, ref_added=0)
@@ -236,10 +240,9 @@ def run_group(group, units, check_items, scopes, decisions, expected, basis, pai
     if pending and kb_search is not None:
         from app.services.check_runner import basis as basis_service
         stats['triggered_cells'] = len(pending)
-        queries = [(key[0], key[1], ' '.join(part for part in (
-            re.sub(r'《[^》]*》', '', accepted[key].need).strip(),
-            basis_service.declared_identification_name(
-                key[1], units, [group], check_items, tool_bindings or {})) if part)) for key in pending]
+        # The need already names the object (the prompt asks for it); appending a bound
+        # column can add a whole free-text record and push the target row out of the results.
+        queries = [(key[0], key[1], re.sub(r'《[^》]*》', '', accepted[key].need).strip()) for key in pending]
         added = basis_service.supplement(queries, basis, kb_search,
             truncated_ids=(basis_gaps or {}).get('truncated', ()), ref_stats=stats, warnings=warnings)
         stats['added_basis'] = len(added)

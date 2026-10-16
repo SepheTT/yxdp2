@@ -33,23 +33,20 @@ class QueryDenoisingTests(unittest.TestCase):
         self.enterContext(patch.dict(REGISTRY, equipment=ToolSpec('equipment', '设备', '取参数',
             (('name', '名称', True),), {})))
 
-    def test_need_removes_all_titles_and_only_appends_declared_name(self):
+    def test_supplement_query_is_the_need_without_titles(self):
         need = '缺少《某设备手册》和《附录说明》中设备甲功率行原文'
-        for bindings, suffix in [({}, ''), ({'equipment': {'name': '不存在'}}, ''),
-                                 ({'equipment': {'name': '名称列'}}, ' 设备甲')]:
-            with self.subTest(bindings=bindings):
-                original_basis, stats = [], {}
-                model = Mock(return_value={'cells': [submitted(need=need)]})
-                search = Mock(return_value=[table('new')])
-                result = cells.run_group(self.group, self.units, self.checks,
-                    [Scope('s1', '所有设备', 'each')], [ScopeDecision('u1', ['s1'], '纳入', '符合范围')],
-                    [('c1', 'u1')], original_basis, [], '核对参数', call=model, kb_search=search,
-                    tool_bindings=bindings, supplement_stats=stats)
-                search.assert_called_once_with('缺少和中设备甲功率行原文' + suffix, basis.SUPPLEMENT_TOP_K)
-                self.assertNotIn(self.units[0].text, search.call_args.args[0])
-                self.assertIn(need, model.call_args.args[0][1]['content'])
-                self.assertEqual(result['c1', 'u1'].need, need)
-                self.assertEqual(stats['ref_followed'], 0)
+        original_basis, stats = [], {}
+        model = Mock(return_value={'cells': [submitted(need=need)]})
+        search = Mock(return_value=[table('new')])
+        result = cells.run_group(self.group, self.units, self.checks,
+            [Scope('s1', '所有设备', 'each')], [ScopeDecision('u1', ['s1'], '纳入', '符合范围')],
+            [('c1', 'u1')], original_basis, [], '核对参数', call=model, kb_search=search,
+            supplement_stats=stats)
+        # Nothing from the object is appended: neither its text nor a bound name column.
+        search.assert_called_once_with('缺少和中设备甲功率行原文', basis.SUPPLEMENT_TOP_K)
+        self.assertIn(need, model.call_args.args[0][1]['content'])
+        self.assertEqual(result['c1', 'u1'].need, need)
+        self.assertEqual(stats['ref_followed'], 0)
 
     def test_declared_only_name_has_no_fallback_and_initial_behavior_is_unchanged(self):
         for target in ('u1', 'g1'):
