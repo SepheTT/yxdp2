@@ -78,7 +78,7 @@ class TargetedBasisTests(unittest.TestCase):
         search = Mock(return_value=[source('old'), source('a', '甲' * 10000),
                                    source('a'), source('b', '乙' * 10000)])
         added = basis.supplement([('c1', 'u1', '需求一'), ('c2', 'u1', '需求二')], old, search)
-        self.assertEqual(search.call_args_list, [call('需求一', 3), call('需求二', 3)])
+        self.assertEqual(search.call_args_list, [call('需求一', basis.SUPPLEMENT_TOP_K), call('需求二', basis.SUPPLEMENT_TOP_K)])
         self.assertEqual([(b.basis_id, b.source_ref) for b in added], [('b8', 'a'), ('b9', 'b')])
         self.assertEqual(sum(len(b.text) for b in added), 8000)
         self.assertEqual(old[0].text, '原' * 20000)
@@ -113,7 +113,7 @@ class SupplementCellsTests(unittest.TestCase):
                        row('c2', conclusion_code='issue', unit_ids=['u1'])]}])
         search = Mock(return_value=[source(), source('old'), source()])
         result = self.run_cells(model, search)
-        search.assert_called_once_with('所需章节 名称甲', 3)
+        search.assert_called_once_with('所需章节 名称甲', basis.SUPPLEMENT_TOP_K)
         self.assertEqual(model.call_count, 2)
         body = model.call_args.args[0][1]['content']
         self.assertIn('补查后的重判', body)
@@ -213,7 +213,7 @@ class SupplementCellsTests(unittest.TestCase):
         search = Mock(side_effect=[[source('a')], [source('a'), source('b')]])
         result = self.run_cells(model, search)
         self.assertEqual(model.call_count, 2)
-        self.assertEqual(search.call_args_list, [call('所需章节 名称甲', 3), call('另一章节 名称甲', 3)])
+        self.assertEqual(search.call_args_list, [call('所需章节 名称甲', basis.SUPPLEMENT_TOP_K), call('另一章节 名称甲', basis.SUPPLEMENT_TOP_K)])
         self.assertEqual(result['c2', 'u1'].origin, 'model')
         self.assertEqual(self.stats, dict(triggered_cells=2, added_basis=2, changed_cells=1, rejudge_failed_calls=0, ref_followed=0, ref_added=0))
 
@@ -264,7 +264,7 @@ class SupplementCellsTests(unittest.TestCase):
         value = result['output_object']
         self.assertEqual(result['status'], 'success')
         self.assertEqual(search.call_args_list, [call('检查一 名称甲', 4),
-            call('核对名称 名称甲', 4), call('所需章节 名称甲', 3)])
+            call('核对名称 名称甲', 4), call('所需章节 名称甲', basis.SUPPLEMENT_TOP_K)])
         self.assertEqual(value['completion']['supplement'], dict(triggered_cells=1, added_basis=1, changed_cells=1, rejudge_failed_calls=0, ref_followed=0, ref_added=0))
         self.assertEqual(value['cells'][0]['origin'], 'supplement')
         self.assertEqual(value['basis'][0]['source_ref'], 'new')

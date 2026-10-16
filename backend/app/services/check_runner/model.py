@@ -5,6 +5,9 @@ from typing import Literal
 from app.services.check_items_contract import CODES, LABELS
 
 CALL_FAILURE_REASONS = frozenset({'timeout', 'provider_error', 'tool_output_invalid', 'unknown'})
+# Codes a model may submit for a cell. not_checked is the host's mark for cells it could not get
+# judged, and out_of_scope comes from the scope step, never from a cell submission.
+MODEL_CODES = ('issue', 'no_concern', 'manual_required', 'not_applicable')
 
 
 @dataclass(frozen=True)

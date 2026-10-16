@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from app.llm.client import LLMCallCancelled
 from app.llm.provider_quota import ProviderQuotaExhausted
 from app.services.check_runner import ledger, llm, tools
-from app.services.check_runner.model import CODES, LABELS, LEVEL_LABEL, PAIR_STATUS, Cell
+from app.services.check_runner.model import LABELS, LEVEL_LABEL, MODEL_CODES, PAIR_STATUS, Cell
 from app.services.general_run_lifecycle_service import GeneralRunCancelled
 from app.services.general_workflow_v2_executors import RunCancelled
 
@@ -60,7 +60,7 @@ SYSTEM = (
     '（名称、剂型、条目名等）和方面；不必写文档标题；'
     '对象本身没写的信息（如检查结果、院外情况）不是资料，不填 need。'
     '其他情况不填 need。\n'
-    '结论代码：' + '；'.join(f'{code}={LABELS[code]}' for code in CODES)
+    '结论代码：' + '；'.join(f'{code}={LABELS[code]}' for code in MODEL_CODES)
     + '。只通过 submit_cells 工具提交。'
 )
 
@@ -75,7 +75,7 @@ TOOL = {'type': 'function', 'function': {
                 'check_id': {'type': 'string'},
                 'target_id': {'type': 'string'},
                 'explanation': {'type': 'string'},
-                'conclusion_code': {'type': 'string', 'enum': list(CODES),
+                'conclusion_code': {'type': 'string', 'enum': list(MODEL_CODES),
                                     'description': '与 explanation 的结论一致。'},
                 'need': {'type': 'string', 'description': '仅资料不足而需人工时，一句话写清要查的对象（名称、剂型、条目名等）和方面；不必写文档标题；对象本身没写的信息不是资料，不填。'},
                 'unit_ids': {'type': 'array', 'items': {'type': 'string'}},

@@ -8,7 +8,7 @@ from app.llm.client import LLMCallCancelled
 from app.llm.provider_quota import ProviderQuotaExhausted
 from app.services.check_runner import cells, llm, tools
 from app.services.check_runner.model import (
-    BasisItem, CODES, CheckItem, Group, LEVEL_LABEL, PairRecord, Scope, ScopeDecision, Unit,
+    BasisItem, CODES, MODEL_CODES, CheckItem, Group, LEVEL_LABEL, PairRecord, Scope, ScopeDecision, Unit,
 )
 from app.services.general_run_lifecycle_service import GeneralRunCancelled
 from app.services.general_workflow_v2_executors import RunCancelled
@@ -64,7 +64,7 @@ class CheckRunnerCellsTests(unittest.TestCase):
         self.assertEqual(set(row['required']), {'check_id', 'target_id', 'conclusion_code',
                                               'explanation', 'unit_ids', 'basis_ids', 'pair_ids'})
         self.assertEqual(set(row['properties']), set(row['required']) | {'need'})
-        self.assertEqual(row['properties']['conclusion_code']['enum'], list(CODES))
+        self.assertEqual(row['properties']['conclusion_code']['enum'], list(MODEL_CODES))
         for field in ('unit_ids', 'basis_ids', 'pair_ids'):
             self.assertEqual(row['properties'][field], {'type': 'array', 'items': {'type': 'string'}})
         # The model writes its reasoning before committing to a conclusion code.

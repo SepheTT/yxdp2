@@ -5,7 +5,7 @@ import unittest
 
 from app.services.check_runner import ledger
 from app.services.check_runner.model import (
-    BasisItem, CODES, LABELS, Cell, CheckItem, Group, PairRecord, Scope,
+    BasisItem, CODES, LABELS, MODEL_CODES, Cell, CheckItem, Group, PairRecord, Scope,
     ScopeDecision, ToolBindings, ToolSpec, Unit,
 )
 
@@ -114,9 +114,10 @@ class LedgerTest(unittest.TestCase):
                 self.assertEqual(ledger.accept(expected, [row]), ({}, expected))
         self.assertEqual(ledger.accept(expected, [None, [], 'row', 1]), ({}, expected))
 
-    def test_accept_only_expected_pairs_and_all_six_codes(self):
+    def test_accept_only_expected_pairs_and_model_codes(self):
         expected = [('check_1', 'u1'), ('check_2', 'g1')]
-        for code in CODES:
+        self.assertEqual(set(MODEL_CODES), set(CODES) - {'not_checked', 'out_of_scope'})
+        for code in MODEL_CODES:
             with self.subTest(code=code):
                 row = submission()
                 row['conclusion_code'] = code
@@ -124,6 +125,15 @@ class LedgerTest(unittest.TestCase):
                                                         submission(target_id='unknown'), row])
                 self.assertEqual(got[expected[0]].code, code)
                 self.assertEqual(missing, [expected[1]])
+
+    def test_host_only_codes_from_model_count_as_missing(self):
+        # A model "placeholder" not_checked must go through the missing-cell retry, not be kept.
+        expected = [('check_1', 'u1')]
+        for code in ('not_checked', 'out_of_scope'):
+            with self.subTest(code=code):
+                row = submission()
+                row['conclusion_code'] = code
+                self.assertEqual(ledger.accept(expected, [row]), ({}, expected))
 
     def test_accept_preserves_missing_order_and_owns_reference_lists(self):
         expected = [('check_2', 'g1'), ('check_1', 'u1'), ('check_3', 'u2')]
