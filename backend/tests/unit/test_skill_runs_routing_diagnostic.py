@@ -18,75 +18,14 @@ def _router_endpoints(relative_path: str) -> list[tuple[str, str]]:
 
 
 class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
-    def test_run_router_mounts_remain_distinct(self):
-        main_source = _source("app/main.py")
-        legacy_run_source = _source("app/api/v1/skill_run.py")
-        unified_runs_source = _source("app/api/v1/skill_runs.py")
-        reviews_source = _source("app/api/v1/reviews.py")
-
-        self.assertIn('APIRouter(prefix="/skills", tags=["skill-run"])', legacy_run_source)
-        self.assertIn('APIRouter(prefix="/skill-runs", tags=["skill-runs"])', unified_runs_source)
-        self.assertIn('APIRouter(prefix="/reviews", tags=["reviews"])', reviews_source)
-        self.assertIn("from app.api.v1.skill_runs import router as skill_runs_router", main_source)
-        self.assertIn("from app.api.v1.skill_run import router as skill_run_router", main_source)
-        self.assertIn("app.include_router(skill_runs_router, prefix=settings.api_prefix)", main_source)
-        self.assertIn("app.include_router(skill_run_router, prefix=settings.api_prefix)", main_source)
 
     def test_unified_skill_runs_endpoint_roster_matches_diagnostic(self):
-        expected = [
-            ("POST", ""),
-            ("GET", "/batch-check/readiness"),
-            ("POST", "/batch-check"),
-            ("GET", "/{run_id}/batch-check"),
-            ("GET", "/{run_id}/batch-check/export"),
-            ("GET", "/maintenance-status"),
-            ("GET", ""),
-            ("GET", "/{run_id}"),
-            ("GET", "/{run_id}/events"),
-            ("GET", "/{run_id}/progress"),
-            ("GET", "/{run_id}/chart-qc-0603/recognition"),
-            ("GET", "/{run_id}/controls"),
-            ("POST", "/{run_id}/rerun"),
-            ("POST", "/{run_id}/cancel"),
-            ("POST", "/{run_id}/continue"),
-            ("GET", "/{run_id}/case-processing/summary"),
-            ("GET", "/{run_id}/case-processing/pages"),
-            ("GET", "/{run_id}/case-processing/document-sections"),
-            ("GET", "/{run_id}/case-processing/structured-facts"),
-            ("GET", "/{run_id}/case-processing/evidence"),
-            ("GET", "/{run_id}/findings/{finding_id}/evidence-anchor"),
-            ("GET", "/{run_id}/case-detail"),
-            ("GET", "/{run_id}/case-skill-runs"),
-            ("GET", "/{run_id}/evidence-links/{evidence_id}/kb-chunk-preview"),
-            ("GET", "/{run_id}/document-sources/{source_kind}/{source_id}/meta"),
-            ("GET", "/{run_id}/document-sources/{source_kind}/{source_id}/download"),
-            ("GET", "/{run_id}/export"),
-            ("POST", "/{run_id}/approve"),
-            ("POST", "/{run_id}/retry"),
-            ("POST", "/{run_id}/case-skill-runs/{case_skill_run_id}/retry"),
-            ("PATCH", "/{run_id}/visibility"),
-            ("GET", "/{run_id}/supplement-sources/{source_ref}"),
-            ("GET", "/{run_id}/supplement-sources/{source_ref}/download"),
-            ("GET", "/{run_id}/table-review/summary"),
-            ("POST", "/table-review/inspect"),
-            ("POST", "/table-review/preview"),
-            ("POST", "/table-review/start"),
-            ("GET", "/{run_id}/table-review/mapping"),
-            ("GET", "/{run_id}/table-review/export"),
-        ]
+        expected = [('POST', ''), ('GET', '/batch-check/readiness'), ('POST', '/batch-check'), ('GET', '/{run_id}/batch-check'), ('GET', '/{run_id}/batch-check/export'), ('GET', '/maintenance-status'), ('GET', ''), ('GET', '/{run_id}'), ('GET', '/{run_id}/events'), ('GET', '/{run_id}/progress'), ('GET', '/{run_id}/controls'), ('POST', '/{run_id}/rerun'), ('POST', '/{run_id}/cancel'), ('POST', '/{run_id}/continue'), ('GET', '/{run_id}/supplement-sources/{source_ref}'), ('GET', '/{run_id}/supplement-sources/{source_ref}/download'), ('GET', '/{run_id}/table-review/summary'), ('POST', '/table-review/inspect'), ('POST', '/table-review/preview'), ('POST', '/table-review/start'), ('GET', '/{run_id}/table-review/mapping'), ('GET', '/{run_id}/table-review/export')]
 
         self.assertEqual(expected, _router_endpoints("app/api/v1/skill_runs.py"))
 
     def test_production_skill_runs_view_consumer_roster_matches_diagnostic(self):
-        expected_counts = {
-            "api/v1/chat.py": 1,
-            "services/audit_service.py": 2,
-            "services/run_artifact_service.py": 1,
-            "api/v1/skill_test.py": 1,
-            "services/skill_lifecycle_service.py": 1,
-            "services/skill_normalizer/ops_scan.py": 1,
-            "services/skill_run_router_service.py": 4,
-        }
+        expected_counts = {'api/v1/skill_test.py': 1, 'api/v1/chat.py': 1, 'services/skill_lifecycle_service.py': 1, 'services/run_artifact_service.py': 1, 'services/audit_service.py': 2, 'services/skill_run_router_service.py': 4}
         actual_counts: dict[str, int] = {}
         for path in APP_ROOT.rglob("*.py"):
             rel = path.relative_to(APP_ROOT).as_posix()

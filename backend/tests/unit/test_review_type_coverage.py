@@ -97,90 +97,10 @@ class TestRuleEngineFindingsHaveReviewType(unittest.TestCase):
             self.assertEqual(f["review_type"], "stroke_medication_review")
 
 
-class TestGenerateReportFallbackHasReviewType(unittest.TestCase):
-    """Verify generate_report fallback finding includes review_type."""
-
-    def test_fallback_finding_has_review_type(self):
-        from app.graph.nodes.generate_report import generate_report
-
-        state = {
-            "findings": [],
-            "review_types": ["pneumonia_medication_review"],
-            "flags": {},
-            "report": {},
-            "llm_events": [],
-        }
-        result = generate_report(state)
-        findings = result.get("findings", [])
-        self.assertGreater(len(findings), 0, "Should have fallback finding")
-        for f in findings:
-            self.assertIn("review_type", f)
-            self.assertEqual(f["review_type"], "pneumonia_medication_review")
 
 
-class TestLegacyFallbackDefensiveReviewType(unittest.TestCase):
-    """Verify run_skill_reasoning fallback defensively adds review_type."""
-
-    def test_fallback_adds_review_type(self):
-        from app.graph.nodes.run_skill_reasoning import _run_legacy_fallback
-
-        state = {
-            "review_types": ["stroke_medication_review"],
-            "patient_facts": {
-                "chief_complaint": "test",
-                "text_length": 10,
-                "document_profile": {"coverage": {}},
-                "document_signals": {},
-            },
-            "skill_dsl_bundle": {},
-            "findings": [],
-        }
-        _run_legacy_fallback(state, "stroke_medication_review", state["patient_facts"])
-        self.assertGreater(len(state.get("findings", [])), 0, "Fallback should produce findings")
-        for f in state.get("findings", []):
-            self.assertIn("review_type", f)
-            self.assertEqual(f["review_type"], "stroke_medication_review")
 
 
-class TestLegacyFallbackAllMultiType(unittest.TestCase):
-    """Verify _run_legacy_fallback_all does not misattribute review_type."""
-
-    def test_fallback_all_multi_type_no_misattribution(self):
-        """Each finding should have its correct review_type, not forced to first type."""
-        from app.graph.nodes.run_skill_reasoning import _run_legacy_fallback_all
-
-        state = {
-            "review_types": ["stroke_medication_review", "ppi_medication_review"],
-            "patient_facts": {
-                "chief_complaint": "test",
-                "text_length": 10,
-                "document_profile": {"coverage": {}},
-                "document_signals": {},
-            },
-            "skill_dsl_bundle": {},
-            "findings": [],
-        }
-        _run_legacy_fallback_all(state, state["review_types"], state["patient_facts"])
-        findings = state.get("findings", [])
-        self.assertGreater(len(findings), 0, "Should produce findings for multiple types")
-        for f in findings:
-            self.assertIn("review_type", f, f"Finding {f.get('finding_id')} missing review_type")
-            self.assertIn(
-                f["review_type"],
-                {"stroke_medication_review", "ppi_medication_review"},
-                f"Finding has unexpected review_type: {f['review_type']}",
-            )
-
-    def test_fallback_all_empty_review_types_no_crash(self):
-        """Empty review_types should not crash, just produce no findings."""
-        from app.graph.nodes.run_skill_reasoning import _run_legacy_fallback_all
-
-        state = {"findings": [], "skill_dsl_bundle": {}}
-        _run_legacy_fallback_all(state, [], {"chief_complaint": "", "text_length": 0,
-                                              "document_profile": {"coverage": {}},
-                                              "document_signals": {}})
-        # Should not crash; findings may be empty
-        self.assertIsInstance(state.get("findings", []), list)
 
 
 if __name__ == "__main__":

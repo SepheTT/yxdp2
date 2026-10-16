@@ -269,8 +269,6 @@ class Settings:
     skill_runs_create_accept: bool
     worker_metrics_port: int
     review_run_reaper_interval_seconds: int
-    nl_authoring_alert_scan_interval_seconds: int
-    nl_authoring_alert_renotify_after_hours: int
     general_authoring_turn_budget_seconds: float
     review_run_stale_running_minutes: int
     general_run_stale_heartbeat_seconds: float
@@ -280,12 +278,9 @@ class Settings:
     feature_system_kb_tab: bool
     feature_skill_market: bool
     runtime_policy_enforcement: str  # off | shadow | enforce
-    feature_product_registry_v1: bool
-    feature_product_registry_llm_intent: bool
     feature_product_shell_v1: bool
     feature_agent_catalog_v1: bool
     feature_execution_view_v1: bool
-    feature_clinical_table_batch: bool
     feature_launch_input_validator: bool
     feature_launch_contract_v2_infer: bool
     feature_selected_skill_snapshot_v1: bool
@@ -946,8 +941,6 @@ def _get_settings_cached() -> Settings:
         skill_runs_create_accept=os.getenv("SKILL_RUNS_CREATE_ACCEPT", "true").lower() in {"1", "true", "yes", "on"},
         worker_metrics_port=int(os.getenv("WORKER_METRICS_PORT", "8001")),
         review_run_reaper_interval_seconds=int(os.getenv("REVIEW_RUN_REAPER_INTERVAL_SECONDS", "60")),
-        nl_authoring_alert_scan_interval_seconds=int(os.getenv("NL_AUTHORING_ALERT_SCAN_INTERVAL_SECONDS", "86400")),
-        nl_authoring_alert_renotify_after_hours=int(os.getenv("NL_AUTHORING_ALERT_RENOTIFY_AFTER_HOURS", "48")),
         general_authoring_turn_budget_seconds=_bounded_float_env(
             "GENERAL_AUTHORING_TURN_BUDGET_SECONDS", 240.0, minimum=1.0,
         ),
@@ -964,12 +957,9 @@ def _get_settings_cached() -> Settings:
             "enforce",
             _VALID_RUNTIME_POLICY_ENFORCEMENT,
         ),
-        feature_product_registry_v1=os.getenv("FEATURE_PRODUCT_REGISTRY_V1", "true").lower() in {"1", "true", "yes", "on"},
-        feature_product_registry_llm_intent=os.getenv("FEATURE_PRODUCT_REGISTRY_LLM_INTENT", "false").lower() in {"1", "true", "yes", "on"},
         feature_product_shell_v1=os.getenv("FEATURE_PRODUCT_SHELL_V1", "true").lower() in {"1", "true", "yes", "on"},
         feature_agent_catalog_v1=os.getenv("FEATURE_AGENT_CATALOG_V1", "true").lower() in {"1", "true", "yes", "on"},
         feature_execution_view_v1=os.getenv("FEATURE_EXECUTION_VIEW_V1", "false").lower() in {"1", "true", "yes", "on"},
-        feature_clinical_table_batch=os.getenv("FEATURE_CLINICAL_TABLE_BATCH", "true").lower() in {"1", "true", "yes", "on"},
         feature_launch_input_validator=os.getenv("FEATURE_LAUNCH_INPUT_VALIDATOR", "false").lower() in {"1", "true", "yes", "on"},
         feature_launch_contract_v2_infer=os.getenv("FEATURE_LAUNCH_CONTRACT_V2_INFER", "false").lower() in {"1", "true", "yes", "on"},
         feature_selected_skill_snapshot_v1=os.getenv("FEATURE_SELECTED_SKILL_SNAPSHOT_V1", "false").lower() in {"1", "true", "yes", "on"},

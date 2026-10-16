@@ -145,9 +145,6 @@ export function getAllowedLaunchSurfaces(
   if (mode === "workspace") {
     return ["workspace_editor"];
   }
-  if (options?.runtimeAdapter === "clinical_table_batch") {
-    return ["table_batch_report"];
-  }
   if (options?.runtimeMode === "workflow") {
     return ["artifact_preview"];
   }

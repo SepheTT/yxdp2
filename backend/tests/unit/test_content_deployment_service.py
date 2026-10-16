@@ -11,11 +11,9 @@ from app.services.content_deployment_service import (
     _allowed_actions,
     _evidence_hash,
     _mark_content_install_failed,
-    _materialize_clinical_method,
     _materialize_workflow_v2,
     _post_activation_smoke,
     _release_content_write_fence_if_owned,
-    _rebuild_clinical_method_kb_bindings,
     _renew_content_install_lease_or_raise,
     _ui_step,
     install_content_deployment,
@@ -25,9 +23,6 @@ from app.services.content_deployment_service import (
     validate_content_deployment_asset,
 )
 from app.services.content_release_contract import ContentReleaseError
-from app.services.sandbox_service import _build_sandbox_result
-from app.services.skill_normalizer.publish_gate import _legacy_chart_qc_allowed
-from app.services.skill_normalizer.registry import is_chart_qc_compatible
 
 
 class _Conn:
@@ -78,33 +73,8 @@ class ContentDeploymentServiceTests(unittest.TestCase):
             )
         self.assertEqual(raised.exception.code, "content_install_owner_lost")
 
-    def test_full_sandbox_upload_path_is_allowed_during_maintenance(self) -> None:
-        from app.main import _content_maintenance_mutation_allowed
 
-        self.assertTrue(
-            _content_maintenance_mutation_allowed("/api/v1/library/files/upload")
-        )
 
-    def test_real_sandbox_result_has_non_fake_provenance(self) -> None:
-        result = _build_sandbox_result({"findings": [], "errors": [], "flags": {}})
-        self.assertEqual(result["source"], "sandbox_service")
-
-    def test_current_chart_qc_pilot_has_explicit_compatibility_and_republish_path(self) -> None:
-        self.assertTrue(
-            is_chart_qc_compatible(
-                review_type="chart_qc_case_review",
-                catalog_id="chart_qc_0603_rules_v1",
-                facts_contract_id="chart_qc_0603_v1",
-                report_template_id="chart_qc_0603_result_view",
-                include_legacy=True,
-            )
-        )
-        self.assertTrue(
-            _legacy_chart_qc_allowed(
-                {"skill_id": "target-id", "skill_code": "chart_qc_0603"},
-                "chart_qc_0603_v1",
-            )
-        )
 
     def test_ui_steps_and_actions_have_one_forward_owner(self) -> None:
         self.assertEqual(_ui_step("uploaded"), 1)
@@ -331,119 +301,8 @@ class ContentDeploymentServiceTests(unittest.TestCase):
         conn.rollback.assert_called_once_with()
         mark_failed.assert_not_called()
 
-    @patch("app.services.skill_asset_import_service._materialize_method_package")
-    def test_clinical_materialization_sets_system_visibility(self, materialize) -> None:
-        materialize.return_value = {
-            "skill_id": "skill-target",
-            "skill_version_id": "version-target",
-            "package_id": "package-target",
-            "skill_code": "chart_qc_0603",
-        }
-        conn = _Conn()
-        with tempfile.TemporaryDirectory() as raw:
-            root = Path(raw) / "payload" / "clinical"
-            method = root / "method"
-            method.mkdir(parents=True)
-            (root / "asset.json").write_text(
-                json.dumps(
-                    {
-                        "schema_version": "yxdp2_clinical_method_asset/v1",
-                        "authoring_source": "manual",
-                    }
-                ),
-                encoding="utf-8",
-            )
-            (method / "skill.pkg.json").write_text("{}", encoding="utf-8")
-            _materialize_clinical_method(
-                conn,
-                deployment_id="dep-1",
-                item={"asset_key": "skill:chart_qc_0603"},
-                asset={"payload_prefix": "payload/clinical"},
-                staging_root=Path(raw),
-                created_by="admin-1",
-            )
-        visibility = [
-            params
-            for sql, params in conn.calls
-            if "UPDATE skills SET visibility_scope='system'" in sql
-        ]
-        self.assertEqual(visibility[0][1], "skill-target")
 
-    @patch("app.services.kb_service.bind_existing_doc")
-    def test_install_rebuilds_clinical_kb_binding_from_target_knowledge_ref(self, bind) -> None:
-        bind.return_value = {"binding_id": "binding-target"}
-        conn = MagicMock()
-        conn.execute.return_value.rowcount = 1
-        clinical_refs = {
-            "skill_id": "skill-target",
-            "kb_binding_dependencies": [
-                {
-                    "asset_key": "kb:doc-source",
-                    "source_doc_id": "doc-source",
-                    "binding_scope": "specific_skill",
-                    "enabled": True,
-                    "priority": 3,
-                    "binding_role": "reference",
-                }
-            ],
-        }
-        _rebuild_clinical_method_kb_bindings(
-            conn,
-            deployment_id="dep-1",
-            generation=2,
-            owner_token="content-install:dep-1:2",
-            item_refs=[
-                (
-                    {
-                        "asset_type": "skill",
-                        "asset_key": "skill:chart_qc_0603",
-                        "family": "clinical_method_bundle",
-                    },
-                    clinical_refs,
-                ),
-                (
-                    {
-                        "asset_type": "knowledge",
-                        "asset_key": "kb:doc-source",
-                        "family": "uploaded_knowledge",
-                    },
-                    {"kb_doc_id": "doc-target"},
-                ),
-            ],
-        )
-        bind.assert_called_once_with(
-            conn,
-            "skill-target",
-            "doc-target",
-            binding_scope="specific_skill",
-            enabled=True,
-            priority=3,
-            binding_role="reference",
-        )
-        self.assertEqual(clinical_refs["kb_binding_refs"][0]["target_doc_id"], "doc-target")
 
-    def test_install_rejects_clinical_binding_without_target_knowledge_ref(self) -> None:
-        with self.assertRaises(ContentReleaseError) as raised:
-            _rebuild_clinical_method_kb_bindings(
-                MagicMock(),
-                deployment_id="dep-1",
-                generation=2,
-                owner_token="content-install:dep-1:2",
-                item_refs=[
-                    (
-                        {
-                            "asset_type": "skill",
-                            "asset_key": "skill:chart_qc_0603",
-                            "family": "clinical_method_bundle",
-                        },
-                        {
-                            "skill_id": "skill-target",
-                            "kb_binding_dependencies": [{"asset_key": "kb:missing"}],
-                        },
-                    )
-                ],
-            )
-        self.assertEqual(raised.exception.code, "clinical_method_kb_dependency_missing")
 
     @patch("app.services.content_deployment_service.fetch_one")
     @patch("app.services.content_deployment_service._items")
@@ -527,36 +386,6 @@ class ContentDeploymentServiceTests(unittest.TestCase):
         update_params = next(params for sql, params in conn.calls if "UPDATE skill_versions" in sql)
         self.assertEqual(update_params[2], "workflow_editor")
 
-    @patch("app.services.content_deployment_service.get_content_deployment", return_value={"status": "validation_failed"})
-    @patch("app.services.content_deployment_service.fetch_one")
-    @patch("app.services.content_deployment_service._load_deployment", return_value={"status": "validation_required"})
-    def test_clinical_validation_rejects_fake_sandbox(self, _load, fetch, _get) -> None:
-        fetch.side_effect = [
-            {
-                "asset_key": "skill:chart_qc_0603",
-                "family": "clinical_method_bundle",
-                "status": "validation_required",
-                "target_refs_json": json.dumps({"skill_version_id": "version-target"}),
-            },
-            {
-                "sandbox_run_id": "sandbox-1",
-                "skill_version_id": "version-target",
-                "test_file_id": "file-1",
-                "run_mode": "full",
-                "passed": True,
-                "response_json": json.dumps({"warnings": [], "hard_blockers": []}),
-            },
-        ]
-        conn = _Conn()
-        result = validate_content_deployment_asset(
-            conn,
-            "dep-1",
-            asset_key="skill:chart_qc_0603",
-            proof_run_id="sandbox-1",
-        )
-        self.assertEqual(result["status"], "validation_failed")
-        params = [params for sql, params in conn.calls if "content_deployment_items" in sql][0]
-        self.assertEqual(params[0], "clinical_full_sandbox_proof_fake")
 
     @patch("app.services.content_deployment_service.get_settings")
     def test_restore_reconciliation_rejects_unhashed_backup_receipt(self, settings) -> None:

@@ -29,7 +29,7 @@ export type CheckItemsReportValue = {
     model_submitted_pairs: number; host_missing_pairs: number; stop_reason: string | null; counts: Record<string, number> };
   clinical_review_status: string;
 };
-const labels = { issue: '问题提示', no_concern: '未见可疑', manual_required: '需人工', not_checked: '未检查', not_applicable: '不适用', out_of_scope: '范围外' };
+const labels = { issue: '问题提示', no_concern: '未见可疑', manual_required: '需人工', not_checked: '没查成', not_applicable: '不适用', out_of_scope: '范围外' };
 const basisLabel = (v: string) => ({ verified: '已核实', partial: '部分核实', unverified: '未核实', not_found: '未找到', not_required: '本项不要求' }[v] || v);
 function Supplement({ source }: { source: CheckItem['basis'][number] }) {
   const [error,setError]=useState('');
@@ -49,20 +49,16 @@ function Supplement({ source }: { source: CheckItem['basis'][number] }) {
 export function CheckItemsReport({ report, showDiagnostics = true, inProgress = false }: { report: CheckItemsReportValue; showDiagnostics?: boolean; inProgress?: boolean }) {
   const c=report.completion;
   const reasons = [...new Set(report.items.filter(i=>i.conclusion_code==='manual_required'||i.conclusion_code==='not_checked').map(i=>i.reason||'尚未形成可核对结论'))];
+  const priority = (item: CheckItem) => item.conclusion_code === 'issue' ? 0
+    : item.conclusion_code === 'manual_required' || item.completion_state === 'manual_required' ? 1
+    : item.conclusion_code === 'not_checked' || item.completion_state === 'not_checked' ? 2 : 3;
+  const visibleItems = report.items.filter(item => priority(item) < 3).sort((a, b) => priority(a) - priority(b));
   const table = report.table_review_contract === 'frozen_table_items_v1';
   const local = Boolean(report.coverage_snapshot?.local_rule_snapshot) || report.items.some(i=>i.basis_status.local_rule_original !== undefined);
   return <div className="space-y-4" data-testid="patient-record-report">
-    {report.object_scope && <section aria-label="范围外对象清单" className="space-y-2">
-      <h2>范围外对象清单（待药师核对）</h2>
-      <p>{report.overall_verdict || '范围判断待药师核对'} · 已核范围，未执行后续检查，待药师核对</p>
-      {report.object_scope.call_usage && <p>范围调用 {report.object_scope.call_usage.http_attempts} 次（真实审计）</p>}
-      <p>范围已核对 {c.scope_checked_pairs ?? 0} 项 · 检查已执行 {c.assessed_pairs ?? 0} 项</p>
-      {report.object_scope.decisions.filter(d=>d.decision==='out_of_scope').map(d=><article key={d.object_id}>
-        <h3>对象 {report.object_scope?.decisions.indexOf(d)! + 1} · {d.items?.[0]?.object_name || d.object_id}</h3><p>用户范围条款：{d.scope_quote}</p><p>理由：{d.reason}</p>
-        <p>覆盖检查项：{d.check_ids?.join('、')}</p>
-        {d.items?.[0]?.basis.map((b,i)=><div key={i}><p>对象原文 · {citationLocationLabel(b)}</p>
-          <blockquote className="whitespace-pre-wrap">{b.quote}</blockquote></div>)}
-      </article>)}
+    {report.object_scope && <section aria-label="范围核对汇总" className="space-y-2">
+      <p>{report.overall_verdict || '范围判断待药师核对'}</p>
+      <p>范围外对象 {report.object_scope.excluded_objects} 个 · 范围已核对 {c.scope_checked_pairs ?? 0} 项 · 检查已执行 {c.assessed_pairs ?? 0} 项</p>
     </section>}
     {!inProgress && <p role="status">完成 {c.resolved_pairs}/{c.expected_pairs} 项，未完成原因：{reasons.join('；') || '无'}</p>}
     <p className="font-medium">{table ? `表格对象 · ${report.table_ref?.sheet} · 原行 ${report.table_ref?.row_indices.join('、')}` : report.record_identity?.label || '病案号未确认'}</p>
@@ -73,7 +69,8 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
     <ReportNotes notes={c.stop_reason ? [`停止原因：${({input_cap:'单次输入已达到模型的有效容量',cumulative_input_cap:'本次累计输入额度已用完',time_cap:'本次检查时间已用完'} as Record<string,string>)[c.stop_reason] || '本次已停止，请查看逐项未完成原因'}`] : []} />
     <section className="space-y-3" aria-label="逐项检查结果">
       {!report.items.length && <p>无对象</p>}
-      {report.items.map(item=><article key={`${item.object_id}:${item.check_id}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
+      {report.items.length > 0 && !visibleItems.length && <p>无需要展开的问题、人工核对或未完成项目</p>}
+      {visibleItems.map(item=><article key={`${item.object_id}:${item.check_id}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
         <h3 className="font-medium">{item.object_name} · {item.check_label} · {labels[item.conclusion_code]}</h3>
         {item.completion_state && <p>完成状态：{{done:'已完成',manual_required:'需人工',not_checked:'未检查'}[item.completion_state]}</p>}
         <p>依据核对：{item.evidence_floor_verdict} · 待药师审核</p>

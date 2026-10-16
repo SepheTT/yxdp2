@@ -54,7 +54,6 @@ const ownership: Record<string, string> = {
   "/skills/skill-1/run": "capability",
   "/admin-market": "capability",
   "/skill-assets": "capability",
-  "/releases": "capability",
   "/skill-platform/capabilities": "capability",
   "/library": "knowledge",
   "/kb": "knowledge",

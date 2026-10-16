@@ -57,58 +57,15 @@ test("studio route matrix opens the member creation loop and keeps governance ad
     "/skill-studio/chart/skill-1",
   ];
   for (const pathname of adminOnly) {
-    assert(isAdminRoute(pathname), `expected ${pathname} to remain admin route`);
-    assert(!isMemberRoute(pathname), `expected ${pathname} not to be member route`);
+    assert(!isAdminRoute(pathname), `retired ${pathname} must have no old administrator entry`);
   }
 });
 
-test("members do not see the product/template selector on an empty ai-create chat", () => {
-  assert(
-    aiCreateSource.includes("messages.length === 0") &&
-      aiCreateSource.includes("{isAdmin ? (") &&
-      aiCreateSource.includes("选择结构化方法类型") &&
-      aiCreateSource.includes("<ProductTypeSelector"),
-    "expected ProductTypeSelector to be inside the admin-only structured method disclosure",
-  );
-});
-
-test("members do not see or invoke admin-only structured creation actions", () => {
-  assert(
-    aiCreateSource.includes("if (!isAdmin)") &&
-      aiCreateSource.includes("结构化创建仅管理员可用"),
-    "expected defensive guard for ProductRegistry/template creation",
-  );
-  assert(
-    aiCreateSource.includes("固化为结构化临床方法仅管理员可用"),
-    "expected defensive guard for chat-draft solidification",
-  );
-  assert(
-    aiCreateSource.includes("isAdmin && !skillId && messages.length > 0"),
-    "expected chat-draft solidification CTA to be admin-only",
-  );
-});
-
-test("member ai-create exits do not point at admin-only studio routes", () => {
-  assert(aiCreateSource.includes('return "/my-skills"'), "expected member-safe return fallback");
-  assert(
-    aiCreateSource.includes("showFullEditorLink={isAdmin}"),
-    "expected full editor link to be hidden for members",
-  );
-  assert(
-    aiCreateSource.includes("isAdmin={isAdmin}") &&
-      aiCreateSource.includes("isAdmin: boolean"),
-    "expected admin state to be passed into tool result cards explicitly",
-  );
-  assert(
-    aiCreateSource.includes("isAdmin && hasEditor") &&
-      aiCreateSource.includes(") : isAdmin ? ("),
-    "expected create-success editor links/buttons to be admin-only",
-  );
-});
-
-test("member product_id deep links are framed as chat context, not structured creation", () => {
-  assert(aiCreateSource.includes("已收到参考方向"), "expected product_id note to say reference direction");
-  assert(aiCreateSource.includes("系统仍按对话流程创建草案"), "expected note to clarify chat-flow creation");
+test("professional mode uses current authoring and exact-version revise", () => {
+  assert(aiCreateSource.includes("<CapabilityAuthoringShell"));
+  assert(aiCreateSource.includes("<ReviseAuthoringEntry"));
+  assert(!aiCreateSource.includes("ProductTypeSelector"));
+  assert(!aiCreateSource.includes("ClinicalMethodAuthoringPanel"));
 });
 
 test("studio home exposes exactly the three approved peer entries", () => {

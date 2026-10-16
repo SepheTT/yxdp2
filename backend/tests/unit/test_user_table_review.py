@@ -35,10 +35,10 @@ class GenericTableTests(TestCase):
             chunk_id='chunk',page_no=1,parse_run_id='parse',projection_id='projection',excerpt='价格应为三元。未交付尾段。',origin_run_id='run')
         self.obj={'item_key':'item','gaps':[]}
         self.delivery=bind_guideline_delivery(registry=self.registry,run_id='run',item_key='item',source_ref=self.receipt.source_ref,
-            delivered_text='价格应为三元。',allowed_document_ids=frozenset({'doc'}),generic=True)
+            delivered_text='价格应为三元。',allowed_document_ids=frozenset({'doc'}))
     def parse(self,**kw):
         return prepare_table_prescriptions(self.path,file_id='file',sheet='CSV',header_rows=[1],data_start_row=2,
-            column_mapping={'订单':'A','项目':'B','价格':'C'},generic=True,**kw)
+            column_mapping={'订单':'A','项目':'B','价格':'C'},**kw)
     def validate(self,r,**kw):
         return table.validate_result(self.obj,r,registry=self.registry,run_id='run',deliveries=kw.get('deliveries',(self.delivery,)))
     def test_compile_with_and_without_bound_documents(self):
@@ -62,7 +62,7 @@ class GenericTableTests(TestCase):
         from tests.unit.test_workflow_v2_publish_proof import _proof, _run_row, _assert_publish
         graph=table.definition('用户说明'); graph['frozen_dependencies']={}
         snapshot={'used':True,'model_id':'synthetic-ordinary-route'}
-        with patch.object(service,'resolve_workflow_v2_model',return_value=(None,snapshot)) as ordinary, patch('app.services.table_review_service.resolve_model',side_effect=AssertionError('PPI route forbidden here')):
+        with patch.object(service,'resolve_workflow_v2_model',return_value=(None,snapshot)) as ordinary:
             _assert_publish(graph,[_run_row(_proof(graph,resolved_model_snapshot=snapshot))])
             self.assertEqual(ordinary.call_count,1)
             for proof in (_proof(graph,resolved_model_snapshot=snapshot,test_scope='selected_step'),_proof(graph,resolved_model_snapshot={'used':False})):
@@ -106,7 +106,7 @@ class GenericTableTests(TestCase):
         ws.append(['订单','项目','价格']); ws.append(['x','a','=1+1']); wb.save(self.path); wb.close()
         with self.assertRaises(TableMaterialError): self.parse()
     def test_inspection_exposes_user_columns_not_prescription_fields(self):
-        view=inspect_table(self.path,generic=True)
+        view=inspect_table(self.path)
         self.assertEqual(view['fields'],{'订单':'订单','项目':'项目','价格':'价格'})
         self.assertEqual(view['mapping']['mapping_version'],'user-table-coordinates/v1')
     def test_no_basis_hard_claim_downgrades(self):
@@ -208,39 +208,6 @@ class GenericTablePG(TestCase):
         self.assertEqual(model.call_count,2)
         self.assertEqual(len(result['output_object']['reports']),2)
 
-    def test_bound_kb_tool_real_receipt_delivery_and_item_audit(self):
-        from app.services.general_workflow_v2_executors import exec_table_review_result
-        from app.services.ppi_review_workflow import retrieval_query_groups
-        self.ctx.user_table_definition=table.definition('核对价格',[{'kind':'document','id':'doc'}])
-        self.ctx.manifest={'knowledge_scopes':{'guidelines':{'resolved_doc_ids':['doc']}}}
-        objects=table.prepare(self.ctx,self.inputs).outputs['items'].value
-        def callback(index,ctx):
-            body=ctx.user_table_definition['nodes'][2]['config']['body']['nodes']
-            resolver=ValueResolver({'query':{'text':RuntimeValue('价格')}},iteration_vars={'item':RuntimeValue(objects[index])})
-            served=[]
-            def search(args,**kw):
-                self.assertEqual(kw['_run_id'],self.run_id)
-                receipt=ctx.registry.mint(document_id='doc',document_name='合成用户价格标准',usage='formal_evidence',runtime_owner='workflow',
-                    chunk_id='chunk',page_no=1,parse_run_id='parse',projection_id='projection',excerpt='价格应为三元。',origin_run_id=self.run_id)
-                served.append(receipt.source_ref)
-                return json.dumps({'results':[{'source_ref':receipt.source_ref,'content':receipt.excerpt,'doc_title':receipt.document_name,'page_no':1}]})
-            with patch('app.services.general_task_service._build_skill_runtime_tools',return_value=([],{'search_skill_kb':search},[])) as builder,patch('app.services.ppi_review_workflow.retrieval_query_groups',side_effect=AssertionError('PPI query must not run')):
-                retrieval=exec_knowledge_retrieval(ctx,body[1],resolver)
-                self.assertEqual(builder.call_args.kwargs['runtime_options']['kb_scope']['doc_ids'],['doc'])
-            resolver.outputs['guidelines']=retrieval.outputs
-            def model(**kw):
-                self.assertIn('价格应为三元',kw['user_message'])
-                return json.dumps(response(basis=[{'source_ref':served[0],'quote':'价格应为三元'}],核对项='价格'))
-            ctx.llm_invoke=model
-            resolver.outputs['judge']=exec_llm(ctx,body[2],resolver).outputs
-            value=exec_table_review_result(ctx,body[3],resolver).outputs['object'].value
-            return index,value,frozenset(),{}
-        values=table.execute_items(self.ctx,callback)
-        self.assertEqual([v['result']['verdict'] for v in values],['不合理','不合理'])
-        self.assertNotEqual(values[0]['deliveries'][0]['registry_id'],values[1]['deliveries'][0]['registry_id'])
-        for v in values:
-            self.assertEqual(v['tool_calls'][0]['tool'],'search_skill_kb')
-            self.assertEqual(len(v['deliveries']),1)
 
     def test_timeout_releases_slot_but_preserves_live_item_for_recovery(self):
         import threading
@@ -316,18 +283,20 @@ class GenericTablePG(TestCase):
                 with self.assertRaises(HTTPException): require_workflow(conn,self.sid,self.sid,'other',False,allow_draft=True)
                 with self.assertRaises(HTTPException): require_workflow(conn,self.sid,self.sid,self.user,False)
 
-    def test_existing_profile_constraint_migration_retains_ppi_and_is_idempotent(self):
+    def test_existing_profile_constraint_removes_retired_profile_and_is_idempotent(self):
         from sqlalchemy import text
         from app.core.database_pg import _ensure_workflow_iteration_table_profile
         from app.services import workflow_v2_iteration_store as store
         with self.connection() as conn:
-            store.insert_table(conn,self.run_id,0,{'item_key':'old-ppi'})
+            store.insert_table(conn,self.run_id,0,{'item_key':'current'},profile='user_table_review/v1',iteration_node_id='review_objects')
         with self.engine.begin() as conn:
             conn.execute(text('ALTER TABLE workflow_v2_iteration_items DROP CONSTRAINT workflow_iteration_profile_check'))
             conn.execute(text("ALTER TABLE workflow_v2_iteration_items ADD CONSTRAINT workflow_iteration_profile_check CHECK (profile IN ('ppi_table_review/v1','encounter_batch_v1')) NOT VALID"))
             _ensure_workflow_iteration_table_profile(conn); _ensure_workflow_iteration_table_profile(conn)
         with self.connection() as conn:
-            self.assertEqual(store.items(conn,self.run_id)[0]['profile'],'ppi_table_review/v1')
+            self.assertEqual(store.items(conn,self.run_id)[0]['profile'],'user_table_review/v1')
+            check = conn.execute("SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='workflow_v2_iteration_items'::regclass AND conname='workflow_iteration_profile_check'").fetchone()
+            self.assertNotIn('ppi_table_review/v1', check['definition'])
 
 
 class GenericCalculatorTests(TestCase):
@@ -335,7 +304,7 @@ class GenericCalculatorTests(TestCase):
         with TemporaryDirectory() as tmp:
             path=Path(tmp)/'table.csv';path.write_text('客户,强度,个数,单次,频率\nx,20mg,14,20mg,bid\ny,20mg,14,20mg,prn\n')
             result=prepare_table_prescriptions(path,file_id='file',sheet='CSV',header_rows=[1],data_start_row=2,
-                column_mapping={'客户':'A','强度':'B','个数':'C','单次':'D','频率':'E'},generic=True,
+                column_mapping={'客户':'A','强度':'B','个数':'C','单次':'D','频率':'E'},
                 supply_days_mapping={'specification':'强度','quantity':'个数','dose':'单次','frequency':'频率'})
             row=result['objects'][0]['rows'][0]
             self.assertEqual(row['calculations']['supply_days']['days'],'7')

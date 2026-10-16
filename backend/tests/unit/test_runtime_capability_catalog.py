@@ -52,6 +52,16 @@ def _call_ids(path, function, keyword=None):
     return result
 
 
+def _registry_present(source, path):
+    if (APP / path).is_file():
+        return True
+    with (ROOT / 'tasks/platform-capability/inventory/capabilities.csv').open(encoding='utf-8-sig') as snapshot:
+        frozen = {(r['catalog_id'], r['item_id']) for r in csv.DictReader(snapshot) if r['catalog_id'] == source}
+    if not frozen or not frozen <= compiler.REMOVED_CODE_KEYS:
+        raise AssertionError('missing registry without complete explicit retirement: ' + path)
+    return False
+
+
 def _static_keys():
     """Inspect registry ASTs without importing executors of retired runtimes."""
     keys = sources.registered_source_keys()
@@ -63,15 +73,21 @@ def _static_keys():
         ('clinical_domain_profiles', 'graph/domain_profile.py', 'DOMAIN_PROFILE_REGISTRY'),
         ('policy_references', 'security/product_capability_policy_catalog.py', 'BACKEND_POLICY_REFERENCE_CATALOG'),
     ):
-        add(source, [ast.literal_eval(k) for k in _assigned(path, name).keys])
-    add('clinical_steps', _call_ids('services/skill_normalizer/capability_catalog.py', '_entry'))
-    add('method_types', _call_ids('services/skill_normalizer/registry.py', 'MethodTypeRegistryEntry', 'review_type'))
-    add('products', _call_ids('services/skill_normalizer/product_registry_v1.py', 'ProductEntry', 'product_id'))
+        if _registry_present(source, path):
+            add(source, [ast.literal_eval(k) for k in _assigned(path, name).keys])
+    for source, path, function, keyword in (
+        ('clinical_steps', 'services/skill_normalizer/capability_catalog.py', '_entry', None),
+        ('method_types', 'services/skill_normalizer/registry.py', 'MethodTypeRegistryEntry', 'review_type'),
+        ('products', 'services/skill_normalizer/product_registry_v1.py', 'ProductEntry', 'product_id'),
+    ):
+        if _registry_present(source, path):
+            add(source, _call_ids(path, function, keyword))
     for source, path, name in (
         ('workflow_v1_general', 'services/general_workflow_service.py', 'GENERAL_WORKFLOW_NODE_TYPES'),
         ('workflow_v1_legacy', 'services/workflow_service.py', '_ALLOWED_NODE_TYPES'),
     ):
-        add(source, _literal_strings(_assigned(path, name)))
+        if _registry_present(source, path):
+            add(source, _literal_strings(_assigned(path, name)))
     add('rag_dependencies', _call_ids('services/document_rag_reset_service.py', '_spec'))
     for name in ('COMPLETION_VALIDATOR_IDS', 'COMPLETION_SUPPORTED_FORMATS', 'GENERIC_OUTPUT_OBJECT_TYPES'):
         node = _assigned('services/artifact_file_validation.py', name)
@@ -93,9 +109,10 @@ def _static_keys():
     registry = json.loads((APP / 'chart_platform/presets/facts/registry.json').read_text())
     add('facts_extensions', [e['extension_id'] for e in registry['extensions']])
     # Graph registrations, not all function names or imported nodes.
-    add('clinical_graph_nodes', {n.args[0].value for n in ast.walk(_tree('graph/workflow.py'))
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'add_node'
-        and n.args and isinstance(n.args[0], ast.Constant)})
+    if _registry_present('clinical_graph_nodes', 'graph/workflow.py'):
+        add('clinical_graph_nodes', {n.args[0].value for n in ast.walk(_tree('graph/workflow.py'))
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'add_node'
+            and n.args and isinstance(n.args[0], ast.Constant)})
     for node in ast.walk(_assigned('llm/chat_tools.py', 'CHAT_TOOLS')):
         if isinstance(node, ast.Dict):
             add('legacy_chat_tools', [v.value for k, v in zip(node.keys, node.values)
@@ -129,10 +146,9 @@ def _static_keys():
     checkpoint = (ROOT / 'docs/skill-authoring/CAPABILITIES.md').read_text()
     data = json.loads(re.search(r'<!-- skill-authoring-capabilities-json -->\s*```json\s*(.*?)```', checkpoint, re.S).group(1))
     add('authoring_checkpoint', [e['id'] for e in data['capabilities']])
-    for base in ('storage/skill-templates', 'backend/app/data/skill_templates'):
-        for path in (ROOT / base).glob('*'):
-            if (path / 'SKILL.md').exists() or (path / 'skill.pkg.json').exists():
-                add('repo_templates', [base + ':' + path.name])
+    # Seed templates have no production registration owner after retirement.
+    # No storage inventory reads; the complete frozen registrations must be retired.
+    assert 'skill-templates' not in (APP / 'services/bootstrap.py').read_text()
     prompts = [n for n in _tree('services/general_task_service.py').body
                if isinstance(n, ast.FunctionDef) and n.name in ('_build_skill_runtime_tools', '_build_uploaded_file_tools')]
     for prompt in prompts:
@@ -161,8 +177,6 @@ def _static_keys():
              *build_external_operation_tool_specs({'read':[{}],'write':[{}]}), *_sandbox_tool_specs()]
     add('tool_runtime', [s.name for s in specs] + [READ_CASE_CONTEXT_TOOL_NAME])
     add('prompt_runtime_tools', ['search_skill_kb'] + [s.name for s in build_external_operation_tool_specs({'read':[{}],'write':[{}]})])
-    from app.external.adapters import ClinicalPrescriptionReviewAdapter
-    add('external_adapters',[ClinicalPrescriptionReviewAdapter.adapter_kind])
     catalogs = json.loads((ROOT / 'tasks/platform-capability/inventory/catalogs.json').read_text())
     for catalog in catalogs:
         if catalog.get('kind') == 'subcatalog':add(catalog['catalog_id'],catalog['item_ids'])
@@ -248,7 +262,7 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(result['schema_version'], 'runtime_capability_catalog_v2')
         for view, count in (('tools',8),('input_types',7),('material_blocks',8),('templates',2),('nodes',17)):
             self.assertEqual(len(result[view]), count)
-        self.assertEqual({e['variant'] for e in result['entries'] if e['kind']=='template'}, {'medication_review','general_record_check','ppi'})
+        self.assertEqual({e['variant'] for e in result['entries'] if e['kind']=='template'}, {'medication_review','general_record_check'})
         self.assertEqual(set(result['categories']), {'input','material','knowledge','computation','judgement','output','guarantee'})
         for entry in result['entries']:
             self.assertTrue(all(entry['explanation'].values()))

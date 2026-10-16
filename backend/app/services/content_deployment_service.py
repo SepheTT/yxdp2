@@ -314,7 +314,7 @@ def _staged_target_refs_exist(
             return True
         except (ContentReleaseError, KeyError, OSError):
             return False
-    if family in {"clinical_method_bundle", "general_workflow_v2"}:
+    if family in {"general_workflow_v2"}:
         return bool(
             refs.get("skill_id")
             and refs.get("skill_version_id")
@@ -366,7 +366,7 @@ def _staged_target_refs_exist(
 def _unmanaged_collision(conn: Any, asset: Mapping[str, Any]) -> str | None:
     asset_key = str(asset.get("asset_key") or "")
     family = str(asset.get("family") or "")
-    if family in {"clinical_method_bundle", "general_workflow_v2", "general_skill"}:
+    if family in {"general_workflow_v2", "general_skill"}:
         skill_code = asset_key.removeprefix("skill:")
         if fetch_one(conn, "SELECT 1 FROM skills WHERE skill_code=%s", (skill_code,)):
             return "unmanaged_asset_key_collision"
@@ -568,189 +568,8 @@ def _manifest_asset(manifest: Mapping[str, Any], item: Mapping[str, Any]) -> dic
     raise ContentReleaseError("deployment_asset_manifest_missing")
 
 
-def _materialize_clinical_method(
-    conn: Any,
-    *,
-    deployment_id: str,
-    item: Mapping[str, Any],
-    asset: Mapping[str, Any],
-    staging_root: Path,
-    created_by: str,
-) -> dict[str, Any]:
-    prefix = str(asset["payload_prefix"])
-    metadata = _read_json_file(
-        _safe_staging_path(staging_root, f"{prefix}/asset.json"),
-        "clinical_method_metadata_invalid",
-    )
-    if metadata.get("schema_version") != "yxdp2_clinical_method_asset/v1":
-        raise ContentReleaseError("clinical_method_metadata_schema_unsupported")
-    raw_binding_dependencies = metadata.get("kb_binding_dependencies") or []
-    if not isinstance(raw_binding_dependencies, list):
-        raise ContentReleaseError("clinical_method_kb_dependencies_invalid")
-    binding_dependencies: list[dict[str, Any]] = []
-    for raw_dependency in raw_binding_dependencies:
-        if not isinstance(raw_dependency, dict):
-            raise ContentReleaseError("clinical_method_kb_dependencies_invalid")
-        asset_key = str(raw_dependency.get("asset_key") or "").strip()
-        if not asset_key.startswith("kb:"):
-            raise ContentReleaseError("clinical_method_kb_dependencies_invalid")
-        binding_dependencies.append(
-            {
-                "asset_key": asset_key,
-                "source_doc_id": str(raw_dependency.get("source_doc_id") or "").strip(),
-                "binding_scope": str(raw_dependency.get("binding_scope") or "specific_skill"),
-                "enabled": bool(raw_dependency.get("enabled", True)),
-                "priority": int(raw_dependency.get("priority") or 0),
-                "binding_role": str(raw_dependency.get("binding_role") or "reference"),
-            }
-        )
-    method_root = _safe_staging_path(staging_root, f"{prefix}/method")
-    if not method_root.is_dir():
-        raise ContentReleaseError("clinical_method_payload_missing")
-    method_files = {
-        path.relative_to(method_root).as_posix(): path.read_bytes()
-        for path in sorted(method_root.rglob("*"))
-        if path.is_file()
-    }
-    try:
-        method_manifest = json.loads(method_files["skill.pkg.json"])
-    except (KeyError, json.JSONDecodeError) as exc:
-        raise ContentReleaseError("clinical_method_manifest_invalid") from exc
-    from app.services.skill_asset_import_service import _materialize_method_package
-
-    try:
-        materialized = _materialize_method_package(
-            conn,
-            package={},
-            item={
-                "asset_path": prefix,
-                "method_files": method_files,
-                "method_manifest": method_manifest,
-            },
-            import_id=deployment_id,
-            created_by=created_by,
-        )
-    except Exception as exc:
-        raise ContentReleaseError("clinical_method_materialize_failed", detail=str(exc)) from exc
-    conn.execute(
-        """UPDATE skill_versions
-           SET source_type=%s,source_ref=%s,authoring_source=%s,
-               facts_contract_id=%s,catalog_id=%s,report_template_id=%s,
-               bundle_status='staging',is_published=0
-           WHERE skill_version_id=%s""",
-        (
-            CONTENT_DEPLOYMENT_SOURCE_CHANNEL,
-            f"content_release:{deployment_id}:{item['asset_key']}",
-            str(metadata.get("authoring_source") or "manual"),
-            metadata.get("facts_contract_id"),
-            metadata.get("catalog_id"),
-            metadata.get("report_template_id"),
-            materialized["skill_version_id"],
-        ),
-    )
-    conn.execute(
-        "UPDATE skills SET visibility_scope='system',updated_at=%s WHERE skill_id=%s",
-        (utc_now_iso(), materialized["skill_id"]),
-    )
-    return {
-        "skill_id": materialized["skill_id"],
-        "skill_version_id": materialized["skill_version_id"],
-        "package_id": materialized["package_id"],
-        "skill_code": materialized["skill_code"],
-        "kb_binding_dependencies": binding_dependencies,
-    }
 
 
-def _rebuild_clinical_method_kb_bindings(
-    conn: Any,
-    *,
-    deployment_id: str,
-    generation: int,
-    owner_token: str,
-    item_refs: list[tuple[Mapping[str, Any], dict[str, Any]]],
-) -> None:
-    refs_by_asset_key = {str(item["asset_key"]): refs for item, refs in item_refs}
-    from app.services.kb_service import bind_existing_doc
-
-    for item, refs in item_refs:
-        if str(item.get("family") or "") != "clinical_method_bundle":
-            continue
-        skill_id = str(refs.get("skill_id") or "").strip()
-        if not skill_id:
-            raise ContentReleaseError("clinical_method_target_skill_missing")
-        binding_refs: list[dict[str, Any]] = []
-        for dependency in refs.get("kb_binding_dependencies") or []:
-            if not isinstance(dependency, dict):
-                raise ContentReleaseError("clinical_method_kb_dependencies_invalid")
-            dependency_key = str(dependency.get("asset_key") or "").strip()
-            target_doc_id = str(
-                (refs_by_asset_key.get(dependency_key) or {}).get("kb_doc_id") or ""
-            ).strip()
-            if not target_doc_id:
-                raise ContentReleaseError(
-                    "clinical_method_kb_dependency_missing",
-                    detail=f"{item['asset_key']} 缺少目标知识资产 {dependency_key}",
-                )
-            kwargs = {
-                "binding_scope": str(dependency.get("binding_scope") or "specific_skill"),
-                "enabled": bool(dependency.get("enabled", True)),
-                "priority": int(dependency.get("priority") or 0),
-                "binding_role": str(dependency.get("binding_role") or "reference"),
-            }
-            try:
-                binding = bind_existing_doc(conn, skill_id, target_doc_id, **kwargs)
-            except ValueError as exc:
-                if not str(exc).startswith("already_bound:"):
-                    raise ContentReleaseError(
-                        "clinical_method_kb_binding_failed", detail=str(exc)
-                    ) from exc
-                binding = fetch_one(
-                    conn,
-                    """SELECT binding_id, binding_scope, enabled, priority, binding_role
-                       FROM skill_kb_bindings WHERE skill_id=%s AND doc_id=%s""",
-                    (skill_id, target_doc_id),
-                )
-                if not binding or any(
-                    binding.get(field) != expected
-                    for field, expected in kwargs.items()
-                ):
-                    raise ContentReleaseError(
-                        "clinical_method_kb_binding_conflict",
-                        detail=f"{item['asset_key']} 的目标知识绑定与发布包不一致",
-                    ) from exc
-            binding_refs.append(
-                {
-                    "asset_key": dependency_key,
-                    "source_doc_id": dependency.get("source_doc_id"),
-                    "target_doc_id": target_doc_id,
-                    "binding_id": binding.get("binding_id"),
-                    **kwargs,
-                }
-            )
-        refs["kb_binding_refs"] = binding_refs
-        item_update = conn.execute(
-            """UPDATE content_deployment_items
-               SET target_refs_json=%s,lease_until=NOW()+(%s * INTERVAL '1 second'),
-                   row_version=row_version+1,updated_at=%s
-               WHERE import_id=%s AND asset_type=%s AND asset_key=%s
-                 AND job_generation=%s AND job_id=%s""",
-            (
-                dumps_json(refs),
-                CONTENT_INSTALL_LEASE_SECONDS,
-                utc_now_iso(),
-                deployment_id,
-                item["asset_type"],
-                item["asset_key"],
-                generation,
-                owner_token,
-            ),
-        )
-        if item_update.rowcount != 1:
-            raise ContentReleaseError(
-                "content_install_owner_lost",
-                category="retryable",
-                detail="知识绑定结果属于已失效的 generation",
-            )
 
 
 def _materialize_workflow_v2(
@@ -1817,15 +1636,6 @@ def install_content_deployment(
                 refs = _materialize_general_skill(conn, deployment_id=deployment_id, item=item, asset=asset,
                     manifest=manifest, staging_root=staging_root, created_by=str(row.get("created_by") or "system"),
                     managed=managed, item_refs=item_refs)
-            elif not staged_refs and not unchanged and item["family"] == "clinical_method_bundle":
-                refs = _materialize_clinical_method(
-                    conn,
-                    deployment_id=deployment_id,
-                    item=item,
-                    asset=asset,
-                    staging_root=staging_root,
-                    created_by=str(row.get("created_by") or "system"),
-                )
             elif not staged_refs and not unchanged and item["family"] == "general_workflow_v2":
                 refs = _materialize_workflow_v2(
                     conn,
@@ -1888,13 +1698,6 @@ def install_content_deployment(
                 pending_kb.append((str(item["asset_key"]), str(refs["kb_doc_id"])))
             item_refs.append((item, refs))
             conn.commit()
-        _rebuild_clinical_method_kb_bindings(
-            conn,
-            deployment_id=deployment_id,
-            generation=generation,
-            owner_token=job_id,
-            item_refs=item_refs,
-        )
         _rebuild_general_skill_kb_bindings(conn, deployment_id=deployment_id, generation=generation, owner_token=job_id, item_refs=item_refs)
         final_update = conn.execute(
             """UPDATE skill_asset_imports
@@ -2490,36 +2293,6 @@ def validate_content_deployment_asset(
     try:
         if family == "general_skill":
             proof = _general_saved_run_proof(conn, item, refs, proof_run_id)
-        elif family == "clinical_method_bundle":
-            if not proof_run_id:
-                raise ContentReleaseError("clinical_full_sandbox_proof_required", category="remediation_required")
-            run = fetch_one(
-                conn,
-                """SELECT sandbox_run_id,skill_version_id,test_file_id,run_mode,passed,response_json,created_at
-                   FROM sandbox_runs WHERE sandbox_run_id=%s""",
-                (proof_run_id,),
-            )
-            if not run or str(run.get("skill_version_id") or "") != str(refs.get("skill_version_id") or ""):
-                raise ContentReleaseError("clinical_sandbox_proof_version_mismatch")
-            if str(run.get("run_mode") or "") != "full" or not bool(run.get("passed")):
-                raise ContentReleaseError("clinical_full_sandbox_proof_failed")
-            response = loads_json(run.get("response_json"), {}) or {}
-            if response.get("hard_blockers"):
-                raise ContentReleaseError("clinical_full_sandbox_proof_blocked")
-            from app.services.skill_normalizer.fake_sandbox_blocklist import (
-                sandbox_response_is_fake,
-            )
-
-            if sandbox_response_is_fake(response):
-                raise ContentReleaseError("clinical_full_sandbox_proof_fake")
-            proof = {
-                "kind": "clinical_full_sandbox",
-                "run_id": proof_run_id,
-                "skill_version_id": refs.get("skill_version_id"),
-                "test_file_id": run.get("test_file_id"),
-                "response_hash": sha256_uri(canonical_json_bytes(response)),
-                "validated_at": utc_now_iso(),
-            }
         elif family == "general_workflow_v2":
             if refs.get("install_stage") == "awaiting_single_publish":
                 raise ContentReleaseError("general_batch_prepare_required")
@@ -2899,7 +2672,7 @@ def _activate_content_deployment(conn: Any, deployment_id: str) -> dict[str, Any
         key=lambda item: 1 if item["family"] == "general_workflow_v2" else 0,
     )
     for item in ordered:
-        if item["family"] not in {"clinical_method_bundle", "general_workflow_v2", "general_skill"}:
+        if item["family"] not in {"general_workflow_v2", "general_skill"}:
             continue
         refs = loads_json(item.get("target_refs_json"), {}) or {}
         if refs.get("unchanged"):

@@ -53,7 +53,6 @@ const QUICK_LINK_ICONS = {
 };
 
 const ADMIN_SHORTCUTS = [
-  { label: "发布中心", href: "/releases", icon: Rocket },
   { label: "内容发布", href: "/skill-assets", icon: ArchiveRestore },
   { label: "运行审计", href: "/audits", icon: Activity },
 ];

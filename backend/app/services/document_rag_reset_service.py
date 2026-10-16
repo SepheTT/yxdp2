@@ -122,7 +122,6 @@ DEPENDENCY_REGISTRY: tuple[dict[str, Any], ...] = (
     _spec("files.rule_asset_sources", storage="postgres_fk", owner="rule_asset_sources", fields=("source_file_id",), target=("files", "file_id"), action="escrow_then_block_or_rebind", resolver="republished_rule_asset_or_escrow", restore_source="postgres_snapshot"),
     _spec("files.rule_asset_candidate_rows", storage="postgres_fk", owner="rule_asset_candidate_rows", fields=("source_file_id",), target=("files", "file_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("files.library_saved_artifacts", storage="postgres_fk", owner="library_saved_artifacts", fields=("file_id",), target=("files", "file_id"), action="classify_by_source_cohort", resolver="preserved_file_or_delete", restore_source="postgres_snapshot"),
-    _spec("files.sandbox_runs", storage="postgres_fk", owner="sandbox_runs", fields=("test_file_id",), target=("files", "file_id"), action="classify_by_source_cohort", resolver="preserved_file_or_delete", restore_source="postgres_snapshot"),
     _spec("files.skill_data_tables", storage="postgres_fk", owner="skill_data_tables", fields=("source_file_id",), target=("files", "file_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
     # Identity events follow their uploaded source; replacement pointers are
     # explicit source references, never patient-record or derived knowledge.

@@ -188,8 +188,6 @@ class TestEclPlumbing(unittest.TestCase):
                 side_effect=[item, {"package_id": "pkg-ecl"}],
             ), patch(
                 "app.services.local_skill_package_service.update_skill_package_materialization"
-            ), patch(
-                "app.services.local_skill_package_service._apply_portable_method_payload_to_version"
             ):
                 result = materialize_local_skill_package(
                     self.conn,

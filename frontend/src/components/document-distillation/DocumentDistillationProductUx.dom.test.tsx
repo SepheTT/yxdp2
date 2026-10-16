@@ -651,15 +651,16 @@ async function run() {
 
   // A single decision is taken in the inspector and writes the real action.
   await waitFor(() => assert.ok(within(inspector).getByText("当前查看 3/3（筛选结果）")));
+  // The secondary decisions survive this redesign.
+  assert.ok(within(inspector).getByLabelText(/^编辑后保留：/));
+  assert.ok(within(inspector).getByLabelText(/^稍后处理：/));
   const confirmsBeforeSingle = confirmCalls;
   fireEvent.click(review.getByLabelText("排除：第 3 条 避免突然停用抗癫痫药"));
   await waitFor(() => assert.equal(decisionRequests.length, 4));
   assert.deepEqual(decisionRequests[3].map((value) => value.action), ["reject"]);
   assert.equal(confirmCalls, confirmsBeforeSingle, "a single decision must not open a browser confirmation");
 
-  // The secondary decisions survive this redesign.
-  assert.ok(within(inspector).getByLabelText(/^编辑后保留：/));
-  assert.ok(within(inspector).getByLabelText(/^稍后处理：/));
+
 
   // N = A + R + S and P = M − N, from the server counters.
   await waitFor(() => assert.match(

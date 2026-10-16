@@ -86,7 +86,6 @@ def target_run_limits(target):
     if workflow.get('model_capacity'):
         return {**workflow['model_capacity'],'enforce_input':True}
     marker = (loads_json(row['inputs_json'], {}) or {}).get('_table_review', {})
-    frozen = marker.get('runtime_limits') if marker.get('kind') == 'ppi_table_review/v1' else frozen
     if isinstance(frozen, dict) and frozen.get('schema_version') == 'runtime-limits/v1':
         return frozen
     # Historical runs have no capacity snapshot; retain their original guards.
@@ -362,8 +361,7 @@ def table_completion(projection, marker):
             pending_scope=summary['pending_scope'],
             notice=f"已判断 {resolved}/{expected} 格；尚待范围判断 {summary['pending_scope']['objects']} 个对象、{summary['pending_scope']['rows']} 行")
     frozen = marker.get('runtime_limits') or {}
-    checks = (frozen.get('checks', []) if marker['kind']=='ppi_table_review/v1' else
-              [c for b in frozen.values() for c in b.get('checks', [])])
+    checks = [c for b in frozen.values() for c in b.get('checks', [])]
     rows = []
     for item in projection['items']:
         result = item.get('result') or {}
@@ -380,9 +378,7 @@ def table_completion(projection, marker):
                 (d.get('check_label'),d.get('check_key'))),None)
             if found is None and not checks and len(delivered)==1:
                 found=delivered[0]
-            if marker['kind']=='ppi_table_review/v1' and item.get('status')=='skipped' and item.get('execution_status')=='success':
-                state='done'; reason='宿主已确认无PPI，本项不适用'
-            elif found is None:
+            if found is None:
                 state='not_checked'
                 reason=item.get('safe_reason') or (stop_label(item.get('error_code')) if item.get('error_code') else '该检查项尚未交付结论')
             elif found.get('verdict')=='需人工' or found.get('gap_reasons'):

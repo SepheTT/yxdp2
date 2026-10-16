@@ -153,6 +153,6 @@ class SyntheticDocumentAcceptance(unittest.TestCase):
         material = prepare_table_prescriptions(FIXTURE.with_name('objects.csv'), file_id='synthetic-table',
             sheet='对象', header_rows=[1], data_start_row=2,
             column_mapping={'对象编号': 'A', '实体': 'B', '属性': 'C'},
-            mapping_version='user-table-coordinates/v1', generic=True, group_key_field='对象编号')
+            mapping_version='user-table-coordinates/v1', group_key_field='对象编号')
         self.assertEqual([o['row_indices'] for o in material['objects']], [[2, 3], [4]])
         self.assertEqual(material['objects'][0]['rows'][0]['fields']['实体'], '设备甲')

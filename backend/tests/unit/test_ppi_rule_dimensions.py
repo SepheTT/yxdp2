@@ -50,18 +50,6 @@ class PpiRuleDimensionGovernanceTests(unittest.TestCase):
         self.assertEqual(list(PPI_RULE_DIMENSIONS), coverage.get("active_runtime_dimensions"))
         self.assertEqual([], coverage.get("planned_runtime_dimensions"))
 
-    def test_runtime_yaml_rules_use_known_dimensions_and_rule_groups(self):
-        seen_dimensions: set[str] = set()
-        for path in sorted(RUNTIME_DATA_DIR.glob("ppi_*.yaml")):
-            payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-            for rule in payload.get("rules") or []:
-                dimension = str((rule or {}).get("dimension") or "")
-                rule_group = str((rule or {}).get("rule_group") or "")
-                seen_dimensions.add(dimension)
-                self.assertIn(dimension, PPI_RULE_DIMENSIONS, path.name)
-                self.assertEqual(RULE_GROUP_BY_DIMENSION[dimension], rule_group, path.name)
-
-        self.assertEqual(set(PPI_RULE_DIMENSIONS), seen_dimensions)
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ class BatchReviewUXTests(TestCase):
             self.assertEqual(view['mapping']['group_key_field'], None)
             self.assertEqual(list(view['duplicate_values']), ['A','B'])
             self.assertEqual(view['duplicate_values']['A'], [dict(value='SYN-002',rows=[3,4])])
-            self.assertNotIn('duplicate_values', inspect_table(path, generic=False))
+            self.assertEqual(inspect_table(path, generic=False)['duplicate_values'], view['duplicate_values'])
 
     def test_duplicate_hint_uses_merged_identifier_and_ignores_formula(self):
         with TemporaryDirectory() as tmp:
@@ -77,14 +77,3 @@ class BatchReviewUXTests(TestCase):
              patch('app.services.general_authoring_service.apply_general_workflow_v2_draft') as apply:
             self.assertEqual(materialize_table_batch_after_publish(None,skill_id='single',version_id='single-v'),{'skill_id':'transported'})
             apply.assert_not_called()
-
-    def test_legacy_ppi_workbook_matches_frozen_baseline(self):
-        from tests.unit.test_ppi_review_s5 import rows_fixture
-        from app.services.table_review_projection import project
-        book=load_workbook(BytesIO(workbook_bytes(project(rows_fixture()))))
-        try:
-            snapshot=[dict(name=s.title,rows=[[dict(value=c.value,type=c.data_type,link=c.hyperlink.target if c.hyperlink else None) for c in row] for row in s]) for s in book]
-            digest=hashlib.sha256(json.dumps(snapshot,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
-            self.assertEqual(digest,'83b532afa4baac5ced9b744f474183818a214738f624fd5afa1556a5b3c8c620')
-        finally:
-            book.close()

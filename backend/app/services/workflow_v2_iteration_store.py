@@ -8,33 +8,6 @@ from app.core.database import execute, fetch_all, fetch_one, dumps_json, loads_j
 MAX_TABLE_MODEL_RESPONSE_CHARS = 65536
 
 
-def save_table_model_response(conn, item, content):
-    """Persist before parsing/sanitizing; failed outputs live in their attempt.
-
-    The attempt CAS also contains late replies after cancellation. Never put a
-    diagnostic-only row in result_json: that column means canonical success.
-    """
-    content = content if isinstance(content, str) else ''
-    response = {'content': content[:MAX_TABLE_MODEL_RESPONSE_CHARS],
-                'original_chars': len(content), 'truncated': len(content) > MAX_TABLE_MODEL_RESPONSE_CHARS}
-    row = fetch_one(conn, '''SELECT attempts_json FROM workflow_v2_iteration_items
-        WHERE parent_run_id=%s AND iteration_node_id='review_prescriptions' AND item_index=%s
-        AND attempt=%s AND profile='ppi_table_review/v1' FOR UPDATE''',
-        (item['parent_run_id'], item['item_index'], item['attempt']))
-    if row is None:
-        return False  # a newer attempt already owns the row
-    history = loads_json(row['attempts_json'], [])
-    if not history or history[-1]['attempt'] != item['attempt']:
-        raise RuntimeError('workflow_table_attempt_conflict')
-    # Keep the original failed JSON. A syntax-only second call belongs to the
-    # same item attempt, never overwrites the judgement response.
-    field = 'format_repair_response' if 'model_response' in history[-1] else 'model_response'
-    history[-1][field] = response
-    execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
-        WHERE parent_run_id=%s AND iteration_node_id='review_prescriptions' AND item_index=%s AND attempt=%s''',
-        (dumps_json(history), item['parent_run_id'], item['item_index'], item['attempt']))
-    conn.commit()
-    return True
 
 
 def lock_key(run_id):
@@ -128,7 +101,7 @@ def index_projection(conn, parent_run_id):
                 if row['error_code'] else {})} for row in rows]
 
 
-def insert_table(conn, parent_run_id, index, prescription, *, profile='ppi_table_review/v1', iteration_node_id='review_prescriptions'):
+def insert_table(conn, parent_run_id, index, prescription, *, profile, iteration_node_id):
     now = utc_now_iso()
     execute(conn, '''INSERT INTO workflow_v2_iteration_items
         (parent_run_id,iteration_node_id,item_index,profile,item_key,frozen_input_json,
@@ -190,15 +163,6 @@ def update_table(conn, item, *, status, retry=False, quota_pause=False, result=N
     return row
 
 
-def table_projection(conn, parent_run_id):
-    rows = items(conn, parent_run_id)
-    values = [{'item_index': r['item_index'], 'item_key': r['item_key'], 'status': r['status'],
-             'attempt': r['attempt'], 'result': _without_model_response(loads_json(r['result_json'], None)),
-             'cost': loads_json(r['cost_json'], {}), 'total_cost': table_cost_total(r),
-             'attempts': [_without_model_response(h) for h in loads_json(r['attempts_json'], [])], 'error_code': r['error_code']}
-            for r in rows if r['profile'] == 'ppi_table_review/v1']
-    from app.services.evidence_miss_guards import annotate_projection
-    return annotate_projection(rows, values)[0]
 
 
 def _without_model_response(value):

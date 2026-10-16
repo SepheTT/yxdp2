@@ -18,7 +18,6 @@ CONTENT_CHECKSUMS_SCHEMA_VERSION = "yxdp2_content_checksums/v1"
 
 SUPPORTED_ASSET_FAMILIES = frozenset(
     {
-        "clinical_method_bundle",
         "general_workflow_v2",
         "general_skill",
         "uploaded_knowledge",

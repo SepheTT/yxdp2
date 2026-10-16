@@ -163,7 +163,6 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertIn("not a medical-correctness proof", by_id["search_skill_kb"]["caveat"])
         self.assertIn("tokenized result.json evidence only", by_id["evidence_token"]["caveat"])
         self.assertIn("production default status still requires", by_id["evidence_token"]["caveat"])
-        self.assertIn("production-backed PPI KB path", by_id["ppi_bundle_local_assets"]["caveat"])
 
     def test_runtime_files_doc_states_core_boundaries(self):
         text = (DOC_DIR / "RUNTIME_FILES.md").read_text(encoding="utf-8")
@@ -260,22 +259,6 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         ):
             self.assertNotIn(locked_field, author_controlled)
 
-    def test_chart_qc_authoring_family_is_not_ppi_deep_agent_pattern(self):
-        text = (DOC_DIR / "CHART_QC_AUTHORING.md").read_text(encoding="utf-8")
-        catalog = _load_capabilities()
-        capability = next(
-            item for item in catalog["capabilities"]
-            if item["id"] == "chart_qc_authoring_contract"
-        )
-
-        self.assertEqual(capability["status"], "runtime_supported_undemonstrated")
-        self.assertEqual(capability["recommendation"], "conditional")
-        self.assertIn("clinical_method_bundle", text)
-        self.assertIn("section_schema", text)
-        self.assertIn("facts_contract", text)
-        self.assertIn("report_template", text)
-        self.assertIn("not the recommended starting point", text)
-        self.assertIn("Do not start with `tool_runtime_tools: [\"search_skill_kb\"]`", text)
 
     def test_ecl_retirement_matrix_keeps_semantic_risks_out_of_harness_claims(self):
         matrix = _load_ecl_retirement_matrix()

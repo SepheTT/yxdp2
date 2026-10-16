@@ -26,7 +26,7 @@ SETUP_REQUIRED_STATUS = "setup_required"
 BLOCKED_STATUS = "blocked"
 UNSUPPORTED_STATUS = "unsupported"
 MAX_BATCH_READINESS_ITEMS = 100
-TENANT_SCOPED_EXPOSURE_ADAPTERS = {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
+TENANT_SCOPED_EXPOSURE_ADAPTERS = frozenset({"case_review_pdf"})
 
 
 class ExternalExposureReadinessError(Exception):
@@ -118,7 +118,7 @@ def resolve_external_exposure_readiness_batch(
                     "skill_id": str(row.get("skill_id") or ""),
                     "adapter_kind": adapter_kind,
                     "suggested_external_skill_id": str(response.get("suggested_external_skill_id") or ""),
-                    "kb_docs_required": _clinical_kb_docs_required(row, adapter_kind),
+                    "kb_docs_required": False,
                 }
             )
 
@@ -541,7 +541,7 @@ def _resolve_external_exposure_readiness_from_row(
                 f"{interface['label']} is not available in this deployment.",
             )
         )
-    profile_blocker = _interface_profile_blocker(row, adapter_kind)
+    profile_blocker = None
     if profile_blocker:
         status = UNSUPPORTED_STATUS
         blockers.append(profile_blocker)
@@ -549,7 +549,7 @@ def _resolve_external_exposure_readiness_from_row(
         status = BLOCKED_STATUS
         blockers.append(profile_blocker_from_drift)
 
-    kb_docs_required = _clinical_kb_docs_required(row, adapter_kind)
+    kb_docs_required = False
     base["kb_docs_required"] = kb_docs_required
 
     if tenant_id and implemented and not profile_blocker and not profile_blocker_from_drift:
@@ -564,18 +564,6 @@ def _resolve_external_exposure_readiness_from_row(
         if tenant_blockers:
             status = SETUP_REQUIRED_STATUS
             blockers.extend(tenant_blockers)
-        setup_options = (
-            _case_review_setup_options(
-                conn,
-                tenant_id=tenant_id,
-                skill_id=str(row.get("skill_id") or ""),
-                adapter_kind=adapter_kind,
-            )
-            if kb_docs_required
-            else None
-        )
-        if setup_options is not None:
-            base["setup_options"] = setup_options
 
     base["status"] = status
     base["blockers"] = blockers
@@ -1056,61 +1044,11 @@ def _derive_interface(contract: ExternalInterfaceV1) -> dict[str, Any] | None:
         and contract.result_shape == "case_review_report"
     ):
         return {"label": "Single PDF Case Review API", "adapter_kind": "case_review_pdf", "implemented": False}
-    if (
-        contract.domain_shape == "case_review"
-        and contract.accepts_files
-        and contract.files_required
-        and contract.file_count.min == 1
-        and contract.file_count.max == 1
-        and contract.result_shape == "table_batch_report"
-    ):
-        return {"label": "Clinical Table Batch API", "adapter_kind": "clinical_table_batch", "implemented": False}
-    if (
-        contract.domain_shape == "case_review"
-        and contract.accepts_text
-        and not contract.accepts_files
-        and not contract.files_required
-        and contract.file_count.min == 0
-        and contract.file_count.max == 0
-        and contract.result_shape == "record_findings"
-    ):
-        return {"label": "Clinical Prescription JSON Review API", "adapter_kind": "clinical_prescription_review", "implemented": False}
     return None
 
 
-def _interface_profile_blocker(row: dict[str, Any], adapter_kind: str) -> dict[str, str] | None:
-    if adapter_kind not in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}:
-        return None
-    execution_profile = str(row.get("execution_profile") or "").strip().lower()
-    if execution_profile != "medical_strict":
-        return _blocker(
-            "EXECUTION_PROFILE_MISMATCH",
-            "Clinical external APIs require a medical_strict skill.",
-        )
-    if adapter_kind == "clinical_table_batch":
-        runtime_adapter = str(row.get("runtime_adapter") or "").strip()
-        if runtime_adapter != "clinical_table_batch":
-            return _blocker(
-                "RUNTIME_ADAPTER_MISMATCH",
-                "Clinical Table Batch API requires a clinical_table_batch runtime adapter.",
-            )
-    if adapter_kind == "clinical_prescription_review":
-        runtime_adapter = str(row.get("runtime_adapter") or "").strip()
-        if runtime_adapter != "clinical_prescription_json":
-            return _blocker(
-                "RUNTIME_ADAPTER_MISMATCH",
-                "Clinical Prescription JSON Review API requires a clinical_prescription_json runtime adapter.",
-            )
-    return None
 
 
-def _clinical_kb_docs_required(row: dict[str, Any], adapter_kind: str) -> bool:
-    if adapter_kind != "case_review_pdf":
-        return adapter_kind in {"clinical_table_batch", "clinical_prescription_review"}
-    launch_contract = _loads_json(row.get("launch_contract_json"), {})
-    if isinstance(launch_contract, dict) and launch_contract.get("needs_kb_docs") is False:
-        return False
-    return True
 
 
 def _suggested_file_policy(contract: ExternalInterfaceV1) -> dict[str, Any] | None:
@@ -1157,13 +1095,6 @@ def _tenant_setup_blockers(
                 )
             )
 
-    if adapter_kind in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"} and kb_docs_required:
-        blocker = _blocker(
-            "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
-            "Configure a tenant KB allowlist before creating this clinical exposure.",
-        )
-        blocker["setup_fields"] = ["kb_doc_ids"]
-        blockers.append(blocker)
 
     if suggested_external_skill_id:
         collision = fetch_one(
@@ -1188,30 +1119,6 @@ def _tenant_setup_blockers(
     return blockers
 
 
-def _case_review_setup_options(
-    conn: Any,
-    *,
-    tenant_id: str,
-    skill_id: str,
-    adapter_kind: str,
-) -> dict[str, Any] | None:
-    if adapter_kind not in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"} or not tenant_id or not skill_id:
-        return None
-    facade_user_id = facade_user_id_for_tenant(tenant_id)
-    try:
-        user = validate_facade_user(conn, facade_user_id)
-    except ValueError:
-        return {"kb_doc_ids": []}
-    if not user.get("is_active"):
-        return {"kb_doc_ids": []}
-    return {
-        "kb_doc_ids": library_access_service.resolve_readable_reference_doc_options_for_skill(
-            conn,
-            user_id=facade_user_id,
-            is_admin=False,
-            skill_id=skill_id,
-        )
-    }
 
 
 def _tenant_setup_blockers_batch(
@@ -1268,17 +1175,6 @@ def _tenant_setup_blockers_batch(
                     )
                 )
 
-    for descriptor in descriptors:
-        if (
-            descriptor.get("adapter_kind") in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
-            and descriptor.get("kb_docs_required", True)
-        ):
-            blocker = _blocker(
-                "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
-                "Configure a tenant KB allowlist before creating this clinical exposure.",
-            )
-            blocker["setup_fields"] = ["kb_doc_ids"]
-            blockers_by_index[int(descriptor["index"])].append(blocker)
 
     suggested_ids = sorted(
         {

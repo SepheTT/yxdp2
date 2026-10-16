@@ -27,7 +27,7 @@ console.log('Completion DOM: three budget stop reasons passed');
 
 const excluded:CheckItemsReportValue={...report,overall_verdict:'本技能无范围内对象',completion:{...report.completion,status:'complete',resolved_pairs:1,model_submitted_pairs:0,host_scope_pairs:1,scope_checked_pairs:1,assessed_pairs:0},object_scope:{mode:'scope_first/v1',excluded_objects:1,decisions:[{object_id:'o',decision:'out_of_scope',scope_quote:'明确排除家具',reason:'属于家具',check_ids:['c'],items:[{...report.items[0],origin:'host_scope',basis:report.items[0].basis}]}]}};
 const scopeHtml=renderToStaticMarkup(<CheckItemsReport report={excluded}/>);
-assert.match(scopeHtml,/范围外对象清单/);assert.match(scopeHtml,/本技能无范围内对象/);assert.match(scopeHtml,/范围已核对 1 项/);assert.match(scopeHtml,/检查已执行 0 项/);assert.match(scopeHtml,/用户范围条款：明确排除家具/);assert.match(scopeHtml,/覆盖检查项：c/);assert.doesNotMatch(scopeHtml,/总体结论：合理/);
+assert.match(scopeHtml,/范围核对汇总/);assert.match(scopeHtml,/范围外对象 1 个/);assert.match(scopeHtml,/本技能无范围内对象/);assert.match(scopeHtml,/范围已核对 1 项/);assert.match(scopeHtml,/检查已执行 0 项/);assert.doesNotMatch(scopeHtml,/用户范围条款|覆盖检查项/);assert.doesNotMatch(scopeHtml,/总体结论：合理/);
 console.log('Scope-first exclusion list, separate counters and all-excluded label passed');
 
 const ruleReport:CheckItemsReportValue={...report,coverage_snapshot:{local_rule_snapshot:{}},items:[{...report.items[0],basis_status:{object_original:'verified',reference_original:'not_found',local_rule_original:'verified'},basis:[...report.items[0].basis,{source_ref:'rule-r',excerpt:'测试用本院规定',quote:'测试用本院规定',role:'local_rule_original',rule_id:'TEST-R1',skill_version_id:'rule-version'},{source_ref:'guide-r',excerpt:'合成指南',quote:'合成指南',role:'reference_original',page_no:4}]}]};
@@ -37,3 +37,16 @@ assert.match(ruleHtml,/TEST-R1 · 技能版本 rule-version/);assert.match(ruleH
 const ruleBlock=ruleHtml.slice(ruleHtml.indexOf('本院规则原文'),ruleHtml.indexOf('</div>',ruleHtml.indexOf('本院规则原文')));
 assert.doesNotMatch(ruleBlock,/第.*页|page=|查看补充原文|下载原文件/);
 console.log('Local rule roles, version, rule id and no fabricated PDF location passed');
+
+// Rendering filters presentation only; the persisted coverage denominator stays complete.
+const mixed: CheckItemsReportValue = {...report, completion: {...report.completion, expected_pairs:6,
+ counts:{issue:1,manual_required:1,not_checked:1,no_concern:1,not_applicable:1,out_of_scope:1}},
+ items: (['no_concern','not_applicable','out_of_scope','not_checked','manual_required','issue'] as const).map(code =>
+ ({...report.items[0],check_id:code,object_name:`对象_${code}`,conclusion_code:code}))};
+const mixedHtml=renderToStaticMarkup(<PatientRecordReport report={mixed}/>);
+for (const code of ['no_concern','not_applicable','out_of_scope']) assert.ok(!mixedHtml.includes(`对象_${code}`));
+for (const label of ['未见可疑 1 项','不适用 1 项','范围外 1 项','问题提示 1 项','需人工 1 项','没查成 1 项']) assert.ok(mixedHtml.includes(label));
+assert.ok(mixedHtml.indexOf('对象_issue') < mixedHtml.indexOf('对象_manual_required'));
+assert.ok(mixedHtml.indexOf('对象_manual_required') < mixedHtml.indexOf('对象_not_checked'));
+assert.equal(mixed.items.length,6);assert.equal(mixed.completion.expected_pairs,6);
+console.log('CheckItemsReport issues first, normal counts only, coverage preserved: passed');

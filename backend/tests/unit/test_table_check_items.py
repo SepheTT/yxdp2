@@ -12,7 +12,7 @@ from app.services.check_items_contract import (
     LABELS, TABLE_MARKER, COLUMNS, declaration, bind_table_input, table_host_input, ItemIdentityError, validate_saved)
 from app.services.structured_table_result_service import TableRowAccumulator
 from app.services.tool_loop_budget import ToolLoopBudget
-from app.services.skill_brief import table_check_declaration
+from tests.support.retired_check_items_fixture import table_check_declaration
 from app.services.common_result_exit_service import submit_result, verify_submission, adopt_child_result
 from app.services import user_table_review as table
 from app.services.table_review_export_service import workbook_bytes
@@ -391,7 +391,7 @@ class TableItemsAuthoringPG(unittest.TestCase):
     connection=creation_fixture.AuthoringGapsPG.connection
     setUp=creation_fixture.AuthoringGapsPG.setUp
 
-    # Legacy check_items path, kept for CHECK_RUNNER_AUTHORING=0; the scoped path is covered in test_authoring_check_scope.
+    # With the checker disabled, table authoring produces the current text contract.
     @patch.dict(os.environ, {'CHECK_RUNNER_AUTHORING': '0'})
     def test_one_line_two_semantic_checks_review_edit_confirm_and_save(self):
         import uuid
@@ -424,14 +424,16 @@ class TableItemsAuthoringPG(unittest.TestCase):
             self.assertNotEqual(edited['brief']['content_hash'],reviewed['brief']['content_hash'])
             generated=confirm(edited)
             self.assertEqual(generated['revision'],1,generated.get('turn_validation'))
-            self.assertEqual(self.store.get_session(user_id=self.user,session_id=session['session_id'])['current_valid_snapshot']['skill_spec']['output_schema']['result_contract']['checks'],checks)
+            contract = self.store.get_session(user_id=self.user,session_id=session['session_id'])['current_valid_snapshot']['skill_spec']['output_schema']['result_contract']
+            self.assertEqual(contract['kind'], 'text')
+            self.assertNotIn('schema_version', contract)
             self.model.call_structured_exact.assert_called_once()
             applied=sessions.apply_session(conn,session_id=session['session_id'],expected_revision=1,
                 apply_request_id=uuid.uuid4().hex,brief_review_hash=generated['coverage']['candidate_hash'],
                 user_id=self.user,is_admin=True,store=self.store)
             saved=conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(applied['apply_result']['skill_version_id'],)).fetchone()
-            cfg=json.loads(saved['skill_config_json']);self.assertEqual(cfg['table_review_contract'],TABLE_MARKER)
-            self.assertEqual(json.loads(saved['output_schema_json'])['result_contract']['checks'],checks)
+            cfg=json.loads(saved['skill_config_json']);self.assertNotIn('table_review_contract', cfg)
+            self.assertEqual(json.loads(saved['output_schema_json'])['result_contract']['kind'], 'text')
             self.assertFalse(saved['is_published'])
 
     def test_creation_invented_requirement_quote_is_rejected_before_card_write(self):
@@ -451,8 +453,8 @@ class TableItemsFrontend(unittest.TestCase):
         deps=Path(os.environ.get('FRONTEND_TEST_NODE_MODULES') or frontend/'node_modules')
         env=dict(os.environ,NODE_PATH=str(deps))
         runner=deps/'.bin'/'tsx'
-        for script in ('skill-run/TableCheckItems.dom.test.tsx','skill-run/PatientRecordReport.items.dom.test.tsx',
+        for script in ('skill-run/PatientRecordReport.items.dom.test.tsx',
                        'skill-run/UserTableReview.dom.test.tsx','skill-studio/authoring/SkillBrief.dom.test.tsx'):
-            result=subprocess.run([str(runner),'src/components/'+script],cwd=frontend,env=env,
+            result=subprocess.run(['node','--import','tsx','src/components/'+script],cwd=frontend,env=env,
                 capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)

@@ -57,7 +57,6 @@ function resultDetail(detail: SavedVersionPreviewDetail): SkillRunDetail {
     knowledge_grounding: detail.knowledge_grounding, warnings: detail.warnings,
     analysis_result: detail.output || detail.output_object || detail.artifacts.length ? {
       output: detail.output, output_object: detail.output_object, artifacts: detail.artifacts,
-      // Only a real encounter report uses the patient-record renderer; check_items/v1 is recognised by its own
       // schema, and plain material runs may still carry an evidence object that must render as normal output.
       ...(isEncounterReport(detail.output_object) ? { patient_record_report: {} } : {}),
     } : null };

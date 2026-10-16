@@ -102,9 +102,9 @@ class FormCompilePGTests(unittest.TestCase):
         result = self.generate(draft, prepared)
         row = self.row(result)
         contract = json.loads(row['output_schema_json'])['result_contract']
-        self.assertEqual(contract['schema_version'], 'check_items/v1')
-        self.assertEqual(contract['checks'][0]['no_concern_basis_roles'], ['object_original', 'reference_original'])
-        self.assertEqual(json.loads(row['skill_config_json'])['table_review_contract'], 'frozen_table_items_v1')
+        self.assertEqual(contract['kind'], 'text')
+        self.assertNotIn('schema_version', contract)
+        self.assertNotIn('table_review_contract', json.loads(row['skill_config_json']))
         self.assertIn('table_batch_intent', json.loads(row['authoring_meta_json']))
         # Publish only inside the isolated test schema through the unchanged gate.
         from app.services.authoring_table_batch_service import materialize_table_batch_after_publish

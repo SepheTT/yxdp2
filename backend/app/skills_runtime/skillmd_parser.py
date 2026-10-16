@@ -31,7 +31,6 @@ class SkillMdParseResult:
     full_content: str                   # complete original text (for storage)
     overrides: dict[str, Any]           # mapped parameters for create_skill_from_markdown
     is_pharma_skill: bool
-    pipeline: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -54,7 +53,7 @@ def parse_skill_md(raw: str) -> SkillMdParseResult:
 
     Profile inference:
       1. Explicit execution_profile / pharma-profile → use it
-      2. Any pharma-* field or review_type present   → medical_strict
+      2. Metadata never selects a legacy execution engine.
       3. Everything else                             → general_flexible
     """
     frontmatter, body = _split_frontmatter(raw)
@@ -106,20 +105,8 @@ def parse_skill_md(raw: str) -> SkillMdParseResult:
         if value:
             overrides[key] = value
 
-    pipeline = _normalize_pipeline(frontmatter.get("pipeline"))
-    if pipeline:
-        skill_config = dict(overrides.get("skill_config") or {})
-        skill_config["pipeline"] = pipeline
-        effective_capability = capability_type or _str_field(frontmatter, "capability")
-        if effective_capability:
-            from app.skills_runtime.pipeline_plan import compile_pipeline_plan, pipeline_plan_to_dict
-
-            plan = compile_pipeline_plan(pipeline, capability_type=effective_capability)
-            skill_config["pipeline_plan"] = pipeline_plan_to_dict(plan)
-            skill_config["pipeline_plan_status"] = "valid" if plan.is_valid else "invalid"
-            warnings.extend(plan.errors)
-            warnings.extend(plan.warnings)
-        overrides["skill_config"] = skill_config
+    if frontmatter.get("pipeline"):
+        raise ValueError("declarative pipeline is no longer supported; use general_workflow_v2")
 
     # Review type
     review_type = (
@@ -163,7 +150,6 @@ def parse_skill_md(raw: str) -> SkillMdParseResult:
         full_content=raw,
         overrides=overrides,
         is_pharma_skill=is_pharma,
-        pipeline=pipeline,
         warnings=warnings,
     )
 
@@ -192,75 +178,13 @@ def _str_field(meta: dict, key: str) -> str:
     return str(val).strip()
 
 
-def _normalize_pipeline(raw: Any) -> list[dict[str, Any]]:
-    if not isinstance(raw, list):
-        return []
-    normalized: list[dict[str, Any]] = []
-    for index, item in enumerate(raw):
-        if isinstance(item, str):
-            step = item.strip()
-            config: dict[str, Any] = {}
-        elif isinstance(item, dict):
-            if "step" in item:
-                step = str(item.get("step") or "").strip()
-                config = {
-                    str(key): value
-                    for key, value in item.items()
-                    if str(key) not in {"step", "name"}
-                }
-            elif len(item) == 1:
-                step, value = next(iter(item.items()))
-                step = str(step or "").strip()
-                config = value if isinstance(value, dict) else {"value": value}
-            else:
-                step = str(item.get("name") or "").strip()
-                config = {
-                    str(key): value
-                    for key, value in item.items()
-                    if str(key) != "name"
-                }
-        else:
-            continue
-        if not step:
-            continue
-        normalized.append(
-            {
-                "step": step[:120],
-                "sequence_no": index,
-                "config": config,
-            }
-        )
-    return normalized
 
 
 def _infer_profile(frontmatter: dict) -> tuple[bool, str]:
-    """Infer (is_pharma_skill, execution_profile) from frontmatter.
-
-    Rules:
-      1. Explicit execution_profile / pharma-profile → use it
-      2. Any pharma-* prefixed field or review_type → medical_strict
-      3. Otherwise → general_flexible
-    """
-    # Rule 1: explicit profile
-    explicit = (
-        _str_field(frontmatter, "execution_profile")
-        or _str_field(frontmatter, "pharma-profile")
-    )
-    if explicit:
-        return explicit == "medical_strict", explicit
-
-    # Rule 2: pharma-* fields or review_type
-    has_pharma = any(
-        str(key).startswith(prefix)
-        for key in frontmatter
-        for prefix in _PHARMA_FIELD_PREFIXES
-    )
-    has_review_type = bool(frontmatter.get("review_type"))
-
-    if has_pharma or has_review_type:
-        return True, "medical_strict"
-
-    # Rule 3: default to general_flexible
+    """Only explicit current profiles are accepted; metadata cannot select an engine."""
+    explicit = _str_field(frontmatter, "execution_profile") or _str_field(frontmatter, "pharma-profile")
+    if explicit and explicit != "general_flexible":
+        raise ValueError("unsupported execution_profile")
     return False, "general_flexible"
 
 

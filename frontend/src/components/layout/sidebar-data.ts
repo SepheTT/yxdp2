@@ -70,7 +70,6 @@ export const SKILL_STUDIO_ITEM = capabilityItem('agent_admin.studio', Layers)
 
 export const MEMBER_SKILL_STUDIO_ITEM = capabilityItem('agent_admin.ai_create', Layers)
 
-export const CAPABILITY_MATRIX_ITEM = capabilityItem('agent_admin.capability_matrix', Boxes)
 export const AGENT_EXPOSURE_ITEM = capabilityItem('agent_admin.exposure', Search)
 
 // ─── Admin-only items ─────────────────────────────────────────────
@@ -103,9 +102,7 @@ export const ADMIN_ITEMS = [
   capabilityItem('agent_admin.skills', BarChart3),
   capabilityItem('agent_admin.assets', ArchiveRestore),
   AGENT_EXPOSURE_ITEM,
-  CAPABILITY_MATRIX_ITEM,
   capabilityItem('agent_admin.market', Briefcase),
-  capabilityItem('agent_admin.releases', PackageCheck),
   capabilityItem('agent_admin.sandbox_settings', Settings),
   capabilityItem('knowledge_admin.kb', BookOpen),
   RULE_ASSETS_ITEM,
@@ -118,10 +115,8 @@ export const ADMIN_ITEMS = [
   capabilityItem('platform.nanobot', Bot),
 ]
 
-export function getVisibleAdminItems(flags: { productRegistryEnabled?: boolean }) {
-  return ADMIN_ITEMS.filter((item) => (
-    item.url !== CAPABILITY_MATRIX_ITEM.url || flags.productRegistryEnabled === true
-  ))
+export function getVisibleAdminItems(_flags: { productRegistryEnabled?: boolean }) {
+  return ADMIN_ITEMS
 }
 
 // ─── Member+ management items (visible to member and admin, not viewer) ──

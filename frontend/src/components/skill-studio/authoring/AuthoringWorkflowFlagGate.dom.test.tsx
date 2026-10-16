@@ -147,7 +147,7 @@ async function mount() {
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root.render(React.createElement(CapabilityAuthoringShell, { onChooseClinical: () => undefined }));
+    root.render(React.createElement(CapabilityAuthoringShell, {}));
   });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 }
@@ -188,7 +188,7 @@ test("[off] the multi-step entry is gone and the writing surface stays available
   assert.equal(container.querySelector('[data-testid="authoring-create-workflow-card"]') === null, true, "the flow card must not render");
   assert.equal(text().includes("创建 Workflow"), false, "no flow entry, not even a disabled one");
   assert.match(text(), /写下你的需求/, "the writing surface stays available");
-  assert.match(text(), /旧的临床结构化创建入口/, "the old admin entry is explicitly labelled");
+  assert.doesNotMatch(text(), /旧的临床结构化创建入口/, "retired entry must be absent");
   assert.equal(container.querySelector('[data-testid="authoring-workflow-unavailable"]') !== null, true, "the plain reason is shown instead");
   assert.match(text(), new RegExp(WORKFLOW_ENTRY_DISABLED_TEXT.slice(0, 12)));
 });

@@ -10,10 +10,10 @@ import {
   matchProductCapability,
 } from "./product-capabilities";
 
-assert.equal(matchProductCapability("/releases")?.id, "agent_admin.releases");
+assert.equal(matchProductCapability("/releases"), undefined);
 assert.equal(matchProductCapability("/chat/session-1")?.id, "agents.chat_session");
 assert.equal(matchProductCapability("/skills/skill-1/run")?.id, "agents.skill_run");
-assert.equal(matchProductCapability("/skills/type-registry")?.id, "agent_admin.type_registry");
+assert.notEqual(matchProductCapability("/skills/type-registry")?.id, "agent_admin.type_registry");
 assert.equal(matchProductCapability("/agents/skill-1")?.id, "agents.detail");
 assert.equal(matchProductCapability("/skill-studio/import")?.id, "agent_admin.import");
 
@@ -65,7 +65,6 @@ for (const route of [
   "/skill-assets",
   "/skill-platform/capabilities",
   "/admin-market",
-  "/releases",
   "/sandbox",
   "/kb",
   "/kb-submissions",
@@ -80,13 +79,9 @@ for (const [id, surface] of [
   ["agent_admin.skills", "header"],
   ["agent_admin.exposure", "header"],
   ["agent_admin.studio", "header"],
-  ["agent_admin.prompt", "contextual"],
   ["agent_admin.flow", "contextual"],
-  ["agent_admin.chart", "contextual"],
   ["agent_admin.assets", "header"],
-  ["agent_admin.capability_matrix", "header"],
   ["agent_admin.market", "header"],
-  ["agent_admin.releases", "header"],
   ["agent_admin.sandbox_settings", "management_directory"],
   ["knowledge.rule_assets", "header"],
   ["knowledge.submissions", "header"],
@@ -109,10 +104,7 @@ for (const id of [
 ]) {
   assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === id)?.featureFlag, undefined, `${id} must stay unflagged`);
 }
-assert.equal(
-  PRODUCT_CAPABILITIES.find((entry) => entry.id === "agent_admin.capability_matrix")?.featureFlag,
-  "product_registry_v1",
-);
+assert.equal(PRODUCT_CAPABILITIES.some((entry) => entry.id === "agent_admin.capability_matrix"), false);
 assert.equal(getManagementCapabilities(member).some((entry) => entry.route === "/skill-platform/capabilities"), false);
 assert.deepEqual(
   PRODUCT_CAPABILITIES.filter((entry) => entry.showInPrimaryNav).map((entry) => entry.route).sort(),

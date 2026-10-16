@@ -179,40 +179,25 @@ class TrialGatePG(unittest.TestCase):
             self.assertEqual(self.ready(conn).kind,'general_skip')
             self.assertTrue(self.ready(conn).approved)
 
-    def test_restore_requires_valid_trial_and_seed_has_no_trial_proof(self):
-        from app.services.skill_lifecycle_service import restore_skill
-        from app.services.bootstrap import _ensure_sample_skill
-        with self.connection() as conn:
-            conn.execute("UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s",(self.svid,))
-            conn.execute("UPDATE skills SET status='archived',archived_at='fixture' WHERE skill_id=%s",(self.sid,))
-            with self.assertRaisesRegex(ValueError,'encounter_trial_run_required'):
-                restore_skill(conn,self.sid)
-            self.chain(conn)
-            self.assertEqual(restore_skill(conn,self.sid)['status'],'published')
-        with self.assertRaisesRegex(ValueError,'encounter_trial_run_required'):
-            _ensure_sample_skill(None,now='fixture',skill_code='fixture',skill_name='fixture',
-                skill_category='general',applicable_review_type='general',skill_scope='general',
-                capability_type='general',execution_profile='general_flexible',clinical_intent='',logic_notes='',
-                input_schema={'fields':[{'key':'record','type':'encounter','required':True}]},
-                output_schema={},skill_config={},compiled_dsl={})
 
-    def test_actual_verified_import_activation_requires_local_trial_chain(self):
-        from app.services import skill_asset_import_service as imports
+
+    def test_package_provenance_cannot_bypass_local_trial_chain(self):
         from app.services.skill_package_service import create_skill_package
         from app.services.general_task_service import build_skill_version_snapshot
         with self.connection() as conn:
-            package_id=create_skill_package(conn,owner_user_id=self.owner,source_type='fixture')
-            contract=skills._refresh_launch_contract_for_publish({'execution_profile':'general_flexible'},self.version)
+            package_id = create_skill_package(conn, owner_user_id=self.owner, source_type='local_upload')
+            contract = skills._refresh_launch_contract_for_publish({'execution_profile': 'general_flexible'}, self.version)
             conn.execute('UPDATE skill_versions SET package_id=%s,source_type=%s,launch_contract_json=%s WHERE skill_version_id=%s',
-                (package_id,imports.SKILL_ASSET_IMPORT_SOURCE_CHANNEL,dumps_json(contract),self.svid))
-            version=fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(self.svid,))
+                (package_id, 'local_upload', dumps_json(contract), self.svid))
+            version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (self.svid,))
             conn.execute('UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
-                (dumps_json(build_skill_version_snapshot(version)),self.run_id))
-            receipt={'status':'installed','result_json':dumps_json({'skills':[{'skill_id':self.sid,'skill_version_id':self.svid}]})}
-            with patch.object(imports,'_load_import_row',return_value=receipt), \
-                 patch.object(imports,'_run_deep_agent_preflight',return_value=('ready',None)):
-                with self.assertRaisesRegex(imports.SkillAssetImportError,'encounter_trial_run_required'):
-                    imports.activate_verified_package_version(conn,import_id='fixture',skill_id=self.sid,version_id=self.svid)
+                (dumps_json(build_skill_version_snapshot(version)), self.run_id))
+            with patch.object(skills, '_run_external_interface_profile_publish_hook', return_value=None):
+                with self.assertRaisesRegex(ValueError, 'encounter_trial_run_required'):
+                    skills.publish_version(conn, self.sid, self.svid, None, user_id=self.other, is_admin=True)
+                self.assertEqual(fetch_one(conn, 'SELECT is_published FROM skill_versions WHERE skill_version_id=%s',
+                    (self.svid,))['is_published'], 0)
                 self.chain(conn)
-                imports.activate_verified_package_version(conn,import_id='fixture',skill_id=self.sid,version_id=self.svid,activated_by=self.other)
-            self.assertEqual(fetch_one(conn,'SELECT is_published FROM skill_versions WHERE skill_version_id=%s',(self.svid,))['is_published'],1)
+                skills.publish_version(conn, self.sid, self.svid, None, user_id=self.other, is_admin=True)
+            self.assertEqual(fetch_one(conn, 'SELECT is_published FROM skill_versions WHERE skill_version_id=%s',
+                (self.svid,))['is_published'], 1)

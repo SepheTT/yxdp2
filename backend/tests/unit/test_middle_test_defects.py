@@ -63,16 +63,6 @@ class GraphConfigTests(unittest.TestCase):
         result = graph.compile().invoke({'run_id': 'offline', 'llm_config_version': 42})
         self.assertEqual(seen, [42, 42]); self.assertEqual(result['llm_config_version'], 42)
 
-    def test_workflow_inputs_and_writes_are_declared(self):
-        for name in ('app/graph/workflow.py', 'app/services/review_service.py'):
-            tree = ast.parse((ROOT / 'backend' / name).read_text())
-            keys = set()
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'GraphState':
-                    keys.update(k.arg for k in node.keywords)
-                if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == 'state' and isinstance(node.ctx, ast.Store) and isinstance(node.slice, ast.Constant):
-                    keys.add(node.slice.value)
-            self.assertFalse(keys - GraphState.__annotations__.keys())
 
 
 class RouteSeedTests(unittest.TestCase):

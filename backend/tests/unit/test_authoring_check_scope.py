@@ -1,3 +1,4 @@
+from tests.support.retired_check_items_fixture import table_check_declaration
 """Scoped authoring contracts using synthetic requirements and offline owners."""
 from copy import deepcopy
 import json
@@ -84,8 +85,8 @@ class AuthoringCheckScopeTests(unittest.TestCase):
         ResultContract.model_validate(contract, context={'check_runner': {'version': 1}})
         for marker in (None, {'version': True}, {'version': 2}, {'version': 1, 'extra': 1}):
             with self.assertRaises(ValueError): ResultContract.model_validate(contract, context={'check_runner': marker})
-        old = brief.table_check_declaration([check()])
-        self.assertEqual(ResultContract.model_validate(old).model_dump()['checks'], old['checks'])
+        old = table_check_declaration([check()])
+        ResultContract.model_validate(old)
         for field, value in [('scope_id', 'scope_1'), ('tools', []), ('no_concern_requires_basis', True)]:
             bad = deepcopy(old); bad['checks'][0][field] = value
             with self.assertRaises(ValueError): ResultContract.model_validate(bad)
@@ -155,8 +156,8 @@ class AuthoringCheckScopeTests(unittest.TestCase):
         tampered = deepcopy(candidate); tampered['skill_spec']['output_schema']['result_contract']['scopes'][0]['text'] = '其他'
         self.assertIn('brief_check_items_changed', brief.choice_errors(frozen, tampered))
         old = deepcopy(candidate); old['skill_spec'].pop('check_runner')
-        old['skill_spec']['output_schema']['result_contract'] = brief.table_check_declaration([check()])
-        self.assertEqual(brief.choice_errors(frozen, old), [])
+        old['skill_spec']['output_schema']['result_contract'] = table_check_declaration([check()])
+        self.assertIn('brief_result_not_connected', brief.choice_errors(frozen, old))
 
     def test_organizer_uses_registry_and_rejects_fabricated_quote(self):
         from app.services.check_runner.tools import REGISTRY
@@ -215,5 +216,6 @@ class AuthoringCheckScopeFlagOffTests(unittest.TestCase):
         spec = candidate['skill_spec']
         self.assertNotIn('check_runner', spec)
         contract = spec['output_schema']['result_contract']
-        self.assertEqual((contract['schema_version'], contract['kind']), ('check_items/v1', 'table_review_report'))
-        self.assertFalse(any(k in c for c in contract['checks'] for k in ('scope_id', 'scope_text', 'tools')))
+        self.assertEqual(contract['kind'], 'text')
+        self.assertNotIn('schema_version', contract)
+        self.assertNotIn('checks', contract)

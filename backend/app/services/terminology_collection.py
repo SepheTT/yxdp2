@@ -353,13 +353,23 @@ def _table_file(conn, file_id, user):
     return row
 
 
+
+
+def _frozen_table_rows(conn, run_id, *, lock=False):
+    from app.services.user_table_review import PROFILE, ITERATION_ID
+    return fetch_all(conn, """SELECT frozen_input_json FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND profile=%s AND iteration_node_id=%s ORDER BY item_index"""
+        + (' FOR SHARE' if lock else ''), (run_id, PROFILE, ITERATION_ID))
+
+
 def scan_table(conn, inv, request, user):
+    from app.services.user_table_review import PROFILE
     run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (request['table_run_id'],))
     if not run or not (user.is_admin or run['user_id'] == user.user_id):
         raise HTTPException(404, 'TERMINOLOGY_TABLE_RUN_NOT_FOUND')
     inv.coverage['requested_table_runs'] += 1
     marker = decode(run['inputs_json'], {}).get('_table_review')
-    if not marker:
+    if not marker or marker.get('kind') != PROFILE:
         inv.gap('table_material_not_frozen', {'run_id': run['run_id']}); return
     file_id = marker['inputs']['file']
     f = _table_file(conn, file_id, user)
@@ -367,27 +377,29 @@ def scan_table(conn, inv, request, user):
     try:
         if file_hash(f['stored_path']) != f['file_sha256']: raise ValueError()
     except (OSError, ValueError, TypeError): inv.gap('table_source_file_corrupt', ref); return
-    # Excel has no patient-record identity chain: public / unknown-source only.
     snapshot = vocabulary.current_public(conn)
     context = dict(owner_id=f['owner_user_id'] or f['uploaded_by'], scope_id='unknown-source', snapshot=snapshot)
-    rows = fetch_all(conn, """SELECT frozen_input_json FROM workflow_v2_iteration_items
-        WHERE parent_run_id=%s AND profile='ppi_table_review/v1' ORDER BY item_index""", (run['run_id'],))
+    rows = _frozen_table_rows(conn, run['run_id'])
     if len(rows) != marker['item_count']: inv.gap('table_frozen_items_missing', ref)
     frozen_hash = vocabulary.content_hash([decode(r['frozen_input_json'], {}) for r in rows])
     inv.bindings.append(dict(kind='table_material', run_id=run['run_id'], file_id=file_id,
-                             file_hash=f['file_sha256'], frozen_hash=frozen_hash))
+                             file_hash=f['file_sha256'], frozen_hash=frozen_hash, marker_hash=vocabulary.content_hash(marker)))
+    # Only explicit calculation mappings assign semantic dimensions. User labels
+    # and model interpretations never turn an unmapped cell into a known term.
+    mapping = decode(marker['inputs'].get('mapping'), {}).get('supply_days_mapping') or {}
     for row in rows:
-        prescription = decode(row['frozen_input_json'], {})
-        for med in prescription.get('medications', []):
-            inv.coverage['requested_table_rows'] += 1
-            for dim in ('frequency', 'route'):
-                cell = med.get('cell_refs', {}).get(dim)
-                if not cell:
-                    inv.gap('table_field_not_mapped', ref); continue
+        obj = decode(row['frozen_input_json'], {})
+        inv.coverage['requested_table_rows'] += len(obj.get('rows', []))
+        cells = list((obj.get('cell_refs') or {}).values())
+        for dim in ('frequency', 'route'):
+            selected = [c for c in cells if mapping.get(dim) and c.get('field') == mapping[dim]]
+            if not selected:
+                inv.gap('table_field_not_mapped', ref); continue
+            for cell in selected:
                 if cell.get('file_id') != file_id or cell.get('file_hash') != f['file_sha256']:
                     inv.gap('table_cell_binding_invalid', ref); continue
                 inv.add(cell.get('raw_text', cell.get('value')), dim, dict(ref, **safe_ref(cell)), **context)
-            inv.coverage['scanned_table_rows'] += 1
+        inv.coverage['scanned_table_rows'] += len(obj.get('rows', []))
     inv.gap('table_unmapped_columns_not_scanned', ref)
 
 
@@ -425,12 +437,19 @@ def record(conn, inventory, user_id):
                         _checked_json(p, 'inventory_page_drift')
                         if p.get('raw_response_path') and file_hash(p['raw_response_path']) != p['raw_response_sha256']:
                             raise ValueError('inventory_page_drift')
-            else:
+            elif binding['kind'] == 'table_material':
+                run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (binding['run_id'],))
+                if not run or not (user.is_admin or run['user_id'] == user.user_id):
+                    raise HTTPException(404, 'TERMINOLOGY_TABLE_RUN_NOT_FOUND')
+                marker = decode(run['inputs_json'], {}).get('_table_review')
+                if vocabulary.content_hash(marker) != binding['marker_hash']: raise ValueError('inventory_table_drift')
                 f = _table_file(conn, binding['file_id'], user)
                 if file_hash(f['stored_path']) != binding['file_hash']: raise ValueError('inventory_source_drift')
-                rows = fetch_all(conn, "SELECT frozen_input_json FROM workflow_v2_iteration_items WHERE parent_run_id=%s AND profile='ppi_table_review/v1' ORDER BY item_index FOR SHARE", (binding['run_id'],))
+                rows = _frozen_table_rows(conn, binding['run_id'], lock=True)
                 if vocabulary.content_hash([decode(r['frozen_input_json'], {}) for r in rows]) != binding['frozen_hash']:
                     raise ValueError('inventory_table_drift')
+            else:
+                raise ValueError('inventory_binding_unsupported')
         inserted = 0
         for item in inventory.occurrences.values():
             if item['version_id']:

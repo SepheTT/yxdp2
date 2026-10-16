@@ -53,9 +53,6 @@ class TestFeatureFlags(unittest.TestCase):
         self.assertFalse(s.feature_linearrag)
         self.assertTrue(s.feature_kb_flex_binding)   # default ON: legacy endpoint is flag-gated
         self.assertFalse(s.feature_skill_market)
-        self.assertTrue(s.feature_product_registry_v1)
-        self.assertFalse(s.feature_product_registry_llm_intent)
-        self.assertTrue(s.feature_clinical_table_batch)
         self.assertFalse(s.feature_selected_skill_snapshot_v1)
         self.assertFalse(s.feature_retry_inherit_snapshot)
         self.assertEqual(s.admin_token, "")
@@ -101,7 +98,7 @@ class TestDualSkillSchema(unittest.TestCase):
     # ── skills.execution_profile ──
 
     def test_skill_default_execution_profile(self):
-        """Existing skill should default to medical_strict."""
+        """A skill inserted without a profile defaults to general_flexible (medical_strict was retired 2026-10-16)."""
         with get_conn() as conn:
             skill_id = str(uuid.uuid4())
             now = utc_now_iso()
@@ -113,7 +110,7 @@ class TestDualSkillSchema(unittest.TestCase):
                 (skill_id, "test", f"tc_{uuid.uuid4().hex[:8]}", "test", "stroke_medication_review", "draft", now, now),
             )
             row = fetch_one(conn, "SELECT execution_profile FROM skills WHERE skill_id = %s", (skill_id,))
-            self.assertEqual(row["execution_profile"], "medical_strict")
+            self.assertEqual(row["execution_profile"], "general_flexible")
             conn.rollback()
 
     def test_skill_custom_execution_profile(self):
@@ -217,31 +214,6 @@ class TestDualSkillSchema(unittest.TestCase):
             conn.rollback()
 
     # ── review_runs.engine_profile ──
-
-    def test_review_runs_engine_profile_default(self):
-        """review_runs.engine_profile defaults to medical_strict."""
-        with get_conn() as conn:
-            case_id = str(uuid.uuid4())
-            run_id = str(uuid.uuid4())
-            now = utc_now_iso()
-            execute(
-                conn,
-                """INSERT INTO review_cases(case_id, case_name, patient_id_masked, created_at)
-                VALUES (%s, %s, %s, %s)""",
-                (case_id, "test case", "P001", now),
-            )
-            execute(
-                conn,
-                """INSERT INTO review_runs(run_id, case_id, review_types_json, status, created_at)
-                VALUES (%s, %s, %s, %s, %s)""",
-                (run_id, case_id, "[]", "queued", now),
-            )
-            row = fetch_one(conn, "SELECT engine_profile, skill_snapshot_json FROM review_runs WHERE run_id = %s", (run_id,))
-            self.assertEqual(row["engine_profile"], "medical_strict")
-            self.assertIsNone(row["skill_snapshot_json"])
-            conn.rollback()
-
-    # ── general_runs table ──
 
     def test_general_runs_crud(self):
         """general_runs table supports insert and read."""

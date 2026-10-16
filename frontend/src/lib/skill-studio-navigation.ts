@@ -35,7 +35,6 @@ export function normalizeStudioReturnHref(rawHref: string | null | undefined): s
     "/skills",
     "/my-skills",
     "/agents",
-    "/releases",
     "/skill-platform/capabilities",
   ]);
 }
@@ -46,9 +45,9 @@ export function normalizeStudioEditorHref(
   fallbackHref?: string | null | undefined,
 ): string {
   const allowedPrefixes = [
-    `/skill-studio/prompt/${skillId}`,
+    "/skill-studio/ai-create",
     `/skill-studio/flow/${skillId}`,
-    `/skill-studio/chart/${skillId}`,
+    "/skill-studio/create",
     `/skills/${skillId}/edit`,
   ];
   const defaultFallback = `/skills/${skillId}/edit`;
@@ -98,13 +97,13 @@ export function getSkillStudioEditorHref(skill: SkillItem): string {
     return `/skill-studio/flow/${skill.skill_id}`;
   }
   if (isChartStudioSkill(skill)) {
-    return `/skill-studio/chart/${skill.skill_id}`;
+    return `/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=${skill.skill_id}`;
   }
-  return `/skill-studio/prompt/${skill.skill_id}`;
+  return `/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=${skill.skill_id}`;
 }
 
 export function getSkillStudioProductProfileHref(skillId: string): string {
-  return `/skill-studio/prompt/${skillId}?tab=product`;
+  return `/skills/${skillId}`;
 }
 
 export function getLegacySkillStudioEntryHref(
@@ -115,7 +114,7 @@ export function getLegacySkillStudioEntryHref(
     return getSkillStudioProductProfileHref(skill.skill_id);
   }
   if (requestedTab === "external-api") {
-    return `/skill-studio/prompt/${skill.skill_id}?tab=external-api`;
+    return `/skills/${skill.skill_id}`;
   }
   return getSkillStudioEditorHref(skill);
 }
@@ -123,9 +122,6 @@ export function getLegacySkillStudioEntryHref(
 export function getSkillStudioEditorLabel(skill: SkillItem): string {
   if (isWorkflowStudioSkill(skill)) {
     return "流程";
-  }
-  if (isChartStudioSkill(skill)) {
-    return "工作台";
   }
   return "编辑";
 }

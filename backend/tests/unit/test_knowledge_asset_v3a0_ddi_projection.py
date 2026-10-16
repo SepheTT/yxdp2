@@ -12,14 +12,7 @@ import psycopg
 from psycopg import sql
 
 from app.core.database import close_pool, get_conn, init_db
-from app.graph.nodes.load_skill_version import load_skill_version
-from app.graph.nodes.run_prescription_review_engine import run_prescription_review_engine
-from app.services.knowledge_asset_v3a0 import (
-    build_ppi_clopidogrel_state,
-    load_json,
-    project_ddi_item_to_asset,
-    run_direct_ddi_engine_needle,
-)
+from app.services.knowledge_asset_v3a0 import load_json, project_ddi_item_to_asset
 from app.skills_runtime.prescription_review_engine.facts import CLINICAL_DICTIONARY_FILES
 from backend.tests.support.asset_v1a_utils import AssetV1aDbFixture
 
@@ -57,20 +50,6 @@ class KnowledgeAssetV3a0DdiProjectionTests(unittest.TestCase):
         entries = projection.dictionaries["ddi_catalog"]["interacting_drugs"]
         self.assertTrue(any(entry.get("drug") == "clopidogrel" for entry in entries))
 
-    def test_direct_engine_needle_hits_ddi_finding(self) -> None:
-        result = run_direct_ddi_engine_needle(self.item)
-
-        self.assertEqual(result["finding_count"], 1)
-        self.assertEqual(result["rule_ids"], ["v3a0_ppi_ddi_clopidogrel_omeprazole_v3a0_rule"])
-        finding = result["findings"][0]
-        self.assertEqual(finding["finding_type"], "needs_plan")
-        self.assertEqual(finding["payload"]["clinical_action"]["severity"], "high")
-        asset_ids = {
-            asset.get("asset_id")
-            for asset in finding["payload"]["matched_assets"]
-            if asset.get("asset_type") == "ddi_catalog_entry"
-        }
-        self.assertIn("clopidogrel", asset_ids)
 
 
 class KnowledgeAssetV3a0DdiDbSmokeTests(unittest.TestCase):
@@ -106,31 +85,6 @@ class KnowledgeAssetV3a0DdiDbSmokeTests(unittest.TestCase):
             self.fixture.cleanup(conn)
             conn.commit()
 
-    def test_db_backed_asset_loader_runs_projected_ddi_rule(self) -> None:
-        projection = project_ddi_item_to_asset(self.item)
-        with get_conn() as conn:
-            self.fixture.seed_skill(conn, asset_source_mode="asset", compiled_dsl={"rules": []})
-            collection_id = self.fixture.seed_asset(
-                conn,
-                rules=projection.rules,
-                dictionaries=projection.dictionaries,
-            )
-            conn.commit()
-
-        state = build_ppi_clopidogrel_state()
-        state["runtime_options"] = {"selected_skill_ids": [self.fixture.skill_id]}
-        with get_conn() as conn:
-            loaded = load_skill_version(state, conn)
-            result = run_prescription_review_engine(loaded, conn=conn)
-
-        self.assertFalse((loaded.get("flags") or {}).get("blocked"), loaded.get("errors"))
-        self.assertFalse((result.get("flags") or {}).get("blocked"), result.get("errors"))
-        self.assertEqual(result["asset_rule_source"]["collection_id"], collection_id)
-        self.assertEqual(result["asset_rule_source"]["content_hash"], projection.content_hash)
-        self.assertEqual(
-            [finding["rule_id"] for finding in result.get("findings") or []],
-            ["v3a0_ppi_ddi_clopidogrel_omeprazole_v3a0_rule"],
-        )
 
 
 if __name__ == "__main__":

@@ -154,8 +154,9 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
         <ul>{report.ledger_missing_entries!.map((entry) => <li key={entry.entry_id}><span title={entry.entry_id}>{entry.name}</span></li>)}</ul>
       </div> : null}
       {!report.ledger_status || report.ledger_status === "not_applicable" ? <p>台账不适用（N/A）</p> :
-        ([['issue', '见问题'], ['partial_checked', '部分检查'], ['no_concern', '未见可疑'], ['not_checked', '未检查'], ['not_applicable', '不适用'], ['class_confirmation_required', '需人工确认药物类别']] as const).map(([group, label]) => {
+        ([['issue', '见问题'], ['class_confirmation_required', '需人工确认药物类别'], ['partial_checked', '部分检查，需人工核对'], ['not_checked', '没查成'], ['no_concern', '未见可疑'], ['not_applicable', '不适用']] as const).map(([group, label]) => {
           const rows = (report.ledger || []).filter((row) => group === 'issue' ? row.verdict.startsWith('issue:') : row.verdict === group);
+          if (group === 'no_concern' || group === 'not_applicable') return <p key={group}>{label}（{rows.length}）</p>;
           return <div key={group} className="space-y-2"><h3 className="font-medium">{label}（{rows.length}）</h3>
             <table className="w-full text-left text-sm" aria-label={label}><thead><tr><th>药品 / 条目</th><th>分区</th><th>结论</th><th>原因</th></tr></thead>
               <tbody>{rows.map((row) => <tr key={row.entry_id} className="border-t border-border">

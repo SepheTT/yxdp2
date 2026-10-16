@@ -10,10 +10,8 @@ const defaults = safeFeatureFlagDefaults();
 // These are API-outage fallbacks, not normal deployment defaults.
 assert.equal(defaults.chat, false);
 assert.equal(defaults.chat_artifacts, true);
-assert.equal(defaults.product_registry_v1, false);
 assert.equal(defaults.product_shell_v1, false);
 assert.equal(defaults.agent_catalog_v1, false);
-assert.equal(defaults.clinical_table_batch, false);
 assert.equal(defaults.model_registry_enabled, "false");
 assert.equal(FEATURE_FLAG_POLICIES.default_agent_chat.failurePolicy, "disabled");
 assert.equal(FEATURE_FLAG_POLICIES.product_shell_v1.failurePolicy, "fallback_legacy");
@@ -38,7 +36,6 @@ const lastKnownGood = resolveFeatureFlagFetchFailure(
   {
     flags: {
       chat: true,
-      product_registry_v1: true,
       default_agent_chat: true,
       studio_max_files: 99,
     },
@@ -46,7 +43,6 @@ const lastKnownGood = resolveFeatureFlagFetchFailure(
   },
   {
     chat: false,
-    product_registry_v1: false,
     default_agent_chat: false,
     studio_max_files: 8,
   },
@@ -55,7 +51,6 @@ const lastKnownGood = resolveFeatureFlagFetchFailure(
 assert.deepEqual(lastKnownGood, {
   flags: {
     chat: true,
-    product_registry_v1: false,
     default_agent_chat: false,
     studio_max_files: 8,
   },

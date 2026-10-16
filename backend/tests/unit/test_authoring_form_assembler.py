@@ -18,6 +18,16 @@ FIXTURES = Path(__file__).parents[1] / 'fixtures' / 'authoring_form'
 
 
 class FormAssemblerTests(unittest.TestCase):
+    def test_checker_off_uses_plain_text_and_never_creates_old_item_contract(self):
+        form = AuthoringFormInput(name='表格能力', purpose='核对内容', input='表格输入', output='说明问题', processing='table', checks='核对文字')
+        with patch.object(assembler, 'authoring_enabled', return_value=False):
+            candidate = assembler.assemble_form_candidate(form, checks=[], bundle_files=[dict(path='README.md',content='说明')], resources=[])
+        spec = candidate['skill_spec']
+        self.assertEqual(spec['output_schema']['result_contract']['kind'], 'text')
+        self.assertNotIn('schema_version', spec['output_schema']['result_contract'])
+        self.assertNotIn('check_runner', spec)
+
+
     def test_three_golden_bodies_and_safe_yaml_are_exact(self):
         for path in sorted(FIXTURES.glob('golden-*.json')):
             with self.subTest(path=path.name):

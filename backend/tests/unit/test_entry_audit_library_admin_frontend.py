@@ -20,5 +20,5 @@ class EntryAuditLibraryAdminFrontendTests(unittest.TestCase):
             'src/components/content-release/ContentReleasePage.dom.test.tsx',
         ):
             with self.subTest(component=name):
-                result = subprocess.run([str(runner), name], cwd=frontend, capture_output=True, text=True, timeout=120)
+                result = subprocess.run(['node', '--import', 'tsx', name], cwd=frontend, capture_output=True, text=True, timeout=120)
                 self.assertEqual(result.returncode, 0, result.stdout[-2000:] + result.stderr[-2000:])

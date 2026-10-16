@@ -475,9 +475,6 @@ function buildOutput(
 ): SkillOverviewViewModel["output"] {
   const outputTypes = effectiveOutputObjectTypes(skill, version);
   const launchContract = effectiveLaunchContract(skill, version);
-  if (launchContract?.result_surface === "table_batch_report") {
-    return { label: "表格批量报告", artifactHint: "结果会进入专用报告页" };
-  }
   if (launchContract?.result_surface === "chat_session") {
     return { label: "对话答复", artifactHint: "结果留在会话中" };
   }
@@ -501,9 +498,6 @@ function buildRunOutput(config: SkillRunConfigV2): SkillOverviewViewModel["outpu
     ? config.output_object_types.map((item) => String(item || "").trim()).filter(Boolean)
     : [];
   const launchContract = config.launch_contract;
-  if (launchContract?.result_surface === "table_batch_report") {
-    return { label: "表格批量报告", artifactHint: "结果会进入专用报告页" };
-  }
   if (launchContract?.result_surface === "chat_session") {
     return { label: "对话答复", artifactHint: "结果留在会话中" };
   }

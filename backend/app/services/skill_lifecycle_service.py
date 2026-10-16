@@ -357,13 +357,9 @@ def guarded_delete_skill(conn: Any, skill_id: str, *, force: bool = False) -> di
         )
         # chat_sessions.pinned_skill_id → NULL (preserve session, just unpin)
         execute(conn, "UPDATE chat_sessions SET pinned_skill_id = NULL WHERE pinned_skill_id = %s", (skill_id,))
-        # Drop dependent rows
-        execute(conn, "DELETE FROM scheduled_tasks WHERE skill_id = %s", (skill_id,))
-        execute(conn, "DELETE FROM qc_run WHERE skill_id = %s", (skill_id,))
-        execute(conn, "DELETE FROM data_table_query_log WHERE skill_id = %s", (skill_id,))
-        execute(conn, "DELETE FROM skill_publish_approval_tokens WHERE skill_id = %s", (skill_id,))
         # NULL out (don't delete) skill_packages.materialized_skill_id
         execute(conn, "UPDATE skill_packages SET materialized_skill_id = NULL WHERE materialized_skill_id = %s", (skill_id,))
+        # Remaining dependent rows are removed by the catalog-driven deletion below in foreign-key order.
 
     from app.services.skill_service import delete_skill
     delete_skill(conn, skill_id)

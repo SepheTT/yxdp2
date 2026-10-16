@@ -8,9 +8,19 @@
       "route": "/",
       "sourceFile": "src/app/page.tsx",
       "ownerDomain": "home",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["首页", "仪表盘", "工作台"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "首页",
+        "仪表盘",
+        "工作台"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "showInGlobalSearch": false,
@@ -25,7 +35,9 @@
       "sourceFile": "src/app/login/page.tsx",
       "ownerDomain": "platform",
       "audience": [],
-      "searchableKeywords": ["登录"],
+      "searchableKeywords": [
+        "登录"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "showInGlobalSearch": false,
@@ -39,9 +51,19 @@
       "route": "/settings",
       "sourceFile": "src/app/settings/page.tsx",
       "ownerDomain": "people",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["个人设置", "个人中心", "账号"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "个人设置",
+        "个人中心",
+        "账号"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
@@ -55,9 +77,18 @@
       "route": "/search",
       "sourceFile": "src/app/(reviewer)/search/page.tsx",
       "ownerDomain": "home",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["搜索", "查找"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "搜索",
+        "查找"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "showInGlobalSearch": false,
@@ -71,11 +102,23 @@
       "route": "/chat",
       "sourceFile": "src/app/(reviewer)/chat/page.tsx",
       "ownerDomain": "agents",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard", "chat_first"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard",
+        "chat_first"
+      ],
       "featureFlag": "chat",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["任务", "对话", "聊天", "AI"],
+      "searchableKeywords": [
+        "任务",
+        "对话",
+        "聊天",
+        "AI"
+      ],
       "showInPrimaryNav": true,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
@@ -89,11 +132,23 @@
       "route": "/chat/[sessionId]",
       "sourceFile": "src/app/(reviewer)/chat/[sessionId]/page.tsx",
       "ownerDomain": "agents",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard", "chat_first"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard",
+        "chat_first"
+      ],
       "featureFlag": "chat",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["历史任务", "历史会话", "任务", "对话"],
+      "searchableKeywords": [
+        "历史任务",
+        "历史会话",
+        "任务",
+        "对话"
+      ],
       "parentId": "agents.chat",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -108,11 +163,19 @@
       "route": "/agents/[skillId]",
       "sourceFile": "src/app/agents/[skillId]/page.tsx",
       "ownerDomain": "agents",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "agent_catalog_v1",
       "featureFlagFailurePolicy": "disabled",
-      "searchableKeywords": ["智能体详情"],
+      "searchableKeywords": [
+        "智能体详情"
+      ],
       "parentId": "agents.my_skills",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -128,9 +191,21 @@
       "route": "/my-skills",
       "sourceFile": "src/app/my-skills/page.tsx",
       "ownerDomain": "agents",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["能力", "我的能力", "可用能力", "技能", "智能体"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "能力",
+        "我的能力",
+        "可用能力",
+        "技能",
+        "智能体"
+      ],
       "showInPrimaryNav": true,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
@@ -144,11 +219,21 @@
       "route": "/market",
       "sourceFile": "src/app/(reviewer)/market/page.tsx",
       "ownerDomain": "agents",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "skill_market",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["能力广场", "应用广场", "市场", "安装"],
+      "searchableKeywords": [
+        "能力广场",
+        "应用广场",
+        "市场",
+        "安装"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
@@ -162,11 +247,19 @@
       "route": "/general-tasks",
       "sourceFile": "src/app/(reviewer)/general-tasks/page.tsx",
       "ownerDomain": "agents",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "general_engine",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["通用任务", "文本处理"],
+      "searchableKeywords": [
+        "通用任务",
+        "文本处理"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
@@ -180,9 +273,17 @@
       "route": "/skills/[skillId]",
       "sourceFile": "src/app/skills/[skillId]/page.tsx",
       "ownerDomain": "agents",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["能力详情"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "能力详情"
+      ],
       "parentId": "agents.my_skills",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -197,11 +298,18 @@
       "route": "/skills/[skillId]/chat",
       "sourceFile": "src/app/skills/[skillId]/chat/page.tsx",
       "ownerDomain": "agents",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "chat",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["能力对话"],
+      "searchableKeywords": [
+        "能力对话"
+      ],
       "parentId": "agents.my_skills",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -216,9 +324,17 @@
       "route": "/skills/[skillId]/run",
       "sourceFile": "src/app/skills/[skillId]/run/page.tsx",
       "ownerDomain": "agents",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["运行能力", "专业运行"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "运行能力",
+        "专业运行"
+      ],
       "parentId": "agents.my_skills",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -233,9 +349,16 @@
       "route": "/skills/[skillId]/case",
       "sourceFile": "src/app/skills/[skillId]/case/page.tsx",
       "ownerDomain": "agents",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["病例运行"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "病例运行"
+      ],
       "parentId": "agents.my_skills",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -250,9 +373,19 @@
       "route": "/skill-runs",
       "sourceFile": "src/app/skill-runs/page.tsx",
       "ownerDomain": "tasks",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["运行记录", "任务看板", "执行记录"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "运行记录",
+        "任务看板",
+        "执行记录"
+      ],
       "showInPrimaryNav": true,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
@@ -266,9 +399,18 @@
       "route": "/skill-runs/[runId]",
       "sourceFile": "src/app/skill-runs/[runId]/page.tsx",
       "ownerDomain": "tasks",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["任务详情", "运行详情"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "任务详情",
+        "运行详情"
+      ],
       "parentId": "tasks.runs",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -283,11 +425,20 @@
       "route": "/scheduled-tasks",
       "sourceFile": "src/app/(reviewer)/scheduled-tasks/page.tsx",
       "ownerDomain": "tasks",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "scheduler",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["定时任务", "定时", "自动执行"],
+      "searchableKeywords": [
+        "定时任务",
+        "定时",
+        "自动执行"
+      ],
       "showInPrimaryNav": true,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
@@ -301,11 +452,18 @@
       "route": "/scheduled-tasks/[taskId]",
       "sourceFile": "src/app/(reviewer)/scheduled-tasks/[taskId]/page.tsx",
       "ownerDomain": "tasks",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "scheduler",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["计划详情"],
+      "searchableKeywords": [
+        "计划详情"
+      ],
       "parentId": "tasks.scheduled",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -320,9 +478,19 @@
       "route": "/status/skill-runs-maintenance",
       "sourceFile": "src/app/status/skill-runs-maintenance/page.tsx",
       "ownerDomain": "operations",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["任务维护", "运行状态", "系统状态"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "任务维护",
+        "运行状态",
+        "系统状态"
+      ],
       "parentId": "tasks.runs",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -337,9 +505,19 @@
       "route": "/library",
       "sourceFile": "src/app/(admin)/library/page.tsx",
       "ownerDomain": "knowledge",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["知识", "资料库", "文件"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "知识",
+        "资料库",
+        "文件"
+      ],
       "showInPrimaryNav": true,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
@@ -353,9 +531,19 @@
       "route": "/patient-records",
       "sourceFile": "src/app/(reviewer)/patient-records/page.tsx",
       "ownerDomain": "patient_records",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["病历", "病历中心", "就诊"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "病历",
+        "病历中心",
+        "就诊"
+      ],
       "showInPrimaryNav": true,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
@@ -369,9 +557,18 @@
       "route": "/patient-records/uploads/[uploadId]",
       "sourceFile": "src/app/(reviewer)/patient-records/uploads/[uploadId]/page.tsx",
       "ownerDomain": "patient_records",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["确认病历", "上传病历"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "确认病历",
+        "上传病历"
+      ],
       "parentId": "patient_records.list",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -386,9 +583,17 @@
       "route": "/patient-records/[encounterId]",
       "sourceFile": "src/app/(reviewer)/patient-records/[encounterId]/page.tsx",
       "ownerDomain": "patient_records",
-      "audience": ["viewer", "member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["病历详情"],
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "病历详情"
+      ],
       "parentId": "patient_records.list",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -403,9 +608,18 @@
       "route": "/kb-submissions",
       "sourceFile": "src/app/(admin)/kb-submissions/page.tsx",
       "ownerDomain": "knowledge",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["资料审批", "知识提交", "上传申请"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "资料审批",
+        "知识提交",
+        "上传申请"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
@@ -419,10 +633,19 @@
       "route": "/rule-assets",
       "sourceFile": "src/app/(admin)/rule-assets/page.tsx",
       "ownerDomain": "knowledge_admin",
-      "audience": ["member", "admin"],
+      "audience": [
+        "member",
+        "admin"
+      ],
       "requiredCapabilities": [],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["规则工作台", "规则资产", "临床签署"],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "规则工作台",
+        "规则资产",
+        "临床签署"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "managementGroup": "knowledge_admin",
@@ -465,9 +688,18 @@
       "route": "/users",
       "sourceFile": "src/app/(admin)/users/page.tsx",
       "ownerDomain": "people",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["用户管理", "人员", "权限", "临床审核人"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "用户管理",
+        "人员",
+        "权限",
+        "临床审核人"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
       "managementGroup": "people",
@@ -482,9 +714,17 @@
       "route": "/departments",
       "sourceFile": "src/app/(admin)/departments/page.tsx",
       "ownerDomain": "people",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["部门管理", "科室", "组织"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "部门管理",
+        "科室",
+        "组织"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
       "managementGroup": "people",
@@ -499,9 +739,17 @@
       "route": "/skills",
       "sourceFile": "src/app/(admin)/skills/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["能力管理", "Skill", "技能管理"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "能力管理",
+        "Skill",
+        "技能管理"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
@@ -516,9 +764,17 @@
       "route": "/skills/[skillId]/edit",
       "sourceFile": "src/app/skills/[skillId]/edit/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["能力编辑器", "Skill编辑"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "能力编辑器",
+        "Skill编辑"
+      ],
       "parentId": "agent_admin.skills",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -533,9 +789,17 @@
       "route": "/skills/agent-exposure",
       "sourceFile": "src/app/(admin)/skills/agent-exposure/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["智能体曝光", "Product Profile", "门禁诊断"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "智能体曝光",
+        "Product Profile",
+        "门禁诊断"
+      ],
       "parentId": "agent_admin.skills",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -551,11 +815,20 @@
       "route": "/skill-studio",
       "sourceFile": "src/app/(admin)/skill-studio/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["创作中心", "Skill Studio", "能力创作"],
+      "searchableKeywords": [
+        "创作中心",
+        "Skill Studio",
+        "能力创作"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
@@ -570,11 +843,19 @@
       "route": "/skill-studio/ai-create",
       "sourceFile": "src/app/(admin)/skill-studio/ai-create/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["专业模式", "对话创建"],
+      "searchableKeywords": [
+        "专业模式",
+        "对话创建"
+      ],
       "parentId": "agent_admin.studio",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -589,11 +870,20 @@
       "route": "/skill-studio/create",
       "sourceFile": "src/app/(admin)/skill-studio/create/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["创建能力", "填写工作方法", "新建能力"],
+      "searchableKeywords": [
+        "创建能力",
+        "填写工作方法",
+        "新建能力"
+      ],
       "parentId": "agent_admin.studio",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -608,11 +898,22 @@
       "route": "/skill-studio/import",
       "sourceFile": "src/app/(admin)/skill-studio/import/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["导入能力", "导入Skill", "导入Workflow", "GitHub", "ClawHub"],
+      "searchableKeywords": [
+        "导入能力",
+        "导入Skill",
+        "导入Workflow",
+        "GitHub",
+        "ClawHub"
+      ],
       "parentId": "agent_admin.studio",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -621,56 +922,26 @@
       "backendPolicyRef": "authenticated_member"
     },
     {
-      "id": "agent_admin.prompt",
-      "label": "Prompt 工作台",
-      "description": "编辑 Prompt 和原始配置",
-      "route": "/skill-studio/prompt",
-      "sourceFile": "src/app/(admin)/skill-studio/prompt/page.tsx",
-      "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "featureFlag": "skill_studio",
-      "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["Prompt", "原始配置"],
-      "parentId": "agent_admin.studio",
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
-      "managementGroup": "agent_admin",
-      "showInGlobalSearch": true,
-      "entrySurface": "contextual",
-      "backendPolicyRef": "authenticated_admin"
-    },
-    {
-      "id": "agent_admin.prompt_detail",
-      "label": "Prompt 编辑",
-      "description": "编辑指定 Skill 的 Prompt 和原始配置",
-      "route": "/skill-studio/prompt/[skillId]",
-      "sourceFile": "src/app/(admin)/skill-studio/prompt/[skillId]/page.tsx",
-      "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "featureFlag": "skill_studio",
-      "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["Prompt编辑"],
-      "parentId": "agent_admin.prompt",
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
-      "showInGlobalSearch": false,
-      "entrySurface": "contextual",
-      "backendPolicyRef": "authenticated_admin"
-    },
-    {
       "id": "agent_admin.flow",
       "label": "多能力编排",
       "description": "创建和维护 Workflow Skill",
       "route": "/skill-studio/flow",
       "sourceFile": "src/app/(admin)/skill-studio/flow/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["多能力编排", "Workflow", "流程"],
+      "searchableKeywords": [
+        "多能力编排",
+        "Workflow",
+        "流程"
+      ],
       "parentId": "agent_admin.studio",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -686,11 +957,18 @@
       "route": "/skill-studio/flow/[skillId]",
       "sourceFile": "src/app/(admin)/skill-studio/flow/[skillId]/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["member", "admin"],
-      "accessProfiles": ["standard"],
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["编排编辑"],
+      "searchableKeywords": [
+        "编排编辑"
+      ],
       "parentId": "agent_admin.flow",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -699,124 +977,23 @@
       "backendPolicyRef": "authenticated_member"
     },
     {
-      "id": "agent_admin.chart",
-      "label": "临床方法工作台",
-      "description": "维护临床方法型 Skill",
-      "route": "/skill-studio/chart",
-      "sourceFile": "src/app/(admin)/skill-studio/chart/page.tsx",
-      "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "featureFlag": "skill_studio",
-      "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["临床方法", "Chart", "方法工作台"],
-      "parentId": "agent_admin.studio",
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
-      "managementGroup": "agent_admin",
-      "showInGlobalSearch": true,
-      "entrySurface": "contextual",
-      "backendPolicyRef": "authenticated_admin"
-    },
-    {
-      "id": "agent_admin.chart_detail",
-      "label": "临床方法编辑",
-      "description": "编辑指定临床方法 Skill",
-      "route": "/skill-studio/chart/[skillId]",
-      "sourceFile": "src/app/(admin)/skill-studio/chart/[skillId]/page.tsx",
-      "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "featureFlag": "skill_studio",
-      "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": ["临床方法编辑"],
-      "parentId": "agent_admin.chart",
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
-      "showInGlobalSearch": false,
-      "entrySurface": "contextual",
-      "backendPolicyRef": "authenticated_admin"
-    },
-    {
       "id": "agent_admin.assets",
       "label": "内容发布",
       "description": "导出、导入并部署能力内容（内容发布）",
       "route": "/skill-assets",
       "sourceFile": "src/app/(admin)/skill-assets/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["内容发布", "能力资产", "Skill资产"],
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
-      "managementGroup": "agent_admin",
-      "showInGlobalSearch": true,
-      "entrySurface": "header",
-      "backendPolicyRef": "authenticated_admin"
-    },
-    {
-      "id": "agent_admin.capability_matrix",
-      "label": "能力矩阵",
-      "description": "查看产品能力、运行时和创建入口映射",
-      "route": "/skill-platform/capabilities",
-      "sourceFile": "src/app/(admin)/skill-platform/capabilities/page.tsx",
-      "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "featureFlag": "product_registry_v1",
-      "featureFlagFailurePolicy": "disabled",
-      "searchableKeywords": ["能力矩阵", "Capability Matrix", "产品能力"],
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
-      "managementGroup": "agent_admin",
-      "showInGlobalSearch": true,
-      "entrySurface": "header",
-      "backendPolicyRef": "admin_ui_member_read_api"
-    },
-    {
-      "id": "agent_admin.type_registry",
-      "label": "类型治理",
-      "description": "管理能力类型注册表",
-      "route": "/skills/type-registry",
-      "sourceFile": "src/app/(admin)/skills/type-registry/page.tsx",
-      "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["类型治理", "类型注册表"],
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
-      "managementGroup": "agent_admin",
-      "showInGlobalSearch": true,
-      "entrySurface": "header",
-      "backendPolicyRef": "authenticated_admin"
-    },
-    {
-      "id": "agent_admin.capability_catalog",
-      "label": "能力目录治理",
-      "description": "查看能力目录和规范化状态",
-      "route": "/skills/capability-catalog",
-      "sourceFile": "src/app/(admin)/skills/capability-catalog/page.tsx",
-      "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["能力目录", "Capability Catalog"],
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
-      "managementGroup": "agent_admin",
-      "showInGlobalSearch": true,
-      "entrySurface": "header",
-      "backendPolicyRef": "authenticated_admin"
-    },
-    {
-      "id": "agent_admin.nl_author",
-      "label": "自然语言创作（遗留）",
-      "description": "遗留自然语言 Skill 创作入口",
-      "route": "/skills/nl-author",
-      "sourceFile": "src/app/(admin)/skills/nl-author/page.tsx",
-      "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["自然语言创作", "NL Author"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "内容发布",
+        "能力资产",
+        "Skill资产"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
@@ -831,26 +1008,16 @@
       "route": "/admin-market",
       "sourceFile": "src/app/(admin)/admin-market/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["市场管理", "上架"],
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
-      "managementGroup": "agent_admin",
-      "showInGlobalSearch": true,
-      "entrySurface": "header",
-      "backendPolicyRef": "authenticated_admin"
-    },
-    {
-      "id": "agent_admin.releases",
-      "label": "发布中心",
-      "description": "管理发布记录和发布流程",
-      "route": "/releases",
-      "sourceFile": "src/app/(admin)/releases/page.tsx",
-      "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["发布中心", "Release", "发布"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "市场管理",
+        "上架"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
@@ -865,9 +1032,17 @@
       "route": "/sandbox-settings",
       "sourceFile": "src/app/(admin)/sandbox-settings/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["运行时镜像", "沙箱配置", "构建"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "运行时镜像",
+        "沙箱配置",
+        "构建"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
       "managementGroup": "operations",
@@ -882,9 +1057,17 @@
       "route": "/kb",
       "sourceFile": "src/app/(admin)/kb/page.tsx",
       "ownerDomain": "knowledge_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["知识库管理", "KB", "索引"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "知识库管理",
+        "KB",
+        "索引"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "managementGroup": "knowledge_admin",
@@ -899,9 +1082,17 @@
       "route": "/document-distillation",
       "sourceFile": "src/app/(admin)/document-distillation/page.tsx",
       "ownerDomain": "knowledge_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["文档蒸馏", "Method", "解析"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "文档蒸馏",
+        "Method",
+        "解析"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "managementGroup": "knowledge_admin",
@@ -916,9 +1107,15 @@
       "route": "/document-distillation/documents/[documentId]",
       "sourceFile": "src/app/(admin)/document-distillation/documents/[documentId]/page.tsx",
       "ownerDomain": "knowledge_admin",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["蒸馏详情"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "蒸馏详情"
+      ],
       "parentId": "knowledge_admin.distillation",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -933,9 +1130,19 @@
       "route": "/platform-config",
       "sourceFile": "src/app/(admin)/platform-config/page.tsx",
       "ownerDomain": "platform",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["管理中心", "平台配置", "系统管理", "能力治理", "运维审计"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "管理中心",
+        "平台配置",
+        "系统管理",
+        "能力治理",
+        "运维审计"
+      ],
       "showInPrimaryNav": true,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
@@ -949,9 +1156,17 @@
       "route": "/platform-config/branding",
       "sourceFile": "src/app/(admin)/platform-config/branding/page.tsx",
       "ownerDomain": "platform",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["品牌", "Logo", "登录页"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "品牌",
+        "Logo",
+        "登录页"
+      ],
       "parentId": "platform.directory",
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
@@ -967,9 +1182,17 @@
       "route": "/admin-settings",
       "sourceFile": "src/app/(admin)/admin-settings/page.tsx",
       "ownerDomain": "platform",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["系统设置", "模型设置", "全局参数"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "系统设置",
+        "模型设置",
+        "全局参数"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
       "managementGroup": "platform",
@@ -984,9 +1207,19 @@
       "route": "/platform-config/external-connections",
       "sourceFile": "src/app/(admin)/platform-config/external-connections/page.tsx",
       "ownerDomain": "platform",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["外部系统连接", "连接", "操作", "工单", "接口"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "外部系统连接",
+        "连接",
+        "操作",
+        "工单",
+        "接口"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
       "managementGroup": "platform",
@@ -1001,9 +1234,16 @@
       "route": "/external-apis",
       "sourceFile": "src/app/(admin)/external-apis/page.tsx",
       "ownerDomain": "platform",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["外部API", "接口"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "外部API",
+        "接口"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
       "managementGroup": "platform",
@@ -1018,9 +1258,17 @@
       "route": "/external-tenants",
       "sourceFile": "src/app/(admin)/external-tenants/page.tsx",
       "ownerDomain": "platform",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["API调用方", "外部接入方", "租户"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "API调用方",
+        "外部接入方",
+        "租户"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
       "managementGroup": "platform",
@@ -1035,9 +1283,17 @@
       "route": "/nanobot-config",
       "sourceFile": "src/app/(admin)/nanobot-config/page.tsx",
       "ownerDomain": "platform",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["IM助手", "消息通道", "Nanobot"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "IM助手",
+        "消息通道",
+        "Nanobot"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
       "managementGroup": "platform",
@@ -1052,9 +1308,17 @@
       "route": "/audits",
       "sourceFile": "src/app/(admin)/audits/page.tsx",
       "ownerDomain": "operations",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["运行审计", "审计日志", "追溯"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "运行审计",
+        "审计日志",
+        "追溯"
+      ],
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
       "managementGroup": "operations",
@@ -1069,9 +1333,16 @@
       "route": "/platform-config/runtime-diagnostics",
       "sourceFile": "src/app/(admin)/platform-config/runtime-diagnostics/page.tsx",
       "ownerDomain": "operations",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["运行诊断", "Runtime Diagnostics"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "运行诊断",
+        "Runtime Diagnostics"
+      ],
       "parentId": "platform.directory",
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
@@ -1087,9 +1358,16 @@
       "route": "/platform-config/api-readiness",
       "sourceFile": "src/app/(admin)/platform-config/api-readiness/page.tsx",
       "ownerDomain": "operations",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["API可调用状态", "API就绪"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "API可调用状态",
+        "API就绪"
+      ],
       "parentId": "platform.directory",
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
@@ -1105,9 +1383,16 @@
       "route": "/platform-config/offline-delivery",
       "sourceFile": "src/app/(admin)/platform-config/offline-delivery/page.tsx",
       "ownerDomain": "operations",
-      "audience": ["admin"],
-      "accessProfiles": ["standard"],
-      "searchableKeywords": ["离线交付", "部署回执"],
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "离线交付",
+        "部署回执"
+      ],
       "parentId": "platform.directory",
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,

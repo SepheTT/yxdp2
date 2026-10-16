@@ -265,14 +265,6 @@ class RuntimeLimitsTests(unittest.TestCase):
         self.assertIn('声明 2 项，交付 1 项',output['output'])
         self.assertIn('乙检查：本次检查时间已用完',output['output'])
 
-    def test_ppi_saved_not_applicable_is_done_but_unstarted_skip_is_missing(self):
-        from app.services.runtime_limits import table_completion
-        marker=dict(kind='ppi_table_review/v1',runtime_limits=dict(checks=[dict(check_id='a',label='a')]))
-        projection=dict(items=[dict(item_index=0,status='skipped',execution_status='success',checks=[]),
-            dict(item_index=1,status='skipped',execution_status='pending',checks=[])])
-        completion=table_completion(projection,marker)
-        self.assertEqual((completion['resolved'],completion['missing']),(1,1))
-        self.assertEqual([r['status'] for r in completion['items']],['done','not_checked'])
 
 
 class CapacityMigrationTests(unittest.TestCase):

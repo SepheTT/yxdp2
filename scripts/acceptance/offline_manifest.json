@@ -415,9 +415,6 @@
   "深度检索 Find 文档相关性前置与续查推进": [
     "tests.unit.test_deep_retrieval_find_relevance"
   ],
-  "Deep retrieval Host partial closeout with open tasks": [
-    "backend.tests.unit.test_deep_retrieval_partial_tasks"
-  ],
   "深度检索宿主结束后任务未完成展示与离线DOM": [
     "tests.unit.test_agent_activity_terminal_frontend"
   ],
@@ -477,9 +474,6 @@
     "tests.unit.test_per_check_packet_record_context",
     "tests.unit.test_per_check_packet_record_context_pg"
   ],
-  "聊天能力输入绑定原始请求": [
-    "backend.tests.unit.test_skill_input_binds_original_request"
-  ],
   "packet-issue-partial-reference-gate": [
     "tests.unit.test_per_check_packet_issue_gate"
   ],
@@ -506,8 +500,7 @@
     "tests.unit.test_content_release_form_defaults"
   ],
   "批量表格普通用户体验与旧PPI导出回归": [
-    "tests.unit.test_batch_review_ux",
-    "tests.unit.test_ppi_review_s5"
+    "tests.unit.test_batch_review_ux"
   ],
   "title_selection_and_child_runs": [
     "tests.unit.test_selected_copy_title",
@@ -522,21 +515,14 @@
     "tests.unit.test_local_rules_current_mode"
   ],
   "测试稳定性与样板管理员归档保持": [
-    "tests.unit.test_sample_skill_bootstrap",
     "tests.unit.test_skillmd_roundtrip",
     "tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests"
-  ],
-  "明确点名章节的归属复核与整章覆盖": [
-    "backend.tests.unit.test_section_attribution_review"
   ],
   "skill-trial-defects": [
     "tests.unit.test_skill_trial_defects"
   ],
   "selected_skill_deterministic_run": [
     "tests.unit.test_selected_skill_deterministic_run"
-  ],
-  "ui_walkthrough_create_use": [
-    "backend.tests.unit.test_ui_walkthrough_create_use"
   ],
   "library_file_picker_folder_list": [
     "tests.unit.test_library_file_picker_folder_list"
@@ -553,9 +539,6 @@
   ],
   "多运行实例域任务归属与旧任务兼容": [
     "tests.unit.test_runtime_instance_job_ownership"
-  ],
-  "深度检索稳定性：原样修订安全部分交付与点名多文档Find无进展": [
-    "backend.tests.unit.test_deep_retrieval_stability"
   ],
   "入口权限与安装版本读取": [
     "tests.unit.test_entry_audit_permissions"
@@ -627,19 +610,11 @@
     "tests.unit.test_storage_phase1"
   ],
   "F3启动播种尊重管理员能力生命周期": [
-    "tests.unit.test_seed_lifecycle",
-    "tests.unit.test_seed_lifecycle_pg",
-    "tests.unit.test_sample_skill_bootstrap",
     "tests.unit.test_skill_lifecycle_service",
-    "tests.unit.test_ppi_single_agentic_skill_bundle",
-    "tests.unit.test_ppi_rule_asset_bootstrap",
     "tests.unit.test_skill_delete_api",
-    "tests.unit.test_skill_normalizer_publish_gate",
     "tests.unit.test_skill_normalizer_publish_readiness",
     "tests.unit.test_publish_gate_errors",
-    "tests.unit.test_document_targeted_publish_gate",
-    "tests.unit.test_authoring_source_dispatch_is_version_scoped",
-    "tests.unit.test_workflow_v2_publish_proof.TestPublishBypassRoutes.test_bootstrap_seeding_refuses_a_v2_definition"
+    "tests.unit.test_document_targeted_publish_gate"
   ],
   "能力专属对话检查报告以可读报告呈现": [
     "tests.unit.test_chat_check_runner_report"
@@ -666,5 +641,14 @@
   ],
   "检查器默认只列问题且保留逐格完整性": [
     "tests.unit.test_check_runner_issues_only"
+  ],
+  "退场第二批a删除完整性与停止播种": [
+    "tests.unit.test_retire2a_deletion",
+    "tests.unit.test_startup_without_skill_seeds",
+    "tests.unit.test_retire2a_release"
+  ],
+  "退场第二批整合与病历子技能限额继承": [
+    "tests.unit.test_retire2_integrate",
+    "tests.unit.test_workflow_v2_encounter_runtime_limits"
   ]
 }

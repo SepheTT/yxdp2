@@ -26,11 +26,7 @@ mock('@/lib/api',{...api,listSkills:async()=>[{skill_id:'synthetic-skill',skill_
 Object.defineProperty(URL,'createObjectURL',{value:()=> 'blob:template',configurable:true});Object.defineProperty(URL,'revokeObjectURL',{value:()=>{},configurable:true});dom.window.HTMLAnchorElement.prototype.click=()=>{};
 async function main(){
  const {render,waitFor,fireEvent,cleanup}=await import('@testing-library/react');
- const {default:ReleasesPage}=await import('@/app/(admin)/releases/page');
- let view=render(<ReleasesPage/>);await waitFor(()=>assert.ok(view.getByText('版本编号')));
- await waitFor(()=>assert.ok(versions.length));assert.deepEqual(versions,['synthetic-skill']);assert.deepEqual(errors,[]);
- assert.doesNotMatch(view.container.textContent||'',/Release Center|Version ID|rollback|entry_shell_required|Default Agent|Skill|published|draft/);
- assert.ok(view.getByText('请先补全能力入口'));assert.ok(view.getByText('2026-10-09 01:26'));cleanup();
+ let view: ReturnType<typeof render>;
  const {default:VocabularyPage}=await import('@/app/(admin)/vocabulary/page');view=render(<VocabularyPage/>);
  assert.ok(view.getByRole('heading',{name:'用药写法词库'}));assert.match(view.getByRole('navigation').textContent||'',/用药写法词库/);cleanup();
  const {VocabularyImportExport}=await import('@/app/(admin)/vocabulary/VocabularyImportExport');

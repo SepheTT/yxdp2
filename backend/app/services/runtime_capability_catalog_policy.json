@@ -11365,19 +11365,6 @@
     },
     {
       "binding_scope": "implementation",
-      "canonical_ref": "template.ppi_table_review",
-      "decision_ref": "tasks/ppi-review/ppi-review-workflow-plan.v1.md#8; user-authorized-S3S4",
-      "excluded_reason": null,
-      "source_key": {
-        "contract_revision": null,
-        "environment": "code",
-        "item_id": "ppi_table_review/v1",
-        "source_id": "workflow_v2"
-      },
-      "verdict": "canonical"
-    },
-    {
-      "binding_scope": "implementation",
       "canonical_ref": "tool.search_skill_kb",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": null,
@@ -14292,9 +14279,6 @@
       "scope": "support"
     },
     "template.check_one_record": {
-      "scope": "implementation"
-    },
-    "template.ppi_table_review": {
       "scope": "implementation"
     },
     "tool.create_rich_artifact": {

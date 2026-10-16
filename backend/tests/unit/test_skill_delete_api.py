@@ -43,31 +43,5 @@ class TestSkillDeleteApi(_SkillDeleteTestBase):
         self.assertEqual(resp.json()["detail"], "skill not found")
 
 
-class TestSkillDeleteService(unittest.TestCase):
-    @patch("app.services.skill_service.delete_skill_data_tables")
-    @patch("app.services.skill_service.execute")
-    @patch("app.services.skill_service.fetch_one", return_value={"skill_id": "skill-1"})
-    def test_delete_skill_service_cleans_children_before_parent(
-        self,
-        _mock_fetch_one,
-        mock_execute,
-        mock_delete_tables,
-    ):
-        from app.services.skill_service import delete_skill
-
-        delete_skill(MagicMock(), "skill-1")
-
-        statements = [call.args[1] for call in mock_execute.call_args_list]
-        self.assertFalse(any("skill_eval_" in sql for sql in statements))
-        self.assertIn("DELETE FROM sandbox_runs", statements[0])
-        self.assertIn("UPDATE general_runs", statements[1])
-        self.assertIn("DELETE FROM library_saved_artifacts", statements[2])
-        self.assertIn("DELETE FROM general_run_events", statements[3])
-        self.assertIn("DELETE FROM general_runs", statements[4])
-        self.assertIn("DELETE FROM skill_versions", statements[-2])
-        self.assertIn("DELETE FROM skills", statements[-1])
-        mock_delete_tables.assert_called_once()
-
-
 if __name__ == "__main__":
     unittest.main()

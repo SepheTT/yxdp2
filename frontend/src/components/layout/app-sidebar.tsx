@@ -87,7 +87,6 @@ export function AppSidebar({
             studioEnabled: flags.skill_studio,
             marketEnabled: flags.skill_market,
             schedulerEnabled: isSchedulerNavigationEnabled(result),
-            productRegistryEnabled: flags.product_registry_v1,
             productShellEnabled: flags.product_shell_v1,
             agentCatalogEnabled: flags.agent_catalog_v1,
             accessProfile: user?.access_profile,

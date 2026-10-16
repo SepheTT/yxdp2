@@ -145,7 +145,6 @@ const EXPECTED_ITEMS: [string, string][] = [
   ["能力管理", "/skills"],
   ["市场管理", "/admin-market"],
   ["内容发布", "/skill-assets"],
-  ["发布中心", "/releases"],
   ["曝光诊断", "/skills/agent-exposure"],
 ];
 
@@ -218,8 +217,8 @@ async function run() {
         item.textContent?.trim(),
         item.getAttribute("href") ?? item.querySelector("a")?.getAttribute("href"),
       ]),
-      [...EXPECTED_ITEMS, ["能力矩阵", "/skill-platform/capabilities"]],
-      "the matrix is appended to 诊断与高级治理 when the flag is on",
+      EXPECTED_ITEMS,
+      "retired matrix is absent regardless of stale flag",
     );
     cleanup();
   }

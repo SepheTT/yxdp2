@@ -1,4 +1,4 @@
-import type { CaseReviewReportV1, ExternalRunResult } from "@/lib/api";
+import type { ExternalRunResult } from "@/lib/api";
 
 const REDACTED_KEYS = new Set(["markdown", "storage_key", "stored_path"]);
 
@@ -76,24 +76,6 @@ export function sanitizeExternalResultForDisplay(value: unknown): unknown {
 
 export function externalResultDebugString(result: ExternalRunResult | null | undefined): string {
   return JSON.stringify(sanitizeExternalResultForDisplay(result ?? {}), null, 2);
-}
-
-export function caseReviewCountEntries(result: CaseReviewReportV1): Array<[string, unknown]> {
-  const counts = result.counts;
-  if (!counts || typeof counts !== "object" || Array.isArray(counts)) return [];
-  return Object.entries(counts).filter(([, value]) => value !== undefined && value !== null);
-}
-
-export function caseReviewActionableFindings(result: CaseReviewReportV1): Array<Record<string, unknown>> {
-  return Array.isArray(result.actionable_findings)
-    ? result.actionable_findings.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item))
-    : [];
-}
-
-export function isRecordFindingsResult(result: ExternalRunResult | null | undefined): boolean {
-  const record = asRecord(result);
-  if (!record) return false;
-  return record.result_schema_version === "record_findings_v1";
 }
 
 export function recordFindingsRecords(result: Record<string, unknown>): Array<Record<string, unknown>> {

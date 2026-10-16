@@ -1858,62 +1858,6 @@
       }
     },
     {
-      "record_id": "acceptance:template.ppi_table_review:v1",
-      "kind": "real_data",
-      "entry_ref": {
-        "id": "template.ppi_table_review",
-        "version": 1,
-        "variant": "ppi"
-      },
-      "binding_ref": "template.ppi_table_review:v1:ppi",
-      "status": "pending",
-      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "limitations": [
-        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
-        "workflow 总体计数不证明全部是此固定 profile 的精确冻结版本；需完整逐处方结果、未完成项和业务审批。",
-        "限定 60 张、顺序运行、合格专用路由、已确认映射；结果为初评，需药师终审。"
-      ],
-      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
-      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
-      "metrics": {
-        "evidence_kind": "read_only_observation_not_acceptance",
-        "observations": [
-          {
-            "count": 1,
-            "status": "cancelled",
-            "agent_traces": 1,
-            "runtime_mode": "workflow",
-            "workflow_traces": 1,
-            "execution_protocol": "code_block_v1"
-          },
-          {
-            "count": 2,
-            "status": "failed",
-            "agent_traces": 0,
-            "runtime_mode": "workflow",
-            "workflow_traces": 1,
-            "execution_protocol": "code_block_v1"
-          },
-          {
-            "count": 2,
-            "status": "running",
-            "agent_traces": 0,
-            "runtime_mode": "workflow",
-            "workflow_traces": 2,
-            "execution_protocol": "code_block_v1"
-          },
-          {
-            "count": 10,
-            "status": "success",
-            "agent_traces": 10,
-            "runtime_mode": "workflow",
-            "workflow_traces": 10,
-            "execution_protocol": "code_block_v1"
-          }
-        ]
-      }
-    },
-    {
       "record_id": "acceptance:input.file:workflow_v2",
       "kind": "real_data",
       "entry_ref": {

@@ -10,10 +10,10 @@ class TestRetiredLegacyRoutes(unittest.TestCase):
         from app.main import app
 
         paths = {route.path for route in app.routes}
-        for path in ("/api/v1/writing/draft", "/api/v1/writing/ai-compose", "/api/v1/skills/packages"):
+        for path in ("/api/v1/writing/draft", "/api/v1/writing/ai-compose", "/api/v1/skills/packages", "/api/v1/sandbox/runs"):
             self.assertNotIn(path, paths)
         self.assertFalse(any("/eval/" in path or path.endswith("/eval") for path in paths))
-        for path in ("/api/v1/features", "/api/v1/sandbox/runs", "/api/v1/skills/packages/{package_id}"):
+        for path in ("/api/v1/features", "/api/v1/skills/packages/{package_id}"):
             self.assertIn(path, paths)
 
     def test_retired_modules_are_unavailable(self):

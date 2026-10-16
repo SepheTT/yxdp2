@@ -184,7 +184,7 @@ class TestRunConfigV2(unittest.TestCase):
         self.assertEqual(result["output_schema_json"]["type"], "object")
         self.assertEqual(result["preferred_entry_shell"], "case_workspace")
         self.assertFalse(result["can_run"])
-        self.assertEqual(result["block_reason"], "medical_strict")
+        self.assertEqual(result["block_reason"], "unsupported_execution_profile")
 
     def test_run_config_v2_includes_package_summary(self):
         conn = MagicMock()

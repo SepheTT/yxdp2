@@ -170,42 +170,6 @@ def _progress_display_tool_set():
 # ─── 1. medical_strict no regression ────────────────────────────────
 
 
-class TestMedicalStrictNoRegression(unittest.TestCase):
-    """medical_strict skills cannot use deep_agent runtime_mode."""
-
-    @patch(f"{_SKILL_SVC}.fetch_one")
-    @patch(f"{_SKILL_SVC}.execute")
-    def test_create_version_deep_agent_on_medical_strict_rejected(self, mock_exec, mock_fetch):
-        from app.services.skill_service import create_skill_version
-
-        mock_fetch.return_value = {
-            "skill_id": "sk-med",
-            "execution_profile": "medical_strict",
-        }
-
-        with self.assertRaises(ValueError) as ctx:
-            create_skill_version(
-                _mock_conn(), "sk-med",
-                {"runtime_mode": "deep_agent", "version_label": "v1"},
-            )
-        self.assertIn("medical_strict", str(ctx.exception))
-
-    @patch(f"{_SKILL_SVC}.fetch_one")
-    @patch(f"{_SKILL_SVC}.execute")
-    def test_create_version_default_on_medical_strict_ok(self, mock_exec, mock_fetch):
-        from app.services.skill_service import create_skill_version
-
-        mock_fetch.return_value = {
-            "skill_id": "sk-med",
-            "execution_profile": "medical_strict",
-        }
-
-        # Should not raise
-        vid = create_skill_version(
-            _mock_conn(), "sk-med",
-            {"runtime_mode": "default", "version_label": "v1"},
-        )
-        self.assertTrue(vid)
 
 
 class TestAgentNetworkPolicyPermissions(unittest.TestCase):
