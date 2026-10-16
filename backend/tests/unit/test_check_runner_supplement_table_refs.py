@@ -45,7 +45,7 @@ class QueryDenoisingTests(unittest.TestCase):
                     [Scope('s1', '所有设备', 'each')], [ScopeDecision('u1', ['s1'], '纳入', '符合范围')],
                     [('c1', 'u1')], original_basis, [], '核对参数', call=model, kb_search=search,
                     tool_bindings=bindings, supplement_stats=stats)
-                search.assert_called_once_with('缺少和中设备甲功率行原文' + suffix, 3)
+                search.assert_called_once_with('缺少和中设备甲功率行原文' + suffix, basis.SUPPLEMENT_TOP_K)
                 self.assertNotIn(self.units[0].text, search.call_args.args[0])
                 self.assertIn(need, model.call_args.args[0][1]['content'])
                 self.assertEqual(result['c1', 'u1'].need, need)

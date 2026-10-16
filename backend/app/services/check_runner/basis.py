@@ -10,7 +10,9 @@ TARGET_PREFIX_CHARS = 80
 INSTRUCTION_PREFIX_CHARS = 160
 SEARCH_TOP_K = 4
 MAX_CHARS = 20000
-SUPPLEMENT_TOP_K = 3
+# The supplement query is the model's own statement of what is missing, so favour recall;
+# SUPPLEMENT_MAX_CHARS still bounds what is delivered.
+SUPPLEMENT_TOP_K = 8
 SUPPLEMENT_MAX_CHARS = 8000
 REF_MAX_CHARS = 4000
 REF_TOP_K = 12

@@ -2,7 +2,7 @@
 from collections import Counter
 
 from app.services.check_items_contract import table_item_verdict
-from app.services.check_runner.model import CODES, Cell
+from app.services.check_runner.model import CODES, MODEL_CODES, Cell
 
 # Gaps meaning the platform could not obtain a result; other gaps are business downgrades
 # (e.g. citations that do not resolve) that still count as a delivered, reviewable cell.
@@ -57,7 +57,7 @@ def accept(expected, submitted: list[dict]) -> tuple[dict[tuple, Cell], list[tup
         if not isinstance(check_id, str) or not isinstance(target_id, str):
             continue
         key = (check_id, target_id)
-        if key not in allowed or key in accepted or row.get('conclusion_code') not in CODES:
+        if key not in allowed or key in accepted or row.get('conclusion_code') not in MODEL_CODES:
             continue
         if not isinstance(row.get('explanation'), str):
             continue
