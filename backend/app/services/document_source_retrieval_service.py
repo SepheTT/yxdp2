@@ -14,7 +14,7 @@ from app.retrieval.pg_fts import replace_retrieval_chunks_by_run
 from app.retrieval.vector_qdrant import delete_qdrant_by_run, upsert_document_source_semantic_chunks
 from app.retrieval.pg_fts import get_retrieval_chunks_table
 from app.core.database import fetch_all, fetch_one
-from app.services.document_retrieval_projection_service import render_table_row
+from app.services.document_retrieval_projection_service import render_table_row, resolve_table_continuations
 
 
 SOURCE_SCOPE = "document_source"
@@ -141,6 +141,7 @@ def build_document_source_chunks(
     run_key = str(run_id or "").strip()
     if not run_key:
         raise ValueError("document_source_run_id_required")
+    document_ir = resolve_table_continuations(document_ir)
     title = _compact(document_ir.get("source_title")) or "未命名文档"
     chunks: list[dict[str, Any]] = []
     for block in document_ir.get("blocks") or []:
