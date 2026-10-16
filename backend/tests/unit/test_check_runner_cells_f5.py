@@ -91,7 +91,7 @@ class CellsF5Tests(unittest.TestCase):
                 with self.subTest(failure=type(failure).__name__, retry=retry):
                     effects = [{'cells': [submission()]}] if retry else []
                     with self.assertLogs(cells.logger, level='WARNING') as logs:
-                        result = self.run_group(Mock(side_effect=effects + [failure]))
+                        result = self.run_group(Mock(side_effect=effects + [failure, failure]))
                     failed = [c for c in result.values() if c.gap == 'call_failed']
                     self.assertEqual(len(failed), 1 if retry else 2)
                     for cell in failed:
@@ -126,7 +126,7 @@ class CellsF5Tests(unittest.TestCase):
         stats = {}
         first = submission(conclusion_code='manual_required', need='缺少的章节')
         model = Mock(side_effect=[{'cells': [first, submission('c2', 'g1')]},
-                                  TimeoutError('SYNTHETIC_PRIVATE')])
+                                  TimeoutError('SYNTHETIC_PRIVATE'), TimeoutError('SYNTHETIC_PRIVATE')])
         with self.assertLogs(cells.logger, level='WARNING') as logs:
             result = self.run_group(model, kb_search=Mock(return_value=[source()]),
                                     supplement_stats=stats)
@@ -134,9 +134,9 @@ class CellsF5Tests(unittest.TestCase):
         self.assertEqual((cell.code, cell.gap, cell.origin, cell.failure_reason),
                          ('manual_required', None, 'model', 'timeout'))
         self.assertEqual(stats['rejudge_failed_calls'], 1)
-        self.assertEqual(len(logs.records), 1)
-        self.assertIn('stage=supplement reason_code=timeout', logs.output[0])
-        self.assertNotIn('SYNTHETIC_PRIVATE', logs.output[0])
+        self.assertEqual(len(logs.records), 2)  # the original attempt and its one retry
+        self.assertTrue(all('stage=supplement reason_code=timeout' in line for line in logs.output))
+        self.assertNotIn('SYNTHETIC_PRIVATE', '\n'.join(logs.output))
         value = self.object_report(result, stats)
         report.validate_report(value, binding=value['binding'])
         self.assertEqual(value['completion']['call_failures'], [

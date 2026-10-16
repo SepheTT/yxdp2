@@ -79,10 +79,10 @@ class ModuleFirstTests(unittest.TestCase):
 
 class SupplementVisibilityTests(unittest.TestCase):
     def test_failed_rejudge_counts_call_once_and_logs_no_material(self):
-        for outcome in (OSError('private exception text'), None, {'wrong': []}):
+        for outcome, attempts in ((OSError('private exception text'), 1), (None, 2), ({'wrong': []}, 2)):
             with self.subTest(outcome=type(outcome).__name__):
                 stats = {}
-                model = Mock(side_effect=[{'cells': [row(), row('c2')]}, outcome])
+                model = Mock(side_effect=[{'cells': [row(), row('c2')]}, outcome, outcome])
                 with self.assertLogs('app.services.check_runner.cells', level='WARNING') as logs:
                     result = cells.run_group(Group('g1', '对象', ('u1',)),
                         [Unit('u1', 'g1', '目标', {}, {})],
@@ -93,10 +93,10 @@ class SupplementVisibilityTests(unittest.TestCase):
                 self.assertEqual(stats, dict(triggered_cells=2, added_basis=1, changed_cells=0,
                                              rejudge_failed_calls=1, ref_followed=0, ref_added=0))
                 self.assertTrue(all(c.code == 'manual_required' and c.origin == 'model' for c in result.values()))
-                self.assertEqual(len(logs.records), 1)
-                self.assertIn('check_runner_supplement_rejudge_failed', logs.output[0])
-                self.assertNotIn('private', logs.output[0])
-                self.assertEqual(model.call_count, 2)
+                self.assertEqual(len(logs.records), attempts)
+                self.assertTrue(all('check_runner_supplement_rejudge_failed' in line for line in logs.output))
+                self.assertNotIn('private', '\n'.join(logs.output))
+                self.assertEqual(model.call_count, 1 + attempts)
 
     def test_host_redelivers_truncated_source_and_can_rejudge_from_it(self):
         model = Mock(side_effect=[{'cells': [row()]},
