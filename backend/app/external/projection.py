@@ -177,7 +177,7 @@ def normalize_external_output_schema(raw: object, *, adapter_kind: str = "") -> 
     if isinstance(raw, dict):
         result_shape = raw.get("result_shape")
         if (
-            False
+            adapter_kind == "case_review_pdf"
             or result_shape in {"case_review_report", "table_batch_report", "record_findings", ARTIFACT_JSON_RESULT_SHAPE}
         ):
             normalized = external_output_schema_for_result_shape(

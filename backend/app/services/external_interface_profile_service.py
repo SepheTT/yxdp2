@@ -8,6 +8,8 @@ from app.schemas.external_interface import EXTERNAL_INTERFACE_SCHEMA_VERSION, Ex
 
 
 
+CHART_QC_CLINICAL_CASE_PROFILE_ID = "chart_qc.clinical_case.single_pdf.v1"
+
 @dataclass(frozen=True)
 class ExternalInterfaceProfile:
     profile_id: str
@@ -74,9 +76,41 @@ GENERAL_FILE_PDF_PROFILE = ExternalInterfaceProfile(
 
 
 
+CHART_QC_CLINICAL_CASE_PROFILE = ExternalInterfaceProfile(
+    profile_id=CHART_QC_CLINICAL_CASE_PROFILE_ID,
+    label="Single PDF Chart QC API",
+    adapter_kind="case_review_pdf",
+    interface_payload={
+        "schema_version": EXTERNAL_INTERFACE_SCHEMA_VERSION,
+        "accepts_text": False,
+        "accepts_files": True,
+        "files_required": True,
+        "file_count": {"min": 1, "max": 1},
+        "file_policy": {
+            "allowed_content_types": ["application/pdf"],
+            "max_file_size_bytes": 50 * 1024 * 1024,
+        },
+        "domain_shape": "case_review",
+        "runtime_file_purpose": "case_pdf",
+        "result_shape": "case_review_report",
+        "caller_supplied_fields": [
+            "input.case_name",
+            "input.patient_id_masked",
+            "input.patient_context",
+            "files",
+        ],
+        "admin_fixed_fields": ["skill_id", "skill_version_id", "selected_skill_ids", "kb_doc_ids"],
+    },
+    setup_requirements=("kb_doc_ids",),
+)
+
+
+# Certified boundary metadata is also used to diagnose persisted contracts.
+# Executability is independently checked against the adapter registry.
 ENABLED_EXTERNAL_INTERFACE_PROFILES: tuple[ExternalInterfaceProfile, ...] = (
     GENERAL_TEXT_JSON_PROFILE,
     GENERAL_FILE_PDF_PROFILE,
+    CHART_QC_CLINICAL_CASE_PROFILE,
 )
 
 _FUTURE_PROFILES_NOT_YET_ENABLED: tuple[dict[str, str | None], ...] = (
@@ -102,6 +136,8 @@ def match_external_interface_profile(row: dict[str, Any]) -> ExternalInterfacePr
     capability = _normalized(row.get("capability_type"))
     runtime_adapter = _normalized(row.get("runtime_adapter"))
     execution_profile = _normalized(row.get("execution_profile"))
+    if capability == "chart_qc" and runtime_adapter == "clinical_case" and execution_profile == "medical_strict":
+        return CHART_QC_CLINICAL_CASE_PROFILE
     return None
 
 

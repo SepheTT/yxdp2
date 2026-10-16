@@ -42,22 +42,6 @@ def l7_report(count=1):
         "material_coverage": {"pending_count": 2, "blocks": [{"gaps": [{"code": "synthetic_block_gap"}]}]}}
 
 
-def ppi_fixture(count=60):
-    labels = {"items": [{"序号": n, "判定": "合理", "理由": f"合成Claude理由{n}"}
-                        for n in range(1, count+1)]}
-    rows = []
-    for n in range(1, count+1):
-        item = {"item_key": f"synthetic-{n}", "fields": {"serial": str(n),
-                "prescription_id": f"{n:04d}"}, "ppi_medication_ids": ["synthetic-drug"], "gaps": []}
-        check = {"check_key": "dose", "verdict": "不合理" if n == 60 else "合理",
-                 "reason": f"合成工作流理由{n}", "recommendation": "合成工作流建议",
-                 "gap_reasons": ["合成检查缺口"], "basis": [{"document_name": "合成指南",
-                 "document_id": "synthetic-document", "page_no": 9, "quote": "合成指南原文"}]}
-        result = {"verdict": check["verdict"], "execution_status": "succeeded", "checks": [check]}
-        rows.append({"profile": packet.PROFILE, "item_key": item["item_key"], "item_index": 60-n,
-                     "status": "success", "frozen_input_json": json.dumps(item),
-                     "result_json": json.dumps({"result": result}), "error_code": None})
-    return labels, rows
 
 
 class PacketTests(unittest.TestCase):
@@ -268,66 +252,9 @@ class PacketTests(unittest.TestCase):
         self.assertIn("SET default_transaction_read_only=on", calls)
         self.assertIn("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY", calls)
 
-    def test_ppi_serial_join_ignores_item_index_and_sorts_disagreements(self):
-        labels, ledger = ppi_fixture()
-        compared = packet.compare_ppi(labels, list(reversed(ledger)))
-        self.assertEqual(len(compared), 60)
-        self.assertEqual(compared[0]["serial"], 60)
-        self.assertEqual(compared[0]["row"][2], "分歧")
-        self.assertIn("合成Claude理由60", compared[0]["row"][4])
-        self.assertIn("合成工作流理由60", compared[0]["row"][6])
-        self.assertIn("剂量（不合理）", compared[0]["row"][6])
-        self.assertIn("合成指南；第9页", compared[0]["row"][7])
-        self.assertIn("合成检查缺口", compared[0]["row"][6])
-        self.assertIn("合成工作流理由60", compared[0]["row"][11])
-        self.assertEqual(compared[-1]["row"][6], "无")
-        self.assertIn("剂量", compared[-1]["row"][8])
-        html = packet.ppi_html(compared, "synthetic-fixture", synthetic=True)
-        self.assertIn("合成测试数据", html)
-        self.assertIn("Claude（暂定）", html)
-        self.assertEqual(html.count('class="review"'), 60)
 
-    def test_ppi_missing_failed_pending_skipped_and_saved_precedence(self):
-        labels, ledger = ppi_fixture()
-        ledger = ledger[1:]
-        ledger[0].update(result_json=None, status="failed", error_code="synthetic_error")
-        ledger[1].update(result_json=None, status="running")
-        prescription = json.loads(ledger[2]["frozen_input_json"])
-        prescription["ppi_medication_ids"] = []
-        ledger[2].update(result_json=None, frozen_input_json=json.dumps(prescription))
-        ledger[3]["status"] = "running"  # A saved canonical result still counts.
-        rows = {i["serial"]: i["row"] for i in packet.compare_ppi(labels, ledger)}
-        self.assertEqual(rows[1][5], "缺少工作流条目")
-        self.assertEqual(rows[2][5], "技术失败")
-        self.assertIn("synthetic_error", rows[2][6])
-        self.assertEqual(rows[3][2], "待比较")
-        self.assertEqual(rows[4][5], "不适用（无PPI）")
-        self.assertEqual(rows[5][5], "合理")
 
-    def test_ppi_rejects_ambiguous_incomplete_or_foreign_identity(self):
-        labels, ledger = ppi_fixture()
-        cases = [({"items": labels["items"][:-1]}, ledger),
-                 ({"items": labels["items"] + [labels["items"][0]]}, ledger),
-                 (labels, ledger + [ledger[0]])]
-        for bad_labels, bad_ledger in cases:
-            with self.subTest(), self.assertRaises(packet.PacketError):
-                packet.compare_ppi(bad_labels, bad_ledger)
-        for mutation in [{"profile": "other"}, {"item_key": "wrong"},
-                         {"frozen_input_json": json.dumps({"fields": {}})}]:
-            bad = [dict(row) for row in ledger]
-            bad[0].update(mutation)
-            with self.subTest(mutation=mutation), self.assertRaises(packet.PacketError):
-                packet.compare_ppi(labels, bad)
 
-    def test_ppi_loader_scopes_parent_and_profile(self):
-        from unittest.mock import MagicMock
-        conn = MagicMock()
-        conn.execute.return_value.fetchall.return_value = [{"synthetic": True}]
-        packet.load_ppi(conn, "synthetic-parent")
-        sql, params = conn.execute.call_args.args
-        self.assertTrue(sql.lstrip().startswith("SELECT"))
-        self.assertIn("parent_run_id=%s AND profile=%s", sql)
-        self.assertEqual(params, ("synthetic-parent", packet.PROFILE))
 
     def test_private_output_rejects_repo_and_symlink_escape(self):
         with self.assertRaises(packet.PacketError):
@@ -348,30 +275,13 @@ class PacketTests(unittest.TestCase):
         fixture = self.directory / "invalid.json"
         fixture.write_text('SYNTHETIC_SECRET_CONTENT invalid json')
         output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            status = packet.main(["ppi", "--labels", str(fixture), "--fixture", str(fixture)])
+        with patch.object(packet, "read_database", side_effect=RuntimeError("synthetic CLI failure")), \
+             contextlib.redirect_stdout(output):
+            status = packet.main(["l7", "--run-list", str(fixture)])
         self.assertEqual(status, 1)
         self.assertNotIn("SYNTHETIC_SECRET_CONTENT", output.getvalue())
         self.assertEqual(json.loads(output.getvalue()), {"counts": {"errors": 1}, "output_paths": []})
 
-    def test_cli_fixture_never_connects_database_and_prints_only_counts_paths(self):
-        labels, ledger = ppi_fixture()
-        labels_path, fixture_path = self.directory / "labels.json", self.directory / "fixture.json"
-        packet.write_private(labels_path, json.dumps(labels))
-        packet.write_private(fixture_path, json.dumps({"synthetic": True, "items": ledger}))
-        output = io.StringIO()
-        with patch.object(packet, "read_database", side_effect=AssertionError("DB forbidden")), \
-             patch.object(packet, "write_workbook"), contextlib.redirect_stdout(output):
-            status = packet.main(["ppi", "--labels", str(labels_path), "--fixture", str(fixture_path),
-                                  "--output-dir", str(self.directory)])
-        self.assertEqual(status, 0)
-        summary = json.loads(output.getvalue())
-        self.assertEqual(set(summary), {"counts", "output_paths"})
-        self.assertEqual(summary["counts"]["prescriptions"], 60)
-        self.assertEqual(summary["counts"]["分歧"], 1)
-        self.assertNotIn("合成Claude理由", output.getvalue())
-        html = Path(summary["output_paths"][0]).read_text()
-        self.assertIn("合成测试数据", html)
 
     def test_l7_loader_rejects_cross_record_pair(self):
         from unittest.mock import MagicMock
@@ -402,27 +312,12 @@ class PacketTests(unittest.TestCase):
         self.assertFalse(sheet.sheet_view.showGridLines)
         self.assertIn('同意', sheet.data_validations.dataValidation[0].formula1)
         book.close()
-        labels, ledger = ppi_fixture()
-        compared = packet.compare_ppi(labels, ledger)
-        compared[0]["row"][4] = "=SYNTHETIC()"
-        path = self.directory / "ppi.xlsx"
-        packet.write_workbook(path, packet.PPI_HEADERS, [i["row"] for i in compared], "合成比较")
+        path = self.directory / "synthetic.xlsx"
+        packet.write_workbook(path, ["内容", "药师意见"], [["=SYNTHETIC()", ""]], "合成复核")
         book = load_workbook(path)
-        sheet = book.active
-        self.assertEqual(sheet.max_row, 61)
-        self.assertEqual(sheet["A2"].value, 60)
-        self.assertEqual(sheet["B2"].value, "0060")
-        # Artifact Tool exports the apostrophe as Excel's quote prefix; the
-        # logical string remains unchanged and must never become a formula.
-        self.assertEqual(sheet["E2"].value, "=SYNTHETIC()")
-        self.assertEqual(sheet["E2"].data_type, "s")
-        self.assertEqual(sheet['M1'].value, '关键依据缺失')
-        self.assertEqual(sheet['N1'].value, '同类处方结论不一致')
-        self.assertIsNone(sheet["O2"].value)  # 药师意见 starts blank
-        self.assertEqual(sheet.auto_filter.ref, "A1:P61")
-        for row in sheet:
-            for cell in row:
-                self.assertNotEqual(cell.data_type, "f")
+        self.assertEqual(book.active["A2"].value, "=SYNTHETIC()")
+        self.assertEqual(book.active["A2"].data_type, "s")
+        self.assertIsNone(book.active["B2"].value)
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         book.close()
 

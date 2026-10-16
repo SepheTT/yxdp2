@@ -21,6 +21,7 @@ EXTERNAL_FACADE_ADAPTER_KINDS = frozenset(
     {
         "general_json_skill",
         "general_file_skill",
+        "case_review_pdf",
     }
 )
 EXTERNAL_SKILL_ID_RE = re.compile(r"^[a-z0-9_]+\.v[0-9]+$")

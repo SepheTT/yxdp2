@@ -163,7 +163,7 @@ class ExternalSkillFacadeDefaultHidingTests(unittest.TestCase):
             is_department_head=False,
         )
         count_sql = mock_fetch_one.call_args.args[1]
-        self.assertIn("COALESCE(rr.external_run_id, gr.external_run_id) IS NULL", count_sql)
+        self.assertIn("gr.external_run_id IS NULL", count_sql)
 
 
 class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
@@ -214,7 +214,7 @@ class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
                 1,
             ),
             "services/skill_run_router_service.py": (
-                "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
+                "gr.external_run_id IS NULL",
                 1,
             ),
         }

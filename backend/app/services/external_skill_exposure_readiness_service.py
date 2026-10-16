@@ -26,7 +26,7 @@ SETUP_REQUIRED_STATUS = "setup_required"
 BLOCKED_STATUS = "blocked"
 UNSUPPORTED_STATUS = "unsupported"
 MAX_BATCH_READINESS_ITEMS = 100
-TENANT_SCOPED_EXPOSURE_ADAPTERS = frozenset()
+TENANT_SCOPED_EXPOSURE_ADAPTERS = frozenset({"case_review_pdf"})
 
 
 class ExternalExposureReadinessError(Exception):
@@ -1035,6 +1035,15 @@ def _derive_interface(contract: ExternalInterfaceV1) -> dict[str, Any] | None:
         and contract.result_shape == "general_result"
     ):
         return {"label": "File Task API", "adapter_kind": "general_file_skill", "implemented": False}
+    if (
+        contract.domain_shape == "case_review"
+        and contract.accepts_files
+        and contract.files_required
+        and contract.file_count.min == 1
+        and contract.file_count.max == 1
+        and contract.result_shape == "case_review_report"
+    ):
+        return {"label": "Single PDF Case Review API", "adapter_kind": "case_review_pdf", "implemented": False}
     return None
 
 

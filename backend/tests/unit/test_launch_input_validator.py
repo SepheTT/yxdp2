@@ -175,15 +175,12 @@ class LaunchInputValidatorTests(unittest.TestCase):
     def test_table_batch_rejects_pdf_file(self) -> None:
         with patch(
             "app.services.launch_input_validator.fetch_all",
-            side_effect=[
-                [{"skill_id": "skill-1", "runtime_adapter": "clinical_table_batch"}],
-                [{"file_id": "file-1", "original_name": "case.pdf", "file_size_bytes": 10}],
-            ],
+            return_value=[{"file_id": "file-1", "original_name": "case.pdf", "file_size_bytes": 10}],
         ):
             with self.assertRaises(LaunchInputValidationError) as ctx:
                 validate_launch_input_files(
                     object(),
-                    skill_ids=["skill-1"],
+                    launch_contract_snapshot={"requires_upload": True, "accepts_file_types": ["xlsx", "xls", "csv"], "max_files_per_run": 1, "max_file_size_mb": 50},
                     file_ids=["file-1"],
                     enabled=True,
                 )
@@ -195,18 +192,15 @@ class LaunchInputValidatorTests(unittest.TestCase):
     def test_table_batch_rejects_multiple_files(self) -> None:
         with patch(
             "app.services.launch_input_validator.fetch_all",
-            side_effect=[
-                [{"skill_id": "skill-1", "runtime_adapter": "clinical_table_batch"}],
-                [
+            return_value=[
                     {"file_id": "file-1", "original_name": "a.xlsx", "file_size_bytes": 10},
                     {"file_id": "file-2", "original_name": "b.xlsx", "file_size_bytes": 10},
                 ],
-            ],
         ):
             with self.assertRaises(LaunchInputValidationError) as ctx:
                 validate_launch_input_files(
                     object(),
-                    skill_ids=["skill-1"],
+                    launch_contract_snapshot={"requires_upload": True, "accepts_file_types": ["xlsx", "xls", "csv"], "max_files_per_run": 1, "max_file_size_mb": 50},
                     file_ids=["file-1", "file-2"],
                     enabled=True,
                 )
@@ -217,20 +211,17 @@ class LaunchInputValidatorTests(unittest.TestCase):
     def test_table_batch_accepts_case_xlsx_file(self) -> None:
         with patch(
             "app.services.launch_input_validator.fetch_all",
-            side_effect=[
-                [{"skill_id": "skill-1", "runtime_adapter": "clinical_table_batch"}],
-                [{"file_id": "file-1", "original_name": "ppi.xlsx", "file_size_bytes": 10}],
-            ],
+            return_value=[{"file_id": "file-1", "original_name": "table.xlsx", "file_size_bytes": 10}],
         ):
             result = validate_launch_input_files(
                 object(),
-                skill_ids=["skill-1"],
+                launch_contract_snapshot={"requires_upload": True, "accepts_file_types": ["xlsx", "xls", "csv"], "max_files_per_run": 1, "max_file_size_mb": 50},
                 case_id="case-1",
                 enabled=True,
             )
 
         self.assertTrue(result.checked)
-        self.assertEqual(result.runtime_adapter, "clinical_table_batch")
+        self.assertEqual(result.runtime_adapter, "launch_contract")
         self.assertEqual(result.file_count, 1)
 
     def test_launch_contract_snapshot_can_drive_table_batch_validation(self) -> None:
@@ -243,7 +234,7 @@ class LaunchInputValidatorTests(unittest.TestCase):
                     object(),
                     skill_ids=[],
                     file_ids=["file-1"],
-                    launch_contract_snapshot={"runtime_adapter": "clinical_table_batch"},
+                    launch_contract_snapshot={"requires_upload": True, "accepts_file_types": ["xlsx", "xls", "csv"], "max_files_per_run": 1},
                     enabled=True,
                 )
 

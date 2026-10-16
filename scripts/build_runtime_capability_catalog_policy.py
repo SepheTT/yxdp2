@@ -139,7 +139,6 @@ REMOVED_CODE_KEYS = frozenset({
     ('external_adapters', 'case_review_pdf'),
     ('external_adapters', 'clinical_prescription_review'),
     ('external_adapters', 'clinical_table_batch'),
-    ('external_interface_profiles', 'chart_qc.clinical_case.single_pdf.v1'),
     ('external_interface_profiles', 'clinical_prescription_review.record_findings.v1'),
     ('external_interface_profiles', 'clinical_table_batch.table_batch_report.v1'),
     ('frontend_navigation', 'agent_admin.capability_catalog'),

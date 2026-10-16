@@ -86,7 +86,7 @@ class AuthoringCheckScopeTests(unittest.TestCase):
         for marker in (None, {'version': True}, {'version': 2}, {'version': 1, 'extra': 1}):
             with self.assertRaises(ValueError): ResultContract.model_validate(contract, context={'check_runner': marker})
         old = table_check_declaration([check()])
-        with self.assertRaises(ValueError): ResultContract.model_validate(old)
+        ResultContract.model_validate(old)
         for field, value in [('scope_id', 'scope_1'), ('tools', []), ('no_concern_requires_basis', True)]:
             bad = deepcopy(old); bad['checks'][0][field] = value
             with self.assertRaises(ValueError): ResultContract.model_validate(bad)

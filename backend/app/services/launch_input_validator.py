@@ -61,14 +61,21 @@ def validate_launch_input_files(
     if not enabled:
         return LaunchInputValidationResult(checked=False)
 
-    if not _launch_contract_has_file_requirements(contract):
+    if contract is None:
+        metas = skill_metas if skill_metas is not None else _load_skill_metas(conn, skill_ids or [])
+        contracts = [_extract_launch_contract(loads_json(meta.get("launch_contract_json"), {})) for meta in metas]
+        contracts = [item for item in contracts if _launch_contract_has_file_requirements(item)]
+    else:
+        contracts = [contract] if _launch_contract_has_file_requirements(contract) else []
+    if not contracts:
         return LaunchInputValidationResult(checked=False)
 
     files = [
         *_load_effective_files(conn, file_ids=file_ids or [], case_id=case_id),
         *explicit_file_metas,
     ]
-    _validate_launch_contract_files(contract or {}, files)
+    for contract in contracts:
+        _validate_launch_contract_files(contract, files)
     return LaunchInputValidationResult(
         checked=True,
         runtime_adapter=str((contract or {}).get("runtime_adapter") or "launch_contract"),
@@ -132,6 +139,22 @@ def _positive_int(value: Any) -> int | None:
 
 
 
+
+
+def _load_skill_metas(conn: Any, skill_ids: list[str]) -> list[dict[str, Any]]:
+    selected = _dedupe_strings(skill_ids)
+    if not selected:
+        return []
+    return fetch_all(conn, """
+        SELECT s.skill_id, sv.runtime_adapter, sv.launch_contract_json
+        FROM skills s
+        LEFT JOIN LATERAL (
+            SELECT runtime_adapter, launch_contract_json
+            FROM skill_versions WHERE skill_id = s.skill_id AND is_published = 1
+            ORDER BY created_at DESC, skill_version_id DESC LIMIT 1
+        ) sv ON TRUE
+        WHERE s.skill_id = ANY(%s)
+    """, (selected,))
 
 
 def _load_effective_files(

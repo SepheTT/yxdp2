@@ -606,69 +606,24 @@ class TestWorkflowTemplateRendering(unittest.TestCase):
         self.assertIn("vars.summary_json.extra", mock_logger.warning.call_args.args[1])
 
 
-class TestPublishWorkflowVersion(unittest.TestCase):
-    @patch("app.services.skill_service.execute")
-    @patch("app.services.skill_service.fetch_one")
-    @patch("app.services.workflow_service.freeze_workflow_definition")
-    @patch("app.services.workflow_service.validate_workflow_definition")
-    def test_publish_version_validates_and_freezes_workflow(
-        self,
-        mock_validate_workflow_definition,
-        mock_freeze_workflow_definition,
-        mock_fetch_one,
-        mock_execute,
-    ):
+
+
+
+class TestPublishRetiredWorkflowVersion(unittest.TestCase):
+    @patch('app.services.skill_service.execute')
+    @patch('app.services.skill_service.fetch_one')
+    def test_retired_workflow_v1_cannot_publish(self, read, write):
         from app.services.skill_service import publish_version
-
-        mock_fetch_one.side_effect = [
-            {
-                "skill_id": "workflow-skill",
-                "execution_profile": "general_flexible",
-                "visibility_scope": "user",
-                "owner_user_id": "user-1",
-                "updated_by": "user-1",
-            },
-            {
-                "validation_result": "pass",
-                "clinical_intent": "workflow skill",
-                "rule_templates_json": "[]",
-                "input_schema_json": "{}",
-                "runtime_mode": "workflow",
-                "agent_policy_json": None,
-                "origin_listing_id": None,
-                "compiled_dsl_json": json.dumps({
-                    "format": "workflow_v1",
-                    "nodes": [],
-                    "edges": [],
-                }),
-            },
-            {"cnt": 0},
+        read.side_effect = [
+            dict(skill_id='workflow-skill', execution_profile='general_flexible',
+                 visibility_scope='user', owner_user_id='author', updated_by='author'),
+            dict(validation_result='pass', clinical_intent='workflow', input_schema_json='{}',
+                 rule_templates_json='[]', runtime_mode='workflow', origin_listing_id=None,
+                 compiled_dsl_json=json.dumps(dict(format='workflow_v1', nodes=[], edges=[]))),
         ]
-        mock_validate_workflow_definition.return_value = (
-            "pass",
-            [],
-            {"format": "workflow_v1", "nodes": [], "edges": []},
-        )
-        mock_freeze_workflow_definition.return_value = {
-            "format": "workflow_v1",
-            "nodes": [],
-            "edges": [],
-            "frozen_versions": {},
-        }
-
-        warnings = publish_version(MagicMock(), "workflow-skill", "version-1", "release", user_id="author-1")
-
-        self.assertEqual(len(warnings), 1)
-        self.assertIn("知识库文档", warnings[0])
-        mock_validate_workflow_definition.assert_called_once()
-        mock_freeze_workflow_definition.assert_called_once()
-        compiled_updates = [
-            call.args[2][0]
-            for call in mock_execute.call_args_list
-            if "compiled_dsl_json" in call.args[1]
-        ]
-        self.assertEqual(len(compiled_updates), 2)
-        self.assertIn('"frozen_versions": {}', compiled_updates[-1])
+        with self.assertRaisesRegex(ValueError, 'workflow_format_unsupported'):
+            publish_version(MagicMock(), 'workflow-skill', 'version', None, user_id='author')
+        self.assertFalse(any('is_published = 1' in call.args[1] for call in write.call_args_list))
 
 
 if __name__ == "__main__":

@@ -215,31 +215,6 @@ class TestDualSkillSchema(unittest.TestCase):
 
     # ── review_runs.engine_profile ──
 
-    def test_review_runs_engine_profile_default(self):
-        """review_runs.engine_profile defaults to medical_strict."""
-        with get_conn() as conn:
-            case_id = str(uuid.uuid4())
-            run_id = str(uuid.uuid4())
-            now = utc_now_iso()
-            execute(
-                conn,
-                """INSERT INTO review_cases(case_id, case_name, patient_id_masked, created_at)
-                VALUES (%s, %s, %s, %s)""",
-                (case_id, "test case", "P001", now),
-            )
-            execute(
-                conn,
-                """INSERT INTO review_runs(run_id, case_id, review_types_json, status, created_at)
-                VALUES (%s, %s, %s, %s, %s)""",
-                (run_id, case_id, "[]", "queued", now),
-            )
-            row = fetch_one(conn, "SELECT engine_profile, skill_snapshot_json FROM review_runs WHERE run_id = %s", (run_id,))
-            self.assertEqual(row["engine_profile"], "medical_strict")
-            self.assertIsNone(row["skill_snapshot_json"])
-            conn.rollback()
-
-    # ── general_runs table ──
-
     def test_general_runs_crud(self):
         """general_runs table supports insert and read."""
         with get_conn() as conn:

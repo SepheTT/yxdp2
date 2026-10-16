@@ -769,8 +769,8 @@ def _resolve_runner_scope_for_skill(
     item = dict(skill or {})
     if version:
         runtime_mode = str(version.get("runtime_mode") or "default")
-        item["runtime_adapter"] = _coerce_runtime_adapter(
-            version.get("runtime_adapter"),
+        item["runtime_adapter"] = str(version.get("runtime_adapter") or "").strip() or _coerce_runtime_adapter(
+            None,
             execution_profile=str(item.get("execution_profile") or ""),
             runtime_mode=runtime_mode,
         )
@@ -3065,7 +3065,8 @@ def revalidate_version(conn, skill_id: str, version_id: str) -> dict:
     )
     if not version:
         raise ValueError("version not found")
-    raise ValueError("revalidate is only for deep_agent versions")
+    if version.get("runtime_mode") != "deep_agent":
+        raise ValueError("revalidate is only for deep_agent versions")
 
     status, error_text = _run_deep_agent_preflight(conn, version_id, version)
     return {"runtime_status": status, "runtime_error_text": error_text}

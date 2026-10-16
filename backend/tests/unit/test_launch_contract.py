@@ -351,25 +351,6 @@ class TestInferLaunchContract(unittest.TestCase):
         )
         self.assertEqual(c["result_surface"], "artifact_preview")
 
-    def test_clinical_table_batch_derives_v2_contract(self):
-        c = infer_launch_contract(
-            skill=self._skill(execution_profile="medical_strict"),
-            version=self._version(runtime_adapter="clinical_table_batch"),
-        )
-
-        self.assertEqual(c["mode"], "job")
-        self.assertEqual(c["contract_schema_version"], "v2")
-        self.assertEqual(c["runner_scope"], "case")
-        self.assertEqual(c["result_surface"], "table_batch_report")
-        self.assertEqual(c["accepts_file_types"], ["xlsx", "xls", "csv"])
-        self.assertTrue(c["requires_upload"])
-        self.assertEqual(c["max_files_per_run"], 1)
-        self.assertEqual(c["max_file_size_mb"], 50)
-        self.assertTrue(c["needs_kb_docs"])
-        self.assertTrue(c["needs_rule_assets"])
-        self.assertFalse(c["generates_rule_assets"])
-        self.assertFalse(c["uses_legacy_rule_reasoner"])
-        self.assertFalse(c["needs_case_pdf"])
 
 
 class TestLaunchContractInListContext(unittest.TestCase):
