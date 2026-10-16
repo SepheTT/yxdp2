@@ -94,14 +94,12 @@ ISSUES_SYSTEM = SYSTEM.replace(
     '再填与之一致的 conclusion_code，并给出引用编号。'
     '其余已查无问题的格（包括不适用）只放入 clear，按目标编号列检查项编号，'
     '不写理由、结论或引用。每个应查格必须交到 findings 或 clear，不能漏交。'
+    'findings 里每格的 conclusion_code 必须与 explanation 的结论一致。'
 ).replace('作者要求“未见问题也须引资料”的检查项，“未见可疑”必须引至少一个依据编号。',
-          'clear 只表示已查无问题，不需要理由或引用。').replace(
-    '；'.join(f'{code}={LABELS[code]}' for code in MODEL_CODES),
-    '；'.join(f'{code}={LABELS[code]}' for code in ('issue', 'manual_required')))
+          'clear 只表示已查无问题，不需要理由或引用。')
 ISSUES_TOOL = deepcopy(TOOL)
 _params = ISSUES_TOOL['function']['parameters']
 _finding = _params['properties'].pop('cells')
-_finding['items']['properties']['conclusion_code']['enum'] = ['issue', 'manual_required']
 _params['required'] = ['findings', 'clear']
 _params['properties'].update(findings=_finding, clear={
     'type': 'object', 'description': '已查无问题（含不适用）的格：目标编号对应检查项编号列表，只写编号。',
