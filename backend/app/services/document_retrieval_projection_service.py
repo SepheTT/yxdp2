@@ -31,7 +31,7 @@ from app.services.document_ingest_contract import (
     unicode_tokenizer_v1,
 )
 from app.services.document_structure_contract import (
-    graph_qa_eligible, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding, figure_text_from_ref,
+    graph_qa_eligible, FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding, figure_text_from_ref,
 )
 from app.services.document_structure_serialization_service import linearize_figure_edge
 
@@ -1273,6 +1273,12 @@ def projection_v3_identity_hash(
             raise ProjectionV3Error("figure_text_policy_invalid")
         base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
                                         "figure_text_policy": figure_policy})
+    caption_policy = chunk_policy.get("figure_caption_policy")
+    if caption_policy is not None:
+        if caption_policy != FIGURE_CAPTION_POLICY:
+            raise ProjectionV3Error("figure_caption_policy_unsupported")
+        base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
+                                        "figure_caption_policy": caption_policy})
     continuation_policy = chunk_policy.get("table_continuation_policy")
     if continuation_policy is not None:
         if continuation_policy != TABLE_CONTINUATION_POLICY:
@@ -1306,6 +1312,27 @@ def _v3_parent_id(projection_id: str, structure_identity: str, parent_window_ind
         canonical_json([projection_id, structure_identity, int(parent_window_index)]).encode("utf-8")
     ).hexdigest()[:40]
     return f"dsp_{digest}"
+
+
+_FIGURE_CAPTION = re.compile(r"^\s*(?:图|Fig(?:ure)?\.?)\s*\d")
+
+
+def figure_caption(document_ir: dict[str, Any], figure: dict[str, Any]) -> str:
+    """The figure's own caption; else the "图 N …/Figure N …" block right before or after it on its page."""
+    own = figure.get("caption")
+    if isinstance(own, list):
+        own = " ".join(str((item.get("text") if isinstance(item, dict) else item) or "") for item in own)
+    if _compact(own):
+        return _compact(own)
+    order = _int_or_none(figure.get("page_order_index"))
+    if order is None:
+        return ""
+    near = [block for block in document_ir.get("blocks") or [] if isinstance(block, dict)
+            and block.get("page_no") == figure.get("page_no")
+            and _int_or_none(block.get("page_order_index")) in (order - 1, order + 1)
+            and _FIGURE_CAPTION.match(str(block.get("text") or ""))]
+    near.sort(key=lambda block: _int_or_none(block.get("page_order_index")) != order + 1)  # caption below first
+    return _compact(near[0].get("text")) if near else ""
 
 
 def _search_context(section_path: list[Any], *extra: str) -> str:
@@ -1447,6 +1474,7 @@ def build_document_retrieval_projection_v3(
         raise ProjectionV3Error("figure_text_policy_invalid")
     if figure_text_policy:
         chunk_policy["figure_text_policy"] = figure_text_policy
+        chunk_policy["figure_caption_policy"] = FIGURE_CAPTION_POLICY
     identity_hash = projection_v3_identity_hash(
         document_ir_hash=ir_hash,
         annotation_hash=str(structure_annotation["annotation_hash"]),
@@ -1906,6 +1934,7 @@ def build_document_retrieval_projection_v3(
         # their nodes as unreviewed text sources.
         if (figure_text_policy == FIGURE_TEXT_POLICY and table_page_safety is None
                 and not graph_qa_eligible(figure)):
+            caption = figure_caption(document_ir, figure)
             for node in all_figure_nodes:
                 binding = figure_text_binding(document_ir, figure, node)
                 if binding is None:
@@ -1913,6 +1942,7 @@ def build_document_retrieval_projection_v3(
                 node_id = node["node_id"]
                 text_node_ids.add(node_id)
                 _emit_windows(
+                    search_extra=(caption,) if caption else (),
                     chunk_kind=CHUNK_KIND_FIGURE_NODE, unit_kind="figure", unit_id=figure_id,
                     source_unit_id=_v3_source_unit_id(FIGURE_TEXT_KIND, figure_id, node_id),
                     page_no=figure["page_no"], page_order_index=figure.get("page_order_index"),
