@@ -202,8 +202,17 @@ class FigureTextSafetyTests(unittest.TestCase):
 
     def test_other_agent_tools_still_reject_figure_text(self):
         from app.services.agent_controlled_excerpt_tool_service import _supported_source_types
-        with self.assertRaisesRegex(ValueError,'source_type_policy_invalid'):
-            _supported_source_types({'supported_source_types':['paragraph','figure_text']})
+        policy={'supported_source_types':['paragraph','figure_text']}
+        # Without the document's own frozen grant (old contracts, other tools) it is still rejected.
+        for context in (None,{},{'figure_text_policy':'future'}):
+            with self.subTest(context=context),self.assertRaisesRegex(ValueError,'source_type_policy_invalid'):
+                _supported_source_types(policy,context)
+        granted={'figure_text_policy':POLICY}
+        self.assertEqual({'paragraph','figure_text'},_supported_source_types(policy,granted))
+        self.assertEqual({'paragraph','heading','table_row','figure_text'},
+            _supported_source_types({'supported_source_types':['paragraph','heading','table_row']},granted))
+        self.assertEqual({'paragraph','heading','table_row'},
+            _supported_source_types({'supported_source_types':['paragraph','heading','table_row']},{}))
 
     def test_policy_cannot_be_removed_from_new_projection(self):
         bad=copy.deepcopy(self.projection);bad['chunk_policy'].pop('figure_text_policy')

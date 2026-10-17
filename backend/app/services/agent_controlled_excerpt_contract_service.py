@@ -13,6 +13,7 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one
 from app.services.agent_runtime_contracts import canonical_sha256
+from app.services.document_structure_contract import FIGURE_TEXT_POLICY
 from app.services.document_source_quote_publication_service import (
     MODE,
     SCOPE_CONTEXT_TYPE,
@@ -602,6 +603,11 @@ def enrollment_contract_version() -> str:
     )
 
 
+def _with_figure_text(document_context: dict[str, Any]) -> dict[str, Any]:
+    """New contracts grant figure text per document; frozen older ones lack the key."""
+    return {**document_context, "figure_text_policy": FIGURE_TEXT_POLICY}
+
+
 class AgentControlledExcerptContractError(ValueError):
     def __init__(self, code: str, *, status_code: int = 422) -> None:
         super().__init__(code)
@@ -759,7 +765,7 @@ def enroll_controlled_publication_contract(
         get_settings().document_source_quote_semantic_external_authorized
     )
     context = {
-        **context,
+        **_with_figure_text(context),
         "medical_evidence_contract": {
             "schema_version": "medical-document-evidence-contract/v2",
             "supported_source_types": ["paragraph", "heading", "table_row"],
@@ -923,13 +929,13 @@ def enroll_controlled_publication_scope_contract(
     for file_id in normalized_files:
         try:
             documents.append(
-                resolve_library_document_chat_context(
+                _with_figure_text(resolve_library_document_chat_context(
                     conn,
                     file_id=file_id,
                     user_id=actor_user_id,
                     is_admin=is_admin,
                     bind_controlled_excerpt_experiment=False,
-                )
+                ))
             )
         except ValueError as exc:
             raise AgentControlledExcerptContractError(str(exc), status_code=409) from exc
@@ -1105,17 +1111,17 @@ def build_composable_qfo_contract(
         + " ORDER BY d.doc_id,f.file_id",
         tuple(params),
     )
-    documents: list[dict[str, Any]] = [dict(pinned_document_context)] if pinned_document_context is not None else []
+    documents: list[dict[str, Any]] = [_with_figure_text(pinned_document_context)] if pinned_document_context is not None else []
     for row in rows:
         try:
             documents.append(
-                resolve_library_document_chat_context(
+                _with_figure_text(resolve_library_document_chat_context(
                     conn,
                     file_id=str(row["file_id"]),
                     user_id=actor_user_id,
                     is_admin=is_admin,
                     bind_controlled_excerpt_experiment=False,
-                )
+                ))
             )
         except ValueError:
             # One unusable canonical member must not disable ordinary Chat.

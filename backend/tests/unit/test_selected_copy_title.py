@@ -159,7 +159,8 @@ class BuilderAndFrozenTests(unittest.TestCase):
         pinned=fixed.bind_document_context(document('d','借用制度(1).pdf'))
         c=self.build({'doc_ids':['other'],'collection_ids':['wrong']},pinned=pinned)
         self.assertEqual(['d'],self.requirement(c)['target_document_ids'])
-        self.assertEqual([pinned],c['document_context']['documents'])
+        from app.services.document_structure_contract import FIGURE_TEXT_POLICY
+        self.assertEqual([{**pinned,'figure_text_policy':FIGURE_TEXT_POLICY}],c['document_context']['documents'])
         with self.assertRaisesRegex(ValueError,'FORBIDDEN'):
             self.build(pinned=pinned,readable=['other'])
         bad=copy.deepcopy(pinned);bad['parse_run_id']='other'

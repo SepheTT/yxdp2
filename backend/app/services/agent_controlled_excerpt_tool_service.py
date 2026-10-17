@@ -53,6 +53,7 @@ from app.services.agent_tool_result_projection_service import (
     normalize_public_tool_result_control,
 )
 from app.services.document_retrieval_gateway import AuthorizationContext
+from app.services.document_structure_contract import FIGURE_TEXT_POLICY
 from app.services.document_source_quote_publication_service import (
     STATUS_EXPERIMENT_UNAVAILABLE,
     STATUS_BUDGET_EXHAUSTED,
@@ -3459,16 +3460,26 @@ def _scope_contexts(context: dict[str, Any]) -> list[dict[str, Any]]:
         raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
 
 
-def _supported_source_types(policy: dict[str, Any]) -> set[str]:
+def _figure_text_source_types(document_context: dict[str, Any] | None) -> set[str]:
+    """Figure text is granted only by one document's own frozen context."""
+    if isinstance(document_context, dict) and document_context.get("figure_text_policy") == FIGURE_TEXT_POLICY:
+        return {"figure_text"}
+    return set()
+
+
+def _supported_source_types(
+    policy: dict[str, Any], document_context: dict[str, Any] | None = None
+) -> set[str]:
     values = policy.get("supported_source_types")
     if not isinstance(values, list) or not values:
         return {"paragraph"}
     supported = {str(value) for value in values}
-    if not supported.issubset({"paragraph", "heading", "table_row"}):
+    figure_text = _figure_text_source_types(document_context)
+    if not supported.issubset({"paragraph", "heading", "table_row"} | figure_text):
         raise AgentControlledExcerptToolError(
             "agent_controlled_source_type_policy_invalid", status_code=409
         )
-    return supported
+    return supported | figure_text
 
 
 def _context_by_doc_id(context: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -3550,7 +3561,7 @@ def _find_comparison_units(
         found = find_bound_units(
             conn, context=item, authorization_context=authorization_context, keyword=keyword,
             budget=scoped, authorization_binding_id=session_binding_id,
-            supported_source_types=supported_source_types, max_units=unit_limit,
+            supported_source_types=supported_source_types | _figure_text_source_types(item), max_units=unit_limit,
             ranking_query=ranking_query, exclude_chunk_ids=exclude_chunk_ids,
         )
         for descriptor in found.get("matches") or []:
@@ -3646,7 +3657,8 @@ def _find_knowledge_base_units(
                 found = find_bound_units(
                     guarded, context=by_doc[doc_id], authorization_context=authorization_context,
                     keyword=keyword, budget=scoped, authorization_binding_id=binding_id,
-                    supported_source_types=supported_source_types, max_units=unit_limit,
+                    supported_source_types=supported_source_types | _figure_text_source_types(by_doc[doc_id]),
+                    max_units=unit_limit,
                     ranking_query=ranking_query, exclude_chunk_ids=exclude_chunk_ids,
                 )
             for descriptor in found.get("matches") or []:
@@ -4367,6 +4379,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     _is_composable_qfo(invocation)
                     and retrieval_policy.get("strategy") == "existing_kb"
                 ),
+                # The reader still admits figure text per owning document only.
+                **({"allow_figure_text": True}
+                   if any(_figure_text_source_types(item) for item in scope_contexts) else {}),
                 **retrieval_kwargs,
             )
             diagnostics.update({key: meta.get(key) for key in (
@@ -4431,7 +4446,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     retrieval_meta=meta,
                     context=scope_contexts[0],
                     budget=target_budget,
-                    supported_source_types=_supported_source_types(policy),
+                    supported_source_types=_supported_source_types(policy, scope_contexts[0]),
                     accepted_retrieval_statuses=accepted_retrieval_statuses,
                 )
                 if len(scope_contexts) > 1:
@@ -4470,7 +4485,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         context=document_context,
                         authorization_context=auth,
                         budget=target_budget,
-                        supported_source_types=_supported_source_types(policy),
+                        supported_source_types=_supported_source_types(policy, document_context),
                         accepted_retrieval_statuses=accepted_retrieval_statuses,
                     )
                 if read is None:
@@ -4480,7 +4495,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         retrieval_meta=meta,
                         context=document_context,
                         budget=target_budget,
-                        supported_source_types=_supported_source_types(policy),
+                        supported_source_types=_supported_source_types(policy, document_context),
                         accepted_retrieval_statuses=accepted_retrieval_statuses,
                         conn=conn,
                         authorization_context=auth,
@@ -4731,7 +4746,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     keyword=keyword,
                     budget=target_budget,
                     authorization_binding_id=binding_id,
-                    supported_source_types=_supported_source_types(policy),
+                    supported_source_types=_supported_source_types(policy, document_context),
                     ranking_query=question,
                     exclude_chunk_ids=excluded,
                 )
@@ -4939,13 +4954,13 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         opened = browse_anchor_window(conn, context=selected_context, authorization_context=auth,
                             descriptor=selected_descriptor, selected_cursor_ref=cursor_ref,
                             authorization_binding_id=binding_id, budget=budget,
-                            supported_source_types=_supported_source_types(policy))
+                            supported_source_types=_supported_source_types(policy, selected_context))
                     else:
                         opened = browse_bound_units(
                             conn, context=selected_context, authorization_context=auth,
                             cursor_descriptors=list(previous.get("browse_cursors") or []),
                             selected_cursor_ref=cursor_ref, authorization_binding_id=binding_id,
-                            budget=budget, supported_source_types=_supported_source_types(policy),
+                            budget=budget, supported_source_types=_supported_source_types(policy, selected_context),
                         )
                     state["used_cursor_refs"] = [
                         *state["used_cursor_refs"], cursor_ref
@@ -4976,7 +4991,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         budget=budget,
                         issued_authorization_session_id=binding_id,
                         authorization_binding_id=binding_id,
-                        supported_source_types=_supported_source_types(policy),
+                        supported_source_types=_supported_source_types(policy, selected_context),
                     )
                     state["opened_open_refs"] = [
                         *state["opened_open_refs"], *selected_refs
@@ -4990,7 +5005,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     selected_open_refs=refs,
                     budget=budget,
                     issued_authorization_session_id=str(previous.get("issuer_binding_id") or ""),
-                    supported_source_types=_supported_source_types(policy),
+                    supported_source_types=_supported_source_types(policy, context),
                 )
             units = list(opened.get("complete_units") or [])
             if policy["continuable_reading"]:
