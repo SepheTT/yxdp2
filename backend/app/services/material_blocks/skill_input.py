@@ -459,6 +459,12 @@ class RecordSkillInput:
         try:
             with material_connection_scope(self.conn, self.cancelled):
                 result = self.tool_set.dispatch(name, args)
+        except Exception as exc:
+            from app.services.tool_runtime.bound_document_input import correctable_record_error
+            fixable = correctable_record_error(self, name, args, exc)
+            if fixable is None:
+                raise
+            return fixable
         finally:
             OUTPUT_LIMITS.reset(token)
         payload = result.payload

@@ -5693,6 +5693,19 @@ class TestToolRuntimeRunner(unittest.TestCase):
                         }
                     ],
                 },
+                # The one plain retry after tools are withdrawn still calls a tool.
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-task-update-again",
+                            "function": {
+                                "name": "task_update",
+                                "arguments": json.dumps({"task_id": "1", "status": "completed"}),
+                            },
+                        }
+                    ],
+                },
             ]
 
             result = run_tool_runtime_agent(
