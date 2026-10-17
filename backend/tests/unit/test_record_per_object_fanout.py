@@ -7,6 +7,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from app.services import record_per_object_fanout as fanout
+from app.services.consistency_review_service import PROMPT as REVIEW_PROMPT
 from app.services import deep_agent_tool_runtime_service as runtime
 from app.services import general_task_service as tasks
 from app.services.check_items_contract import COLUMNS, PER_OBJECT_MARKER, declaration, digest
@@ -183,6 +184,8 @@ class FanoutEntriesPG(unittest.TestCase):
                 tools.redact_result_table['search_skill_kb'] = lambda payload: {'total':payload['total']}
             return tools
         def model(messages, tools, **kwargs):
+            if messages[0].get('content') == REVIEW_PROMPT:  # the post-save consistency review, not a loop turn
+                return dict(content='{"contradictions":[]}', finish_reason='stop')
             if tools and tools[0]['function']['name']=='submit_object_scope' and hasattr(self,'scope_model'):
                 return self.scope_model(messages,tools,kwargs)
             child_id = kwargs['patient_record_run_id']

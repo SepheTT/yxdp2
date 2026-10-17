@@ -9,6 +9,7 @@ from app.services import deep_agent_tool_runtime_service as runtime
 from app.services import general_task_service as tasks, skill_run_service as streams
 from app.services.check_items_contract import COLUMNS, MARKER
 from app.services.common_result_exit_service import verify_submission
+from app.services.consistency_review_service import PROMPT as REVIEW_PROMPT
 from app.services.material_blocks.supplements import public_projection
 from app.services.tool_runtime.registry import ToolDispatchResult
 from tests.unit import test_s3_record_trial_json as fixtures
@@ -40,6 +41,7 @@ class CheckItemsEntriesPG(unittest.TestCase):
             self.version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
                                         (self.version_id,)).fetchone()
         self.calls = []
+        self.reviews = 0
         self.raw_result = None
         self.real_execute = tasks._execute_deep_agent
 
@@ -55,6 +57,9 @@ class CheckItemsEntriesPG(unittest.TestCase):
                 total=1, next_cursor=None, status='complete'))
             return tools
         def model(messages, tools, **kwargs):
+            if messages[0].get('content') == REVIEW_PROMPT:  # the post-save consistency review, not a loop turn
+                self.reviews += 1
+                return dict(content='{"contradictions":[]}', finish_reason='stop')
             self.calls.append(deepcopy(messages))
             results = [json.loads(m['content']) for m in messages if m.get('role') == 'tool']
             if not results:
@@ -128,6 +133,8 @@ class CheckItemsEntriesPG(unittest.TestCase):
         with self.connection() as conn:
             row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
         self.assertEqual(len(self.calls), 3)
+        # The real chain hands the skill's rules to the review once every item is saved.
+        self.assertEqual(self.reviews, 0 if outcome == 'missing' else 1)
         trace = json.loads(row['agent_trace_json'])
         self.assertTrue(trace['steps'])
         unified = json.loads(row['trace_json'])
