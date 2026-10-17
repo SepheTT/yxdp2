@@ -40,8 +40,6 @@ state; that route has its own resolver and its own policy.
 """
 from __future__ import annotations
 
-from app.services.document_figure_text_access import exclude_figure_text_sql
-
 import hashlib
 import logging
 import mimetypes
@@ -436,7 +434,7 @@ def _require_live_locator(
     if locator_kind == LOCATOR_KIND_CHUNK:
         if not chunk_id:
             raise ValueError(ERR_SOURCE_UNAVAILABLE)
-        clauses = ["kb_chunk_id = %s", "doc_id = %s", exclude_figure_text_sql("source_ref_json")]
+        clauses = ["kb_chunk_id = %s", "doc_id = %s"]
         params: list[Any] = [chunk_id, document_id]
         if lifecycle_scope:
             clauses.extend(
@@ -514,7 +512,7 @@ def _require_live_locator(
                 """SELECT evidence_text_hash FROM kb_chunks
                     WHERE doc_id = %s AND page_no = %s
                       AND parse_run_id = %s AND projection_id = %s
-                """ + " AND " + exclude_figure_text_sql("source_ref_json") + tier_clause + hash_clause + " LIMIT 1",
+                """ + tier_clause + hash_clause + " LIMIT 1",
                 tuple(params),
             )
         if not hit:
