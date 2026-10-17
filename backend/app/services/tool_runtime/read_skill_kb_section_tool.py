@@ -31,7 +31,7 @@ MAX_CHARS = 12000
 CONTAINER_MAX_UNITS = 200
 SPEC = ToolSpec(NAME, Realm.HOST_DB, 'read', False, True, required_context=('user_id', 'is_admin'))
 SCHEMA = {'type': 'function', 'function': {'name': NAME,
-    'description': ('读取绑定资料的原文。用检索返回的source_chunk_id定位：命中表格的某一行时交付整张表（表题与全部行）；'
+    'description': ('读取绑定资料的原文。用检索返回的source_chunk_id定位：命中表格的某一行时交付整张表（表题与全部行），命中图中文字时交付该图全部文字；'
                     '命中正文时交付所在小节（一次读得完时）或所在段落组。需要整表或整段时直接读取，不要换词重复检索同一内容。'
                     '也可指定document_name与section_path读整节，或与page_no从该页读起。'
                     '按原文顺序交付，continuation非空时续读；只有本次交付内容可引用，不能声称已读完整文档。'),
@@ -47,12 +47,15 @@ def _list(value):
     return json.loads(value) if isinstance(value, str) else (value or [])
 
 
-def container_read(units, paths, start, table_id):
-    """What a hit opens -> (scope, section_path, units): its whole table; else its
-    section when one read holds it; else its paragraph group; else the rest of its page."""
-    if table_id:
-        # Caption, header and every row, in original order.
-        return 'table', [], [u for u in units if _ref(u).get('table_id') == table_id]
+def container_read(units, paths, start):
+    """What the hit at units[start] opens -> (scope, section_path, units): its whole
+    table or figure; else its section when one read holds it; else its paragraph
+    group; else the rest of its page."""
+    ref = _ref(units[start])
+    for key, scope in (('table_id', 'table'), ('figure_id', 'figure')):
+        if ref.get(key):
+            # Caption, header and every row (or every figure node), in original order.
+            return scope, [], [u for u in units if _ref(u).get(key) == ref[key]]
     section = paths[start]
     if section:
         members = [u for u, path in zip(units, paths) if path[:len(section)] == section]
@@ -71,19 +74,23 @@ def _ref(unit):
 
 
 def ordered_children(conn, exact):
-    # Blocks and tables have independent order_index sequences. Projection
+    # Blocks and tables have independent order_index sequences; figure text takes
+    # its figure's block. Projection
     # page_order_index locates both within the original page; windows then
     # retain their deterministic order. Never sort by hash/id.
     return fetch_all(conn, '''SELECT c.kb_chunk_id,c.page_no,c.section_path_json,c.source_unit_id,c.semantic_parent_id,
           length(COALESCE(c.evidence_text,c.chunk_text,'')) AS chars,
-          c.source_ref_json,COALESCE(b.order_index,t.order_index) AS ir_order,c.page_order_index,c.window_index
+          c.source_ref_json,COALESCE(b.order_index,t.order_index,fb.order_index) AS ir_order,c.page_order_index,c.window_index
         FROM kb_chunks c
         LEFT JOIN document_blocks b ON b.parse_run_id=c.parse_run_id
           AND b.block_id=(c.source_ref_json::jsonb->>'block_id')
         LEFT JOIN document_tables t ON t.parse_run_id=c.parse_run_id
           AND t.table_id=(c.source_ref_json::jsonb->>'table_id')
+        LEFT JOIN document_figures f ON f.parse_run_id=c.parse_run_id
+          AND f.figure_id=(c.source_ref_json::jsonb->>'figure_id')
+        LEFT JOIN document_blocks fb ON fb.parse_run_id=c.parse_run_id AND fb.block_id=f.source_block_id
         WHERE c.doc_id=%s AND c.parse_run_id=%s AND c.projection_id=%s
-        ORDER BY c.page_no,COALESCE(c.page_order_index,b.order_index,t.order_index),
+        ORDER BY c.page_no,COALESCE(c.page_order_index,b.order_index,t.order_index,fb.order_index),
           ir_order,c.window_index,c.chunk_order''',
         (exact.doc_id, exact.active_parse_run_id, exact.active_projection_id))
 
@@ -243,7 +250,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     section = []
                 read_scope = None
                 if anchor and not args.get('section_path') and max_units != 1:
-                    read_scope, section, selected = container_read(units, paths, start, _ref(anchor_unit).get('table_id'))
+                    read_scope, section, selected = container_read(units, paths, start)
                 else:
                     # A named section starts at its first unit, including content
                     # before the searched child. Page-only navigation reads onward.
