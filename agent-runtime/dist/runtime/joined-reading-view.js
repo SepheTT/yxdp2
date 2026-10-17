@@ -4,6 +4,8 @@ const hash = (value) => `sha256:${canonicalSha256(value)}`;
 const textHash = (value) => `sha256:${createHash("sha256").update(value, "utf8").digest("hex")}`;
 const length = (value) => Array.from(value).length;
 const equal = (a, b) => canonicalSha256(a) === canonicalSha256(b);
+// Same text as Python document_evidence_status_service.FIGURE_TEXT_NOTICE.
+const FIGURE_TEXT_NOTICE = "图中文字：程序识别、未人工核对；不包含图中连线或路径。";
 /** Reconstruct the Python v3 view; a correctly rehashed but lossy view fails. */
 export function validateJoinedReadingUnits(evidence, view) {
     if (!Array.isArray(evidence.units) || !Array.isArray(evidence.documents) || !Array.isArray(view.units)) {
@@ -49,7 +51,20 @@ export function validateJoinedReadingUnits(evidence, view) {
             }
             result.section_context = structuredClone(section);
         }
-        if (unit.structural_ref !== undefined) {
+        if (unit.source_type === "figure_text") {
+            // Mirrors Python model_evidence_unit_view: node position facts only, never coordinates.
+            const ref = unit.structural_ref ?? {};
+            const figure = {};
+            for (const key of ["figure_id", "node_id", "page_no", "char_start", "char_end", "window_index", "window_count"]) {
+                figure[key] = structuredClone(ref[key]);
+            }
+            result.figure_text = { ...figure, text_only: true, notice: FIGURE_TEXT_NOTICE, complete_node: ref.window_count === 1 };
+            if (ref.window_count > 1) {
+                result.reading_status = "figure_node_not_fully_read";
+                result.evidence_role = "canonical_node_text_window";
+            }
+        }
+        else if (unit.structural_ref !== undefined) {
             const binding = unit.structural_ref?.table_context_binding;
             if (binding?.display === undefined)
                 throw new Error("agent_review_joined_table_context_invalid");
