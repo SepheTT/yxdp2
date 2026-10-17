@@ -259,6 +259,8 @@ def build_search_skill_kb_runtime_tool(
         _record_kb_search_audit(effective_args, payload, dispatch_ctx)
         if "error" in payload:
             return ToolDispatchResult({"ok": False, **payload})
+        if remember_returned(dispatch_ctx, payload.get("results")):
+            payload["notice"] = NOTHING_NEW_NOTICE
         ledger = getattr(dispatch_ctx, "evidence_ledger", None)
         results = payload.get("results")
         if isinstance(ledger, EvidenceTokenLedger) and isinstance(results, list):
@@ -287,6 +289,28 @@ def build_search_skill_kb_runtime_tool(
             else display_search_skill_kb
         ),
     )
+
+
+NOTHING_NEW_NOTICE = ("本次检索结果都已在本次运行中返回过，资料里可能没有更多相关内容。"
+                      "不要换词重复检索同一内容：基于已返回的资料判断，或写明缺口并标需人工。")
+
+
+def remember_returned(dispatch_ctx: Any, results: Any) -> bool:
+    """Record the KB chunks this run has delivered (searched or read).
+
+    True when there were chunks and every one had been delivered before: rephrasing
+    that only finds what this run already has is a signal to stop searching.
+    """
+    ids = {r["source_chunk_id"] for r in results or [] if isinstance(r, dict) and r.get("source_chunk_id")}
+    if dispatch_ctx is None:  # no run to remember for
+        return False
+    seen = getattr(dispatch_ctx, "kb_returned_chunk_ids", None)
+    if seen is None:
+        seen = set()
+        setattr(dispatch_ctx, "kb_returned_chunk_ids", seen)
+    nothing_new = bool(ids) and ids <= seen
+    seen |= ids
+    return nothing_new
 
 
 def _record_kb_search_audit(args: dict[str, Any], payload: dict[str, Any], dispatch_ctx: Any) -> None:
