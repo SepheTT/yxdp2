@@ -13,6 +13,7 @@ from app.services.document_retrieval_gateway import (
     AuthorizationContext, RequestedScope, resolve_retrieval_scope, open_canonical_children,
 )
 from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult, ToolSpec, Realm
+from app.services.tool_runtime.kb_delivery import figure_text_notice
 from app.services.tool_runtime.search_skill_kb_tool import (
     _resolve_bound_doc_ids, redact_search_skill_kb_trace_payload, remember_returned)
 
@@ -331,7 +332,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 if served:
                     item = dict(doc_title=metadata['doc_title'], page_no=hit['page_no'], content=served,
                         source_chunk_id=hit['chunk_id'], section_path=_list(hit.get('section_path_json')),
-                        delivered_start=offset, delivered_end=end)
+                        delivered_start=offset, delivered_end=end, **figure_text_notice(hit))
                     results.append(item)
                     pending_hits.append({**hit, 'doc_title': metadata['doc_title'], 'text': served, 'chunk_text': served,
                                          'delivered_start':offset, 'delivered_end':end})

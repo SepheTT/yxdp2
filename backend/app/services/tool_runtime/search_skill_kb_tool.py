@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.services.tool_runtime.kb_delivery import render_chunk, delivered_text
+from app.services.tool_runtime.kb_delivery import render_chunk, delivered_text, figure_text_notice
 
 import time
 from typing import Any, Callable
@@ -632,6 +632,8 @@ def build_search_skill_kb_payload_executor(
                 # Medical graph entity scores can outrank rule rows with
                 # reference lists; global graph flags must not select this path.
                 allow_linearrag=False,
+                # Figure text is identity-checked by the gateway like any other child.
+                allow_figure_text=True,
                 **({"query_title_context": True} if query_title_context else {}),
             )
             # Retrieval may use the caller's larger recall budget, but the
@@ -672,6 +674,7 @@ def build_search_skill_kb_payload_executor(
                     "ref_id": hit.get("ref_id"),
                     "version_id": hit.get("version_id"),
                     "source_type": hit.get("source_type") or "paragraph",
+                    **figure_text_notice(hit),
                     **({"named_document_topic_anchor": bool(hit.get('named_document_topic_anchor')),
                         "document_id": hit.get('doc_id'),
                         "section_path": hit.get('section_path') or hit.get('section_path_json') or []}

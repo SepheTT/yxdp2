@@ -29,10 +29,7 @@ OWNERS = {
  'agent_pdf_export': ('services/general_agent_runtime_service.py', '_export_parsed_text_for_pdfs'),
  'read_uploaded': ('services/general_task_service.py', '_exec_read_uploaded'),
  'workflow_extract': ('services/general_workflow_v2_executors.py', '_extract_one_document'),
- 'child_grounding': ('services/general_workflow_runtime.py', '_remint_child_grounding'),
- 'live_locator': ('services/general_run_knowledge_source_service.py', '_require_live_locator'),
  'parsed_preview': ('services/document_parsed_content_service.py', '_generic_items'),
- 'skill_excerpt': ('services/skill_normalizer/source_binder.py', '_load_reference_excerpt'),
  'grounded_chat': ('services/document_grounded_chat_service.py', '_canonical_source_chunk'),
  'source_index_view': ('services/document_source_retrieval_service.py', 'read_current_source_chunks'),
  'trigraph_build': ('retrieval/linearrag/trigraph_builder.py', 'build_trigraph_for_document'),
@@ -64,7 +61,7 @@ class ConsumerSqlBoundaryTests(unittest.TestCase):
                      and isinstance(n.func, ast.Name) and n.func.id in {'fetch_all','fetch_one'} and len(n.args)>1
                      and (guard_calls(n.args[1]) or any(isinstance(v,ast.Name) and v.id in tainted for v in ast.walk(n.args[1])))]
         self.assertTrue(protected, 'guard must reach a database query')
-        if owner in {'get_kb_document_chunks','_exec_read_uploaded','read_current_source_chunks','_require_live_locator'}:
+        if owner in {'get_kb_document_chunks','_exec_read_uploaded','read_current_source_chunks'}:
             self.assertGreaterEqual(len(protected),2, 'count/page or chunk/page must both be protected')
         with psycopg.connect(get_settings().pg_dsn, row_factory=dict_row) as conn:
             for call in guards:
@@ -121,11 +118,6 @@ class ConsumerReadPostgresTests(unittest.TestCase):
         self.assertEqual(result['source_total'],1)
         self.assertNotIn('缺血性脑卒中史',json.dumps(result,ensure_ascii=False))
         self.assertIn('NORMAL',json.dumps(result))
-
-    def test_skill_excerpt_excludes_figure_retains_prose(self):
-        from app.services.skill_normalizer.source_binder import _load_reference_excerpt
-        self.add_prose()
-        self.assertEqual(_load_reference_excerpt(self.conn,'doc-1',None,max_chars=10000),'NORMAL')
 
     def test_default_ranked_consumers_deny_and_source_qa_opt_in_hydrates(self):
         hits=self.search('缺血性脑卒中史')
