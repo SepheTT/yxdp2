@@ -474,6 +474,7 @@ def _projection_content_signature(projection: dict[str, Any]) -> str:
     for chunk in projection.get("chunks") or []:
         parent = parents.get(str(chunk.get("semantic_parent_id") or ""), {})
         source_ref = dict(chunk.get("source_ref") or {})
+        source_ref.pop("projection_id", None)  # figure text refs bind their own version ID
         if "reading_group_id" in source_ref:
             source_ref["reading_group_id"] = reading_groups[source_ref["reading_group_id"]]
         chunks.append(
