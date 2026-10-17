@@ -671,7 +671,7 @@ def admit_supplement(frozen, sources, units, traces, feedback, *, answerability=
     return len(sources) - original_count
 
 
-def revalidate(conn, frozen, sources, *, deadline=None):
+def revalidate(conn, frozen, sources, *, deadline=None, cited_version=False):
     if frozen.get("patient_record_context"):
         from app.services.patient_record_sourceqa_reading import revalidate as patient_revalidate
         return patient_revalidate(conn, frozen, sources)
@@ -697,7 +697,15 @@ def revalidate(conn, frozen, sources, *, deadline=None):
         if units:
             if any(u.get("source_type") == "figure_text" for u in units) and frozen.get("figure_text_policy") != FIGURE_TEXT_POLICY:
                 raise ValueError("source_qa_figure_text_policy_required")
-            revalidate_selected_query_units(conn, context=_figure_text_context(frozen, doc), authorization_context=auth, selected_candidates=units)
+            revalidate_selected_query_units(conn, context=_figure_text_context(frozen, doc), authorization_context=auth,
+                                            selected_candidates=units, cited_version=cited_version)
+
+
+def revalidate_for_view(conn, frozen, source):
+    """Showing a cited source later: as strict as answering, except that when a rebuild
+    superseded the live version it was cited from, that version is re-read and compared.
+    Permission and availability are checked before the version, so they still close."""
+    return revalidate(conn, frozen, {"source": source}, cited_version=True)
 
 
 def read_package_sources(frozen, sources, traces):

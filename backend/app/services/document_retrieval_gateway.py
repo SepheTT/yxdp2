@@ -1425,6 +1425,37 @@ def open_canonical_children(
     )
 
 
+def open_cited_children(
+    conn: Any,
+    *,
+    resolved_scope: ResolvedRetrievalScope,
+    cited_scope: CanonicalDocumentScope,
+    chunk_ids: list[str],
+) -> list[dict[str, Any]]:
+    """Read exact children of the version an earlier answer cited, when a rebuild has
+    since superseded it. Authorization still comes from the current sealed scope; the
+    cited version must have been live for this document (its rows are retained)."""
+    from app.services.document_version_scope_service import was_live_projection
+
+    if (
+        resolved_scope._seal is not _RESOLVED_SCOPE_SEAL
+        or cited_scope.doc_id not in {scope.doc_id for scope in resolved_scope.canonical_scopes}
+    ):
+        raise DocumentRetrievalGatewayError("untrusted_resolved_scope")
+    if not was_live_projection(conn, cited_scope.doc_id, cited_scope.active_parse_run_id,
+                               cited_scope.active_projection_id):
+        raise DocumentRetrievalGatewayError("cited_version_not_live")
+    ids = _clean_ids(chunk_ids)
+    if not ids or len(ids) != len(chunk_ids) or len(ids) > 8:
+        raise DocumentRetrievalGatewayError("canonical_child_selection_invalid")
+    return fetch_evidence(
+        conn,
+        exact_chunk_ids=ids,
+        exact_evidence_scope=cited_scope,
+        historical_doc_ids=resolved_scope._historical_doc_ids,
+    )
+
+
 def browse_canonical_children(
     conn: Any,
     *,

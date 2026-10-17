@@ -4215,7 +4215,7 @@ def _validate_document_answer_mode(ingress_owner: str, mode: str) -> None:
 @router.get("/sessions/{session_id}/source-qa/{turn_id}/sources/{source_id}")
 def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
                          current_user: CurrentUser = Depends(get_current_user)):
-    from app.services.source_qa_service import load_turn, revalidate
+    from app.services.source_qa_service import load_turn, revalidate_for_view
     from app.services.source_qa_contract import object_value
     with get_conn() as conn:
         _require_session_owner(conn, session_id, current_user.user_id)
@@ -4227,7 +4227,7 @@ def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
             raise HTTPException(404, "source_qa_source_missing")
         source = state["sources"][source_id]
         try:
-            revalidate(conn, frozen, {source_id: source})
+            revalidate_for_view(conn, frozen, source)
         except ValueError as exc:
             if str(exc) == "reading_permission_denied":
                 raise HTTPException(403, "source_qa_source_permission_changed") from exc

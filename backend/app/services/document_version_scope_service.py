@@ -19,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Iterable, TypeAlias
 
+from app.core.database import fetch_one
+
 
 class DocumentScopeError(ValueError):
     """Stable fail-closed error raised while resolving a v3 retrieval scope."""
@@ -257,6 +259,21 @@ def resolve_document_version_scope(
     if require_projection:
         scope.assert_v3_complete()
     return scope
+
+
+def was_live_projection(conn: Any, doc_id: str, parse_run_id: str, projection_id: str) -> bool:
+    """A projection that was active for this document until a rebuild superseded it.
+
+    Its rows are retained (never edited), so an answer that cited it can still show
+    exactly what it cited. A version that never went live does not qualify.
+    """
+    return bool(fetch_one(
+        conn,
+        """SELECT 1 FROM document_retrieval_projections
+            WHERE projection_id = %s AND source_document_id = %s AND parse_run_id = %s
+              AND status = 'superseded' AND activated_at IS NOT NULL""",
+        (projection_id, doc_id, parse_run_id),
+    ))
 
 
 def resolve_active_parse_run(conn: Any, doc_id: str) -> str | None:

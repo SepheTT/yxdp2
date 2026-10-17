@@ -256,6 +256,10 @@ class GeneralRunKnowledgeSourceResolverTest(unittest.TestCase):
             patcher = patch.object(svc, target, replacement)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # The shared "was this version live" check reads the same fake registry.
+        live = patch("app.services.document_version_scope_service.fetch_one", self.db.fetch_one)
+        live.start()
+        self.addCleanup(live.stop)
 
     def _resolve(self, *, source_ref: str = _SOURCE_REF, role: str = "member"):
         return svc.resolve_general_run_knowledge_source(
