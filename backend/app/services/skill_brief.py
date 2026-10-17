@@ -362,19 +362,21 @@ def build_table_reviewer_candidate(session):
     brief = session['brief']
     from app.services.check_runner.contract import authoring_enabled, legacy_checks
     runner = authoring_enabled() and any('scope_text' in c for c in brief.get('table_checks', []))
+    from app.services.check_items_contract import table_declaration
+    from app.services.tool_runtime.reference_data_tools import DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL
     return dict(object_type='skill', display_name='表格单对象审核',
         description='审核一个表格对象；发布后自动准备逐对象调用此版本的表格批量草稿。',
         skill_spec=dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1',
             input_schema=dict(source='prompt_editor', fields=[dict(key='input', label='一个审核对象的文字', type='text', required=True)]),
-            output_schema=dict(source='prompt_editor', fields=[], result_contract=(check_runner_declaration(brief.get('table_checks')) if runner else dict(kind='text', description='按确认的要求用文字说明检查结果'))),
+            output_schema=dict(source='prompt_editor', fields=[], result_contract=(check_runner_declaration(brief.get('table_checks')) if runner
+                else table_declaration(brief.get('table_checks'), description='逐项检查结果'))),
             system_prompt='每次只审核输入的一个对象，严格按用户已确认的要求逐项审核，不补充专业标准。'
                 '需要资料依据时检索已绑定资料；无实际返回依据或不能判断时写需人工。'
-                + ('按宿主交付的对象ID与检查项ID，用append_table_rows逐项提交结论代码、说明和原文引用。'
-                 '未见问题和不适用须该对象原文；问题须对象与资料原文。最后仅输出{"complete":true}。' if runner else
-                 '用文字列出问题、原文依据和需要人工核对的地方；没查成的项目要明确说明。')
+                '按宿主交付的对象ID与检查项ID，用append_table_rows逐项提交结论代码、说明和原文引用。'
+                '未见问题和不适用须该对象原文；问题须对象与资料原文。最后仅输出{"complete":true}。'
                 + retained_block(brief),
             **({'check_runner': {'version': 1}} if runner else {}),
-            evidence_required=True, tool_runtime_tools=['search_skill_kb','read_skill_kb_section'],
+            evidence_required=True, tool_runtime_tools=['search_skill_kb','read_skill_kb_section', DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL],
             bundle_files=[dict(path='references/method.md', content=retained_block(brief))]),
         resources=deepcopy(session.get('resources') or []), environment_requirements=[], open_questions=[])
 
@@ -455,12 +457,17 @@ def choice_errors(brief, candidate):
         kind = ((spec.get("output_schema") or {}).get("result_contract") or {}).get("kind")
         from app.services.check_runner.contract import is_marker
         runner = paired_table and is_marker(spec.get('check_runner'))
-        if paired_table and runner:
+        if paired_table:
+            from app.services.check_items_contract import table_declaration
             actual = (spec.get('output_schema') or {}).get('result_contract') or {}
-            expected = check_runner_declaration(brief.get('table_checks'))
-            if any(actual.get(k) != expected.get(k) for k in (('scopes', 'checks', 'kind') if runner else ('checks',))):
+            try:
+                expected = (check_runner_declaration(brief.get('table_checks')) if runner
+                            else table_declaration(brief.get('table_checks'), description=actual.get('description') or ''))
+            except ValueError:
+                expected = {}
+            if any(actual.get(k) != expected.get(k) for k in ('scopes', 'checks', 'kind')):
                 errors.append('brief_check_items_changed')
-        if kind != ('json' if document_table_choices(ch) else 'check_runner_report' if runner else 'text' if paired_table else {"report": "patient_record_report"}.get(ch["result"], ch["result"])):
+        if kind != ('json' if document_table_choices(ch) else 'check_runner_report' if runner else 'table_review_report' if paired_table else {"report": "patient_record_report"}.get(ch["result"], ch["result"])):
             errors.append("brief_result_not_connected")
         if document_table_choices(ch) and ((spec.get('output_schema') or {}).get('result_contract') or {}).get('export_formats') != ['xlsx']:
             errors.append('brief_result_not_connected')

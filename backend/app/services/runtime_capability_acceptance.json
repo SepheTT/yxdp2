@@ -1902,6 +1902,48 @@
       }
     },
     {
+      "record_id": "acceptance:tool.check_drug_interactions:deep_agent",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "tool.check_drug_interactions",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "tool.check_drug_interactions:deep_agent",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
+      "limitations": [
+        "合成数据包离线回归已过；真实相互作用库与说明书数据包上的调用验收待 A1/A2 实跑后补录，未审批。"
+      ],
+      "result_ref": "backend/tests/unit/test_reference_data_tools.py",
+      "result_hash": "19af74058fed59715cdc8615a636221d15faf020562705120e36bf5bc54ff368",
+      "metrics": {
+        "evidence_kind": "offline_regression_not_real_data_acceptance",
+        "observations": []
+      }
+    },
+    {
+      "record_id": "acceptance:tool.read_drug_label:deep_agent",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "tool.read_drug_label",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "tool.read_drug_label:deep_agent",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
+      "limitations": [
+        "合成数据包离线回归已过；真实相互作用库与说明书数据包上的调用验收待 A1/A2 实跑后补录，未审批。"
+      ],
+      "result_ref": "backend/tests/unit/test_reference_data_tools.py",
+      "result_hash": "19af74058fed59715cdc8615a636221d15faf020562705120e36bf5bc54ff368",
+      "metrics": {
+        "evidence_kind": "offline_regression_not_real_data_acceptance",
+        "observations": []
+      }
+    },
+    {
       "record_id": "acceptance:workflow.document_prepare:v1",
       "kind": "real_data",
       "entry_ref": {

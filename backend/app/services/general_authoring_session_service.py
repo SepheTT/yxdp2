@@ -2451,7 +2451,11 @@ def run_turn(
         client = None if deterministic else llm_client or LLMClient()
         if paired_table:
             from app.services.skill_brief import build_table_reviewer_candidate
-            candidate = build_table_reviewer_candidate(session)
+            try:
+                candidate = build_table_reviewer_candidate(session)
+            except ValueError as exc:
+                # A table reviewer is judged item by item; it needs the confirmed checklist.
+                raise AuthoringError('candidate_invalid', str(exc)) from exc
             summary, trace = '已准备单对象审核草稿。发布此版本后自动生成关联的表格批量草稿，无需再次填写需求。', []
         elif table_brief:
             from app.services.user_table_review import definition

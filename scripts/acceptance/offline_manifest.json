@@ -654,5 +654,10 @@
   "药品参考数据通用工具与可引用出处": [
     "tests.unit.test_ddi_library",
     "tests.unit.test_reference_data_tools"
+  ],
+  "新建表格技能默认逐项台账与能力目录覆盖": [
+    "tests.unit.test_authoring_form_assembler",
+    "tests.unit.test_runtime_capability_catalog",
+    "tests.unit.test_runtime_capability_catalog_acceptance"
   ]
 }

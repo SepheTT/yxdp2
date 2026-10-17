@@ -398,8 +398,7 @@ class TableItemsAuthoringPG(unittest.TestCase):
     connection=creation_fixture.AuthoringGapsPG.connection
     setUp=creation_fixture.AuthoringGapsPG.setUp
 
-    # With the checker disabled, table authoring produces the current text contract.
-    @patch.dict(os.environ, {'CHECK_RUNNER_AUTHORING': '0'})
+    # Without the checker opt-in, conversational table authoring produces the item ledger.
     def test_one_line_two_semantic_checks_review_edit_confirm_and_save(self):
         import uuid
         from app.services import general_authoring_session_service as sessions
@@ -432,15 +431,16 @@ class TableItemsAuthoringPG(unittest.TestCase):
             generated=confirm(edited)
             self.assertEqual(generated['revision'],1,generated.get('turn_validation'))
             contract = self.store.get_session(user_id=self.user,session_id=session['session_id'])['current_valid_snapshot']['skill_spec']['output_schema']['result_contract']
-            self.assertEqual(contract['kind'], 'text')
-            self.assertNotIn('schema_version', contract)
+            self.assertEqual((contract['kind'], contract['schema_version']), ('table_review_report', 'check_items/v1'))
+            self.assertEqual([c['no_concern_basis_roles'] for c in contract['checks']],
+                             [['object_original', 'reference_original']] * 2)
             self.model.call_structured_exact.assert_called_once()
             applied=sessions.apply_session(conn,session_id=session['session_id'],expected_revision=1,
                 apply_request_id=uuid.uuid4().hex,brief_review_hash=generated['coverage']['candidate_hash'],
                 user_id=self.user,is_admin=True,store=self.store)
             saved=conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(applied['apply_result']['skill_version_id'],)).fetchone()
-            cfg=json.loads(saved['skill_config_json']);self.assertNotIn('table_review_contract', cfg)
-            self.assertEqual(json.loads(saved['output_schema_json'])['result_contract']['kind'], 'text')
+            cfg=json.loads(saved['skill_config_json']);self.assertEqual(cfg['table_review_contract'], 'frozen_table_items_v1')
+            self.assertEqual(json.loads(saved['output_schema_json'])['result_contract']['kind'], 'table_review_report')
             self.assertFalse(saved['is_published'])
 
     def test_creation_invented_requirement_quote_is_rejected_before_card_write(self):

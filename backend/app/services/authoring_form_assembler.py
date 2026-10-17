@@ -68,8 +68,13 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         spec.update(template=template.reference(), material_plan=template.default_plan(),
                     output_schema=template.catalog(privileged=True)['output_schema'])
     else:
-        contract = (check_runner_declaration(checks, source_text=form.checks)
-                    if form.processing == 'table' and authoring_enabled() else dict(kind='text', description=form.output))
+        if form.processing != 'table':
+            contract = dict(kind='text', description=form.output)
+        elif authoring_enabled():
+            contract = check_runner_declaration(checks, source_text=form.checks)
+        else:
+            from app.services.check_items_contract import table_declaration
+            contract = table_declaration(checks, description=form.output.strip() or '逐项检查结果')
         spec['output_schema'] = _output_schema(dict(input_schema=spec['input_schema'], output_schema=dict(result_contract=contract)))
     if form.processing == 'table':
         if authoring_enabled():

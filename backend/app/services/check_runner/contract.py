@@ -17,8 +17,8 @@ SCOPE_KEYS = ('scope_id', 'scope_text', 'scope_mode', 'requires', 'tools')
 
 
 def authoring_enabled():
-    """The scoped runtime is available; authors may explicitly disable new declarations."""
-    return os.environ.get('CHECK_RUNNER_AUTHORING', '1') == '1'
+    """New table skills compile to the item ledger; the checker is an explicit opt-in fallback."""
+    return os.environ.get('CHECK_RUNNER_AUTHORING', '0') == '1'
 
 
 def legacy_checks(checks):
