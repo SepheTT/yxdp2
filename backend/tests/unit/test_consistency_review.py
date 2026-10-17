@@ -56,6 +56,13 @@ class ReviewServiceTests(unittest.TestCase):
                       conclusions=self.CONCLUSIONS, allowed=ALLOWED)
         self.assertIn('item0', bold)
 
+    def test_a_short_locator_label_before_a_verbatim_rule_still_counts(self):
+        # Reviewers name where a rule sits, e.g. "本院口径第6条：", which the rules text does not contain.
+        self.assertIn('item0', self.find([('item0', '判定口径第1条：' + RULE, '问题提示')]))
+        self.assertIn('item0', self.find([('item0', 'Rule 1: ' + RULE, '问题提示')]))
+        self.assertEqual(self.find([('item0', '判定口径第1条：对象没有', '问题提示'),            # label + fragment
+                                    ('item0', '判定口径第1条：规则里没有的一句话', '问题提示')]), {})
+
     def test_no_rules_or_unparsable_output_finds_nothing(self):
         self.assertEqual(review(lambda m: dict(content='无法判断'), rules=RULES, conclusions=self.CONCLUSIONS, allowed=ALLOWED), {})
         calls = []
