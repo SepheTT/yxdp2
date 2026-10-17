@@ -4418,9 +4418,10 @@ def run_tool_runtime_agent(
                     table_rows.reviewer, table_rows.review_rules = _review_call, review_rules
                 else:
                     from app.services.consistency_review_service import ReportReview
-                    from app.services.patient_record_result_contract import flag_inconsistent, review_conclusions
-                    report_review = ReportReview(_review_call, review_rules,
-                                                 conclusions=review_conclusions, flag=flag_inconsistent)
+                    from app.services.patient_record_result_contract import (
+                        REVIEW_CONCLUSIONS, flag_inconsistent, review_conclusions)
+                    report_review = ReportReview(_review_call, review_rules, conclusions=review_conclusions,
+                                                 flag=flag_inconsistent, allowed=REVIEW_CONCLUSIONS)
             if section_active:
                 from app.core.database import fetch_one
                 parent=fetch_one(host_conn,'SELECT parent_run_id FROM general_runs WHERE run_id=%s',(run_id,))

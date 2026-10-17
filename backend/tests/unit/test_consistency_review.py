@@ -5,22 +5,25 @@ import unittest
 from unittest import mock
 
 from app.services import consistency_review_service as service
-from app.services.check_items_contract import CODES, table_declaration
+from app.services.check_items_contract import LABELS, table_declaration
 from app.services.common_result_exit_service import _patient_floor
 from app.services.consistency_review_service import ReportReview, review
-from app.services.patient_record_result_contract import flag_inconsistent, review_conclusions
+from app.services.patient_record_result_contract import REVIEW_CONCLUSIONS, flag_inconsistent, review_conclusions
 from app.services.structured_table_result_service import TableRowAccumulator
 
 RULES = '## 判定口径\n对象没有写明的情况不推测。\n缺少前提条件时判问题。\n'
 RULE = '对象没有写明的情况不推测。'
+ALLOWED = tuple(LABELS.values())
 CHECKS = [dict(check_id=f'c{i}', label=f'合成检查{i}', instruction='按要点核对', source_quote=f'要点{i}') for i in (1, 2)]
 
 
 def reply(items, calls=None):
+    """items: [(key, deciding_rule, rule_conclusion)] as the reviewer would answer."""
     def call(messages):
         if calls is not None:
             calls.append(messages)
-        return dict(content='```json\n' + json.dumps(dict(contradictions=items), ensure_ascii=False) + '\n```')
+        answer = [dict(key=k, deciding_rule=q, rule_conclusion=c, why='合成说明') for k, q, c in items]
+        return dict(content='```json\n' + json.dumps(dict(items=answer), ensure_ascii=False) + '\n```')
     return call
 
 
@@ -29,35 +32,46 @@ def failing(messages):
 
 
 class ReviewServiceTests(unittest.TestCase):
-    CONCLUSIONS = [dict(key='item0', label='合成检查1', conclusion='no_concern', reason='推测存在前提', quotes=['对象原文甲']),
-                   dict(key='item1', label='合成检查2', conclusion='issue', reason='缺少前提', quotes=['对象原文乙写明已具备前提'])]
+    CONCLUSIONS = [dict(key='item0', label='合成检查1', conclusion='未见可疑', reason='推测存在前提', quotes=['对象原文甲']),
+                   dict(key='item1', label='合成检查2', conclusion='问题提示', reason='缺少前提', quotes=['对象原文乙写明已具备前提'])]
 
-    def test_only_contradictions_quoting_the_rules_or_cited_originals_are_kept(self):
-        found = review(reply([
-            dict(key='item0', rule_quote=RULE, expected_conclusion='issue', why='理由靠推测'),
-            dict(key='item1', rule_quote='规则里没有的一句话', expected_conclusion='no_concern', why='编造'),
-            dict(key='item1', rule_quote='对象原文', why='片段太短'),
-            dict(key='unknown', rule_quote=RULE),
-        ]), rules=RULES, conclusions=self.CONCLUSIONS, codes=CODES)
+    def find(self, answer, **kwargs):
+        return review(reply(answer), rules=kwargs.get('rules', RULES), conclusions=self.CONCLUSIONS, allowed=ALLOWED)
+
+    def test_a_contradiction_is_the_rule_named_by_the_reviewer_implying_another_allowed_conclusion(self):
+        found = self.find([('item0', RULE, '问题提示'), ('item1', '缺少前提条件时判问题。', '问题提示')])
         self.assertEqual(list(found), ['item0'])
-        self.assertEqual(found['item0']['expected_conclusion'], 'issue')
-        quoting_original = review(reply([dict(key='item1', rule_quote='对象原文乙写明', expected_conclusion='bogus')]),
-                                  rules=RULES, conclusions=self.CONCLUSIONS, codes=CODES)
-        self.assertIsNone(quoting_original['item1']['expected_conclusion'])
+        self.assertEqual((found['item0']['rule_quote'], found['item0']['expected_conclusion']), (RULE, '问题提示'))
+
+    def test_invented_fragmentary_or_unknown_answers_are_dropped(self):
+        self.assertEqual(self.find([('item0', '规则里没有的一句话', '问题提示'),   # not in the rules
+                                    ('item0', '对象原文', '问题提示'),            # a fragment
+                                    ('item0', RULE, '自创结论'),                  # not an allowed conclusion
+                                    ('item0', '', '问题提示'),                    # no deciding rule
+                                    ('unknown', RULE, '问题提示')]), {})
+
+    def test_a_quote_from_the_cited_original_counts_and_markdown_or_spacing_do_not_matter(self):
+        self.assertIn('item1', self.find([('item1', '对象原文乙写明已具备前提', '未见可疑')]))
+        bold = review(reply([('item0', '缺少前提条件时 判问题', '问题提示')]), rules='缺少前提条件时**判问题**。',
+                      conclusions=self.CONCLUSIONS, allowed=ALLOWED)
+        self.assertIn('item0', bold)
 
     def test_no_rules_or_unparsable_output_finds_nothing(self):
-        self.assertEqual(review(reply([]), rules=RULES, conclusions=self.CONCLUSIONS, codes=CODES), {})
-        self.assertEqual(review(lambda m: dict(content='无法判断'), rules=RULES, conclusions=self.CONCLUSIONS), {})
+        self.assertEqual(review(lambda m: dict(content='无法判断'), rules=RULES, conclusions=self.CONCLUSIONS, allowed=ALLOWED), {})
         calls = []
-        self.assertEqual(review(reply([dict(key='item0', rule_quote=RULE)], calls), rules=' ', conclusions=self.CONCLUSIONS), {})
+        self.assertEqual(review(reply([('item0', RULE, '问题提示')], calls), rules=' ', conclusions=self.CONCLUSIONS,
+                                allowed=ALLOWED), {})
         self.assertEqual(calls, [])
 
     def test_many_conclusions_are_reviewed_in_bounded_slices(self):
         calls = []
-        many = [dict(key=f'item{i}', label='检查', conclusion='issue', reason='理由' * 20, quotes=[]) for i in range(40)]
-        with mock.patch.object(service, 'CHUNK_CHARS', 1000):
-            review(reply([], calls), rules=RULES, conclusions=many)
-        self.assertGreater(len(calls), 1)
+        many = [dict(key=f'item{i}', label='检查', conclusion='问题提示', reason='理由', quotes=[]) for i in range(40)]
+        review(reply([], calls), rules=RULES, conclusions=many, allowed=ALLOWED)
+        self.assertEqual([len(json.loads(m[1]['content'])['saved_items']) for m in calls], [12, 12, 12, 4])
+        with mock.patch.object(service, 'CHUNK_CHARS', 300):
+            calls.clear()
+            review(reply([], calls), rules=RULES, conclusions=many, allowed=ALLOWED)
+        self.assertGreater(len(calls), 4)
         seen = [item['key'] for m in calls for item in json.loads(m[1]['content'])['saved_items']]
         self.assertEqual(seen, [c['key'] for c in many])
 
@@ -77,7 +91,7 @@ class AccumulatorReviewTests(unittest.TestCase):
 
     def test_a_contradiction_becomes_needs_manual_and_is_offered_for_one_correction(self):
         calls = []
-        acc = self.accumulator(reply([dict(key='item0', rule_quote=RULE, expected_conclusion='issue', why='理由靠推测')], calls))
+        acc = self.accumulator(reply([('item0', RULE, '问题提示'), ('item1', '缺少前提条件时判问题。', '问题提示')], calls))
         acc._review_saved_items()
         acc._review_saved_items()  # only once per run
         self.assertEqual(len(calls), 1)
@@ -90,6 +104,8 @@ class AccumulatorReviewTests(unittest.TestCase):
         self.assertEqual(row['gaps'][0]['rule_quote'], RULE)
         self.assertEqual(acc.item_rows[('o1', 'c2')]['conclusion_code'], 'issue')
         self.assertEqual(acc.steps[-1]['contradictions'], 1)
+        sent = json.loads(calls[0][1]['content'])['saved_items']
+        self.assertEqual([i['conclusion'] for i in sent], ['未见可疑', '问题提示'])  # labels, as the rules write them
 
     def test_review_waits_for_full_coverage_and_never_blocks_on_failure(self):
         acc = self.accumulator(failing)
@@ -123,8 +139,8 @@ class RecordReportReviewTests(unittest.TestCase):
 
     def test_an_issue_resubmitted_unchanged_after_the_challenge_stays_needs_manual(self):
         calls = []
-        checker = ReportReview(reply([dict(key='I1', rule_quote=RULE, why='靠推定')], calls), RULES,
-                               conclusions=review_conclusions, flag=flag_inconsistent)
+        checker = ReportReview(reply([('I1', RULE, '不列为问题')], calls), RULES,
+                               conclusions=review_conclusions, flag=flag_inconsistent, allowed=REVIEW_CONCLUSIONS)
         [challenge] = checker.challenge(record_result())
         self.assertEqual((challenge['key'], challenge['label'], challenge['rule_quote']), ('I1', '合成问题甲', RULE))
         self.assertIsNone(checker.challenge(record_result()))  # once
@@ -142,14 +158,15 @@ class RecordReportReviewTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_a_report_closed_without_a_challenge_is_reviewed_once_and_contradictions_stay_needs_manual(self):
-        checker = ReportReview(reply([dict(key='I1', rule_quote='参考资料写明本项不适用', why='与所引原文相反')]), RULES,
-                               conclusions=review_conclusions, flag=flag_inconsistent)
+        checker = ReportReview(reply([('I1', '参考资料写明本项不适用', '需人工')]), RULES,
+                               conclusions=review_conclusions, flag=flag_inconsistent, allowed=REVIEW_CONCLUSIONS)
         result = record_result()
         self.assertEqual(checker.settle(result), 1)
         self.assertEqual(checker.step['kept_after_challenge'], 1)
 
     def test_a_failing_reviewer_leaves_the_report_untouched(self):
-        checker = ReportReview(failing, RULES, conclusions=review_conclusions, flag=flag_inconsistent)
+        checker = ReportReview(failing, RULES, conclusions=review_conclusions, flag=flag_inconsistent,
+                               allowed=REVIEW_CONCLUSIONS)
         result = record_result()
         self.assertIsNone(checker.challenge(result))
         self.assertEqual(checker.settle(result), 0)

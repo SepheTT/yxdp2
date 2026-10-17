@@ -59,7 +59,7 @@ class CheckItemsEntriesPG(unittest.TestCase):
         def model(messages, tools, **kwargs):
             if messages[0].get('content') == REVIEW_PROMPT:  # the post-save consistency review, not a loop turn
                 self.reviews += 1
-                return dict(content='{"contradictions":[]}', finish_reason='stop')
+                return dict(content='{"items":[]}', finish_reason='stop')
             self.calls.append(deepcopy(messages))
             results = [json.loads(m['content']) for m in messages if m.get('role') == 'tool']
             if not results:
