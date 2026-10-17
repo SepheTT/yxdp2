@@ -126,14 +126,16 @@ class NativeLoopTests(unittest.TestCase):
                          {"content": "ignored", "tool_calls": [tool_call()]},
                          {"content": "partial", "finish_reason": "length"}):
             with self.subTest(response=response):
-                output, seen, executor = self.run_native([{"tool_calls": [tool_call()]}, response])
+                # A tool call while closing gets one plain retry, which calls a tool again.
+                retried = isinstance(response, dict) and bool(response.get("tool_calls"))
+                output, seen, executor = self.run_native([{"tool_calls": [tool_call()]}, response, *[response] * retried])
                 self.assertEqual(output["status"], "failed")
                 self.assertEqual(svc._runtime_result_terminal_status(output), "failed")
                 self.assertTrue(output["output"].strip())
                 self.assertIn("tool_loop_finalize_failed", output["error"])
                 self.assertNotIn("private provider error", output["output"])
                 self.assertEqual(executor.call_count, 1)
-                self.assertEqual(len(seen), 2)
+                self.assertEqual(len(seen), 2 + retried)
 
     def test_finalization_raises_small_round_output_cap(self):
         # Real case 2026-10-08: rounds used max_tokens=2000 and the 8-item final
@@ -195,6 +197,21 @@ class BudgetTests(unittest.TestCase):
         closing = budget.finalize(messages, call_model=call, kwargs={}, reason="time_cap")
         call.assert_not_called()
         self.assertEqual(closing["status"], "failed")
+
+    def test_a_tool_call_while_closing_gets_one_plain_retry(self):
+        tool_call = {"content": "", "tool_calls": [{"id": "c", "function": {"name": "search", "arguments": "{}"}}]}
+        messages = [{"role": "user", "content": "question"}]
+        call = Mock(side_effect=[tool_call, {"content": "按已读资料作答。"}])
+        closing = ToolLoopBudget(settings()).finalize(messages, call_model=call, kwargs={}, reason="cumulative_input_cap")
+        self.assertEqual(closing["output"], "按已读资料作答。")
+        self.assertTrue(closing["audit"]["tool_call_retry"])
+        retried = call.call_args_list[1].args
+        self.assertEqual(retried[1], [])
+        self.assertIn("工具已全部关闭", retried[0][-1]["content"])
+        call = Mock(side_effect=[tool_call, tool_call])
+        closing = ToolLoopBudget(settings()).finalize(messages, call_model=call, kwargs={}, reason="cumulative_input_cap")
+        self.assertEqual((closing["status"], closing["audit"]["failure"]), ("failed", "finalize_returned_tool_calls"))
+        self.assertEqual(call.call_count, 2)  # one retry only
 
     def test_schemas_and_complete_transport_payload_are_admitted(self):
         budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=2000))

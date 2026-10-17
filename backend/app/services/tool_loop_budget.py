@@ -25,6 +25,8 @@ _FINAL_INSTRUCTION = (
     "沿用原有引用格式，只能引用本次工具真实返回的出处和原文，"
     "不得为已删去的段落补造内容或引用。"
 )
+# A model may still emit a tool call with every tool withdrawn; one plain retry.
+_FINAL_NO_TOOLS = "[宿主收尾] 上一条回复仍在调用工具，但工具已全部关闭、调用不会执行。现在只输出最终答复本身。"
 
 
 class ToolLoopBudgetExceeded(RuntimeError):
@@ -209,18 +211,26 @@ class ToolLoopBudget:
                         audit["compressed_results"] += 1
             audit["input_tokens_after"] = estimate_tokens(self.payload(final_messages, [], kwargs))
             self.finalizing = True
-            self.admit(self.payload(final_messages, [], kwargs))
             # The final answer must cover every requested item at once; the
             # per-round output cap of the tool loop is too small for that.
             final_kwargs = {**kwargs, "max_tokens": self.output_limit(max(int(kwargs.get("max_tokens") or 0), self.final_output_tokens))}
-            with self.activate():
-                before_attempts = self.attempts
-                response = call_model(final_messages, [], **final_kwargs)
-                if self.max_attempts is not None and self.attempts == before_attempts:
-                    self.reserve_attempt(self.payload(final_messages, [], final_kwargs))
-                self.input_sent(final_messages)
-            if self.output_observer is not None:
-                self.output_observer(response, phase='finalize', max_tokens=final_kwargs['max_tokens'])
+            def closing_call():
+                self.admit(self.payload(final_messages, [], kwargs))
+                with self.activate():
+                    before_attempts = self.attempts
+                    response = call_model(final_messages, [], **final_kwargs)
+                    if self.max_attempts is not None and self.attempts == before_attempts:
+                        self.reserve_attempt(self.payload(final_messages, [], final_kwargs))
+                    self.input_sent(final_messages)
+                if self.output_observer is not None:
+                    self.output_observer(response, phase='finalize', max_tokens=final_kwargs['max_tokens'])
+                return response
+            response = closing_call()
+            if response.get("tool_calls"):
+                # Appended to the closing request, so it is admitted as its growth.
+                audit["tool_call_retry"] = True
+                final_messages.append({"role": "system", "content": _FINAL_NO_TOOLS})
+                response = closing_call()
             content = str(response.get("content") or "").strip()
             if response.get("tool_calls"):
                 raise ToolLoopBudgetExceeded("finalize_returned_tool_calls")

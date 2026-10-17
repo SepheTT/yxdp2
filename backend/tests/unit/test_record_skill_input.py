@@ -153,6 +153,19 @@ class RecordSkillInputTests(unittest.TestCase):
         reader.tool_set.executors['patient_record_read_original'] = lambda _:(_ for _ in ()).throw(HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID'))
         with self.assertRaises(HTTPException): reader.dispatch('patient_record_read_original', {'source_ref':'other-patient'})
 
+    def test_an_unresolvable_source_argument_goes_back_to_the_model_after_authority_is_rechecked(self):
+        reader = self.make()
+        reader.tool_set.executors['patient_record_read_original'] = lambda _:(_ for _ in ()).throw(
+            HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID'))
+        with patch('app.services.patient_record_run_context.revalidate') as revalidate:
+            refused = reader.dispatch('patient_record_read_original', {'source_ref':'mistyped'}).payload
+        revalidate.assert_called_once_with(None, self.context)
+        self.assertEqual((refused['ok'], refused['error_code'], refused['retryable']), (False, 'record_tool_arguments_invalid', True))
+        self.assertFalse(reader.delivery.ranges)
+        with patch('app.services.patient_record_run_context.revalidate', side_effect=HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')), \
+                self.assertRaises(HTTPException):  # authority lost: still fatal
+            reader.dispatch('patient_record_read_original', {'source_ref':'mistyped'})
+
     def test_missing_weight_labs_and_partial_materials_remain_gaps(self):
         self.add_rows('procedure', 22)
         reader = self.make(plan([declaration('record.basics'), declaration('record.key_labs', {'terms':['肌酐']}),
@@ -465,5 +478,8 @@ class RecordSkillInputPG(unittest.TestCase):
                 version=dict(input_schema=INPUT, skill_config_json={'record_reading_contract':CONTRACT,
                     'material_plan':plan([declaration('record.original_pages', {'pages':[1]})])}),
                 tool_set=tool_set, registry=None, loop_budget=ToolLoopBudget(SimpleNamespace()), prompt='检查', user_input='分析')
-            with self.assertRaises(HTTPException): reader.dispatch('patient_record_read_original', {'source_ref':source})
+            # Another run's reference is a model argument error, as in the bound reader:
+            # returned for correction, and its original is never delivered.
+            refused = reader.dispatch('patient_record_read_original', {'source_ref':source}).payload
+            self.assertEqual((refused['ok'], refused['error_code']), (False, 'record_tool_arguments_invalid'))
             self.assertFalse(reader.delivery.ranges)

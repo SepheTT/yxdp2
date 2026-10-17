@@ -21,6 +21,30 @@ DIRECTORY_INSTRUCTION = ('本次病历较大，首条只交付{directory}计数�
     '原文用通用读节/续读工具按需读取。导航不能引用，原文只有实际交付后可引用；没取到清单或原文的对象写未检查，不得推测。')
 
 
+def correctable_record_error(conn, context, name, args, exc):
+    """A record tool's argument error the model can fix, as its tool result; None when fatal.
+
+    The single record tool boundary for every record input adapter. Authority
+    is rechecked first, so a scope or identity failure still ends the run.
+    """
+    from app.services.check_items_contract import ItemIdentityError
+    from app.services.patient_record_run_context import revalidate
+    from app.services.tool_runtime.registry import ToolDispatchResult
+    record_tool = name.startswith('patient_record_') or (
+        name in ('read_skill_kb_section', 'search_skill_kb') and args.get('source_kind') == 'record')
+    correctable = (isinstance(exc, (ValueError, TypeError)) and not isinstance(exc, ItemIdentityError)
+        or isinstance(exc, HTTPException) and (exc.status_code == 422
+            or exc.detail == 'PATIENT_RECORD_SOURCE_INVALID'))
+    if not record_tool or not correctable:
+        return None
+    revalidate(conn, context)
+    return ToolDispatchResult(dict(ok=False, error='record_tool_arguments_invalid',
+        error_code='record_tool_arguments_invalid', retryable=True, citation_eligible=False,
+        notice='请修正参数后重试：先查目录确认物理页码和单元ID；非表格单元使用 representation=full_text；'
+            'continuation 只能使用本运行最近返回的有效值，未知或失效时去掉 continuation 并按页码重新读取；'
+            '分页范围和数值须符合工具参数约束。'))
+
+
 class BoundDocumentInput(RecordSkillInput):
     # Bound reads keep every frozen object location as the delivery contract.
     DELIVERY_LOCATIONS = None
@@ -392,27 +416,13 @@ class BoundDocumentInput(RecordSkillInput):
             raise
 
     def _dispatch_correctable(self, name, args):
-        # The single record tool boundary covers both the slim and generic
-        # reader. Recheck authority before returning any correctable error.
         try:
             return self._dispatch(name, args)
         except Exception as exc:
-            from app.services.check_items_contract import ItemIdentityError
-            from app.services.patient_record_run_context import revalidate
-            from app.services.tool_runtime.registry import ToolDispatchResult
-            record_tool = name.startswith('patient_record_') or (
-                name in ('read_skill_kb_section', 'search_skill_kb') and args.get('source_kind') == 'record')
-            correctable = (isinstance(exc, (ValueError, TypeError)) and not isinstance(exc, ItemIdentityError)
-                or isinstance(exc, HTTPException) and (exc.status_code == 422
-                    or exc.detail == 'PATIENT_RECORD_SOURCE_INVALID'))
-            if not record_tool or not correctable:
+            fixable = correctable_record_error(self.conn, self.context, name, args, exc)
+            if fixable is None:
                 raise
-            revalidate(self.conn, self.context)
-            return ToolDispatchResult(dict(ok=False, error='record_tool_arguments_invalid',
-                error_code='record_tool_arguments_invalid', retryable=True, citation_eligible=False,
-                notice='请修正参数后重试：先查目录确认物理页码和单元ID；非表格单元使用 representation=full_text；'
-                    'continuation 只能使用本运行最近返回的有效值，未知或失效时去掉 continuation 并按页码重新读取；'
-                    '分页范围和数值须符合工具参数约束。'))
+            return fixable
 
     def _dispatch(self, name, args):
         if self.cancelled():
