@@ -275,6 +275,7 @@ def _resolve_bound_canonical_scope(
     context: dict[str, Any],
     authorization_context: Any,
     resolve_fn: Callable[..., Any] | None = None,
+    cited_version: bool = False,
 ) -> tuple[Any, Any]:
     if resolve_fn is None:
         from app.services.document_retrieval_gateway import (
@@ -311,7 +312,13 @@ def _resolve_bound_canonical_scope(
         raise DocumentSourceReadingError("reading_source_unavailable")
     exact = matches[0]
     if asdict(exact) != expected:
-        raise DocumentSourceReadingError("reading_version_changed")
+        from app.services.document_version_scope_service import CanonicalDocumentScope, was_live_projection
+        # Showing an earlier answer's source: the version it cited, if a rebuild
+        # superseded a live version. Answering always requires the current one.
+        if not (cited_version and was_live_projection(conn, expected["doc_id"], expected["active_parse_run_id"],
+                                                      expected["active_projection_id"])):
+            raise DocumentSourceReadingError("reading_version_changed")
+        exact = CanonicalDocumentScope(**expected)
     try:
         current_title = str(resolved.authoritative_doc_title(expected["doc_id"]) or "")
     except Exception as exc:
@@ -1018,20 +1025,19 @@ def _load_rows_by_chunk_ids(
     fetch_fn: Callable[..., list[dict[str, Any]]] | None,
 ) -> dict[str, dict[str, Any]]:
     if fetch_fn is None:
-        from app.services.document_retrieval_gateway import open_canonical_children
+        from app.services.document_retrieval_gateway import open_canonical_children, open_cited_children
 
+        current = exact in resolved.canonical_scopes  # else a cited version a rebuild superseded
         rows = []
         # The gateway deliberately caps one exact Open at eight units. Query
         # receipts can contain more than eight candidates, so pre-model type
         # hydration must preserve that bound while covering the whole receipt.
         for offset in range(0, len(chunk_ids), 8):
+            batch = chunk_ids[offset : offset + 8]
             rows.extend(
-                open_canonical_children(
-                    conn,
-                    resolved_scope=resolved,
-                    exact_scope=exact,
-                    chunk_ids=chunk_ids[offset : offset + 8],
-                )
+                open_canonical_children(conn, resolved_scope=resolved, exact_scope=exact, chunk_ids=batch)
+                if current else
+                open_cited_children(conn, resolved_scope=resolved, cited_scope=exact, chunk_ids=batch)
             )
     else:
         rows = fetch_fn(conn, resolved, exact, chunk_ids)
@@ -2205,14 +2211,20 @@ def revalidate_selected_query_units(
     selected_candidates: list[dict[str, Any]],
     resolve_fn: Callable[..., Any] | None = None,
     fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+    cited_version: bool = False,
 ) -> list[dict[str, Any]]:
-    """Re-read Query-selected units before constructing the publication."""
+    """Re-read Query-selected units before constructing the publication.
+
+    ``cited_version`` (showing an earlier answer's sources) reads the version the
+    units were cited from when a rebuild superseded it; the comparison is the same.
+    """
 
     resolved, exact = _resolve_bound_canonical_scope(
         conn,
         context=context,
         authorization_context=authorization_context,
         resolve_fn=resolve_fn,
+        cited_version=cited_version,
     )
     chunk_ids = [str(item.get("chunk_id") or "") for item in selected_candidates]
     rows = _load_rows_by_chunk_ids(
@@ -2235,7 +2247,7 @@ def revalidate_selected_query_units(
             row=row,
             unit_ref=str(original.get("candidate_id") or ""),
         )
-        if original.get("reading_group") is not None:
+        if original.get("reading_group") is not None and exact in resolved.canonical_scopes:
             current = next(member for member in reader.expand(current) if member["chunk_id"] == chunk_id)
             if original["reading_group"] != current.get("reading_group"):
                 raise DocumentSourceReadingError("reading_group_changed_after_delivery")
