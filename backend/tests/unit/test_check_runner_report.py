@@ -90,6 +90,6 @@ class ReportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 submit_result(result, version=v, run_id='run1', original_input={'text': 'changed'})
 
-    def test_default_authoring_enabled_and_explicit_off(self):
-        with patch.dict('os.environ', {}, clear=True): self.assertTrue(contract.authoring_enabled())
-        with patch.dict('os.environ', {'CHECK_RUNNER_AUTHORING': '0'}): self.assertFalse(contract.authoring_enabled())
+    def test_checker_authoring_is_an_explicit_opt_in(self):
+        with patch.dict('os.environ', {}, clear=True): self.assertFalse(contract.authoring_enabled())
+        with patch.dict('os.environ', {'CHECK_RUNNER_AUTHORING': '1'}): self.assertTrue(contract.authoring_enabled())

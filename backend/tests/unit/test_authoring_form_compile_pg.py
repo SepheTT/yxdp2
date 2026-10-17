@@ -94,7 +94,6 @@ class FormCompilePGTests(unittest.TestCase):
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s', (result['skill_id'],)).fetchone()['n'], 1)
 
-    @patch.dict(os.environ, {'CHECK_RUNNER_AUTHORING': '0'})
     def test_table_contract_and_publish_materializes_existing_batch_owner(self):
         draft = self.create('table')
         prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])
@@ -102,9 +101,10 @@ class FormCompilePGTests(unittest.TestCase):
         result = self.generate(draft, prepared)
         row = self.row(result)
         contract = json.loads(row['output_schema_json'])['result_contract']
-        self.assertEqual(contract['kind'], 'text')
-        self.assertNotIn('schema_version', contract)
-        self.assertNotIn('table_review_contract', json.loads(row['skill_config_json']))
+        self.assertEqual((contract['kind'], contract['schema_version'], contract['object_collection']),
+                         ('table_review_report', 'check_items/v1', 'table_objects'))
+        self.assertEqual(contract['checks'][0]['no_concern_basis_roles'], ['object_original', 'reference_original'])
+        self.assertEqual(json.loads(row['skill_config_json'])['table_review_contract'], 'frozen_table_items_v1')
         self.assertIn('table_batch_intent', json.loads(row['authoring_meta_json']))
         # Publish only inside the isolated test schema through the unchanged gate.
         from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
@@ -117,6 +117,7 @@ class FormCompilePGTests(unittest.TestCase):
             self.assertEqual(batch['runtime_mode'], 'workflow')
             self.assertFalse(batch['is_published'])
 
+    @patch.dict(os.environ, {'CHECK_RUNNER_AUTHORING': '1'})
     def test_scoped_table_contract_and_publish_materializes_existing_batch_owner(self):
         draft = self.create('table')
         prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])
