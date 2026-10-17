@@ -33,6 +33,7 @@ let analysisDelay: (() => Promise<any>) | null = null;
 let beginDelay: (() => Promise<any>) | null = null;
 let refreshFailure: Error | null = null;
 let generationFailure: Error | null = null;
+let generateDelay: (() => Promise<void>) | null = null;
 let scrollTargets: string[] = [];
 dom.window.HTMLElement.prototype.scrollIntoView = function () { scrollTargets.push(this.id || this.tagName); };
 function annotation(field = "purpose", extra: Record<string, any> = {}) {
@@ -130,7 +131,7 @@ mock("@/lib/api", { ...api,
     });
     return result;
   },
-  generateAuthoringForm: async (...args: any[]) => { calls.push({ name: "generate", args: clone(args) }); if (generationFailure) throw generationFailure;
+  generateAuthoringForm: async (...args: any[]) => { calls.push({ name: "generate", args: clone(args) }); if (generateDelay) await generateDelay(); if (generationFailure) throw generationFailure;
     const result = { skill_id: "skill-one", version_id: "version-one", editor_url: "/skills/skill-one/edit" };
     stored.generation = { ...prepared(), apply_result: result }; return result;
   },
@@ -181,7 +182,7 @@ function edit(key: string, value: string) { fireEvent.change(input(key), { targe
 function button(label: string) { return screen.getByRole("button", { name: label }); }
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
 afterEach(() => {
-  cleanup(); professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
+  cleanup(); professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
 });
 
@@ -561,8 +562,11 @@ test("every raw field, processing choice, assets and basis changes expire prior 
       fireEvent.change(screen.getByLabelText("上传随附文件"), { target: { files: [new dom.window.File(["x"], "sample.md")] } }); await settle(); await click("确认用途");
     } else if (key === "basis_files") { await click("选择依据资料"); await click("选定指南"); }
     else edit(key, "改动后的内容");
-    assert.ok(screen.getByText("已过期，需重新生成并试跑")); assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
-    await click("保存草稿"); assert.ok(screen.getByText("已过期，需重新生成并试跑")); assert.equal((button("开始试跑") as HTMLButtonElement).disabled, true);
+    assert.ok(screen.getByText("草稿已过期，需重新生成后再试跑")); assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
+    await click("保存草稿"); assert.ok(screen.getByText("草稿已过期，需重新生成后再试跑"));
+    // The dead, disabled start button is gone; the trial card offers the real next step instead.
+    assert.equal(screen.queryByRole("button", { name: "开始试跑" }) === null, true);
+    assert.equal((within(screen.getByTestId("authoring-trial")).getByRole("button", { name: "重新核对并准备草稿" }) as HTMLButtonElement).disabled, false);
   }
 });
 test("publish confirmation requires review and gate refusal preserves actual reason and original text", async () => {
@@ -613,6 +617,38 @@ test("regeneration resets the trial even if an idempotent generate returns the s
   assert.equal(screen.queryByText("实际试跑答案"), null); assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
   assert.equal((button("开始试跑") as HTMLButtonElement).disabled, false);
 });
+test("expired trial offers regenerate in place: same check and generate as the page, disabled while running, then a fresh start", async () => {
+  await generate(); await click("开始试跑"); edit("notes", "新的原文");
+  assert.equal(screen.queryByRole("button", { name: "开始试跑" }) === null, true);
+  const card = () => within(screen.getByTestId("authoring-trial"));
+  let releasePrepare!: (value: AuthoringFormPrepared) => void;
+  delayedPrepare = () => new Promise(done => { releasePrepare = done; });
+  fireEvent.click(card().getByRole("button", { name: "重新核对并准备草稿" })); await settle();
+  assert.equal((card().getByRole("button", { name: "重新核对并准备草稿" }) as HTMLButtonElement).disabled, true);
+  delayedPrepare = null; await React.act(async () => releasePrepare(prepared())); await settle();
+  assert.equal(calls.filter(c => c.name === "prepare").length, 2);
+  const regenerate = card().getByRole("button", { name: "重新生成" }) as HTMLButtonElement;
+  assert.equal(regenerate.disabled, false);
+  let releaseGenerate!: () => void;
+  generateDelay = () => new Promise(done => { releaseGenerate = done; });
+  fireEvent.click(regenerate); await settle();
+  const busy = card().getByRole("button", { name: "重新生成" }) as HTMLButtonElement;
+  assert.equal(busy.disabled, true);
+  fireEvent.click(busy); await settle();
+  assert.equal(calls.filter(c => c.name === "generate").length, 2, "the in-progress button cannot start a second generation");
+  assert.deepEqual(calls.filter(c => c.name === "generate").at(-1)!.args, ["draft-one", { expected_revision: 1, prepared_hash: "server-hash", checks_review_hash: "checks-hash", review_mode: "organized" }]);
+  await React.act(async () => releaseGenerate()); await settle();
+  assert.equal(screen.queryByText("草稿已过期，需重新生成后再试跑") === null, true);
+  assert.equal(screen.queryByRole("button", { name: "重新生成" }) === null, true);
+  assert.equal((button("开始试跑") as HTMLButtonElement).disabled, false);
+});
+test("a trial vetoed because the draft expired shows the reason instead of silently doing nothing", async () => {
+  await generate(); edit("notes", "新的原文");
+  let allowed: boolean | undefined;
+  await React.act(async () => { allowed = runnerProps.beforeRun(); });
+  assert.equal(allowed, false);
+  assert.match(within(screen.getByTestId("authoring-trial")).getByRole("alert").textContent || "", /草稿已过期，试跑没有开始/);
+});
 test("result sources and artifacts reuse their owners with the persisted preview run ID", async () => {
   await generate(); preview = trial({ artifacts: [{ name: "result.md", path: "/outputs/result.md" }], knowledge_grounding: { sources: [] } }); await click("开始试跑");
   assert.deepEqual(sourceProps.owner, { runtime: "general_run", runId: "preview-one" }); assert.ok(screen.getByText("已保存来源"));
@@ -635,7 +671,11 @@ test("encounter trial sends the fixed record version and keeps the existing pati
 });
 test("changing trial input expires review and a fresh trial restores eligibility", async () => {
   await generate(); await click("开始试跑"); fireEvent.change(screen.getByLabelText("本次输入文字"), { target: { value: "新的试跑输入" } });
-  assert.equal(screen.queryByRole("button", { name: "发布能力" }), null); await click("开始试跑"); assert.ok(button("发布能力"));
+  assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
+  // Only the input changed: the banner asks for a new trial, not a regeneration.
+  assert.equal(screen.queryByText("试跑输入已改，结果已过期，请重新试跑") !== null, true);
+  assert.equal(screen.queryByText("草稿已过期，需重新生成后再试跑") === null, true);
+  await click("开始试跑"); assert.ok(button("发布能力"));
 });
 test("publication freezes editing and restored published versions do not offer another publish", async () => {
   await generate(); await click("开始试跑"); await click("发布能力"); fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle();
@@ -856,7 +896,7 @@ test("BIN-PR3 deletion confirms exact target and hash, invalidates trial and ret
   window.confirm = () => true;
   await click("移除文件 报告.xlsx");
   assert.equal(screen.queryByRole("button", {name:"移除文件 报告.xlsx"}),null);
-  assert.ok(screen.getByText("已过期，需重新生成并试跑"));
+  assert.ok(screen.getByText("草稿已过期，需重新生成后再试跑"));
   saveError = new api.ApiRequestError(409, "conflict", "form_revision_conflict");
   await click("保存草稿");
   const saved = calls.filter(c => c.name === "update").at(-1)!.args[1];
