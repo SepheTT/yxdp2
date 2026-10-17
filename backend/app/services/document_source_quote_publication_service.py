@@ -15,6 +15,7 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
+from app.services.agent_runtime_contracts import canonical_bytes
 from app.services.document_structure_contract import FIGURE_TEXT_KIND, FIGURE_TEXT_POLICY
 
 
@@ -101,16 +102,9 @@ def _text_hash(value: str) -> str:
 
 
 def _object_hash(value: Any) -> str:
-    # JSON key ordering is deterministic, but string values are never trimmed,
-    # case-folded, Unicode-normalized, or otherwise rewritten before hashing.
-    serialized = json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
-    return _hash_bytes(serialized)
+    # RFC 8785, the form the Agent Runtime uses. String values are never
+    # trimmed, case-folded, Unicode-normalized, or otherwise rewritten.
+    return _hash_bytes(canonical_bytes(value))
 
 
 def _document_identity(context: dict[str, Any]) -> dict[str, Any]:

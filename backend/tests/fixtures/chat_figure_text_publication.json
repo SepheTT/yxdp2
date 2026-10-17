@@ -21,14 +21,14 @@
     "segment_id": "segment-1",
     "text": "图中文字列出的高危危险因素包括糖尿病和高血压。",
     "evidence_source_refs": [
-     "sha256:829c48c54a32b7b8a2f3c19ea4646b281d7000128d4305ef8a6b0590e9cda3bb"
+     "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7"
     ]
    }
   ],
   "excerpts": [
    {
     "unit_ref": "unit-figure-1",
-    "source_ref": "sha256:829c48c54a32b7b8a2f3c19ea4646b281d7000128d4305ef8a6b0590e9cda3bb",
+    "source_ref": "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7",
     "chunk_id": "kbc_77263ec851ef8a08c2a2446638a2c6091808a9e4",
     "source_unit_id": "dsu_d36a5d80c48f3ccdcd6245ff62425740",
     "page_no": 7,
@@ -117,7 +117,7 @@
   ],
   "sources": [
    {
-    "source_ref": "sha256:829c48c54a32b7b8a2f3c19ea4646b281d7000128d4305ef8a6b0590e9cda3bb",
+    "source_ref": "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7",
     "document_id": "doc-1",
     "document_title": "图文资料.pdf",
     "parse_run_id": "prun-1",
@@ -208,7 +208,7 @@
    "schema_version": "document-source-limited-explanation-review/v3",
    "reviewer_kind": "isolated_same_route_semantic_review",
    "candidate_hash": "sha256:cf004bd69296b3e171f27ae60a75a4ddff9c56f5ca79aaadcb693bc68543b36f",
-   "evidence_hash": "sha256:e9e313b9d3331f7493c77348234edea4a8d16d3dcff0ce472c43ee7cbc2dbf4c",
+   "evidence_hash": "sha256:1b29aee4761964185c192f60090c49db1ca95a551380799c8477ecd89955dcdf",
    "source_integrity": "host_revalidated",
    "support_assessment": "complete",
    "task_completeness": "complete",
@@ -223,14 +223,14 @@
     }
    ],
    "medical_applicability_checked": false,
-   "review_context_hash": "sha256:e9a9b0f94d37539ca0b42ec4603deac459260a85e93871226e454a7250a1eece",
-   "review_hash": "sha256:5d0a46411bc2cd1cd6698bb78136bea6ee9927902cf502e70c21e558bf9ded9b"
+   "review_context_hash": "sha256:005f692355535d02144e8606ab058da1c1a4ccec599c54fcff8668b40d9c7f61",
+   "review_hash": "sha256:6cff6145361be21f69c4876c1a484b264e59c82b915218fff2459fe7677075a6"
   },
   "medical_support": "not_evaluated",
   "answer_completeness": "limited_source_scope_reviewed",
   "patient_applicability": "not_evaluated",
   "evidence_status_by_source_ref": {
-   "sha256:829c48c54a32b7b8a2f3c19ea4646b281d7000128d4305ef8a6b0590e9cda3bb": {
+   "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7": {
     "schema_version": "document-figure-text-recognition/v1",
     "origin": "program_recognized",
     "human_review": "unreviewed",
@@ -253,12 +253,12 @@
     "review_receipts": []
    }
   },
-  "publication_hash": "sha256:ff90c14ef3f29205a9008f198d3f1763655318a66d4b17a979a92707e40c296f"
+  "publication_hash": "sha256:e34ba32c03d1ef177db43974b9d2fee3e9f54449f42cb4cc08ebf23c25e9365e"
  },
  "display": {
   "schema_version": "chat-evidence-display/v1",
   "message_id": "m1",
-  "publication_hash": "sha256:ff90c14ef3f29205a9008f198d3f1763655318a66d4b17a979a92707e40c296f",
+  "publication_hash": "sha256:e34ba32c03d1ef177db43974b9d2fee3e9f54449f42cb4cc08ebf23c25e9365e",
   "groups": [
    {
     "key": "g0",
@@ -275,7 +275,7 @@
     "kind": "unit",
     "items": [
      {
-      "source_ref": "sha256:829c48c54a32b7b8a2f3c19ea4646b281d7000128d4305ef8a6b0590e9cda3bb",
+      "source_ref": "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7",
       "content_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
       "relation": "first",
       "position": [

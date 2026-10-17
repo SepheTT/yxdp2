@@ -17,6 +17,7 @@ from app.services.document_evidence_status_service import POLICY, extend_publica
 from app.services.document_source_quote_publication_service import (
     STATUS_PUBLISHED,
     _document_identity,
+    _object_hash,  # RFC 8785, recomputed by the Agent Runtime
     _publication,
     _result,
     _text_hash,
@@ -155,18 +156,6 @@ class ReviewUnboundSegmentRefsError(ValueError):
                     "candidate for fresh Review; the Host does not attach these refs for you."
                 ),
             }
-
-
-def _object_hash(value: Any) -> str:
-    return "sha256:" + hashlib.sha256(
-        json.dumps(
-            value,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-            allow_nan=False,
-        ).encode("utf-8")
-    ).hexdigest()
 
 
 def model_evidence_unit_view(unit: dict[str, Any]) -> dict[str, Any]:
