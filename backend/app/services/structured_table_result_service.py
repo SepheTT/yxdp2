@@ -161,6 +161,8 @@ class TableRowAccumulator:
         self.item_rows, self.item_findings, self.item_digests = {}, {}, {}
         self.item_rejections = []
         self.item_correction_pending = set()
+        # Bound by the runtime for item ledgers: one fresh-context consistency review.
+        self.reviewer, self.review_rules, self.reviewed = None, '', False
         self.item_corrected = set()
         self.item_correction_counts = {}
         self.item_revalidate = None
@@ -259,6 +261,37 @@ class TableRowAccumulator:
                 saved_rows=len(self.table['rows']) if self.table else 0,
                 notice='续读已暂停，原continuation仍有效。先用append_table_rows保存新行；'
                     '若已读范围没有相关条目，提交rows=[]与no_entries_reason说明原因，禁止编造行。')
+
+    def _review_saved_items(self):
+        """Once, when every pair is saved: contradicting conclusions go back for one correction."""
+        if self.reviewer is None or self.reviewed or self.item_snapshot is None or self.items_remaining() > 0:
+            return
+        self.reviewed = True
+        from app.services.check_items_contract import CODES
+        from app.services.consistency_review_service import checked, reason
+        labels = {c['check_id']: c['label'] for c in self.item_contract.get('checks') or []}
+        names = {f'item{i}': key for i, key in enumerate(self.item_rows)}
+        conclusions = [dict(key=name, label=labels.get(key[1], key[1]),
+            conclusion=self.item_rows[key].get('proposed_conclusion_code', self.item_rows[key]['conclusion_code']),
+            reason=self.item_rows[key].get('reason'),
+            quotes=[b.get('quote') for b in self.item_rows[key].get('basis') or [] if b.get('quote')][:6])
+            for name, key in names.items()]
+        findings, step = checked(self.reviewer, rules=self.review_rules, conclusions=conclusions, codes=CODES)
+        for name, finding in findings.items():
+            key = names[name]
+            item, record = self.item_rows[key], self.item_findings[key]
+            item['consistency_review'] = finding
+            if 'rule_inconsistent' not in item['gap_reasons']:
+                item['gap_reasons'].append('rule_inconsistent')
+            item['review_reasons'] = [*item.get('review_reasons', []), reason(finding)]
+            item.setdefault('proposed_conclusion_code', item['conclusion_code'])
+            item.setdefault('proposed_conclusion', item['conclusion'])
+            item.update(conclusion_code='manual_required', evidence_floor_verdict='需人工')
+            record.update(gap_reasons=list(item['gap_reasons']), review_reasons=list(item['review_reasons']), verdict='需人工')
+            if key not in self.item_corrected:
+                self.item_correction_pending.add(key)
+                self._count_item_correction(key, ['rule_inconsistent'])
+        self.steps.append(step)
 
     def items_remaining(self):
         if self.item_snapshot is None:
@@ -378,7 +411,7 @@ class TableRowAccumulator:
                 content = (
                     f'[宿主逐项审核提醒] 已保存{len(self.item_rows)}项，尚余{remaining}项。'
                     + self.remaining_requirements()
-                    + ('请按以下具体原因纠正一次依据或标签失败项，可补读对应原文或改判需人工；start_row使用已保存项数；其他已保存项不可改写：'+json.dumps(self.item_correction_rows(),ensure_ascii=False) if self.item_correction_pending else
+                    + ('请按以下具体原因纠正一次依据、标签或与规则矛盾的项，可补读对应原文、按规则原文重判或改判需人工；start_row使用已保存项数；其他已保存项不可改写：'+json.dumps(self.item_correction_rows(),ensure_ascii=False) if self.item_correction_pending else
                        '全部检查项已保存，请停止读取和提交行；宿主将结束循环，无需额外确认。' if remaining == 0 else
                        '依据已齐的项立即用append_table_rows保存，再查下一项；依据未齐的项可补读，读不到对应原文就提交需人工并写明缺口；'
                        '不得重复或改写已保存项。'
@@ -601,6 +634,8 @@ class TableRowAccumulator:
                         for r in item['rejected_citations']]
                 elif gap['code'] == 'literal_claim_unverified':
                     gap['unverified_mentions'] = deepcopy(item['unverified_mentions'])
+                elif gap['code'] == 'rule_inconsistent' and item.get('consistency_review'):
+                    gap.update(deepcopy(item['consistency_review']))
             rows.append(dict(object_id=o, check_id=c, code=codes[0], gap_codes=codes, gaps=gaps,
                 expected_prefix='【'+LABELS[item.get('proposed_conclusion_code',item['conclusion_code'])]+'】',
                 reason=item['reason'],
@@ -764,6 +799,7 @@ class TableRowAccumulator:
                 rejection.update(object_id=key[0],check_id=key[1])
             rejected.append(rejection)
         self.item_rejections.extend(rejected)
+        self._review_saved_items()
         self.saved_batches[start,batch_digest] = True
         # Keep legacy tool progress code usable without duplicating storage ownership.
         self.table = dict(columns=COLUMNS,rows=list(self.item_rows.values()))

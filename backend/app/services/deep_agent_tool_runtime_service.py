@@ -3862,6 +3862,7 @@ def run_tool_runtime_agent(
     if items_contract is not None and not table_items and not patient_report_bound:
         raise ValueError('check_items_record_binding_required')
     record_input = None
+    report_review = None
     evidence_token_summary: dict[str, Any] | None = None
     required_coverage_summary: dict[str, Any] | None = None
     warnings: list[str] = []
@@ -4403,6 +4404,23 @@ def run_tool_runtime_agent(
                 "general_run_id": run_id,
                 "run_id": run_id,
             }
+            review_rules = str(version_meta.get('logic_notes') or '')
+            if review_rules.strip() and ((table_rows is not None and items_contract is not None) or record_input is not None):
+                # A fresh-context consistency review of the finished conclusions: same
+                # model and budget as the loop, no tools, the version's own rules.
+                review_kwargs = {k: v for k, v in llm_kwargs.items() if k != 'max_tokens'}
+
+                def _review_call(review_messages):
+                    with loop_budget.activate():
+                        return _call_llm_with_tools(review_messages, [], source_context=llm_source_context,
+                                                    max_tokens=3000, **review_kwargs)
+                if items_contract is not None:
+                    table_rows.reviewer, table_rows.review_rules = _review_call, review_rules
+                else:
+                    from app.services.consistency_review_service import ReportReview
+                    from app.services.patient_record_result_contract import flag_inconsistent, review_conclusions
+                    report_review = ReportReview(_review_call, review_rules,
+                                                 conclusions=review_conclusions, flag=flag_inconsistent)
             if section_active:
                 from app.core.database import fetch_one
                 parent=fetch_one(host_conn,'SELECT parent_run_id FROM general_runs WHERE run_id=%s',(run_id,))
@@ -5015,6 +5033,18 @@ def run_tool_runtime_agent(
                                 'errors':patient_report['audit']['rejections']}, ensure_ascii=False)})
                             trace_steps.append(dict(tool='patient_record_report_repair', round=round_idx+1,
                                 rejections=patient_report['audit']['rejections']))
+                            continue
+                        challenge = (report_review.challenge(patient_report)
+                                     if report_review is not None and patient_report['status'] == 'success'
+                                     and round_idx < max_steps + 4 else None)
+                        if challenge:
+                            messages.append({'role':'user', 'content':json.dumps({
+                                'instruction':('独立复核发现下列问题条目与技能规则或所引原文矛盾。逐条按规则重判：'
+                                    '规则支持的保留，并在推理中写明适用的规则原文；规则不支持的删除，或改写为notes说明需人工核对。'
+                                    '然后重新输出完整严格报告JSON。'),
+                                'contradictions':challenge}, ensure_ascii=False)})
+                            trace_steps.append(dict(tool='consistency_review_challenge', round=round_idx+1,
+                                contradictions=challenge))
                             continue
                         output_text = patient_report['output']
                         break
@@ -5899,6 +5929,9 @@ def run_tool_runtime_agent(
                     )
                 if record_input is not None:
                     trace_steps.extend(record_input.steps)
+                if report_review is not None and patient_report["status"] == "success":
+                    report_review.settle(patient_report)
+                    trace_steps.append(report_review.step)
                 output_text = patient_report["output"]
                 warnings.extend(patient_report["warnings"])
                 trace_steps.append(patient_report["audit"])

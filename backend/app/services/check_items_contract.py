@@ -21,7 +21,7 @@ CORRECTABLE_ITEM_GAPS = frozenset({
     'conclusion_reason_inconsistent', 'reference_original_basis_missing',
     'object_original_basis_missing', 'citation_rejected',
     'object_original_not_for_object', 'literal_claim_unverified',
-    'normative_original_basis_missing',
+    'normative_original_basis_missing', 'rule_inconsistent',
 })
 
 CITATION_CORRECTION_REASONS = {

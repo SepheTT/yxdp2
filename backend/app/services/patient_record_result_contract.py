@@ -508,6 +508,35 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
     return mentions, [m for m in mentions if m['matched_against'] is None]
 
 
+def review_conclusions(result):
+    """Listed issues as consistency-review entries: the claim, its reasoning and the originals it cites."""
+    report = result.get('output_object') or {}
+    facts = {f['fact_id']: f for f in report.get('facts', [])}
+    entries = []
+    for issue in report.get('issues', []):
+        if issue.get('record_evidence_status') == 'blocked':
+            continue
+        quotes = [r.get('excerpt') for r in issue.get('basis_refs', [])] + [
+            r.get('excerpt') for fid in issue.get('fact_ids', []) for r in facts.get(fid, {}).get('record_refs', [])]
+        entries.append(dict(key=issue['issue_id'], label=issue.get('problem'), conclusion='列为问题',
+            reason='\n'.join(str(issue.get(k) or '') for k in ('trigger', 'reasoning')),
+            quotes=[str(q)[:1200] for q in quotes if q][:6]))
+    return entries
+
+
+def flag_inconsistent(result, findings):
+    """Issues the review still finds contradicting the rules stay listed, as needs-manual."""
+    from app.services.consistency_review_service import reason
+    report = result['output_object']
+    for issue in report.get('issues', []):
+        finding = findings.get(issue.get('issue_id'))
+        if finding:
+            issue['consistency_review'] = finding
+            issue['evidence_floor_verdict'] = '需人工'
+            issue['evidence_floor_reasons'] = [*issue.get('evidence_floor_reasons', []), reason(finding)]
+    result['output'] = render_report(report)
+
+
 def render_report(report):
     from app.services.patient_record_report_presentation import report_status_label
     lines = ['病历分析报告', '临床状态：待药师审核',

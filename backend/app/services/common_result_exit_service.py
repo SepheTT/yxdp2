@@ -10,7 +10,7 @@ import json
 
 from app.services.evidence_floor_service import (
     apply_evidence_floor, audit_structured_floor, evidence_config,
-    original_records, qualify_basis, REASONS,
+    original_records, qualify_basis, ITEM_REASONS, REASONS,
 )
 
 RULE_CHANGE = '平台底线规则变化：缺少本次已核对依据的判断改为需人工。'
@@ -20,6 +20,7 @@ PATIENT_REASONS = {
     'basis_not_found': '本次未找到可核对的指南依据，需人工核实。',
     'record_evidence_partial': '病历事实部分未完整核对，需人工核实。',
     'record_evidence_unverified': '病历事实未通过原文核对，需人工核实。',
+    'rule_inconsistent': ITEM_REASONS['rule_inconsistent'],
 }
 
 
@@ -121,6 +122,8 @@ def _patient_floor(result, version):
         if issue.get('record_evidence_status') != 'verified':
             gaps.append('record_evidence_partial' if issue.get('record_evidence_status') == 'partial'
                         else 'record_evidence_unverified')
+        if issue.get('consistency_review'):
+            gaps.append('rule_inconsistent')
         finding = dict(conclusion=issue.get('problem', ''), reason=text,
             verdict='需人工' if gaps else '已核对依据', require='source_text',
             basis=[*({'kind': 'kb', **r} for r in sources), *({'kind': 'record', **r} for r in records)],
