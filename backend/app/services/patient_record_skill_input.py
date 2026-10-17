@@ -50,7 +50,9 @@ def parse_input(conn, version, inputs, *, user_id, input_files=None, case_id=Non
             raise ValueError('SUPPLEMENT_ENCOUNTER_REQUIRED')
         from app.services.workflow_v2_encounter_input import resource_start_inputs
         from app.services.patient_record_versions import resolve
-        values = resource_start_inputs(definition, inputs, resolve_id=lambda eid: resolve(conn, eid))
+        from app.services.batch_check_service import fixed_batch_child
+        values = resource_start_inputs(definition, inputs, resolve_id=lambda eid: resolve(conn, eid),
+                                       fixed_batch=fixed_batch_child(conn, definition) is not None)
         if contains_encounter(values) and (input_files or case_id):
             raise ValueError('PATIENT_RECORD_ENCOUNTER_MIXED_INPUT')
         if refresh_source:

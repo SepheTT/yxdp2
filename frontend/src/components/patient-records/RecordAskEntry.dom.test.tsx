@@ -31,6 +31,7 @@ for (const [path, exports] of [
   ["next/navigation", { useRouter: () => router, useSearchParams: () => params, useParams: () => ({ encounterId: encounter.encounter_id }) }],
   ["@/lib/auth-context", { useAuth: () => ({ user }) }],
   ["@/lib/api", {
+    ENCOUNTER_BATCH_MAX: 100,
     API_BASE: "/api/v1", userHeaders: () => ({}),
     getFeatureFlagsResult: async () => { if (flagsFail) throw Error("synthetic"); return { flags: { chat } }; },
     getPatientRecordVersion: async (id: string) => { if (recordFail) throw { status: recordFail }; const detail = { ...version, version_id: id }; if (detail.source_kind !== "mda_medcase") delete detail.is_readable; return detail; },

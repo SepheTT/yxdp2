@@ -321,7 +321,11 @@ class BatchLedgerPG(unittest.TestCase):
             self.assertEqual(conn.execute('SELECT status FROM general_runs WHERE run_id=%s', (self.parent,)).fetchone()['status'], 'running')
             conn.execute('UPDATE general_runs SET last_heartbeat_at=%s WHERE run_id=%s', (now - timedelta(minutes=2), self.parent))
             tasks.janitor_cleanup_stale_general_runs(conn)
-            self.assertEqual(conn.execute('SELECT status FROM general_runs WHERE run_id=%s', (self.parent,)).fetchone()['status'], 'failed')
+            # A silent parent whose executor lock is free is resumed, not failed.
+            row = conn.execute('SELECT status,options_json FROM general_runs WHERE run_id=%s', (self.parent,)).fetchone()
+            self.assertEqual(row['status'], 'queued')
+            self.assertEqual(json.loads(row['options_json'])['_resume_attempts'], 1)
+            self.assertEqual(self.submit.submit.call_count, 1)
 
     def test_continue_cancel_api_are_private_and_use_original_ledger(self):
         from fastapi import FastAPI

@@ -3,7 +3,7 @@ import { localTime } from "@/lib/local-time";
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { listPatientRecordEncounters, listPatientRecordEncounterVersions,
+import { ENCOUNTER_BATCH_MAX, listPatientRecordEncounters, listPatientRecordEncounterVersions,
   type PatientRecordEncounter, type PatientRecordVersion } from '@/lib/api';
 import { patientRecordDisplay, patientRecordError } from '@/lib/patient-records';
 import type { BatchResource } from './batch-check-types';
@@ -43,13 +43,13 @@ export function BatchEncounterSelector({ value, onChange }: { value: BatchResour
   return <div className="space-y-3" data-testid="batch-encounter-selector">
     <label className="block text-sm">搜索姓名、医院或号码<Input aria-label="搜索批量病历" value={query}
       onChange={(e) => { setQuery(e.target.value); setPage(0); }} /></label>
-    <p role="status" className="text-sm">已选 {value.length} / 50 份 · 每份固定一个病历版本</p>
+    <p role="status" className="text-sm">已选 {value.length} / {ENCOUNTER_BATCH_MAX} 份 · 每份固定一个病历版本</p>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     {loading ? <p role="status">正在读取病历…</p> : result.items.map((r) => {
       const selected = value.some((v) => v.encounter_id === r.encounter_id);
       return <label key={r.encounter_id} className="flex items-center gap-2 rounded-md border border-border p-2 text-sm">
         <input type="checkbox" aria-label={`选择 ${patientRecordDisplay(r).title}`} checked={selected}
-          disabled={!r.default_readable_version_id || (!selected && value.length >= 50)}
+          disabled={!r.default_readable_version_id || (!selected && value.length >= ENCOUNTER_BATCH_MAX)}
           onChange={() => onChange(selected ? value.filter((v) => v.encounter_id !== r.encounter_id)
             : [...value, { encounter_id: r.encounter_id, version_id: r.default_readable_version_id! }])} />
         {patientRecordDisplay(r).title}{!r.default_readable_version_id ? ' · 暂无可读版本' : ''}

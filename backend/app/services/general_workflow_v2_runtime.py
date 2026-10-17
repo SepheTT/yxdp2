@@ -1258,6 +1258,14 @@ def _exclusive_batch_execution(run):
                 from app.services.general_run_lifecycle_service import run_heartbeat_sync
                 with run_heartbeat_sync(kwargs['parent_run_id'], conn_factory=kwargs.get('conn_factory') or _default_conn_factory):
                     return run(conn, **kwargs)
+        from app.services.user_table_review import qualified_definition as user_table_definition
+        if user_table_definition(kwargs['workflow_definition']):
+            # The session lock is released by PostgreSQL when the executor's
+            # connection dies, so a free lock proves a stranded table run.
+            with executor_lock(conn, kwargs['parent_run_id']) as acquired:
+                if not acquired:
+                    raise WorkflowV2RunError('workflow_table_executor_busy', '该表格审核已有执行者')
+                return run(conn, **kwargs)
         if (((kwargs.get('run_purpose', 'production_review') == 'production_review' and kwargs.get('version_is_published')) or trial_batch)
                 and fixed_batch_child(conn, kwargs['workflow_definition']) is not None):
             # Session-scoped: checkpoints may commit, but a second continue
@@ -1406,6 +1414,7 @@ def execute_general_workflow_v2(
         conn_factory=lambda: bounded_run_connection(conn_factory or _default_conn_factory),
         document_section_definition=definition if document_active else None,
         user_table_definition=definition if user_table_active else None,
+        encounter_batch_active=bool(batch_marker),
         deadline=time.monotonic() + run_seconds,
     )
     ctx.skill_runtime_limits = skill_runtime_limits

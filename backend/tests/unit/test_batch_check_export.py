@@ -163,9 +163,9 @@ class BatchSummaryContracts(unittest.TestCase):
         self.assertEqual(text_cell(50), 50)
 
     def test_api_resource_limit_strict_shapes_and_dedup(self):
-        args = dict(skill_id='s', skill_version_id='v', encounters=[{'encounter_id': f'e{n}', 'version_id': f'v{n}'} for n in range(50)])
-        self.assertEqual(len(BatchCheckCreateRequest(**args).encounters), 50)
-        for resources in [[], args['encounters'] + [{'encounter_id': 'e50', 'version_id': 'v50'}],
+        args = dict(skill_id='s', skill_version_id='v', encounters=[{'encounter_id': f'e{n}', 'version_id': f'v{n}'} for n in range(100)])
+        self.assertEqual(len(BatchCheckCreateRequest(**args).encounters), 100)
+        for resources in [[], args['encounters'] + [{'encounter_id': 'e100', 'version_id': 'v100'}],
                           [args['encounters'][0]] * 2, [{'encounter_id': 'e', 'version_id': 'v', 'user_id': 'admin'}]]:
             with self.assertRaises(ValidationError): BatchCheckCreateRequest(**{**args, 'encounters': resources})
         with self.assertRaises(ValidationError): BatchCheckCreateRequest(**args, is_admin=True)

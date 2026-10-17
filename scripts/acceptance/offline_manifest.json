@@ -659,5 +659,8 @@
     "tests.unit.test_authoring_form_assembler",
     "tests.unit.test_runtime_capability_catalog",
     "tests.unit.test_runtime_capability_catalog_acceptance"
+  ],
+  "批量重启自动续跑与病历批量上限100": [
+    "tests.unit.test_batch_auto_resume_pg"
   ]
 }

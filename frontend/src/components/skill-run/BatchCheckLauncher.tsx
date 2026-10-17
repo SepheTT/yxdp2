@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { getBatchCheckReadiness, createBatchCheck } from '@/lib/api';
+import { ENCOUNTER_BATCH_MAX, getBatchCheckReadiness, createBatchCheck } from '@/lib/api';
 import { BatchEncounterSelector } from './BatchEncounterSelector';
 import { useAuth } from '@/lib/auth-context';
 import type { BatchResource } from './batch-check-types';
@@ -29,7 +29,7 @@ export function BatchCheckLauncher({ skillId, versionId, selectionKey, initially
     if (!selectionKey) return;
     try {
       const saved: unknown = JSON.parse(sessionStorage.getItem(`batch-check-selection:${selectionKey}`) || '[]');
-      if (Array.isArray(saved) && saved.length <= 50 && saved.every((v) => v && typeof v.encounter_id === 'string' && typeof v.version_id === 'string')) {
+      if (Array.isArray(saved) && saved.length <= ENCOUNTER_BATCH_MAX && saved.every((v) => v && typeof v.encounter_id === 'string' && typeof v.version_id === 'string')) {
         setResources(saved.map((v) => ({ encounter_id: v.encounter_id, version_id: v.version_id })));
       }
     } catch { setError('所选病历清单不可用，请重新选择。'); }
@@ -44,7 +44,7 @@ export function BatchCheckLauncher({ skillId, versionId, selectionKey, initially
     return () => { live = false; };
   }, [open, skillId, versionId, trial]);
   async function submit() {
-    if (!versionId || !readiness?.ready || resources.length === 0 || resources.length > 50) return;
+    if (!versionId || !readiness?.ready || resources.length === 0 || resources.length > ENCOUNTER_BATCH_MAX) return;
     setBusy(true); setError('');
     try {
       const checked = await prepareRecordInputs(resources);
@@ -61,7 +61,7 @@ export function BatchCheckLauncher({ skillId, versionId, selectionKey, initially
   return <section className="space-y-4 rounded-md border border-border bg-card p-4">
     <Button type="button" variant="outline" onClick={() => setOpen(!open)}>{open ? '收起批量检查' : '批量检查'}</Button>
     {open ? <>
-      <p className="text-sm text-muted-foreground">使用同一固定能力版本逐份检查，最多 50 份。正式检查需已发布能力和对应批量流程。</p>
+      <p className="text-sm text-muted-foreground">使用同一固定能力版本逐份检查，最多 {ENCOUNTER_BATCH_MAX} 份。正式检查需已发布能力和对应批量流程。</p>
       {user?.role === 'admin' ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={trial}
         onChange={(e) => setTrial(e.target.checked)} />管理员流程试跑（允许未发布的批量流程，子能力仍须已发布）</label> : null}
       {readiness && !readiness.ready ? <p role="status">{readiness.reason}</p> : null}
@@ -69,7 +69,7 @@ export function BatchCheckLauncher({ skillId, versionId, selectionKey, initially
       <RecordRefreshNotice results={refreshResults} />
       <BatchEncounterSelector value={resources} onChange={setResources} />
       <label className="block text-sm">关注范围<Textarea aria-label="批量关注范围" value={focus} maxLength={4000} onChange={(e) => setFocus(e.target.value)} /></label>
-      <Button disabled={busy || !readiness?.ready || resources.length === 0 || resources.length > 50} onClick={() => void submit()}>{busy ? '正在创建…' : '开始批量检查'}</Button>
+      <Button disabled={busy || !readiness?.ready || resources.length === 0 || resources.length > ENCOUNTER_BATCH_MAX} onClick={() => void submit()}>{busy ? '正在创建…' : '开始批量检查'}</Button>
     </> : null}
   </section>;
 }

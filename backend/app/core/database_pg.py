@@ -47,6 +47,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
 from app.core.config import get_settings, normalize_stored_path
 from app.core.storage import derive_storage_key_from_stored_path
+from app.schemas.skill_runs import ENCOUNTER_BATCH_MAX
 
 metadata = MetaData()
 logger = logging.getLogger(__name__)
@@ -3289,6 +3290,14 @@ permission_grant_audit = Table(
 
 # ─── PR1: New Tables ─────────────────────────────────────────────────
 
+# One definition for fresh tables and the startup upgrade of existing ones.
+_WORKFLOW_ITERATION_PROFILE_CHECK = (
+    f"item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<{ENCOUNTER_BATCH_MAX} AND encounter_id IS NOT NULL AND version_id IS NOT NULL)"
+    " OR (profile IN ('user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
+    " OR (profile='per_check_packet/v1' AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
+    " OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL))"
+)
+
 workflow_v2_iteration_items = Table(
     "workflow_v2_iteration_items",
     metadata,
@@ -3310,7 +3319,7 @@ workflow_v2_iteration_items = Table(
     Column("safe_reason", Text),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
-    CheckConstraint("item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL) OR (profile IN ('user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='per_check_packet/v1' AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL))", name="workflow_iteration_profile_check"),
+    CheckConstraint(_WORKFLOW_ITERATION_PROFILE_CHECK, name="workflow_iteration_profile_check"),
     CheckConstraint("status IN ('pending','running','success','failed')"),
     UniqueConstraint("child_run_id"),
 )
@@ -4993,14 +5002,13 @@ def _ensure_workflow_iteration_table_profile(conn):
     # NOT VALID enforces future writes without scanning historical runs.
     old = conn.execute(text("""SELECT pg_get_constraintdef(oid) FROM pg_constraint
         WHERE conrelid='workflow_v2_iteration_items'::regclass AND conname='workflow_iteration_profile_check'""")).fetchone()
-    if old and ('ppi_table_review/' in old[0] or 'record_per_object/v1' not in old[0] or 'document_sections/v1' not in old[0] or 'object_scope/v1' not in old[0] or 'per_check_packet/v1' not in old[0]):
+    # pg_get_constraintdef normalizes to "(item_index < N)"; the parentheses keep
+    # the batch bound from matching the packet profile's "< 10000".
+    if old and ('ppi_table_review/' in old[0] or 'record_per_object/v1' not in old[0] or 'document_sections/v1' not in old[0] or 'object_scope/v1' not in old[0] or 'per_check_packet/v1' not in old[0]
+                or f'(item_index < {ENCOUNTER_BATCH_MAX})' not in old[0]):
         conn.execute(text('ALTER TABLE workflow_v2_iteration_items DROP CONSTRAINT workflow_iteration_profile_check'))
-    _ensure_schema_ddl(conn, """ALTER TABLE workflow_v2_iteration_items ADD CONSTRAINT workflow_iteration_profile_check
-        CHECK (item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL)
-        OR (profile IN ('user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL
-        AND encounter_id IS NULL AND version_id IS NULL)
-        OR (profile='per_check_packet/v1' AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL
-        AND encounter_id IS NULL AND version_id IS NULL))) NOT VALID""",
+    _ensure_schema_ddl(conn, "ALTER TABLE workflow_v2_iteration_items ADD CONSTRAINT workflow_iteration_profile_check"
+        f" CHECK ({_WORKFLOW_ITERATION_PROFILE_CHECK}) NOT VALID",
         kind="constraint", relation="workflow_v2_iteration_items", name="workflow_iteration_profile_check")
 
 

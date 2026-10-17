@@ -4,6 +4,10 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, StrictStr, StrictBool, model_validator
 
+# Single source of the record-batch size: API, input coercion, budget, the
+# check_records iteration and the ledger constraint all read this value.
+ENCOUNTER_BATCH_MAX = 100
+
 
 class EncounterInput(BaseModel):
     model_config = {"extra": "forbid"}
@@ -81,7 +85,7 @@ class BatchCheckCreateRequest(BaseModel):
     model_config = {"extra": "forbid"}
     skill_id: StrictStr = Field(min_length=1, max_length=160)
     skill_version_id: StrictStr = Field(min_length=1, max_length=160)
-    encounters: list[EncounterInput] = Field(min_length=1, max_length=50)
+    encounters: list[EncounterInput] = Field(min_length=1, max_length=ENCOUNTER_BATCH_MAX)
     focus: StrictStr = Field(default="", max_length=4000)
     trial: StrictBool = False
 
