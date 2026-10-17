@@ -367,17 +367,17 @@ def render(report):
         f"检查完成：{c['status']}；已交代 {c['addressed_pairs']}/{c['expected_pairs']}；已核对 {c['resolved_pairs']}；宿主补缺 {c['host_missing_pairs']}"]
     if report.get('object_scope'):
         lines.append(report.get('overall_verdict') or f"范围已核对 {c.get('scope_checked_pairs',0)}；检查已执行 {c.get('assessed_pairs',0)}")
-        lines.append('## 范围外对象清单（已核范围，未执行后续检查，待药师核对）')
         usage=report['object_scope'].get('call_usage')
         if usage:
             lines.append(f"范围调用 {usage['http_attempts']} 次（真实审计）")
-        for d in report['object_scope']['decisions']:
-            if d['decision'] != 'out_of_scope':
-                continue
-            lines.append(f"对象 {report['object_scope']['decisions'].index(d)+1} · {d['items'][0]['object_name']}；用户范围条款：{d['scope_quote']}；理由：{d['reason']}；覆盖检查项："+'、'.join(d['check_ids']))
-            for b in d['items'][0]['basis']:
-                lines.append(f"对象原文：{b['quote']}；定位：{b.get('page_no')} / {b.get('unit_id')} / {b.get('start')}–{b.get('end')}")
+        # Out-of-scope objects are counted with their names only. Their per-check
+        # rows stay in items as internal coverage and are not listed below.
+        excluded = [d for d in report['object_scope']['decisions'] if d['decision'] == 'out_of_scope']
+        names = [d['items'][0]['object_name'] if d.get('items') else d['object_id'] for d in excluded]
+        lines.append(f"范围外对象 {len(excluded)} 个（已核范围，未执行后续检查，待药师核对）" + ('：' + '、'.join(names) if names else ''))
     for item in report['items']:
+        if item.get('origin') == 'host_scope':
+            continue
         lines.extend([f"{item['object_name']} · {item['check_label']} · {LABELS[item['conclusion_code']]}",
             item['conclusion'], '原因：'+item['reason'], '建议：'+item['recommendation']])
         if item.get('proposed_conclusion'):

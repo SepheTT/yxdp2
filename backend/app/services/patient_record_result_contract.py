@@ -547,9 +547,8 @@ def render_report(report):
             lines.append(f"{MEDICATION_CHECKS[key]}：{state}；{dimension['reason']}")
     exempt = [row for row in report.get('ledger', []) if row['verdict'] == 'not_applicable']
     if exempt:
-        lines.append('不适用（溶媒/造影剂等）')
-        for row in exempt:
-            lines.append(f"{row['name']}：不适用；{row['reason']}")
+        # Counted with names only; each row's category and reason stay in the ledger.
+        lines.append(f'不适用（溶媒/造影剂等）{len(exempt)} 项：' + '、'.join(row['name'] for row in exempt))
     pending = [row for row in report.get('ledger', []) if row['verdict'] == 'class_confirmation_required']
     if pending:
         lines.append(f'需人工确认药物类别（{len(pending)} 项，不计未检查）')
