@@ -665,5 +665,8 @@
   ],
   "批量重启自动续跑与病历批量上限100": [
     "tests.unit.test_batch_auto_resume_pg"
+  ],
+  "表格逐项运行额度平分与即时保存": [
+    "tests.unit.test_table_item_efficiency"
   ]
 }
