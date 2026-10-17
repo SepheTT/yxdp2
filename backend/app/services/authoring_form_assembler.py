@@ -75,6 +75,9 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         if authoring_enabled():
             spec['check_runner'] = {'version': 1}
         spec['tool_runtime_tools'].append('read_skill_kb_section')
+    if form.processing in ('table', 'encounter'):
+        from app.services.tool_runtime.reference_data_tools import DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL
+        spec['tool_runtime_tools'] += [DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL]
     spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
     candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
                      resources=deepcopy(resources), environment_requirements=[], open_questions=[])

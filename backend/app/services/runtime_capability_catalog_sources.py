@@ -7,6 +7,9 @@ from typing import get_args
 from app.schemas.general_authoring import AuthoringField
 from app.schemas.runtime_capability_catalog import SourceKey
 from app.services.tool_runtime import patient_record_tool_catalog as patient_tools
+from app.services.tool_runtime.reference_data_tools import (
+    REFERENCE_DATA_TOOLS, SPECS as REFERENCE_SPECS, build_reference_tool,
+)
 from app.services.tool_runtime.search_skill_kb_tool import (
     SEARCH_SKILL_KB_SCHEMA, SEARCH_SKILL_KB_SPEC, build_search_skill_kb_runtime_tool,
 )
@@ -31,7 +34,11 @@ TOOL_TEXT = {
     'patient_record_medication_list': ('需要核对医嘱或出院带药时。', '清单只是导航，部分交付不代表完整。', '列出医嘱，随后读取对应原文。'),
     'search_skill_kb': ('需要查找指南或说明书依据时。', '不能证明患者事实；相邻上下文不可引用。', '查询已绑定资料中的给药时机。'),
     'read_skill_kb_section': ('需读完整相关章节或续读时。', '未交付后文不可引用；只读绑定资料。', '从检索片段定位，按continuation续读本节。'),
+    'check_drug_interactions': ('需要核对两药之间有无相互作用时。', '药名未映射或库不可用是“未能核对”，不能当成没有相互作用。', '核对同一处方里各药两两之间的相互作用。'),
+    'read_drug_label': ('需要读药品说明书某几节原文时。', '只查说明书数据包；本院说明书用资料检索读取；“仅成分一致”不是同一产品。', '读取某药说明书的用法用量与禁忌。'),
 }
+HOST_TOOL_LABELS = {'search_skill_kb': '检索能力知识库', 'read_skill_kb_section': '读完整一节 / 续读',
+                    'check_drug_interactions': '查药物相互作用', 'read_drug_label': '查说明书数据包'}
 NODE_TEXT = {
     'document_prepare': ('整理绑定长文档时。','只处理已冻结、有权限的章节/页段。','冻结完整原文单元覆盖与结构缺口。'),
     'document_merge': ('汇总逐段子结果时。','不能提升子结果的依据状态。','按原文位置合并封存行并登记逐段完成。'),
@@ -94,6 +101,8 @@ def read_definitions(*, settings, role, access_profile, conn=None):
         'general_run_id': 'catalog', 'user_id': 'catalog', 'encounter_id': 'required', 'version_id': 'required'})
     dispatch = SandboxDispatchContext(None, [], [], lambda **_: None, {},
         {'runtime_adapter': 'deep_agent', 'execution_protocol': 'tool_runtime_v1'}, host_conn=conn if conn is not None else object())
+    from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
+    dispatch.knowledge_receipt_registry = HostReceiptRegistry(request_id='catalog', scope=SCOPE_SKILL_KB, run_id='catalog')
     specs, builders = patient_tools.tool_specs(), patient_tools.tool_catalog()
     kb = build_search_skill_kb_runtime_tool(conn, skill_id='catalog', user_id='catalog', is_admin=False,
         kb_scope=None, linearrag_trace=[], bound_doc_ids=['required-readable-reference'])
@@ -103,14 +112,17 @@ def read_definitions(*, settings, role, access_profile, conn=None):
     from app.services.tool_runtime.read_skill_kb_section_tool import SPEC, build_read_skill_kb_section_tool
     specs.append(SPEC)
     builders[SPEC.name] = build_read_skill_kb_section_tool(conn, receipt_minter=lambda _: None)
+    for name in sorted(REFERENCE_DATA_TOOLS):
+        specs.append(REFERENCE_SPECS[name])
+        builders[name] = build_reference_tool(name)
     result = []
     for spec in specs:
         tool = patient_tools.CATALOG.get(spec.name)
         host_schema = builders[spec.name].schema['function'] if not tool else None
-        label = tool.label if tool else '读完整一节 / 续读' if spec.name == 'read_skill_kb_section' else '检索能力知识库'
+        label = tool.label if tool else HOST_TOOL_LABELS[spec.name]
         description = tool.description if tool else host_schema['description']
         params = tool.parameters if tool else host_schema['parameters']
-        required = list(spec.required_context) + ([] if tool else ['readable_bound_references'])
+        required = list(spec.required_context) + ([] if tool or spec.name in REFERENCE_DATA_TOOLS else ['readable_bound_references'])
         boundary = description if tool else '只引用实际返回的 content 与宿主来源回执；parent_context 不可引用，来源身份不证明临床正确。'
         item_reason = reason
         try:
@@ -247,6 +259,7 @@ def registered_source_keys():
     result = [SourceKey(source_id='tool_runtime', item_id=name) for name in patient_tools.CATALOG]
     result.append(SourceKey(source_id='tool_runtime', item_id=SEARCH_SKILL_KB_SPEC.name))
     result.append(SourceKey(source_id='tool_runtime', item_id='read_skill_kb_section'))
+    result.extend(SourceKey(source_id='tool_runtime', item_id=name) for name in sorted(REFERENCE_DATA_TOOLS))
     result.extend(SourceKey(source_id='runtime_authoring', item_id='input:' + t) for t in get_args(AuthoringField.model_fields['type'].annotation))
     result.extend(SourceKey(source_id='runtime_authoring', item_id=name) for name in [*patient_tools.CATALOG, SEARCH_SKILL_KB_SPEC.name])
     result.extend(SourceKey(source_id='material_blocks', item_id=b.id) for b in DEFINITIONS)

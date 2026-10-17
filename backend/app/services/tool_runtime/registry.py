@@ -297,6 +297,7 @@ def build_runtime_tool_set(
     dispatch_ctx: SandboxDispatchContext,
 ) -> RuntimeToolSet:
     from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, authorized_spec
+    from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS
     schemas: list[dict] = []
     executors: dict[str, ToolExecutor] = {}
     redact_args_table: dict[str, RedactArgs] = {}
@@ -332,6 +333,9 @@ def build_runtime_tool_set(
               and dispatch_ctx.host_conn is not None and getattr(dispatch_ctx, "runtime_files", None)):
             pass
         elif spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name == "read_case_context":
+            pass
+        elif (spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name in REFERENCE_DATA_TOOLS
+              and not spec.side_effect and dispatch_ctx.knowledge_receipt_registry is not None):
             pass
         elif (spec.realm is Realm.HOST_CONTEXT and spec.access == 'write'
               and spec.name == 'append_table_rows' and not spec.side_effect and not spec.mints_evidence

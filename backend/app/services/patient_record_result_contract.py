@@ -9,6 +9,7 @@ from app.services.patient_record_runtime_source import location_text
 from app.services import patient_record_qa_evidence as evidence
 from app.services import patient_record_run_context as contexts
 from app.services.knowledge_source_projection_service import SCOPE_SKILL_KB, extract_source_markers
+from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS
 
 CLINICAL_STATUS = 'pending_pharmacist_review'
 ISSUE_FIELDS = ('problem', 'trigger', 'reasoning', 'recommendation')
@@ -241,6 +242,11 @@ def _visible_record_claims(conn, run_id, claim, delivery):
             for a, b in windows if ref['start'] <= a < b <= ref['end']] or [claim]
 
 
+# Host channels whose served text is a citable reference: KB search, confirmed
+# hospital label cards and the generic drug reference tools.
+_REFERENCE_CHANNELS = frozenset({'search_skill_kb', 'confirmed_label'}) | REFERENCE_DATA_TOOLS
+
+
 def _basis_ref(registry, run_id, claim):
     if not _keys(claim, ('source_ref',)) or not isinstance(claim['source_ref'], str):
         return None, 'invalid_basis_ref'
@@ -251,7 +257,7 @@ def _basis_ref(registry, run_id, claim):
         if (not window or window['source'].get('source_role') != 'reference'
                 or window['source'].get('origin_run_id') != run_id
                 or window['source'].get('runtime_owner') != 'tool_runtime'
-                or window['source'].get('channel') not in ('search_skill_kb','read_skill_kb_section')):
+                or window['source'].get('channel') not in _REFERENCE_CHANNELS | {'read_skill_kb_section'}):
             return None, 'basis_not_returned_this_run'
         if not window['sent_ranges']:
             return None, 'basis_not_delivered_to_model'
@@ -262,7 +268,7 @@ def _basis_ref(registry, run_id, claim):
                 'sent_ranges':deepcopy(window['sent_ranges'])}, None
     receipt = registry.get(claim['source_ref'])
     if (receipt is None or receipt.registry_id != registry.registry_id or receipt.origin_run_id != run_id
-            or receipt.runtime_owner != 'tool_runtime' or receipt.channel != 'search_skill_kb'):
+            or receipt.runtime_owner != 'tool_runtime' or receipt.channel not in _REFERENCE_CHANNELS):
         return None, 'basis_not_returned_this_run'
     return receipt.to_public(), None
 

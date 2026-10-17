@@ -216,7 +216,7 @@ class TableRowAccumulator:
             return
         if self.item_contract is not None and self.is_read(name) and not payload.get('results'):
             self.reads_since_submit += 1
-        if name in ('read_skill_kb_section', 'search_skill_kb') and payload.get('results'):
+        if self.is_read(name) and not name.startswith('patient_record_') and payload.get('results'):
             self.reads_since_submit += 1
             self.active_read_refs = {r.get('source_ref') for r in payload['results'] if isinstance(r, dict)}
             if name == 'read_skill_kb_section':
@@ -257,7 +257,8 @@ class TableRowAccumulator:
                     '若已读范围没有相关条目，提交rows=[]与no_entries_reason说明原因，禁止编造行。')
 
     def is_read(self, name):
-        return name in ('read_skill_kb_section', 'search_skill_kb') or (
+        from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS
+        return name in ('read_skill_kb_section', 'search_skill_kb', *REFERENCE_DATA_TOOLS) or (
             self.item_contract is not None and name.startswith('patient_record_'))
 
     def compact_history(self, messages, tools, kwargs, force=False):

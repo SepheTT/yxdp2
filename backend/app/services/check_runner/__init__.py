@@ -51,6 +51,7 @@ def _basis_providers(host_conn, *, run_id, actor, registry, units, bindings, war
 def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, deps=None):
     from copy import deepcopy
     import json
+    from app.services import ddi_library
     from app.services.check_runner import basis, cells, contract, ddi, items, ledger, report, scope
     from app.services.check_runner.model import CheckItem, Group, Scope, Unit
     from app.services.common_result_exit_service import submit_result
@@ -114,7 +115,7 @@ def run_table_object(host_conn, *, run_id, version_meta, obj, user_id, emit, dep
         enabled_tools = {t for c in checks if any(k[0] == c.check_id for k in expected) for t in c.tools}
         if 'drug_interaction_db' in enabled_tools:
             package = deps['ddi_package'] if 'ddi_package' in deps else _safe_call(
-                deps.get('load_ddi_package', ddi.load), warnings, 'ddi_package', None)()
+                deps.get('load_ddi_package', ddi_library.load), warnings, 'ddi_package', None)()
             by_scope = {s.scope_id: s for s in scopes}
             name_of = lambda u: _tool_inputs(u, 'drug_interaction_db', bindings).get('name')
             for c in checks:

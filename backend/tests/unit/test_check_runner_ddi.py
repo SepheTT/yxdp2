@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from app.services import ddi_library
 from app.services.check_runner import ddi, tools
 from app.services.check_runner.model import CheckItem, Group, PAIR_STATUS, Unit
 from scripts.ddi.build_ddi_package import build
@@ -53,7 +54,7 @@ class PackageTest(unittest.TestCase):
 
     def package(self):
         build(self.kb, self.mapping, self.out)
-        package = ddi.load(self.out)
+        package = ddi_library.load(self.out)
         self.addCleanup(package.close)
         return package
 
@@ -96,7 +97,7 @@ class PackageTest(unittest.TestCase):
                                  '--zh-map', str(self.mapping), '--out', str(self.out)],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        package = ddi.load(self.out)
+        package = ddi_library.load(self.out)
         self.addCleanup(package.close)
         self.assertEqual(package.ingredients('名称甲'), ['x'])
 
@@ -106,7 +107,7 @@ class PackageTest(unittest.TestCase):
         build(self.kb, self.mapping, self.out)
         manifest = json.loads((self.out / 'manifest.json').read_text(encoding='utf-8'))
         self.assertEqual(manifest['skipped_self_pairs'], 1)
-        self.assertIsNotNone(ddi.load(self.out))
+        self.assertIsNotNone(ddi_library.load(self.out))
 
     def test_builder_requires_confirmation(self):
         self.write_inputs(confirmed_by='  ')
@@ -145,7 +146,7 @@ class PackageTest(unittest.TestCase):
                 path.write_bytes(original + b'changed')
                 try:
                     with self.assertRaisesRegex(ValueError, '^ddi_package_hash_mismatch$'):
-                        ddi.load(self.out)
+                        ddi_library.load(self.out)
                 finally:
                     path.write_bytes(original)
 
@@ -156,10 +157,10 @@ class PackageTest(unittest.TestCase):
 
     def test_load_uses_environment_or_returns_none(self):
         with patch.dict(os.environ, {}, clear=True):
-            self.assertIsNone(ddi.load())
+            self.assertIsNone(ddi_library.load())
         self.package()
         with patch.dict(os.environ, {'CHECK_RUNNER_DDI_PACKAGE': str(self.out)}):
-            package = ddi.load()
+            package = ddi_library.load()
             self.addCleanup(package.close)
             self.assertEqual(package.ingredients('名称甲'), ['x'])
 

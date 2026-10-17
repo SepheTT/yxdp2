@@ -650,5 +650,9 @@
   "退场第二批整合与病历子技能限额继承": [
     "tests.unit.test_retire2_integrate",
     "tests.unit.test_workflow_v2_encounter_runtime_limits"
+  ],
+  "药品参考数据通用工具与可引用出处": [
+    "tests.unit.test_ddi_library",
+    "tests.unit.test_reference_data_tools"
   ]
 }
