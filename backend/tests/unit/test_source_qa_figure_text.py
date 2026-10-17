@@ -58,6 +58,16 @@ class FigureTextTests(unittest.TestCase):
         bad=copy.deepcopy(new);bad['figure_text_policy']='future';bad.pop('hash');bad['hash']=contract.digest(bad)
         with self.assertRaises(ValueError):contract.validate_frozen(bad)
 
+    def test_repairing_the_same_figure_text_again_is_not_nondeterministic(self):
+        # Each repair mints a new projection id, which figure text refs carry by contract.
+        from app.services.canonical_ingest_service import _projection_content_signature
+        ir=fixture();first=build(ir,POLICY);second=build(ir,POLICY)
+        second=json.loads(json.dumps(second).replace('drp-fixed','drp-second'))
+        self.assertEqual(_projection_content_signature(first),_projection_content_signature(second))
+        changed=copy.deepcopy(second)
+        next(c for c in changed['chunks'] if c['chunk_kind']=='figure_node')['source_ref']['node_id']='other'
+        self.assertNotEqual(_projection_content_signature(first),_projection_content_signature(changed))
+
 class FigureTextSafetyTests(unittest.TestCase):
     def setUp(self):
         from app.services import document_retrieval_gateway as gateway
