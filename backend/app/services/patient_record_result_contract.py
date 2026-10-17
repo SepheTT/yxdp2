@@ -98,7 +98,9 @@ def normalize_result_contract(input_schema, output_schema):
     return changed
 
 
-def report_prompt(context):
+def report_prompt(context, *, ledger=True):
+    if not ledger:
+        return general_report_prompt(context)
     return '\n[病历报告宿主契约]\n' + json.dumps(report_shape(context), ensure_ascii=False) + (
         '\n最终答复必须仅为严格 JSON，最外层直接是报告字段，不套示例名、report 或其他外壳，不写 Markdown、摘要、状态或文件。'
         'facts 只需 fact_id/dimension/record_refs；record_ref 只需 source_ref，可选 subrange:{start,end}（原文回执的绝对字符范围）。'
@@ -112,6 +114,7 @@ def report_prompt(context):
         'issues 四个正文允许自由分析，也可使用 {fact:ID}/{basis:source_ref} 占位符。'
         '分析提及的患者事实必须来自 fact_ids 引用的已核实 facts，不得补造药名、剂量或日期。'
         '指南中的数字、日期必须引用 basis_refs，且来自本运行实际返回的 KB 段落。'
+        '判定标准也可引用 read_skill_rules 返回的技能规则原文；规则只说明标准，不证明患者事实。'
         '问题正文与建议中的推荐/对照药名，只能使用所引指南原文中逐字出现的药名；'
         '指南只给出类别时只写类别，不得自行举具体药名。药名须逐字存在于本问题basis_refs已接受且实际交付的原文，不借其他问题依据或相近药名。'
         '时长/间隔/剂量换算只能引用平台计算结果及其fact_id，禁止自行算术；缺计算结果保留人工缺口。'
@@ -134,6 +137,32 @@ def report_prompt(context):
         '补充病人资料 refs 使用交付的 sup_ 回执，facts 来源由宿主标为 supplemental_patient_data；参考附件只能进 basis_refs。'
         '补充资料与病历中心的事实冲突时并列列出，不覆盖、不自行裁决。附件用药不得写入主 ledger。'
         'gaps 只允许 code/fact_ids，code 可选：' + ','.join(GAP_CODES) + '。逐维度依据缺口由 dimensions 的 basis_not_found 汇总，不输出附件草稿。'
+    )
+
+
+def general_report_prompt(context):
+    """Record checks without a medication ledger: any issue the skill asks for, same evidence gates."""
+    shape = {k: v for k, v in report_shape(context).items() if k != 'ledger'}
+    shape['issues'][0]['recommendation'] = '整改建议'
+    return '\n[病历报告宿主契约]\n' + json.dumps(shape, ensure_ascii=False) + (
+        '\n最终答复必须仅为严格 JSON，最外层直接是报告字段，不套示例名、report 或其他外壳，不写 Markdown、摘要、状态或文件。'
+        '本技能不逐药，不输出 ledger。'
+        'facts 只需 fact_id/dimension/record_refs；record_ref 只需 source_ref，可选 subrange:{start,end}（原文回执的绝对字符范围）。'
+        '宿主补齐字面原文、页码、unit、质量、扫描/手写标记及原页链接。不得引用分类、搜索候选或导航ID。'
+        'raw_fields/assertion 可省略；若提供仍按原文字面检查，不匹配会标未核实。'
+        'notes 写说明，不计问题：因缺材料或依据导致某项无法检查、对检查范围的解释。'
+        '每项为 {text, fact_ids?}，text 非空纯文本，不用引用占位符；无说明用 notes:[]。'
+        'issues 写技能要求检查出的真实问题；应有却缺失、应做却未做、超出时限等遗漏也是问题，必须写 issues，不得藏入 notes。'
+        'issues 正文仅写结论性描述，禁止粘贴原文片段、表格或内部引用标记；原文出处只通过 fact_ids/basis_refs 列出。'
+        'issues 四个正文允许自由分析，也可使用 {fact:ID}/{basis:source_ref} 占位符。'
+        '分析提及的病历事实必须来自 fact_ids 引用的已核实 facts，不得补造日期、时间或内容。'
+        '判定标准引用 basis_refs：可用本运行实际返回的资料原文，或 read_skill_rules 返回的技能规则原文；规则只说明标准，不证明病历事实。'
+        '标准中的数字、时限须逐字来自所引原文；时间差只能引用平台计算结果及其fact_id，禁止自行算术；缺计算结果保留人工缺口。'
+        '正文引用平台计算时逐字使用display，不自行四舍五入、换单位或增加另一种数字写法。'
+        'fact_ids 必须列出全部病历事实引用。无依据用空 basis_refs。问题按数组顺序编号 I1、I2…（可选 issue_id 必须等于该编号）。'
+        'raw_fields 字段名仅为英文标识符；dimension 可选：' + ','.join(DIMENSIONS) + '。'
+        '补充资料与病历中心的事实冲突时并列列出，不覆盖、不自行裁决；参考附件只能进 basis_refs。'
+        'gaps 只允许 code/fact_ids，code 可选：' + ','.join(GAP_CODES) + '。'
     )
 
 
@@ -244,7 +273,7 @@ def _visible_record_claims(conn, run_id, claim, delivery):
 
 # Host channels whose served text is a citable reference: KB search, confirmed
 # hospital label cards and the generic drug reference tools.
-_REFERENCE_CHANNELS = frozenset({'search_skill_kb', 'confirmed_label'}) | REFERENCE_DATA_TOOLS
+_REFERENCE_CHANNELS = frozenset({'search_skill_kb', 'confirmed_label', 'read_skill_rules'}) | REFERENCE_DATA_TOOLS
 
 
 def _basis_ref(registry, run_id, claim):
@@ -1076,8 +1105,10 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
         if not report['facts'] and report['issues']:
             reject('issues', 'facts_required_for_issues')
         if model_delivery is not None and model_delivery.ledger_mode == 'not_applicable':
+            # A medication ledger the skill never asked for is dropped, not the whole report.
             if draft.get('ledger'):
-                raise ValueError('ledger_not_applicable')
+                audit['ledger_ignored_not_applicable'] = len(draft['ledger']) if isinstance(draft['ledger'], list) else 1
+            report['ledger'] = []
             audit['ledger_errors'] = []
         else:
             _validate_ledger(report, draft, medication_deliveries, run_id, context, audit,

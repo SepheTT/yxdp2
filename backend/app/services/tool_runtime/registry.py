@@ -334,7 +334,7 @@ def build_runtime_tool_set(
             pass
         elif spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name == "read_case_context":
             pass
-        elif (spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name in REFERENCE_DATA_TOOLS
+        elif (spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name in (*REFERENCE_DATA_TOOLS, "read_skill_rules")
               and not spec.side_effect and dispatch_ctx.knowledge_receipt_registry is not None):
             pass
         elif (spec.realm is Realm.HOST_CONTEXT and spec.access == 'write'

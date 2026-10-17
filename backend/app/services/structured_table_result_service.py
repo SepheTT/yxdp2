@@ -283,7 +283,7 @@ class TableRowAccumulator:
 
     def is_read(self, name):
         from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS
-        return name in ('read_skill_kb_section', 'search_skill_kb', *REFERENCE_DATA_TOOLS) or (
+        return name in ('read_skill_kb_section', 'search_skill_kb', 'read_skill_rules', *REFERENCE_DATA_TOOLS) or (
             self.item_contract is not None and name.startswith('patient_record_'))
 
     def compact_history(self, messages, tools, kwargs, force=False):

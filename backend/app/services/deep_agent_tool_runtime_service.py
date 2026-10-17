@@ -2622,6 +2622,16 @@ def _build_tool_runtime_tool_set(
         catalog[SPEC.name] = build_read_skill_kb_section_tool(dispatch_ctx.host_conn,
             receipt_minter=_build_generic_kb_receipt_minter(dispatch_ctx.knowledge_receipt_registry, channel=SPEC.name),
             record_reader=record_reader)
+    accumulator = getattr(dispatch_ctx, 'table_row_accumulator', None)
+    if (run_ctx.encounter_context or getattr(accumulator, 'item_contract', None) is not None) and \
+            str(dispatch_ctx.version_meta.get('logic_notes') or '').strip():
+        # Checks cite the standard they apply: the skill's own rules are a host source.
+        from app.services.tool_runtime.skill_rules_tool import SPEC as SKILL_RULES_SPEC, build_skill_rules_tool
+        if dispatch_ctx.knowledge_receipt_registry is None:
+            dispatch_ctx.knowledge_receipt_registry = HostReceiptRegistry(request_id=run_ctx.run_id,
+                scope=SCOPE_SKILL_KB, run_id=run_ctx.run_id)
+        specs.append(SKILL_RULES_SPEC)
+        catalog[SKILL_RULES_SPEC.name] = build_skill_rules_tool()
     reference_tools = enabled_tools & REFERENCE_DATA_TOOLS
     if reference_tools and not _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
         if dispatch_ctx.knowledge_receipt_registry is None:
@@ -4198,14 +4208,16 @@ def run_tool_runtime_agent(
                 from app.services.tool_runtime.bound_record_reader import enabled as bound_record_enabled
                 from app.services.evidence_floor_service import evidence_prompt
                 if items_contract is None:
+                    from app.services.material_blocks.skill_input import config as record_config, default_plan
+                    ledger_mode = (record_config(version_meta).get('material_plan') or default_plan()).get('ledger_mode')
                     prompt += skill_report_prompt(run_tool_context.encounter_context,
-                        facts_first=not bound_record_enabled(version_meta))
+                        facts_first=not bound_record_enabled(version_meta), ledger=ledger_mode != 'not_applicable')
                 else:
                     from app.services.check_items_contract import item_prompt
                     prompt += item_prompt(items_contract)
                 # Only deterministic encounter inputs and bound-reference reads;
                 # no sandbox/file escape or model-based QA sub-agent for this input.
-                input_tools = READ_TOOLS | {'search_skill_kb', 'read_skill_kb_section'} | REFERENCE_DATA_TOOLS
+                input_tools = READ_TOOLS | {'search_skill_kb', 'read_skill_kb_section', 'read_skill_rules'} | REFERENCE_DATA_TOOLS
                 if items_contract is not None:
                     input_tools = input_tools | {'append_table_rows'}
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in input_tools]
@@ -4259,7 +4271,7 @@ def run_tool_runtime_agent(
                     revalidate=lambda:table_host_input(host_conn,run_id,user_input,table_object_binding))
                 dispatch_ctx.knowledge_receipt_registry = table_rows.registry
                 prompt += item_prompt(items_contract)
-                allowed = {'append_table_rows','search_skill_kb','read_skill_kb_section'} | REFERENCE_DATA_TOOLS
+                allowed = {'append_table_rows','search_skill_kb','read_skill_kb_section','read_skill_rules'} | REFERENCE_DATA_TOOLS
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in allowed]
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in allowed}
 
