@@ -74,7 +74,9 @@ def item_prompt(contract):
         '结论和原因非空，需人工、问题和未检查须有建议；不适用/范围外须说明理由，只需对象原文依据。'
         + ('表格有问题须对象原文与规范原文；未见问题按该项no_concern_basis_roles要求，默认仅对象原文，声明reference_original时还须资料原文。' if contract['object_collection'] == 'table_objects' else
          '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。') + '每批建议1至10项，start_row按saved_rows。'
-        '单项依据或标签失败先保存待人工；仅correction_rows列出的项允许一次完整重交并重新核验全部依据。可补读并引用对应原文，或改判需人工；仅提交收尾禁止补读。start_row仍按saved_rows；最后仅输出{"complete":true}，不得整份报告JSON。'
+        + '逐项推进：某项依据取得后立即保存该项，再查下一项，不先查完全部检查项再提交；已交付原文可复用于多项，不为同一主题重复检索。'
+        '严格按技能写明的判定口径下结论：口径已给出结论的情形直接按口径判，不改判需人工；不增设技能未写的例外，不推测对象原文以外的情况。'
+        + '单项依据或标签失败先保存待人工；仅correction_rows列出的项允许一次完整重交并重新核验全部依据。可补读并引用对应原文，或改判需人工；仅提交收尾禁止补读。start_row仍按saved_rows；最后仅输出{"complete":true}，不得整份报告JSON。'
         + json.dumps(legacy_checks, ensure_ascii=False))
 
 
