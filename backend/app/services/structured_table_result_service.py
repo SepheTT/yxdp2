@@ -241,8 +241,12 @@ class TableRowAccumulator:
 
     def before_read(self, name, args):
         if self.item_contract is not None and self.item_contract['object_collection'] == 'table_objects':
-            # Finite checks need evidence before an immutable decision; the
-            # document extraction cadence would force premature submissions.
+            # Finite checks need evidence before an immutable decision, so the
+            # document cadence does not apply. Near the input budget, unsaved
+            # checks would all be lost: reads pause until the model saves.
+            if getattr(self, 'budget_pressure', False) and self.items_remaining() > 0:
+                return dict(ok=False, error='table_submit_required', saved_rows=len(self.item_rows),
+                    notice='输入额度已用到65%，读取暂停。先用append_table_rows保存依据已齐的项；依据不齐的项提交需人工并写明缺口。')
             return None
         if self.section_item is not None:
             # A frozen section object is already bounded; the read gate only
@@ -255,6 +259,27 @@ class TableRowAccumulator:
                 saved_rows=len(self.table['rows']) if self.table else 0,
                 notice='续读已暂停，原continuation仍有效。先用append_table_rows保存新行；'
                     '若已读范围没有相关条目，提交rows=[]与no_entries_reason说明原因，禁止编造行。')
+
+    def items_remaining(self):
+        if self.item_snapshot is None:
+            return 0
+        return len(self.item_snapshot['object_ids']) * len(self.item_snapshot['check_ids']) - len(self.item_rows)
+
+    def remaining_requirements(self):
+        """What each unsaved check still needs, read from the contract: the stop signal per item."""
+        if self.item_snapshot is None or self.item_contract is None:
+            return ''
+        saved = set(self.item_rows)
+        role = {'object_original': '对象原文', 'reference_original': '资料原文', 'local_rule_original': '本院规则原文'}
+        names = lambda roles: '+'.join(role.get(r, r) for r in roles)
+        parts = []
+        for check in self.item_contract['checks']:
+            if all((o, check['check_id']) in saved for o in self.item_snapshot['object_ids']):
+                continue
+            no_concern = check.get('no_concern_basis_roles') or check['assessed_basis_roles']
+            parts.append(f"{check['check_id']} {check['label']}（未见可疑需{names(no_concern)}；"
+                         f"问题需{names(check['assessed_basis_roles'])}）")
+        return ('未保存项及所需依据：' + '、'.join(parts) + '。已具备所需依据的项直接保存，不必再查。') if parts else ''
 
     def is_read(self, name):
         from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS
@@ -280,6 +305,10 @@ class TableRowAccumulator:
                 for hit in payload.get('results', []):
                     if isinstance(hit, dict) and hit.get('source_ref') and delivered_text(hit):
                         latest[hit['source_ref']] = index
+        # A read the model received before its latest save and never cited is
+        # stale: it had its chance. It shrinks to a receipt that can be re-read.
+        last_save = max((i for i, m in enumerate(messages) if m.get('role') == 'assistant' and any(
+            (c.get('function') or {}).get('name') == 'append_table_rows' for c in m.get('tool_calls') or [])), default=-1)
         for index, message in enumerate(messages):
             if (message.get('role') != 'tool'
                     or self._digest(message.get('content')) not in self.sent_hashes):
@@ -291,12 +320,13 @@ class TableRowAccumulator:
             if not isinstance(payload, dict) or not isinstance(payload.get('results'), list):
                 continue
             changed = False
+            stale = index < last_save and self.item_contract is not None
             for hit in payload['results']:
                 if (not isinstance(hit, dict) or not hit.get('source_ref') or
-                        (hit['source_ref'] not in self.submitted_refs
+                        (hit['source_ref'] not in self.submitted_refs and not stale
                          and not getattr(self, 'submission_closing', False))):
                     continue
-                if (hit['source_ref'] not in self.submitted_refs
+                if (hit['source_ref'] not in self.submitted_refs and not stale
                         and latest.get(hit['source_ref']) == index):
                     continue
                 # Keep the latest read available for multiple submission batches.
@@ -310,7 +340,9 @@ class TableRowAccumulator:
                 reduced['previously_delivered_original'] = dict(source_ref=hit['source_ref'],
                     page_no=hit.get('page_no'), chars=len(text),
                     text_hash=hashlib.sha256(text.encode()).hexdigest(),
-                    notice='原文此前已实际交付，宿主保留完整依据；此处仅为回执，不得据此猜测原文。')
+                    notice='原文此前已实际交付，宿主保留完整依据；此处仅为回执，不得据此猜测原文。'
+                        + ('如需引用，用read_skill_kb_section按source_chunk_id重新读取。'
+                           if hit['source_ref'] not in self.submitted_refs and hit.get('source_chunk_id') else ''))
                 for key in ('content', 'quote_text', 'text', 'excerpt', 'snippet', 'parent_context'):
                     reduced.pop(key, None)
                 if len(json.dumps(reduced, ensure_ascii=False)) >= len(json.dumps(hit, ensure_ascii=False)):
@@ -336,18 +368,21 @@ class TableRowAccumulator:
         if pending_tools:
             return
         table_items = self.item_contract is not None and self.item_contract['object_collection'] == 'table_objects'
+        self.budget_pressure = bool(table_items and pressure)
         remind = bool(tools and ((table_items and self.item_snapshot is not None) or
             (self.section_item is None and self.reads_since_submit and (self.reads_since_submit >= 2 or pressure))))
         if remind:
             count = len(self.table['rows']) if self.table else 0
             if table_items:
-                remaining = len(self.item_snapshot['object_ids']) * len(self.item_snapshot['check_ids']) - len(self.item_rows)
+                remaining = self.items_remaining()
                 content = (
                     f'[宿主逐项审核提醒] 已保存{len(self.item_rows)}项，尚余{remaining}项。'
+                    + self.remaining_requirements()
                     + ('请按以下具体原因纠正一次依据或标签失败项，可补读对应原文或改判需人工；start_row使用已保存项数；其他已保存项不可改写：'+json.dumps(self.item_correction_rows(),ensure_ascii=False) if self.item_correction_pending else
                        '全部检查项已保存，请停止读取和提交行；宿主将结束循环，无需额外确认。' if remaining == 0 else
-                       '先取得待检查项所需原文，再用append_table_rows合并提交当前依据已齐的尚未保存项；依据未齐先补读，不要提前定稿；'
-                       '不要因读取次数提前定稿，不得重复或改写已保存项。无法判定的项明确提交需人工及缺口。'))
+                       '依据已齐的项立即用append_table_rows保存，再查下一项；依据未齐的项可补读，读不到对应原文就提交需人工并写明缺口；'
+                       '不得重复或改写已保存项。'
+                       + ('输入额度已用到65%，读取暂停，请先保存。' if pressure else '')))
                 self._append_reminder(messages, content)
                 return
             content = (

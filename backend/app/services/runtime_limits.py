@@ -242,6 +242,10 @@ def apply_budget(loop, frozen, *, objects=None):
     loop.max_output = budget['O']
     if budget['route'] != 'general' or loop.max_total_input is not None:
         loop.max_total_input = budget['C']
+        if objects is None and budget.get('object_count', 1) > 1:
+            # One object of a batch: its fair share of the shared pool, so a heavy
+            # object degrades only itself instead of starving the objects after it.
+            loop.max_total_input = -(-budget['C'] // budget['object_count'])
     loop.max_seconds = budget['item_seconds'] if objects is None else budget['T'] - 600
     if frozen.get('parent_deadline_at'):
         from datetime import datetime, timezone

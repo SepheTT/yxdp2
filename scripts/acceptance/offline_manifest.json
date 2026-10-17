@@ -659,5 +659,8 @@
     "tests.unit.test_authoring_form_assembler",
     "tests.unit.test_runtime_capability_catalog",
     "tests.unit.test_runtime_capability_catalog_acceptance"
+  ],
+  "表格逐项运行额度平分与即时保存": [
+    "tests.unit.test_table_item_efficiency"
   ]
 }
