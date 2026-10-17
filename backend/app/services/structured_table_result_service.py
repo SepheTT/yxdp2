@@ -273,7 +273,7 @@ class TableRowAccumulator:
         role = {'object_original': '对象原文', 'reference_original': '资料原文', 'local_rule_original': '本院规则原文'}
         names = lambda roles: '+'.join(role.get(r, r) for r in roles)
         parts = []
-        for check in self.item_contract['checks']:
+        for check in self.item_contract.get('checks') or []:
             if all((o, check['check_id']) in saved for o in self.item_snapshot['object_ids']):
                 continue
             no_concern = check.get('no_concern_basis_roles') or check['assessed_basis_roles']
