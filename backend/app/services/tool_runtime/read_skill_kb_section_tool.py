@@ -13,7 +13,8 @@ from app.services.document_retrieval_gateway import (
     AuthorizationContext, RequestedScope, resolve_retrieval_scope, open_canonical_children,
 )
 from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult, ToolSpec, Realm
-from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids, redact_search_skill_kb_trace_payload
+from app.services.tool_runtime.search_skill_kb_tool import (
+    _resolve_bound_doc_ids, redact_search_skill_kb_trace_payload, remember_returned)
 
 
 def redact_result(payload):
@@ -366,6 +367,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     primary=bool(state.get('primary') if state else not args.get('supplemental'))
                     and (ranges==section_item['primary'] or ranges==section_item.get('repair_ranges')))
             dispatch.kb_read_progress[exact.doc_id + (':supplemental' if section_item and not progress['primary'] else '')] = progress
+            remember_returned(dispatch, results)
             dispatch.kb_search_audit.append(dict(status='success' if results else 'empty', tool=NAME,
                 results=[{'doc_title':r['doc_title'], 'page_no':r['page_no']} for r in results]))
             return ToolDispatchResult(dict(ok=True, results=results, total=len(results), continuation=continuation,
