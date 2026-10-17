@@ -155,9 +155,13 @@ class AuthoringCheckScopeTests(unittest.TestCase):
         self.assertEqual(brief.choice_errors(frozen, candidate), [])
         tampered = deepcopy(candidate); tampered['skill_spec']['output_schema']['result_contract']['scopes'][0]['text'] = '其他'
         self.assertIn('brief_check_items_changed', brief.choice_errors(frozen, tampered))
-        old = deepcopy(candidate); old['skill_spec'].pop('check_runner')
-        old['skill_spec']['output_schema']['result_contract'] = table_check_declaration([check()])
-        self.assertIn('brief_result_not_connected', brief.choice_errors(frozen, old))
+        # A revision keeps its own compiled form: the item ledger of the same checks stays connected,
+        # a text contract does not.
+        items = deepcopy(candidate); items['skill_spec'].pop('check_runner')
+        items['skill_spec']['output_schema']['result_contract'] = table_check_declaration([check()])
+        self.assertEqual(brief.choice_errors(frozen, items), [])
+        text = deepcopy(items); text['skill_spec']['output_schema']['result_contract'] = dict(kind='text', description='结果')
+        self.assertIn('brief_result_not_connected', brief.choice_errors(frozen, text))
 
     def test_organizer_uses_registry_and_rejects_fabricated_quote(self):
         from app.services.check_runner.tools import REGISTRY
@@ -201,14 +205,14 @@ if __name__ == '__main__':
 
 
 class AuthoringCheckScopeFlagOffTests(unittest.TestCase):
-    """An explicit opt-out keeps the existing table contract."""
+    """Without the checker opt-in, scoped checks compile to the item ledger; scope words stay in the rules."""
 
     def setUp(self):
         flag = patch.dict('os.environ', {'CHECK_RUNNER_AUTHORING': '0'})
         flag.start()
         self.addCleanup(flag.stop)
 
-    def test_assembler_keeps_check_items_contract_without_marker(self):
+    def test_assembler_compiles_scoped_checks_to_item_ledger_without_marker(self):
         scoped, _ = brief.scoped_table_checks([check(scope_text='每个条目', scope_mode='each', tools=['drug_interaction_db'])],
                                               source_text='核对名称')
         candidate = assemble_form_candidate(AuthoringFormInput(name='名称', purpose='用途', input='文字', output='结果',
@@ -216,6 +220,5 @@ class AuthoringCheckScopeFlagOffTests(unittest.TestCase):
         spec = candidate['skill_spec']
         self.assertNotIn('check_runner', spec)
         contract = spec['output_schema']['result_contract']
-        self.assertEqual(contract['kind'], 'text')
-        self.assertNotIn('schema_version', contract)
-        self.assertNotIn('checks', contract)
+        self.assertEqual((contract['kind'], contract['schema_version']), ('table_review_report', 'check_items/v1'))
+        self.assertTrue(all('scope_id' not in c and 'tools' not in c for c in contract['checks']))

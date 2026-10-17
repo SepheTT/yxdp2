@@ -21,7 +21,6 @@ class AuthoringSelectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '内部样例.*正式知识库'):
                 _resolve_resources(None, resources=[{'file_id': 'f', 'role': 'reference'}], user_id='u', is_admin=False)
 
-    @patch.dict(os.environ, {'CHECK_RUNNER_AUTHORING': '0'})
     def test_table_without_existing_reviewer_has_one_authoring_route(self):
         from app.services.skill_brief import make_brief, build_table_reviewer_candidate, choice_errors
         from tests.unit.test_authoring_batch_wiring import batch_catalog
@@ -35,11 +34,12 @@ class AuthoringSelectionTests(unittest.TestCase):
         self.assertEqual(brief['platform_gaps'], [])
         self.assertEqual(brief['route']['object_type'], 'skill')
         brief['confirmation'] = {'content_hash':brief['content_hash'],'brief_revision':1}
-        candidate = build_table_reviewer_candidate({'brief':brief, 'resources':[]})
-        self.assertEqual(candidate['skill_spec']['output_schema']['result_contract']['kind'], 'text')
-        self.assertNotIn('schema_version', candidate['skill_spec']['output_schema']['result_contract'])
+        with self.assertRaisesRegex(ValueError, '逐项检查清单'):
+            build_table_reviewer_candidate({'brief':brief, 'resources':[]})
         brief['table_checks'] = [dict(check_id='review',label='审核',instruction='逐行审核，不估算；无依据需人工。')]
         candidate = build_table_reviewer_candidate({'brief':brief, 'resources':[]})
+        contract = candidate['skill_spec']['output_schema']['result_contract']
+        self.assertEqual((contract['kind'], contract['schema_version']), ('table_review_report', 'check_items/v1'))
         self.assertEqual(choice_errors(brief, candidate), [])
         self.assertEqual(candidate['skill_spec']['execution_protocol'], 'tool_runtime_v1')
         self.assertIn(brief['raw_text'], candidate['skill_spec']['system_prompt'])

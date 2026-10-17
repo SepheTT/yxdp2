@@ -1318,7 +1318,9 @@ def _revise_deep_agent_skill(
     skill_id = str(base["skill_id"])
     meta = _authoring_meta(draft)
     contract = (spec.get("output_schema") or {}).get("result_contract") or {}
-    if spec.get("check_runner") == {"version": 1} and contract.get("schema_version") == "check_runner/v1":
+    checker = spec.get("check_runner") == {"version": 1} and contract.get("schema_version") == "check_runner/v1"
+    items = contract.get("schema_version") == "check_items/v1" and contract.get("object_collection") == "table_objects"
+    if checker or items:
         baseline = fetch_one(conn, """SELECT authoring_meta_json FROM skill_versions
             WHERE skill_id=%s AND skill_version_id=%s""", (skill_id, base["version_id"]))
         baseline_meta = loads_json((baseline or {}).get("authoring_meta_json"), {}) or {}

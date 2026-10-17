@@ -657,5 +657,10 @@
   ],
   "病历首条目录模式与范围外只计数": [
     "tests.unit.test_s3_record_catalogue_mode"
+  ],
+  "新建表格技能默认逐项台账与能力目录覆盖": [
+    "tests.unit.test_authoring_form_assembler",
+    "tests.unit.test_runtime_capability_catalog",
+    "tests.unit.test_runtime_capability_catalog_acceptance"
   ]
 }

@@ -226,6 +226,18 @@ def validate_declaration(contract):
     return normalized
 
 
+def table_declaration(checks, *, description):
+    """Table objects judged item by item; scope words stay in the rule text the model reads."""
+    if not checks:
+        raise ValueError('请先核对并确认逐项检查清单')
+    return validate_declaration(dict(kind='table_review_report', schema_version=SCHEMA,
+        object_collection='table_objects', description=description, export_formats=['xlsx'],
+        checks=[dict({k: c[k] for k in ('check_id', 'label', 'instruction', 'source_quote') if c.get(k)},
+                     assessed_basis_roles=list(ROLES), scope_basis_roles=['object_original'],
+                     no_concern_basis_roles=c.get('no_concern_basis_roles') or ['object_original'])
+                for c in checks]))
+
+
 def freeze(contract, objects, *, complete, generation, context, version_id):
     if complete is not True or not isinstance(objects, dict) or any(not isinstance(k, str) or not k for k in objects):
         raise ValueError('check_items_objects_incomplete')
