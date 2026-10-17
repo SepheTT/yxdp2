@@ -68,6 +68,7 @@ def item_prompt(contract):
         + json.dumps(COLUMNS, ensure_ascii=False) + '；cells全部字符串，basis与cells并列。'
         '每项basis必须附本项对象原文的source_ref+quote：source_ref原样复制读原文工具返回编号，'
         'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
+        '判定标准可引用read_skill_rules返回的技能规则原文（作资料原文依据）；规则只说明标准，不证明对象事实。'
         'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
         'reason必须以对应conclusion_code的中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)+'。缺标签或标签不一致降为需人工；回执correction_rows给出的项仅可纠正一次。'
         '结论和原因非空，需人工、问题和未检查须有建议；不适用/范围外须说明理由，只需对象原文依据。'
@@ -488,6 +489,9 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
         if source.get('channel') in REFERENCE_DATA_TOOLS:
             # Package text is not a KB document: it stays citable while the same version is installed.
             return None if receipt_current(receipt) else 'check_items_reference_access_or_content_changed'
+        if source.get('channel') == 'read_skill_rules':
+            # The run's own frozen skill text: the receipt identity above already binds it to this run.
+            return None
         from app.services.document_retrieval_gateway import (
             AuthorizationContext, RequestedScope, resolve_retrieval_scope, DocumentRetrievalGatewayError,
         )

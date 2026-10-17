@@ -91,10 +91,21 @@ def default_plan():
         declaration('labs', 'record.key_labs')])
 
 
-def skill_report_prompt(context, *, facts_first=True):
+def skill_report_prompt(context, *, facts_first=True, ledger=True):
     from app.services.patient_record_result_contract import report_prompt
     if not facts_first:
-        return report_prompt(context)
+        return report_prompt(context, ledger=ledger)
+    if not ledger:
+        return report_prompt(context, ledger=False) + (
+            '\n[事实优先交付] facts可只写{fact_id}：宿主仅展开本轮实际交付事实的dimension和record_refs；'
+            '显式填写的来源/区间仍严格校验，错误不自动修复。issues全部正文用到的事实均须在fact_ids里。'
+            'fields是整理候选，只有已交付原文出处经核对才是病历事实；quality、否认与时序不得忽略。'
+            '字面分类必须保留原文，不得用模型推断改写；冲突并列交人工，不自行裁决。'
+            '时长/间隔等算术只用calculate_record_values返回的来源绑定结果；未取得确定性结果不出计算的硬结论。'
+            '无事实代次/字段不完整是资料缺口，不是没有该记录。缺口只阻断依赖该字段的项。'
+            + FAST_CALL_TARGET +
+            '不要重读已交付出处或重复检索同一主题；只有明确缺新的出处才补查，不为缺口反复循环。'
+            '输出紧凑JSON，不重复原文、出处元数据或无关叙述；已形成的问题和人工缺口必须保留。')
     return report_prompt(context) + (
         '\n[事实优先交付] facts可只写{fact_id}：宿主仅展开本轮实际交付事实的dimension和record_refs；'
         '显式填写的来源/区间仍严格校验，错误不自动修复。ledger使用entry_id，m_是fact_id，不是entry_id，禁止互换。'
