@@ -102,10 +102,12 @@ def source_row(value):
 
 def load_published_source(conn, *, session_id, message_id, source_ref, actor):
     from app.core.database import fetch_one
+    # The run belongs to this chat through its turn; agent_host_runs has no session column.
     row = fetch_one(conn, """SELECT m.artifact_json,h.frozen_target_json
         FROM chat_messages m JOIN agent_host_runs h
           ON m.runtime_ref_id='run:' || h.runtime_run_id || ':final'
-        WHERE m.message_id=%s AND m.session_id=%s AND h.chat_session_id=%s
+        JOIN chat_agent_turns t ON t.runtime_run_id=h.runtime_run_id
+        WHERE m.message_id=%s AND m.session_id=%s AND t.chat_session_id=%s
           AND m.role='assistant'""", (message_id, session_id, session_id))
     if not row:
         raise ValueError('independent_source_not_found')
