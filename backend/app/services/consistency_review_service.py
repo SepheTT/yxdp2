@@ -26,6 +26,15 @@ def _plain(text):
     return re.sub(r"""[\s*_`#>"'“”‘’「」]+""", '', unicodedata.normalize('NFKC', str(text or '')))
 
 
+# A reviewer may name where a rule sits ("本院口径第6条："); the sentence after it must be verbatim.
+_LOCATOR = re.compile(r'^[^:。；;]{1,20}:')
+
+
+def _quote_forms(text):
+    plain = _plain(text)
+    return {plain, _LOCATOR.sub('', plain, count=1)}
+
+
 def _json(text):
     text = re.sub(r'^```(?:json)?|```$', '', str(text or '').strip(), flags=re.M).strip()
     start, end = text.find('{'), text.rfind('}')
@@ -66,10 +75,11 @@ def review(call, *, rules, conclusions, allowed):
         for item in _json((call(messages) or {}).get('content')).get('items') or []:
             if not isinstance(item, dict) or item.get('key') not in by_key:
                 continue
-            entry, quote, expected = by_key[item['key']], _plain(item.get('deciding_rule')), item.get('rule_conclusion')
+            entry, quotes, expected = by_key[item['key']], _quote_forms(item.get('deciding_rule')), item.get('rule_conclusion')
             sources = [plain_rules, *(_plain(q) for q in entry.get('quotes') or [])]
-            if (expected not in allowed or expected == entry['conclusion'] or len(quote) < 6
-                    or not any(quote in source for source in sources)):  # a clause, not a fragment
+            if (expected not in allowed or expected == entry['conclusion']
+                    or not any(len(quote) >= 6 and quote in source  # a clause, not a fragment
+                               for quote in quotes for source in sources)):
                 continue
             findings[item['key']] = dict(rule_quote=str(item['deciding_rule'])[:500], why=str(item.get('why') or '')[:500],
                                          expected_conclusion=expected)
