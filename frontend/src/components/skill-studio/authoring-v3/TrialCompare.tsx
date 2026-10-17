@@ -84,9 +84,12 @@ export function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
   </div>;
 }
 
-export function TrialCompare({ version, form, files, stale, previewRunId, recordPreview, disabled, onPublishingChange, onPublished }: {
+export function TrialCompare({ version, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished }: {
   version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
-  stale: boolean; previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void; onPublished?: (versionId: string) => Promise<void>;
+  stale: boolean;
+  /** The page's own next step towards a fresh draft (check, then generate); an expired trial offers it in place. */
+  regenerate: { ready: boolean; blocked: boolean; run: () => Promise<unknown> };
+  previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void; onPublished?: (versionId: string) => Promise<void>;
 }) {
   const { user } = useAuth();
   const [professionalHref, setProfessionalHref] = useState<string | null>(null);
@@ -169,7 +172,7 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
     <p className="text-sm text-muted-foreground">草稿已保存。使用实际输入试跑，对照结果后再发布。</p>
     {canOpenProfessional ? <a className="text-sm text-primary underline" href={editorUrl}>高级配置与试跑核对（专业编辑器）</a> : <p className="text-sm text-muted-foreground">专业编辑器仅供管理员使用；你可以在本页试跑与发布。</p>}</CardHeader>
     <CardContent className="min-w-0 space-y-4">
-      {obsolete && <p role="status" className="rounded-md border p-3 text-sm">已过期，需重新生成并试跑</p>}
+      {obsolete && <p role="status" className="rounded-md border p-3 text-sm">{stale ? "草稿已过期，需重新生成后再试跑" : "试跑输入已改，结果已过期，请重新试跑"}</p>}
       {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
         {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onChange={value => changeInput(() => setEncounter(value))} />}
@@ -199,7 +202,10 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
         </label>}
         <TestRunner promptTemplate="" inputs={inputs} inputFiles={inputFiles} modelConfig={{ model: "", temperature: 0, max_tokens: 0 }}
           skillId={version.skill_id} skillVersionId={version.version_id} savedVersionPreview hideControls autoRunToken={token}
-          beforeRun={() => !current.current.obsolete && !current.current.disabled} onSavedVersionRunChange={onRunChange} />
+          beforeRun={() => {
+            if (current.current.obsolete) { setError("草稿已过期，试跑没有开始。请先重新生成。"); return false; }
+            return !current.current.disabled;
+          }} onSavedVersionRunChange={onRunChange} />
         <div className="flex flex-wrap gap-2">
           {active ? <Button variant="outline" disabled={!detail?.run_id} onClick={() => {
             if (detail) void cancelSavedVersionPreview(detail.run_id).then(() => getSavedVersionPreview(detail.run_id)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
@@ -207,7 +213,9 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
               formatError={publishError} onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
               onPublished={async id => { setPublished(true); await onPublished?.(id); }} />
             <Button variant="outline" disabled={linking} onClick={() => { hasRun.current = true; setDetail(null); setError(null); runEpoch.current += 1; setToken(v => v + 1); }}>重新试跑</Button></>
-            : <Button disabled={stale || disabled || publishing || linking} onClick={() => {
+            : stale ? <Button disabled={regenerate.blocked || publishing || linking} onClick={() => void regenerate.run()}>
+              {regenerate.ready ? "重新生成" : "重新核对并准备草稿"}</Button>
+            : <Button disabled={disabled || publishing || linking} onClick={() => {
               hasRun.current = true; setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
             }}>开始试跑</Button>}
         </div>

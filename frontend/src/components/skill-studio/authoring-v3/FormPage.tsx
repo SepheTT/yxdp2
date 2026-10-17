@@ -146,6 +146,16 @@ function FormEntryPage() {
   const preview = previewPath === "SKILL.md" ? prepared?.preview?.body
     : prepared?.preview?.bundle_files.find(item => item.path === previewPath)?.content;
   const missing = workflow ? [] : sections.filter(item => item.required && !form[item.key].trim());
+  // The one next step towards a fresh draft, shared by the bottom bar and an expired trial:
+  // check first when nothing current is checked, otherwise generate from that check.
+  const readyToGenerate = !!prepared?.prepared_hash && !dirty;
+  const draftStepBlocked = busy || disabled || uploading || pending.length > 0 || missing.length > 0 || (readyToGenerate
+    && (!!prepared?.issues.length || (!workflow && (analysis.mustFix || prepared?.checks_status !== "empty" && !state.reviewed))));
+  function runDraftStep() {
+    return readyToGenerate ? state.generate().then(result => {
+      if (result && workflow) router.push(workflowCardEditingHref(result.skill_id, result.version_id));
+    }) : state.prepare();
+  }
 
   return <>
     <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: revising ? '编辑能力' : "创建能力" }]} />
@@ -280,7 +290,7 @@ function FormEntryPage() {
       </div>
       {!workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none">{trialContract.current?.scoped ? <TrialPanel key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
         revision={state.draft?.revision || 0} onNotesChange={notes => update({ notes })} stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined} /> : <TrialCompare key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
-        stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined} />}</div>}
+        stale={state.generationStale || dirty || pending.length > 0 || uploading} regenerate={{ ready: readyToGenerate, blocked: draftStepBlocked, run: runDraftStep }} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined} />}</div>}
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4 shadow-sm">
         <div role="status" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
           <p>{busy ? "正在处理…" : dirty ? "有未保存的修改" : state.draft ? "已保存" : "填写后会自动保存，也可以手动保存"}</p>
@@ -293,12 +303,7 @@ function FormEntryPage() {
         </>}
         <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || (!dirty && !!state.draft)} onClick={() => void state.save()}>保存草稿</Button>
         {workflow && state.generated && !state.generationStale && <Button disabled={busy || disabled || dirty} onClick={() => router.push(workflowCardEditingHref(state.generated!.skill_id, state.generated!.version_id))}>打开已保存版本</Button>}
-        {(!state.generated || state.generationStale) && (prepared?.prepared_hash && !dirty
-          ? <Button disabled={busy || disabled || uploading || pending.length > 0 || missing.length > 0 || !!prepared.issues.length
-              || (!workflow && (analysis.mustFix || prepared.checks_status !== "empty" && !state.reviewed))} onClick={() => void state.generate().then(result => {
-                if (result && workflow) router.push(workflowCardEditingHref(result.skill_id, result.version_id));
-              })}>生成草稿</Button>
-          : <Button disabled={busy || disabled || uploading || pending.length > 0 || missing.length > 0} onClick={() => void state.prepare()}>核对并准备草稿</Button>)}
+        {(!state.generated || state.generationStale) && <Button disabled={draftStepBlocked} onClick={() => void runDraftStep()}>{readyToGenerate ? "生成草稿" : "核对并准备草稿"}</Button>}
       </div>
     </Main>
     <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly authoringBindableOnly maxFiles={100} excludeFileIds={new Set(form.basis_file_ids)} onClose={() => setPickerOpen(false)}
