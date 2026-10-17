@@ -472,6 +472,10 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
         if (receipt is None or receipt.origin_run_id!=run_id or receipt.registry_id!=registry.registry_id
                 or source.get('runtime_owner')!='tool_runtime' or source.get('source_role')!='reference'):
             raise ItemIdentityError('check_items_reference_identity_invalid')
+        from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS, receipt_current
+        if source.get('channel') in REFERENCE_DATA_TOOLS:
+            # Package text is not a KB document: it stays citable while the same version is installed.
+            return None if receipt_current(receipt) else 'check_items_reference_access_or_content_changed'
         from app.services.document_retrieval_gateway import (
             AuthorizationContext, RequestedScope, resolve_retrieval_scope, DocumentRetrievalGatewayError,
         )

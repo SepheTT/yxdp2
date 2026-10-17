@@ -195,6 +195,8 @@ NEW_CODE_KEYS = {
     ('workflow_v2', 'document_prepare'): 'workflow.document_prepare',
     ('workflow_v2', 'document_merge'): 'workflow.document_merge',
     ('tool_runtime', 'read_skill_kb_section'): 'tool.read_skill_kb_section',
+    ('tool_runtime', 'check_drug_interactions'): 'tool.check_drug_interactions',
+    ('tool_runtime', 'read_drug_label'): 'tool.read_drug_label',
     ('rag_dependencies', 'kb_documents.identity_events'): 'source.rag_dependencies/kb_documents.identity_events',
     ('rag_dependencies', 'kb_documents.replacement_pointer'): 'source.rag_dependencies/kb_documents.replacement_pointer',
     ('rag_dependencies', 'artifact_paths.patient_record_snapshots'): 'source.rag_dependencies/artifact_paths.patient_record_snapshots',

@@ -229,7 +229,7 @@ class TableItemsRuntimePG(unittest.TestCase):
     connection=pg_fixture.GenericTablePG.connection
     setUp=pg_fixture.GenericTablePG.setUp
 
-    def run_items(self, *, batch=False, omit=False, saved_input=None, check_history=False, finalize=False, strict=False, label_mode=None, basis_correction=False):
+    def run_items(self, *, batch=False, omit=False, saved_input=None, check_history=False, finalize=False, strict=False, label_mode=None, basis_correction=False, reference_tools=False):
         from dataclasses import replace
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -241,6 +241,10 @@ class TableItemsRuntimePG(unittest.TestCase):
         from app.core.database import dumps_json, loads_json
         v=version(2);v.update(skill_id=self.sid,skill_version_id=self.sid,
             tool_runtime_tools_json=json.dumps(dict(enabled_tools=['search_skill_kb','read_skill_kb_section'])))
+        if reference_tools:
+            from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tools
+            v['tool_runtime_tools_json']=json.dumps(normalize_tool_runtime_tools(['check_drug_interactions','read_drug_label'],
+                runtime_mode='deep_agent',execution_protocol='tool_runtime_v1'))
         if strict:
             v['output_schema']['result_contract']['checks'][0]['no_concern_basis_roles']=['object_original','reference_original']
         if batch:
@@ -277,6 +281,8 @@ class TableItemsRuntimePG(unittest.TestCase):
                         return dict(content='{"complete":true}')
                     packet=next(json.loads(m['content']) for m in messages if 'table_originals' in m.get('content',''))
                     self.assertIn('append_table_rows',[t['function']['name'] for t in tools])
+                    if reference_tools:
+                        self.assertLessEqual({'check_drug_interactions','read_drug_label'},{t['function']['name'] for t in tools})
                     original=packet['table_originals'][0];object_id=packet['coverage_snapshot']['object_ids'][0]
                     rows=[dict(cells=dict(object_id=object_id,check_id=f'c{i}',conclusion_code='no_concern',
                         conclusion='未发现重复',reason='【未见可疑】已按用户要点逐项检查',recommendation=''),
@@ -354,6 +360,7 @@ class TableItemsRuntimePG(unittest.TestCase):
         return results
 
     def test_strict_no_concern_without_reference_seals_manual(self):self.run_items(strict=True)
+    def test_items_run_exposes_enabled_reference_tools(self):self.run_items(reference_tools=True)
     def test_reason_missing_and_mismatch_seal_manual(self):
         for mode in ('missing','mismatch'):
             with self.subTest(mode=mode): self.run_items(label_mode=mode)

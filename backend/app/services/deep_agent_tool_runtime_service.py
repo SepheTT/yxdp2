@@ -62,6 +62,9 @@ from app.services.tool_runtime.registry import (
     build_runtime_tool_set,
 )
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+from app.services.tool_runtime.reference_data_tools import (
+    REFERENCE_DATA_TOOLS, SPECS as REFERENCE_SPECS, build_reference_tool,
+)
 from app.services.tool_runtime.evidence_contract import (
     finalize_result_json_evidence_contract,
     is_evidence_contract_result_json_path,
@@ -1674,7 +1677,7 @@ def _append_default_agent_kb_absent_prompt(
 
 _GENERIC_KB_SOURCE_MARKER_RUNTIME_PROMPT = (
     "## 知识来源标注\n"
-    "- search_skill_kb / read_skill_kb_section 返回的每条结果可能带一个 `source_ref`。当你的结论用到了某条结果，"
+    "- search_skill_kb / read_skill_kb_section / check_drug_interactions / read_drug_label 返回的每条结果可能带一个 `source_ref`。当你的结论用到了某条结果，"
     "在对应句子末尾追加 `[[source:<source_ref>]]`，原样复制该 `source_ref`。\n"
     "- 这些标记是内部标记：宿主会在展示前全部移除，用户不会看到，因此不要用它们代替正文里的自然表述。\n"
     "- 只允许使用本轮工具真实返回过的 `source_ref`；不要自己编造、拼接或改写 ref，也不要标注没有依据的句子。\n"
@@ -1717,7 +1720,7 @@ def _append_generic_kb_marker_prompt(
         return prompt if TABLE_BASIS_PROMPT in prompt else f"{str(prompt or '').rstrip()}\n\n{TABLE_BASIS_PROMPT}"
     if dispatch_ctx.knowledge_receipt_registry is None:
         return prompt
-    if not {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)):
+    if not ({'search_skill_kb', 'read_skill_kb_section'} | REFERENCE_DATA_TOOLS).intersection(_tool_names_from_schemas(tool_schemas)):
         return prompt
     if _GENERIC_KB_SOURCE_MARKER_RUNTIME_PROMPT in prompt:
         return prompt
@@ -2619,6 +2622,14 @@ def _build_tool_runtime_tool_set(
         catalog[SPEC.name] = build_read_skill_kb_section_tool(dispatch_ctx.host_conn,
             receipt_minter=_build_generic_kb_receipt_minter(dispatch_ctx.knowledge_receipt_registry, channel=SPEC.name),
             record_reader=record_reader)
+    reference_tools = enabled_tools & REFERENCE_DATA_TOOLS
+    if reference_tools and not _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
+        if dispatch_ctx.knowledge_receipt_registry is None:
+            dispatch_ctx.knowledge_receipt_registry = HostReceiptRegistry(request_id=run_ctx.run_id,
+                scope=SCOPE_SKILL_KB, run_id=run_ctx.run_id)
+        for name in sorted(reference_tools):
+            specs.append(REFERENCE_SPECS[name])
+            catalog[name] = build_reference_tool(name)
     if READ_CASE_CONTEXT_TOOL_NAME in enabled_tools:
         case_context_enabled = bool(
             getattr(get_settings(), "tool_runtime_case_context_enabled", False)
@@ -4194,7 +4205,7 @@ def run_tool_runtime_agent(
                     prompt += item_prompt(items_contract)
                 # Only deterministic encounter inputs and bound-reference reads;
                 # no sandbox/file escape or model-based QA sub-agent for this input.
-                input_tools = READ_TOOLS | {'search_skill_kb', 'read_skill_kb_section'}
+                input_tools = READ_TOOLS | {'search_skill_kb', 'read_skill_kb_section'} | REFERENCE_DATA_TOOLS
                 if items_contract is not None:
                     input_tools = input_tools | {'append_table_rows'}
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in input_tools]
@@ -4248,7 +4259,7 @@ def run_tool_runtime_agent(
                     revalidate=lambda:table_host_input(host_conn,run_id,user_input,table_object_binding))
                 dispatch_ctx.knowledge_receipt_registry = table_rows.registry
                 prompt += item_prompt(items_contract)
-                allowed = {'append_table_rows','search_skill_kb','read_skill_kb_section'}
+                allowed = {'append_table_rows','search_skill_kb','read_skill_kb_section'} | REFERENCE_DATA_TOOLS
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in allowed]
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in allowed}
 

@@ -7296,6 +7296,19 @@
     },
     {
       "binding_scope": "implementation",
+      "canonical_ref": "tool.check_drug_interactions",
+      "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#3.2; user-requested-batch-type-registration-2026-10-04",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "check_drug_interactions",
+        "source_id": "tool_runtime"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "implementation",
       "canonical_ref": "template.check_one_record",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": null,
@@ -11573,6 +11586,19 @@
     },
     {
       "binding_scope": "implementation",
+      "canonical_ref": "tool.read_drug_label",
+      "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#3.2; user-requested-batch-type-registration-2026-10-04",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "read_drug_label",
+        "source_id": "tool_runtime"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "implementation",
       "canonical_ref": "tool.read_external_data",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": null,
@@ -14281,6 +14307,9 @@
     "template.check_one_record": {
       "scope": "implementation"
     },
+    "tool.check_drug_interactions": {
+      "scope": "implementation"
+    },
     "tool.create_rich_artifact": {
       "scope": "implementation"
     },
@@ -14312,6 +14341,9 @@
       "scope": "implementation"
     },
     "tool.query_sqlite_readonly": {
+      "scope": "implementation"
+    },
+    "tool.read_drug_label": {
       "scope": "implementation"
     },
     "tool.read_external_data": {
