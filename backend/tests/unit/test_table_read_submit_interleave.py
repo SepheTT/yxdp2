@@ -12,9 +12,10 @@ from tests.unit import test_table_output_truncation as fixture
 
 
 class TableHistoryTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, max_input=None):
         self.acc = TableRowAccumulator()
-        self.budget = ToolLoopBudget(SimpleNamespace())
+        # History is compacted only under input pressure (a cache miss costs the whole request).
+        self.budget = ToolLoopBudget(SimpleNamespace(**({'skill_tool_loop_max_input_tokens': max_input} if max_input else {})))
         self.steps = []
         self.acc.bind_budget(self.budget, self.steps)
         self.hit = dict(source_ref='s1', page_no=1, content='合成逐字原文。'*1000)
@@ -29,6 +30,7 @@ class TableHistoryTests(unittest.TestCase):
                 cells={'内容':'合成'}, basis=[dict(source_ref=ref, quote=quote, page_no=1)])]))
 
     def test_only_actually_sent_and_submitted_sources_are_compacted(self):
+        self.setUp(max_input=5000)  # under input pressure
         original = copy.deepcopy(self.messages)
         self.submit()
         self.budget.stop_reason(self.messages, [dict(type='function')], {})
@@ -47,7 +49,16 @@ class TableHistoryTests(unittest.TestCase):
         self.assertEqual(table['rows'][0]['status'], '已核对依据')
         self.assertEqual(self.steps[0]['tool'], 'table_context_compaction')
 
+    def test_below_input_pressure_history_is_never_rewritten(self):
+        original = copy.deepcopy(self.messages)
+        self.budget.input_sent(self.messages)
+        self.submit()
+        self.budget.stop_reason(self.messages, [dict(type='function')], {})
+        self.assertEqual(self.messages[0], original[0])
+        self.assertFalse([s for s in self.steps if s.get('tool') == 'table_context_compaction'])
+
     def test_current_section_stays_full_for_multiple_batches_until_next_read(self):
+        self.setUp(max_input=5000)  # under input pressure
         self.acc.returned('read_skill_kb_section', dict(ok=True, results=[self.hit]))
         self.budget.input_sent(self.messages)
         self.submit()
