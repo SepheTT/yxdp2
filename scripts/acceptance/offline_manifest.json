@@ -654,5 +654,8 @@
   "药品参考数据通用工具与可引用出处": [
     "tests.unit.test_ddi_library",
     "tests.unit.test_reference_data_tools"
+  ],
+  "病历首条目录模式与范围外只计数": [
+    "tests.unit.test_s3_record_catalogue_mode"
   ]
 }
