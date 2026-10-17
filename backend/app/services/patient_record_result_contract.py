@@ -508,6 +508,10 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
     return mentions, [m for m in mentions if m['matched_against'] is None]
 
 
+# What the consistency review may say a listed issue should have been.
+REVIEW_CONCLUSIONS = ('列为问题', '不列为问题', '需人工')
+
+
 def review_conclusions(result):
     """Listed issues as consistency-review entries: the claim, its reasoning and the originals it cites."""
     report = result.get('output_object') or {}
@@ -518,7 +522,7 @@ def review_conclusions(result):
             continue
         quotes = [r.get('excerpt') for r in issue.get('basis_refs', [])] + [
             r.get('excerpt') for fid in issue.get('fact_ids', []) for r in facts.get(fid, {}).get('record_refs', [])]
-        entries.append(dict(key=issue['issue_id'], label=issue.get('problem'), conclusion='列为问题',
+        entries.append(dict(key=issue['issue_id'], label=issue.get('problem'), conclusion=REVIEW_CONCLUSIONS[0],
             reason='\n'.join(str(issue.get(k) or '') for k in ('trigger', 'reasoning')),
             quotes=[str(q)[:1200] for q in quotes if q][:6]))
     return entries

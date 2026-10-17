@@ -9,18 +9,21 @@ Nothing here knows any business domain.
 import hashlib
 import json
 import re
+import unicodedata
 
-PROMPT = ('你是复核员，只核对一致性，不重新做检查。下面是技能规则原文，以及已保存的各项结论、理由和所引原文。'
-          '找出结论与技能规则写明的口径或所引原文相矛盾的项——例如理由引用了某条规则，结论却与该规则相反；'
-          '或结论依据了所引原文中没有的推测。规则未覆盖的情形、或只是理由写得简略，都不算矛盾。'
-          '只列矛盾项，没有就输出空列表。只输出 JSON：{"contradictions":[{"key":"",'
-          '"rule_quote":"逐字摘录被违反的那句规则或原文","expected_conclusion":"","why":"一句话说明"}]}')
+PROMPT = ('你是复核员，只核对一致性，不重新做检查。下面是技能规则原文、可选结论，以及已保存的各项结论、理由和所引原文。'
+          '对每一项：先在技能规则里找出直接决定这一项结论的那一句（理由里引用或适用的规则优先；规则没写到这种情形就留空），逐字摘录；'
+          '再写出按这句规则、结合理由里已查明的事实，这一项应得的结论（从可选结论中选）。'
+          '规则写有例外时，只有理由指出了对象原文或所引原文中符合例外的具体内容，才算适用例外；泛泛的"可能""无法排除"不算。'
+          '只用规则和理由里已查明的事实，不重新检查，不补充推测。'
+          '只输出 JSON：{"items":[{"key":"","deciding_rule":"","rule_conclusion":"","why":"一句话"}]}')
 # One call sees a bounded slice, so thousands of conclusions cost proportionally, not one huge prompt.
-CHUNK_CHARS = 24000
+CHUNK_CHARS, CHUNK_ITEMS = 16000, 12  # each answer quotes a rule; keeps a slice within 3000 output tokens
 
 
 def _plain(text):
-    return re.sub(r'\s+', '', str(text or ''))
+    """Compare quotes by their words: whitespace, Markdown emphasis and quote marks do not count."""
+    return re.sub(r"""[\s*_`#>"'“”‘’「」]+""", '', unicodedata.normalize('NFKC', str(text or '')))
 
 
 def _json(text):
@@ -36,7 +39,7 @@ def _chunks(conclusions):
     chunk, size = [], 0
     for item in conclusions:
         cost = len(json.dumps(item, ensure_ascii=False))
-        if chunk and size + cost > CHUNK_CHARS:
+        if chunk and (size + cost > CHUNK_CHARS or len(chunk) >= CHUNK_ITEMS):
             yield chunk
             chunk, size = [], 0
         chunk.append(item)
@@ -45,36 +48,38 @@ def _chunks(conclusions):
         yield chunk
 
 
-def review(call, *, rules, conclusions, codes=()):
+def review(call, *, rules, conclusions, allowed):
     """conclusions: [{key, label, conclusion, reason, quotes}] -> {key: finding} for contradictions only.
 
-    A finding is kept only when its quote is verbatim in the skill rules or in the
-    item's own cited originals, so the reviewer cannot invent a standard.
+    The reviewer names the rule sentence that decides each item and the conclusion
+    it implies; the host compares. A contradiction counts only when that sentence is
+    verbatim in the skill rules or the item's cited originals, so the reviewer cannot
+    invent a standard, and its conclusion is one of `allowed` and differs.
     """
     if not str(rules or '').strip() or not conclusions:
         return {}
-    by_key = {c['key']: c for c in conclusions}
+    by_key, plain_rules = {c['key']: c for c in conclusions}, _plain(rules)
     findings = {}
     for chunk in _chunks(conclusions):
         messages = [dict(role='system', content=PROMPT), dict(role='user', content=json.dumps(
-            dict(skill_rules=rules, saved_items=chunk), ensure_ascii=False))]
-        for item in _json((call(messages) or {}).get('content')).get('contradictions') or []:
+            dict(skill_rules=rules, allowed_conclusions=list(allowed), saved_items=chunk), ensure_ascii=False))]
+        for item in _json((call(messages) or {}).get('content')).get('items') or []:
             if not isinstance(item, dict) or item.get('key') not in by_key:
                 continue
-            quote = _plain(item.get('rule_quote'))
-            sources = [_plain(rules), *(_plain(q) for q in by_key[item['key']].get('quotes') or [])]
-            if len(quote) < 6 or not any(quote in source for source in sources):  # a clause, not a fragment
+            entry, quote, expected = by_key[item['key']], _plain(item.get('deciding_rule')), item.get('rule_conclusion')
+            sources = [plain_rules, *(_plain(q) for q in entry.get('quotes') or [])]
+            if (expected not in allowed or expected == entry['conclusion'] or len(quote) < 6
+                    or not any(quote in source for source in sources)):  # a clause, not a fragment
                 continue
-            expected = item.get('expected_conclusion')
-            findings[item['key']] = dict(rule_quote=str(item['rule_quote'])[:500], why=str(item.get('why') or '')[:500],
-                                         expected_conclusion=expected if expected in codes else None)
+            findings[item['key']] = dict(rule_quote=str(item['deciding_rule'])[:500], why=str(item.get('why') or '')[:500],
+                                         expected_conclusion=expected)
     return findings
 
 
-def checked(call, *, rules, conclusions, codes=()):
+def checked(call, *, rules, conclusions, allowed):
     """review() plus its trace step; a failing reviewer is skipped and never blocks the run."""
     try:
-        findings = review(call, rules=rules, conclusions=conclusions, codes=codes)
+        findings = review(call, rules=rules, conclusions=conclusions, allowed=allowed)
     except Exception as exc:  # noqa: BLE001 - an extra guard, not a gate
         return {}, dict(tool='consistency_review', status='skipped', error_type=type(exc).__name__)
     return findings, dict(tool='consistency_review', status='done', checked=len(conclusions), contradictions=len(findings))
@@ -92,13 +97,13 @@ def _digest(conclusion):
 class ReportReview:
     """Whole-report outputs: challenge contradicting entries once.
 
-    `conclusions(report)` and `flag(report, entries)` adapt one report format. The
+    `conclusions(report)`, `flag(report, entries)` and `allowed` adapt one report format. The
     model's resubmission is its re-judgement; an entry resubmitted unchanged after
     the challenge stays needs-manual instead of silently passing.
     """
 
-    def __init__(self, call, rules, *, conclusions, flag):
-        self.call, self.rules, self.conclusions, self.flag = call, rules, conclusions, flag
+    def __init__(self, call, rules, *, conclusions, flag, allowed):
+        self.call, self.rules, self.conclusions, self.flag, self.allowed = call, rules, conclusions, flag, allowed
         self.flagged, self.step = {}, None
 
     def challenge(self, report):
@@ -106,7 +111,7 @@ class ReportReview:
         if self.step is not None:
             return None
         conclusions = self.conclusions(report)
-        findings, self.step = checked(self.call, rules=self.rules, conclusions=conclusions)
+        findings, self.step = checked(self.call, rules=self.rules, conclusions=conclusions, allowed=self.allowed)
         by_key = {c['key']: c for c in conclusions}
         self.flagged = {_digest(by_key[k]): f for k, f in findings.items()}
         return [dict(key=k, label=by_key[k].get('label'), **f) for k, f in findings.items()] or None

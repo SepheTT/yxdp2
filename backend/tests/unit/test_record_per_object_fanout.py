@@ -185,7 +185,7 @@ class FanoutEntriesPG(unittest.TestCase):
             return tools
         def model(messages, tools, **kwargs):
             if messages[0].get('content') == REVIEW_PROMPT:  # the post-save consistency review, not a loop turn
-                return dict(content='{"contradictions":[]}', finish_reason='stop')
+                return dict(content='{"items":[]}', finish_reason='stop')
             if tools and tools[0]['function']['name']=='submit_object_scope' and hasattr(self,'scope_model'):
                 return self.scope_model(messages,tools,kwargs)
             child_id = kwargs['patient_record_run_id']

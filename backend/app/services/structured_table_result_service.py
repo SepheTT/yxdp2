@@ -267,16 +267,17 @@ class TableRowAccumulator:
         if self.reviewer is None or self.reviewed or self.item_snapshot is None or self.items_remaining() > 0:
             return
         self.reviewed = True
-        from app.services.check_items_contract import CODES
+        from app.services.check_items_contract import LABELS
         from app.services.consistency_review_service import checked, reason
         labels = {c['check_id']: c['label'] for c in self.item_contract.get('checks') or []}
         names = {f'item{i}': key for i, key in enumerate(self.item_rows)}
         conclusions = [dict(key=name, label=labels.get(key[1], key[1]),
-            conclusion=self.item_rows[key].get('proposed_conclusion_code', self.item_rows[key]['conclusion_code']),
+            conclusion=LABELS[self.item_rows[key].get('proposed_conclusion_code', self.item_rows[key]['conclusion_code'])],
             reason=self.item_rows[key].get('reason'),
             quotes=[b.get('quote') for b in self.item_rows[key].get('basis') or [] if b.get('quote')][:6])
             for name, key in names.items()]
-        findings, step = checked(self.reviewer, rules=self.review_rules, conclusions=conclusions, codes=CODES)
+        findings, step = checked(self.reviewer, rules=self.review_rules, conclusions=conclusions,
+                                 allowed=tuple(LABELS.values()))
         for name, finding in findings.items():
             key = names[name]
             item, record = self.item_rows[key], self.item_findings[key]
