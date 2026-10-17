@@ -360,6 +360,22 @@ def _find_chat_message_grounding_source(
     return matches[0]
 
 
+def _pair_served(conn, document_id: str, doc_row: dict, parse_run_id: str, projection_id: str) -> bool:
+    """The receipt's own version pair is the active one, or one that was active
+    before a rebuild superseded it: answers keep opening what they cited. A
+    version that never went live (failed, staged, forged) stays closed."""
+    if (str(doc_row.get("active_parse_run_id") or "").strip() == parse_run_id
+            and str(doc_row.get("active_retrieval_projection_id") or "").strip() == projection_id):
+        return True
+    return bool(fetch_one(
+        conn,
+        """SELECT 1 FROM document_retrieval_projections
+            WHERE projection_id = %s AND source_document_id = %s AND parse_run_id = %s
+              AND status = 'superseded' AND activated_at IS NOT NULL""",
+        (projection_id, document_id, parse_run_id),
+    ))
+
+
 def _require_live_locator(
     conn,
     *,
@@ -414,11 +430,7 @@ def _require_live_locator(
             or not projection_id
         ):
             raise ValueError(ERR_SOURCE_UNAVAILABLE)
-        if (
-            str(doc_row.get("active_parse_run_id") or "").strip() != parse_run_id
-            or str(doc_row.get("active_retrieval_projection_id") or "").strip()
-            != projection_id
-        ):
+        if not _pair_served(conn, document_id, doc_row, parse_run_id, projection_id):
             raise ValueError(ERR_SOURCE_UNAVAILABLE)
         if retrieval_tier == "canonical" and str(
             doc_row.get("retrieval_tier") or ""
