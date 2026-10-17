@@ -4303,6 +4303,7 @@ def run_tool_runtime_agent(
                 if isinstance(record_input, BoundDocumentInput):
                     messages.extend(record_input.messages())
                 else:
+                    messages[0]['content'] = record_input.system_prompt(messages[0]['content'])
                     messages.append(record_input.message())
             elif loop_budget.frozen_limits is not None and run_id:
                 from app.services.runtime_limits import freeze_pool
