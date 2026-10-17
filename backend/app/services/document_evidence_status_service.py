@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 from typing import Any
+
+from app.services.agent_runtime_contracts import canonical_sha256
 
 SCHEMA = "document-evidence-recognition/v1"
 BLOCK_SCHEMA = "document-evidence-recognition/v2"
@@ -21,8 +22,8 @@ Reader-facing expression: give the supported answer directly, with a short plain
 
 
 def object_hash(value: Any) -> str:
-    return "sha256:" + hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
-        separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    # RFC 8785, the form the Agent Runtime uses (30.0 and 30 hash alike).
+    return "sha256:" + canonical_sha256(value)
 
 
 def text_hash(value: str) -> str:
