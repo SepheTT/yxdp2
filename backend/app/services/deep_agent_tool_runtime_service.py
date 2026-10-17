@@ -196,6 +196,9 @@ _TERMINAL_RESULT_FAILURE_TEXT = {
     "completion_validator_unavailable": "所选能力的完成校验器不可用，暂不能自动执行。",
 }
 _TOOL_RUNTIME_DEFAULT_MAX_TOKENS = 4000
+# Item submissions (append_table_rows) carry reasons for several items in one
+# call; at 4000 output tokens such calls were cut off and nothing was saved.
+_ITEM_SUBMISSION_MAX_TOKENS = 8000
 _CONSTRAINED_HTML_MAX_TOKENS = 3000
 # One encounter report carries facts, issues and a ledger row per drug; the
 # generic 4k tool-runtime default truncated real reports (L7, sample 5).
@@ -4097,6 +4100,8 @@ def run_tool_runtime_agent(
                 if items_contract is None:
                     table_rows.bind_budget(loop_budget, trace_steps)
                 dispatch_ctx.table_row_accumulator = table_rows
+                llm_kwargs['max_tokens'] = max(int(llm_kwargs.get('max_tokens') or 0), min(
+                    _ITEM_SUBMISSION_MAX_TOKENS, loop_budget.max_output or _ITEM_SUBMISSION_MAX_TOKENS))
             dispatch_ctx.external_write_test_mode = (
                 external_write_test_mode if external_write_test_mode in {"real", "sample"} else "real"
             )

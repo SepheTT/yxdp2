@@ -271,9 +271,11 @@ class RecordSkillInputTests(unittest.TestCase):
         self.assertNotIn('result', missing)
 
     def test_input_and_time_caps_reserve_tool_free_finalization(self):
+        from app.services.material_blocks.run_budget import estimate_tokens
         budget = self.make().loop_budget
-        budget.total_input = budget.max_total_input - budget.max_input
         messages = [dict(role='user', content='资料')]
+        # Less room left than the tool-free closing request itself needs.
+        budget.total_input = budget.max_total_input - estimate_tokens(budget.payload(messages, [], {}))
         self.assertEqual(budget.stop_reason(messages, [], {}), 'cumulative_input_cap')
         budget.total_input = 0
         budget.clock = lambda:budget.started + budget.max_seconds - budget.reserve_seconds + 1

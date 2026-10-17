@@ -284,11 +284,12 @@ class BoundDocumentInput(RecordSkillInput):
         if self.conn is not None and len(attempts) > 1:
             from app.core.database import fetch_all
             prior_ids = [a['child_run_id'] for a in attempts[:-1]]
-            prior = fetch_all(self.conn, 'SELECT prompt_tokens FROM llm_call_audit WHERE run_id=ANY(%s)', (prior_ids,))
+            prior = fetch_all(self.conn, 'SELECT prompt_tokens,cached_prompt_tokens FROM llm_call_audit WHERE run_id=ANY(%s)', (prior_ids,))
             self.loop_budget.attempts = len(prior)
-            # Unknown provider usage consumes the maximum, never a fresh allowance.
-            self.loop_budget.total_input = sum(r['prompt_tokens'] if r['prompt_tokens'] is not None
-                                              else self.loop_budget.max_input for r in prior)
+            # Actual compute (cache hits excluded), as for the live loop. Unknown
+            # provider usage consumes the maximum, never a fresh allowance.
+            self.loop_budget.total_input = sum(max(0, r['prompt_tokens'] - (r.get('cached_prompt_tokens') or 0))
+                                              if r['prompt_tokens'] is not None else self.loop_budget.max_input for r in prior)
         self.steps.append(dict(step='record_object_scope',object_id=obj['entry_id'],
             parent_run_id=self.object_scope['snapshot']['run_id'],
             parent_snapshot_hash=self.object_scope['snapshot']['snapshot_hash']))

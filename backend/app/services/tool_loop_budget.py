@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from app.llm.usage import billable_prompt_tokens
 from app.services.material_blocks.run_budget import estimate_tokens
 
 ACTIVE_TOOL_LOOP_BUDGET = ContextVar("native_tool_loop_budget", default=None)
@@ -36,6 +38,28 @@ def _positive(value, default):
     return value if isinstance(value, (int, float)) and value > 0 else default
 
 
+def _request_shape(payload):
+    """The tool list and each message in order: what a provider prefix cache keys on."""
+    def digest(value):
+        return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
+    return (digest(payload.get("tools") or []), *(digest(m) for m in payload.get("messages") or []))
+
+
+def request_growth(previous, payload):
+    """Admission estimate for one request, and the state to compare the next one with.
+
+    A request that only appends messages to the previous one (same tool list)
+    keeps the provider's cached prefix, so only its growth is new work. Any
+    rewrite of history, another tool list, or an identical retry counts in full.
+    Provider usage replaces the estimate once the call returns.
+    """
+    full = estimate_tokens(payload)
+    shape = _request_shape(payload)
+    if previous is not None and len(previous[0]) < len(shape) and shape[:len(previous[0])] == previous[0]:
+        return max(0, full - previous[1]), (shape, full)
+    return full, (shape, full)
+
+
 class ToolLoopBudget:
     def __init__(self, settings, *, started=None, clock=None):
         self.clock = clock or time.monotonic
@@ -51,15 +75,30 @@ class ToolLoopBudget:
         self.input_observer = None
         self.message_compactor = self.output_observer = None
         self.max_total_input = self.max_attempts = None
+        # Cumulative input counts actual compute: admitted estimates are
+        # replaced by provider usage minus prefix-cache hits.
         self.total_input = self.attempts = 0
+        self.last_request = None
 
     def output_limit(self, requested):
         return min(requested, self.max_output) if self.max_output else requested
 
+    def admission_tokens(self, payload):
+        """What this request adds to the cumulative input before its usage is known."""
+        return request_growth(self.last_request, payload)[0]
+
     def reserve_attempt(self, payload):
         self.admit(payload)
         self.attempts += 1
-        self.total_input += estimate_tokens(payload)
+        tokens, self.last_request = request_growth(self.last_request, payload)
+        self.total_input += tokens
+        return tokens
+
+    def record_usage(self, reserved, usage):
+        """Replace a reserved estimate with the tokens the provider actually computed."""
+        billable = billable_prompt_tokens(usage)
+        if reserved is not None and billable is not None:
+            self.total_input += billable - reserved
 
     def input_sent(self, messages):
         if self.input_observer is not None:
@@ -94,13 +133,27 @@ class ToolLoopBudget:
             self.message_compactor(messages, tools, kwargs)
         if self.max_attempts is not None and self.attempts >= self.max_attempts - 1:
             return 'model_attempt_cap'
-        if self.max_total_input is not None and self.total_input + estimate_tokens(self.payload(messages, tools, kwargs)) + self.max_input > self.max_total_input:
-            return 'cumulative_input_cap'
+        payload = self.payload(messages, tools, kwargs)
+        size = estimate_tokens(payload)
+        if self.max_total_input is not None:
+            growth = self.admission_tokens(payload)
+            if self.total_input + growth + self._closing_reserve(size, growth) > self.max_total_input:
+                return 'cumulative_input_cap'
         if self.remaining() <= self.reserve_seconds:
             return "time_cap"
-        if estimate_tokens(self.payload(messages, tools, kwargs)) > self.max_input:
+        if size > self.max_input:
             return "input_cap"
         return None
+
+    def _closing_reserve(self, size, growth):
+        """Room left for the closing call after this round.
+
+        Closing sends another tool list, so the provider's cached prefix does
+        not apply and the whole history is computed again: this request plus
+        one more round of the growth just observed, never more than one
+        request can hold (max_input).
+        """
+        return min(self.max_input, size + growth)
 
     def admit(self, payload):
         """Recheck the complete payload after model resolution/request options."""
@@ -110,7 +163,7 @@ class ToolLoopBudget:
             raise ToolLoopBudgetExceeded("input_cap")
         if self.max_attempts is not None and self.attempts >= self.max_attempts - (0 if self.finalizing else 1):
             raise ToolLoopBudgetExceeded('model_attempt_cap')
-        if self.max_total_input is not None and self.total_input + estimate_tokens(payload) > self.max_total_input:
+        if self.max_total_input is not None and self.total_input + self.admission_tokens(payload) > self.max_total_input:
             raise ToolLoopBudgetExceeded('cumulative_input_cap')
 
     @contextmanager

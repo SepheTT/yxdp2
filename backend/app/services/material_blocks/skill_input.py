@@ -15,7 +15,7 @@ from fastapi import HTTPException
 
 from app.core.database import loads_json
 from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials
-from app.services.material_blocks.run_budget import RunBudget
+from app.services.material_blocks.run_budget import RunBudget, LIMITS, UNLEDGERED_MODEL_ATTEMPTS
 from app.services.material_blocks.runtime import select_materials, item_names
 from app.services.material_blocks.transaction import material_connection_scope, validate_report
 from app.services.patient_record_output_budget import encoded, paginate, OUTPUT_LIMITS
@@ -159,6 +159,11 @@ class RecordSkillInput:
         loop_budget.max_seconds = min(loop_budget.max_seconds, self.budget.limits['max_run_seconds'])
         loop_budget.reserve_seconds = min(loop_budget.reserve_seconds, loop_budget.max_seconds)
         loop_budget.max_total_input = self.budget.limits['max_total_prompt_tokens']
+        if self.plan['ledger_mode'] == 'not_applicable':
+            # Limits an author lowered below the defaults are kept.
+            for key in ('max_outer_model_attempts', 'max_model_attempts_total'):
+                if self.budget.limits[key] == LIMITS[key]:
+                    self.budget.limits[key] = UNLEDGERED_MODEL_ATTEMPTS
         # The old five-attempt envelope included a separate planning/report
         # protocol. Here navigation and every continuation use this same loop.
         loop_budget.max_attempts = min(self.budget.limits['max_model_attempts_total'],

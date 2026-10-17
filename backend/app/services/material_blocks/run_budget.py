@@ -5,12 +5,18 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from app.llm.usage import billable_prompt_tokens
+
 LIMITS = dict(max_supplement_rounds=2, max_supplement_calls=4, max_calls_per_round=2,
     max_qa_calls=1, max_kb_queries_total=3, max_prompt_tokens=48000,
     max_total_prompt_tokens=360000, max_outer_model_attempts=5,
     max_model_attempts_total=12, max_qa_model_attempts=6,
     max_run_seconds=900, stop_supplement_seconds=720,
     max_prefetch_seconds=45, max_prefetch_responses=128, max_prepared_chars=1000000)
+# The attempt counts above fit prepared per-entry ledgers (report within ~3
+# calls). A run without an entry ledger reads documents one by one; it gets this
+# generic count, while time and cumulative input still bound it.
+UNLEDGERED_MODEL_ATTEMPTS = 30
 ACTIVE = ContextVar('patient_record_material_budget', default=None)
 
 
@@ -88,14 +94,17 @@ class RunBudget:
         self.qa_calls += names.count('patient_record_qa')
         self.kb_queries += names.count('search_skill_kb')
 
-    def admit(self, payload, *, outer=None):
+    def admit(self, payload, *, outer=None, tokens=None):
+        """``tokens`` is the owning tool loop's growth estimate for this request;
+        the single-request ceiling always checks the whole payload."""
         self.remaining()
         if self.reason == 'provider_input_cap':
             self.stop(self.reason)
         outer = self.outer if outer is None else outer
-        tokens = estimate_tokens(payload)
+        size = estimate_tokens(payload)
+        tokens = size if tokens is None else tokens
         for value, limit, reason in (
-            (tokens, 'max_prompt_tokens', 'input_cap'),
+            (size, 'max_prompt_tokens', 'input_cap'),
             (self.total_tokens + tokens, 'max_total_prompt_tokens', 'cumulative_input_cap'),
             (self.attempts + 1, 'max_model_attempts_total', 'model_attempt_cap'),
             ((self.outer_attempts if outer else self.qa_attempts) + 1,
@@ -105,9 +114,9 @@ class RunBudget:
                 self.stop(reason)
         return tokens
 
-    def reserve(self, payload, *, outer=None):
+    def reserve(self, payload, *, outer=None, tokens=None):
         outer = self.outer if outer is None else outer
-        tokens = self.admit(payload, outer=outer)
+        tokens = self.admit(payload, outer=outer, tokens=tokens)
         return self.reserve_admitted(tokens, outer=outer)
 
     def reserve_admitted(self, tokens, *, outer):
@@ -120,14 +129,16 @@ class RunBudget:
         return tokens
 
     def reconcile(self, reserved, usage):
+        # The cumulative total counts actual compute (prompt minus cache hits);
+        # the single-request ceiling is the context window: the whole prompt.
         actual = (usage or {}).get('prompt_tokens')
         if type(actual) is int and actual > 0:
-            self.total_tokens += actual - reserved
+            self.total_tokens += billable_prompt_tokens(usage) - reserved
             if actual > self.limits['max_prompt_tokens'] or self.total_tokens > self.limits['max_total_prompt_tokens']:
                 self.reason = 'provider_input_cap'
 
     def snapshot(self):
-        return dict(limits=self.limits, counting='chars_x0.5_plus_512; calibrated qwen3.8-27b; estimated',
+        return dict(limits=self.limits, counting='chars_x0.5_plus_512; calibrated qwen3.8-27b; estimated, then provider prompt minus cached',
             attempts=self.attempts, outer_attempts=self.outer_attempts, qa_attempts=self.qa_attempts,
             input_tokens=self.total_tokens, supplement_rounds=self.supplement_rounds,
             supplement_calls=self.supplement_calls, qa_calls=self.qa_calls, kb_queries=self.kb_queries, host_kb_queries=self.host_kb_queries,
