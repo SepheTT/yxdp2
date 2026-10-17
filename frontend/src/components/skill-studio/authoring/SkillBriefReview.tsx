@@ -7,6 +7,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import type { SkillBrief, SkillBriefCoverage } from "@/lib/api";
 
+// The server may return the same checks with keys in another order; only content counts as an edit.
+const checksKey = (checks: NonNullable<SkillBrief['table_checks']>) =>
+  JSON.stringify(checks.map(check => Object.fromEntries(Object.entries(check).sort(([a], [b]) => a.localeCompare(b)))));
+
 export function SkillBriefReview({ brief, coverage, busy, onDirtyChange, onSave, onConfirm, onChangePath }: {
   brief: SkillBrief; coverage?: SkillBriefCoverage | null; busy: boolean;
   onDirtyChange?: (dirty: boolean) => void;
@@ -20,7 +24,7 @@ export function SkillBriefReview({ brief, coverage, busy, onDirtyChange, onSave,
   const batch = brief.choices.object === "batch";
   const inheritedCoverage = coverage?.items.find(c => c.point_id === "inherited");
   const table = brief.choices.object === 'table' && brief.route.object_type === 'skill';
-  const dirty = text !== brief.raw_text || JSON.stringify(checks) !== JSON.stringify(brief.table_checks || []);
+  const dirty = text !== brief.raw_text || checksKey(checks) !== checksKey(brief.table_checks || []);
   useEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false); }, [dirty, onDirtyChange]);
   return (
     <section className="space-y-4 rounded-lg border border-border bg-card p-4 sm:p-5" data-testid="skill-brief-review">

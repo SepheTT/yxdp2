@@ -204,6 +204,20 @@ void (async () => {
   assert.ok(container.querySelector('[role="alert"]')?.textContent?.includes("单份检查修改"));
   await act(async () => { reviewRoot.unmount(); });
 
+  // The server may return the same checks with keys in another order (same content hash): not an edit.
+  const orderRoot = createRoot(container);
+  const dirtyStates: boolean[] = [];
+  const orderBrief = { ...brief("逐张核对"), choices: { object: "table", source: "runtime", result: "json", multiple_steps: false },
+    table_checks: [{ label: "检查甲", instruction: "按要点核对", source_quote: "逐张核对", check_id: "check_1", no_concern_basis_roles: ["object_original"] }] };
+  const reordered = { ...orderBrief, table_checks: [{ check_id: "check_1", instruction: "按要点核对", label: "检查甲", no_concern_basis_roles: ["object_original"], source_quote: "逐张核对" }] };
+  const renderOrder = (b: any) => orderRoot.render(React.createElement(SkillBriefReview, { brief: b, coverage: null, busy: false,
+    onDirtyChange: (dirty: boolean) => dirtyStates.push(dirty), onSave: async () => undefined, onConfirm: () => undefined, onChangePath: () => undefined }));
+  await act(async () => { renderOrder(orderBrief); });
+  await act(async () => { renderOrder(reordered); });
+  assert.equal(dirtyStates.at(-1), false, "reordered keys of the same checks are not an unsaved edit");
+  assert.ok(!container.textContent?.includes("保存清单，重新核对"));
+  await act(async () => { orderRoot.unmount(); });
+
   // Exercise the actual shell guard: no summary text is required after selecting a child.
   Object.assign(options, batchOptions);
   store.clear(); restoredSession = null;
