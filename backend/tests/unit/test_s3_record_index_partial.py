@@ -195,9 +195,15 @@ class S3RecordIndexPartialTests(unittest.TestCase):
                     executors={n:(lambda args,n=n:dispatch(n,args)) for n in names})
                 material_plan = plan([declaration('record.medications'), declaration('record.diagnoses'),
                     declaration('record.procedures'), declaration('record.original_pages', {'document_types':['手术记录']})])
+                # Real samples run under the frozen production capacity, where
+                # their first request stays on the fast path (full catalogue).
+                from app.services.runtime_limits import apply_budget, derive_budget
+                loop_budget = ToolLoopBudget(SimpleNamespace())
+                apply_budget(loop_budget, derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),route='record',checks=[]))
                 reader = RecordSkillInput(conn=None,run_id='run',context=self.context,
                     version=dict(input_schema=INPUT,skill_config_json={'record_reading_contract':CONTRACT,'material_plan':material_plan}),
-                    tool_set=tools,registry=self.registry,loop_budget=ToolLoopBudget(SimpleNamespace()),prompt='system',user_input='check')
+                    tool_set=tools,registry=self.registry,loop_budget=loop_budget,prompt='system',user_input='check')
+                self.assertEqual(reader.input_mode, 'fast')
                 index = reader.record_index
                 self.assertLessEqual(size(index), INDEX_CHARS)
                 payload = json.loads(reader.message()['content'])

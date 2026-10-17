@@ -271,6 +271,16 @@ def drop_satisfied_required_gaps(material):
     return material
 
 
+def object_location(source):
+    """Frozen object locator. Row offsets (char_start/char_end) keep the same
+    range the fast path cites, so a later on-demand window can deliver it."""
+    location = {k:source[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in source}
+    for key in ('start', 'end'):
+        if key not in location and type(source.get('char_' + key)) is int:
+            location[key] = source['char_' + key]
+    return location
+
+
 def gap(code, **fields):
     return dict(code=code, **fields)
 
@@ -456,8 +466,7 @@ def assemble(preparation, block, params, max_chars):
                 identity = ('m_' + row['entry_id']) if kind == 'medications' else kind + '_' + re.sub(r'[^\w-]', '-', str(row.get('fact_id')))
                 p.enumerated_objects.setdefault((block.id, identity), dict(
                     block_id=block.id, object_id=identity, entry_id=row.get('entry_id'),
-                    locations=[{k:s[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in s}
-                               for s in row.get('sources', [])], record_refs=[]))
+                    locations=[object_location(s) for s in row.get('sources', [])], record_refs=[]))
                 if getattr(p.delivery, 'skill_defined_scope', False):
                     fields = row.get('fields') or row
                     p.enumerated_objects[(block.id, identity)].update(
@@ -565,8 +574,7 @@ def assemble(preparation, block, params, max_chars):
                 expected += 1
                 p.enumerated_objects[(block.id, identity)].update(dict(
                     block_id=block.id, object_id=identity, entry_id=row.get('entry_id'),
-                    locations=[{k:s[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in s}
-                               for s in row.get('sources', [])],
+                    locations=[object_location(s) for s in row.get('sources', [])],
                     record_refs=[]))
                 # Continue enumerating meds after the visible block fills, but
                 # never read discarded entries merely to mint receipts.

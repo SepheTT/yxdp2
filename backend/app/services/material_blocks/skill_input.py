@@ -25,6 +25,28 @@ from app.services.tool_runtime.registry import ToolSpec, ToolDispatchResult, Rea
 CONTRACT = 'skill_loop_v1'
 READ_TOOLS = frozenset(('patient_record_overview', 'patient_record_list_records',
     'patient_record_search', 'patient_record_read_original', 'patient_record_medication_list'))
+# A first request above this share of the per-call input cap starts from the
+# catalogue instead: navigation and counts first, medication rows on demand.
+CATALOGUE_INPUT_RATIO = 0.5
+FAST_CALL_TARGET = '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
+CATALOGUE_CALL_TARGET = ('本次首条只交付目录与计数：先按需分页取用药清单、读取所需原文并自建事实，再集中提交报告；'
+    '取不到清单或原文的条目写not_checked，不为凑完整反复循环。')
+FAST_INSTRUCTION = '默认材料为完整药表、整理字段、字段证据片段、来源绑定起止计算与目录；不代表整份病历已读。facts引用fact_id、计算引用calc_的fact_id、ledger引用entry_id；时长/间隔/剂量换算只能引用平台计算结果，禁止自行算术。已有起止结果不重复读取或计算；缺新的出处才按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。'
+CATALOGUE_INSTRUCTION = ('本次病历较大，首条只交付目录第1页、各类别计数与用药总数/分区计数（material_summary）{materials}；'
+    '用药清单和用药原文未随本消息交付，没有宿主预备的用药事实（m_开头的fact_id）。按需取用：'
+    'patient_record_medication_list 按 cursor 分页读用药清单（page_size 不超过100，has_more=true 时用 next_cursor 继续）；'
+    'patient_record_read_original 按 page_no/unit_id 或目录 read_ref 读原文，has_more=true 时按 continuation 续读；{fetch}'
+    '目录 has_more=true 时用 prepare_record_materials 的 next_cursor 翻页。读到原文后自建事实：facts 写'
+    '{{fact_id:自定（字母、数字、下划线或连字符）,dimension,record_refs:[{{source_ref}}]}}，ledger 的 fact_ids 引用这些事实。'
+    '没取到清单或没读原文的药写not_checked，不得推测；只引用实际取回的原文。时长/间隔/剂量换算只能引用平台计算结果，禁止自行算术。'
+    '检查范围与专业判断来自skill与绑定资料。')
+
+
+def medication_summary(listing, delivery, status):
+    """Medication counts for catalogue navigation; never evidence or a coverage claim."""
+    return dict(total=listing.get('total', len(delivery.expected)), ledger_entries=len(delivery.expected),
+        expected_complete=delivery.expected_complete, partitions=deepcopy(listing.get('partitions') or {}),
+        undetermined_count=(listing.get('undetermined') or {}).get('count'), status=status)
 
 
 def bound_kb_results(payload, char_budget):
@@ -88,12 +110,15 @@ def skill_report_prompt(context, *, facts_first=True):
         '切口等级等字面分类必须保留原文，不得用模型推断改写；冲突并列交人工，不自行裁决。'
         '剂量/时长等算术只用calculate_record_values返回的来源绑定结果；未取得确定性结果不出计算的硬结论。'
         '无事实代次/字段不完整是资料缺口，不是无疾病/无用药。缺口只阻断依赖该字段的项。'
-        '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
+        + FAST_CALL_TARGET +
         '不要重读已交付出处或重复检索同一主题；只有明确缺新的出处才补查，不为缺口反复循环。'
         '输出紧凑JSON，不重复原文、出处元数据或无关叙述；已形成的问题和人工缺口必须保留。')
 
 
 class RecordSkillInput:
+    # Delivery counts the same leading source locations the fast path cites.
+    DELIVERY_LOCATIONS = 2
+
     def __init__(self, *, conn, run_id, context, version, tool_set, registry, loop_budget,
                  prompt, user_input, cancelled=lambda: False):
         from app.services.material_blocks.contracts import validate_plan
@@ -131,7 +156,19 @@ class RecordSkillInput:
             profiles=self.plan.get('profiles'), available_tools=set(tool_set.executors), cancelled=cancelled)
         self.tool_set = tool_set
         inputs = version.get('material_inputs') or {}
+        self.input_mode, self.large_ledger, self.withheld_materials = 'fast', False, []
         with material_connection_scope(conn, cancelled):
+            if self.plan['ledger_mode'] == 'medication_entries':
+                from app.services.material_blocks import medication_batches
+                # Freeze the whole ledger before any original read. Same rule as
+                # the planned path: two original locations per entry would spend
+                # the prefetch response window and starve the other blocks.
+                medication_batches.enumerate_medications(self.preparation)
+                self.large_ledger = (len(self.delivery.expected) > medication_batches.ENTRY_TARGET and
+                    2 * len(self.delivery.expected) + self.budget.responses > self.budget.limits['max_prefetch_responses'])
+                if self.large_ledger:
+                    self.input_mode = 'catalogue'
+                    self.preparation.defer_medication_evidence = True
             self.materials = prepare_materials(self.plan, inputs, self.preparation)
             self.materials.extend(supplements.prepare(conn, run_id, self.budget))
             if conn is not None and self.delivery.expected:
@@ -144,10 +181,10 @@ class RecordSkillInput:
         self.record_index_pages = [self.record_index]
         if self.delivery.facts_first:
             self.record_index['cursor'] = 0
-            # Deliver every bounded page in the first request. Flattening pages
-            # into one catalogue bypasses INDEX_CHARS and falsifies its paging
-            # metadata. All pages still share the existing request/run budgets.
-            while self.record_index_pages[-1].get('has_more'):
+            # Fast path: deliver every bounded page in the first request.
+            # Flattening pages into one catalogue bypasses INDEX_CHARS and
+            # falsifies its paging metadata. The catalogue input keeps page 1.
+            while self.input_mode == 'fast' and self.record_index_pages[-1].get('has_more'):
                 cursor = self.record_index_pages[-1]['next_cursor']
                 page = catalogue(self.index_snapshot, cursor=cursor)
                 page['cursor'] = cursor
@@ -170,6 +207,7 @@ class RecordSkillInput:
                         for key in ('quality','usage_restrictions','structure_defect'):
                             if original.get(key) is None or original.get(key) == []:
                                 original.pop(key, None)
+        self._choose_input_mode(prompt, user_input)
         self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget,
             reserve_tokens=min(12000, loop_budget.max_input // 4),
             facts_first=self.delivery.facts_first, extra=[dict(role='user', content=encoded(self.navigation()))])
@@ -198,7 +236,7 @@ class RecordSkillInput:
                 material['originals'] = unique
                 material['delivery'].update(payload_hash=hashlib.sha256(encoded(material).encode()).hexdigest(),
                     chars=len(encoded(material)))
-        self.steps.append(dict(step='record_initial_input_composition',
+        self.steps.append(dict(step='record_initial_input_composition', input_mode=self.input_mode,
             prompt_chars=len(prompt), user_input_chars=len(user_input),
             tool_schema_chars=len(encoded(tool_set.schemas)),
             material_blocks=[dict(block_id=m['block_id'], chars=len(encoded(m))) for m in self.materials],
@@ -213,7 +251,8 @@ class RecordSkillInput:
             declaration_hash=hashlib.sha256(encoded(self.plan).encode()).hexdigest(),
             expected_entry_ids=list(self.delivery.expected), expected_complete=self.delivery.expected_complete,
             blocks=[dict(block_id=m['block_id'], coverage=m['coverage'],
-                payload_hash=m['delivery']['payload_hash'], item_names=item_names(m)) for m in self.materials]))
+                payload_hash=m['delivery']['payload_hash'], item_names=item_names(m)) for m in self.materials],
+            withheld_blocks=[dict(block_id=m['block_id'], coverage=m['coverage']) for m in self.withheld_materials]))
         self.steps.append(dict(step='material_object_snapshot',
             resource_snapshot={k:context[k] for k in ('encounter_id','version_id','parse_run_id')},
             objects=deepcopy(list(self.preparation.enumerated_objects.values()))))
@@ -230,6 +269,64 @@ class RecordSkillInput:
             supplement_reserve_tokens=min(12000, loop_budget.max_input // 4),
             search_page_size=20, search_output_chars=min(40000, loop_budget.max_input // 2),
             search_budget_policy='up_to_10_x_4000_chars; quarter_request_tokens; shared_ranked_prefixes'))
+
+    def _choose_input_mode(self, prompt, user_input):
+        """Fast path unless the first request would exceed half the per-call cap.
+
+        The catalogue input withholds only the medication block; a still too
+        large request keeps only the counts and catalogue page 1. The frozen
+        ledger never shrinks: unread entries finish as not_checked.
+        """
+        budget = self.loop_budget
+        threshold = int(budget.max_input * CATALOGUE_INPUT_RATIO)
+        self.material_summary = self._material_summary()
+        def first_request():
+            return estimate_tokens(budget.payload([dict(role='system', content=prompt),
+                dict(role='user', content=user_input), self.message()], self.tool_set.schemas, {}))
+        estimates = {}
+        if self.input_mode == 'fast':
+            estimates['fast'] = first_request()
+            if estimates['fast'] > threshold:
+                self.input_mode = 'catalogue'
+        if self.input_mode != 'fast':
+            self.record_index_pages = [self.record_index]
+            self._withhold(lambda m: m['block_id'] == 'record.medications')
+            estimates['catalogue'] = first_request()
+            if estimates['catalogue'] > threshold:
+                self.input_mode = 'summary'
+                self._withhold(lambda m: True)
+                estimates['summary'] = first_request()
+        self.steps.append(dict(step='record_input_mode', input_mode=self.input_mode,
+            threshold_tokens=threshold, max_input=budget.max_input, estimated_tokens=estimates,
+            large_ledger=self.large_ledger, ledger_entries=len(self.delivery.expected),
+            withheld_blocks=[m['block_id'] for m in self.withheld_materials],
+            estimate_policy='ceil(serialized_request_chars * 0.5) + 512'))
+
+    def _withhold(self, predicate):
+        kept = []
+        for material in self.materials:
+            (self.withheld_materials if predicate(material) else kept).append(material)
+        self.materials = kept
+
+    def _material_summary(self):
+        """Counts for navigation only; never evidence or a coverage claim."""
+        from collections import Counter
+        from app.services.material_blocks.registry import BLOCKS
+        objects = [*self.preparation.enumerated_objects.values(), *self.preparation.navigation_pages.values()]
+        summary = dict(citation_eligible=False, categories=[
+            dict(block=block, label=getattr(BLOCKS.get(block), 'label', block), count=count)
+            for block, count in Counter(o['block_id'] for o in objects).items()])
+        if self.plan['ledger_mode'] == 'medication_entries':
+            rows = self.preparation.medication_rows or []
+            listing = rows[0][1] if rows else {}
+            summary['medications'] = medication_summary(listing, self.delivery, listing.get('status'))
+        return summary
+
+    def system_prompt(self, prompt):
+        """The fast-path call target does not hold when rows are fetched on demand."""
+        if self.input_mode == 'fast':
+            return prompt
+        return prompt.replace(FAST_CALL_TARGET, CATALOGUE_CALL_TARGET)
 
     def observe_output(self, response, *, phase='report', max_tokens=None):
         raw = str(response.get('raw_content', response.get('content')) or '')
@@ -379,15 +476,23 @@ class RecordSkillInput:
 
     def navigation(self):
         result = dict(record_index=self.record_index)
+        if self.input_mode != 'fast':
+            result['material_summary'] = self.material_summary
         if len(self.record_index_pages) > 1:
             result['record_index_continuations'] = self.record_index_pages[1:]
             result['record_index_delivery'] = '目录所有分页已随本消息完整交付；各页has_more/next_cursor描述分页边界，不必重复取目录。目录仅导航，不能当证据。'
         return result
 
     def message(self):
+        if self.input_mode == 'fast':
+            instruction = FAST_INSTRUCTION
+        elif self.input_mode == 'catalogue':
+            instruction = CATALOGUE_INSTRUCTION.format(materials='及非用药默认材料', fetch='')
+        else:
+            instruction = CATALOGUE_INSTRUCTION.format(materials='', fetch=(
+                '基本信息、诊断、手术、检验等默认材料也未随本消息交付，用 patient_record_list_records 按类别分页取用；'))
         return dict(role='user', content=encoded(dict(prepared_materials=self.materials,
-            **self.navigation(),
-            instruction='默认材料为完整药表、整理字段、字段证据片段、来源绑定起止计算与目录；不代表整份病历已读。facts引用fact_id、计算引用calc_的fact_id、ledger引用entry_id；时长/间隔/剂量换算只能引用平台计算结果，禁止自行算术。已有起止结果不重复读取或计算；缺新的出处才按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。')))
+            **self.navigation(), instruction=instruction)))
 
     def _install_tools(self):
         for schema in self.tool_set.schemas:
@@ -565,7 +670,7 @@ class RecordSkillInput:
         self.pending[hashlib.sha256(encoded(payload).encode()).hexdigest()] = name
         frozen_objects = []
         if name in ('patient_record_list_records', 'patient_record_medication_list'):
-            from app.services.material_blocks.assembly import CATEGORY, MED_FIELDS
+            from app.services.material_blocks.assembly import CATEGORY, MED_FIELDS, object_location
             kind = 'medications' if name == 'patient_record_medication_list' else next(
                 (k for k,v in CATEGORY.items() if v == (args or {}).get('category', payload.get('category'))), None)
             if kind:
@@ -578,8 +683,7 @@ class RecordSkillInput:
                         block_id=block, object_id=identity, entry_id=row.get('entry_id'), record_refs=[],
                         name=str((row.get('fields') or row).get('name') or ''),
                         date=str((row.get('fields') or row).get('date') or ''),
-                        locations=[{k:s[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in s}
-                                   for s in row.get('sources', [])])
+                        locations=[object_location(s) for s in row.get('sources', [])])
                     if (block, identity) not in self.preparation.enumerated_objects:
                         self.preparation.enumerated_objects[(block, identity)] = obj
                         frozen_objects.append(deepcopy(obj))
@@ -616,7 +720,8 @@ class RecordSkillInput:
         refs = obj.get('record_refs') or []
         if refs and all(self.delivery.allows(r['source_ref'], **r['subrange']) for r in refs): return True
         # Objects omitted before linking still have frozen source coordinates.
-        for loc in obj.get('locations', []):
+        locations = obj.get('locations', [])
+        for loc in locations if self.DELIVERY_LOCATIONS is None else locations[:self.DELIVERY_LOCATIONS]:
             if not loc.get('unit_id') or (type(loc.get('page_no')) is not int and loc.get('locator',{}).get('kind')!='snapshot_detail'):
                 return False
             sources = [s for s in self.delivered_sources() if all(s.get(k) == loc.get(k)
@@ -680,17 +785,34 @@ class RecordSkillInput:
         expected_complete = self.delivery.expected_complete and all(self.preparation.enumeration_complete.values())
         incomplete = failed or bounded or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or any(c['delivery_status'] != 'delivered' for c in coverage)
         incomplete |= any(r['verdict'] in ('not_checked', 'partial_checked', 'class_confirmation_required') for r in rows.values())
+        # Withheld blocks were prepared but not sent; their gaps still count.
+        withheld = getattr(self, 'withheld_materials', [])
+        prepared = [*self.materials, *withheld]
         incomplete |= any(g['code'] in ('field_not_found', 'projection_partial', 'classification_unavailable', 'basis_retrieval_failed')
-            or g['code'].startswith('prefetch_') for m in self.materials for g in m['gaps'])
+            or g['code'].startswith('prefetch_') for m in prepared for g in m['gaps'])
         blocks = []
-        for material in self.materials:
+        for material in prepared:
             objects = [o for o in coverage if o['block_id'] == material['block_id']]
             actual = dict(material['coverage'])
             if objects:
                 actual.update(expected_count=len(objects), delivered_count=sum(o['delivery_status'] == 'delivered' for o in objects),
                               pending_count=sum(o['delivery_status'] != 'delivered' for o in objects))
             blocks.append(dict(block_id=material['block_id'], coverage=actual,
-                               prefetch_coverage=material['coverage'], gaps=material['gaps']))
+                               prefetch_coverage=material['coverage'], gaps=material['gaps'],
+                               withheld=any(material is m for m in withheld)))
+        from app.services.material_blocks.registry import BLOCKS
+        for material in withheld:
+            codes = list(dict.fromkeys(g['code'] for g in material['gaps']))
+            # Record blocks stay counted per frozen object above; an attachment
+            # packet has no such object, so its omission must be stated here.
+            tracked = any(o['block_id'] == material['block_id'] for o in coverage)
+            if codes or not tracked:
+                label = getattr(BLOCKS.get(material['block_id']), 'label', None) or (
+                    '补充资料' if material['block_id'].startswith('supplementation.') else material['block_id'])
+                report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
+                    detail=f'{label}未随首条交付' + (f'，准备时有缺口（{"、".join(codes)}）' if codes else '，本次未交给模型')
+                        + '，已计入未完成，需按需补读或人工复核'))
+                incomplete = True
         report['material_coverage'] = dict(expected_count=len(coverage),
             delivered_count=sum(c['delivery_status'] == 'delivered' for c in coverage),
             pending_count=sum(c['delivery_status'] != 'delivered' for c in coverage),
