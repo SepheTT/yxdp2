@@ -45,6 +45,20 @@ _MAX_MODEL_VISIBLE_EVIDENCE = 12
 _MAX_MODEL_VISIBLE_PARENT_CONTEXT_CHARS = 800
 
 
+# Host bookkeeping the model never uses; it is resent on every later call.
+_HOST_ONLY_SEARCH_KEYS = ("retrieval_trace", "retrieval_receipt")
+_HOST_ONLY_RESULT_KEYS = ("retrieval_scores", "retrieval_mode", "ref_id", "version_id")
+
+
+def model_visible_search_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """The audit already recorded the full payload; the model keeps passages and locators."""
+    visible = {k: v for k, v in payload.items() if k not in _HOST_ONLY_SEARCH_KEYS}
+    if isinstance(visible.get("results"), list):
+        visible["results"] = [{k: v for k, v in item.items() if k not in _HOST_ONLY_RESULT_KEYS}
+                              if isinstance(item, dict) else item for item in visible["results"]]
+    return visible
+
+
 def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
     redacted = dict(payload or {})
     results = redacted.get("results")
@@ -259,7 +273,7 @@ def build_search_skill_kb_runtime_tool(
                     result=result,
                 )
                 result["evidence_token_id"] = token.token_id
-        return ToolDispatchResult({"ok": True, **payload})
+        return ToolDispatchResult({"ok": True, **model_visible_search_payload(payload)})
 
     return ToolBuilder(
         schema=SEARCH_SKILL_KB_SCHEMA,

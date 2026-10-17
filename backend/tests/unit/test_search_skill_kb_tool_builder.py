@@ -574,8 +574,10 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertIs(result["ok"], True)
         self.assertEqual(result["total"], 1)
         self.assertEqual(result["results"][0]["score"], 0.3333)
-        self.assertEqual("asset-1", result["results"][0]["ref_id"])
-        self.assertEqual("version-1", result["results"][0]["version_id"])
+        # Asset identity stays host-side (audit, evidence tokens); the model keeps passages and locators.
+        self.assertNotIn("ref_id", result["results"][0])
+        self.assertNotIn("version_id", result["results"][0])
+        self.assertNotIn("retrieval_receipt", result)
         self.assertEqual("table", result["results"][0]["source_type"])
         self.assertNotIn("evidence_token_id", result["results"][0])
 
