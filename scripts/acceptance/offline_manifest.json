@@ -668,5 +668,8 @@
   ],
   "表格逐项运行额度平分与即时保存": [
     "tests.unit.test_table_item_efficiency"
+  ],
+  "累计额度按实际计算量与逐项提交防截断": [
+    "tests.unit.test_budget_actual_compute"
   ]
 }

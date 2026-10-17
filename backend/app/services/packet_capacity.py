@@ -53,6 +53,7 @@ class PacketBudget(ToolLoopBudget):
         self.input_observer = self.message_compactor = self.output_observer = None
         self.admission_check = None
         self.total_input = self.attempts = 0
+        self.last_request = None  # Each packet is its own conversation.
         if parent.max_attempts is not None:
             self.max_attempts = max(0, parent.max_attempts - parent.attempts)
 
@@ -65,5 +66,5 @@ class PacketBudget(ToolLoopBudget):
             raise ToolLoopBudgetExceeded('input_cap')
         if self.max_attempts is not None and self.attempts >= self.max_attempts:
             raise ToolLoopBudgetExceeded('model_attempt_cap')
-        if self.max_total_input is not None and self.total_input + estimate_tokens(payload) > self.max_total_input:
+        if self.max_total_input is not None and self.total_input + self.admission_tokens(payload) > self.max_total_input:
             raise ToolLoopBudgetExceeded('cumulative_input_cap')

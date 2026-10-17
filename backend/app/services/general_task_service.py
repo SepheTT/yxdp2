@@ -4775,11 +4775,12 @@ def _call_llm_with_tools(
     request_timeout = max(settings.llm_timeout_seconds, 360) if patient_record_run_id else settings.llm_timeout_seconds
     with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
         for attempt in range(attempts):
-            if loop_budget:
-                loop_budget.reserve_attempt(payload)
+            # The loop's growth estimate is the admission for every cumulative
+            # allowance; provider usage then replaces it with actual compute.
+            loop_reserved = loop_budget.reserve_attempt(payload) if loop_budget else None
             from app.services.runtime_limits import reserve_pool, record_pool_usage
-            pool_reservation = reserve_pool(target, payload)
-            reserved = material_budget.reserve(payload, outer=True) if material_budget else None
+            pool_reservation = reserve_pool(target, payload, tokens=loop_reserved)
+            reserved = material_budget.reserve(payload, outer=True, tokens=loop_reserved) if material_budget else None
             request_options = {}
             if loop_budget:
                 remaining = loop_budget.remaining()
@@ -4827,6 +4828,12 @@ def _call_llm_with_tools(
                             error=exc,
                         ),
                     )
+                    # A truncated or invalid response was still computed.
+                    if loop_budget:
+                        loop_budget.record_usage(loop_reserved, exc.usage)
+                    if material_budget:
+                        material_budget.reconcile(reserved, exc.usage)
+                    record_pool_usage(pool_reservation, exc.usage)
                     raise
                 except Exception as exc:  # noqa: BLE001
                     protocol_error = ToolCallProtocolError(
@@ -4863,6 +4870,8 @@ def _call_llm_with_tools(
                         response=parsed_response,
                     ),
                 )
+                if loop_budget:
+                    loop_budget.record_usage(loop_reserved, parsed_response.get("usage"))
                 if material_budget:
                     material_budget.reconcile(reserved, parsed_response.get("usage"))
                 record_pool_usage(pool_reservation, parsed_response.get("usage"))

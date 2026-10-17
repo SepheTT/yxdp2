@@ -105,8 +105,12 @@ def freeze_pool(conn, run_id, frozen):
         (dumps_json(dict(limits=frozen, estimated=0, actual=0, attempts=0, actual_attempts=0)), run_id))
 
 
-def reserve_pool(target, payload):
-    """Atomic admission prevents N children from independently spending C."""
+def reserve_pool(target, payload, tokens=None):
+    """Atomic admission prevents N children from independently spending C.
+
+    ``tokens`` is the owning loop's growth estimate for this request; usage
+    later records what the provider actually computed (cache hits excluded).
+    """
     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
     loop = ACTIVE_TOOL_LOOP_BUDGET.get()
     if loop is not None and loop.max_total_input is None:
@@ -118,7 +122,7 @@ def reserve_pool(target, payload):
     run_id = source.get('general_run_id') if isinstance(source, dict) else None
     if not run_id:
         return None
-    tokens = estimate_tokens(payload)
+    tokens = estimate_tokens(payload) if tokens is None else tokens
     with get_conn() as conn:
         row = fetch_one(conn, '''SELECT p.run_id,p.options_json FROM general_runs r JOIN general_runs p
             ON p.run_id IN (r.run_id,r.parent_run_id)
@@ -141,7 +145,9 @@ def reserve_pool(target, payload):
 
 
 def record_pool_usage(reservation, usage):
-    if not reservation or not isinstance(usage, dict) or type(usage.get('prompt_tokens')) is not int:
+    from app.llm.usage import billable_prompt_tokens
+    billable = billable_prompt_tokens(usage)
+    if not reservation or billable is None:
         return
     from app.core.database import get_conn, execute
     with get_conn() as conn:
@@ -149,7 +155,7 @@ def record_pool_usage(reservation, usage):
             '{_runtime_input_pool,actual}',to_jsonb((options_json::jsonb #>>
             '{_runtime_input_pool,actual}')::bigint+%s)),
             '{_runtime_input_pool,actual_attempts}',to_jsonb((options_json::jsonb #>> '{_runtime_input_pool,actual_attempts}')::bigint+1))::text WHERE run_id=%s''',
-            (max(0,usage['prompt_tokens']),reservation['run_id']))
+            (billable,reservation['run_id']))
         conn.commit()
 
 
