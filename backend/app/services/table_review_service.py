@@ -41,9 +41,11 @@ def read_access(conn, run_id, user_id):
         for source in marker.get('sources',[]):
             resolver._readable_document(source['doc_id'])
         for item in store.items(conn, run_id):
-            saved = loads_json(item['result_json'], {}) or {}
-            for source in (saved.get('child_run') or {}).get('source_refs', []):
-                resolver._readable_document(source['document_id'])
+            child = (loads_json(item['result_json'], {}) or {}).get('child_run') or {}
+            for source in child.get('source_refs', []):
+                # The item's own skill rules are not a KB document; they belong to the version that ran.
+                if source['document_id'] != f"skill_rule:{child.get('skill_version_id')}":
+                    resolver._readable_document(source['document_id'])
     except (HTTPException, ValueError, NodeFailure, DependencyUnavailable):
         return True, 'TABLE_REVIEW_ACCESS_DENIED'
     return True, None
