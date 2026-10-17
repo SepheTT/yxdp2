@@ -5556,12 +5556,11 @@ def _execute_deep_agent(
         "output_object_types_json": version.get("output_object_types_json"),
         "evidence_convergence_json": version.get("evidence_convergence_json"),
         "completion_contract": completion_resolution.to_public_dict(),
+        # The skill's own rules: citable (read_skill_rules) and the consistency review's standard.
+        "logic_notes": version.get("logic_notes"),
     }
     if 'evidence_required' in version:
         version_meta['evidence_required'] = version['evidence_required']
-    from app.services.material_blocks.skill_input import config as input_config
-    if input_config(version).get('local_rules'):
-        version_meta['logic_notes'] = version.get('logic_notes')
     if conn is not None:
         frozen_limits_row = fetch_one(conn, "SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
         version_meta["_runtime_limits"] = loads_json((frozen_limits_row or {}).get("skill_version_snapshot_json"), {}).get("_runtime_limits")
