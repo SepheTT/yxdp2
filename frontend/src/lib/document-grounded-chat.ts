@@ -224,7 +224,7 @@ export type ControlledFullExcerptPublication = {
     text: string;
     content_hash: string;
     context_completeness: "not_evaluated";
-    source_type?: "paragraph" | "heading" | "table_row" | "label_package";
+    source_type?: "paragraph" | "heading" | "table_row" | "figure_text" | "label_package";
     source_metadata?: {match_label: string; package_version: string; data_license: string; [key: string]: unknown};
     structural_ref?: {
       unit_kind: "table_row";
@@ -273,7 +273,7 @@ export type ControlledFullExcerptPublication = {
     page_no: number | null;
     locator: string;
     content_hash: string;
-    source_type?: "paragraph" | "heading" | "table_row" | "label_package";
+    source_type?: "paragraph" | "heading" | "table_row" | "figure_text" | "label_package";
     source_metadata?: {match_label: string; package_version: string; data_license: string; [key: string]: unknown};
     structural_ref?: ControlledFullExcerptPublication["excerpts"][number]["structural_ref"];
   }>;
@@ -658,8 +658,14 @@ export function isControlledExcerptPublication(
         "document-source-limited-explanation-publication/v8", "document-source-limited-explanation-publication/v9",
       ].includes(String(value.schema_version))
         || (["document-source-excerpt-publication/v6", "document-source-excerpt-publication/v7", "document-source-limited-explanation-publication/v8", "document-source-limited-explanation-publication/v9"].includes(String(value.schema_version))
-          ? ["paragraph", "heading", "table_row"].includes(String(rawExcerpt.source_type))
+          ? ["paragraph", "heading", "table_row", "figure_text"].includes(String(rawExcerpt.source_type))
           : ["paragraph", "table_row"].includes(String(rawExcerpt.source_type))))
+      && (rawExcerpt.source_type !== "figure_text"
+        || (isRecord(rawExcerpt.structural_ref)
+          && rawExcerpt.structural_ref.unit_kind === "figure_node_text"
+          && rawExcerpt.structural_ref.figure_text_policy === "source-qa-figure-text/v1"
+          && rawExcerpt.structural_ref.text_only === true
+          && rawExcerpt.structural_ref.structure_hydration_status === "exact"))
       && (rawExcerpt.source_type !== "table_row"
         || (isRecord(rawExcerpt.structural_ref)
           && rawExcerpt.structural_ref.unit_kind === "table_row"

@@ -15,7 +15,17 @@ type BlockRecognition = {
   scope: { document_id: string; parse_run_id: string; projection_id: string; chunk_id: string; content_hash: string };
   issue_codes: string[]; review_receipts: never[];
 };
-export type EvidenceRecognition = TableRecognition | BlockRecognition;
+type FigureTextRecognition = {
+  schema_version: "document-figure-text-recognition/v1";
+  origin: "program_recognized"; human_review: "unreviewed"; text_layer_verified: false;
+  notice: string; text_only: true;
+  scope: { document_id: string; parse_run_id: string; projection_id: string; chunk_id: string; content_hash: string;
+    figure_id: string; node_id: string; node_text_hash: string };
+  issue_codes: string[]; review_receipts: never[];
+};
+export type EvidenceRecognition = TableRecognition | BlockRecognition | FigureTextRecognition;
+// Host-owned text; must equal backend document_evidence_status_service.FIGURE_TEXT_NOTICE.
+export const FIGURE_TEXT_NOTICE = "图中文字：程序识别、未人工核对；不包含图中连线或路径。";
 
 export const recognitionVersions: Record<string, [string, string, string]> = {
   "document-source-excerpt-publication/v10": ["document-source-excerpt-publication/v6", "document-source-excerpt-literal-markdown/v6", "document-source-excerpt-literal-markdown/v10"],
@@ -43,6 +53,16 @@ export function recognitionCore(value: Record<string, unknown>): Record<string, 
     const status = statuses[String(unit.source_ref)];
     const doc = unit.document || value.document;
     const structural = unit.structural_ref;
+    if (bodyVersion && record(status) && status.schema_version === "document-figure-text-recognition/v1") {
+      if (unit.source_type !== "figure_text" || !record(status.scope) || !record(doc) || !record(structural)
+        || status.origin !== "program_recognized" || status.human_review !== "unreviewed"
+        || status.text_layer_verified !== false || status.text_only !== true || status.notice !== FIGURE_TEXT_NOTICE
+        || !strings(status.issue_codes) || !Array.isArray(status.review_receipts) || status.review_receipts.length
+        || ["document_id", "parse_run_id", "projection_id"].some(k => (status.scope as Record<string, unknown>)[k] !== doc[k])
+        || ["figure_id", "node_id"].some(k => !structural[k] || (status.scope as Record<string, unknown>)[k] !== structural[k])
+        || status.scope.chunk_id !== unit.chunk_id || status.scope.content_hash !== unit.content_hash) return null;
+      continue;
+    }
     if (bodyVersion && record(status) && status.schema_version === "document-evidence-recognition/v2") {
       if (unit.source_type === "table_row" || !record(status.scope) || !record(doc) || status.origin !== "program_recognized" || status.human_review !== "unknown"
         || !strings(status.issue_codes) || !Array.isArray(status.review_receipts) || status.review_receipts.length
@@ -76,6 +96,10 @@ export function recognitionNote(statuses?: Record<string, EvidenceRecognition>, 
   const refs = excerpts ? excerpts.map(u => u.source_ref).filter(ref => ref in statuses) : Object.keys(statuses).sort();
   refs.forEach((ref, i) => {
     const status = statuses[ref];
+    if (status.schema_version === "document-figure-text-recognition/v1") {
+      lines.push(`引用 ${i + 1}：${FIGURE_TEXT_NOTICE}`);
+      return;
+    }
     if (status.schema_version === "document-evidence-recognition/v2") {
       if (status.issue_codes.length) lines.push(`引用 ${i + 1}：PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。`);
       return;

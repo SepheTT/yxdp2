@@ -2302,6 +2302,11 @@ def revalidate_publication_excerpts(
         }
         else {"paragraph"}
     )
+    from app.services.document_structure_contract import FIGURE_TEXT_POLICY
+    if context.get("figure_text_policy") == FIGURE_TEXT_POLICY:
+        # Only the owning document's frozen context grants figure text. The
+        # re-read below verifies it with _require_figure_text_identity.
+        supported_source_types = supported_source_types | {"figure_text"}
 
     resolved, exact = _resolve_bound_canonical_scope(
         conn,
@@ -2337,7 +2342,7 @@ def revalidate_publication_excerpts(
             or excerpt.get("content_hash") != current["evidence_text_hash"]
             or excerpt.get("source_type", "paragraph") != current["source_type"]
             or excerpt.get("structural_ref") != current.get("structural_ref")
-            or (evidence_status_by_source_ref is not None and excerpt.get("source_type") == "table_row"
+            or (evidence_status_by_source_ref is not None and excerpt.get("source_type") in {"table_row", "figure_text"}
                 and evidence_status_by_source_ref.get(excerpt.get("source_ref")) != current.get("evidence_recognition"))
         ):
             raise DocumentSourceReadingError("commit_source_unit_changed")

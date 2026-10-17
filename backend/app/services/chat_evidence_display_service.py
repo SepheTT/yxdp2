@@ -13,6 +13,7 @@ from typing import Any
 
 from app.core.database import fetch_all
 from app.services.document_source_quote_publication_service import _validate_publication
+from app.services.document_structure_contract import FIGURE_TEXT_KIND
 
 logger = logging.getLogger(__name__)
 IDENTITY = ("document_id", "source_file_id", "source_file_sha256", "parse_run_id", "projection_id", "document_ir_hash")
@@ -26,7 +27,14 @@ def _position(chunk: dict) -> tuple:
     ref = chunk.get("source_ref", {})
     # unit_index is the window ordinal, NOT the original table row ordinal.
     row_order = ref.get("row_index") if ref.get("unit_kind") == "table_row" else 0
-    values = [chunk.get("page_no"), chunk.get("page_order_index"), row_order, chunk.get("window_index", 1)]
+    page_order = chunk.get("page_order_index")
+    if ref.get("unit_kind") == FIGURE_TEXT_KIND:
+        # Nodes of one figure share its block order; the projection's chunk
+        # order separates them. A figure without block order sorts after the
+        # page's ordered blocks, exactly where the projection itself put it.
+        page_order = (1 << 30) if page_order is None else page_order
+        row_order = chunk.get("chunk_order")
+    values = [chunk.get("page_no"), page_order, row_order, chunk.get("window_index", 1)]
     if any(type(value) is not int or value < 0 for value in values):
         raise ValueError("reading_order_missing")
     return tuple(values)
