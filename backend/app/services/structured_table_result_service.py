@@ -146,6 +146,10 @@ def mark_completion(table, floor, *, reason=None, reading_progress=()):
     return table, floor
 
 
+# Share of one request's input ceiling at which reads pause and history is compacted.
+INPUT_PRESSURE = .65
+
+
 class TableRowAccumulator:
     """Run-local result storage, with row evidence checked when submitted."""
     def __init__(self, *, registry=None, run_id='', item_contract=None):
@@ -325,69 +329,72 @@ class TableRowAccumulator:
         from app.services.tool_runtime.kb_delivery import delivered_text
         before = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
         count = 0
-        # Keep one original of each unsubmitted source available to the model.
-        # A delivery receipt authorizes a quote; it cannot teach the quote text.
-        latest = {}
-        for index, message in enumerate(messages):
-            if message.get('role') != 'tool':
-                continue
-            try:
-                payload = json.loads(message.get('content') or '')
-            except (TypeError, ValueError):
-                continue
-            if isinstance(payload, dict):
-                for hit in payload.get('results', []):
-                    if isinstance(hit, dict) and hit.get('source_ref') and delivered_text(hit):
-                        latest[hit['source_ref']] = index
-        # A read the model received before its latest save and never cited is
-        # stale: it had its chance. It shrinks to a receipt that can be re-read.
-        last_save = max((i for i, m in enumerate(messages) if m.get('role') == 'assistant' and any(
-            (c.get('function') or {}).get('name') == 'append_table_rows' for c in m.get('tool_calls') or [])), default=-1)
-        for index, message in enumerate(messages):
-            if (message.get('role') != 'tool'
-                    or self._digest(message.get('content')) not in self.sent_hashes):
-                continue
-            try:
-                payload = json.loads(message.get('content') or '')
-            except (TypeError, ValueError):
-                continue
-            if not isinstance(payload, dict) or not isinstance(payload.get('results'), list):
-                continue
-            changed = False
-            stale = index < last_save and self.item_contract is not None
-            for hit in payload['results']:
-                if (not isinstance(hit, dict) or not hit.get('source_ref') or
-                        (hit['source_ref'] not in self.submitted_refs and not stale
-                         and not getattr(self, 'submission_closing', False))):
+        # With a provider prefix cache, rewriting history recomputes the whole next
+        # request; it pays only near the request ceiling, where reads pause too.
+        if force or getattr(self, 'submission_closing', False) or before >= self.loop_budget.max_input * INPUT_PRESSURE:
+            # Keep one original of each unsubmitted source available to the model.
+            # A delivery receipt authorizes a quote; it cannot teach the quote text.
+            latest = {}
+            for index, message in enumerate(messages):
+                if message.get('role') != 'tool':
                     continue
-                if (hit['source_ref'] not in self.submitted_refs and not stale
-                        and latest.get(hit['source_ref']) == index):
+                try:
+                    payload = json.loads(message.get('content') or '')
+                except (TypeError, ValueError):
                     continue
-                # Keep the latest read available for multiple submission batches.
-                # Advancing to another read closes that working section.
-                if not force and hit['source_ref'] in self.active_read_refs:
+                if isinstance(payload, dict):
+                    for hit in payload.get('results', []):
+                        if isinstance(hit, dict) and hit.get('source_ref') and delivered_text(hit):
+                            latest[hit['source_ref']] = index
+            # A read the model received before its latest save and never cited is
+            # stale: it had its chance. It shrinks to a receipt that can be re-read.
+            last_save = max((i for i, m in enumerate(messages) if m.get('role') == 'assistant' and any(
+                (c.get('function') or {}).get('name') == 'append_table_rows' for c in m.get('tool_calls') or [])), default=-1)
+            for index, message in enumerate(messages):
+                if (message.get('role') != 'tool'
+                        or self._digest(message.get('content')) not in self.sent_hashes):
                     continue
-                text = delivered_text(hit)
-                if not text:
+                try:
+                    payload = json.loads(message.get('content') or '')
+                except (TypeError, ValueError):
                     continue
-                reduced = deepcopy(hit)
-                reduced['previously_delivered_original'] = dict(source_ref=hit['source_ref'],
-                    page_no=hit.get('page_no'), chars=len(text),
-                    text_hash=hashlib.sha256(text.encode()).hexdigest(),
-                    notice='原文此前已实际交付，宿主保留完整依据；此处仅为回执，不得据此猜测原文。'
-                        + ('如需引用，用read_skill_kb_section按source_chunk_id重新读取。'
-                           if hit['source_ref'] not in self.submitted_refs and hit.get('source_chunk_id') else ''))
-                for key in ('content', 'quote_text', 'text', 'excerpt', 'snippet', 'parent_context'):
-                    reduced.pop(key, None)
-                if len(json.dumps(reduced, ensure_ascii=False)) >= len(json.dumps(hit, ensure_ascii=False)):
+                if not isinstance(payload, dict) or not isinstance(payload.get('results'), list):
                     continue
-                hit.clear()
-                hit.update(reduced)
-                changed = True
-            if changed:
-                message['content'] = json.dumps(payload, ensure_ascii=False)
-                self.sent_hashes.add(self._digest(message['content']))
-                count += 1
+                changed = False
+                stale = index < last_save and self.item_contract is not None
+                for hit in payload['results']:
+                    if (not isinstance(hit, dict) or not hit.get('source_ref') or
+                            (hit['source_ref'] not in self.submitted_refs and not stale
+                             and not getattr(self, 'submission_closing', False))):
+                        continue
+                    if (hit['source_ref'] not in self.submitted_refs and not stale
+                            and latest.get(hit['source_ref']) == index):
+                        continue
+                    # Keep the latest read available for multiple submission batches.
+                    # Advancing to another read closes that working section.
+                    if not force and hit['source_ref'] in self.active_read_refs:
+                        continue
+                    text = delivered_text(hit)
+                    if not text:
+                        continue
+                    reduced = deepcopy(hit)
+                    reduced['previously_delivered_original'] = dict(source_ref=hit['source_ref'],
+                        page_no=hit.get('page_no'), chars=len(text),
+                        text_hash=hashlib.sha256(text.encode()).hexdigest(),
+                        notice='原文此前已实际交付，宿主保留完整依据；此处仅为回执，不得据此猜测原文。'
+                            + ('如需引用，用read_skill_kb_section按source_chunk_id重新读取。'
+                               if hit['source_ref'] not in self.submitted_refs and hit.get('source_chunk_id') else ''))
+                    for key in ('content', 'quote_text', 'text', 'excerpt', 'snippet', 'parent_context'):
+                        reduced.pop(key, None)
+                    if len(json.dumps(reduced, ensure_ascii=False)) >= len(json.dumps(hit, ensure_ascii=False)):
+                        continue
+                    hit.clear()
+                    hit.update(reduced)
+                    changed = True
+                if changed:
+                    message['content'] = json.dumps(payload, ensure_ascii=False)
+                    self.sent_hashes.add(self._digest(message['content']))
+                    count += 1
         if count:
             self.steps.append(dict(tool='table_context_compaction', messages=count,
                 input_tokens_before=before,
@@ -395,7 +402,7 @@ class TableRowAccumulator:
                 evidence_policy=('actually_sent_only; host_originals_unchanged' if getattr(self, 'submission_closing', False)
                                  else 'actually_sent_and_submitted_only; host_originals_unchanged')))
         # Preserve sent history: changing reminders are appended after complete tool pairs.
-        pressure = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) >= self.loop_budget.max_input * .65
+        pressure = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) >= self.loop_budget.max_input * INPUT_PRESSURE
         returned_ids = {m.get('tool_call_id') for m in messages if m.get('role') == 'tool'}
         pending_tools = any(call.get('id') not in returned_ids for m in messages
                             for call in m.get('tool_calls', []))

@@ -68,7 +68,8 @@ class StaleReadCompactionTests(unittest.TestCase):
     def test_uncited_read_before_a_later_save_shrinks_to_a_rereadable_receipt(self):
         import json
         acc = TableRowAccumulator(run_id='run', item_contract=table_declaration(CHECKS, description='结果'))
-        acc.bind_budget(ToolLoopBudget(SimpleNamespace()), [])
+        # Under input pressure (small ceiling); below it history stays as sent.
+        acc.bind_budget(ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=3000)), [])
         acc.item_snapshot = dict(object_ids=['o1'], check_ids=[c['check_id'] for c in CHECKS])
         hit = lambda ref: dict(source_ref=ref, source_chunk_id='chunk-' + ref, content='合成资料原文' * 300)
         stale = json.dumps(dict(ok=True, results=[hit('r1')]), ensure_ascii=False)

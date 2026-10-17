@@ -204,15 +204,17 @@ class OrganizeRowsRuntimePG(unittest.TestCase):
             self.assertIn('attachment', response.headers['content-disposition'])
             return result, book, observations, requests
 
-    def test_cross_unit_after_compaction_truncation_exports_downloadable_excel(self):
+    def test_cross_unit_truncation_exports_downloadable_excel(self):
         result, book, _, requests = self.execute_shape()
         self.assertEqual([r['status'] for r in result['output_object']['rows']], ['已核对依据','已核对依据','需人工'],
                          result['trace']['evidence_floor'])
         self.assertEqual(result['output_object']['completion']['reason'], 'output_truncated')
         self.assertEqual(book['整理状态']['B2'].value, 3)
         self.assertIn('阅读范围', book.sheetnames)
-        self.assertTrue(any(s['tool']=='table_context_compaction' for s in result['trace']['steps']))
-        self.assertTrue(any('previously_delivered_original' in str(m) for request in requests for m in request))
+        # Far below the request ceiling the history is sent as is: rewriting it would
+        # only recompute the provider's cached prefix. Pressured compaction is unit-tested.
+        self.assertFalse(any(s['tool']=='table_context_compaction' for s in result['trace']['steps']))
+        self.assertFalse(any('previously_delivered_original' in str(m) for request in requests for m in request))
 
     def test_model_ignoring_reminders_cannot_read_24_times_ahead(self):
         result, book, observations, _ = self.execute_shape(ignore_gate=True)
