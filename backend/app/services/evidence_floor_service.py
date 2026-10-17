@@ -577,6 +577,7 @@ def persisted_deliveries(child):
 
 
 ITEM_REASONS = {
+    'rule_inconsistent': '独立复核发现结论与技能规则或所引原文矛盾，需按规则重判或改判需人工。',
     'object_original_not_for_object': '所引病历原文未定位到本药品对象，需人工核实。',
     'object_original_basis_missing':'缺少本项病历对象原文依据',
     'reference_original_basis_missing':'缺少本项规范资料原文依据',
