@@ -7,8 +7,10 @@ Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
 function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 let retries=0;
 let itemReport: Record<string, unknown> | null = null;
-mock('@/lib/api', {getTableReviewSummary:async()=>({status:'success',owner_user_id:'owner',counts:{total:1,technical_failures:1},
- items:[{item_index:0,group_key:'组1',row_indices:[2],status:'technical_failures',execution_status:'failed',
+let itemsOverride: Record<string, unknown>[] | null = null;
+let parentStatus = 'success';
+mock('@/lib/api', {getTableReviewSummary:async()=>({status:parentStatus,owner_user_id:'owner',counts:{total:1,technical_failures:1},
+ items:itemsOverride || [{item_index:0,group_key:'组1',row_indices:[2],status:'technical_failures',execution_status:'failed',
  result:itemReport ? {findings:[],check_items_report:itemReport} : {verdict:'待核对',check_runner_report:{completion:{technical_incomplete:true}},findings:[{check_label:'检查一',verdict:'待核对',reason:'部分结果',basis_text:'原文一'}]},tool_calls:[],deliveries:[]}]}),
  continueBatchCheck:async()=>{retries++;},downloadTableReview:async()=>new Blob(),cancelSkillRun:async()=>({})});
 mock('@/lib/auth-context',{useAuth:()=>({user:{user_id:'owner',role:'member'}}),canExecuteOwnedRun:()=>true});
@@ -16,14 +18,14 @@ const {render,fireEvent,waitFor,cleanup}=require('@testing-library/react');
 const {UserTableReviewSummary}=require('./UserTableReviewSummary');
 void(async()=>{
  const view=render(<UserTableReviewSummary runId="run1"/>);
- await waitFor(()=>assert.ok(view.getByRole('button',{name:'重跑失败对象'})));
+ await waitFor(()=>assert.ok(view.getByRole('button',{name:'重跑未完成对象'})));
  assert.match(view.container.textContent || '',/已完成 0 \/ 1 个对象/);
  assert.match(view.container.textContent || '',/技术失败 1/);
  assert.match(view.container.textContent || '',/部分结果/);
  assert.match(view.container.textContent || '',/检查一/);
  assert.match(view.container.textContent || '',/原文一/);
  assert.doesNotMatch(view.container.textContent || '',/check_label|basis_text|not_checked/);
- fireEvent.click(view.getByRole('button',{name:'重跑失败对象'}));
+ fireEvent.click(view.getByRole('button',{name:'重跑未完成对象'}));
  await waitFor(()=>assert.equal(retries,1));
  cleanup(); console.log('Partial report remains visible and failed object is retryable');
   itemReport={schema_version:'check_items/v1',clinical_review_status:'pending',
@@ -35,4 +37,19 @@ void(async()=>{
   assert.ok(items.getByText(/未查成对象/));assert.equal(items.queryByText(/正常明细不展开/),null);
   assert.match(items.container.textContent || '',/未见可疑 1 项/);
   cleanup();console.log('Batch summary preserves check_items report and shows normal counts only: passed');
+  // A finished parent can still owe queued objects; they rerun until the third attempt.
+  parentStatus='failed';itemReport=null;
+  itemsOverride=[{item_index:0,group_key:'组1',row_indices:[2],status:'合理',execution_status:'success',attempt:1,result:{verdict:'合理',findings:[]},tool_calls:[],deliveries:[]},
+    {item_index:1,group_key:'组2',row_indices:[3],status:'pending',execution_status:'pending',attempt:0,tool_calls:[],deliveries:[]}];
+  const queued=render(<UserTableReviewSummary runId="run-queued"/>);
+  await waitFor(()=>assert.ok(queued.getByRole('button',{name:'重跑未完成对象'})));
+  assert.match(queued.container.textContent || '',/排队中 1/);
+  fireEvent.click(queued.getByRole('button',{name:'重跑未完成对象'}));
+  await waitFor(()=>assert.equal(retries,2));
+  cleanup();
+  itemsOverride=[{...itemsOverride[1],execution_status:'failed',status:'technical_failures',attempt:3}];
+  const exhausted=render(<UserTableReviewSummary runId="run-exhausted"/>);
+  await waitFor(()=>assert.match(exhausted.container.textContent || '',/技术失败 1/));
+  assert.equal(exhausted.queryByRole('button',{name:'重跑未完成对象'}),null);
+  cleanup();console.log('Queued objects of a finished parent are rerunnable; exhausted objects are not: passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

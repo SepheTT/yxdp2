@@ -538,8 +538,186 @@ def _system_skill_no_install(skill: dict[str, Any], *, user_id: str, is_admin: b
     return str(skill.get("visibility_scope") or "user") == "system"
 
 
+# Stale: running with a silent heartbeat, or queued / batch-marked and older than
+# the age cutoff. A queued child of a live parent is that parent's backlog: the
+# parent dispatches it, so the age rule must not fail it before it gets a turn.
+_STALE_GENERAL_RUN_SQL = """status IN ('queued', 'running')
+             AND ((CASE WHEN status='running' THEN COALESCE(last_heartbeat_at, started_at::timestamptz, created_at::timestamptz) END < %s::timestamptz)
+                  OR ((status='queued' OR inputs_json LIKE '%%"_batch_check"%%' OR inputs_json LIKE '%%"_table_review"%%')
+                      AND COALESCE(started_at, created_at) < %s))
+             AND NOT (status='queued' AND parent_run_id IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM general_runs live_parent
+                 WHERE live_parent.run_id = general_runs.parent_run_id
+                   AND live_parent.status IN ('queued', 'running')))"""
+MAX_AUTO_RESUMES = 3
+_STALE_RUN_REASON = "服务重启或进程中断，运行已终止，可重新运行"
+_RESUME_EXHAUSTED_REASON = "服务重启或进程中断，已自动续跑 3 次仍未完成，可手动继续"
+_RESUMABLE_MARKERS = (("_table_review", "user_table_review/v1", "table"), ("_batch_check", "encounter_batch_v1", "batch"))
+
+
+def _stranded_batch_kind(row: dict) -> str | None:
+    inputs = loads_json(row.get("inputs_json"), {})
+    if not isinstance(inputs, dict):
+        return None
+    for key, marker_kind, kind in _RESUMABLE_MARKERS:
+        marker = inputs.get(key)
+        if isinstance(marker, dict) and marker.get("kind") == marker_kind:
+            return kind
+    return None
+
+
+def _executor_gone(conn: Any, row: dict) -> bool:
+    """Batch executors hold a session lock that PostgreSQL drops with their connection."""
+    from app.services.batch_check_service import recently_active
+    from app.services.workflow_v2_iteration_store import executor_lock
+    if row["status"] == "running" and recently_active(row):
+        return False
+    with executor_lock(conn, row["run_id"]) as free:
+        return bool(free)
+
+
+def _resume_attempts(row: dict) -> int:
+    options = loads_json(row.get("options_json"), {})
+    value = options.get("_resume_attempts") if isinstance(options, dict) else 0
+    return value if type(value) is int and value > 0 else 0
+
+
+def _fail_stale_run(conn: Any, row: dict, *, now: str, stale_params: tuple, heartbeat_seconds: float,
+                    reason: str = _STALE_RUN_REASON, reason_code: str = "heartbeat_timeout",
+                    claimed: bool = False, payload: dict | None = None) -> bool:
+    run_id = row["run_id"]
+    if claimed:
+        # Our own resume claim already fenced other janitors; continue refused it.
+        won = fetch_one(
+            conn,
+            """UPDATE general_runs
+               SET status = 'failed', error_text = %s, ended_at = %s, error_stage = %s
+               WHERE run_id = %s AND status IN ('queued', 'running', 'failed')
+               RETURNING run_id""",
+            (reason, now, reason, run_id),
+        )
+    else:
+        won = fetch_one(
+            conn,
+            """UPDATE general_runs
+               SET status = 'failed', error_text = %s, ended_at = %s,
+                   error_stage = %s
+               WHERE run_id = %s AND status = %s
+                 AND """ + _STALE_GENERAL_RUN_SQL + """
+               RETURNING run_id""",
+            (reason, now, reason, run_id, row["status"], *stale_params),
+        )
+    if not won:
+        return False
+    scheduled_task_id = str(row.get("scheduled_task_id") or "").strip()
+    if scheduled_task_id:
+        execute(
+            conn,
+            """UPDATE scheduled_tasks
+               SET current_run_id = NULL,
+                   lease_acquired_at = NULL,
+                   last_run_id = %s,
+                   last_run_status = 'failed',
+                   last_run_at = %s,
+                   total_runs = total_runs + 1,
+                   total_failures = total_failures + 1,
+                   updated_at = %s
+               WHERE task_id = %s AND current_run_id = %s""",
+            (run_id, now, now, scheduled_task_id, run_id),
+        )
+    append_general_run_event(
+        conn,
+        run_id,
+        event_type="failed",
+        status="error",
+        label="运行已过期",
+        detail=reason,
+        payload={"error_stage": reason, "reason_code": reason_code, "heartbeat_timeout_seconds": heartbeat_seconds,
+                 **(payload or {})},
+    )
+    logger.warning("Janitor marked stale general run as failed: %s", run_id)
+    return True
+
+
+def _resume_stranded_batch(conn: Any, row: dict, kind: str, *, now: str, stale_params: tuple,
+                           heartbeat_seconds: float) -> bool:
+    """Queue the original parent again through its own continue path.
+
+    Saved successes are never redone: continue_* re-enters the durable ledger.
+    The claim is one compare-and-set that bumps the counter and refreshes the
+    heartbeat while the status stays live: other janitors then read a fresh
+    heartbeat and skip the row. If this process dies before continue_* queues
+    the run, the heartbeat goes stale again and a later pass claims it again.
+    """
+    run_id = row["run_id"]
+    attempts = _resume_attempts(row)
+    if attempts >= MAX_AUTO_RESUMES:
+        won = _fail_stale_run(conn, row, now=now, stale_params=stale_params, heartbeat_seconds=heartbeat_seconds,
+                              reason=_RESUME_EXHAUSTED_REASON, reason_code="resume_attempts_exhausted")
+        conn.commit()
+        return won
+    # A child still running would be judged before it settles. It is reaped by
+    # its own heartbeat, and a later pass sees this parent again.
+    if fetch_one(conn, "SELECT 1 AS live FROM general_runs WHERE parent_run_id = %s AND status = 'running' LIMIT 1",
+                 (run_id,)) or not get_settings().skill_runs_create_accept:
+        conn.commit()
+        return False
+    from app.services.batch_check_service import STALE_SECONDS
+    silent_since = (datetime.now(timezone.utc) - timedelta(seconds=STALE_SECONDS)).isoformat()
+    # Same column and threshold as the stranded check above (recently_active).
+    claimed = fetch_one(
+        conn,
+        """UPDATE general_runs
+           SET options_json = jsonb_set(COALESCE(NULLIF(options_json, ''), '{}')::jsonb,
+                                        '{_resume_attempts}', to_jsonb(%s::int))::text,
+               last_heartbeat_at = %s::timestamptz
+           WHERE run_id = %s AND status = %s AND status IN ('queued', 'running')
+             AND COALESCE(last_heartbeat_at, started_at::timestamptz, created_at::timestamptz) < %s::timestamptz
+             AND COALESCE((COALESCE(NULLIF(options_json, ''), '{}')::jsonb ->> '_resume_attempts')::int, 0) = %s
+           RETURNING run_id""",
+        (attempts + 1, now, run_id, row["status"], silent_since, attempts),
+    )
+    conn.commit()
+    if not claimed:
+        return False
+    from fastapi import HTTPException
+    from app.services.batch_check_service import continue_batch
+    from app.services.table_review_service import continue_table
+    resume = continue_table if kind == "table" else continue_batch
+    try:
+        result = resume(conn, run_id, user_id=row["user_id"], janitor_claimed=True)
+    except Exception as exc:  # noqa: BLE001 - every refusal must end the stranded run visibly
+        conn.rollback()
+        code = str(exc.detail) if isinstance(exc, HTTPException) else str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+        logger.warning("Janitor could not resume stranded run %s: %s", run_id, code)
+        won = _fail_stale_run(conn, row, now=now, stale_params=stale_params, heartbeat_seconds=heartbeat_seconds,
+                              reason_code="resume_refused", claimed=True, payload={"resume_error": code[:120]})
+        conn.commit()
+        return won
+    if result.get("executor_active"):
+        conn.commit()
+        return False
+    append_general_run_event(
+        conn,
+        run_id,
+        event_type="queued",
+        status="queued",
+        label="已自动续跑",
+        detail="服务重启或进程中断后自动继续；已完成的部分不会重做",
+        payload={"reason_code": "executor_lost_resume", "resume_attempt": attempts + 1},
+    )
+    conn.commit()
+    logger.warning("Janitor resumed stranded run %s (attempt %s)", run_id, attempts + 1)
+    return True
+
+
 def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours: int = 2) -> int:
-    """Mark stale queued/running general runs as failed and release any task lease."""
+    """End stale queued/running runs; resume stranded table and record batches.
+
+    Phase one fails every other stale run (including stale batch children), so
+    phase two continues each stranded parent only after its children settled.
+    A batch parent is never failed while its executor lock is held.
+    """
     if conn is None:
         with get_conn() as managed_conn:
             cleaned = janitor_cleanup_stale_general_runs(managed_conn, max_age_hours=max_age_hours)
@@ -550,22 +728,21 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
     cutoff_iso = (current_time - timedelta(hours=max_age_hours)).isoformat()
     heartbeat_seconds = get_settings().general_run_stale_heartbeat_seconds
     heartbeat_cutoff = (current_time - timedelta(seconds=heartbeat_seconds)).isoformat()
+    stale_params = (heartbeat_cutoff, cutoff_iso)
     stale_rows = fetch_all(
         conn,
         """SELECT run_id, status, scheduled_task_id, started_at, inputs_json, last_heartbeat_at,
-                  COALESCE(started_at, created_at) AS activity_at
+                  user_id, options_json, COALESCE(started_at, created_at) AS activity_at
            FROM general_runs
-           WHERE status IN ('queued', 'running')
-             AND ((CASE WHEN status='running' THEN COALESCE(last_heartbeat_at, started_at::timestamptz, created_at::timestamptz) END < %s::timestamptz)
-                  OR ((status='queued' OR inputs_json LIKE '%%"_batch_check"%%' OR inputs_json LIKE '%%"_table_review"%%')
-                      AND COALESCE(started_at, created_at) < %s))""",
-        (heartbeat_cutoff, cutoff_iso),
+           WHERE """ + _STALE_GENERAL_RUN_SQL,
+        stale_params,
     )
     if not stale_rows:
         return 0
 
     now = utc_now_iso()
     cleaned = 0
+    stranded = []
     for row in stale_rows:
         from app.services.batch_check_service import active_long_batch
         from app.services.table_review_service import active_long_table
@@ -574,49 +751,20 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
         run_id = str(row.get("run_id") or "").strip()
         if not run_id:
             continue
-        reason = "服务重启或进程中断，运行已终止，可重新运行"
-        won = fetch_one(
-            conn,
-            """UPDATE general_runs
-               SET status = 'failed', error_text = %s, ended_at = %s,
-                   error_stage = %s
-               WHERE run_id = %s AND status = %s
-                 AND ((CASE WHEN status='running' THEN COALESCE(last_heartbeat_at, started_at::timestamptz, created_at::timestamptz) END < %s::timestamptz)
-                      OR ((status='queued' OR inputs_json LIKE '%%"_batch_check"%%' OR inputs_json LIKE '%%"_table_review"%%')
-                          AND COALESCE(started_at, created_at) < %s))
-               RETURNING run_id""",
-            (reason, now, reason, run_id, row['status'], heartbeat_cutoff, cutoff_iso),
-        )
-        if not won:
+        kind = _stranded_batch_kind(row)
+        if kind and row.get("user_id"):
+            # A held lock means a live executor (which enforces its own budget)
+            # or a janitor resuming it right now; neither may be failed here.
+            if _executor_gone(conn, row):
+                stranded.append((row, kind))
             continue
-        scheduled_task_id = str(row.get("scheduled_task_id") or "").strip()
-        if scheduled_task_id:
-            execute(
-                conn,
-                """UPDATE scheduled_tasks
-                   SET current_run_id = NULL,
-                       lease_acquired_at = NULL,
-                       last_run_id = %s,
-                       last_run_status = 'failed',
-                       last_run_at = %s,
-                       total_runs = total_runs + 1,
-                       total_failures = total_failures + 1,
-                       updated_at = %s
-                   WHERE task_id = %s AND current_run_id = %s""",
-                (run_id, now, now, scheduled_task_id, run_id),
-            )
-        append_general_run_event(
-            conn,
-            run_id,
-            event_type="failed",
-            status="error",
-            label="运行已过期",
-            detail=reason,
-            payload={"error_stage": reason, "reason_code": "heartbeat_timeout", "heartbeat_timeout_seconds": heartbeat_seconds},
-        )
-        logger.warning("Janitor marked stale general run as failed: %s", run_id)
-        cleaned += 1
+        if _fail_stale_run(conn, row, now=now, stale_params=stale_params, heartbeat_seconds=heartbeat_seconds):
+            cleaned += 1
     conn.commit()
+    for row, kind in stranded:
+        if _resume_stranded_batch(conn, row, kind, now=now, stale_params=stale_params,
+                                  heartbeat_seconds=heartbeat_seconds):
+            cleaned += 1
     return cleaned
 
 
@@ -1054,7 +1202,8 @@ def _create_general_task_internal(
     }
 
     task_options = dict(payload.get("options") or {})
-    for key in ('_runtime_input_pool','_workflow_runtime_limits'):
+    # Host-owned run state never seeds another run (pools, limits, resume count).
+    for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
         task_options.pop(key,None)
     task_options.pop("label_catalog_scope", None)
     task_options["_match_method"] = skill_match_method
@@ -1774,7 +1923,7 @@ def run_skill_sync(
 
         # Extract carry-over artifact dir before serializing options
         if not frozen_row and options_override:
-            for key in ('_runtime_input_pool','_workflow_runtime_limits'):
+            for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
                 options_override.pop(key,None)
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
         existing = fetch_one(conn, "SELECT run_id, options_json FROM general_runs WHERE run_id = %s", (run_id,))

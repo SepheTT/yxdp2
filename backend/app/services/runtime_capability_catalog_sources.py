@@ -6,6 +6,7 @@ from typing import get_args
 
 from app.schemas.general_authoring import AuthoringField
 from app.schemas.runtime_capability_catalog import SourceKey
+from app.schemas.skill_runs import ENCOUNTER_BATCH_MAX
 from app.services.tool_runtime import patient_record_tool_catalog as patient_tools
 from app.services.tool_runtime.reference_data_tools import (
     REFERENCE_DATA_TOOLS, SPECS as REFERENCE_SPECS, build_reference_tool,
@@ -23,7 +24,7 @@ INPUT_TEXT = {
     'date': ('日期', '填写日历日期。', '输入日期范围。', '不能代表病历事件的精确时间。', '选择开始日期。'),
     'switch': ('开关', '填写是或否。', '控制一个明确的可选项。', '不能关闭宿主强制安全检查。', '选择是否附摘要。'),
     'encounter': ('一次就诊', '选择病历中心里的一次就诊，系统按选定的那一版病历检查。', '需要检查一份门诊或住院病历时。', '不能用上传的文件代替，也不能靠这项输入认定治疗对错。', '选择一次住院就诊，交给“检查一份病历”处理。'),
-    'list<encounter>': ('就诊清单', '选择多次就诊，系统把每一份病历依次交给同一个检查能力。', '管理员或开发人员试用批量病历检查时；最多选择50次就诊。', '还没有完成真实批量验收，暂不供普通用户选择；不能同时并行检查多份病历。', '管理员选择三次住院就诊，使用一个已发布的检查能力，分别取得三份报告。'),
+    'list<encounter>': ('就诊清单', '选择多次就诊，系统把每一份病历依次交给同一个检查能力。', f'管理员或开发人员试用批量病历检查时；最多选择{ENCOUNTER_BATCH_MAX}次就诊。', '还没有完成真实批量验收，暂不供普通用户选择；不能同时并行检查多份病历。', '管理员选择三次住院就诊，使用一个已发布的检查能力，分别取得三份报告。'),
 }
 TOOL_TEXT = {
     'patient_record_overview': ('需要先了解有哪些文书时。', '文书计数不能证明病历完整。', '查看本次就诊的文书目录。'),

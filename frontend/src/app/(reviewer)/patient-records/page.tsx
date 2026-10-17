@@ -26,6 +26,7 @@ import { RecordAskEntry } from "@/components/patient-records/RecordAskEntry";
 import { BatchRecordLaunch } from '@/components/patient-records/BatchRecordLaunch';
 import type { BatchResource } from '@/components/skill-run/batch-check-types';
 import {
+  ENCOUNTER_BATCH_MAX,
   changePatientRecordVersionStatus,
   getPatientRecordEncounter,
   getPatientRecordVersion,
@@ -369,7 +370,7 @@ export default function PatientRecordsPage() {
                       {canWrite ? <TableCell><input type="checkbox" aria-label={`选择病历 ${rowName(row)}`}
                         checked={batchResources.some((v) => v.encounter_id === id)}
                         disabled={filters.status !== 'active' || row.kind !== 'encounter' || !row.encounter.default_readable_version_id ||
-                          (batchResources.length >= 50 && !batchResources.some((v) => v.encounter_id === id))}
+                          (batchResources.length >= ENCOUNTER_BATCH_MAX && !batchResources.some((v) => v.encounter_id === id))}
                         onChange={() => {
                           if (row.kind !== 'encounter' || !row.encounter.default_readable_version_id) return;
                           setBatchResources((prev) => prev.some((v) => v.encounter_id === id) ? prev.filter((v) => v.encounter_id !== id)

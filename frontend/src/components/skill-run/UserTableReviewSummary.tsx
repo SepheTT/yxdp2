@@ -10,9 +10,15 @@ import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerRep
 import { CheckRunnerSummary, type CheckRunnerSummaryValue } from './CheckRunnerSummary';
 type Basis = { kind: 'record'; row: number; column_name: string; value: string; quote: string } | { kind?: 'kb'; source_ref: string; document_name: string; page_no: number; quote: string };
 type Finding = { verdict: string; reason: string; basis?: Basis[]; [key: string]: unknown };
-type Item = { item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] }; tool_calls: unknown[]; deliveries: unknown[] };
+type Item = { item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] }; tool_calls: unknown[]; deliveries: unknown[] };
 type Summary = { owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[] };
 const executionLabels: Record<string, string> = { running:'审核中', pending:'排队中', queued:'排队中', failed:'技术失败', technical_failures:'技术失败', cancelled:'已停止', success:'已完成' };
+// Mirrors the backend: an unfinished object (failed or still queued) may run again until its third attempt.
+const MAX_OBJECT_ATTEMPTS = 3;
+function rerunnable(item: Item) {
+  return ['pending', 'queued', 'running', 'failed', 'technical_failures'].includes(item.execution_status || item.status)
+    && (item.attempt ?? 0) < MAX_OBJECT_ATTEMPTS;
+}
 function objectStatus(item: Item, status: string) {
   if (['failed','technical_failures'].includes(item.execution_status || item.status)) return executionLabels.failed;
   if (item.result) return item.result.verdict || item.result.check_items_report?.overall_verdict || item.status;
@@ -72,7 +78,7 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
       finally { URL.revokeObjectURL(url); }
     } catch { setActionError('导出失败，请核对权限后重试。'); } finally { setBusy(false); }
   }
-  async function retry() { if (!canExecute || busy) return; setActionError(''); setBusy(true); try { await continueBatchCheck(runId); await refresh(); } catch { setActionError('重跑失败对象没成功，请刷新结果确认审核已结束后重试；每个对象最多尝试三次。'); } finally { setBusy(false); } }
+  async function retry() { if (!canExecute || busy) return; setActionError(''); setBusy(true); try { await continueBatchCheck(runId); await refresh(); } catch { setActionError('重跑未完成对象没成功，请刷新结果确认审核已结束后重试；每个对象最多尝试三次。'); } finally { setBusy(false); } }
   async function stop() {
     if (!canExecute || stopping || stopRequest.current === runId) return;
     stopRequest.current = runId; stopInFlight.current = true; setStopPhase('requesting'); setActionError('');
@@ -94,7 +100,7 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
   }
   const completed = summary?.items.filter(i => (i.execution_status || i.status) === 'success').length || 0;
   return <section className="space-y-4" data-testid="user-table-summary"><h2 className="font-semibold">表格审核结果</h2>
-    <div className="flex gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button><Button disabled={!summary || busy} onClick={()=>void download()}>下载 Excel</Button>{active || stopPhase !== 'idle' ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止审核'}</Button> : summary?.counts.technical_failures && isTerminalSkillRunStatus(status) ? <Button disabled={busy || !canExecute} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void retry()}>重跑失败对象</Button> : null}</div>
+    <div className="flex gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button><Button disabled={!summary || busy} onClick={()=>void download()}>下载 Excel</Button>{active || stopPhase !== 'idle' ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止审核'}</Button> : summary?.items.some(rerunnable) && isTerminalSkillRunStatus(status) ? <Button disabled={busy || !canExecute} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void retry()}>重跑未完成对象</Button> : null}</div>
     {error || actionError ? <p role="alert">{actionError || error}</p> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {stopPhase === 'waiting' ? <p role="status">已请求停止，正在等待审核结束；结果会自动刷新。</p> : null}

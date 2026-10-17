@@ -11160,6 +11160,8 @@ export function getBatchCheckReadiness(skillId: string, versionId: string, trial
   return requestJson<{ ready: boolean; reason?: string; wrapper_version_id?: string }>(
     withQuery('/skill-runs/batch-check/readiness', { skill_id: skillId, skill_version_id: versionId, trial: String(trial) }));
 }
+// Mirrors backend ENCOUNTER_BATCH_MAX (schemas/skill_runs.py): records per batch check.
+export const ENCOUNTER_BATCH_MAX = 100;
 export function createBatchCheck(payload: { skill_id: string; skill_version_id: string;
   encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean }) {
   return requestJson<{ run_id: string }>('/skill-runs/batch-check', { method: 'POST', body: JSON.stringify(payload) });

@@ -48,10 +48,10 @@ def read_access(conn, run_id, user_id):
         return True, 'TABLE_REVIEW_ACCESS_DENIED'
     return True, None
 
-def continue_table(conn, run_id, *, user_id):
+def continue_table(conn, run_id, *, user_id, janitor_claimed=False):
     _, marker = authorize(conn,run_id,user_id)
     from app.services.user_table_review import continue_table as continue_user_table
-    return continue_user_table(conn, run_id, user_id=user_id)
+    return continue_user_table(conn, run_id, user_id=user_id, janitor_claimed=janitor_claimed)
 
 def summary(conn, run_id, *, user_id):
     row, marker = authorize(conn, run_id, user_id)
@@ -73,11 +73,10 @@ def active_long_table(row, now=None):
     if not marker or marker.get('kind') != 'user_table_review/v1' or row['status'] != 'running':
         return False
     try:
+        from app.services.user_table_review import budget_seconds
         elapsed = ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(marker['started_at'])).total_seconds()
-        expected = marker['item_count'] * 480 + 600
-        if marker['kind']=='user_table_review/v1' and marker.get('runtime_limits'):
-            import math
-            expected = math.ceil(marker['item_count']/marker['concurrency'])*marker['item_seconds']+600
+        # A resume restarts the clock for its unfinished objects only.
+        expected = budget_seconds(marker.get('budget_items', marker['item_count']), marker)
         return marker['budget_seconds'] == expected and elapsed < marker['budget_seconds'] and recently_active(row, now)
     except (TypeError, ValueError, KeyError):
         return False

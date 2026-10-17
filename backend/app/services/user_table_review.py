@@ -7,6 +7,7 @@ from collections import Counter
 from contextlib import nullcontext
 import logging
 import json
+import math
 import time
 import re
 import threading
@@ -22,6 +23,8 @@ logger = logging.getLogger(__name__)
 PROFILE = 'user_table_review/v1'
 ITERATION_ID = 'review_objects'
 MAX_ITEMS = 60
+MAX_ITEM_ATTEMPTS = 3
+ATTEMPTS_EXHAUSTED_REASON = '该对象已尝试 3 次仍未完成，请核对后新建审核'
 DEFAULT_RESULT_FORMAT = {'conclusion_label': '总体结论',
                          'verdict_map': {'合理': '合理', '不合理': '不合理', '需人工': '需人工'}}
 RESULT_SCHEMA = {'type': 'object', 'properties': {
@@ -151,6 +154,13 @@ def read_material(conn, inputs, user_id, *, tool_definitions=None):
         tool_definitions=tool_definitions)
 
 
+def budget_seconds(count, marker):
+    """Whole waves of the frozen per-object time, plus the fixed control margin."""
+    if marker.get('runtime_limits'):
+        return math.ceil(count / marker['concurrency']) * marker['item_seconds'] + 600
+    return count * 480 + 600
+
+
 def prepare(ctx, inputs):
     from app.services.table_review_service import digest
     from app.services import workflow_v2_iteration_store as store
@@ -163,7 +173,7 @@ def prepare(ctx, inputs):
             raise NodeFailure('workflow_table_freeze_drift','表格已变化，请重新预览确认')
         marker = {'kind':PROFILE,'inputs':inputs,'material_hash':digest(material),
                   'started_at': utc_now_iso(),
-                  'item_count':len(material['objects']), 'budget_seconds':len(material['objects'])*480+600,
+                  'item_count':len(material['objects']), 'budget_seconds':budget_seconds(len(material['objects']), {}),
                   'sources':[{'doc_id':d} for d in sorted({d for s in ctx.manifest.get('knowledge_scopes',{}).values() for d in s.get('resolved_doc_ids',[])})]}
         from app.services.runtime_limits import freeze_version, derive_budget, freeze_pool
         original=fetch_one(conn,'SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
@@ -180,11 +190,10 @@ def prepare(ctx, inputs):
         if child_limits:
             item_seconds = sum(b['item_seconds'] for b in child_limits.values())
             concurrency = next(n for n in ctx.user_table_definition['nodes'] if n['id']==ITERATION_ID)['config']['max_concurrency']
-            import math
             marker['runtime_limits'] = child_limits
             marker['item_seconds'] = item_seconds
             marker['concurrency'] = concurrency
-            marker['budget_seconds'] = math.ceil(len(material['objects'])/concurrency)*item_seconds+600
+            marker['budget_seconds'] = budget_seconds(len(material['objects']), marker)
         # Immutable item inputs and the run marker are committed before dispatch.
         prior = store.items(conn,ctx.parent_run_id)
         if prior:
@@ -197,11 +206,13 @@ def prepare(ctx, inputs):
             for index,obj in enumerate(material['objects']):
                 store.insert_table(conn,ctx.parent_run_id,index,obj,profile=PROFILE,iteration_node_id=ITERATION_ID)
         if prior:
-            marker['started_at'] = old_marker.get('started_at')
-            marker['budget_seconds'] = old_marker['budget_seconds']
             for key in ('runtime_limits','item_seconds','concurrency'):
                 if key in old_marker: marker[key] = deepcopy(old_marker[key])
                 else: marker.pop(key, None)
+            # A resume budgets only the unfinished objects from now. Totals stay
+            # bounded by the per-object attempt cap and the janitor's resume cap.
+            marker['budget_items'] = sum(r['status'] != 'success' for r in prior)
+            marker['budget_seconds'] = budget_seconds(marker['budget_items'], marker)
         marker['skills'] = deepcopy(ctx.manifest.get('skills', {}))
         execute(conn,'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
                 (dumps_json({**loads_json(original['inputs_json'],{}),'_table_review':marker}),ctx.parent_run_id))
@@ -585,8 +596,14 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
     def run_row(row, stop):
         if row['status'] == 'success':
             return {'item_index': row['item_index'], 'status': 'success', **loads_json(row['result_json'], {})}
-        if row['attempt'] >= 3:
-            return {'item_index': row['item_index'], 'status': 'failed', 'error_code': 'workflow_table_attempts_exhausted'}
+        if row['attempt'] >= MAX_ITEM_ATTEMPTS:
+            if row['status'] != 'failed':
+                # Persist the end state; otherwise the object reads as queued forever.
+                with ctx.conn_factory() as conn:
+                    row = store.update_table(conn, row, status='failed', error_code='workflow_table_attempts_exhausted',
+                                             safe_reason=ATTEMPTS_EXHAUSTED_REASON)
+            return {'item_index': row['item_index'], 'status': 'failed', 'error_code': 'workflow_table_attempts_exhausted',
+                    'safe_reason': ATTEMPTS_EXHAUSTED_REASON}
         ctx.check_budget()
         item_ctx=copy(ctx)
         # A registry per object prevents cross-object receipt reuse, even within a run.
@@ -785,20 +802,27 @@ def summary(conn,run_id,*,user_id):
     return projection
 
 
-def continue_table(conn, run_id, *, user_id):
+def continue_table(conn, run_id, *, user_id, janitor_claimed=False):
+    """janitor_claimed: the janitor proved the executor gone (free lock, silent
+    heartbeat) and refreshed the heartbeat as its claim; only the lock is rechecked."""
     from app.services.table_review_service import authorize, read_access
     from app.services import workflow_v2_iteration_store as store, general_task_service as tasks
     tasks._ensure_skill_runs_create_accept()
     row, marker = authorize(conn, run_id, user_id)
     conn.commit()
+    from app.services.batch_check_service import recently_active
     with store.executor_lock(conn, run_id) as free:
         row, marker = authorize(conn, run_id, user_id)
-        if not free or row['status'] in ('queued', 'running'):
+        # The executor holds this session lock for the whole run, so a free lock
+        # plus a silent heartbeat means the process that owned it is gone.
+        live = row['status'] == 'queued' or (row['status'] == 'running' and recently_active(row))
+        if not free or (live and not janitor_claimed):
             return {'run_id': run_id, 'status': row['status'], 'executor_active': True}
         _, error = read_access(conn, run_id, user_id)
         if error: raise HTTPException(403, error)
         rows = store.items(conn, run_id)
-        if not any(r['status'] != 'success' and r['attempt'] < 3 for r in rows):
+        # A stranded run may have lost only its summary; it is finished again.
+        if row['status'] != 'running' and not any(r['status'] != 'success' and r['attempt'] < MAX_ITEM_ATTEMPTS for r in rows):
             raise HTTPException(409, 'TABLE_REVIEW_NO_RETRYABLE_ITEMS')
         # Do not overlap a timed-out child that has not settled yet.
         for item in rows:
@@ -812,7 +836,8 @@ def continue_table(conn, run_id, *, user_id):
                    'input_files': loads_json(row['input_files_json'], []),
                    'options': {**loads_json(row['options_json'], {}), '_workflow_inputs': marker['inputs'],
                                '_user_table_resume': True}}
-        execute(conn, "UPDATE general_runs SET status='queued',cancel_requested_at=NULL,ended_at=NULL,error_text=NULL,error_stage=NULL WHERE run_id=%s", (run_id,))
+        # started_at restarts the queued age clock (see continue_batch).
+        execute(conn, "UPDATE general_runs SET status='queued',cancel_requested_at=NULL,ended_at=NULL,error_text=NULL,error_stage=NULL,started_at=%s WHERE run_id=%s", (utc_now_iso(), run_id))
         conn.commit()
     try:
         tasks._EXECUTOR.submit(tasks._run_task, run_id, payload, dict(version))

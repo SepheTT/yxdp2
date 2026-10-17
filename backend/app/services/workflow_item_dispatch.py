@@ -111,7 +111,13 @@ def dispatch_items(items, *, concurrency, start, observe, cancel, check,
 
 
 def remaining_budget(seconds, started_at):
-    """Recovery keeps the original parent clock; it never grants a fresh budget."""
+    """Seconds left from the caller's recorded start.
+
+    The caller owns the clock. A table review restarts it on resume and budgets
+    only unfinished objects (bounded by the per-object attempt cap and the
+    janitor's resume cap); an encounter batch measures from the run's own
+    started_at, which every start resets; other callers keep their original start.
+    """
     from datetime import datetime, timezone
     try:
         started = datetime.fromisoformat(started_at)

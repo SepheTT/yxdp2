@@ -201,6 +201,8 @@ class ExecutionContext:
     document_section_definition: dict | None = None
     document_section_floor: dict | None = None
     user_table_definition: dict | None = None
+    # Host-frozen encounter batch: its check_records loop follows ENCOUNTER_BATCH_MAX.
+    encounter_batch_active: bool = False
     user_table_item: dict | None = None
     user_table_passages: tuple = ()
     user_table_deliveries: tuple = ()
@@ -2136,7 +2138,13 @@ def exec_iteration(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueR
     source = resolver.resolve(config.get("items_ref"), field_name="items_ref")
     if not isinstance(source.value, list):
         raise NodeFailure("workflow_iteration_input_invalid", "逐项处理需要一个列表输入")
-    limit = 60 if (getattr(ctx,'user_table_definition',None) is not None and node_id == 'review_objects') else MAX_ITERATION_ITEMS
+    if getattr(ctx,'user_table_definition',None) is not None and node_id == 'review_objects':
+        limit = 60
+    elif getattr(ctx, 'encounter_batch_active', False) and node_id == 'check_records':
+        from app.schemas.skill_runs import ENCOUNTER_BATCH_MAX
+        limit = ENCOUNTER_BATCH_MAX
+    else:
+        limit = MAX_ITERATION_ITEMS
     if len(source.value) > limit:
         raise NodeFailure(
             "workflow_iteration_limit_exceeded",

@@ -77,7 +77,8 @@ class BatchControlContracts(unittest.TestCase):
         self.assertEqual(error.exception.code, 'workflow_run_budget_exceeded')
         self.assertEqual(runtime.MAX_RUN_SECONDS, 600)
         self.assertEqual(batch.batch_budget(50), 15850)
-        for value in (0, 51, -1):
+        self.assertEqual(batch.batch_budget(100), 31100)
+        for value in (0, 101, -1):
             with self.assertRaises(ValueError): batch.batch_budget(value)
 
     def test_janitor_exemption_requires_recent_heartbeat_and_finite_deadline(self):

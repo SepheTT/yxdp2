@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from psycopg import Error as PGError
 
 from app.core.database import execute, fetch_one, dumps_json, loads_json, utc_now_iso
+from app.schemas.skill_runs import ENCOUNTER_BATCH_MAX
 from app.services import workflow_v2_iteration_store as store
 from app.services import encounter_skill_run_launch as launch
 from app.services.general_workflow_v2_executors import NodeFailure
@@ -68,7 +69,7 @@ def child_wait_budget(version):
 
 
 def batch_budget(count, *, child_seconds=None, concurrency=1):
-    if not isinstance(count, int) or not 1 <= count <= 50:
+    if not isinstance(count, int) or not 1 <= count <= ENCOUNTER_BATCH_MAX:
         raise ValueError('workflow_batch_size_invalid')
     if type(concurrency) is not int or concurrency < 1:
         raise ValueError('workflow_batch_concurrency_invalid')
@@ -107,7 +108,7 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     from app.services.workflow_v2_encounter_input import resource_start_inputs
     from app.services.patient_record_versions import resolve
     inputs = resource_start_inputs(definition, coerce_workflow_v2_start_inputs(definition, inputs or {}),
-                                   resolve_id=lambda identity: resolve(conn, identity))
+                                   resolve_id=lambda identity: resolve(conn, identity), fixed_batch=True)
     resources = inputs['encounters']
     parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
     if not parent or parent['user_id'] != user_id:
@@ -651,7 +652,8 @@ def create_batch(conn, payload, *, user_id):
         raise HTTPException(409, 'BATCH_INPUT_OR_SKILL_UNAVAILABLE') from exc
 
 
-def continue_batch(conn, run_id, *, user_id):
+def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
+    """janitor_claimed: see user_table_review.continue_table; only the lock is rechecked."""
     from app.services import general_task_service as tasks
     from app.services.general_workflow_v2_service import workflow_v2_hashes
     tasks._ensure_skill_runs_create_accept()
@@ -672,14 +674,17 @@ def continue_batch(conn, run_id, *, user_id):
     conn.commit()
     with store.executor_lock(conn, run_id) as free:
         row, marker = authorized_parent(conn, run_id, user_id)
-        if not free or row['status'] == 'queued' or (row['status'] == 'running' and recently_active(row)):
+        live = row['status'] == 'queued' or (row['status'] == 'running' and recently_active(row))
+        if not free or (live and not janitor_claimed):
             conn.commit()
             return {'run_id': run_id, 'status': row['status'], 'executor_active': True}
         if row['status'] == 'success' and all(item['status'] == 'success' for item in store.items(conn, run_id)):
             conn.commit()
             return {'run_id': run_id, 'status': row['status'], 'executor_active': False}
+        # started_at restarts the queued age clock; the janitor's age rule must
+        # not fail a requeued parent that waits for a free executor thread.
         execute(conn, '''UPDATE general_runs SET status='queued',cancel_requested_at=NULL,
-            ended_at=NULL,error_text=NULL,error_stage=NULL WHERE run_id=%s''', (run_id,))
+            ended_at=NULL,error_text=NULL,error_stage=NULL,started_at=%s WHERE run_id=%s''', (utc_now_iso(), run_id))
         conn.commit()
         payload = {'skill_id': row['skill_id'], 'input_text': row['input_text'],
                    'input_files': loads_json(row['input_files_json'], []),
