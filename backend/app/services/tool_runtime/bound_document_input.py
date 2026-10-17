@@ -21,7 +21,7 @@ DIRECTORY_INSTRUCTION = ('本次病历较大，首条只交付{directory}计数�
     '原文用通用读节/续读工具按需读取。导航不能引用，原文只有实际交付后可引用；没取到清单或原文的对象写未检查，不得推测。')
 
 
-def correctable_record_error(conn, context, name, args, exc):
+def correctable_record_error(adapter, name, args, exc):
     """A record tool's argument error the model can fix, as its tool result; None when fatal.
 
     The single record tool boundary for every record input adapter. Authority
@@ -37,7 +37,7 @@ def correctable_record_error(conn, context, name, args, exc):
             or exc.detail == 'PATIENT_RECORD_SOURCE_INVALID'))
     if not record_tool or not correctable:
         return None
-    revalidate(conn, context)
+    revalidate(adapter.conn, adapter.context)
     return ToolDispatchResult(dict(ok=False, error='record_tool_arguments_invalid',
         error_code='record_tool_arguments_invalid', retryable=True, citation_eligible=False,
         notice='请修正参数后重试：先查目录确认物理页码和单元ID；非表格单元使用 representation=full_text；'
@@ -419,7 +419,7 @@ class BoundDocumentInput(RecordSkillInput):
         try:
             return self._dispatch(name, args)
         except Exception as exc:
-            fixable = correctable_record_error(self.conn, self.context, name, args, exc)
+            fixable = correctable_record_error(self, name, args, exc)
             if fixable is None:
                 raise
             return fixable
