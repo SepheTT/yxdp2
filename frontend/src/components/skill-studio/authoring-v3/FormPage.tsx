@@ -12,10 +12,11 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
-import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type LibraryFile, type AuthoringBundleAsset, type FormAssetOperation } from "@/lib/api";
+import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type AuthoringFormTextDraft, type LibraryFile, type AuthoringBundleAsset, type FormAssetOperation } from "@/lib/api";
 import { availabilityBadge } from "@/lib/document-availability";
 import { AssetRoleDialog, AssetRoleSelect, type UploadedAsset } from "./AssetRoleDialog";
 import { ChecksReview } from "./ChecksReview";
+import { DescribeFirst } from "./DescribeFirst";
 import { DirectoryPreview } from "./DirectoryPreview";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { TrialPanel } from "./TrialPanel";
@@ -40,9 +41,14 @@ function FormEntryPage() {
   const router = useRouter();
   const state = useAuthoringForm();
   const [returnTo, setReturnTo] = useState("/skill-studio");
+  // A brand-new ability opens on "describe first"; saved drafts, versions and workflow mode do not.
+  const [describing, setDescribing] = useState(false);
+  const describeOpen = useRef(false);
+  const [filled, setFilled] = useState<{ empty: string[]; fallback: AuthoringFormTextDraft["fallback_reason"]; multiStep: boolean } | null>(null);
   useEffect(() => {
     const params = new URL(window.location.href).searchParams;
     setReturnTo(normalizeStudioReturnHref(params.get("return_to") || params.get("returnTo")));
+    setDescribing(!params.get("draft_id") && !(params.get("skill_id") && params.get("version_id")) && params.get("mode") !== "workflow");
   }, []);
   const returning = useWorkflowReturn(state.draft, state.save, href => router.push(href));
   const { form, prepared, busy, loading, dirty, conflict } = state;
@@ -71,6 +77,8 @@ function FormEntryPage() {
   const disabled = loading || conflict || !!state.loadFailedId || publishing || returning.busy;
   const workflow = form.mode === "workflow";
   const revising = !workflow && !!state.draft?.last_applied_generation?.apply_result;
+  const showDescribe = describing && !state.draft && !loading && !workflow;
+  describeOpen.current = showDescribe;
   useEffect(() => {
     if (state.generated && !workflow) {
       trialRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
@@ -97,6 +105,15 @@ function FormEntryPage() {
 
   useEffect(() => { setPreviewPath(null); }, [form]);
 
+  function fillFromText(result: AuthoringFormTextDraft) {
+    // Re-checked at apply time: only the still-open first screen of a new, unsaved ability.
+    if (!describeOpen.current) return;
+    // Section text is the author's own words as placed by the server; autosave follows as usual.
+    update({ ...result.sections, processing: result.processing, ...(result.name ? { name: result.name } : {}) });
+    setFilled({ empty: sections.filter(item => result.empty_sections.includes(item.key)).map(item => item.title), fallback: result.fallback ? result.fallback_reason || "quote_unlocated" : null, multiStep: result.multi_step });
+    setDescribing(false);
+  }
+  const workflowHref = `/skill-studio/create?${new URLSearchParams({ mode: "workflow", ...(returnTo !== "/skill-studio" ? { return_to: returnTo } : {}) })}`;
   function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant">>) { state.change({ ...formRef.current, ...next }); }
   async function upload(list: FileList | null) {
     if (!list?.length) return;
@@ -181,6 +198,7 @@ function FormEntryPage() {
           }}>重新加载服务器内容</Button><p className="text-xs text-muted-foreground">不重新加载时，可以继续查看、复制本页原文。</p>
         </div>}
       </div>}
+      {showDescribe ? <DescribeFirst disabled={disabled} onFill={fillFromText} onSkip={text => { if (text.trim()) update({ purpose: text }); setDescribing(false); }} /> : <>
       <Tabs value={workflow ? "workflow" : "ability"} onValueChange={mode => void state.switchMode(mode as "ability" | "workflow")}>
         <TabsList className="grid h-auto w-full grid-cols-2 sm:max-w-lg">
           <TabsTrigger value="ability" disabled={busy || disabled || uploading || pending.length > 0}>能力 · 做一件事</TabsTrigger>
@@ -198,6 +216,14 @@ function FormEntryPage() {
         <p className="flex-1 text-sm">步骤 {form.cards.steps.findIndex(s => s.step_id === c.step_id) + 1} 的新能力尚未返回。</p>
         <Button variant="outline" disabled={busy || disabled || dirty} onClick={() => router.push(workflowChildFormHref(state.draft!.form_draft_id, c.context_id, c.child_form_draft_id))}>继续创建这个能力</Button>
       </CardContent></Card>)}
+      {filled && !workflow && <div role="note" aria-label="整理结果" className="flex flex-wrap items-start justify-between gap-3 rounded-md border p-4 text-sm">
+        <div className="min-w-0 flex-1 space-y-1">
+          <p>{filled.fallback === "model_failed" ? "暂时没能自动整理，原文已放进“用途”，请手动分到各栏。"
+            : filled.fallback ? "没能自动分栏，原文已放进“用途”，请手动调整。" : `已按你的原话分到各栏，没有替你补写内容。${filled.empty.length ? `还没写到的栏目：${filled.empty.join("、")}。` : ""}`}</p>
+          {filled.multiStep && <p>你的描述像是要分几步做，可以改用流程模式。<a className="ml-1 underline" href={workflowHref}>改用流程模式</a></p>}
+        </div>
+        <Button variant="ghost" size="sm" onClick={() => setFilled(null)}>知道了</Button>
+      </div>}
       {!workflow && <Card><CardHeader><CardTitle className="text-base">处理什么</CardTitle><p className="text-sm text-muted-foreground">先选这次工作面对的材料，原文由你填写。</p></CardHeader>
         <CardContent className="space-y-4">
           <div role="radiogroup" aria-label="处理什么" className="grid min-w-0 gap-3 md:grid-cols-3">
@@ -305,6 +331,7 @@ function FormEntryPage() {
         {workflow && state.generated && !state.generationStale && <Button disabled={busy || disabled || dirty} onClick={() => router.push(workflowCardEditingHref(state.generated!.skill_id, state.generated!.version_id))}>打开已保存版本</Button>}
         {(!state.generated || state.generationStale) && <Button disabled={draftStepBlocked} onClick={() => void runDraftStep()}>{readyToGenerate ? "生成草稿" : "核对并准备草稿"}</Button>}
       </div>
+      </>}
     </Main>
     <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly authoringBindableOnly maxFiles={100} excludeFileIds={new Set(form.basis_file_ids)} onClose={() => setPickerOpen(false)}
       onConfirm={selection => {
@@ -317,7 +344,7 @@ function FormEntryPage() {
     }} />
     <ResumeFormsDialog open={resumeOpen} onClose={() => setResumeOpen(false)} onSelect={id => {
       if (dirty && !window.confirm("载入另一份表单会替换未保存的内容。确定继续？")) return;
-      setResumeOpen(false); void state.load(id);
+      setResumeOpen(false); setFilled(null); void state.load(id);
     }} />
     <Dialog open={previewPath !== null} onOpenChange={open => { if (!open) setPreviewPath(null); }}>
       <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-3xl">
