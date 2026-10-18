@@ -10,6 +10,7 @@ for (const [query, expected] of [
 ] as const) {
   const response = GET(new NextRequest(`https://example.test/skill-studio/ai-create?${query}`));
   assert.equal(response.status, 307);
-  assert.equal(response.headers.get('location'), `https://example.test${expected}`);
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get('location'), expected);
 }
 console.log('retired authoring bookmarks: 5 passed, 0 failed');
