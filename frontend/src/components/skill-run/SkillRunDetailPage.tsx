@@ -9,11 +9,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Database, FileText, Layers, RefreshCcw } from "lucide-react";
 import {
   type CaseProcessingPagesResponse,
-  type ChartQc0603RecognitionDetail,
   type SkillRunDetail,
   type SkillRunProgressEvent,
   getCaseProcessingPages,
-  getChartQc0603RecognitionDetail,
   getUnifiedSkillRunDetail,
   getUnifiedSkillRunProgress,
   getFeatureFlagsResult,
@@ -26,7 +24,6 @@ import { PlatformContextSection } from "@/components/review-detail/PlatformConte
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
 import { skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
-import { ChartQc0603ResultPanel } from "@/components/skill-run/ChartQc0603ResultPanel";
 import { RunExecutionLog } from "@/components/skill-run/RunExecutionLog";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
 import { RunArtifactDownload } from "./RunArtifactDownload";
@@ -101,19 +98,7 @@ function userFacingRuntimeText(value: string): string {
   });
 }
 
-function chartQc0603Result(detail: SkillRunDetail | null): Record<string, unknown> | null {
-  const analysis = detail?.analysis_result;
-  if (!analysis || typeof analysis !== "object" || Array.isArray(analysis)) {
-    return null;
-  }
-  const result = (analysis as Record<string, unknown>).chart_qc_0603_result;
-  if (!result || typeof result !== "object" || Array.isArray(result)) {
-    return null;
-  }
-  return result as Record<string, unknown>;
-}
 
-type RecognitionTab = "ocr" | "normalization" | "documents" | "facts";
 
 
 
@@ -461,7 +446,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
     const shouldPoll =
       detail &&
       !isTerminalSkillRunStatus(detail.status) &&
-      (detail.runner_scope === "general" || (detail.runner_scope === "case" && chartQc0603Result(detail)));
+      detail.runner_scope === "general";
     if (!shouldPoll) {
       return;
     }

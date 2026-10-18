@@ -81,13 +81,15 @@ export function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
   </div>;
 }
 
-export function TrialCompare({ version, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished }: {
+export function TrialCompare({ version: singleVersion, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished }: {
   version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
   stale: boolean;
   /** The page's own next step towards a fresh draft (check, then generate); an expired trial offers it in place. */
   regenerate: { ready: boolean; blocked: boolean; run: () => Promise<unknown> };
   previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void; onPublished?: (versionId: string) => Promise<void>;
 }) {
+  const documentEntry = form.processing === "document" ? singleVersion.document_batch_entry : undefined;
+  const version = documentEntry || singleVersion;
   const [input, setInput] = useState("");
   const [uploadedInput, setUploadedInput] = useState<Pick<LibraryFile, "file_id" | "original_name"> | null>(null);
   const [uploadingInput, setUploadingInput] = useState(false);
@@ -101,7 +103,7 @@ export function TrialCompare({ version, form, files, stale, regenerate, previewR
   const [error, setError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
-  const obsolete = stale || inputStale;
+  const obsolete = stale || inputStale || form.processing === "document" && !documentEntry;
   const active = uploadingInput || running || detail?.status === "running" || detail?.status === "queued";
   const current = useRef({ obsolete, disabled, form }); current.current = { obsolete, disabled, form };
   const runEpoch = useRef(0);
@@ -109,8 +111,8 @@ export function TrialCompare({ version, form, files, stale, regenerate, previewR
   const seenRun = useRef<string | null>(null);
   const record = useRef(recordPreview); record.current = recordPreview;
   const valid = !obsolete && !disabled && !active && !linking && trialCanPublish(detail, version);
-  const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : { input };
-  const inputFiles = form.processing === "encounter" || !inputFile ? [] : [inputFile];
+  const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : form.processing === "document" ? { notes: input } : { input };
+  const inputFiles = (form.processing === "encounter" || form.processing === "document") || !inputFile ? [] : [inputFile];
   const outputSamples = form.assets.filter(a => a.role === "output_sample");
 
   useEffect(() => {
@@ -159,15 +161,21 @@ export function TrialCompare({ version, form, files, stale, regenerate, previewR
   }, [version]);
   return <Card className="min-w-0" data-testid="authoring-trial"><CardHeader><CardTitle className="text-base">试跑与发布</CardTitle>
     <p className="text-sm text-muted-foreground">草稿已保存。使用实际输入试跑，对照结果后再发布。</p>
+    {form.processing === "document" && <div className="space-y-2 text-sm" aria-label="文档逐段入口">
+      <p>自动流程：切段 → 逐段 → 汇总。整理对象是依据资料中选定的所有文档，运行时只填写补充说明。</p>
+      {documentEntry ? <p>逐段入口已生成：<a className="underline" href={documentEntry.editor_url}>打开逐段入口</a>；下方试跑使用此入口。</p>
+        : <p role="alert">逐段入口暂不可用，请重新打开草稿后核对。</p>}
+      <p><a className="underline" href={singleVersion.editor_url}>查看单段技能</a>；发布时先核对并发布单段版本，再发布逐段入口。</p>
+    </div>}
     </CardHeader>
     <CardContent className="min-w-0 space-y-4">
       {obsolete && <p role="status" className="rounded-md border p-3 text-sm">{stale ? "草稿已过期，需重新生成后再试跑" : "试跑输入已改，结果已过期，请重新试跑"}</p>}
       {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
         {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onChange={value => changeInput(() => setEncounter(value))} />}
-        <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : "本次输入文字"}
+        <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
           <Textarea value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
-        {form.processing !== "encounter" && <label className="block space-y-2 text-sm">输入样例文件
+        {form.processing !== "encounter" && form.processing !== "document" && <label className="block space-y-2 text-sm">输入样例文件
           <select aria-label="输入样例文件" className="h-10 w-full min-w-0 rounded-md border bg-background px-3" value={inputFile}
             disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInputFile(event.target.value))}>
             <option value="">不使用文件</option>{uploadedInput && <option value={uploadedInput.file_id}>{uploadedInput.original_name}</option>}{form.assets.filter(a => a.role === "input_sample").map(a => <option key={a.file_id} value={a.file_id}>{files[a.file_id]?.original_name || "文件信息暂不可用"}</option>)}
@@ -189,7 +197,7 @@ export function TrialCompare({ version, form, files, stale, regenerate, previewR
               finally { setUploadingInput(false); }
             }} />
         </label>}
-        <TestRunner promptTemplate="" inputs={inputs} inputFiles={inputFiles} modelConfig={{ model: "", temperature: 0, max_tokens: 0 }}
+        <TestRunner runtimeMode={documentEntry ? "workflow" : "deep_agent"} promptTemplate="" inputs={inputs} inputFiles={inputFiles} modelConfig={{ model: "", temperature: 0, max_tokens: 0 }}
           skillId={version.skill_id} skillVersionId={version.version_id} savedVersionPreview hideControls autoRunToken={token}
           beforeRun={() => {
             if (current.current.obsolete) { setError("草稿已过期，试跑没有开始。请先重新生成。"); return false; }

@@ -169,17 +169,3 @@ class SectionAttemptPG(unittest.TestCase):
             self.assertIsNone(result['output_object']['completion']['reason'])
             trace=next(s for s in result['trace']['steps'] if s.get('tool')=='section_model_call')
             self.assertEqual(trace['results'][0]['error'],'section_anchor_not_bound')
-
-
-class SectionParentContracts(unittest.TestCase):
-    def test_incomplete_parent_preserves_output_and_uses_existing_failed_state(self):
-        table=dict(completion=dict(status='partial'),rows=[{'saved':True}])
-        result=dict(status='success',output_object=table,artifacts=[{'name':'saved.xlsx'}])
-        org.qualify_parent(result,table)
-        self.assertEqual(result['status'],'failed')
-        self.assertEqual(result['error_stage'],'document_sections_incomplete')
-        self.assertIs(result['output_object'],table)
-        self.assertTrue(result['artifacts'])
-        complete=dict(status='success')
-        org.qualify_parent(complete,dict(completion=dict(status='complete')))
-        self.assertEqual(complete['status'],'success')

@@ -113,6 +113,42 @@ def split_units(units, snapshot, *, target=3500, maximum=6000):
     return objects
 
 
+def original_unit_coverage(raw, units):
+    """Separate explicit projection policy exclusions from unread originals.
+
+    A table ID does not prove coverage of its backing blocks; those remain gaps
+    unless the activated projection maps them directly.
+    """
+    from app.services.document_retrieval_projection_service import EXCLUDED_BLOCK_ROLES
+    mapped = {loads_json(u.get('source_ref_json'), {}).get(k)
+              for u in units for k in ('block_id', 'table_id')}
+    missing, excluded = [], []
+    for unit in raw:
+        if unit['unit_id'] in mapped:
+            continue
+        role = str(unit.get('role_hint') or '').strip().lower()
+        if unit.get('unit_kind') == 'block' and role in EXCLUDED_BLOCK_ROLES:
+            excluded.append({**unit, 'reason': 'projection_policy_role_excluded:' + role})
+        else:
+            missing.append(unit)
+    return missing, excluded
+
+
+def attach_original_coverage(segments, missing, excluded):
+    """Locate missing units by physical page, rather than blaming segment one."""
+    for segment in segments:
+        segment['unmapped_units'] = []
+        segment['excluded_units'] = []
+    for key, units in (('unmapped_units', missing), ('excluded_units', excluded)):
+        for unit in units:
+            page = unit.get('page_no')
+            owner = min(segments, key=lambda s: min(abs(p - page) for p in s['pages'])
+                        if isinstance(page, int) and s['pages'] else 0)
+            owner[key].append({**deepcopy(unit), 'location_status': 'nearest_page_segment'})
+            if key == 'unmapped_units' and 'unmapped_original_units' not in owner['gaps']:
+                owner['gaps'].append('unmapped_original_units')
+
+
 def freeze_document(conn, *, run_id, user_id, skill_id, is_admin=False):
     from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
     from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, open_canonical_children
@@ -153,19 +189,28 @@ def freeze_document(conn, *, run_id, user_id, skill_id, is_admin=False):
             units.append(dict(**u,text=h['text'],gaps=gaps))
         # Every original block/table must either map to a projection window or
         # appear as a structural gap. Never silently claim projection=whole IR.
-        raw=fetch_all(conn,'''SELECT block_id AS unit_id FROM document_blocks WHERE parse_run_id=%s
-            UNION ALL SELECT table_id AS unit_id FROM document_tables WHERE parse_run_id=%s''',(exact.active_parse_run_id,exact.active_parse_run_id))
-        mapped={loads_json(u.get('source_ref_json'),{}).get(k) for u in units for k in ('block_id','table_id')}
-        missing=[r['unit_id'] for r in raw if r['unit_id'] not in mapped]
+        raw=fetch_all(conn,'''SELECT block_id AS unit_id,'block' AS unit_kind,page_no,role_hint FROM document_blocks WHERE parse_run_id=%s
+            UNION ALL SELECT table_id AS unit_id,'table' AS unit_kind,page_no,NULL AS role_hint FROM document_tables WHERE parse_run_id=%s''',(exact.active_parse_run_id,exact.active_parse_run_id))
+        missing,excluded=original_unit_coverage(raw,units)
         snapshot=identity(conn,exact)
-        snapshot['unmapped_units']=missing
+        snapshot['unmapped_units']=[u['unit_id'] for u in missing]
         segments=split_units(units,snapshot)
         if not segments: raise ValueError('document_section_no_readable_units')
-        if missing: segments[0]['gaps'].append('unmapped_original_units')
+        attach_original_coverage(segments,missing,excluded)
+        for segment in segments:
+            segment['document_name'] = (hits[0].get('doc_title') if hits else None) or exact.doc_id
         objects.extend(segments)
     if len(objects)>50: raise ValueError('document_section_object_limit')
     for i,o in enumerate(objects): o['item_index']=i
     return objects
+
+
+def columns_from_text(text):
+    """One explicit column declaration; reject ambiguous or malformed lists."""
+    matches = re.findall(r'(?:栏目|列名|表头)\s*[：:]\s*([^。；;\n]+)', text)
+    lists = [re.split(r'[、，,|｜]', value.strip().strip('[]【】')) for value in matches]
+    columns = [c.strip() for c in lists[0]] if len(lists) == 1 else None
+    return declared_columns({'authoring_meta_json': {'document_batch_intent': {'columns': columns}}})
 
 
 def declared_columns(version):
@@ -255,11 +300,15 @@ def capture_diagnostics(ctx, conn, child_run_id):
     ctx.user_table_child.update(run_id=child_run_id,status=row.get('status'),cost=cost,trace=steps)
 
 
-def qualify_parent(result, table):
-    """An exported partial workbook is recoverable output, not task success."""
-    if table.get('completion',{}).get('status')!='complete':
-        result.update(status='failed',error_stage='document_sections_incomplete',
-            error='部分段未完成或存在结构缺口；已保存结果保留，可继续整理。')
+def finalize_parent(result, table):
+    """Project preserved rows and coverage without overriding execution status."""
+    from app.services.common_result_exit_service import inherit_floors
+    inherit_floors(result, [table['evidence_floor']])
+    result['trace']['evidence_floor']['needs_manual'] |= table['evidence_floor']['needs_manual']
+    table['batch_status'] = ('all_succeeded' if table['completion']['status'] == 'complete'
+                             else 'completed_with_failures')
+    result['output_object'] = table
+    result['output'] = json.dumps(table, ensure_ascii=False)
     return result
 
 
@@ -519,7 +568,12 @@ def merge_results(objects, values, *, frozen_columns=None):
         reason=completion.get('reason') or value.get('safe_reason') or value.get('error_code')
         if columns is None and table: columns=table['columns']
         if table and columns!=table['columns']: state='partial';reason='column_mismatch'
-        sections.append(dict(item_key=item['item_key'],pages=item['pages'],section_path=item['section_path'],
+        sections.append(dict(item_key=item['item_key'],section_index=i+1,pages=item['pages'],section_path=item['section_path'],
+            document_id=item.get('identity',{}).get('exact',{}).get('doc_id'), document_name=item.get('document_name'),
+            needs_manual=state not in ('complete','no_entries_declared') or bool(item['gaps']),
+            notice=('本段未完成或有未覆盖原文，需人工核对：'+str(reason or ','.join(item['gaps'])))
+                if state not in ('complete','no_entries_declared') or item['gaps'] else '',
+            excluded_units=deepcopy(item.get('excluded_units',[])),
             status=state,reason=reason,row_count=len(table.get('rows',[])),child_run_id=result.get('child_run_id'),
             attempt=value.get('attempt'),gaps=item['gaps'],gap_units=structure_gap_units(item),
             cost=value.get('child_run',{}).get('cost'),repair_of=table.get('section',{}).get('repair_of'),
@@ -573,9 +627,12 @@ def structure_gap_units(item):
     gaps=[dict(unit_id=p.get('unit_id'),chunk_id=p['chunk_id'],page_no=p['page_no'],
         start=p['start'],end=p['end'],reasons=deepcopy(p['gaps']))
         for p in item.get('primary',[]) if p.get('gaps')]
-    gaps.extend(dict(unit_id=unit,chunk_id=None,page_no=None,start=None,end=None,
-        reasons=['unmapped_original_units']) for unit in item.get('identity',{}).get('unmapped_units',[])
-        if 'unmapped_original_units' in item['gaps'])
+    if 'unmapped_original_units' in item['gaps']:
+        units=item.get('unmapped_units')
+        if units is None:  # Already frozen ledgers predate per-segment locations.
+            units=[dict(unit_id=u) for u in item.get('identity',{}).get('unmapped_units',[])]
+        gaps.extend(dict(unit_id=u['unit_id'],chunk_id=None,page_no=u.get('page_no'),start=None,end=None,
+            reasons=['unmapped_original_units']) for u in units)
     return gaps
 
 
@@ -662,34 +719,71 @@ def linked_child(conn, *, parent_skill_id, skill_id, version_id, user_id, is_adm
     return row
 
 
-def materialize_wrapper(conn, *, child, draft, user_id, is_admin):
+def _bindable_resources(conn, resources):
+    """A revise inherits bindings as doc-only projections; binding needs the file."""
+    out=[]
+    for resource in deepcopy(resources or []):
+        if not resource.get('file_id') and resource.get('doc_id'):
+            row=fetch_one(conn,'SELECT source_file_id FROM kb_documents WHERE doc_id=%s',(resource['doc_id'],))
+            resource['file_id']=(row or {}).get('source_file_id') or ''
+        out.append(resource)
+    return out
+
+
+def materialize_wrapper(conn, *, child, draft, user_id, is_admin, base=None):
+    """Derive the section entry for this exact child version.
+
+    A revise of the child gives the entry the base already derived a new
+    Version (same Skill) instead of another entry Skill in the library.
+    """
     from app.services.general_authoring_service import _create_skill_record, _freeze_v2_definition, _v2_version_payload, _editor_contract
     from app.services.skill_service import create_skill_version
     row=fetch_one(conn,'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(child['version_id'],))
     meta=loads_json((row or {}).get('authoring_meta_json'),{})
     intent=meta.get('document_batch_intent')
     if not intent: return child
-    if intent.get('entry'): return intent['entry']
+    def project(entry):
+        if (draft.get('form_source') or {}).get('processing') == 'document':
+            # The single-section skill reopens in the form; its derived
+            # section entry carries its own workflow canvas contract.
+            return {**child, **_editor_contract('skill',child['skill_id'],child['version_id'],is_admin=is_admin),
+                    'document_batch_entry': entry}
+        return entry
+    entry=intent.get('entry')
+    # A revise may carry the baseline's intent; its entry binds the old child.
+    if entry and intent.get('child_version_id',child['version_id'])==child['version_id']: return project(entry)
     wrapper=dict(draft_id=draft['draft_id']+'_sections', request_id=draft['request_id'],object_type='workflow',
         display_name='绑定资料分段整理',description='按章节或页段独立调用同一整理版本，汇总依据与逐段完成清单，导出Excel。',
         workflow_spec=dict(format='general_workflow_v2',workflow_definition=definition(child['skill_id'],child['version_id'])),
-        resources=deepcopy(draft.get('resources') or []),environment_requirements=[],authoring_model={})
-    parent_id=_create_skill_record(conn,draft=wrapper,user_id=user_id,skill_kind='workflow')
+        resources=_bindable_resources(conn,draft.get('resources')),environment_requirements=[],authoring_model={})
+    parent_id=intent.get('parent_skill_id') or _base_entry_skill(conn,child=child,base=base)
+    if not parent_id:
+        parent_id=_create_skill_record(conn,draft=wrapper,user_id=user_id,skill_kind='workflow')
+    parent=fetch_one(conn,'SELECT skill_id,visibility_scope,owner_user_id,updated_by FROM skills WHERE skill_id=%s',(parent_id,))
+    if not parent: raise ValueError('document_section_entry_missing')
     # The persisted relation precedes compilation. A request-supplied flag does
     # not open arbitrary draft dependencies or publish either side.
     intent['parent_skill_id']=parent_id
     execute(conn,'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',(dumps_json(meta),child['version_id']))
-    frozen=_freeze_v2_definition(conn,parent_skill={'skill_id':parent_id},definition=wrapper['workflow_spec']['workflow_definition'],user_id=user_id,is_admin=is_admin)
-    version_id=create_skill_version(conn,parent_id,_v2_version_payload(wrapper,label='authoring-draft-v1',frozen=frozen),caller_is_admin=is_admin,caller_user_id=user_id)
+    frozen=_freeze_v2_definition(conn,parent_skill=dict(parent),definition=wrapper['workflow_spec']['workflow_definition'],user_id=user_id,is_admin=is_admin)
+    label='authoring-revise' if entry or base else 'authoring-draft-v1'
+    version_id=create_skill_version(conn,parent_id,_v2_version_payload(wrapper,label=label,frozen=frozen),caller_is_admin=is_admin,caller_user_id=user_id)
     execute(conn,"UPDATE skill_versions SET compiled_dsl_json=%s,validation_result='pass',validation_messages_json='[]',is_published=0 WHERE skill_version_id=%s",(dumps_json(frozen),version_id))
     # Reference bindings are inherited through the exact child by the existing
     # publish owner; draft trial needs the same authorized binding set now.
     from app.services.general_authoring_service import _bind_resources
     _bind_resources(conn,skill_id=parent_id,draft=wrapper,user_id=user_id,is_admin=is_admin)
     entry=dict(skill_id=parent_id,version_id=version_id,**_editor_contract('workflow',parent_id,version_id,'general_workflow_v2',is_admin=is_admin))
-    intent['entry']=entry
+    intent.update(entry=entry,child_version_id=child['version_id'])
     execute(conn,'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',(dumps_json(meta),child['version_id']))
-    return entry
+    return project(entry)
+
+
+def _base_entry_skill(conn, *, child, base):
+    """The entry Skill the revised baseline version already derived, if any."""
+    if not base or str(base.get('skill_id') or '')!=str(child['skill_id']) or not base.get('version_id'): return None
+    row=fetch_one(conn,'SELECT authoring_meta_json FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',(child['skill_id'],base['version_id']))
+    return (loads_json((row or {}).get('authoring_meta_json'),{}) or {}).get('document_batch_intent',{}).get('parent_skill_id')
 
 
 def assert_published_child(conn, graph):
@@ -709,7 +803,15 @@ def read_access(conn, run_id, user_id):
     if row['user_id']!=user_id and actor.role!='admin': return True,'DOCUMENT_SECTION_ACCESS_DENIED'
     try:
         objects=freeze_document(conn,run_id=run_id,user_id=user_id,skill_id=row['skill_id'],is_admin=actor.role=='admin')
-        if digest(objects)!=marker['material_hash']: raise SectionIdentityError('document_section_identity_drift')
+        from app.services import workflow_v2_iteration_store as store
+        frozen=[loads_json(r['frozen_input_json'],{}) for r in store.items(conn,run_id)]
+        # Read existing results against their own frozen bytes, not today's split
+        # annotations. Canonical identity includes IR, projection and annotation
+        # hashes; live freeze above still enforces current bindings and ACL.
+        def sources(items):
+            return {digest({k:v for k,v in item['identity'].items() if k!='unmapped_units'}) for item in items}
+        if (not frozen or digest(frozen)!=marker['material_hash'] or sources(frozen)!=sources(objects)):
+            raise SectionIdentityError('document_section_identity_drift')
     except ValueError:
         return True,'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE'
     return True,None

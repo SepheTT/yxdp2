@@ -58,10 +58,10 @@ class CallSkillContracts(TestCase):
 
     def test_compile_and_strict_admission(self):
         graph = table.definition('保留用户要求', reviewer=REVIEWER)
-        self.assertEqual(graph['nodes'][2]['config']['max_concurrency'], 3)
+        self.assertEqual(graph['nodes'][2]['config']['max_concurrency'], 6)
         self.assertTrue(table.qualified_definition(graph))
         self.assertEqual(validate_general_workflow_v2_definition(workflow_definition=graph)[0], 'pass')
-        for concurrency in (1, 2, 3, 4):
+        for concurrency in range(1, 9):
             graph['nodes'][2]['config']['max_concurrency'] = concurrency
             self.assertTrue(table.qualified_definition(graph))
         for kind in ('output', 'refs', 'extra', 'scope', 'concurrency', 'mode'):
@@ -70,7 +70,7 @@ class CallSkillContracts(TestCase):
             if kind == 'refs': body['nodes'][1]['config']['input_mapping']['input']['path'] = ['rows']
             if kind == 'extra': body['nodes'].append(deepcopy(body['nodes'][0]))
             if kind == 'scope': body['nodes'][2]['config']['prescription_ref']['scope'] = 'node'
-            if kind == 'concurrency': bad['nodes'][2]['config']['max_concurrency'] = 5
+            if kind == 'concurrency': bad['nodes'][2]['config']['max_concurrency'] = 9
             if kind == 'mode': body['nodes'][2]['config']['review_mode'] = 'arbitrary'
             self.assertFalse(table.qualified_definition(bad), kind)
             self.assertNotEqual(validate_general_workflow_v2_definition(workflow_definition=bad)[0], 'pass', kind)
