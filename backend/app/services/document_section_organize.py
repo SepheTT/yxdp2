@@ -62,6 +62,35 @@ def identity(conn, exact):
     return dict(exact=asdict(exact), **row)
 
 
+def document_display_name(conn, doc_id):
+    row = fetch_one(conn, '''SELECT d.doc_title,f.original_name FROM kb_documents d
+        LEFT JOIN files f ON f.file_id=d.source_file_id WHERE d.doc_id=%s''', (doc_id,)) or {}
+    title = str(row.get('doc_title') or '').strip()
+    return (title if title and title != doc_id else str(row.get('original_name') or '').strip()) or doc_id
+
+
+def source_excerpt(text):
+    text = re.sub(r'\s+', ' ', str(text or '')).strip()
+    return text[:80] + ('…' if len(text) > 80 else '')
+
+
+def attach_gap_excerpts(conn, parse_run_id, units):
+    """Use the exact verified IR, including originals absent from retrieval."""
+    if not units:
+        return
+    from app.services.document_ir_repository_service import load_document_ir_view
+    ir = load_document_ir_view(conn, parse_run_id)['document_ir']
+    blocks = {b['block_id']: b for b in ir.get('blocks', [])}
+    for unit in units:
+        if unit['unit_kind'] == 'block':
+            text = blocks.get(unit['unit_id'], {}).get('text')
+        else:
+            cells = sorted((c for c in ir.get('table_cells', []) if c['table_id'] == unit['unit_id']),
+                key=lambda c: (c.get('row_index', 0), c.get('column_index', 0)))
+            text = ' '.join(str(c.get('text') or '') for c in cells)
+        unit['excerpt'] = source_excerpt(text)
+
+
 def split_units(units, snapshot, *, target=3500, maximum=6000):
     """Disjoint primary windows, bounded neighboring context, stable identity.
 
@@ -76,7 +105,8 @@ def split_units(units, snapshot, *, target=3500, maximum=6000):
             pieces.append(dict(chunk_id=u['kb_chunk_id'], unit_id=u.get('source_unit_id'),
                 start=start, end=min(len(text),start+maximum), page_no=u['page_no'], order=index,
                 section_path=loads_json(u.get('section_path_json'), []),
-                gaps=list(u.get('gaps') or []),group_id=u.get('group_id')))
+                gaps=list(u.get('gaps') or []),group_id=u.get('group_id'),
+                excerpt=source_excerpt(text[start:min(len(text),start+maximum)])))
     groups, current, size = [], [], 0
     for piece_index,p in enumerate(pieces):
         prior = current[-1] if current else None
@@ -192,13 +222,15 @@ def freeze_document(conn, *, run_id, user_id, skill_id, is_admin=False):
         raw=fetch_all(conn,'''SELECT block_id AS unit_id,'block' AS unit_kind,page_no,role_hint FROM document_blocks WHERE parse_run_id=%s
             UNION ALL SELECT table_id AS unit_id,'table' AS unit_kind,page_no,NULL AS role_hint FROM document_tables WHERE parse_run_id=%s''',(exact.active_parse_run_id,exact.active_parse_run_id))
         missing,excluded=original_unit_coverage(raw,units)
+        attach_gap_excerpts(conn,exact.active_parse_run_id,missing)
         snapshot=identity(conn,exact)
         snapshot['unmapped_units']=[u['unit_id'] for u in missing]
         segments=split_units(units,snapshot)
         if not segments: raise ValueError('document_section_no_readable_units')
         attach_original_coverage(segments,missing,excluded)
+        name = document_display_name(conn, exact.doc_id)
         for segment in segments:
-            segment['document_name'] = (hits[0].get('doc_title') if hits else None) or exact.doc_id
+            segment['document_name'] = name
         objects.extend(segments)
     if len(objects)>50: raise ValueError('document_section_object_limit')
     for i,o in enumerate(objects): o['item_index']=i
@@ -568,6 +600,14 @@ def merge_results(objects, values, *, frozen_columns=None):
         reason=completion.get('reason') or value.get('safe_reason') or value.get('error_code')
         if columns is None and table: columns=table['columns']
         if table and columns!=table['columns']: state='partial';reason='column_mismatch'
+        section = table.get('section') or {}
+        no_entries_reason = section.get('no_entries_reason')
+        no_entries = (state == 'no_entries_declared' or reason == 'structure_gap') and not table.get('rows') and isinstance(no_entries_reason, str) and bool(no_entries_reason.strip()) and (
+            section.get('checked_ranges') == item.get('primary') or
+            section.get('checked_ranges') == [dict(range_index=j) for j in range(len(item.get('primary', [])))])
+        gap_units = deepcopy(section.get('gap_units', structure_gap_units(item)))
+        if not table:
+            gap_units.extend(unread_gap_units(item, []))
         sections.append(dict(item_key=item['item_key'],section_index=i+1,pages=item['pages'],section_path=item['section_path'],
             document_id=item.get('identity',{}).get('exact',{}).get('doc_id'), document_name=item.get('document_name'),
             needs_manual=state not in ('complete','no_entries_declared') or bool(item['gaps']),
@@ -575,7 +615,8 @@ def merge_results(objects, values, *, frozen_columns=None):
                 if state not in ('complete','no_entries_declared') or item['gaps'] else '',
             excluded_units=deepcopy(item.get('excluded_units',[])),
             status=state,reason=reason,row_count=len(table.get('rows',[])),child_run_id=result.get('child_run_id'),
-            attempt=value.get('attempt'),gaps=item['gaps'],gap_units=structure_gap_units(item),
+            entry_status='no_entries_declared' if no_entries else None,no_entries_reason=no_entries_reason,
+            attempt=value.get('attempt'),gaps=item['gaps'],gap_units=gap_units,
             cost=value.get('child_run',{}).get('cost'),repair_of=table.get('section',{}).get('repair_of'),
             supplemental_deliveries=table.get('section',{}).get('supplemental_deliveries',[])))
         child_findings = deepcopy(result.get('evidence_floor', {}).get('findings', []))
@@ -588,6 +629,9 @@ def merge_results(objects, values, *, frozen_columns=None):
             finding = child_findings[row_index] if row_index < len(child_findings) else None
             records.append(dict(row=row, finding=finding, item=item, origin=origin, index=i, row_index=row_index))
     rows, findings, duplicates = _merge_source_rows(records, objects)
+    names = {o.get('identity', {}).get('exact', {}).get('doc_id'): o.get('document_name') for o in objects}
+    for row in rows:
+        present_row_sources(row, names)
     findings.extend(extra_findings)
     complete=all(s['status'] in ('complete','no_entries_declared') and not s['gaps'] for s in sections)
     needs_manual=not complete or any(r['status']=='需人工' for r in rows) or any(f.get('gap_reasons') for f in findings)
@@ -597,6 +641,27 @@ def merge_results(objects, values, *, frozen_columns=None):
             row_count=len(rows),last_basis_page_no=max(pages,default=None),
             notice='逐段交付完成；条目穷尽性仍须原文对照。' if complete else '部分段未完成或存在结构缺口，需人工。'),
         evidence_floor=dict(schema_version='evidence_floor/v1',findings=findings,needs_manual=needs_manual))
+
+
+def present_row_sources(row, names):
+    """Remove only an attested trailing location; leave judgement and quotes intact."""
+    locations = set()
+    for basis in row['basis']:
+        name = names.get(basis.get('document_id')) or basis.get('document_name') or basis.get('document_id')
+        if name:
+            locations.add((name, str(basis.get('page_no'))))
+            # The old title can still occur in model-authored cells.
+            locations.add((basis.get('document_name'), str(basis.get('page_no'))))
+            basis['document_name'] = name
+    for column, value in row['cells'].items():
+        if not isinstance(value, str):
+            continue
+        if column == '来源文档' and value in names and names[value]:
+            row['cells'][column] = names[value]
+            continue
+        match = re.search(r'\s*[（(]《([^》]+)》\s*第\s*([0-9]+)\s*页[）)]\s*$', value)
+        if match and (match[1], match[2]) in locations and value[:match.start()].strip():
+            row['cells'][column] = value[:match.start()].rstrip()
 
 
 def merge(ctx):
@@ -625,14 +690,30 @@ def merge(ctx):
 def structure_gap_units(item):
     """Describe known structural uncertainty without inventing source text."""
     gaps=[dict(unit_id=p.get('unit_id'),chunk_id=p['chunk_id'],page_no=p['page_no'],
-        start=p['start'],end=p['end'],reasons=deepcopy(p['gaps']))
+        start=p['start'],end=p['end'],excerpt=p.get('excerpt', ''),reasons=deepcopy(p['gaps']))
         for p in item.get('primary',[]) if p.get('gaps')]
     if 'unmapped_original_units' in item['gaps']:
         units=item.get('unmapped_units')
         if units is None:  # Already frozen ledgers predate per-segment locations.
             units=[dict(unit_id=u) for u in item.get('identity',{}).get('unmapped_units',[])]
-        gaps.extend(dict(unit_id=u['unit_id'],chunk_id=None,page_no=u.get('page_no'),start=None,end=None,
+        gaps.extend(dict(unit_id=u['unit_id'],chunk_id=None,page_no=u.get('page_no'),start=None,end=None,excerpt=u.get('excerpt', ''),
             reasons=['unmapped_original_units']) for u in units)
+    return gaps
+
+
+def unread_gap_units(item, sources):
+    gaps = []
+    for primary in item.get('primary', []):
+        cursor = primary['start']
+        windows = sorted(s.get('delivery_window') or [0, len(s.get('excerpt', ''))]
+            for s in sources if s.get('chunk_id') == primary['chunk_id'])
+        for start, end in windows + [[primary['end'], primary['end']]]:
+            start, end = min(start, primary['end']), min(end, primary['end'])
+            if start > cursor:
+                gaps.append(dict(unit_id=primary.get('unit_id'), chunk_id=primary['chunk_id'],
+                    page_no=primary.get('page_no'), start=cursor, end=start,
+                    excerpt=primary.get('excerpt', ''), reasons=['unread_source']))
+            cursor = max(cursor, end)
     return gaps
 
 
@@ -640,12 +721,8 @@ def finish_section(table, floor, *, item, sources, reading_progress, reason=None
     """Delivery completeness and the model's no-entry declaration are separate."""
     primary_progress=[p for p in reading_progress if p.get('primary') and p.get('item_key')==item['item_key']]
     if not primary_progress or not all(p['complete'] for p in primary_progress): reason=reason or 'unread_source'
-    for p in item['primary']:
-        windows=sorted((s.get('delivery_window') or [0,len(s.get('excerpt',''))]) for s in sources if s.get('chunk_id')==p['chunk_id'])
-        cursor=p['start']
-        for start,end in windows:
-            if start<=cursor: cursor=max(cursor,end)
-        if cursor<p['end']: reason=reason or 'unread_source'
+    unread = unread_gap_units(item, sources)
+    if unread: reason=reason or 'unread_source'
     if item['gaps']: reason=reason or 'structure_gap'
     if any(p.get('reason')=='boundary_pending' for p in reading_progress): reason=reason or 'boundary_pending'
     no_entries=not table['rows']
@@ -692,7 +769,7 @@ def finish_section(table, floor, *, item, sources, reading_progress, reason=None
     floor['findings']=[finding for _,finding in pairs]
     table['section']=dict(item_key=item['item_key'],identity=item['identity'],primary=item['primary'],
         supplemental=item['supplemental'],no_entries_reason=no_entries_reason,checked_ranges=checked_ranges,
-        gap_units=structure_gap_units(item),
+        gap_units=structure_gap_units(item)+unread,
         repair_of=item.get('repair_of'),repair_key=item.get('repair_key'),
         supplemental_deliveries=[dict(source_ref=s['source_ref'],chunk_id=s.get('chunk_id'),
             delivery_window=s.get('delivery_window')) for s in sources if not any(

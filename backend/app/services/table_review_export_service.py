@@ -48,14 +48,25 @@ def structured_workbook_bytes(table):
             completion['row_count'], completion['last_basis_page_no'], completion['notice']])
     if table.get('sections'):
         segments=book.create_sheet('逐段完成')
-        append_row(segments,['来源段','章节','页段','状态','行数','原因与缺口','子运行','尝试','修复原子运行','补读交付','按投影策略排除的单元'])
+        append_row(segments,['来源段','章节','页段','状态','行数','原因与缺口','子运行','尝试','修复原子运行','补读交付','按投影策略排除的单元','来源文档'])
         for segment in table['sections']:
+            labels = {'complete': '有行完成', 'no_entries_declared': '无条目（模型声明）',
+                'partial': '部分完成', 'failed': '失败', 'pending': '待处理', 'running': '处理中'}
+            state = labels.get(segment['status'], segment['status'])
+            if segment.get('entry_status') == 'no_entries_declared' and segment['status'] != 'no_entries_declared':
+                state = '无条目（可读范围；模型声明）'
+            if segment.get('needs_manual'):
+                state += '；需人工核对'
+            gaps = '\n'.join(f"{u.get('unit_id') or u.get('chunk_id') or '未知单元'}（第{u.get('page_no') or '?'}页）："
+                + (u.get('excerpt') or '原文片段不可用，须打开原文核对') for u in segment.get('gap_units', []))
             append_row(segments,[f"第{segment.get('section_index', '?')}段 · {segment.get('document_name') or segment.get('document_id') or ''} · {segment['item_key']}",' / '.join(segment['section_path']),str(segment['pages']),
-                ('需人工' if segment.get('needs_manual') else segment['status']),segment['row_count'],str(segment.get('notice') or segment.get('reason') or '')+' '+','.join(segment['gaps'])
-                + ('；需人工核对单元：'+json.dumps(segment['gap_units'],ensure_ascii=False) if segment.get('gap_units') else ''),
+                state,segment['row_count'],str(segment.get('notice') or segment.get('reason') or '')+' '+','.join(segment['gaps'])
+                + ('；无条目说明：'+segment['no_entries_reason'] if segment.get('no_entries_reason') else '')
+                + ('；需人工核对单元：\n'+gaps if gaps else ''),
                 segment.get('child_run_id'),segment.get('attempt'),(segment.get('repair_of') or {}).get('child_run_id'),
                 json.dumps(segment.get('supplemental_deliveries',[]),ensure_ascii=False),
-                json.dumps(segment.get('excluded_units',[]),ensure_ascii=False)])
+                json.dumps(segment.get('excluded_units',[]),ensure_ascii=False),
+                segment.get('document_name') or segment.get('document_id') or ''])
     if table.get('reading_progress'):
         coverage = book.create_sheet('阅读范围')
         append_row(coverage, ['资料', '起始页', '最后交付页', '下一页', '阅读状态'])
