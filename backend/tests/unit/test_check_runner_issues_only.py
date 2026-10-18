@@ -272,7 +272,35 @@ class IssuesContractReportTests(unittest.TestCase):
         self.assertEqual([c['status'] for c in summary['items']], ['not_checked'])
         self.assertEqual([c['code'] for c in report.visible_cells(value)], ['not_checked'])
         self.assertIn('部分检查未完成', report.chat_text(value))
-        self.assertIn('其余 0 项未见问题', report.chat_text(value))
+        self.assertNotIn('项未见问题', report.chat_text(value))
+
+    def test_counted_only_cells_follow_the_display_policy_not_the_execution_scope(self):
+        from app.services.check_runner.model import Cell
+        from app.services.user_table_review_export_service import render_check_runner_workbook
+        value = sample(); value.pop('result_scope', None)
+        value['checks'].append(dict(check_id='c2', label='合成问题', scope_id='s1'))
+        value['cells'][0]['explanation'] = '合成通过说明'
+        value['cells'].append(dict(value['cells'][0], check_id='c2', code='issue', code_label='问题提示', explanation='存在合成问题'))
+        cs = [Cell(c['check_id'], c['target_id'], c['code']) for c in value['cells']]
+        value['completion'] = ledger.completion(cs, value['coverage']); value['verdict'] = ledger.group_verdict(cs)
+        report.validate_report(value, binding=value['binding'])
+        for scope in (None, 'all'):
+            value['result_scope'] = scope
+            p = {'items': [item(0, value=value)]}
+            self.assertEqual(report.table_summary(p)['clear_count'], 1)
+            self.assertIn('其余 1 项未见问题', report.chat_text(value))
+            saved = str([list(s.values) for s in load_workbook(BytesIO(render_check_runner_workbook(p)))])
+            self.assertIn('其余 1 项未见问题', saved)
+            self.assertIn('存在合成问题', saved)
+            self.assertNotIn('合成通过说明', saved)
+        value['display'] = {'shown': ['issue', 'manual_required', 'not_checked', 'no_concern'],
+                            'counts': ['not_applicable', 'out_of_scope']}
+        p = {'items': [item(0, value=value)]}
+        self.assertEqual(report.table_summary(p)['clear_count'], 0)
+        self.assertNotIn('项未见问题', report.chat_text(value))
+        saved = str([list(s.values) for s in load_workbook(BytesIO(render_check_runner_workbook(p)))])
+        self.assertNotIn('其余', saved)
+        self.assertIn('合成通过说明', saved)
 
 
 def output_samples():

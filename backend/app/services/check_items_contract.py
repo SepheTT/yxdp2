@@ -374,8 +374,10 @@ def render(report):
         usage=report['object_scope'].get('call_usage')
         if usage:
             lines.append(f"范围调用 {usage['http_attempts']} 次（真实审计）")
-        excluded = report['object_scope']['excluded_objects']
-        lines.append(f"范围外对象 {excluded} 个（已核范围，未执行后续检查，待药师核对）")
+        # One count line; names stay so the pharmacist can verify what was excluded.
+        excluded = [d for d in report['object_scope']['decisions'] if d['decision'] == 'out_of_scope']
+        names = [d['items'][0]['object_name'] if d.get('items') else d['object_id'] for d in excluded]
+        lines.append(f"范围外对象 {len(excluded)} 个（已核范围，未执行后续检查，待药师核对）" + ('：' + '、'.join(names) if names else ''))
     from app.services.result_display import partition_items
     shown, counts = partition_items(report['items'], report.get('display'))
     lines.append(' · '.join(f'{LABELS.get(k,k)} {v} 项' for k,v in counts.items()))

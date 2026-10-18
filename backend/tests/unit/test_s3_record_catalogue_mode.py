@@ -319,12 +319,12 @@ class OutOfScopeCountOnlyTests(unittest.TestCase):
         report = dict(record_evidence_status='verified', facts=[], issues=[], unreferenced_issue_count=0,
             gaps=[], ledger_status='complete', ledger=ledger)
         text = gate.render_report(report)
-        lines = [line for line in text.split('\n\n') if line.startswith('不适用（溶媒/造影剂等）')]
-        self.assertEqual(len(lines), 1)
-        self.assertTrue(lines[0].startswith('不适用（溶媒/造影剂等）47 项：'))
-        self.assertTrue(all(f'合成溶媒{i}' in lines[0] for i in range(47)))
-        self.assertNotIn('合成溶媒0：不适用', text)
-        self.assertIn('合成药：未见可疑', text)
+        # Display policy: not-applicable and no-concern rows are counted on one line, never listed.
+        lines = [line for line in text.split('\n\n') if '不适用' in line]
+        self.assertEqual(lines, ['不适用 47 项 · 未见可疑 1 项'])
+        self.assertNotIn('合成溶媒', text)
+        self.assertNotIn('合成药：', text)
+        self.assertEqual(len(report['ledger']), 48)  # the ledger itself keeps every row
 
 
 if __name__ == '__main__':

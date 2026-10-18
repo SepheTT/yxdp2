@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field, model_validator
 Status = Literal['issue', 'manual_required', 'not_checked', 'no_concern', 'not_applicable', 'out_of_scope']
 DEFAULT_SHOWN = ('issue', 'manual_required', 'not_checked')
 DEFAULT_COUNTS = ('no_concern', 'not_applicable', 'out_of_scope')
+STATUS_LABELS = dict(issue='有问题', manual_required='需人工', not_checked='没查成', no_concern='未见可疑',
+                     not_applicable='不适用', out_of_scope='范围外')
 
 
 class ResultDisplay(BaseModel):

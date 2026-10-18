@@ -106,7 +106,6 @@ def table_summary(projection):
     pair_counts = dict.fromkeys(PAIR_STATUS, 0)
     details, cells, sources = [], [], []
     zero = unresolved = technical = cleared = 0
-    issues_mode = False
     missing = manual = total = 0
     for item in projection['items']:
         value = (item.get('result') or {}).get('check_runner_report') or {}
@@ -142,7 +141,6 @@ def table_summary(projection):
             zero += 1
         checks = {c['check_id']: c['label'] for c in value['checks']}
         cleared += clear_count(value)
-        issues_mode = issues_mode or value.get('result_scope') == 'issues'
         for cell in value.get('cells', []):
             total += 1
             counts[cell['code']] += 1
@@ -169,7 +167,8 @@ def table_summary(projection):
     return dict(rows=rows, row_details=details, pending_scope=pending, zero_cell_objects=zero,
         cells=dict(expected=total, judged=judged, manual_required=manual,
                    not_checked=missing, technical_incomplete=technical, counts=counts),
-        items=cells, **({'clear_count': cleared} if issues_mode else {}), source_unresolved=unresolved,
+        # Counted-only cells under the display policy, whatever the execution scope.
+        items=cells, clear_count=cleared, source_unresolved=unresolved,
         pairs=dict(total=sum(pair_counts.values()), counts=pair_counts, sources=sources),
         status='partial' if gaps and total else 'not_completed' if gaps else 'complete')
 
@@ -356,7 +355,8 @@ def chat_text(value, limit=2000):
     if counts:
         head += f"（共 {len(cells)} 项：" + '，'.join(f'{k} {n} 项' for k, n in counts.items()) + '）'
     lines = [head]
-    if value.get('result_scope') == 'issues':
+    # Counted-only items still get their count, whatever the execution scope.
+    if clear_count(value):
         lines.append(f'其余 {clear_count(value)} 项未见问题')
     if (value.get('completion') or {}).get('technical_incomplete'):
         lines.append('部分检查未完成，请核对核查清单。')

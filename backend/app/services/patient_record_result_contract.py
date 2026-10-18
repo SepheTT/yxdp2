@@ -601,9 +601,9 @@ def render_report(report):
         lines.append('台账不适用（N/A）')
     for entry in report.get('ledger_missing_entries', []):
         lines.append(f"【缺失台账】{entry['name']}（{entry['entry_id']}）")
-    from app.services.result_display import partition_items
+    from app.services.result_display import STATUS_LABELS, partition_items
     shown, counts = partition_items(report.get('ledger', []), report.get('display'))
-    lines.append(' · '.join(f'{k} {v} 项' for k,v in counts.items()))
+    lines.append(' · '.join(f'{STATUS_LABELS.get(k, k)} {v} 项' for k,v in counts.items()))
     if report.get('ledger') and counts.get('no_concern') == len(report['ledger']) and not report.get('ledger_missing_entries'):
         lines.append(f'未发现问题（共 {len(report["ledger"])} 项）')
     for row in shown:

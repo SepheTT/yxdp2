@@ -90,7 +90,7 @@ test('fill reuses the formal checklist and unchanged basis title with source tex
  const value=report('fill');value.coverage.scope_pending=[];
  value.objects=[{schema_version:'check_runner/v1',kind:'object',binding:{run_id:'fill1',table_ref:{file_id:'file1',file_hash:'hash1',sheet:'表1',row_indices:[2]}},group:{label:'组1'},checks:[{check_id:'c1',label:'检查一'}],
  units:[{unit_id:'u1',text:'名称1',source:{file_id:'file1',file_hash:'hash1',sheet:'表1',row:2},scope_ids:['s1'],status:'decided',reason_label:'已纳入',reason:'说明'}],
- cells:[{check_id:'c1',target_id:'u1',target_label:'名称1',code:'no_concern',code_label:'未见可疑',explanation:'说明',unit_ids:['u1'],basis_ids:['b1'],pair_ids:[]}],
+ cells:[{check_id:'c1',target_id:'u1',target_label:'名称1',code:'issue',code_label:'问题提示',explanation:'说明',unit_ids:['u1'],basis_ids:['b1'],pair_ids:[]}],
  basis:[{basis_id:'b1',title:'资料一（精确匹配）',text:'依据原文',source_ref:'ref1',locator:{provider:'fixture'}}],pairs:[],completion:{technical_incomplete:false}}];
  status={skill_id:'skill1',skill_version_id:'version1',list_run:{run_id:'list1',output_object:report()},fill_run:{run_id:'fill1',output_object:value}};detail=snapshot(value,'fill1');
  let called='';const view=render(<TrialPanel {...props} onPublished={async(id:string)=>{called=id;}}/>);
