@@ -135,7 +135,7 @@ class AuthoringCheckScopeTests(unittest.TestCase):
                 base=dict(skill_id='skill', version_id='old_version'), user_id='author', is_admin=False)
         self.assertEqual(result['version_id'], 'new_version')
         payload = create.call_args.args[2]
-        self.assertEqual(payload['authoring_meta']['table_batch_intent'], {'draft_id': 'draft_table'})
+        self.assertEqual(payload['authoring_meta']['table_batch_intent'], {'draft_id': 'draft_table', 'base_version_id': 'old_version'})  # revision keeps its base so publish versions the same batch workflow
         self.assertEqual(payload['skill_config']['check_runner'], {'version': 1})
 
     def test_dependency_cancellation_and_tools_survive_reconstruction(self):

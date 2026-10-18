@@ -66,8 +66,8 @@ def item_prompt(contract):
         return local_rule_item_prompt(contract, legacy_checks)
     from app.services.result_display import display_instruction, display_for
     return (display_instruction(display_for(contract)) + '\n[逐项检查合同] 每个对象ID×检查项ID必须交代。使用append_table_rows分批提交，columns固定为'
-        + json.dumps(COLUMNS, ensure_ascii=False) + '；cells全部字符串，basis与cells并列。'
-        '每项basis必须附本项对象原文的source_ref+quote：source_ref原样复制读原文工具返回编号，'
+        + json.dumps(COLUMNS, ensure_ascii=False) + '（可省略）；单对象cells可省object_id，basis与cells并列。'
+        '有cell_refs时对象原文可用{cell_ref:列名或c编号}；仍可source_ref+quote，资料用返回编号+逐字quote。'
         'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
         '判定标准可引用read_skill_rules返回的技能规则原文（作资料原文依据）；规则只说明标准，不证明对象事实。'
         'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
@@ -710,8 +710,9 @@ def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_
     accumulator.item_revalidate=check_identity
     budget.bind_delivery(delivery)
     accumulator.bind_budget(budget,steps)
+    from app.services.table_submission_codec import cell_locators
     return dict(role='user',content=json.dumps(dict(coverage_snapshot=accumulator.item_snapshot,
-        table_originals=originals,notice='仅table_originals是审核对象原文；检查清单和任务要求不是依据。'),ensure_ascii=False))
+        cell_refs=cell_locators(obj), table_originals=originals,notice='仅table_originals是审核对象原文；检查清单和任务要求不是依据。'),ensure_ascii=False))
 
 
 def table_item_verdict(items):

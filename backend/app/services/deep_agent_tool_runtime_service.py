@@ -2420,6 +2420,10 @@ def _model_tool_payload(runtime_tool_set: RuntimeToolSet, name: str, payload: di
         if payload.get("code") or payload.get("terminal"):
             return payload
         return {"ok": False, "error": "当前操作暂不可用，请使用已获得的资料继续；不要在答复正文描述工具错误。"}
+    acc = getattr(getattr(runtime_tool_set, 'dispatch_context', None), 'table_row_accumulator', None)
+    if acc is not None and acc.item_contract is not None and acc.item_contract['object_collection'] == 'table_objects':
+        from app.services.table_submission_codec import source_refs
+        return source_refs(payload, acc.registry, compact=True)
     return payload
 
 
@@ -5646,7 +5650,7 @@ def run_tool_runtime_agent(
                         # for open-ended extraction. Finite table checks retain
                         # valid calls: empty-row receipts teach invalid submissions.
                         tool_call['function']['arguments'] = json.dumps(dict(
-                            start_row=tool_args['start_row'], columns=tool_args['columns'], rows=[],
+                            start_row=tool_args['start_row'], columns=tool_args.get('columns', table_rows.expected_columns or (table_rows.table or {}).get('columns')), rows=[],
                             saved_rows=tool_payload['saved_rows']))
                     tool_result = json.dumps(model_payload, ensure_ascii=False)
                     if table_rows is not None:

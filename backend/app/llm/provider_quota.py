@@ -188,12 +188,20 @@ def check_response(response, breaker, provider):
             raise ProviderQuotaExhausted(code, response.status_code)
 
 
-def guarded_post(client, url, *, settings, resolved=None, api_base='', **kwargs):
+def guarded_post(client, url, *, settings, resolved=None, api_base='', stream=False, **kwargs):
     breaker = circuit(settings)
     provider = provider_identity(resolved, api_base)
     token = breaker.admit(provider)
-    response = client.post(url, **kwargs)
-    check_response(response, breaker, provider)
+    response = (client.send(client.build_request('POST', url, **kwargs), stream=True)
+                if stream else client.post(url, **kwargs))
+    try:
+        if stream and response.status_code >= 400:
+            response.read()  # Preserve the existing quota/error classifier.
+        check_response(response, breaker, provider)
+    except BaseException:
+        if stream:
+            response.close()
+        raise
     status = getattr(response, "status_code", None)
     if isinstance(status, int) and status < 400: breaker.success(provider, token)
     return response

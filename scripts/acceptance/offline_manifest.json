@@ -31,7 +31,10 @@
     "tests.unit.test_table_output_truncation",
     "tests.unit.test_table_read_submit_interleave",
     "tests.unit.test_table_append_stall",
-    "tests.unit.test_organize_rows_rejected"
+    "tests.unit.test_organize_rows_rejected",
+    "tests.unit.test_batch_speed1.ContentStreamTests",
+    "tests.unit.test_batch_speed1.UpstreamTruncationTests",
+    "tests.unit.test_tool_call_protocol"
   ],
   "一格多个条目识别与逐字核对": [
     "tests.unit.test_check_runner_items"
@@ -62,7 +65,8 @@
     "tests.unit.test_user_table_review.GenericTablePG.test_timeout_releases_slot_but_preserves_live_item_for_recovery",
     "tests.unit.test_batch_check_concurrency_pg",
     "tests.unit.test_batch_check_s3s4_pg",
-    "tests.unit.test_batch_check_summary_pg"
+    "tests.unit.test_batch_check_summary_pg",
+    "tests.unit.test_batch_speed1.BatchSettingsTests"
   ],
   "病历默认材料与同一智能体补读": [
     "tests.unit.test_record_floor_adopt",
@@ -82,7 +86,8 @@
   ],
   "创建助手资料与表格关联": [
     "tests.unit.test_authoring_gaps_batch1",
-    "tests.unit.test_table_authoring_draft"
+    "tests.unit.test_table_authoring_draft",
+    "tests.unit.test_table_batch_versioning"
   ],
   "绑定文档整理与章节续读": [
     "tests.unit.test_document_organize_route",
@@ -146,7 +151,8 @@
     "tests.unit.test_patient_record_sourceqa_trial.SharedLoop.test_kb_and_patient_same_prompt_citations_and_call_count"
   ],
   "表格逐项合同冻结交付与封存投影": [
-    "tests.unit.test_table_check_items"
+    "tests.unit.test_table_check_items",
+    "tests.unit.test_table_submission_compact"
   ],
   "中间机复测范围冻结、核查政策、自包含合同与合格路由": [
     "tests.unit.test_middle_retest_defects"
