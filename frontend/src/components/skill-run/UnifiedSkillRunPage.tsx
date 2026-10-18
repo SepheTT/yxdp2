@@ -86,7 +86,6 @@ import { PilotStatusBanner, isTableBatchPilotReport, isTableBatchPilotSchema } f
 import { DocumentSectionResult } from "./DocumentSectionResult";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
-import { ChartQc0603ResultPanel } from "@/components/skill-run/ChartQc0603ResultPanel";
 import { RunExecutionTimelinePanel } from "@/components/skill-run/RunExecutionTimelinePanel";
 import { RunExecutionLog } from "@/components/skill-run/RunExecutionLog";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
@@ -312,9 +311,6 @@ function outcomeLabel(outcome?: string | null): string {
   }
 }
 
-function isChartQc0603Config(config: SkillRunConfigV2 | null): boolean {
-  return String(config?.skill_code || "").trim() === "chart_qc_0603";
-}
 
 function riskBadgeVariant(
   risk?: string | null,
@@ -481,7 +477,6 @@ export function UnifiedSkillRunPage({
   const [comorbiditiesText, setComorbiditiesText] = useState("");
   const [manualNotes, setManualNotes] = useState("");
   const [safeMode, setSafeMode] = useState(false);
-  const [rebuildMedicalRecordMap, setRebuildMedicalRecordMap] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [supplementaryBusy, setSupplementaryBusy] = useState(false);
   const [supplementaryFiles, setSupplementaryFiles] = useState<SupplementarySelection[]>([]);
@@ -1164,7 +1159,6 @@ export function UnifiedSkillRunPage({
           strict_mode: true,
           evidence_detail_level: "full",
           allow_insufficient_judgement: true,
-          ...(isChartQc0603Config(config) ? { rebuild_medical_record_map: rebuildMedicalRecordMap } : {}),
           inline_input: supportsInlineCaseInput ? normalizedInputs : undefined,
         },
       },
@@ -1179,7 +1173,6 @@ export function UnifiedSkillRunPage({
     knownAllergies,
     manualNotes,
     patientIdMasked,
-    rebuildMedicalRecordMap,
     selectedKbCollectionIds,
     selectedKbDocIds,
     selectedCompanionSkillIds,
@@ -1557,8 +1550,6 @@ export function UnifiedSkillRunPage({
   }
 
   const analysisResult = asRecord(runDetail?.analysis_result);
-  const chartQc0603Result = asRecord(analysisResult.chart_qc_0603_result);
-  const hasChartQc0603Result = Object.keys(chartQc0603Result).length > 0;
   const generalOutput = analysisResult.output;
   const documentSectionTable = asRecord(analysisResult.output_object);
   const isDocumentSections = documentSectionTable.kind === "document_sections/v1";
@@ -1581,7 +1572,6 @@ export function UnifiedSkillRunPage({
   const platformDocumentOutputs = asRecordArray(analysisResult.platform_document_outputs);
   const platformWarnings = caseWarnings.filter((warning) => asRecord(warning).node === "run_reasoning_units");
   const otherCaseWarnings = caseWarnings.filter((warning) => asRecord(warning).node !== "run_reasoning_units");
-  const isChartQc0603 = isChartQc0603Config(config);
   const needsCase = !supportsInlineCaseInput && (
     launchContract.runner_scope === "case" || Boolean(runContract.needs_case)
   );
@@ -1696,9 +1686,7 @@ export function UnifiedSkillRunPage({
     { label: "trace_flags", value: traceFlags },
     { label: "workflow_trace", value: workflowTrace },
   ];
-  const resultKindLabel = hasChartQc0603Result
-    ? "0603 质控结果"
-    : isTableBatchPilot
+  const resultKindLabel = isTableBatchPilot
       ? "表格批量报告"
       : runDetail?.runner_scope === "case"
         ? "病例结论"
@@ -2186,24 +2174,6 @@ export function UnifiedSkillRunPage({
                       </AlertDescription>
                     </Alert>
 
-                    {isChartQc0603 ? (
-                      <div className="space-y-3">
-                        <Alert>
-                          <AlertDescription>
-                            如果病例需要 VLM OCR 但当前环境未启用，运行会在解析阶段停止；启用 OCR 后重新运行即可。
-                          </AlertDescription>
-                        </Alert>
-                        <div className="flex items-center justify-between rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                          <div className="space-y-1">
-                            <div className="text-sm font-medium">重新生成病历地图</div>
-                            <p className="text-xs leading-5 text-muted-foreground">
-                              关闭时优先复用当前病例已保存的病历地图；打开时会重新切分并覆盖当前地图。
-                            </p>
-                          </div>
-                          <Switch checked={rebuildMedicalRecordMap} onCheckedChange={setRebuildMedicalRecordMap} />
-                        </div>
-                      </div>
-                    ) : null}
 
                     {supportsInlineCaseInput ? (
                       <div className="grid gap-4" data-testid="case-inline-input-fields">

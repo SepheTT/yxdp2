@@ -249,9 +249,6 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "patient_record_qa_compose_v1": 6000,
         "patient_record_qa_followup_v1": 2000,
         "patient_record_qa_verify_v1": 4000,
-        "chart_qc_0603_map_builder": 4000,
-        "chart_qc_0603_fact_extractor": 3000,
-        "chart_qc_0603_review": 5000,
         "document_visual_structure_extract_v1": 12000,
         "document_visual_table_extract_v1": 12000,
         "general_capability_authoring_v1": 8000,
@@ -485,7 +482,7 @@ class LLMClient:
                 task_name, validation_error[:100],
                 list(raw.keys()) if isinstance(raw, dict) else type(raw).__name__,
             )
-            fallback = self._schema_validation_fallback_response(task_name, context) or self._mock_response(task_name, context)
+            fallback = self._mock_response(task_name, context)
             try:
                 parsed = output_model.model_validate(fallback).model_dump()
             except (ValidationError, TypeError, ValueError):
@@ -1363,40 +1360,6 @@ class LLMClient:
                 "unsupported_segments": [],
             }
 
-        if task_name == "chart_qc_0603_review":
-            results = []
-            for rule in context.get("rules") or []:
-                code = str((rule or {}).get("code") or (rule or {}).get("rule_code") or "")
-                if not code:
-                    continue
-                results.append(
-                    {
-                        "code": code,
-                        "status": "review_needed",
-                        "summary": "mock mode 未执行病历质控判断，需要人工复核。",
-                        "reasoning": "LLM_MOCK_MODE=true，0603 runner 保守返回 review_needed。",
-                        "problem_items": [],
-                        "evidence_refs": [],
-                        "confidence": 0.0,
-                    }
-                )
-            return {"results": results}
-
-        if task_name == "chart_qc_0603_map_builder":
-            return {
-                "documents": [],
-                "warnings": [{"code": "mock_mode", "message": "mock mode 未生成 LLM-first 病历地图"}],
-            }
-
-        if task_name == "chart_qc_0603_fact_extractor":
-            return {
-                "possible_case_features": {},
-                "case_features": {},
-                "extracted_facts": [],
-                "qc_ready_facts": [],
-                "timeline": [],
-                "warnings": [{"code": "mock_mode", "message": "mock mode 未生成 0603 后置事实层"}],
-            }
 
         if task_name == "generate_artifact_from_blueprint":
             blueprint = context.get("artifact_blueprint") or {}
@@ -1668,27 +1631,6 @@ class LLMClient:
             }
 
         return {}
-
-    def _schema_validation_fallback_response(self, task_name: str, context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        if task_name != "chart_qc_0603_review":
-            return None
-        results = []
-        for rule in context.get("rules") or []:
-            code = str((rule or {}).get("code") or (rule or {}).get("rule_code") or "")
-            if not code:
-                continue
-            results.append(
-                {
-                    "code": code,
-                    "status": "review_needed",
-                    "summary": "模型返回格式不完整，系统未采信本批自动判断，需要人工复核。",
-                    "reasoning": "真实模型调用已返回，但结构化校验失败；为避免伪造符合或不符合结论，本批规则保守标记为需复核。",
-                    "problem_items": [],
-                    "evidence_refs": [],
-                    "confidence": 0.0,
-                }
-            )
-        return {"results": results}
 
 
 @lru_cache(maxsize=1)
