@@ -72,11 +72,18 @@ class CommonFormInput(BaseModel):
         return self
 
 
+class FormExternalOperation(BaseModel):
+    model_config = {'extra': 'forbid'}
+    connection_id: FileId
+    operation_id: FileId
+
+
 class AuthoringFormInput(CommonFormInput):
     mode: Literal['ability'] = 'ability'
     processing: Literal['material', 'table', 'encounter'] = 'material'
     record_variant: Literal['general_record_check', 'medication_review'] = 'general_record_check'
     asset_operations: list[FormAssetOperation] = Field(default_factory=list, max_length=256)
+    operation: FormExternalOperation | None = None
     # The whole prose of a version the form did not build, edited as one text.
     # Absent (not empty) on ordinary forms, so their saved JSON and hashes stay unchanged.
     body: RawText | None = None
@@ -97,6 +104,8 @@ class AuthoringFormInput(CommonFormInput):
         data = handler(self)
         if self.body is None:
             data.pop('body', None)
+        if self.operation is None:
+            data.pop('operation', None)
         return data
 
 

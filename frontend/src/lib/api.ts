@@ -3819,6 +3819,7 @@ export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   processing?: "material" | "table" | "encounter";
   record_variant?: "general_record_check" | "medication_review";
   asset_operations?: FormAssetOperation[];
+  operation?: { connection_id: string; operation_id: string } | null;
   /** Whole prose of a skill the form did not build (e.g. imported); absent on ordinary forms. */
   body?: string;
 };

@@ -27,6 +27,8 @@ const api = require("@/lib/api") as typeof import("@/lib/api");
 const { emptyForm, sections, assetRoles, assetPath, examples, exampleGroups, exampleNotice } = require("./form-content") as typeof import("./form-content");
 const calls: { name: string; args: any[] }[] = [];
 let stored = draft();
+let sourceOperations: { connection_id: string; operation_id: string; label: string }[] = [];
+let sourceFailure = false;
 let analysisResult: any = null;
 let targetFailure: string | null = null;
 let analysisDelay: (() => Promise<any>) | null = null;
@@ -100,6 +102,7 @@ function mock(path: string, exports: unknown) {
   require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports } as never;
 }
 mock("@/lib/api", { ...api,
+  getSkillBriefOptions: async () => { if (sourceFailure) throw new Error("catalog unavailable"); return { operations: sourceOperations }; },
   beginAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: "analysis-begin", args });
     if (beginDelay) return beginDelay(); analysisResult ||= analysisFixture(); return clone(analysisResult); },
   analyzeAuthoringFormTarget: async (...args: any[]) => { calls.push({ name: "analysis-target", args });
@@ -189,6 +192,7 @@ function edit(key: string, value: string) { fireEvent.change(input(key), { targe
 function button(label: string) { return screen.getByRole("button", { name: label }); }
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
 afterEach(() => {
+  sourceOperations = []; sourceFailure = false;
   cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
 });
@@ -1248,4 +1252,46 @@ test("a late organizing result is dropped after the page is left", async () => {
   await React.act(async () => { release(); await describeDelay; await Promise.resolve(); });
   await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)); });
   assert.equal(calls.some(c => c.name === "update" || c.name === "create"), false);
+});
+
+for (const processing of ["material", "table", "encounter"] as const) {
+  test(`${processing} saves external source as two IDs and can restore the original source`, async () => {
+    sourceOperations = [{ connection_id: "materials", operation_id: "fetch", label: "资料系统 · 获取资料" },
+      { connection_id: "archive", operation_id: "lookup", label: "档案系统 · 查询资料" }];
+    stored = draft({ ...emptyForm, processing }); await mount(true);
+    await click("运行时从外部系统取数");
+    const select = screen.getByRole("combobox", { name: "取数接口" });
+    fireEvent.keyDown(select, { key: "ArrowDown" }); await settle();
+    fireEvent.click(screen.getByRole("option", { name: "档案系统 · 查询资料" })); await settle();
+    await click("保存草稿");
+    const sent = calls.filter(c => c.name === "update").at(-1)!.args[1].form;
+    assert.deepEqual(sent.operation, { connection_id: "archive", operation_id: "lookup" });
+    assert.equal(sent.processing, processing);
+    await click(processing === "encounter" ? "从病历中心选择" : "运行时提供材料");
+    await click("保存草稿");
+    assert.equal("operation" in calls.filter(c => c.name === "update").at(-1)!.args[1].form, false);
+    assert.equal(screen.queryByRole("combobox", { name: "取数接口" }), null);
+  });
+}
+
+test("empty source catalog disables selection and explains administrator configuration", async () => {
+  await mount();
+  assert.equal((button("运行时从外部系统取数") as HTMLButtonElement).disabled, true);
+  assert.ok(screen.getByText(/管理员还没有配置可用的取数接口/));
+  assert.equal(screen.getByRole("link", { name: "外部系统连接配置页" }).getAttribute("href"), "/platform-config/external-connections");
+  await click("保存草稿");
+  assert.equal("operation" in calls.find(c => c.name === "create")!.args[0].form, false);
+});
+
+test("source catalog failure leaves external selection unavailable", async () => {
+  sourceFailure = true; await mount();
+  assert.ok(screen.getByText(/暂时无法读取取数接口/));
+  assert.equal((button("运行时从外部系统取数") as HTMLButtonElement).disabled, true);
+});
+
+test("preserved runtime hides external source controls", async () => {
+  stored = draft(); stored.preserved_runtime = { runtime_mode: "deep_agent", files: [] };
+  await mount(true);
+  assert.equal(screen.queryByText("资料从哪来"), null);
+  assert.equal(screen.queryByRole("button", { name: "运行时从外部系统取数" }), null);
 });

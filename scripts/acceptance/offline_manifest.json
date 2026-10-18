@@ -267,7 +267,8 @@
   ],
   "用户原文确定性编译 PR2 与三类处理合同幂等恢复": [
     "tests.unit.test_authoring_form_assembler",
-    "tests.unit.test_authoring_form_compile_pg"
+    "tests.unit.test_authoring_form_compile_pg",
+    "tests.unit.test_authoring_form_external_operations"
   ],
   "创建能力样例表头、三类输入合同与依赖分层": [
     "tests.unit.test_authoring_dependencies",

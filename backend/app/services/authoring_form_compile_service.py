@@ -23,13 +23,14 @@ from app.services.authoring_form_assembler import (
     form_candidate_hash, form_choices, serialize_form_skill_md,
 )
 from app.services.general_authoring_draft_store import GeneralAuthoringDraftStore, DraftNotFound, DraftConflict
-from app.services.skill_brief import digest, make_brief, choice_errors
+from app.services.skill_brief import digest, make_brief, choice_errors, options_from_catalog
 
 logger = logging.getLogger(__name__)
 
 NOTICE = '当前未发现平台硬限制，请核对检查项并试跑。'
 NO_BASIS_NOTICE = '没有提供依据资料，回答只能依靠模型自身知识，同一问题多次回答的结论和格式可能不一致；如需稳定、有出处的回答，请上传指南/说明书等作为依据。'
 RULES = {
+    'form_operation_unavailable': ('所选取数接口已不可用或不是可用的只读操作，请在“资料从哪来”中重新选择，或联系管理员检查外部系统连接。', 'skill_brief.options_from_catalog'),
     'form_catalog_unavailable': ('暂时无法核对，请稍后重试。', 'runtime_capability_catalog_service.build_runtime_capability_catalog'),
     'form_email_unavailable': ('平台当前没有可用的邮件发送操作；请改成结果下载后人工发送，或由管理员接入后再核对。', 'authoring_form_compile_service.operation_requirements'),
     'form_his_unavailable': ('当前没有可用的所需院内取数操作；请上传所需材料，或由管理员接入后再核对。', 'authoring_form_compile_service.operation_requirements'),
@@ -63,10 +64,12 @@ def operation_requirements(form, catalog):
             elif re.fullmatch(r'\s*(?:请)?自动从HIS(?:获取|读取|提取)(?:病历|数据|资料)\s*', clause, re.I):
                 code = 'form_his_unavailable'
             if code:
+                if form.operation and code == 'form_his_unavailable':
+                    continue
                 if ops == []:
                     issues.append(issue(code, [key]))
                 else:
-                    notices.append('这项需求需人工核对：请在专业模式绑定并核对所需操作。')
+                    notices.append('这项需求需人工核对。' if form.operation else '这项需求需人工核对：请在表单“资料从哪来”中选择“运行时从外部系统取数”，绑定并核对所需操作。')
             elif re.search(r'邮件|HIS', clause, re.I):
                 notices.append('这项需求需人工核对。')
     return issues, list(dict.fromkeys(notices))
@@ -302,6 +305,9 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
         missing.append('name')
     if missing:
         errors.append(issue('form_required_field', missing))
+    if form.operation and not any(all(op[k] == v for k, v in form.operation.model_dump().items())
+                                  for op in options_from_catalog(catalog)['operations']):
+        errors.append(issue('form_operation_unavailable', ['operation']))
     brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources)
     if brief['platform_gaps']:
         errors.append(issue('form_contract_unavailable', ['processing']))

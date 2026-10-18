@@ -32,6 +32,7 @@ import { formError, useAuthoringForm } from "./use-authoring-form";
 import { useAuthoringAnalysis } from "./use-authoring-analysis";
 import { AnalysisPanel } from "./AnalysisPanel";
 import { InheritedFiles, PreservedBodyFields } from "./PreservedBodyFields";
+import { ExternalOperationSource } from "./ExternalOperationSource";
 
 import { WorkflowSavedCardPage } from "./workflow-cards/WorkflowSavedCardPage";
 
@@ -266,6 +267,10 @@ function FormEntryPage() {
                 <SelectItem value="general_record_check">病历逐项检查</SelectItem><SelectItem value="medication_review">用药点评报告</SelectItem>
               </SelectContent></Select>
           </div>}
+          <ExternalOperationSource form={form} disabled={disabled || busy} onChange={operation => {
+            const { operation: previous, ...rest } = form;
+            state.change(operation ? { ...rest, operation } : rest);
+          }} />
         </CardContent>
       </Card>}
       {!workflow && !preserved && !form.basis.trim() && !form.basis_file_ids.length && !form.checks.trim() && !form.assets.length && (dirty || !prepared?.notices?.includes(noBasisNotice)) &&

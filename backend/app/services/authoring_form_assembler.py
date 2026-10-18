@@ -27,8 +27,9 @@ def assemble_body(form: AuthoringFormInput) -> str:
 def form_choices(form: AuthoringFormInput) -> dict:
     obj, source, result = {'material': ('question', 'runtime', 'text'),
         'table': ('table', 'runtime', 'json'), 'encounter': ('single', 'records', 'report')}[form.processing]
-    return dict(object=obj, source=source, result=result, multiple_steps=False,
-                template_variant=form.record_variant if obj == 'single' else None, operation=None)
+    return dict(object=obj, source='operation' if form.operation else source, result=result, multiple_steps=False,
+                template_variant=form.record_variant if obj == 'single' else None,
+                operation=form.operation.model_dump() if form.operation else None)
 
 
 def serialize_form_skill_md(name: str, body: str) -> str:
@@ -73,6 +74,8 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
     spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form),
                 evidence_required=True, bundle_files=deepcopy(bundle_files), tool_runtime_tools=['search_skill_kb'])
     spec['input_schema'] = form_input_schema(form)
+    if form.operation:
+        spec['external_operations'] = [form.operation.model_dump()]
     if form.processing == 'encounter':
         template = resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant))
         spec.update(template=template.reference(), material_plan=template.default_plan(),

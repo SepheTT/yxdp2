@@ -129,7 +129,7 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
         gaps.append(dict(point_ids=[], message="表格审核提供逐对象结构化结论与Excel导出，请选择结构化结果。"))
     if choices["object"] == "single":
         route_type = "skill"
-        if choices["result"] != "report" or choices["source"] != "records" or choices.get("multiple_steps"):
+        if choices["result"] != "report" or choices["source"] not in ("records", "operation") or choices.get("multiple_steps"):
             gaps.append(dict(point_ids=[], message="一次住院检查使用病历中心和现有检查报告；请选择对应路径。"))
         template = next((t for t in catalog.get("templates", []) if t.get("id") == "check_one_record" and t.get("variant") == choices.get("template_variant") and t.get("selectable")), None)
         if not template:
@@ -147,7 +147,7 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
         if not child:
             gaps.append(dict(point_ids=[], message="请先选择已发布的单份检查。没有合适版本时，请先创建单份、试跑、核对并发布，再回来选择。"))
     elif choices["object"] == "table":
-        if choices["source"] not in ("runtime","bound"):
+        if choices["source"] not in ("runtime","bound") and not (paired_table and choices["source"] == "operation"):
             gaps.append(dict(point_ids=[],message="审核表格在运行时上传；判断依据可在下方绑定。"))
         if choices["result"] not in ("json","file"):
             gaps.append(dict(point_ids=[],message="表格审核提供结构化结果和Excel，请选择对应结果。"))
