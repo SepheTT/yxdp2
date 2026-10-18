@@ -85,15 +85,24 @@ class CompactTableTests(unittest.TestCase):
         self.assertTrue(item['basis'][0]['source_ref'] == self.fx.refs[0])
 
     def test_forged_and_foreign_run_alias_fail_even_when_local_ordinal_exists(self):
-        payload = dict(source_ref=self.fx.refs[0])
-        alias = source_refs(payload, self.fx.registry, compact=True)['source_ref']
-        for bad in ('r999_forged', alias):
+        real = fixtures.TableRowAccumulator
+        with patch.object(fixtures, 'TableRowAccumulator', lambda **kw: real(**dict(kw, run_id='other-run'))):
+            foreign = fixtures.TableItems(); foreign.setUp()
+        self.assertNotEqual(foreign.refs[0], self.fx.refs[0])
+        alias = source_refs(dict(source_ref=foreign.refs[0]), foreign.registry, compact=True)['source_ref']
+        for bad in ('r_forged', alias):
             self.fx.setUp()
             source_refs(dict(source_ref=self.fx.refs[0]), self.fx.registry, compact=True)
             self.fx.acc.append(self.compact([dict(source_ref=bad, quote='合成药A')]))
             item = self.fx.acc.item_rows['one', 'c0']
             self.assertEqual(item['conclusion_code'], 'manual_required')
             self.assertEqual(item['basis'], [])
+
+    def test_same_original_gets_same_alias_in_every_packet_registry(self):
+        other = fixtures.TableItems(); other.setUp()
+        first = source_refs(dict(source_ref=self.fx.refs[0]), self.fx.registry, compact=True)
+        second = source_refs(dict(source_ref=other.refs[0]), other.registry, compact=True)
+        self.assertEqual(first, second)
 
     def test_alias_transport_only_marks_exact_sent_prefix(self):
         ref = self.fx.refs[0]

@@ -1,14 +1,26 @@
 """Expand compact table submissions before the existing evidence validators."""
 from copy import deepcopy
-import uuid
+import hashlib
 
 
 def _aliases(registry):
     state = getattr(registry, '_table_source_aliases', None)
     if state is None:
-        state = dict(prefix=uuid.uuid4().hex[:12], forward={}, reverse={})
+        state = dict(forward={}, reverse={})
         registry._table_source_aliases = state
     return state
+
+
+def _alias_for(ref, reverse):
+    # Derived from the original ref (already registry-token scoped), so every
+    # packet of one object sees identical originals; resolution still needs this
+    # registry to have projected it.
+    digest = hashlib.sha256(ref.encode('utf-8')).hexdigest()
+    for size in range(10, len(digest) + 1, 2):
+        alias = f'r_{digest[:size]}'
+        if reverse.get(alias, ref) == ref:
+            return alias
+    raise ValueError('table_source_alias_collision')
 
 
 def original_ref(registry, ref):
@@ -34,7 +46,7 @@ def source_refs(payload, registry, *, compact=False):
                 known = ref in registry.delivery_windows or registry.get(ref) is not None
                 if known:
                     if ref not in state['forward']:
-                        alias = f"r{len(state['forward']) + 1}_{state['prefix']}"
+                        alias = _alias_for(ref, state['reverse'])
                         state['forward'][ref] = alias
                         state['reverse'][alias] = ref
                     result['source_ref'] = state['forward'][ref]
