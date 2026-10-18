@@ -180,7 +180,7 @@ class AuthoringGapsPG(unittest.TestCase):
             self.model.chat_tools_exact.assert_not_called()
 
 
-    def test_revised_table_reviewer_publish_creates_own_exact_batch(self):
+    def test_revised_table_reviewer_publish_versions_original_exact_batch(self):
         from app.services import skill_service, user_table_review
         from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
         for published_base in (False, True):
@@ -202,7 +202,7 @@ class AuthoringGapsPG(unittest.TestCase):
                 vid = applied['apply_result']['skill_version_id']
                 row = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(vid,)).fetchone()
                 meta = json.loads(row['authoring_meta_json'])
-                self.assertEqual(meta['table_batch_intent'], {'draft_id':revised['session_id']+'_table'})
+                self.assertEqual(meta['table_batch_intent'], {'draft_id':revised['session_id']+'_table', 'base_version_id':base_vid})
                 self.assertNotIn('table_batch_entry',meta)
                 self.assertFalse(row['is_published'])
                 with self.assertRaisesRegex(ValueError,'not_published'):
@@ -211,6 +211,11 @@ class AuthoringGapsPG(unittest.TestCase):
                     (base_vid,)).fetchone(),before)
                 skill_service.publish_version(conn,sid,vid,None,user_id=self.user,is_admin=True)
                 entry = json.loads(conn.execute('SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(vid,)).fetchone()['authoring_meta_json'])['table_batch_entry']
+                self.assertEqual(entry['single_version_id'], vid)
+                if published_base:
+                    original_entry = json.loads(before['authoring_meta_json'])['table_batch_entry']
+                    self.assertEqual(entry['skill_id'], original_entry['skill_id'])
+                    self.assertNotEqual(entry['skill_version_id'], original_entry['skill_version_id'])
                 wrapper = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(entry['skill_version_id'],)).fetchone()
                 graph = json.loads(wrapper['compiled_dsl_json'])
                 self.assertTrue(user_table_review.qualified_definition(graph))

@@ -86,7 +86,8 @@
   ],
   "创建助手资料与表格关联": [
     "tests.unit.test_authoring_gaps_batch1",
-    "tests.unit.test_table_authoring_draft"
+    "tests.unit.test_table_authoring_draft",
+    "tests.unit.test_table_batch_versioning"
   ],
   "绑定文档整理与章节续读": [
     "tests.unit.test_document_organize_route",

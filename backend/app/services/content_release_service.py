@@ -663,6 +663,8 @@ def _resolve_general_release_closure(conn: Any, selection: Mapping[str, Any], *,
     entry = meta.get("table_batch_entry")
     if bool(meta.get("table_batch_intent")) != bool(entry):
         raise ContentReleaseError("general_skill_batch_dependency_incomplete")
+    if entry and entry.get('single_version_id', version['skill_version_id']) != version['skill_version_id']:
+        raise ContentReleaseError("general_skill_batch_judge_mismatch")
     pin_key = version["skill_version_id"]
     batch_ref = {key: entry.get(key) for key in ("skill_id", "skill_version_id")} if entry else None
     if pinned_batches is not None and pinned_batches.get(pin_key) != batch_ref:
