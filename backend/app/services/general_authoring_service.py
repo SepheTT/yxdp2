@@ -612,6 +612,8 @@ def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
            and draft.get('object_type') == 'skill' else {}),
         **({'document_batch_intent': document_intent}
            if draft.get('object_type')=='skill' and document_table_choices((draft.get('brief') or {}).get('choices',{})) else {}),
+        **({'document_batch_intent': {**document_intent, 'columns': draft['form_source']['declared_columns']}}
+           if (draft.get('form_source') or {}).get('processing') == 'document' else {}),
         **({'form_source': draft['form_source']} if draft.get('form_source') else {}),
         **({'workflow_cards': draft['form_source']['workflow_cards']}
            if (draft.get('form_source') or {}).get('mode') == 'workflow' else {}),
@@ -1613,6 +1615,9 @@ def _apply_session_candidate(
                 )
             else:
                 result = _revise_default_skill(conn, draft=draft, base=base, is_admin=is_admin, user_id=user_id)
+            if (draft.get('form_source') or {}).get('processing') == 'document':
+                from app.services.document_section_organize import materialize_wrapper
+                result = materialize_wrapper(conn, child=result, draft=draft, user_id=user_id, is_admin=is_admin)
     return {
         **result,
         **_editor_contract(

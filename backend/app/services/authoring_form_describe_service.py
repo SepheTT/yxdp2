@@ -42,6 +42,7 @@ _SECTION_GUIDE = [
 ]
 _PROCESSING_OPTIONS = [
     dict(key='material', title='一份材料', hint='读一份文件或一段文字，按要求整理结果。'),
+    dict(key='document', title='按文档逐段整理', hint='整理依据资料中绑定的文档，自动切段、逐段整理，再按输出栏目汇总导出。'),
     dict(key='table', title='表格逐行或分组', hint='逐行检查，或把同一编号等多行合在一起检查，再汇总。'),
     dict(key='encounter', title='一次住院病历', hint='围绕一次住院的病历，逐项检查并整理报告。'),
 ]
@@ -52,6 +53,7 @@ _INSTRUCTION = (
     '按 section_guide 的说明对号入座：要查什么、怎么判断放检查项，结果给谁看、要哪些栏目放输出要求，用途只放做什么工作、什么时候用。'
     '放不进任何栏的内容可以不放，平台会把它放进注意事项。'
     'processing 按要处理的对象从 processing_options 选一个。'
+    '按文档逐段整理再汇总选择 document，这个固定过程的 multi_step 填 false。'
     'multi_step：只有描述明显要由几个不同的能力先后完成时填 true；对表格每行或同组多行逐个检查再汇总、或对一份材料逐项检查，都是一个能力就能做完，填 false。'
     'name：用用户原话里的说法起一个不超过20字的名称，不加原文没有的内容。'
 )

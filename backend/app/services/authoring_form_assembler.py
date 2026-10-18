@@ -26,8 +26,8 @@ def assemble_body(form: AuthoringFormInput) -> str:
 
 def form_choices(form: AuthoringFormInput) -> dict:
     obj, source, result = {'material': ('question', 'runtime', 'text'),
-        'table': ('table', 'runtime', 'json'), 'encounter': ('single', 'records', 'report')}[form.processing]
-    return dict(object=obj, source='operation' if form.operation else source, result=result, multiple_steps=False,
+        'table': ('table', 'runtime', 'json'), 'document': ('document', 'bound', 'json'), 'encounter': ('single', 'records', 'report')}[form.processing]
+    return dict(object=obj, source='operation' if form.operation and form.processing != 'document' else source, result=result, multiple_steps=False,
                 template_variant=form.record_variant if obj == 'single' else None,
                 operation=form.operation.model_dump() if form.operation else None)
 
@@ -59,6 +59,9 @@ def safe_asset_path(name: str, role: str) -> str:
 
 def form_input_schema(form):
     """The selected form's actual runtime contract, also consumed by analysis."""
+    if form.processing == 'document':
+        from app.services.skill_brief import document_section_candidate
+        return document_section_candidate('', resources=[])['skill_spec']['input_schema']
     if form.processing == 'encounter':
         from app.services.material_blocks.templates import resolve_template
         return resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant)).catalog(privileged=True)['input_schema']
@@ -71,6 +74,15 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
     from app.services.general_authoring_service import _output_schema, _normalized_draft_tools
     from app.services.general_authoring_session_service import validate_skill_candidate
     from app.services.material_blocks.templates import resolve_template
+    if form.processing == 'document':
+        from app.services.skill_brief import document_section_candidate
+        candidate = document_section_candidate(assemble_body(form), resources=resources)
+        candidate.update(display_name=form.name, description=form.purpose)
+        candidate['skill_spec']['bundle_files'] += deepcopy(bundle_files)
+        blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)
+        if blocking:
+            raise ValueError('candidate_invalid: ' + '; '.join(blocking))
+        return candidate
     spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form),
                 evidence_required=True, bundle_files=deepcopy(bundle_files), tool_runtime_tools=['search_skill_kb'])
     spec['input_schema'] = form_input_schema(form)
