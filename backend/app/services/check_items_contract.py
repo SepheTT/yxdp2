@@ -4,6 +4,7 @@ from contextlib import nullcontext
 import hashlib
 import json
 import re
+from difflib import SequenceMatcher
 
 MARKER = 'bound_document_items_v1'
 PER_OBJECT_MARKER = 'bound_document_items_per_object_v1'
@@ -267,6 +268,44 @@ def validate_snapshot(snapshot):
         raise ItemIdentityError('check_items_snapshot_invalid')
 
 
+def closest_quote_hint(quote, excerpts):
+    """Suggest only a continuous slice of an authorized, actually sent range.
+
+    Similarity teaches copying; it never makes a rejected citation valid.
+    """
+    best = None
+    for text in excerpts:
+        blocks = SequenceMatcher(None, quote, text, autojunk=False).get_matching_blocks()
+        # Anchor at matching blocks, rather than compare every possible window.
+        anchors = sorted(blocks, key=lambda b: b.size, reverse=True)[:16]
+        starts = {max(0, b.b - b.a + shift) for b in anchors if b.size
+                  for shift in (-1, 0, 1)}
+        for start in sorted(starts):
+            for length in (len(quote), len(quote) - 1, len(quote) + 1):
+                candidate = text[start:start + length]
+                if not candidate:
+                    continue
+                matcher = SequenceMatcher(None, quote, candidate, autojunk=False)
+                score = matcher.ratio()
+                if score < 0.6 or sum(b.size for b in matcher.get_matching_blocks()) < 2:
+                    continue
+                rank = (score, -abs(len(quote) - len(candidate)))
+                if best is None or rank > best[0]:
+                    best = rank, candidate
+    if best is None:
+        return {}
+    candidate = best[1]
+    first = next((i for i, (a, b) in enumerate(zip(quote, candidate)) if a != b),
+                 min(len(quote), len(candidate)))
+    # Include the differing character even for a long citation. The displayed
+    # slice remains independently citable at the same source_ref.
+    start = max(0, min(first - 80, len(candidate) - 240))
+    excerpt = candidate[start:start + 240]
+    return dict(suggested_quote=excerpt, first_difference_position=first + 1,
+        correction_hint=f'引文第{first + 1}字起与该编号已交付原文不同；'
+            + '请照抄这段原文（连续片段）：' + json.dumps(excerpt, ensure_ascii=False))
+
+
 def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, source_ranges=None, packet_scope=False, check_id=None):
     """Resolve sent intervals, optionally narrowed by host-owned original rows.
 
@@ -281,6 +320,7 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, sou
         raise ItemIdentityError('check_items_registry_identity_invalid')
     for index, claim in enumerate(claims if isinstance(claims, list) else []):
         reason, selected = None, None
+        correction = {}
         if (not isinstance(claim, dict) or set(claim) - {'source_ref', 'quote', 'page_no'}
                 or not isinstance(claim.get('source_ref'), str) or not isinstance(claim.get('quote'), str)
                 or not claim['quote'].strip()):
@@ -316,8 +356,11 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, sou
                     if source_ranges is not None:
                         ranges = [(max(lo,a),min(hi,b)) for a,b in source_ranges.get(ref,[])
                                   for lo,hi in ranges if max(lo,a)<min(hi,b)]
+                    excerpts = []
                     for lo,hi in ranges:
                         resolved, error = registry.resolve_window(ref,start=lo,end=hi)
+                        if resolved:
+                            excerpts.append(resolved['excerpt'])
                         if resolved and (quote in resolved['excerpt'] if packet_scope or role == 'local_rule_original' else item_quote_supported(quote,resolved['excerpt'])):
                             # The matched physical window, not invented model offsets.
                             position=resolved['excerpt'].find(quote)
@@ -328,8 +371,9 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, sou
                             break
                     if selected is None:
                         reason = 'quote_not_actually_sent'
+                        correction = closest_quote_hint(quote, excerpts)
         if reason:
-            rejected.append(dict(index=index, code=reason, claim=deepcopy(claim), role=({'object':'object_original','reference':'reference_original','local_rule':'local_rule_original'}.get(
+            rejected.append(dict(index=index, code=reason, claim=deepcopy(claim), **correction, role=({'object':'object_original','reference':'reference_original','local_rule':'local_rule_original'}.get(
                 registry.delivery_windows.get(claim.get('source_ref'),{}).get('source',{}).get('source_role')) if isinstance(claim,dict) and isinstance(claim.get('source_ref'),str) else None)))
         else:
             accepted.append(selected)

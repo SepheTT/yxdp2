@@ -72,7 +72,11 @@ class StaleReadCompactionTests(unittest.TestCase):
         acc.bind_budget(ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=3000)), [])
         acc.item_snapshot = dict(object_ids=['o1'], check_ids=[c['check_id'] for c in CHECKS])
         hit = lambda ref: dict(source_ref=ref, source_chunk_id='chunk-' + ref, content='合成资料原文' * 300)
-        stale = json.dumps(dict(ok=True, results=[hit('r1')]), ensure_ascii=False)
+        # Make stale material dominate: this test exercises profitable compaction,
+        # while small savings must now preserve the provider's cached prefix.
+        old_hit = hit('r1')
+        old_hit['content'] *= 3
+        stale = json.dumps(dict(ok=True, results=[old_hit]), ensure_ascii=False)
         fresh = json.dumps(dict(ok=True, results=[hit('r2')]), ensure_ascii=False)
         save = dict(role='assistant', tool_calls=[dict(id='s', function=dict(name='append_table_rows', arguments='{}'))])
         messages = [dict(role='tool', tool_call_id='a', content=stale), save,

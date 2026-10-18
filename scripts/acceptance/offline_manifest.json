@@ -683,6 +683,7 @@
   ],
   "累计额度按实际计算量与逐项提交防截断": [
     "tests.unit.test_budget_actual_compute",
+    "tests.unit.test_quote_budget_correction",
     "tests.unit.test_retry_input_accounting"
   ],
   "检查结果通用展示规矩": [

@@ -82,6 +82,7 @@ class ToolLoopBudget:
         # replaced by provider usage minus prefix-cache hits.
         self.total_input = self.attempts = 0
         self.last_request = None
+        self.last_cache_hit_ratio = None
 
     def output_limit(self, requested):
         return min(requested, self.max_output) if self.max_output else requested
@@ -104,6 +105,10 @@ class ToolLoopBudget:
     def record_usage(self, reserved, usage):
         """Replace a reserved estimate with the tokens the provider actually computed."""
         billable = billable_prompt_tokens(usage)
+        from app.llm.usage import cached_prompt_tokens
+        cached = cached_prompt_tokens(usage)
+        self.last_cache_hit_ratio = (cached / (billable + cached)
+            if cached is not None and billable is not None and billable + cached > 0 else None)
         if reserved is not None and billable is not None:
             self.total_input += billable - reserved
 
