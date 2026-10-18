@@ -6797,7 +6797,9 @@ def _call_llm_raw_messages_envelope(
 
         data = post_chat_completion(
             task_name="general_task",
-            model_override=effective_model,
+            # Only an explicit model pins the call; otherwise the platform route decides,
+            # the same model the run budget was sized for.
+            model_override=model or None,
             source_context=source_context,
             messages=messages,
             temperature=effective_temperature,

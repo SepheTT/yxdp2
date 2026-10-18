@@ -293,6 +293,24 @@ class TestCallLlmRaw(unittest.TestCase):
         self.assertEqual(strip_internal_tool_markup(complete), "真实前文\n\n真实后文")
         self.assertEqual(strip_internal_tool_markup(incomplete), "保留这段\n")
 
+    def test_strip_internal_tool_markup_removes_dsml_calls_wrapper_variants(self):
+        from app.llm.output_sanitizer import strip_internal_tool_markup
+        from app.services.general_agent_runtime_service import _extract_code_block
+
+        dsml = (
+            '<｜｜DSML｜｜ calls>\n'
+            '<｜｜DSML｜｜ invoke name="bash">\n'
+            '<｜｜DSML｜｜ parameter name="command" string="true">cat /skill/references/a.md</｜｜DSML｜｜ parameter>\n'
+            '</｜｜DSML｜｜ invoke>\n'
+            '</｜｜DSML｜｜ calls>'
+        )
+        self.assertEqual(strip_internal_tool_markup(dsml).strip(), "")
+        self.assertEqual(strip_internal_tool_markup(dsml.replace(" calls", "function_calls")).strip(), "")
+        mixed = '```python\nprint(1)\n```\n' + dsml
+        cleaned = strip_internal_tool_markup(mixed)
+        self.assertNotIn("DSML", cleaned)
+        self.assertIsNotNone(_extract_code_block(cleaned))
+
     def test_strip_internal_tool_markup_preserves_ordinary_chinese_and_code(self):
         from app.llm.output_sanitizer import strip_internal_tool_markup
 
