@@ -268,6 +268,26 @@
 - 结论：退场改动已完成；前端验收通过。后端完整验收 **NOT READY**，需在可用的隔离 PG/Redis 测试环境重跑并核对扩展检查失败。
 
 
+## 2026-10-18 S9：旧病历质控残留退场
+
+- **Now / 已删除**：0519 结果专用归一化策略及其两处外部 facade 调用；0603 的适配器投影、LLM 预算/mock/专属格式回退、结构化 schema、3 份提示词、GraphState 字段、前端结果面板/运行分支/识别 API；`qc_report/` 全部 5 个模块及上述退场能力的 6 份专属测试。`qc_report/` 已无现行生产调用方，不保留历史报告兼容链。
+- **验收切换**：部署档案、院内验收与回归脚本从交付包 `content_release.package` ZIP 的 `manifest.json` 读取技能/工作流；不按编号或种子包名指定必验技能。普通技能检查发布与运行状态；外部接口仅验显式声明且确在内容清单中的技能。缺少清单给出中文“未验收任何技能”提示，不恢复旧默认。
+- **保留原因**：`graph/evidence_utils.py` 仍被 `skill_runtime/artifacts.py`、`qc_verifier/rule_gate.py`、`common_result_exit_service.py`、`knowledge_source_projection_service.py` 调用；`graph/nodes/generate_artifact_from_blueprint.py` 仍被 `api/v1/skills.py` 的两个产物入口调用，故连同其 `GraphState` 类型与包初始化文件保留。现行通用证据/产物能力没有替代方，不能随旧质控删除。
+- **目录历史**：`chart_qc_0603_v1` / `run_chart_qc_0603` 已在现有 `REMOVED_CODE_KEYS` 登记，生成策略中均为 `excluded`；冻结快照保留作审计，不重新登记或改写历史。能力目录相关测试通过。
+- **Later**：在允许数据库/Redis 连接的环境补跑受阻集成测试；本次没有启动服务、连接远程、修改数据或执行 Git 写操作。**Not needed**：新建技能、业务路由、重建能力目录快照、迁移现行 graph 共享部件。
+
+逐文件说明、实际测试命令与环境限制见 [S9 实施报告](s9-implementation-report-2026-10-18.md)。指定的 `now-dev-plan-2026-10-17.md` 及“补充（10-17，改写指导文档时发现）”小节在本次基线不存在，范围依本次已确认任务执行。
+
+## 2026-10-18：长文档逐段整理与表单入口
+
+- 删除 `qualify_parent` 及其“个别段未完成就把整次改为 failed”的调用和旧断言；正常完成汇总/导出的运行沿用 `success`，覆盖缺口保留在 `completion.partial`、`needs_manual` 和既有 `completed_with_failures` 批量语义中。
+- 删除原文只按 ID 比对、全部缺口挂第 1 段的实现；投影策略明确排除的页眉页脚等单列说明，其余缺失原文按物理页归到邻近段，保留单元编号、页码和人工核对说明，不能据此声称精确归属或全文穷尽。
+- 删除 brief 独占的内联单段规格，改用 `document_section_candidate` 纯函数；原 brief 入口保留确认门禁并调用同一函数，表单 document 类型直接复用。
+- 保留单段技能、现有逐段工作流模板/冻结身份/逐行依据核对/补跑机制及 xlsx 导出；这些是当前入口的实际执行与证据基础。保留旧冻结账本缺少页码时的缺口展示，防止既有结果静默丢失说明；没有迁移或改写既有运行。
+- 保留 material/table/encounter、七栏表单和现有发布门禁；未恢复对话创建入口，未增加业务规则、运行时或服务。
+
+- 结果读取不再用当前切段元数据重新要求旧结果哈希相等，改为核验已冻结账本完整哈希与当前规范源身份，避免新增展示字段使旧结果不可读；执行时的身份漂移门禁保持。
+
 ## 2026-10-18 批量提速第一刀
 
 - 删除：表格的默认并发 3/1、病历独立的 `ENCOUNTER_BATCH_CONCURRENCY` 及默认 4、worker 固定 4 槽；三处统一读取后端 `execution_settings.batch_concurrency()`，环境变量 `BATCH_CONCURRENCY` 默认 6，合法范围 1–8。部署时旧环境变量需改名；不再保留独立覆盖入口。

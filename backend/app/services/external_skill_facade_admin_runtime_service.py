@@ -11,7 +11,6 @@ from typing import Any
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import StorageKeyError, normalize_storage_key
-from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_external_result
 from app.services.external_skill_facade_service import _external_artifact_root
 
 logger = logging.getLogger(__name__)
@@ -106,7 +105,6 @@ def _project_admin_external_result(result_json: Any) -> dict[str, Any] | None:
     if not isinstance(parsed, Mapping):
         return {"schema_version": "unknown", "raw_unavailable": True}
     try:
-        parsed = normalize_chart_qc_0519_external_result(parsed)
         schema_version = str(parsed.get("schema_version") or "").strip()
         if schema_version == _CASE_REVIEW_REPORT_SCHEMA_VERSION:
             return _project_case_review_report_v1(parsed)

@@ -118,6 +118,7 @@
   ],
   "文档按章节独立整理与宿主汇总": [
     "tests.unit.test_document_sections",
+    "tests.unit.test_authoring_form_document",
     "tests.unit.test_organize_section_cost_columns",
     "tests.unit.test_document_section_attempt_cap",
     "tests.unit.test_document_section_structure_gap",
@@ -679,5 +680,10 @@
   ],
   "累计额度按实际计算量与逐项提交防截断": [
     "tests.unit.test_budget_actual_compute"
+  ],
+  "内容发布清单验收与旧质控退场": [
+    "tests.unit.test_deployment_profile",
+    "tests.unit.test_offline_delivery_acceptance_packaging",
+    "tests.unit.test_yibao_appeal_regression"
   ]
 }

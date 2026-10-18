@@ -922,7 +922,7 @@ export default function ExternalApisPage(): JSX.Element {
                   className="w-56"
                   value={runExternalSkillId}
                   onChange={(event) => setRunExternalSkillId(event.target.value)}
-                  placeholder="chart_qc_0516.v1"
+                  placeholder="my_skill.v1"
                 />
               </div>
               <div className="space-y-1.5">
