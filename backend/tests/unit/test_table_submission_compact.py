@@ -104,6 +104,57 @@ class CompactTableTests(unittest.TestCase):
         second = source_refs(dict(source_ref=other.refs[0]), other.registry, compact=True)
         self.assertEqual(first, second)
 
+    def test_prefixed_delivered_original_is_verified_and_persisted(self):
+        ref = self.fx.refs[0]
+        self.fx.acc.append(self.compact([dict(source_ref='r_' + ref, quote='合成药A')]))
+        item = self.fx.acc.item_rows['one', 'c0']
+        self.assertEqual(item['conclusion_code'], 'no_concern')
+        self.assertTrue(item['basis'][0]['source_ref'] == ref)
+
+    def test_prefixed_40_hex_original_passes_verbatim_validator(self):
+        from app.services.check_items_contract import resolve_item_basis
+        ref = 'a' * 40
+        registry = self.fx.registry
+        window = registry.delivery_windows[self.fx.refs[0]]
+        registry.prepare_window(ref, start=window['start'], end=window['end'], text=window['text'],
+                                source=dict(window['source'], source_ref=ref, unit_id=ref))
+        registry.return_window(ref)
+        registry.send_window(ref, window['start'], window['text'])
+        claims = source_refs([dict(source_ref='r_' + ref, quote='合成药A')], registry)
+        accepted, rejected = resolve_item_basis(claims, registry=registry, run_id='run',
+            context=dict(table_ref=window['source']['table_ref']), conn=None, delivery=self.fx.acc.item_input.delivery)
+        self.assertEqual(len(accepted), 1)
+        self.assertFalse(rejected)
+        self.assertTrue(accepted[0]['source_ref'] == ref)
+        self.assertEqual(accepted[0]['quote'], '合成药A')
+
+    def test_prefixed_original_does_not_bypass_delivery_or_quote_checks(self):
+        for kind in ('unknown', 'unsent', 'wrong_quote'):
+            with self.subTest(kind=kind):
+                self.fx.setUp()
+                ref, quote = self.fx.refs[0], '合成药A'
+                if kind == 'unknown':
+                    ref = 'f' * 40
+                elif kind == 'unsent':
+                    self.fx.registry.delivery_windows[ref].update(actually_sent=False, sent_ranges=[])
+                else:
+                    quote = '篡改原文'
+                self.fx.acc.append(self.compact([dict(source_ref='r_' + ref, quote=quote)]))
+                item = self.fx.acc.item_rows['one', 'c0']
+                self.assertEqual(item['conclusion_code'], 'manual_required')
+                self.assertEqual(item['basis'], [])
+
+    def test_compact_projection_hides_repeated_original_identifiers(self):
+        ref = self.fx.refs[0]
+        payload = dict(source_ref=ref, unit_id=ref, source_chunk_id='read-locator',
+                       nested=dict(source_ref=ref, chunk_id='chunk-locator'), content='原文')
+        view = source_refs(payload, self.fx.registry, compact=True)
+        self.assertNotIn(ref, json.dumps(view))
+        self.assertEqual(view['unit_id'], view['source_ref'])
+        self.assertEqual(view['source_chunk_id'], 'read-locator')
+        self.assertEqual(view['nested']['chunk_id'], 'chunk-locator')
+        self.assertTrue(payload['unit_id'] == ref)
+
     def test_alias_transport_only_marks_exact_sent_prefix(self):
         ref = self.fx.refs[0]
         window = self.fx.registry.delivery_windows[ref]
@@ -170,6 +221,7 @@ class CompactTableTests(unittest.TestCase):
         payload = dict(ok=True, results=[dict(source_ref=self.fx.refs[0], content='原文')])
         view = _model_tool_payload(tools, 'search_skill_kb', payload)
         self.assertTrue(view['results'][0]['source_ref'] != self.fx.refs[0])
+        self.assertNotIn(self.fx.refs[0], json.dumps(view))
 
 
 class CompactPacketTests(unittest.TestCase):
@@ -194,6 +246,7 @@ class CompactPacketTests(unittest.TestCase):
         request = packets.messages(resource, registry=fx.registry, frozen_object=fx.obj)
         body = json.loads(request[1]['content'])
         self.assertTrue(body['originals'][0]['source']['source_ref'] != fx.refs[0])
+        self.assertTrue(all(ref not in json.dumps(body) for ref in fx.refs), 'long original ID exposed to model')
         self.assertEqual(body['cell_refs'][0]['cell_ref'], 'c1')
         self.assertTrue(source_refs(body, fx.registry)['originals'] == resource['input']['originals'])
 

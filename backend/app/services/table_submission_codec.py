@@ -3,6 +3,11 @@ from copy import deepcopy
 import hashlib
 
 
+# Table-original metadata repeats source_ref as unit_id. Read-tool chunk IDs
+# are independent locators and must remain usable by read_skill_kb_section.
+_REF_FIELDS = frozenset({'source_ref', 'unit_id'})
+
+
 def _aliases(registry):
     state = getattr(registry, '_table_source_aliases', None)
     if state is None:
@@ -25,7 +30,16 @@ def _alias_for(ref, reverse):
 
 def original_ref(registry, ref):
     state = getattr(registry, '_table_source_aliases', None)
-    return state['reverse'].get(ref, ref) if state and isinstance(ref, str) else ref
+    if not isinstance(ref, str):
+        return ref
+    if state and ref in state['reverse']:
+        return state['reverse'][ref]
+    # Membership in the sent registry is the authority, not the ID's spelling.
+    if ref.startswith('r_'):
+        window = registry.delivery_windows.get(ref[2:])
+        if window and window.get('actually_sent') and window.get('sent_ranges'):
+            return ref[2:]
+    return ref
 
 
 def source_refs(payload, registry, *, compact=False):
@@ -40,8 +54,10 @@ def source_refs(payload, registry, *, compact=False):
         if not isinstance(value, dict):
             return value
         result = {k: visit(v) for k, v in value.items()}
-        ref = value.get('source_ref')
-        if isinstance(ref, str):
+        for key in _REF_FIELDS & value.keys():
+            ref = value[key]
+            if not isinstance(ref, str):
+                continue
             if compact:
                 known = ref in registry.delivery_windows or registry.get(ref) is not None
                 if known:
@@ -49,9 +65,9 @@ def source_refs(payload, registry, *, compact=False):
                         alias = _alias_for(ref, state['reverse'])
                         state['forward'][ref] = alias
                         state['reverse'][alias] = ref
-                    result['source_ref'] = state['forward'][ref]
+                    result[key] = state['forward'][ref]
             else:
-                result['source_ref'] = original_ref(registry, ref)
+                result[key] = original_ref(registry, ref)
         return result
     return visit(payload)
 

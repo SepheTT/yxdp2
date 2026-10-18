@@ -4779,14 +4779,23 @@ def _call_llm_with_tools(
     from app.llm.content_stream import content_lines, ContentIdleTimeout
     from contextlib import closing
     idle_seconds = stream_content_idle_seconds() if payload.get('stream') else None
+    reuse_input_reservation = False
     with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
         for attempt in range(attempts):
-            # The loop's growth estimate is the admission for every cumulative
-            # allowance; provider usage then replaces it with actual compute.
-            loop_reserved = loop_budget.reserve_attempt(payload) if loop_budget else None
-            from app.services.runtime_limits import reserve_pool, record_pool_usage
-            pool_reservation = reserve_pool(target, payload, tokens=loop_reserved)
-            reserved = material_budget.reserve(payload, outer=True, tokens=loop_reserved) if material_budget else None
+            # A transport replay shares input admission, but still counts as
+            # an attempt and must pass the time, capacity and attempt guards.
+            if reuse_input_reservation:
+                if loop_budget:
+                    loop_budget.reserve_attempt(payload, retry_reserved=loop_reserved)
+                if material_budget:
+                    # Count the attempt; its input is already in `reserved`.
+                    material_budget.reserve(payload, outer=True, tokens=0)
+            else:
+                loop_reserved = loop_budget.reserve_attempt(payload) if loop_budget else None
+                from app.services.runtime_limits import reserve_pool, record_pool_usage
+                pool_reservation = reserve_pool(target, payload, tokens=loop_reserved)
+                reserved = material_budget.reserve(payload, outer=True, tokens=loop_reserved) if material_budget else None
+            reuse_input_reservation = False
             request_options = {}
             if loop_budget:
                 remaining = loop_budget.remaining()
@@ -4902,6 +4911,7 @@ def _call_llm_with_tools(
                 httpx.RemoteProtocolError,
                 httpx.ReadError,
             ) as exc:
+                reuse_input_reservation = True
                 last_error = exc
                 record_chat_completion_attempt(
                     target,

@@ -682,7 +682,8 @@
     "tests.unit.test_table_item_efficiency"
   ],
   "累计额度按实际计算量与逐项提交防截断": [
-    "tests.unit.test_budget_actual_compute"
+    "tests.unit.test_budget_actual_compute",
+    "tests.unit.test_retry_input_accounting"
   ],
   "检查结果通用展示规矩": [
     "tests.unit.test_result_display"
