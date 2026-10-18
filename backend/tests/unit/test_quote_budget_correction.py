@@ -93,19 +93,34 @@ class BudgetPressureTests(unittest.TestCase):
         acc.steps = []
         return acc
 
-    def test_cumulative_plus_closing_reserve_triggers_at_65_percent(self):
+    def cumulative_rounds(self, totals):
         acc = self.accumulator()
         messages = [dict(role='user', content='已交付的合成任务')]
-        size = 10000
-        with patch('app.services.material_blocks.run_budget.estimate_tokens', return_value=size), \
+        acc.item_input = SimpleNamespace(delivery=SimpleNamespace(returned=lambda *args: None))
+        with patch('app.services.material_blocks.run_budget.estimate_tokens', return_value=10000), \
                 patch.object(acc.loop_budget, 'admission_tokens', return_value=0):
-            for total, expected in [(119999, False), (120000, True), (123000, True)]:
+            for total in totals:
                 acc.loop_budget.total_input = total
                 acc.compact_history(messages, [{}], {})
-                self.assertEqual(acc.budget_pressure, expected)
-                blocked = acc.before_read('search_skill_kb', {})
-                self.assertEqual(blocked is not None, expected)
-        self.assertIn('先保存', messages[-1]['content'])
+                # Cumulative use only reminds; reads stay open before and after saving.
+                self.assertFalse(acc.budget_pressure)
+                self.assertIsNone(acc.before_read('search_skill_kb', {}))
+                acc.returned('append_table_rows', dict(ok=True, read_batch_closed=True))
+                self.assertIsNone(acc.before_read('search_skill_kb', {}))
+        return [m['content'] for m in messages if '累计输入额度' in (m.get('content') or '')]
+
+    def test_cumulative_plus_closing_reserve_reminds_once_at_65_percent_without_pausing_reads(self):
+        # total + closing reserve (10000 + 0) against cap 200000.
+        notices = self.cumulative_rounds([109999, 120000, 123000, 130000])
+        self.assertEqual(len(notices), 1)
+        self.assertIn('65%', notices[0])
+        self.assertIn('先把已查清的项保存，再继续查剩下的', notices[0])
+
+    def test_cumulative_reminds_again_after_crossing_80_percent(self):
+        notices = self.cumulative_rounds([120000, 130000, 150000, 155000, 170000])
+        self.assertEqual(len(notices), 2)
+        self.assertIn('65%', notices[0])
+        self.assertIn('80%', notices[1])
 
     def test_single_request_pressure_still_triggers_without_cumulative_cap(self):
         acc = self.accumulator()
@@ -114,9 +129,9 @@ class BudgetPressureTests(unittest.TestCase):
             acc.compact_history([], [{}], {})
         self.assertTrue(acc.budget_pressure)
 
-    def compact_case(self, *, filler, cached=None, tools=None, previous_tools=None, force=False):
+    def compact_case(self, *, filler, cached=None, tools=None, previous_tools=None, force=False, max_input=1000):
         acc = self.accumulator()
-        acc.loop_budget.max_input = 1000
+        acc.loop_budget.max_input = max_input
         if cached is not None:
             acc.loop_budget.record_usage(None, dict(prompt_tokens=10000,
                 prompt_tokens_details=dict(cached_tokens=cached)))
@@ -149,6 +164,17 @@ class BudgetPressureTests(unittest.TestCase):
         acc, messages, before = self.compact_case(filler=10000, cached=9900, force=True)
         self.assertEqual(messages, before)
         self.assertFalse(acc.steps)
+
+    def test_cache_loss_skips_when_next_round_still_fits(self):
+        acc, messages, before = self.compact_case(filler=10000, cached=9900, max_input=100000)
+        self.assertEqual(messages, before)
+        self.assertFalse(acc.steps)
+
+    def test_compaction_required_when_next_round_would_exceed_request_ceiling(self):
+        # Unprofitable by cache cost, but without it the next round cannot be sent.
+        acc, messages, _ = self.compact_case(filler=10000, cached=9900, max_input=15000)
+        self.assertNotIn('content', json.loads(messages[0]['content'])['results'][0])
+        self.assertEqual(acc.steps[0]['tool'], 'table_context_compaction')
 
     def test_saving_exceeds_measured_cache_loss_compacts(self):
         acc, messages, _ = self.compact_case(filler=10000, cached=1000)

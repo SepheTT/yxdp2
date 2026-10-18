@@ -149,6 +149,7 @@ def mark_completion(table, floor, *, reason=None, reading_progress=()):
 
 # Share of one request's input ceiling at which reads pause and history is compacted.
 INPUT_PRESSURE = .65
+CUMULATIVE_NOTICE_TIERS = (.65, .80)
 
 
 class TableRowAccumulator:
@@ -253,7 +254,7 @@ class TableRowAccumulator:
             # checks would all be lost: reads pause until the model saves.
             if getattr(self, 'budget_pressure', False) and self.items_remaining() > 0:
                 return dict(ok=False, error='table_submit_required', saved_rows=len(self.item_rows),
-                    notice='输入额度（含收尾预留）已达65%，读取暂停。先用append_table_rows保存依据已齐的项；依据不齐的项提交需人工并写明缺口。')
+                    notice='输入额度已用到65%，读取暂停。先用append_table_rows保存依据已齐的项；依据不齐的项提交需人工并写明缺口。')
             return None
         if self.section_item is not None:
             # A frozen section object is already bounded; the read gate only
@@ -413,7 +414,19 @@ class TableRowAccumulator:
             # Without cache statistics require at least 30% savings. A measured
             # cache hit estimates the full prefix lost on the next request.
             profitable = before - after > before * (ratio if ratio is not None else 0.30)
-            if profitable:
+            # Compaction is required regardless of cache cost when, without it,
+            # this or the next round of the same growth would exceed the request
+            # ceiling, or this request would hit the cumulative cap, and the
+            # compacted request (computed in full) stays within both.
+            budget = self.loop_budget
+            growth = budget.admission_tokens(budget.payload(original_messages, tools, kwargs))
+            cap = budget.max_total_input
+            def stops(size, cost):
+                return size > budget.max_input or (cap is not None and
+                    budget.total_input + cost + budget._closing_reserve(size, cost) > cap)
+            necessary = ((before + growth > budget.max_input or stops(before, growth))
+                         and not stops(after, after))
+            if profitable or necessary:
                 for original, candidate in zip(original_messages, messages):
                     if original != candidate:
                         original['content'] = candidate['content']
@@ -430,10 +443,16 @@ class TableRowAccumulator:
         # Preserve sent history: changing reminders are appended after complete tool pairs.
         payload = self.loop_budget.payload(messages, tools, kwargs)
         size = estimate_tokens(payload)
+        # Only request size pauses reads: compaction can relieve it. Cumulative
+        # use never decreases, so it only reminds once per tier; the hard stop
+        # stays with the cumulative cap and its closing reserve.
+        pressure = size >= self.loop_budget.max_input * INPUT_PRESSURE
         cap = self.loop_budget.max_total_input
-        closing_reserve = self.loop_budget._closing_reserve(size, self.loop_budget.admission_tokens(payload))
-        pressure = (size >= self.loop_budget.max_input * INPUT_PRESSURE or
-            (cap is not None and self.loop_budget.total_input + closing_reserve >= cap * INPUT_PRESSURE))
+        tier = 0
+        if cap is not None:
+            used = self.loop_budget.total_input + self.loop_budget._closing_reserve(
+                size, self.loop_budget.admission_tokens(payload))
+            tier = max((t for t in CUMULATIVE_NOTICE_TIERS if used >= cap * t), default=0)
         returned_ids = {m.get('tool_call_id') for m in messages if m.get('role') == 'tool'}
         pending_tools = any(call.get('id') not in returned_ids for m in messages
                             for call in m.get('tool_calls', []))
@@ -454,8 +473,8 @@ class TableRowAccumulator:
                        '全部检查项已保存，请停止读取和提交行；宿主将结束循环，无需额外确认。' if remaining == 0 else
                        '依据已齐的项立即用append_table_rows保存，再查下一项；依据未齐的项可补读，读不到对应原文就提交需人工并写明缺口；'
                        '不得重复或改写已保存项。'
-                       + ('输入额度（含收尾预留）已达65%，读取暂停，请先保存。' if pressure else '')))
-                self._append_reminder(messages, content)
+                       + ('输入额度已用到65%，读取暂停，请先保存。' if pressure else '')))
+                self._append_reminder(messages, self._with_cumulative_notice(content, tier))
                 return
             content = (
                 f'[宿主表格提交提醒] 已连续读取{self.reads_since_submit}次，已保存{count}行。'
@@ -463,9 +482,15 @@ class TableRowAccumulator:
                 + '请先用append_table_rows提交已读资料中整理出的行，再读下一节；'
                 '已提交的行会被平台保存。每行仍须实际交付的source_ref与逐字原文，'
                 '连续两次读取后续读暂停；没有相关条目须提交rows=[]与no_entries_reason，禁止为了提交而编造行。')
-            self._append_reminder(messages, content)
+            self._append_reminder(messages, self._with_cumulative_notice(content, tier))
         elif self.reminder is not None:
             self.reminder = None
+
+    def _with_cumulative_notice(self, content, tier):
+        if tier <= getattr(self, 'cumulative_notice_tier', 0):
+            return content
+        self.cumulative_notice_tier = tier
+        return content + f'累计输入额度（含收尾预留）已用到{round(tier*100)}%，先把已查清的项保存，再继续查剩下的。'
 
     def _append_reminder(self, messages, content):
         if self.reminder is None or self.reminder['content'] != content:
