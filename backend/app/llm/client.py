@@ -745,6 +745,7 @@ class LLMClient:
         response_json_schema = output_model.model_json_schema()
         structured_tool_name: str | None = None
         if task_name == "general_capability_authoring_v1":
+            from app.schemas.authoring_form import FormDescribeOutput
             from app.schemas.general_authoring import GeneralAuthoringModelDraft, TableChecksOrganizeOutput
 
             if output_model is GeneralAuthoringModelDraft:
@@ -757,6 +758,13 @@ class LLMClient:
                 definitions = response_json_schema.get("$defs") if isinstance(response_json_schema.get("$defs"), dict) else {}
                 response_json_schema = _expand_local_json_schema_refs(response_json_schema, definitions=definitions)
                 response_json_schema.pop("$defs", None)
+            elif output_model is FormDescribeOutput:
+                # Form "describe first": verbatim spans per section under its own
+                # tool name, so the model is not told to submit a whole draft.
+                definitions = response_json_schema.get("$defs") if isinstance(response_json_schema.get("$defs"), dict) else {}
+                response_json_schema = _expand_local_json_schema_refs(response_json_schema, definitions=definitions)
+                response_json_schema.pop("$defs", None)
+                structured_tool_name = "submit_form_sections_v1"
             else:
                 raise ProviderNotConfigured("unsupported_authoring_output_model")
         prompt_bundle = {
