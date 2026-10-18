@@ -1332,9 +1332,9 @@ def _revise_deep_agent_skill(
             WHERE skill_id=%s AND skill_version_id=%s""", (skill_id, base["version_id"]))
         baseline_meta = loads_json((baseline or {}).get("authoring_meta_json"), {}) or {}
         if baseline_meta.get("table_batch_intent"):
-            # Keep the confirmed two-entry intent, but never reuse the old
-            # batch entry: publication must bind this revision's exact version.
-            meta["table_batch_intent"] = {"draft_id": draft["draft_id"] + "_table"}
+            # Publication versions the baseline's wrapper with this exact child.
+            meta["table_batch_intent"] = {"draft_id": draft["draft_id"] + "_table",
+                                          "base_version_id": base["version_id"]}
     package_id: str | None = None
     try:
         package_id, bundle_root = _stage_deep_agent_package(conn, draft=draft, user_id=user_id)
@@ -1439,9 +1439,11 @@ def _revise_preserved_skill(
                 if k not in ("bundle_assets", "encounter_trial_approval")}
         meta.update({k: v for k, v in _authoring_meta(draft).items()
                      if k not in ("evidence_required", "environment_requirements", "bundle_assets")})
-        # Never reuse the baseline's batch entries: publication binds this exact version.
+        # Carry the baseline identity, never its completed child-version backlink.
         if "table_batch_intent" in meta:
-            meta["table_batch_intent"] = {"draft_id": draft["draft_id"] + "_table"}
+            meta["table_batch_intent"] = {"draft_id": draft["draft_id"] + "_table",
+                                          "base_version_id": base["version_id"]}
+            meta.pop("table_batch_entry", None)
         if isinstance(meta.get("document_batch_intent"), dict):
             meta["document_batch_intent"] = {**meta["document_batch_intent"], "draft_id": draft["draft_id"] + "_sections"}
         if draft.get("bundle_assets"):
@@ -1457,6 +1459,11 @@ def _revise_preserved_skill(
             "snapshot_digest": None, "snapshot_path": None, "last_dryrun_run_id": None,
             "dryrun_approved_at": None, "created_at": utc_now_iso(),
         }
+        bundle = loads_json(original.get("authoring_bundle_json"), None)
+        if "table_batch_intent" in meta and isinstance(bundle, dict) and isinstance(bundle.get("authoring_meta"), dict):
+            bundle["authoring_meta"]["table_batch_intent"] = deepcopy(meta["table_batch_intent"])
+            bundle["authoring_meta"].pop("table_batch_entry", None)
+            changed["authoring_bundle_json"] = dumps_json(bundle)
         copied = [c.name for c in skill_versions.columns if c.name not in changed]
         execute(
             conn,
