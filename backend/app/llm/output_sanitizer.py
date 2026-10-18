@@ -19,8 +19,8 @@ _INTERNAL_TOOL_TAG_RE = re.compile(
     r"|tool_calls_section_begin|tool_calls_section_end|tool_sep)[^>]*\|>"
 )
 _FULLWIDTH_DSML_TOOL_CALLS_RE = re.compile(
-    r"<\s*｜｜\s*DSML\s*｜｜\s*tool_calls\s*>[\s\S]*?"
-    r"(?:</\s*｜｜\s*DSML\s*｜｜\s*tool_calls\s*>|$)",
+    r"<\s*｜｜\s*DSML\s*｜｜\s*[a-z_]*\s*calls\s*>[\s\S]*?"
+    r"(?:</\s*｜｜\s*DSML\s*｜｜\s*[a-z_]*\s*calls\s*>|$)",
     re.IGNORECASE,
 )
 _FULLWIDTH_DSML_INVOKE_RE = re.compile(
@@ -29,7 +29,7 @@ _FULLWIDTH_DSML_INVOKE_RE = re.compile(
     re.IGNORECASE,
 )
 _FULLWIDTH_DSML_TAG_RE = re.compile(
-    r"</?\s*｜｜\s*DSML\s*｜｜\s*(?:tool_calls|invoke|parameter)\b[^>]*>",
+    r"</?\s*｜｜\s*DSML\s*｜｜\s*(?:[a-z_]*\s*calls|invoke|parameter)\b[^>]*>",
     re.IGNORECASE,
 )
 
