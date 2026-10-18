@@ -1103,7 +1103,7 @@ function describeBox() { return document.getElementById("describe-text") as HTML
 test("new ability opens on describe first with both choices and no saved draft", async () => {
   await openNew();
   assert.ok(screen.getByLabelText("用大白话说说你要做什么"));
-  assert.match(document.body.textContent || "", /要处理什么材料、查什么、按什么判断、结果给谁看/);
+  assert.match(document.body.textContent || "", /要处理什么、查什么、按什么判断、结果给谁看/);
   assert.equal((button("帮我整理成表单") as HTMLButtonElement).disabled, true);
   assert.ok(button("直接填表"));
   assert.equal(input("purpose"), null);
