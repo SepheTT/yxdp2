@@ -267,6 +267,17 @@
 - `git diff --check` 通过；未启动应用或基础服务，未连远程机器，未做 Git 写操作。未执行浏览器 E2E。
 - 结论：退场改动已完成；前端验收通过。后端完整验收 **NOT READY**，需在可用的隔离 PG/Redis 测试环境重跑并核对扩展检查失败。
 
+
+## 2026-10-18 S9：旧病历质控残留退场
+
+- **Now / 已删除**：0519 结果专用归一化策略及其两处外部 facade 调用；0603 的适配器投影、LLM 预算/mock/专属格式回退、结构化 schema、3 份提示词、GraphState 字段、前端结果面板/运行分支/识别 API；`qc_report/` 全部 5 个模块及上述退场能力的 6 份专属测试。`qc_report/` 已无现行生产调用方，不保留历史报告兼容链。
+- **验收切换**：部署档案、院内验收与回归脚本从交付包 `content_release.package` ZIP 的 `manifest.json` 读取技能/工作流；不按编号或种子包名指定必验技能。普通技能检查发布与运行状态；外部接口仅验显式声明且确在内容清单中的技能。缺少清单给出中文“未验收任何技能”提示，不恢复旧默认。
+- **保留原因**：`graph/evidence_utils.py` 仍被 `skill_runtime/artifacts.py`、`qc_verifier/rule_gate.py`、`common_result_exit_service.py`、`knowledge_source_projection_service.py` 调用；`graph/nodes/generate_artifact_from_blueprint.py` 仍被 `api/v1/skills.py` 的两个产物入口调用，故连同其 `GraphState` 类型与包初始化文件保留。现行通用证据/产物能力没有替代方，不能随旧质控删除。
+- **目录历史**：`chart_qc_0603_v1` / `run_chart_qc_0603` 已在现有 `REMOVED_CODE_KEYS` 登记，生成策略中均为 `excluded`；冻结快照保留作审计，不重新登记或改写历史。能力目录相关测试通过。
+- **Later**：在允许数据库/Redis 连接的环境补跑受阻集成测试；本次没有启动服务、连接远程、修改数据或执行 Git 写操作。**Not needed**：新建技能、业务路由、重建能力目录快照、迁移现行 graph 共享部件。
+
+逐文件说明、实际测试命令与环境限制见 [S9 实施报告](s9-implementation-report-2026-10-18.md)。指定的 `now-dev-plan-2026-10-17.md` 及“补充（10-17，改写指导文档时发现）”小节在本次基线不存在，范围依本次已确认任务执行。
+
 ## 2026-10-18：长文档逐段整理与表单入口
 
 - 删除 `qualify_parent` 及其“个别段未完成就把整次改为 failed”的调用和旧断言；正常完成汇总/导出的运行沿用 `success`，覆盖缺口保留在 `completion.partial`、`needs_manual` 和既有 `completed_with_failures` 批量语义中。

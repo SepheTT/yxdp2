@@ -37,7 +37,8 @@
     "test:workflow-cards-runs": "tsx src/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection.test.ts && tsx src/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults.dom.test.tsx",
     "test:entry-permissions": "tsx src/components/skill-run/EntryPermissions.dom.test.tsx && tsx src/components/skill-run/SkillRunsBoardPage.permissions.dom.test.tsx && tsx src/lib/entry-navigation.dom.test.tsx",
     "test:retire2a": "node --import tsx src/components/skill-run/CheckItemsReport.dom.test.tsx && node --import tsx src/components/skills/SkillDetailPage.dom.test.tsx && node --import tsx src/components/skill-run/PatientRecordReport.items.dom.test.tsx && node --import tsx src/components/skill-run/PatientRecordReport.classConfirmation.dom.test.tsx && node --import tsx src/components/skill-run/PatientRecordReport.notes.dom.test.tsx",
-    "test:retire2-integrate": "node --import tsx src/lib/external-facade.test.ts"
+    "test:retire2-integrate": "node --import tsx src/lib/external-facade.test.ts",
+    "test:retired-chart-qc": "node --import tsx src/components/skill-run/SkillRunDetailPage.summary.dom.test.tsx && node --import tsx src/components/skill-run/UnifiedSkillRunPage.workflowV2.dom.test.tsx && node --import tsx src/components/skill-run/UnifiedSkillRunPage.result-surface.test.ts"
   },
   "dependencies": {
     "@ai-sdk/react": "^1.2.12",

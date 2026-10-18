@@ -21,7 +21,6 @@ from app.external.record_findings_projection import (
     project_prescription_review_to_record_findings,
     validate_prescription_review_input,
 )
-from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_public_detail
 from app.services.general_task_service import EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST, create_general_task
 
 logger = logging.getLogger(__name__)
@@ -803,76 +802,6 @@ def _project_external_rule_results(detail: dict[str, Any]) -> list[dict[str, Any
     return projected
 
 
-def _chart_qc_0603_rule_id(code: str) -> str:
-    normalized = "_".join(part for part in str(code or "").strip().split(".") if part)
-    return f"chart_qc_0603_rule_{normalized}" if normalized else ""
-
-
-def _project_chart_qc_0603_evidence(evidence_refs: Any) -> list[dict[str, Any]]:
-    if not isinstance(evidence_refs, list):
-        return []
-    projected: list[dict[str, Any]] = []
-    for evidence in evidence_refs:
-        if not isinstance(evidence, dict):
-            continue
-        item = {
-            "source_kind": evidence.get("source_kind"),
-            "doc_id": evidence.get("doc_id"),
-            "page_no": evidence.get("page") or evidence.get("page_no"),
-            "quote_text": evidence.get("quote") or evidence.get("quote_text"),
-            "validated": evidence.get("validated"),
-        }
-        projected.append({key: value for key, value in item.items() if value is not None})
-    return projected
-
-
-def _project_chart_qc_0603_rule_results(chart_qc_0603_result: Any) -> list[dict[str, Any]]:
-    if not isinstance(chart_qc_0603_result, dict):
-        return []
-    raw_results = chart_qc_0603_result.get("results")
-    if not isinstance(raw_results, list):
-        return []
-
-    projected: list[dict[str, Any]] = []
-    for raw in raw_results:
-        if not isinstance(raw, dict):
-            continue
-        code = _first_text(raw.get("code"), raw.get("rule_code"))
-        if not code:
-            continue
-        public_status = _public_rule_result_status(raw.get("status"))
-        rule_id = _first_text(raw.get("rule_id"), _chart_qc_0603_rule_id(code), code)
-        rule_title = _first_text(raw.get("rule_title"), raw.get("rule_name"), code)
-        rule_group_code = _first_text(raw.get("rule_group_code"), _parent_rule_code(code))
-        rule_group_name = _first_text(raw.get("rule_group_name"))
-        summary = _first_text(raw.get("summary"), raw.get("reasoning"), _RULE_RESULT_STATUS_LABELS[public_status])
-        item: dict[str, Any] = {
-            "id": code,
-            "rule_id": rule_id,
-            "rule_code": code,
-            "rule_name": rule_title,
-            "rule_title": rule_title,
-            "evaluationId": rule_group_code,
-            "evaluationName": rule_group_name,
-            "standardId": code,
-            "standardName": rule_title,
-            "result": _public_rule_result_value(public_status),
-            "reason": summary,
-            "conclusion": summary,
-            "status": public_status,
-            "result_label": _RULE_RESULT_STATUS_LABELS[public_status],
-            "raw_result": raw.get("status"),
-            "source": raw.get("source"),
-            "confidence": raw.get("confidence"),
-            "rule_requirement": raw.get("rule_requirement"),
-            "reasoning": raw.get("reasoning"),
-            "problem_items": raw.get("problem_items"),
-            "evidence": _project_chart_qc_0603_evidence(raw.get("evidence_refs")),
-        }
-        projected.append({key: value for key, value in item.items() if value not in (None, "")})
-    return projected
-
-
 def _project_external_doctor_report(report: Any, *, actionable_only: bool = False) -> dict[str, Any] | None:
     if not isinstance(report, dict):
         return None
@@ -925,12 +854,6 @@ def _project_external_artifacts(artifacts: list[dict[str, Any]]) -> list[dict[st
             }
         )
     return projected
-
-
-
-
-
-
 
 
 _ADAPTERS: dict[str, ExternalSkillAdapter] = {

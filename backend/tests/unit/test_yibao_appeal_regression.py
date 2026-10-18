@@ -196,18 +196,15 @@ class YibaoAppealRegressionRunnerTests(unittest.TestCase):
         self.assertTrue(all(item["enforced"] is False for item in report["clinical_assertions"]))
         self.assertTrue(all(item["blocks_pr4_2"] is False for item in report["clinical_assertions"]))
 
-    def test_external_smoke_missing_token_is_skipped_without_failing_fixture(self):
+    def test_external_smoke_without_content_is_skipped_without_failing_fixture(self):
         module = _load_runner()
-
-        with patch.dict("os.environ", {"EXTERNAL_API_TOKEN": ""}, clear=False):
-            report = module.build_report(_args(module, external_smoke=True))
-
+        report = module.build_report(_args(module, external_smoke=True))
         self.assertTrue(report["ok"])
         self.assertEqual(report["result_layers"]["deterministic_fixture"], "pass")
         self.assertEqual(report["result_layers"]["external_smoke"], "skipped")
         self.assertEqual(report["external_smoke"]["status"], "skipped")
-        self.assertEqual(report["chart_qc_smoke"]["status"], "skipped")
-        self.assertTrue(any("EXTERNAL_API_TOKEN" in item for item in report["warnings"]))
+        self.assertEqual(report["content_skills_smoke"]["status"], "skipped")
+        self.assertTrue(any("未找到内容发布清单" in item for item in report["warnings"]))
 
     def test_fixture_regression_failure_blocks_with_specific_assertion(self):
         module = _load_runner()
