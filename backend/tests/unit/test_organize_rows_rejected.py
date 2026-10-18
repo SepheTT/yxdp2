@@ -54,7 +54,8 @@ class OrganizeRowsRejectedTests(unittest.TestCase):
         self.assertEqual(self.acc.table['rows'][0]['status'], '已核对依据')
 
     def test_adjacent_units_verbatim_survives_compaction(self):
-        first, second = self.hit('合成背景。'*120 + BODY, 'body'), self.hit(GRADE, 'grade')
+        # Enough stale original to exceed the no-statistics savings threshold.
+        first, second = self.hit('合成背景。'*1200 + BODY, 'body'), self.hit(GRADE, 'grade')
         payload = self.read(first, second)
         self.append(first, BODY+GRADE)
         self.assertEqual(self.acc.table['rows'][0]['status'], '已核对依据')

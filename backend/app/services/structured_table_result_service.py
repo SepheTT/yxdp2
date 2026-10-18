@@ -253,7 +253,7 @@ class TableRowAccumulator:
             # checks would all be lost: reads pause until the model saves.
             if getattr(self, 'budget_pressure', False) and self.items_remaining() > 0:
                 return dict(ok=False, error='table_submit_required', saved_rows=len(self.item_rows),
-                    notice='输入额度已用到65%，读取暂停。先用append_table_rows保存依据已齐的项；依据不齐的项提交需人工并写明缺口。')
+                    notice='输入额度（含收尾预留）已达65%，读取暂停。先用append_table_rows保存依据已齐的项；依据不齐的项提交需人工并写明缺口。')
             return None
         if self.section_item is not None:
             # A frozen section object is already bounded; the read gate only
@@ -330,9 +330,11 @@ class TableRowAccumulator:
         from app.services.tool_runtime.kb_delivery import delivered_text
         before = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
         count = 0
-        # With a provider prefix cache, rewriting history recomputes the whole next
-        # request; it pays only near the request ceiling, where reads pause too.
+        original_messages = messages
+        compacted_hashes = set()
+        # Build a candidate first; rewriting sent history can lose the cached prefix.
         if force or getattr(self, 'submission_closing', False) or before >= self.loop_budget.max_input * INPUT_PRESSURE:
+            messages = deepcopy(messages)
             # Keep one original of each unsubmitted source available to the model.
             # A delivery receipt authorizes a quote; it cannot teach the quote text.
             latest = {}
@@ -394,8 +396,31 @@ class TableRowAccumulator:
                     changed = True
                 if changed:
                     message['content'] = json.dumps(payload, ensure_ascii=False)
-                    self.sent_hashes.add(self._digest(message['content']))
+                    compacted_hashes.add(self._digest(message['content']))
                     count += 1
+        if count:
+            after = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
+            ratio = self.loop_budget.last_cache_hit_ratio
+            previous = self.loop_budget.last_request
+            if previous is not None:
+                from app.services.tool_loop_budget import _request_shape
+                shape = _request_shape(self.loop_budget.payload(original_messages, tools, kwargs))
+                # A changed tool list or earlier history rewrite already forfeits
+                # the prefix; this compaction has no further cache cost.
+                old_shape = previous[0]
+                if len(shape) < len(old_shape) or shape[:len(old_shape)] != old_shape:
+                    ratio = 0
+            # Without cache statistics require at least 30% savings. A measured
+            # cache hit estimates the full prefix lost on the next request.
+            profitable = before - after > before * (ratio if ratio is not None else 0.30)
+            if profitable:
+                for original, candidate in zip(original_messages, messages):
+                    if original != candidate:
+                        original['content'] = candidate['content']
+                self.sent_hashes.update(compacted_hashes)
+            else:
+                count = 0
+        messages = original_messages
         if count:
             self.steps.append(dict(tool='table_context_compaction', messages=count,
                 input_tokens_before=before,
@@ -403,7 +428,12 @@ class TableRowAccumulator:
                 evidence_policy=('actually_sent_only; host_originals_unchanged' if getattr(self, 'submission_closing', False)
                                  else 'actually_sent_and_submitted_only; host_originals_unchanged')))
         # Preserve sent history: changing reminders are appended after complete tool pairs.
-        pressure = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) >= self.loop_budget.max_input * INPUT_PRESSURE
+        payload = self.loop_budget.payload(messages, tools, kwargs)
+        size = estimate_tokens(payload)
+        cap = self.loop_budget.max_total_input
+        closing_reserve = self.loop_budget._closing_reserve(size, self.loop_budget.admission_tokens(payload))
+        pressure = (size >= self.loop_budget.max_input * INPUT_PRESSURE or
+            (cap is not None and self.loop_budget.total_input + closing_reserve >= cap * INPUT_PRESSURE))
         returned_ids = {m.get('tool_call_id') for m in messages if m.get('role') == 'tool'}
         pending_tools = any(call.get('id') not in returned_ids for m in messages
                             for call in m.get('tool_calls', []))
@@ -424,7 +454,7 @@ class TableRowAccumulator:
                        '全部检查项已保存，请停止读取和提交行；宿主将结束循环，无需额外确认。' if remaining == 0 else
                        '依据已齐的项立即用append_table_rows保存，再查下一项；依据未齐的项可补读，读不到对应原文就提交需人工并写明缺口；'
                        '不得重复或改写已保存项。'
-                       + ('输入额度已用到65%，读取暂停，请先保存。' if pressure else '')))
+                       + ('输入额度（含收尾预留）已达65%，读取暂停，请先保存。' if pressure else '')))
                 self._append_reminder(messages, content)
                 return
             content = (
@@ -641,7 +671,7 @@ class TableRowAccumulator:
             gaps = [dict(code=g, reason=ITEM_REASONS[g]) for g in codes]
             for gap in gaps:
                 if gap['code'] == 'citation_rejected':
-                    gap['rejected_citations'] = [dict(deepcopy(r), reason=CITATION_CORRECTION_REASONS.get(
+                    gap['rejected_citations'] = [dict(deepcopy(r), reason=r.get('correction_hint') or CITATION_CORRECTION_REASONS.get(
                         r['code'], '该引用未通过来源/交付核验：'+r['code']+'；请补读有效原文或改判需人工'))
                         for r in item['rejected_citations']]
                 elif gap['code'] == 'literal_claim_unverified':
