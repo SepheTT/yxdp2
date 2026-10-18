@@ -62,8 +62,11 @@ class RetryInputTests(unittest.TestCase):
             self.svc._call_llm_with_tools(fixtures.history(1), [], patient_record_run_id='test')
         self.assertEqual(pool.call_count, 1)
         self.assertEqual(usage.call_count, 1)
-        self.assertEqual(material.reserve.call_count, 1)
+        # The retry is still counted as an attempt, but adds no input.
+        self.assertEqual(material.reserve.call_count, 2)
+        self.assertEqual(material.reserve.call_args_list[1].kwargs['tokens'], 0)
         self.assertEqual(material.reconcile.call_count, 1)
+        self.assertEqual(material.reconcile.call_args.args[0], 123)
 
     def test_normal_turns_including_identical_requests_are_separate(self):
         loop = ToolLoopBudget(self.cfg)

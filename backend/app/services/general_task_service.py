@@ -4787,6 +4787,9 @@ def _call_llm_with_tools(
             if reuse_input_reservation:
                 if loop_budget:
                     loop_budget.reserve_attempt(payload, retry_reserved=loop_reserved)
+                if material_budget:
+                    # Count the attempt; its input is already in `reserved`.
+                    material_budget.reserve(payload, outer=True, tokens=0)
             else:
                 loop_reserved = loop_budget.reserve_attempt(payload) if loop_budget else None
                 from app.services.runtime_limits import reserve_pool, record_pool_usage
