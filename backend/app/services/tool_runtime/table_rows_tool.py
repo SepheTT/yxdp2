@@ -1,14 +1,15 @@
 """Result-only tool for the existing Python table loop; no domain writes."""
 from app.services.tool_runtime.registry import ToolSpec, ToolBuilder, ToolDispatchResult, Realm
+from app.services.table_submission_codec import compact_basis_schema
 
 NAME = 'append_table_rows'
 SCHEMA = dict(type='function', function=dict(name=NAME,
-    description='每读一节立即保存该节整理行，再读下一节；已提交行由平台保存。每批建议1至10行，长原文减少行数。若本节确无条目，保持columns与start_row=已保存行数，提交rows=[]及no_entries_reason（一句话说明本节为何无条目），确认后可续读，禁止编造行。宿主累计导出Excel。依据不足的行标为需人工。',
-    parameters=dict(type='object', required=['start_row', 'columns', 'rows'], additionalProperties=False,
+    description='每读一节立即保存该节整理行，再读下一节；已提交行由平台保存。每批建议1至10行，长原文减少行数。若本节确无条目，保持start_row=已保存行数，提交rows=[]及no_entries_reason（一句话说明本节为何无条目），确认后可续读，禁止编造行。宿主累计导出Excel。依据不足的行标为需人工。',
+    parameters=dict(type='object', required=['start_row', 'rows'], additionalProperties=False,
         properties=dict(start_row=dict(type='integer', minimum=0, description='宿主已保存行数；按上次next_start_row（saved_rows）继续；原批次重试返回already_saved，无需重复'),
-            columns=dict(type='array', minItems=1, maxItems=100, items=dict(type='string')),
+            columns=dict(description='固定栏目可省略；无合同的首次提交须提供', type='array', minItems=1, maxItems=100, items=dict(type='string')),
             checked_ranges=dict(type='array',items=dict(type='object')),
-            no_entries_reason=dict(type='string', minLength=1, maxLength=1000, description='已实际读取且本节确无条目时必填：一句话说明本节为何无条目，1至1000字的非空文字；同时提交rows=[]，保持columns与start_row=已保存行数，确认后可续读；禁止编造行'),
+            no_entries_reason=dict(type='string', minLength=1, maxLength=1000, description='已实际读取且本节确无条目时必填：一句话说明本节为何无条目，1至1000字的非空文字；同时提交rows=[]，保持start_row=已保存行数，确认后可续读；禁止编造行'),
             rows=dict(type='array', minItems=0, maxItems=100, items=dict(type='object', required=['cells', 'basis'],
                 properties=dict(cells=dict(type='object'), basis=dict(type='array', items=dict(type='object',
                     required=['source_ref','quote'], properties=dict(source_ref=dict(type='string'),
@@ -30,27 +31,30 @@ def builder(item_contract=None, *, section=False):
         from app.services.check_items_contract import COLUMNS, CODES, LABELS
         import json
         properties=schema['function']['parameters']['properties']
-        properties['columns'].update(minItems=6,maxItems=6,description=str(COLUMNS))
-        properties['rows']['items']['properties']['cells']=dict(type='object',required=COLUMNS,additionalProperties=False,
+        properties['columns'].update(minItems=6,maxItems=6,description='可省略；固定为'+str(COLUMNS))
+        properties['rows']['items']['properties']['cells']=dict(type='object',required=[c for c in COLUMNS if c != 'object_id'],additionalProperties=False,
             properties={c:dict(type='string',**({'enum':list(CODES)} if c=='conclusion_code' else {})) for c in COLUMNS})
+        properties['rows']['items']['properties']['cells']['properties']['object_id']['description'] = '单对象可省略；多对象须填写'
+        if item_contract['object_collection'] == 'table_objects':
+            properties['rows']['items']['properties']['basis']['items'] = compact_basis_schema(page_no=True)
         properties['rows']['items']['properties']['cells']['properties']['reason']['description'] = (
             '必须以conclusion_code对应中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)+
             '。缺标签或标签不一致降为需人工；correction_rows列出的项允许一次纠正。')
         schema['function']['description'] += ' 逐项reason须以对应结论中文标签开头；仅correction_rows所列依据或标签失败项可按next_start_row纠正一次，其他已保存项不可改写。'
         properties['rows']['items']['properties']['basis']['description']=(
-            '每项附本项对象原文的source_ref+quote，原样复制读原文工具实际交付编号与逐字原文；'
+            '每项附对象原文source_ref+逐字quote；资料也须返回编号+逐字quote。'
             '不适用/范围外只需对象原文，有问题/未见可疑还须规范原文。reason中的引用、导航或页码不能替代basis。')
         if item_contract['object_collection'] == 'table_objects':
-            schema['function']['description'] = ('保存冻结清单的逐项审核结果。先取得检查所需原文，再提交尚未保存项；'
-                '当前依据已齐的多个检查项请合并为同一批提交，不必每项单独调用；依据未齐的项先补读，不要为了合批提前定稿。'
-                '不得重复或改写已保存项；仅correction_rows所列依据或标签失败项允许按next_start_row纠正一次。reason必须以conclusion_code对应中文标签开头。remaining_pairs为0且无correction_rows时宿主自动结束，无需额外确认。'
-                '依据不足明确标为需人工及缺口，宿主累计导出Excel。')
+            schema['function']['description'] = (
+                '保存当前对象依据已齐的检查项，可合批。columns和单对象object_id可省略。'
+                'reason须以对应中文标签开头；仅correction_rows可纠正一次。'
+                'remaining_pairs=0且无待纠正项时自动结束。')
             properties['rows']['items']['properties']['basis']['description'] = (
-                '每项附本项对象原文的source_ref+quote，原样复制实际交付编号与逐字原文；'
-                '不适用/范围外只需对象原文，有问题还须规范原文；未见可疑按该项no_concern_basis_roles要求，含reference_original时还必须引用资料原文。reason中的引用、导航或页码不能替代basis。')
+                '对象用cell_ref（列名、c编号或{row,column}），平台回填全文核对；仍可source_ref+quote。'
+                '资料用返回的短source_ref+逐字quote。issue须规范原文；no_concern按no_concern_basis_roles；不适用/范围外只需对象原文。')
     if item_contract is not None and item_contract.get('local_rules'):
         properties['rows']['items']['properties']['basis']['description'] = (
-            '每项必需本项对象原文source_ref+quote；issue的判断依据须指南·说明书原文或本项关联本院规则原文至少一类。'
+            '有cell_refs时对象可用cell_ref，否则source_ref+quote；columns和单对象object_id可省略。issue须规范或本项关联规则原文。'
             'no_concern按原角色要求，只有该项no_concern_allows_local_rule=true才可用本院规则替代规范。'
             '规则编号复制首轮local_rule_originals的source_ref，quote逐字复制实际交付原文；规则不传page_no，不能证明患者事实。'
             '不适用/范围外按原scope_basis_roles。reason中的引用不能替代basis。')

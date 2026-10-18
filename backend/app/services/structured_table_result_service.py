@@ -5,13 +5,14 @@ from copy import deepcopy
 
 from app.services.evidence_floor_service import delivered_sources, REASONS
 from app.services.table_finding_evidence import delivered_quote_basis
+from app.services.table_submission_codec import expand_submission, original_ref
 
 
 TABLE_BASIS_PROMPT = (
     "## 表格结果合同（宿主要求）\n"
     "执行顺序：读一节→立即用append_table_rows提交这一节整理出的行→再读下一节。"
     "每批建议1至10行（长原文减少行数），一节超过一批时先分批提交完再续读。已提交的行会被平台保存；"
-    "不要等读完整本再输出整张表。提交后的原文历史会压缩为定位回执，不能据回执猜测原文；需复用原文时重新读取。columns固定，start_row为宿主已保存行数（从0开始）；"
+    "不要等读完整本再输出整张表。提交后的原文历史会压缩为定位回执，不能据回执猜测原文；需复用原文时重新读取。固定columns可省略（无合同首次须提供），start_row为宿主已保存行数（从0开始）；"
     "连续读取两次后宿主暂停续读，必须先提交新行；若本节确无条目，保持columns和start_row=已保存行数，"
     "提交rows=[]及no_entries_reason（一句话说明本节为何无条目，1至1000字），确认后可续读，不得编造行。"
     '最后只输出{"complete":true}，不得重发已保存的行。宿主累积并导出Excel。\n'
@@ -364,15 +365,15 @@ class TableRowAccumulator:
                 stale = index < last_save and self.item_contract is not None
                 for hit in payload['results']:
                     if (not isinstance(hit, dict) or not hit.get('source_ref') or
-                            (hit['source_ref'] not in self.submitted_refs and not stale
+                            (original_ref(self.registry, hit['source_ref']) not in self.submitted_refs and not stale
                              and not getattr(self, 'submission_closing', False))):
                         continue
-                    if (hit['source_ref'] not in self.submitted_refs and not stale
+                    if (original_ref(self.registry, hit['source_ref']) not in self.submitted_refs and not stale
                             and latest.get(hit['source_ref']) == index):
                         continue
                     # Keep the latest read available for multiple submission batches.
                     # Advancing to another read closes that working section.
-                    if not force and hit['source_ref'] in self.active_read_refs:
+                    if not force and original_ref(self.registry, hit['source_ref']) in self.active_read_refs:
                         continue
                     text = delivered_text(hit)
                     if not text:
@@ -383,7 +384,7 @@ class TableRowAccumulator:
                         text_hash=hashlib.sha256(text.encode()).hexdigest(),
                         notice='原文此前已实际交付，宿主保留完整依据；此处仅为回执，不得据此猜测原文。'
                             + ('如需引用，用read_skill_kb_section按source_chunk_id重新读取。'
-                               if hit['source_ref'] not in self.submitted_refs and hit.get('source_chunk_id') else ''))
+                               if original_ref(self.registry, hit['source_ref']) not in self.submitted_refs and hit.get('source_chunk_id') else ''))
                     for key in ('content', 'quote_text', 'text', 'excerpt', 'snippet', 'parent_context'):
                         reduced.pop(key, None)
                     if len(json.dumps(reduced, ensure_ascii=False)) >= len(json.dumps(hit, ensure_ascii=False)):
@@ -457,6 +458,9 @@ class TableRowAccumulator:
     def append(self, args):
         if self.item_contract is not None:
             return self._append_items(args)
+        # Fixed columns are host-owned; the first uncontracted batch still declares them.
+        if isinstance(args, dict) and 'columns' not in args:
+            args = dict(args, columns=self.expected_columns or (self.table['columns'] if self.table else None))
         count = len(self.table['rows']) if self.table else 0
         expected = self.expected_columns or (self.table['columns'] if self.table else None)
         empty_paused = False
@@ -676,6 +680,12 @@ class TableRowAccumulator:
                 remaining_pairs=len(self.item_snapshot['object_ids'])*len(self.item_snapshot['check_ids'])-count,
                 notice=f'已保存{count}项；下一批start_row={count}。依据缺口的项已保留待人工；仅correction_rows所列项允许一次完整重交，其他已保存项不可改写。',
                 correction_rows=self.item_correction_rows(), correction_counts=deepcopy(self.item_correction_counts), **extra)
+        try:
+            args = expand_submission(args, registry=self.registry, columns=COLUMNS,
+                object_ids=self.item_snapshot['object_ids'],
+                frozen_object=getattr(self.item_input, 'frozen_object', None))
+        except ValueError as exc:
+            return receipt(False, error=str(exc), issues=[dict(field='basis.cell_ref', fix='使用当前对象唯一单元格引用，或source_ref与逐字quote。')])
         if (not isinstance(args, dict) or args.get('columns') != COLUMNS
                 or not isinstance(args.get('rows'),list) or len(args['rows']) > 100
                 or type(args.get('start_row')) is not int):
