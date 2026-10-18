@@ -52,8 +52,9 @@ def request_growth(previous, payload):
 
     A request that only appends messages to the previous one (same tool list)
     keeps the provider's cached prefix, so only its growth is new work. Any
-    rewrite of history, another tool list, or an identical retry counts in full.
-    Provider usage replaces the estimate once the call returns.
+    rewrite of history, another tool list, or an identical new call counts in full.
+    Transport retries reuse their logical call's reservation; the final response
+    replaces that single estimate with provider usage. All-failed retries keep it.
     """
     full = estimate_tokens(payload)
     shape = _request_shape(payload)
@@ -89,7 +90,11 @@ class ToolLoopBudget:
         """What this request adds to the cumulative input before its usage is known."""
         return request_growth(self.last_request, payload)[0]
 
-    def reserve_attempt(self, payload):
+    def reserve_attempt(self, payload, *, retry_reserved=None):
+        if retry_reserved is not None:
+            self.admit(payload, input_reserved=True)
+            self.attempts += 1
+            return retry_reserved
         self.admit(payload)
         self.attempts += 1
         tokens, self.last_request = request_growth(self.last_request, payload)
@@ -157,7 +162,7 @@ class ToolLoopBudget:
         """
         return min(self.max_input, size + growth)
 
-    def admit(self, payload):
+    def admit(self, payload, *, input_reserved=False):
         """Recheck the complete payload after model resolution/request options."""
         if self.remaining() <= (0 if self.finalizing else self.reserve_seconds):
             raise ToolLoopBudgetExceeded("time_cap")
@@ -165,7 +170,7 @@ class ToolLoopBudget:
             raise ToolLoopBudgetExceeded("input_cap")
         if self.max_attempts is not None and self.attempts >= self.max_attempts - (0 if self.finalizing else 1):
             raise ToolLoopBudgetExceeded('model_attempt_cap')
-        if self.max_total_input is not None and self.total_input + self.admission_tokens(payload) > self.max_total_input:
+        if not input_reserved and self.max_total_input is not None and self.total_input + self.admission_tokens(payload) > self.max_total_input:
             raise ToolLoopBudgetExceeded('cumulative_input_cap')
 
     @contextmanager
