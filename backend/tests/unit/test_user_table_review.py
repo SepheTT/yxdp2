@@ -187,7 +187,8 @@ class GenericTablePG(TestCase):
             result=exec_table_review_result(ctx,graph[1],resolver).outputs['object'].value
             return index,result,frozenset(),{}
         values=table.execute_items(self.ctx,callback)
-        self.assertEqual(calls,[0,1]); self.assertEqual([v['result']['verdict'] for v in values],['需人工','合理'])
+        self.assertEqual(sorted(calls),[0,1]);  # items run concurrently; results stay in item order
+        self.assertEqual([v['result']['verdict'] for v in values],['需人工','合理'])
         with self.connection() as conn:
             summary=table.summary(conn,self.run_id,user_id=self.user)
             self.assertEqual(summary['counts'],{'total':2,'需人工':1,'合理':1})
