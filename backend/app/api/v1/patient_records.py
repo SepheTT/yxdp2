@@ -404,7 +404,9 @@ def encounter_runs(encounter_id: str, version_id: str | None = None,
             report = {}
         for key in ('record_evidence_status', 'basis_status'):
             row[key] = report.get(key)
-        row['clinical_review_status'] = 'pending_pharmacist_review'
+        from app.services.result_display import issue_count
+        row['issue_count'] = issue_count(report) if report else None
+        row['clinical_review_status'] = report.get('clinical_review_status')
         row['report_status'] = 'partial' if report.get('record_evidence_status') == 'partial' else row['status']
     return ok({'items': rows, 'total': total})
 

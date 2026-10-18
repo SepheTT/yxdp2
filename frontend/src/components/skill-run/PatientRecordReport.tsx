@@ -1,4 +1,5 @@
 "use client";
+import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
 import { CheckItemsReport, type CheckItemsReportValue } from "./CheckItemsReport";
 
 import { ReportSources, type OriginalSource } from "./ReportSources";
@@ -19,13 +20,14 @@ type Issue = Statuses & { issue_id?: string; problem: string; trigger: string; r
   display_fields?: { problem: string; trigger: string; reasoning: string; recommendation: string; original_sources: OriginalSource[] };
   fact_ids: string[]; basis_refs: BasisRef[]; unreferenced_mentions: Mention[] };
 export type PatientRecordReportValue = Statuses & {
+  display?: ResultDisplay;
   record_identity?: { label: string };
   encounter_ref: { encounter_id: string; version_id: string };
   facts: Fact[]; issues: Issue[]; gaps: { code: string; fact_ids: string[]; detail?: string; entry_ids?: string[] }[];
   summary_notes?: ({ text: string; fact_ids?: string[]; unverified_fact_ids?: string[] } | { issue: Issue })[];
   supplement_conflicts?: {field: string; record_fact_id: string; record_value: string; supplement_fact_id: string; supplement_value: string}[];
   ledger_status?: string;
-  ledger?: { entry_id: string; name: string; source_role: string; verdict: string; reason: string }[];
+  ledger?: { entry_id: string; name: string; source_role: string; verdict: string; reason: string; fact_ids?: string[]; basis_refs?: BasisRef[] }[];
   ledger_missing_entries?: { entry_id: string; name: string; source_role: string }[];
 };
 
@@ -83,6 +85,8 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
 }
 
 function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValue }) {
+  const {shown: ledger, counts} = resultVisibility(report.ledger || [], report.display);
+  const notice = (report.ledger_missing_entries || []).length ? `没查成 ${(report.ledger_missing_entries || []).length} 项（缺失台账）` : report.issues.length || report.gaps.length ? '' : resultVisibilityNotice(counts, (report.ledger || []).length);
   const verified = report.facts.filter((f) => f.record_evidence_status === "verified");
   const issues = report.issues.filter((i) => i.record_evidence_status !== "blocked");
   const blocked = report.facts.length - verified.length + report.issues.length - issues.length;
@@ -91,10 +95,16 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
       .map((field) => issueText(report, note.issue, field)).filter((text) => text.trim()).join("；");
     return note.text + (note.unverified_fact_ids?.length ? "（引用的病历内容未核实到原文）" : "");
   });
+  const ledgerGroups: [string,string][] = [['issue', '见问题'], ['class_confirmation_required', '需人工确认药物类别'],
+    ['partial_checked', '部分检查，需人工核对'], ['not_checked', '没查成'], ['no_concern', '未见可疑'],
+    ['not_applicable', '不适用'], ['out_of_scope', '范围外']];
+  for (const verdict of new Set(ledger.map(row => row.verdict))) {
+    if (!verdict.startsWith('issue:') && !ledgerGroups.some(([code]) => code === verdict)) ledgerGroups.push([verdict, verdict]);
+  }
   return <div className="space-y-5" data-testid="patient-record-report">
     <p className="font-medium">{report.record_identity?.label || "病案号未确认"}</p>
     <StatusLine value={report} />
-    <section className="space-y-3" aria-label="已核实原文事实">
+    <details className="space-y-3" aria-label="已核实原文事实"><summary>查看出处（已核实原文事实 {verified.length} 项）</summary>
       <h2 className="text-base font-semibold text-primary">已核实原文事实</h2>
       <p className="text-sm text-muted-foreground">仅核对字面来源；原文识别的不确定性仍需人工核对。</p>
       {!verified.length ? <p>暂无已核实原文事实。</p> : verified.map((fact) => <article key={fact.fact_id} className="space-y-2 rounded-md border border-border p-3 text-sm">
@@ -127,7 +137,7 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
           </div>;
         })}
       </article>)}
-    </section>
+    </details>
     {(report.supplement_conflicts || []).map((conflict, index) => <div key={index} role="status" className="rounded border p-3 text-sm">
       <p>冲突待人工核对：{conflict.field}</p>
       <p title={conflict.record_fact_id}>病历中心：{conflict.record_value}</p>
@@ -140,30 +150,31 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
         <StatusLine value={issue} />
         {([['problem', '问题点'], ['trigger', '触发条件'], ['reasoning', '推理链路'], ['recommendation', '建议动作']] as const).map(([field, label]) =>
           <p key={field} className="whitespace-pre-wrap"><span className="font-medium">{label}：</span>{issueText(report, issue, field)}</p>)}
-        <ReportSources sources={issue.display_fields?.original_sources || issue.fact_ids.flatMap((id) => report.facts.find((f) => f.fact_id === id)?.record_refs || [])} encounterRef={report.encounter_ref} />
+        <details><summary>查看出处</summary><ReportSources sources={issue.display_fields?.original_sources || issue.fact_ids.flatMap((id) => report.facts.find((f) => f.fact_id === id)?.record_refs || [])} encounterRef={report.encounter_ref} />
         {issue.basis_refs.map((ref) => ref.channel === "supplement_reference" ? <div key={ref.source_ref}>
           <SupplementSourceControl source={ref} /><p>依据：{ref.excerpt}</p>
-        </div> : <p key={ref.source_ref}>依据：{ref.document_name}（第 {ref.page_no} 页） · {ref.excerpt}</p>)}
+        </div> : <p key={ref.source_ref}>依据：{ref.document_name}（第 {ref.page_no} 页） · {ref.excerpt}</p>)}</details>
       </article>)}
     </section>
     <ReportNotes notes={notes} />
     <section className="space-y-3" aria-label="逐药检查台账">
       <h2 className="text-base font-semibold text-primary">逐药检查台账</h2>
+      {notice && <p role="status">{notice}</p>}
       {(report.ledger_missing_entries || []).length ? <div role="alert" className="text-red-600">
         <p>缺失台账条目，报告仅部分覆盖：</p>
         <ul>{report.ledger_missing_entries!.map((entry) => <li key={entry.entry_id}><span title={entry.entry_id}>{entry.name}</span></li>)}</ul>
       </div> : null}
       {!report.ledger_status || report.ledger_status === "not_applicable" ? <p>台账不适用（N/A）</p> :
-        ([['issue', '见问题'], ['class_confirmation_required', '需人工确认药物类别'], ['partial_checked', '部分检查，需人工核对'], ['not_checked', '没查成'], ['no_concern', '未见可疑'], ['not_applicable', '不适用']] as const).map(([group, label]) => {
-          const rows = (report.ledger || []).filter((row) => group === 'issue' ? row.verdict.startsWith('issue:') : row.verdict === group);
-          if (group === 'no_concern' || group === 'not_applicable') return <p key={group}>{label}（{rows.length}）</p>;
+        ledgerGroups.map(([group, label]) => {
+          const rows = ledger.filter((row) => group === 'issue' ? row.verdict.startsWith('issue:') : row.verdict === group);
+          if (!rows.length && (group === 'no_concern' || group === 'not_applicable' || group === 'out_of_scope')) return <p key={group}>{label}（{counts[group] || 0}）</p>;
           return <div key={group} className="space-y-2"><h3 className="font-medium">{label}（{rows.length}）</h3>
             <table className="w-full text-left text-sm" aria-label={label}><thead><tr><th>药品 / 条目</th><th>分区</th><th>结论</th><th>原因</th></tr></thead>
               <tbody>{rows.map((row) => <tr key={row.entry_id} className="border-t border-border">
                 <td title={row.entry_id}>{row.name}</td>
                 <td>{row.source_role === 'order' ? '医嘱' : '出院带药'}</td>
                 <td>{group === 'issue' ? <a className="text-primary underline" href={`#patient-record-issue-${row.verdict.slice(6)}`}>见问题 {row.verdict.slice(6)}</a> : label}</td>
-                <td className="whitespace-pre-wrap">{row.reason}</td>
+                <td className="whitespace-pre-wrap">{row.reason}<LedgerSources report={report} row={row} /></td>
               </tr>)}</tbody>
             </table></div>;
         })}
@@ -171,4 +182,14 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
     {blocked ? <p role="status">已阻断 {blocked} 项，未作为已核实事实或模型分析展示。</p> : null}
     {report.gaps.map((gap, index) => <p key={index} className="text-sm">信息缺口：{gap.detail || gap.code}</p>)}
   </div>;
+}
+
+function LedgerSources({report, row}: {report: PatientRecordReportValue; row: NonNullable<PatientRecordReportValue['ledger']>[number]}) {
+  const ids = new Set([...(row.fact_ids || []), ...report.issues.filter((i,index) => row.verdict === `issue:${i.issue_id || `I${index+1}`}`).flatMap(i => i.fact_ids)]);
+  const originals = report.facts.filter(f => ids.has(f.fact_id)).flatMap(f => f.record_refs);
+  return <details><summary>查看出处</summary>
+    <ReportSources sources={originals} encounterRef={report.encounter_ref} />
+    {(row.basis_refs || []).map(ref => <p key={ref.source_ref}>依据：{ref.document_name}（第 {ref.page_no} 页） · {ref.excerpt}</p>)}
+    {!originals.length && !row.basis_refs?.length && <p>本项未附可定位的出处，需人工核对。</p>}
+  </details>;
 }

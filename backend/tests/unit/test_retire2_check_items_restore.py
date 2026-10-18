@@ -28,7 +28,9 @@ class RecordItemsRestoration(unittest.TestCase):
     def test_normalization_keeps_full_record_contract_and_marker(self):
         spec = self.spec()
         normalized = _output_schema(spec)
-        self.assertEqual(normalized['result_contract'], spec['output_schema']['result_contract'])
+        # Nothing of the declaration is lost; the default display policy is filled in.
+        from app.services.result_display import display_for
+        self.assertEqual(normalized['result_contract'], dict(spec['output_schema']['result_contract'], display=display_for()))
         cfg = _draft_skill_config(dict(skill_spec=spec))
         self.assertEqual(cfg['record_reading_contract'], MARKER)
         self.assertEqual(declaration(dict(output_schema=normalized, skill_config=cfg))['checks'],

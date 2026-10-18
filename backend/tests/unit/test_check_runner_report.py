@@ -62,6 +62,7 @@ class ReportTests(unittest.TestCase):
 
     def test_projection_maps_author_labels_and_rejects_wrong_item(self):
         value = sample()
+        value['display'] = {'shown':['issue','manual_required','not_checked','no_concern'], 'counts':['not_applicable','out_of_scope']}
         fmt = dict(item_key='item1', verdict_map={'已通过': '合理', '有提示': '不合理', '待核对': '需人工'})
         projected = report.project_for_table(value, fmt)
         self.assertEqual(projected['item_key'], 'item1')

@@ -128,6 +128,9 @@ class CheckDeclaration(PacketCheckFields):
         return value
 
 
+from app.services.result_display import ResultDisplay, is_check_contract
+
+
 class ResultContract(BaseModel):
     model_config = {"extra": "forbid"}
 
@@ -139,6 +142,7 @@ class ResultContract(BaseModel):
     object_collection: Literal['medication_entries', 'table_objects'] | None = None
     scopes: list[ScopeDeclaration] | None = None
     result_scope: Literal['issues', 'all'] | None = None
+    display: ResultDisplay | None = Field(default=None, description="检查结果展示规矩；缺省详列问题、需人工与没查成，正常、不适用和范围外只计数。")
     checks: list[CheckDeclaration] | list[RunnerCheckDeclaration] | None = Field(default=None,min_length=1,max_length=100)
 
     @model_serializer(mode="wrap")
@@ -146,7 +150,7 @@ class ResultContract(BaseModel):
         result = handler(self)
         if not self.export_formats:
             result.pop('export_formats', None)
-        for key in ('schema_version','object_collection','checks','scopes','result_scope'):
+        for key in ('schema_version','object_collection','checks','scopes','result_scope','display'):
             if result.get(key) is None:
                 result.pop(key,None)
         return result
@@ -161,6 +165,8 @@ class ResultContract(BaseModel):
         if self.kind != "json" and normalized:
             raise ValueError("required_keys is only valid for json results")
         self.required_keys = normalized
+        if is_check_contract(self.model_dump()):
+            self.display = self.display or ResultDisplay()
         if self.schema_version == 'check_runner/v1':
             from app.services.check_runner.contract import is_marker, validate_contract
             if not is_marker((info.context or {}).get('check_runner')):

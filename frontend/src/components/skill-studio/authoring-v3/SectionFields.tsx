@@ -11,9 +11,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { AuthoringFormCommonInput } from "@/lib/api";
 import { defaultExampleGroup, exampleGroups, exampleNotice, examples, sections, type FieldKey } from "./form-content";
 
-export function SectionFields({ form, onChange, basis, checks, disabled, stepsSlot, analysis }: {
+export function SectionFields({ form, onChange, basis, checks, disabled, stepsSlot, analysis, output }: {
   form: AuthoringFormCommonInput & { mode?: string; processing?: string }; onChange: (key: FieldKey, value: string) => void;
-  basis: React.ReactNode; checks: React.ReactNode; disabled: boolean; stepsSlot?: React.ReactNode; analysis?: AuthoringAnalysisState;
+  basis: React.ReactNode; checks: React.ReactNode; output?: React.ReactNode; disabled: boolean; stepsSlot?: React.ReactNode; analysis?: AuthoringAnalysisState;
 }) {
   const [example, setExample] = useState<FieldKey | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -57,6 +57,7 @@ export function SectionFields({ form, onChange, basis, checks, disabled, stepsSl
           }} />
         {section.key === "checks" && checks}
         {section.key === "basis" && basis}
+        {section.key === "output" && output}
         {copyNotice?.field === section.key && <p role="status" className="text-sm text-muted-foreground">{copyNotice.text}</p>}
         {analysis && <div className="min-w-0 xl:col-span-2"><AnnotationList field={section.key} value={form[section.key]} state={analysis} selected={selected} onSelect={setSelected} /></div>}
       </CardContent>

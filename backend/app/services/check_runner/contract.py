@@ -60,6 +60,9 @@ class CheckDeclaration(BaseModel):
     no_concern_requires_basis: StrictBool = False
 
 
+from app.services.result_display import ResultDisplay
+
+
 class CheckRunnerContract(BaseModel):
     model_config = {'extra': 'forbid', 'strict': True}
     schema_version: Literal['check_runner/v1']
@@ -67,6 +70,7 @@ class CheckRunnerContract(BaseModel):
     description: str = '逐项检查结果和依据'
     required_keys: list[str] = Field(default_factory=list, max_length=0)
     result_scope: Literal['issues', 'all'] = 'issues'
+    display: ResultDisplay = Field(default_factory=ResultDisplay)
     scopes: list[ScopeDeclaration] = Field(min_length=1, max_length=100)
     checks: list[CheckDeclaration] = Field(min_length=1, max_length=100)
     export_formats: list[Literal['xlsx']] = Field(default_factory=lambda: ['xlsx'])

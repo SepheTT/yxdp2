@@ -27,35 +27,33 @@ const report={schema_version:'check_runner/v1',kind:'object',result_scope:'issue
   {...baseCell,check_id:'c4',code:'not_applicable',code_label:'不适用',explanation:'不适用理由不显示'},
   {...baseCell,check_id:'c5',code:'not_checked',code_label:'未检查',explanation:''}],
  basis:[],pairs:[],completion:{technical_incomplete:true},verdict:'不合理'};
-for (const mode of ['issues','all',undefined]) {
- const value={...report,result_scope:mode};
+// The display policy decides what is listed; the execution scope no longer does.
+const showNormal={shown:['issue','manual_required','not_checked','no_concern'],counts:['not_applicable','out_of_scope']};
+for (const [mode,display] of [['issues',undefined],['all',undefined],[undefined,undefined],['all',showNormal]] as const) {
+ const value={...report,result_scope:mode,display};
+ const normal=display===showNormal;
  const view=render(<CheckRunnerReport report={value}/>);
  const check=()=>{
   const text=view.container.textContent || '';
-  assert.match(text,/数量超出合成范围/);assert.match(text,/缺少合成条件/);
+  assert.match(text,/数量超出合成范围/);assert.match(text,/缺少合成条件/);assert.match(text,/合成未完成/);
   assert.match(text,/部分检查未完成/);
-  assert.equal(text.includes('合成通过'),mode!=='issues');
-  if(mode==='issues') {
-   assert.match(text,/其余 2 项未见问题/);
-   assert.match(text,/合成未完成/);
-   assert.doesNotMatch(text,/通过理由不显示|不适用理由不显示|未见可疑/);
-  } else {
-   assert.match(text,/通过理由不显示/);assert.match(text,/不适用理由不显示/);
-   assert.doesNotMatch(text,/其余 .* 项未见问题/);
-  }
+  assert.match(text,/未见问题 1 项 · 不适用\/范围外 1 项/);
+  assert.equal(text.includes('合成通过'),normal);
+  assert.equal(text.includes('通过理由不显示'),normal);
+  assert.doesNotMatch(text,/不适用理由不显示/);
  };
  check();
- assert.equal(view.container.querySelectorAll('article').length,mode==='issues'?3:5);
+ assert.equal(view.container.querySelectorAll('article').length,normal?4:3);
  fireEvent.mouseDown(view.getByRole('tab',{name:'核查清单'}),{button:0,ctrlKey:false});
  check();
- assert.equal(view.getAllByRole('row').length,mode==='issues'?4:6);
+ assert.equal(view.getAllByRole('row').length,normal?5:4);
  const summary=checkRunnerReportSummary(value);
- assert.equal(summary.includes('未见可疑'),mode!=='issues');
+ assert.equal(summary.includes('未见可疑'),normal);
  cleanup();
 }
 const clearReport={...report,cells:report.cells.slice(2,3),completion:{technical_incomplete:false},verdict:'合理'};
 const clearView=render(<CheckRunnerReport report={clearReport}/>);
-assert.match(clearView.container.textContent || '',/其余 1 项未见问题/);
+assert.match(clearView.container.textContent || '',/未发现问题（共 1 项）/);
 assert.equal(clearView.container.querySelectorAll('article').length,0);
 assert.doesNotMatch(clearView.container.textContent || '',/尚无应查格/);
 cleanup();

@@ -683,6 +683,9 @@
   "累计额度按实际计算量与逐项提交防截断": [
     "tests.unit.test_budget_actual_compute"
   ],
+  "检查结果通用展示规矩": [
+    "tests.unit.test_result_display"
+  ],
   "内容发布清单验收与旧质控退场": [
     "tests.unit.test_deployment_profile",
     "tests.unit.test_offline_delivery_acceptance_packaging",

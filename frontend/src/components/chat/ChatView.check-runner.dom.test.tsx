@@ -42,11 +42,13 @@ const report = {
   coverage:{total:1,included:1},
   completion:{total:2,counts:{no_concern:1,not_applicable:1},status:'complete',gaps:{},technical_incomplete:false},
   verdict:'合理',
+  // The author opted in to list normal items, so the clear check is read in full; not-applicable stays counted.
+  display:{shown:['issue','manual_required','not_checked','no_concern'],counts:['not_applicable','out_of_scope']},
 };
 const rawJson = JSON.stringify(report);
 const toolResult = (runId:string) => ({skill_name:'合成检查能力',output:rawJson,output_format:'text',run_id:runId,
   artifacts:[{name:'检查结果.xlsx',path:'检查结果.xlsx',size_bytes:11300}],output_object:{...report,binding:{...report.binding,run_id:runId}}});
-const summary = '检查结论：合理（共 2 项：未见可疑 1 项，不适用 1 项）';
+const summary = '检查结论：合理（共 1 项：未见可疑 1 项）';
 
 const requests: Record<string,unknown>[]=[];
 let controller: ReadableStreamDefaultController<Uint8Array>;
@@ -70,6 +72,7 @@ async function main(){
     const text=view.container.textContent||'';
     assert.ok(text.includes(summary),'overall verdict and per-conclusion counts are the visible summary');
     assert.ok(text.includes('检查一 · 合成条目甲 · 未见可疑'),'each check states its conclusion');
+    assert.ok(text.includes('不适用/范围外 1 项')&&!text.includes('合成理由二'),'not-applicable is counted, not listed');
     assert.ok(text.includes('合成理由一'),'each check states its reason');
     assert.doesNotMatch(text,/schema_version|check_runner\/v1|"cells"/,'raw report JSON is never the reply body');
     assert.ok(text.includes('检查结果.xlsx'),'the exported workbook stays downloadable');
@@ -95,7 +98,7 @@ async function main(){
   fireEvent.submit(input.closest('form')!);
   await waitFor(()=>assert.equal(requests.length,1));
   const toolCallId='pinned-synthet-4';
-  const persistedText=`${summary}\n- 检查一：未见可疑。合成理由一\n- 检查二：不适用。合成理由二`;
+  const persistedText=`${summary}\n其余 1 项未见问题\n- 检查一：未见可疑。合成理由一`;
   history=[{id:'a-live',role:'assistant',content:persistedText,parts:[
     {type:'tool-invocation',toolInvocation:{toolCallId,toolName:'run_skill',args:{},state:'result',result:JSON.stringify(toolResult('live-run'))}},
     {type:'text',text:persistedText},
@@ -122,7 +125,7 @@ async function main(){
   cleanup();
 
   // F17. An issues-only saved result uses the shared report in Chat, including recovery.
-  const issuesReport={...report,result_scope:'issues',cells:[
+  const issuesReport={...report,display:undefined,result_scope:'issues',cells:[
     {...report.cells[0],code:'issue',code_label:'问题提示',explanation:'合成问题说明'},
     {...report.cells[1],code:'no_concern',code_label:'未见可疑',explanation:'不显示的合成通过理由'},
   ],verdict:'不合理'};
@@ -132,7 +135,7 @@ async function main(){
   ]}]);
   await waitFor(()=>assert.ok(issues.container.querySelector('[data-testid="check-runner-report"]')));
   assert.match(issues.container.textContent||'',/合成问题说明/);
-  assert.match(issues.container.textContent||'',/其余 1 项未见问题/);
+  assert.match(issues.container.textContent||'',/未见问题 1 项/);
   assert.doesNotMatch(issues.container.textContent||'',/不显示的合成通过理由|未见可疑|合成理由一/);
   cleanup();
 

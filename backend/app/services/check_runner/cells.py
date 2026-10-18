@@ -237,7 +237,9 @@ def _validate_sources(cell, check, units_by_id, basis_ids, pairs):
 
 def run_group(group, units, check_items, scopes, decisions, expected, basis, pairs,
               rule_text, *, call, kb_search=None, supplement_stats=None,
-              basis_gaps=None, warnings=None, result_scope='issues') -> dict[tuple, Cell]:
+              basis_gaps=None, warnings=None, result_scope='issues', display=None) -> dict[tuple, Cell]:
+    from app.services.result_display import display_instruction
+    rule_text += display_instruction(display)
     stats = dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0,
                  ref_followed=0, ref_added=0)
     if supplement_stats is not None:

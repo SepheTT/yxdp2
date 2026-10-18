@@ -2662,7 +2662,8 @@ export type PatientRecordRun = {
   version_label: string; encounter_id: string; version_id: string; upload_sequence: number;
   status: string; report_status: string; created_at: string; ended_at: string | null;
   record_evidence_status: string | null; basis_status: string | null;
-  clinical_review_status: "pending_pharmacist_review";
+  clinical_review_status: string | null;
+  issue_count?: number | null;
 };
 export function listPatientRecordRuns(encounterId: string, limit = 20, offset = 0) {
   return requestJson<{ items: PatientRecordRun[]; total: number }>(
@@ -3780,6 +3781,7 @@ export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   operation?: { connection_id: string; operation_id: string } | null;
   /** Whole prose of a skill the form did not build (e.g. imported); absent on ordinary forms. */
   body?: string;
+  show_normal_items?: boolean;
 };
 export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
   mode: "workflow";

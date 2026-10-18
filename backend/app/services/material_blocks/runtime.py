@@ -370,6 +370,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     config = normalize_material_config(config, input_schema,
         runtime_mode=version_meta.get('runtime_mode') or 'deep_agent',
         execution_protocol=version_meta.get('execution_protocol') or 'tool_runtime_v1')
+    from app.services.result_display import display_from_version, display_instruction
+    prompt += display_instruction(display_from_version(version_meta))
     agent_prompt = prompt
     report_base_prompt = prompt
     if config.get('template'):

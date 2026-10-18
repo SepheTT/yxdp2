@@ -87,6 +87,7 @@ class AuthoringFormInput(CommonFormInput):
     # The whole prose of a version the form did not build, edited as one text.
     # Absent (not empty) on ordinary forms, so their saved JSON and hashes stay unchanged.
     body: RawText | None = None
+    show_normal_items: bool = Field(default=False, strict=True)
 
     @model_validator(mode='after')
     def validate_body(self):
@@ -106,6 +107,8 @@ class AuthoringFormInput(CommonFormInput):
             data.pop('body', None)
         if self.operation is None:
             data.pop('operation', None)
+        if not self.show_normal_items:
+            data.pop('show_normal_items', None)
         return data
 
 

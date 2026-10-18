@@ -119,7 +119,7 @@ function FormEntryPage() {
     setDescribing(false);
   }
   const workflowHref = `/skill-studio/create?${new URLSearchParams({ mode: "workflow", ...(returnTo !== "/skill-studio" ? { return_to: returnTo } : {}) })}`;
-  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "body">>) {
+  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "body" | "show_normal_items">>) {
     state.change({ ...formRef.current, ...next, ...(next.processing === "document" ? { operation: undefined } : {}) });
   }
   async function upload(list: FileList | null) {
@@ -288,6 +288,14 @@ function FormEntryPage() {
             stepsSlot={workflow ? <WorkflowCardForm analysis={analysis} cards={form.cards} disabled={disabled || busy || uploading || pending.length > 0} onChange={cards => state.change({ ...form, cards })} onCreateAbility={id => void returning.create(id)} /> : undefined} onChange={(key, value) => update({ [key]: value })}
             checks={!workflow && <ChecksReview prepared={prepared} raw={form.checks} table={form.processing === "table"} busy={busy} disabled={disabled}
               reviewed={state.reviewed} onReview={state.setReviewed} onPrepare={options => void state.prepare(options)} />}
+            output={!workflow && !preserved && (form.processing === "table" || form.processing === "encounter" || !!form.checks.trim()) ? <div className="space-y-2 text-sm">
+              <p>结果只列有问题、需人工和没查成的；没问题的只计数</p>
+              <label className="flex items-center gap-2"><input type="checkbox" disabled={disabled} checked={!!form.show_normal_items} onChange={event => {
+                const {show_normal_items: previous, ...rest} = formRef.current as AbilityAuthoringFormInput;
+                state.change(event.target.checked ? {...rest, show_normal_items: true} : rest);
+              }} />也逐条列出没问题的项</label>
+              <p className="text-muted-foreground">若原话要求列出所有项或包括正常的，请勾选上项；逐项检查仍完整记录。</p>
+            </div> : undefined}
             basis={basisField} />}
           {(!preserved || preserved.runtime_mode === "deep_agent") && <Card className="min-w-0"><CardHeader><CardTitle className="text-base">随附文件</CardTitle>
             <p className="text-sm text-muted-foreground">{workflow ? "上传后选择用途，流程附件沿用文件库引用。" : "上传后选择用途，六类文件在核对后按原内容复制到能力目录。参考文件与知识库依据分别管理。"}</p></CardHeader>

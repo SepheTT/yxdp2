@@ -40,12 +40,21 @@ def _report(*, cells=None, technical_incomplete=False, verdict='合理'):
 
 class ChatTextTests(unittest.TestCase):
     def test_reads_verdict_counts_and_each_conclusion_with_reason(self):
+        # Default display policy: normal and not-applicable cells are counted, not listed.
         text = chat_text(_report())
-        self.assertEqual(text.splitlines()[0], '检查结论：合理（共 2 项：未见可疑 1 项，不适用 1 项）')
+        self.assertEqual(text.splitlines(), ['检查结论：合理', '其余 2 项未见问题'])
+        # Opting in to list normal items reads each one with its reason; not-applicable stays counted.
+        value = _report()
+        value['display'] = {'shown': ['issue', 'manual_required', 'not_checked', 'no_concern'],
+                            'counts': ['not_applicable', 'out_of_scope']}
+        text = chat_text(value)
+        self.assertEqual(text.splitlines()[0], '检查结论：合理（共 1 项：未见可疑 1 项）')
+        self.assertIn('其余 1 项未见问题', text)
         self.assertIn('- 检查一：未见可疑。合成理由一', text)
-        self.assertIn('- 检查二：不适用。合成理由二', text)
-        self.assertNotIn('schema_version', text)
-        self.assertNotIn('{', text)
+        self.assertNotIn('合成理由二', text)
+        for shown in (text, chat_text(_report())):
+            self.assertNotIn('schema_version', shown)
+            self.assertNotIn('{', shown)
 
     def test_names_targets_only_when_a_report_has_several(self):
         cells = [
@@ -60,7 +69,7 @@ class ChatTextTests(unittest.TestCase):
         self.assertIn('…）：未检查（调用失败）。', text)
 
     def test_long_reports_stay_within_the_message_limit(self):
-        cells = [dict(check_id='c1', target_id='u1', code='no_concern', code_label='未见可疑', gap_label='',
+        cells = [dict(check_id='c1', target_id='u1', code='issue', code_label='问题提示', gap_label='',
                       target_label='甲', explanation='长' * 500, unit_ids=[], basis_ids=[], pair_ids=[])] * 10
         text = chat_text(_report(cells=cells))
         self.assertEqual(len(text), 2000)
