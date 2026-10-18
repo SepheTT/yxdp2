@@ -204,10 +204,20 @@ def _bundle_asset_facts(raw: Any) -> list[dict]:
 
 def project_form_source(raw: Any) -> dict:
     # Form text/choices/checks are content; source confirmation and IDs are audit.
-    return _inventory(_object(raw, 'form_source'), frozenset({
+    value = _object(raw, 'form_source')
+    result = _inventory(value, frozenset({
         'assembler_version', 'processing', 'choices', 'source_text', 'table_checks'}), frozenset({
         'form_draft_id', 'source_revision', 'source_hash', 'candidate_hash', 'checks_source',
-        'checks_review_hash', 'external_assets', 'route', 'prepared_asset_digest', 'confirmed'}), 'form_source')
+        'checks_review_hash', 'external_assets', 'route', 'prepared_asset_digest', 'confirmed', 'preserved_runtime'}), 'form_source')
+    if value.get('preserved_runtime') is not None:
+        # The kept version's authoring schema decides run/publish behaviour (behavior_meta),
+        # so it travels as content; its local skill/version anchor is audit only.
+        kept = _inventory(_object(value['preserved_runtime'], 'form_source.preserved_runtime'), frozenset({'schema_version'}),
+                          frozenset({'skill_id', 'version_id', 'runtime_mode'}), 'form_source.preserved_runtime')
+        if kept.get('schema_version') is not None and not isinstance(kept['schema_version'], str):
+            _fail('unknown_field', 'form_source.preserved_runtime.schema_version')
+        result['preserved_runtime'] = {'schema_version': kept.get('schema_version')}
+    return result
 
 
 def _project_meta(meta: dict, refs: dict) -> dict:

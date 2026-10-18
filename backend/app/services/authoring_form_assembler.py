@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from pathlib import PurePosixPath
+import re
 import yaml
 
 from app.schemas.authoring_form import AuthoringFormInput
@@ -35,6 +36,15 @@ def serialize_form_skill_md(name: str, body: str) -> str:
     header = yaml.safe_dump(dict(name=name, execution_profile='general_flexible', runtime_mode='deep_agent',
                                 execution_protocol='tool_runtime_v1'), allow_unicode=True, sort_keys=False)
     return '---\n' + header + '---\n\n' + body
+
+
+_FRONTMATTER = re.compile(r'---[ \t]*\r?\n(?:.*?\r?\n)?---[ \t]*(?:\r?\n|$)(?:[ \t]*\r?\n)*', re.S)
+
+
+def split_prose(text: str) -> tuple[str, str]:
+    """(frontmatter block, body) of a stored SKILL.md prompt; head + body is always the input."""
+    match = _FRONTMATTER.match(text)
+    return (text[:match.end()], text[match.end():]) if match else ('', text)
 
 
 def safe_asset_path(name: str, role: str) -> str:
@@ -111,3 +121,20 @@ def validate_form_source(session: dict, candidate: dict) -> list[str]:
     if source.get('candidate_hash') != form_candidate_hash(candidate):
         return ['form_source_changed']
     return []
+
+
+def behavior_meta(meta):
+    """The authoring markers run/publish behaviour is decided by.
+
+    A form edit that kept an earlier version's runtime behaves exactly like that
+    version: no form provenance and the earlier version's authoring schema.
+    Provenance readers (editor routing, replay lookup) keep reading the raw meta.
+    """
+    source = meta.get('form_source') if isinstance(meta, dict) else None
+    kept = source.get('preserved_runtime') if isinstance(source, dict) else None
+    if not isinstance(kept, dict):
+        return meta
+    result = {k: v for k, v in meta.items() if k not in ('form_source', 'schema_version')}
+    if kept.get('schema_version'):
+        result['schema_version'] = kept['schema_version']
+    return result

@@ -30,6 +30,7 @@ import { useWorkflowReturn } from "./workflow-cards/use-workflow-return";
 import { formError, useAuthoringForm } from "./use-authoring-form";
 import { useAuthoringAnalysis } from "./use-authoring-analysis";
 import { AnalysisPanel } from "./AnalysisPanel";
+import { InheritedFiles, PreservedBodyFields } from "./PreservedBodyFields";
 
 import { WorkflowSavedCardPage } from "./workflow-cards/WorkflowSavedCardPage";
 
@@ -70,7 +71,10 @@ function FormEntryPage() {
   const formRef = useRef(form); formRef.current = form;
   const disabled = loading || conflict || !!state.loadFailedId || publishing || returning.busy;
   const workflow = form.mode === "workflow";
-  const revising = !workflow && !!state.draft?.last_applied_generation?.apply_result;
+  // A skill the form did not build (e.g. imported): one prose box, its runtime settings are kept.
+  const preserved = workflow ? undefined : state.draft?.preserved_runtime;
+  const body = "body" in form ? form.body || "" : "";
+  const revising = !workflow && (!!preserved || !!state.draft?.last_applied_generation?.apply_result);
   useEffect(() => {
     if (state.generated && !workflow) {
       trialRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
@@ -97,7 +101,7 @@ function FormEntryPage() {
 
   useEffect(() => { setPreviewPath(null); }, [form]);
 
-  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant">>) { state.change({ ...formRef.current, ...next }); }
+  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "body">>) { state.change({ ...formRef.current, ...next }); }
   async function upload(list: FileList | null) {
     if (!list?.length) return;
     setUploading(true); setUploadError(null);
@@ -114,7 +118,8 @@ function FormEntryPage() {
     } catch (err) { setUploadError(formError(err)); }
     finally { setUploading(false); }
   }
-  const appliedAssets = !workflow ? (state.draft?.last_applied_generation || (state.draft?.generation?.apply_result ? state.draft.generation : undefined))?.bundle_assets?.files || [] : [];
+  const appliedAssets = !workflow ? (state.draft?.last_applied_generation || (state.draft?.generation?.apply_result ? state.draft.generation : undefined))?.bundle_assets?.files
+    || preserved?.files || [] : [];
   function removeAsset(fileId: string) {
     const target = appliedAssets.find(f => f.source_file_id === fileId);
     if (target && state.generated && !window.confirm(`从下一个版本删除 ${target.path}？旧 SHA-256：${target.sha256}。文件库原件和旧版本会保留。`)) return;
@@ -124,7 +129,7 @@ function FormEntryPage() {
     }];
     state.change(next);
   }
-  function replaceAsset(target: AuthoringBundleAsset, newFileId: string) {
+  function replaceAsset(target: Pick<AuthoringBundleAsset, "asset_ref" | "path" | "sha256" | "source_file_id">, newFileId: string) {
     const current = formRef.current;
     if (current.mode === 'workflow' || !window.confirm(`用所选文件替换 ${target.path}？旧 SHA-256：${target.sha256}。新版本保留该落点。`)) return;
     state.change({ ...current, assets: current.assets.filter(a => a.file_id !== target.source_file_id || a.file_id === newFileId),
@@ -145,7 +150,8 @@ function FormEntryPage() {
   }
   const preview = previewPath === "SKILL.md" ? prepared?.preview?.body
     : prepared?.preview?.bundle_files.find(item => item.path === previewPath)?.content;
-  const missing = workflow ? [] : sections.filter(item => item.required && !form[item.key].trim());
+  const missing = workflow ? [] : preserved ? body.trim() ? [] : [{ title: "正文" }]
+    : sections.filter(item => item.required && !form[item.key].trim());
   // The one next step towards a fresh draft, shared by the bottom bar and an expired trial:
   // check first when nothing current is checked, otherwise generate from that check.
   const readyToGenerate = !!prepared?.prepared_hash && !dirty;
@@ -156,6 +162,18 @@ function FormEntryPage() {
       if (result && workflow) router.push(workflowCardEditingHref(result.skill_id, result.version_id));
     }) : state.prepare();
   }
+
+  const basisField = <div className="space-y-3 border-t pt-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm">知识库中的指南 / 共识 / 说明书</p>
+      <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPickerOpen(true)}>选择依据资料</Button></div>
+    <p className="text-xs leading-5 text-muted-foreground">只绑定，用于检索原文、引用页码；与随附的参考文件不同。</p>
+    {form.basis_file_ids.map(id => <div key={id} className="flex min-w-0 items-start gap-2 rounded-md bg-secondary p-3 text-xs">
+      <FileText className="size-4 shrink-0" /><div className="min-w-0 flex-1"><p className="break-all">{names[id] || "文件信息暂不可用"}</p>
+        <p className="mt-1 text-muted-foreground">{files[id] ? availabilityBadge(files[id]).label : "未能读取资料状态，准备时会重新检查"}</p></div>
+      <Button size="icon" variant="ghost" className="size-6 shrink-0" disabled={disabled} aria-label={`移除依据 ${names[id] || id}`}
+        onClick={() => update({ basis_file_ids: form.basis_file_ids.filter(value => value !== id) })}><X className="size-3" /></Button>
+    </div>)}
+  </div>;
 
   return <>
     <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: revising ? '编辑能力' : "创建能力" }]} />
@@ -181,12 +199,12 @@ function FormEntryPage() {
           }}>重新加载服务器内容</Button><p className="text-xs text-muted-foreground">不重新加载时，可以继续查看、复制本页原文。</p>
         </div>}
       </div>}
-      <Tabs value={workflow ? "workflow" : "ability"} onValueChange={mode => void state.switchMode(mode as "ability" | "workflow")}>
+      {!preserved && <Tabs value={workflow ? "workflow" : "ability"} onValueChange={mode => void state.switchMode(mode as "ability" | "workflow")}>
         <TabsList className="grid h-auto w-full grid-cols-2 sm:max-w-lg">
           <TabsTrigger value="ability" disabled={busy || disabled || uploading || pending.length > 0}>能力 · 做一件事</TabsTrigger>
           <TabsTrigger value="workflow" disabled={busy || disabled || uploading || pending.length > 0 || !!returning.childContext}>流程 · 串几个步骤</TabsTrigger>
         </TabsList>
-      </Tabs>
+      </Tabs>}
       {returning.childContext && <Card><CardContent className="space-y-3 pt-6"><p className="text-sm">为原流程创建能力。生成后仍是未发布稿；发布成功后回填原来的那一步。</p>
         <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || !returning.parent} onClick={() => void returning.finish("cancel")}>取消新建并返回流程</Button>
           {state.generated && <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || dirty || !returning.parent} onClick={() => void returning.finish("complete", state.generated!.version_id)}>已发布，返回流程</Button>}
@@ -198,7 +216,7 @@ function FormEntryPage() {
         <p className="flex-1 text-sm">步骤 {form.cards.steps.findIndex(s => s.step_id === c.step_id) + 1} 的新能力尚未返回。</p>
         <Button variant="outline" disabled={busy || disabled || dirty} onClick={() => router.push(workflowChildFormHref(state.draft!.form_draft_id, c.context_id, c.child_form_draft_id))}>继续创建这个能力</Button>
       </CardContent></Card>)}
-      {!workflow && <Card><CardHeader><CardTitle className="text-base">处理什么</CardTitle><p className="text-sm text-muted-foreground">先选这次工作面对的材料，原文由你填写。</p></CardHeader>
+      {!workflow && !preserved && <Card><CardHeader><CardTitle className="text-base">处理什么</CardTitle><p className="text-sm text-muted-foreground">先选这次工作面对的材料，原文由你填写。</p></CardHeader>
         <CardContent className="space-y-4">
           <div role="radiogroup" aria-label="处理什么" className="grid min-w-0 gap-3 md:grid-cols-3">
             {processingOptions.map((option, index) => <Button key={option.key} role="radio" aria-checked={(form.processing || "material") === option.key}
@@ -224,29 +242,21 @@ function FormEntryPage() {
           </div>}
         </CardContent>
       </Card>}
-      {!workflow && !form.basis.trim() && !form.basis_file_ids.length && !form.checks.trim() && !form.assets.length && (dirty || !prepared?.notices?.includes(noBasisNotice)) &&
+      {!workflow && !preserved && !form.basis.trim() && !form.basis_file_ids.length && !form.checks.trim() && !form.assets.length && (dirty || !prepared?.notices?.includes(noBasisNotice)) &&
         <p role="note" className="rounded-md border p-4 text-sm text-muted-foreground">{noBasisNotice}</p>}
       <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-4">
           <Card><CardContent className="pt-6"><label htmlFor="ability-name" className="mb-2 block text-sm font-medium">{workflow ? "流程名称" : "能力名称"}</label>
-            <Input id="ability-name" readOnly={disabled} value={form.name === (workflow ? "未命名流程" : "未命名能力") ? "" : form.name} onChange={event => { if (!disabled) update({ name: event.target.value }); }} placeholder={workflow ? "未命名流程" : "未命名能力"} />
+            <Input id="ability-name" readOnly={disabled || !!preserved} value={form.name === (workflow ? "未命名流程" : "未命名能力") ? "" : form.name} onChange={event => { if (!disabled) update({ name: event.target.value }); }} placeholder={workflow ? "未命名流程" : "未命名能力"} />
             <p className="mt-2 text-xs text-muted-foreground">可以先保存原文，以后再补齐。</p></CardContent></Card>
-          <SectionFields form={form} disabled={disabled} analysis={analysis}
+          {preserved ? <PreservedBodyFields body={body} disabled={disabled} hasDirectory={preserved.runtime_mode === "deep_agent"}
+            basisNames={form.basis_file_ids.map(id => names[id] || "文件信息暂不可用")}
+            onChange={body => update({ body })} /> : <SectionFields form={form} disabled={disabled} analysis={analysis}
             stepsSlot={workflow ? <WorkflowCardForm analysis={analysis} cards={form.cards} disabled={disabled || busy || uploading || pending.length > 0} onChange={cards => state.change({ ...form, cards })} onCreateAbility={id => void returning.create(id)} /> : undefined} onChange={(key, value) => update({ [key]: value })}
             checks={!workflow && <ChecksReview prepared={prepared} raw={form.checks} table={form.processing === "table"} busy={busy} disabled={disabled}
               reviewed={state.reviewed} onReview={state.setReviewed} onPrepare={options => void state.prepare(options)} />}
-            basis={<div className="space-y-3 border-t pt-3">
-              <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm">知识库中的指南 / 共识 / 说明书</p>
-                <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPickerOpen(true)}>选择依据资料</Button></div>
-              <p className="text-xs leading-5 text-muted-foreground">只绑定，用于检索原文、引用页码；与随附的参考文件不同。</p>
-              {form.basis_file_ids.map(id => <div key={id} className="flex min-w-0 items-start gap-2 rounded-md bg-secondary p-3 text-xs">
-                <FileText className="size-4 shrink-0" /><div className="min-w-0 flex-1"><p className="break-all">{names[id] || "文件信息暂不可用"}</p>
-                  <p className="mt-1 text-muted-foreground">{files[id] ? availabilityBadge(files[id]).label : "未能读取资料状态，准备时会重新检查"}</p></div>
-                <Button size="icon" variant="ghost" className="size-6 shrink-0" disabled={disabled} aria-label={`移除依据 ${names[id] || id}`}
-                  onClick={() => update({ basis_file_ids: form.basis_file_ids.filter(value => value !== id) })}><X className="size-3" /></Button>
-              </div>)}
-            </div>} />
-          <Card className="min-w-0"><CardHeader><CardTitle className="text-base">随附文件</CardTitle>
+            basis={basisField} />}
+          {(!preserved || preserved.runtime_mode === "deep_agent") && <Card className="min-w-0"><CardHeader><CardTitle className="text-base">随附文件</CardTitle>
             <p className="text-sm text-muted-foreground">{workflow ? "上传后选择用途，流程附件沿用文件库引用。" : "上传后选择用途，六类文件在核对后按原内容复制到能力目录。参考文件与知识库依据分别管理。"}</p></CardHeader>
             <CardContent className="min-w-0 space-y-3">
               <input ref={uploadRef} aria-label="上传随附文件" hidden multiple type="file" onChange={event => { void upload(event.target.files); event.target.value = ""; }} />
@@ -265,7 +275,7 @@ function FormEntryPage() {
                     onChange={role => { if (state.generated && appliedAssets.some(f => f.source_file_id === asset.file_id)) { setUploadError("请先确认移除原目录文件，再按新用途添加。"); return; } update({ assets: form.assets.map(item => item.file_id === asset.file_id ? { ...item, role } : item) }); }} />
                   <Button variant="ghost" size="sm" disabled={disabled} aria-label={`移除文件 ${names[asset.file_id] || asset.file_id}`}
                     onClick={() => removeAsset(asset.file_id)}><X className="size-4" /></Button>
-                  {!workflow && state.generated && !appliedAssets.some(f => f.source_file_id === asset.file_id) && appliedAssets.length > 0 && <label className="text-xs">选择替换目标
+                  {!workflow && (state.generated || preserved) && !appliedAssets.some(f => f.source_file_id === asset.file_id) && appliedAssets.length > 0 && <label className="text-xs">选择替换目标
                     <select aria-label={`替换目标 ${names[asset.file_id] || asset.file_id}`} value="" disabled={disabled || busy} onChange={e => { const target = appliedAssets.find(f => f.asset_ref === e.target.value); if (target) replaceAsset(target, asset.file_id); }}>
                       <option value="">保留为新增文件</option>{appliedAssets.filter(f => !["SKILL.md", "skill.pkg.json", "checksums.json"].includes(f.path)).map(f => <option key={f.asset_ref} value={f.asset_ref}>{f.path}</option>)}
                     </select></label>}
@@ -273,12 +283,14 @@ function FormEntryPage() {
                   {external && !workflow && <Button variant="outline" size="sm" disabled={disabled || busy} onClick={() => state.change({ ...form, asset_operations: [...(form.asset_operations || []), {operation_id: crypto.randomUUID(), action: 'add', file_id: asset.file_id}] })}>显式添加到新版本</Button>}
                 </div>;
               })}
-              {form.assets.length === 0 && <p className="text-sm text-muted-foreground">还没有随附文件，可以先保存文字。</p>}
+              {preserved && form.mode !== "workflow" && <InheritedFiles files={appliedAssets} operations={form.asset_operations || []} disabled={disabled || busy}
+                onChange={asset_operations => { const current = formRef.current; if (current.mode !== "workflow") state.change({ ...current, asset_operations }); }} />}
+              {form.assets.length === 0 && <p className="text-sm text-muted-foreground">{preserved ? "原有附件会自动保留；需要时再添加新文件。" : "还没有随附文件，可以先保存文字。"}</p>}
             </CardContent>
-          </Card>
+          </Card>}
         </div>
         <aside className="min-w-0 space-y-4 lg:sticky lg:top-20">
-          {<AnalysisPanel state={analysis} disabled={busy || disabled || uploading || pending.length > 0} dirty={dirty} saved={!!state.draft} />}
+          {!preserved && <AnalysisPanel state={analysis} disabled={busy || disabled || uploading || pending.length > 0} dirty={dirty} saved={!!state.draft} />}
           {workflow ? <WorkflowCardDraftPreview form={form} prepared={prepared} onFocus={(stepId, field) => {
             const control = field?.startsWith("inputs.") ? `input-${field.slice(7)}` : field === "skill_ref" ? "skill" : field;
             const target = stepId ? document.getElementById(`step-${stepId}-${control || ""}`) || document.getElementById(`step-${stepId}`)?.querySelector<HTMLElement>("textarea,button") : document.getElementById(field === "output_fields" ? "workflow-output-primary" : field === "name" ? "ability-name" : `form-${field || "purpose"}`);
@@ -321,7 +333,7 @@ function FormEntryPage() {
     }} />
     <Dialog open={previewPath !== null} onOpenChange={open => { if (!open) setPreviewPath(null); }}>
       <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-3xl">
-        <DialogHeader><DialogTitle className="break-all">{previewPath}</DialogTitle><DialogDescription>{previewPath === "SKILL.md" ? "正文预览：服务器按固定顺序拼装七栏原文。" : "服务器确认的文件内容，只读预览。"}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle className="break-all">{previewPath}</DialogTitle><DialogDescription>{previewPath === "SKILL.md" ? preserved ? "正文预览：开头的设置信息保持原样。" : "正文预览：服务器按固定顺序拼装七栏原文。" : "服务器确认的文件内容，只读预览。"}</DialogDescription></DialogHeader>
         {busy ? <p role="status">正在准备预览…</p> : preview !== undefined ? <pre className="min-w-0 whitespace-pre-wrap break-all rounded-md bg-secondary p-4 text-sm leading-6">{preview}</pre>
           : <p role="status" className="text-sm">{state.error || "暂时没有可显示的服务器预览，请核对填写内容后重试。"}</p>}
         <DialogFooter><Button variant="outline" disabled={busy || disabled} onClick={() => void state.prepare()}>重新准备预览</Button></DialogFooter>

@@ -3054,7 +3054,8 @@ def _validate_general_authoring_result_contract(version: dict[str, Any], result:
         # The encounter gate already validated the canonical JSON. Its rendered
         # output is prose and must not be parsed a second time as model JSON.
         return
-    authoring_meta = loads_json(version.get("authoring_meta_json"), {})
+    from app.services.authoring_form_assembler import behavior_meta
+    authoring_meta = behavior_meta(loads_json(version.get("authoring_meta_json"), {}))
     if not isinstance(authoring_meta, dict) or authoring_meta.get("schema_version") != "general_authoring_apply_v1":
         return
     if str(version.get("runtime_mode") or "default") == "workflow":
@@ -6206,7 +6207,8 @@ def _build_system_prompt(
     # Prompt editor stores template in logic_notes
     logic_notes = version.get("logic_notes")
     if logic_notes and logic_notes.strip():
-        meta = loads_json(version.get('authoring_meta_json'), {}) or {}
+        from app.services.authoring_form_assembler import behavior_meta
+        meta = behavior_meta(loads_json(version.get('authoring_meta_json'), {}) or {})
         base = logic_notes if meta.get('form_source') else logic_notes.strip()
     else:
         content = None

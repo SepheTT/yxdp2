@@ -92,8 +92,10 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         from app.schemas.capability_library import CapabilityAuthoring
 
         cases = [
-            ('admin', 'skill', {}, {}, 'conversation', '/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=a%2Fb&version_id=v%2F1'),
-            ('member', 'skill', {}, {}, 'conversation', '/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=a%2Fb&version_id=v%2F1'),
+            # A general version the form did not build (e.g. imported) is edited in the form, runtime kept.
+            ('admin', 'skill', {}, {}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
+            ('member', 'skill', {}, {}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
+            ('admin', 'skill', {}, {'runtime_mode': 'deep_agent'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
             ('admin', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
             ('member', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
             ('admin', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'conversation', '/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=a%2Fb&version_id=v%2F1'),
@@ -201,7 +203,9 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertIn("version_id=draft-dual", item["authoring"]["editor_url"])
         self.assertEqual(item["updated_at"], "2026-07-21T00:00:00Z")
 
-    def test_published_without_post_publish_draft_does_not_offer_old_version(self):
+    def test_published_without_post_publish_draft_revises_published_version_in_form(self):
+        # Like a form-built version, a published general version without a later
+        # draft is revised from that exact version; the form keeps its runtime.
         row = skill("published-only", scope="user", owner="member-1")
         result, _, _ = self.call(
             candidates=[row],
@@ -212,7 +216,8 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         item = result["items"][0]
         self.assertFalse(item["lifecycle"]["has_unpublished_changes"])
         self.assertIsNone(item["lifecycle"]["editable_version_id"])
-        self.assertIsNone(item["authoring"]["editor_url"])
+        self.assertEqual(item["authoring"]["editor_kind"], "form")
+        self.assertEqual(item["authoring"]["editor_url"], "/skill-studio/create?skill_id=published-only&version_id=version-published-only")
         self.assertEqual(item["updated_at"], row["updated_at"])
 
     def test_published_workflow_without_draft_opens_exact_published_version(self):

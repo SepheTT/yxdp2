@@ -3396,7 +3396,8 @@ def publish_version(
         else:
             warnings.append("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持")
     if preflight_error:
-        authoring_meta = loads_json(version.get("authoring_meta_json"), {})
+        from app.services.authoring_form_assembler import behavior_meta
+        authoring_meta = behavior_meta(loads_json(version.get("authoring_meta_json"), {}))
         if (
             isinstance(authoring_meta, dict)
             and authoring_meta.get("schema_version") == "general_authoring_apply_v1"

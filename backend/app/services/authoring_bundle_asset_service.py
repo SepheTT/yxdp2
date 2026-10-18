@@ -214,7 +214,14 @@ def _controls(files: Mapping[str, bytes], declarations: Mapping[str, Any]) -> No
         if key in manifest and key not in expected:
             raise BundleAssetError('asset_manifest_declarations_required', key)
     for key, value in expected.items():
-        if key in manifest and manifest[key] != value:
+        if key == 'agent_policy' and isinstance(manifest.get(key), dict) and isinstance(value, dict):
+            # The importer stores a partial manifest policy merged into host defaults
+            # (whitelisted, clamped); compare the declared fields by that same rule.
+            from app.services.github_import_service import IMPORT_POLICY_OVERRIDABLE, _build_agent_policy
+            declared = _build_agent_policy(has_scripts=False, runtime_mode='deep_agent', frontmatter_policy=manifest[key])
+            if any(k in manifest[key] and declared[k] != value.get(k) for k in IMPORT_POLICY_OVERRIDABLE):
+                raise BundleAssetError('asset_manifest_conflict', key)
+        elif key in manifest and manifest[key] != value:
             raise BundleAssetError('asset_manifest_conflict', key)
     # Reuse the ban owner; never copy a prohibited runtime declaration silently.
     def check_policy(value: Any, key: str = '') -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Annotated, Literal, Union
 from uuid import UUID
 
-from pydantic import BaseModel, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, model_serializer, model_validator
 from app.schemas.workflow_cards import WorkflowCards, Key
 
 FormAssetRole = Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme']
@@ -77,6 +77,27 @@ class AuthoringFormInput(CommonFormInput):
     processing: Literal['material', 'table', 'encounter'] = 'material'
     record_variant: Literal['general_record_check', 'medication_review'] = 'general_record_check'
     asset_operations: list[FormAssetOperation] = Field(default_factory=list, max_length=256)
+    # The whole prose of a version the form did not build, edited as one text.
+    # Absent (not empty) on ordinary forms, so their saved JSON and hashes stay unchanged.
+    body: RawText | None = None
+
+    @model_validator(mode='after')
+    def validate_body(self):
+        if self.body is not None:
+            if '\x00' in self.body:
+                raise ValueError('form_text_invalid_character')
+            try:
+                self.body.encode('utf-8')
+            except UnicodeEncodeError as exc:
+                raise ValueError('form_text_invalid_utf8') from exc
+        return self
+
+    @model_serializer(mode='wrap')
+    def omit_absent_body(self, handler):
+        data = handler(self)
+        if self.body is None:
+            data.pop('body', None)
+        return data
 
 
 class WorkflowFormInput(CommonFormInput):

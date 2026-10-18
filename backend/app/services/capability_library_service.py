@@ -112,6 +112,13 @@ def form_version_source(version: dict[str, Any] | None) -> dict[str, Any] | None
                       and isinstance(source, dict) and source.get('form_draft_id')) else None
 
 
+def preserved_form_version(skill: dict[str, Any], version: dict[str, Any] | None) -> bool:
+    """A non-workflow general version the form did not build; the form edits only its prose and files."""
+    return (bool(version) and form_version_source(version) is None
+            and str(skill.get('execution_profile') or '') == 'general_flexible'
+            and str(version.get('runtime_mode') or 'default') in {'default', 'deep_agent'})
+
+
 def _candidate_rows(
     conn: Any,
     *,
@@ -330,7 +337,7 @@ def derive_editor_contract(
     if not can_manage:
         return {"editor_kind": "none", "editor_url": None, "blocked_reason": "not_owner"}
     form_version = editable_version or runnable_version
-    if form_version_source(form_version):
+    if form_version_source(form_version) or preserved_form_version(skill, form_version):
         return {'editor_kind': 'form', 'editor_url': '/skill-studio/create'
                 f"?skill_id={quote(str(skill.get('skill_id') or ''), safe='')}"
                 f"&version_id={quote(str(form_version.get('skill_version_id') or ''), safe='')}",

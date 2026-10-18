@@ -63,7 +63,8 @@ def _requires_authoring_result_contract(version: dict) -> bool:
 
     if str(version.get("runtime_mode") or "default") == "workflow":
         return False
-    meta = loads_json(version.get("authoring_meta_json"), {})
+    from app.services.authoring_form_assembler import behavior_meta
+    meta = behavior_meta(loads_json(version.get("authoring_meta_json"), {}))
     return isinstance(meta, dict) and meta.get("schema_version") == "general_authoring_apply_v1"
 
 

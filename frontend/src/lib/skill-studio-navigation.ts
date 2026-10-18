@@ -102,6 +102,18 @@ export function getSkillStudioEditorHref(skill: SkillItem): string {
   return `/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=${skill.skill_id}`;
 }
 
+/** Where "继续编辑" goes after an import: flows open the canvas; skills open the form,
+ * which edits their prose and files and keeps the imported runtime settings. */
+export function importedEditorHref(
+  result: { skill_id: string; version_id: string; pack_format?: string | null },
+  abilityKind: "skill" | "workflow",
+): string {
+  if (abilityKind === "workflow" || result.pack_format === "general_workflow_v2") {
+    return `/skill-studio/flow/${result.skill_id}?format=general_workflow_v2&version_id=${result.version_id}`;
+  }
+  return `/skill-studio/create?${new URLSearchParams({ skill_id: result.skill_id, version_id: result.version_id })}`;
+}
+
 export function getSkillStudioProductProfileHref(skillId: string): string {
   return `/skills/${skillId}`;
 }

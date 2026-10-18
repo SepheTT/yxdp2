@@ -17,6 +17,7 @@ import {
   type PackageMaterializeResult,
   type SkillPackage,
 } from "@/lib/api";
+import { importedEditorHref } from "@/lib/skill-studio-navigation";
 
 type ImportStep = "select" | "detected" | "materializing" | "complete";
 
@@ -25,13 +26,6 @@ type StagedImport = {
   abilityKind: "skill" | "workflow";
   alreadyStaged: boolean;
 };
-
-function editorHref(result: PackageMaterializeResult, abilityKind: "skill" | "workflow"): string {
-  if (abilityKind === "workflow" || result.pack_format === "general_workflow_v2") {
-    return `/skill-studio/flow/${result.skill_id}?format=general_workflow_v2&version_id=${result.version_id}`;
-  }
-  return `/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=${result.skill_id}&version_id=${result.version_id}`;
-}
 
 export default function SkillStudioImportPage(): JSX.Element {
   const [mode, setMode] = useState<ImportSourceMode>("local");
@@ -46,7 +40,7 @@ export default function SkillStudioImportPage(): JSX.Element {
   const incompatible = staged?.packageData.compatibility_status === "incompatible";
   const busy = detecting || step === "materializing";
   const finalEditorHref = useMemo(
-    () => materialized && staged ? editorHref(materialized, staged.abilityKind) : "",
+    () => materialized && staged ? importedEditorHref(materialized, staged.abilityKind) : "",
     [materialized, staged],
   );
 

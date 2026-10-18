@@ -36,6 +36,9 @@ RULES = {
     'form_table_checks_required': ('请先整理并核对逐项检查清单。', 'skill_brief.scoped_table_checks'),
     'form_required_field': ('请填写用途、输入、输出，并确认能力名称。', 'authoring_form_compile_service.prepare_form'),
     'form_contract_unavailable': ('当前选择不满足现有输入或结果合同，请调整选择后重新核对。', 'skill_brief.make_brief'),
+    'form_preserved_body_required': ('请填写正文。', 'authoring_form_compile_service.preserved_form_checks'),
+    'form_preserved_assets_unsupported': ('这个技能导入时只有正文、没有附件，沿用原设置时不能添加附件；请移除附件。', 'authoring_form_compile_service.preserved_form_checks'),
+    'form_preserved_unavailable': ('暂时读不到原版本的设置，不能在表单里修改；请稍后重试，仍不行请联系管理员。', 'general_authoring_session_service.project_baseline_snapshot'),
 }
 
 
@@ -69,11 +72,12 @@ def operation_requirements(form, catalog):
     return issues, list(dict.fromkeys(notices))
 
 
-def read_assets(conn, form, *, user_id, is_admin):
+def read_assets(conn, form, *, user_id, is_admin, preserved=False):
     """Text preview only. All six roles freeze/copy bytes through the host owner."""
     from app.services.authoring_bundle_asset_service import authorized_upload, _load_upload, validate_paths, BundleAssetError
     # Preserve the existing form prose limit; binary capacity is independent.
-    if len(serialize_form_skill_md(form.name, assemble_body(form)).encode('utf-8')) > 262144:
+    prose = (form.body or '') if preserved else serialize_form_skill_md(form.name, assemble_body(form))
+    if len(prose.encode('utf-8')) > 262144:
         raise forms.AuthoringFormError('bundle_file_too_large')
     bundle, seen = [], []
     try:
@@ -88,12 +92,12 @@ def read_assets(conn, form, *, user_id, is_admin):
         validate_paths(seen)
     except BundleAssetError as exc:
         raise forms.AuthoringFormError(exc.code) from exc
-    if 'README.md' not in seen:
+    if 'README.md' not in seen and not preserved:
         bundle.append(dict(path='README.md', content='# 使用说明\n\n## 输入\n' + form.input + '\n\n## 输出\n' + form.output))
     return bundle, [], []
 
 
-def freeze_form_assets(conn, form, generation, candidate, *, previous, user_id, is_admin):
+def freeze_form_assets(conn, form, generation, candidate, *, previous, user_id, is_admin, preserved=None):
     from app.services.authoring_bundle_asset_service import (authorized_upload, empty_bundle, restore_bundle,
         AssetOperation, with_operations, BundleAssetError)
     from dataclasses import replace
@@ -104,6 +108,9 @@ def freeze_form_assets(conn, form, generation, candidate, *, previous, user_id, 
         else:
             baseline = empty_bundle(generation['session_id'])
         prior_files = (previous or {}).get('bundle_assets', {}).get('files', [])
+        if preserved and previous is None:
+            # The first edit of a kept version targets that version's own frozen files.
+            prior_files = [f.summary() for f in baseline.files]
         old_assets = (previous or {}).get('source_form', {}).get('assets', [])
         old_by_id = {a['file_id']: a for a in old_assets}
         prior_by_ref = {f['asset_ref']: f for f in prior_files}
@@ -189,12 +196,62 @@ def freeze_form_assets(conn, form, generation, candidate, *, previous, user_id, 
         changed_paths = {entries[f['path']].path for f in prior_files if f['path'] in entries and entries[f['path']].asset_ref in targets}
         candidate['skill_spec']['bundle_files'] = [f for f in candidate['skill_spec']['bundle_files']
             if f['path'] not in uploaded_paths | changed_paths and (not generation['base'] or f['path'] not in entries)]
-        draft = {**candidate, 'form_source': {'confirmed': True}, 'bundle_asset_state': with_operations(baseline, operations)}
-        _, composed = apply_owner._deep_agent_package_uploads(draft)
+        declarations = None
+        if preserved:
+            # The kept runtime's own declarations, never the form's.
+            declarations = sessions.version_declarations(fetch_one(conn, '''SELECT * FROM skill_versions
+                WHERE skill_id=%s AND skill_version_id=%s''', (generation['base']['skill_id'], generation['base']['version_id'])))
+        draft = {**candidate, 'form_source': {'confirmed': True, **({'preserved_runtime': preserved} if preserved else {})},
+                 'bundle_asset_state': with_operations(baseline, operations)}
+        _, composed = apply_owner._deep_agent_package_uploads(draft, declarations=declarations)
         state = with_operations(baseline, operations, composed)
         return state, {**composed.summary(), 'files': [f.summary() for f in composed.result_files]}, external
     except BundleAssetError as exc:
         raise forms.AuthoringFormError(exc.code, 409 if 'required' in exc.code or 'drift' in exc.code else 422) from exc
+
+
+def _preserved(row):
+    """Host-owned anchor of a form that edits a version the form did not build."""
+    return (row.get('generation_json') or {}).get('preserved_runtime')
+
+
+def _needs_bundle(generation):
+    # Form-built candidates are always deep_agent; only a kept default runtime has no directory.
+    return ((generation.get('candidate') or {}).get('skill_spec') or {}).get('runtime_mode', 'deep_agent') == 'deep_agent'
+
+
+def preserved_candidate(conn, form, base, *, user_id, is_admin):
+    """The base version's own projection with only its prose replaced; frontmatter is kept byte for byte."""
+    from app.services.authoring_form_assembler import split_prose
+    projected = sessions.project_baseline_snapshot(conn, skill_id=base['skill_id'], version_id=base['version_id'],
+                                                   user_id=user_id, is_admin=is_admin)
+    row = fetch_one(conn, 'SELECT logic_notes FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                    (base['skill_id'], base['version_id']))
+    head, _ = split_prose(str((row or {}).get('logic_notes') or ''))
+    candidate = deepcopy(projected['snapshot'])
+    spec = candidate['skill_spec']
+    spec['system_prompt' if spec['runtime_mode'] == 'deep_agent' else 'prompt_template'] = head + (form.body or '')
+    return candidate
+
+
+def preserved_form_checks(conn, form, base, *, user_id, is_admin):
+    """Host predicates for a kept runtime: prose present, base readable, files only where a directory exists."""
+    errors = []
+    if not (form.body or '').strip():
+        errors.append(issue('form_preserved_body_required', ['body']))
+    candidate = None
+    try:
+        candidate = preserved_candidate(conn, form, base, user_id=user_id, is_admin=is_admin)
+    except sessions.AuthoringError:
+        errors.append(issue('form_preserved_unavailable', ['body']))
+    if candidate and candidate['skill_spec']['runtime_mode'] != 'deep_agent' and form.assets:
+        errors.append(issue('form_preserved_assets_unsupported', ['assets']))
+    return errors, None if errors else candidate
+
+
+def _preserved_prompt(candidate):
+    spec = candidate['skill_spec']
+    return spec['system_prompt' if spec['runtime_mode'] == 'deep_agent' else 'prompt_template']
 
 
 def _generation(row, revision):
@@ -299,6 +356,13 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         if base and previous_form.basis_file_ids != form.basis_file_ids:
             raise forms.AuthoringFormError('resource_change_requires_new_object', 409)
         base = {k: base[k] for k in ('skill_id', 'version_id')} if base else None
+    preserved = _preserved(row)
+    if preserved and not old:
+        # The first generation revises the anchored version. Bindings are skill-level
+        # and shared with its published version, so a revise keeps them as they are.
+        base = {k: preserved[k] for k in ('skill_id', 'version_id')}
+        if sorted(form.basis_file_ids) != sorted(forms.bound_basis_file_ids(conn, preserved['skill_id'])):
+            raise forms.AuthoringFormError('resource_change_requires_new_object', 409)
     if generation and generation.get('started') and not generation.get('failed'):
         conn.commit()
         return project_generation(generation)
@@ -310,7 +374,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     else:
         conn.commit()
     resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in form.basis_file_ids], user_id=user_id, is_admin=is_admin)
-    bundle, external, asset_errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin)
+    bundle, external, asset_errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin, preserved=bool(preserved))
     checks, status, checks_error = generation.get('checks') or [], generation.get('checks_status', 'empty'), generation.get('checks_error')
     if form.checks.strip() and (retry_checks or not generation.get('checks_status')):
         try:
@@ -351,10 +415,15 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             raise forms.AuthoringFormError('form_check_selection_invalid')
         for c in checks:
             c['no_concern_basis_roles'] = ['object_original', 'reference_original'] if c['check_id'] in no_concern_reference_check_ids else ['object_original']
-    errors, notices, brief, candidate = deterministic_form_checks(form, catalog, resources,
-        bundle=bundle, asset_errors=asset_errors, checks=checks)
-    if candidate:
-        state, summary, external = freeze_form_assets(conn, form, generation, candidate, previous=previous, user_id=user_id, is_admin=is_admin)
+    if preserved:
+        errors, candidate = preserved_form_checks(conn, form, generation['base'], user_id=user_id, is_admin=is_admin)
+        errors, notices, brief = asset_errors + errors, [], dict(route=None)
+    else:
+        errors, notices, brief, candidate = deterministic_form_checks(form, catalog, resources,
+            bundle=bundle, asset_errors=asset_errors, checks=checks)
+    if candidate and _needs_bundle(dict(candidate=candidate)):
+        state, summary, external = freeze_form_assets(conn, form, generation, candidate, previous=previous,
+            user_id=user_id, is_admin=is_admin, preserved=preserved)
         generation.update(bundle_asset_state=state, bundle_assets=summary)
     from app.services.check_runner.tools import REGISTRY
     # Scope controls are offered only while new table capabilities use the scoped contract.
@@ -363,7 +432,8 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     generation.update(catalog_revision=catalog['catalog_revision'], route=brief['route'], checks=checks,
         checks_status=status, checks_error=checks_error, issues=errors, notices=notices + [NOTICE],
         external_assets=external, candidate=candidate,
-        preview=dict(body=assemble_body(form), skill_md=serialize_form_skill_md(form.name, assemble_body(form)), bundle_files=bundle),
+        preview=dict(body=form.body, skill_md=_preserved_prompt(candidate) if candidate else form.body, bundle_files=bundle) if preserved
+        else dict(body=assemble_body(form), skill_md=serialize_form_skill_md(form.name, assemble_body(form)), bundle_files=bundle),
         checks_review_hash=digest(dict(raw=form.checks, checks=checks, status=status)))
     generation['prepared_hash'] = digest({k: generation.get(k) for k in ('source_hash', 'assembler_version', 'catalog_revision',
         'checks_review_hash', 'candidate', 'external_assets', 'issues', 'bundle_assets')})
@@ -405,12 +475,13 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         return existing
     if g.get('issues'):
         raise forms.AuthoringFormError('form_platform_issues', 422, detail=dict(code='form_platform_issues', issues=g['issues']))
-    if not g.get('bundle_asset_state'):
+    if not g.get('bundle_asset_state') and _needs_bundle(g):
         raise forms.AuthoringFormError('form_prepare_required', 409)
     from app.services.authoring_bundle_asset_service import verify_upload_sources, _load_baseline, restore_bundle, BundleAssetError
     try:
-        verify_upload_sources(conn, g['bundle_asset_state'], user_id=user_id, is_admin=is_admin)
-        _load_baseline(restore_bundle(g['bundle_asset_state']))
+        if g.get('bundle_asset_state'):
+            verify_upload_sources(conn, g['bundle_asset_state'], user_id=user_id, is_admin=is_admin)
+            _load_baseline(restore_bundle(g['bundle_asset_state']))
     except BundleAssetError as exc:
         raise forms.AuthoringFormError('form_file_not_accessible' if exc.code == 'asset_file_not_accessible' else 'form_source_changed', 409) from exc
     form = AuthoringFormInput.model_validate(row['form_json'])
@@ -424,9 +495,14 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     if catalog['catalog_revision'] != g['catalog_revision']:
         raise forms.AuthoringFormError('form_catalog_changed', 409)
     resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in form.basis_file_ids], user_id=user_id, is_admin=is_admin)
-    bundle, external, errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin)
-    errors, _, _, candidate = deterministic_form_checks(form, catalog, resources,
-        bundle=bundle, asset_errors=errors, checks=g['checks'])
+    preserved = _preserved(row)
+    bundle, external, errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin, preserved=bool(preserved))
+    if preserved:
+        more, _ = preserved_form_checks(conn, form, g['base'], user_id=user_id, is_admin=is_admin)
+        errors += more
+    else:
+        errors, _, _, candidate = deterministic_form_checks(form, catalog, resources,
+            bundle=bundle, asset_errors=errors, checks=g['checks'])
     if errors:
         raise forms.AuthoringFormError('form_platform_issues', 422, detail=dict(code='form_platform_issues', issues=errors))
     if form.processing == 'table' and review_mode == 'raw_only':
@@ -435,11 +511,16 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         raise forms.AuthoringFormError('form_prepare_required', 409)
     candidate = deepcopy(g['candidate'])
     source = dict(form_draft_id=form_draft_id, source_revision=expected_revision, source_hash=g['source_hash'],
-        assembler_version=ASSEMBLER_VERSION, processing=form.processing, choices=form_choices(form),
-        candidate_hash=form_candidate_hash(candidate), checks_source=g['checks_status'] if review_mode != 'raw_only' else 'raw_only',
-        checks_review_hash=checks_review_hash, external_assets=g['external_assets'], route=g['route'],
-        prepared_asset_digest=g['bundle_assets']['prepared_asset_digest'],
-        source_text=assemble_body(form), table_checks=g['checks'], confirmed=True)
+        assembler_version=ASSEMBLER_VERSION, candidate_hash=form_candidate_hash(candidate),
+        checks_source=g['checks_status'] if review_mode != 'raw_only' else 'raw_only',
+        checks_review_hash=checks_review_hash, external_assets=g['external_assets'],
+        prepared_asset_digest=(g.get('bundle_assets') or {}).get('prepared_asset_digest'), confirmed=True)
+    if preserved:
+        # Run/publish behaviour stays the kept version's own (see behavior_meta).
+        source['preserved_runtime'] = {k: preserved.get(k) for k in ('skill_id', 'version_id', 'schema_version')}
+    else:
+        source.update(processing=form.processing, choices=form_choices(form), route=g['route'],
+                      source_text=assemble_body(form), table_checks=g['checks'])
     # CAS the saved revision before entering the formal session. No model/lease is held in PG.
     row = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s AND owner_user_id=%s FOR UPDATE', (form_draft_id, user_id))
     if row['revision'] != expected_revision or row['state'] == 'archived' or _generation(row, expected_revision)['prepared_hash'] != prepared_hash:

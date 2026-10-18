@@ -3819,6 +3819,8 @@ export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   processing?: "material" | "table" | "encounter";
   record_variant?: "general_record_check" | "medication_review";
   asset_operations?: FormAssetOperation[];
+  /** Whole prose of a skill the form did not build (e.g. imported); absent on ordinary forms. */
+  body?: string;
 };
 export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
   mode: "workflow";
@@ -3838,7 +3840,11 @@ export type AuthoringFormSummary = {
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
   workflow_return_contexts?: Record<string, WorkflowReturnContext>;
-  last_applied_generation?: AuthoringFormPrepared; recovery_reason?: string };
+  last_applied_generation?: AuthoringFormPrepared; recovery_reason?: string;
+  /** Set when the form edits a skill it did not build: only prose, files and basis change. */
+  preserved_runtime?: { runtime_mode: "default" | "deep_agent";
+    /** The kept version's own files, targetable by delete/replace on the first edit. */
+    files?: (Pick<AuthoringBundleAsset, "asset_ref" | "path" | "sha256" | "size_bytes"> & Partial<AuthoringBundleAsset>)[] } };
 export type AuthoringFormApplyResult = {
   skill_id: string; version_id: string; editor_kind?: string; editor_url: string;
   notices?: string[];
