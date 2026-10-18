@@ -11,5 +11,6 @@ export function GET(request: NextRequest) {
   if (source.get('kind') === 'workflow' || source.get('object_type') === 'workflow') {
     target.searchParams.set('mode', 'workflow');
   }
-  return NextResponse.redirect(target);
+  // Relative Location: behind a reverse proxy request.url carries the internal host.
+  return new NextResponse(null, { status: 307, headers: { Location: target.pathname + target.search } });
 }
