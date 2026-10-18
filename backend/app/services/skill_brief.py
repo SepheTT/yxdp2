@@ -318,6 +318,11 @@ def build_document_candidate(session):
     if not can_build_document_candidate(session):
         raise ValueError('brief_route_changed')
     assert_confirmed(session)
+    return document_section_candidate(retained_block(session['brief']), resources=session.get('resources') or [])
+
+
+def document_section_candidate(requirements, *, resources):
+    """Pure single-section contract shared by confirmed briefs and reviewed forms."""
     return dict(object_type='skill', display_name='绑定资料整理', description='按用户要求整理绑定资料，提供逐行依据与Excel下载。',
         skill_spec=dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1',
             input_schema=dict(source='prompt_editor', fields=[dict(key='notes', label='补充说明（可选）', type='textarea', required=False)]),
@@ -328,10 +333,10 @@ def build_document_candidate(session):
                 '最终直接输出JSON：{"columns":["用户要求的中文栏目"],"rows":[{"cells":{"栏目":"内容"},"basis":[{"source_ref":"实际返回编号","quote":"已交付原文","page_no":1}]}]}。'
                 '每行都必须有已交付原文依据；每个涉及出处的单元格在内容中注明《文件》第几页。没有依据写需人工。'
                 '栏目由用户要求决定，不增加专业判断；不要写文件或代码，Excel由平台导出。'
-                + retained_block(session['brief']), evidence_required=True,
+                + requirements, evidence_required=True,
             tool_runtime_tools=['search_skill_kb', 'read_skill_kb_section'],
-            bundle_files=[dict(path='references/method.md', content=retained_block(session['brief']))]),
-        resources=deepcopy(session.get('resources') or []), environment_requirements=[], open_questions=[])
+            bundle_files=[dict(path='references/method.md', content=requirements)]),
+        resources=deepcopy(resources), environment_requirements=[], open_questions=[])
 
 
 def build_question_candidate(session):

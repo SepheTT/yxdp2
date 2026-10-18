@@ -3774,7 +3774,7 @@ export type AuthoringFormCommonInput = {
 };
 export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   mode?: "ability";
-  processing?: "material" | "table" | "encounter";
+  processing?: "material" | "table" | "encounter" | "document";
   record_variant?: "general_record_check" | "medication_review";
   asset_operations?: FormAssetOperation[];
   operation?: { connection_id: string; operation_id: string } | null;
@@ -3807,6 +3807,7 @@ export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInp
 export type AuthoringFormApplyResult = {
   skill_id: string; version_id: string; editor_kind?: string; editor_url: string;
   notices?: string[];
+  document_batch_entry?: { skill_id: string; version_id: string; editor_kind?: string; editor_url: string };
 };
 export type AuthoringFormPrepared = {
   bundle_assets?: AuthoringBundleAssets;
@@ -3865,7 +3866,7 @@ export function reopenAuthoringForm(payload: { skill_id: string; version_id: str
 }
 /** "Describe first" suggestion: the author's own words split into sections; no form is written. */
 export type AuthoringFormTextDraft = {
-  processing: "material" | "table" | "encounter"; multi_step: boolean; name: string;
+  processing: "material" | "table" | "encounter" | "document"; multi_step: boolean; name: string;
   sections: Record<"purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes", string>;
   empty_sections: string[]; fallback: boolean;
   /** Why everything went into purpose: spans could not be located, or the model gave no usable result. */
@@ -11339,7 +11340,7 @@ export type AuthoringSampleStructure = {
   owner_ref: string;
 };
 export type AuthoringAnalysisInputContract = {
-  processing_kind: "material" | "table" | "encounter" | "workflow"; status: "verified" | "unknown"; owner_ref: string;
+  processing_kind: "material" | "table" | "encounter" | "document" | "workflow"; status: "verified" | "unknown"; owner_ref: string;
   fields: Array<{ key: string; label: string; type: string; required: boolean }>;
   required_columns: Array<{ key: string; label: string }>; validator_checks: AuthoringAnalysisRuleCheck[];
 };

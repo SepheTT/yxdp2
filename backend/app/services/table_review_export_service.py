@@ -48,13 +48,14 @@ def structured_workbook_bytes(table):
             completion['row_count'], completion['last_basis_page_no'], completion['notice']])
     if table.get('sections'):
         segments=book.create_sheet('逐段完成')
-        append_row(segments,['来源段','章节','页段','状态','行数','原因与缺口','子运行','尝试','修复原子运行','补读交付'])
+        append_row(segments,['来源段','章节','页段','状态','行数','原因与缺口','子运行','尝试','修复原子运行','补读交付','按投影策略排除的单元'])
         for segment in table['sections']:
-            append_row(segments,[segment['item_key'],' / '.join(segment['section_path']),str(segment['pages']),
-                segment['status'],segment['row_count'],str(segment.get('reason') or '')+' '+','.join(segment['gaps'])
+            append_row(segments,[f"第{segment.get('section_index', '?')}段 · {segment.get('document_name') or segment.get('document_id') or ''} · {segment['item_key']}",' / '.join(segment['section_path']),str(segment['pages']),
+                ('需人工' if segment.get('needs_manual') else segment['status']),segment['row_count'],str(segment.get('notice') or segment.get('reason') or '')+' '+','.join(segment['gaps'])
                 + ('；需人工核对单元：'+json.dumps(segment['gap_units'],ensure_ascii=False) if segment.get('gap_units') else ''),
                 segment.get('child_run_id'),segment.get('attempt'),(segment.get('repair_of') or {}).get('child_run_id'),
-                json.dumps(segment.get('supplemental_deliveries',[]),ensure_ascii=False)])
+                json.dumps(segment.get('supplemental_deliveries',[]),ensure_ascii=False),
+                json.dumps(segment.get('excluded_units',[]),ensure_ascii=False)])
     if table.get('reading_progress'):
         coverage = book.create_sheet('阅读范围')
         append_row(coverage, ['资料', '起始页', '最后交付页', '下一页', '阅读状态'])
