@@ -68,7 +68,7 @@ export const MARKET_ITEM = capabilityItem('agents.market', BookOpen)
 
 export const SKILL_STUDIO_ITEM = capabilityItem('agent_admin.studio', Layers)
 
-export const MEMBER_SKILL_STUDIO_ITEM = capabilityItem('agent_admin.ai_create', Layers)
+export const MEMBER_SKILL_STUDIO_ITEM = capabilityItem('agent_admin.structured_create', Layers)
 
 export const AGENT_EXPOSURE_ITEM = capabilityItem('agent_admin.exposure', Search)
 

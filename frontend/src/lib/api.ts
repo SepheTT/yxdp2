@@ -865,7 +865,7 @@ export type CapabilityLibraryItem = {
     can_uninstall: boolean;
   };
   authoring: {
-    editor_kind: "form" | "conversation" | "workflow_v2" | "package_report" | "none";
+    editor_kind: "form" | "workflow_v2" | "package_report" | "none";
     editor_url?: string | null;
     view_url?: string | null;
     blocked_reason?: string | null;
@@ -3798,10 +3798,6 @@ export type FormAssetOperation = {
   operation_id: string; action: "add" | "replace" | "delete"; file_id?: string | null;
   target_ref?: string | null; before_sha256?: string | null; confirmed?: boolean;
 };
-export type BundleAssetOperationRequest = FormAssetOperation & { expected_revision: number; role?: AuthoringFormAssetRole };
-export function operateAuthoringBundleAsset(sessionId: string, payload: BundleAssetOperationRequest): Promise<GeneralAuthoringSession> {
-  return requestJson(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/bundle-assets/operations`, { method: "POST", body: JSON.stringify(payload) });
-}
 export type AuthoringFormCommonInput = {
   name: string;
   purpose: string;
@@ -3935,20 +3931,7 @@ export type GeneralAuthoringResource = {
   searchable?: boolean | null;
 };
 
-export type GeneralAuthoringReadiness = {
-  authoring_ready: boolean;
-  reason_code?: string | null;
-  /**
-   * Host-owned: whether a Workflow created right now would be the format whose
-   * knowledge step can take a whole 资料库 folder as its scope. The picker is
-   * gated on this, never on the object type alone.
-   */
-  workflow_knowledge_scope_supported?: boolean;
-};
 
-export async function getGeneralAuthoringReadiness(): Promise<GeneralAuthoringReadiness> {
-  return requestJson<GeneralAuthoringReadiness>("/general-authoring/readiness");
-}
 
 // --- general authoring session v2 -----------------------------------------
 // One server-owned revision per session: chat turns and manual canvas/right-column
@@ -4017,12 +4000,6 @@ export type SkillBriefOptions = {
 };
 export function getSkillBriefOptions(): Promise<SkillBriefOptions> {
   return requestJson("/general-authoring/brief-options");
-}
-export function editSkillBrief(sessionId: string, payload: { expected_revision: number; expected_brief_revision: number; raw_text: string; choices: SkillBriefChoices; table_checks?: SkillBrief['table_checks'] }): Promise<GeneralAuthoringSession> {
-  return requestJson(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/brief`, { method: "PUT", body: JSON.stringify(payload) });
-}
-export function confirmSkillBrief(sessionId: string, payload: { expected_revision: number; expected_brief_revision: number; content_hash: string; turn_id: string }, signal?: AbortSignal): Promise<GeneralAuthoringSession> {
-  return requestJson(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/brief/confirm`, { method: "POST", body: JSON.stringify(payload), signal });
 }
 
 export type GeneralAuthoringSession = {
@@ -4124,29 +4101,8 @@ export async function runGeneralAuthoringTurn(
   });
 }
 
-export async function cancelGeneralAuthoringTurn(sessionId: string, turnId: string): Promise<GeneralAuthoringSession> {
-  return requestJson<GeneralAuthoringSession>(
-    `/general-authoring/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/cancel`,
-    { method: "POST" },
-  );
-}
 
-export async function submitGeneralAuthoringCandidate(
-  sessionId: string,
-  payload: { expected_revision: number; candidate: Record<string, unknown> },
-): Promise<GeneralAuthoringSession> {
-  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/candidate`, {
-    method: "PUT",
-    body: JSON.stringify(payload),
-  });
-}
 
-export async function undoGeneralAuthoringSession(sessionId: string, expectedRevision: number): Promise<GeneralAuthoringSession> {
-  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/undo`, {
-    method: "POST",
-    body: JSON.stringify({ expected_revision: expectedRevision }),
-  });
-}
 
 export async function discardGeneralAuthoringSession(sessionId: string, expectedRevision: number): Promise<GeneralAuthoringSession> {
   return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/discard`, {

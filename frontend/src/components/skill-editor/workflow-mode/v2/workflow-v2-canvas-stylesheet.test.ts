@@ -3,7 +3,7 @@
  *
  * The failure this pins: the stylesheet was imported in
  * `(admin)/skill-studio/flow/layout.tsx`, which covers `/skill-studio/flow/**`
- * and nothing else. The sibling `/skill-studio/ai-create` renders the same
+ * and nothing else. The workflow canvas renders the same
  * canvas in the authoring candidate, so it ran without
  * `.react-flow__viewport { transform-origin: 0 0 }`. `fitView` computes its
  * translation from that origin; the browser instead scaled about the
@@ -92,11 +92,6 @@ assert.ok(pages.length > 10, "the route scan found the app directory");
 const canvasPages = pages.filter((page) => usesReactFlow(moduleClosure(page)));
 assert.ok(canvasPages.length > 0, "at least one route renders a canvas, or this test proves nothing");
 
-// The route the reported failure was on has to be one of them.
-assert.ok(
-  canvasPages.some((page) => page.includes("skill-studio/ai-create")),
-  "the authoring entry renders the shared canvas, so it needs the stylesheet like the editor does",
-);
 assert.ok(
   canvasPages.some((page) => page.includes("skill-studio/flow")),
   "the workflow editor renders it too",

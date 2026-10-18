@@ -345,15 +345,10 @@ def derive_editor_contract(
     if not editable_version:
         return {"editor_kind": "none", "editor_url": None, "blocked_reason": "no_editable_draft"}
 
-    skill_id = quote(str(skill.get("skill_id") or ""), safe="")
-    version_id = quote(str(editable_version.get("skill_version_id") or ""), safe="")
     return {
-        "editor_kind": "conversation",
-        "editor_url": (
-            "/skill-studio/ai-create?mode=revise&object_type=skill"
-            f"&skill_id={skill_id}&version_id={version_id}"
-        ),
-        "blocked_reason": None,
+        "editor_kind": "none",
+        "editor_url": None,
+        "blocked_reason": "non_form_authoring_unsupported",
     }
 
 

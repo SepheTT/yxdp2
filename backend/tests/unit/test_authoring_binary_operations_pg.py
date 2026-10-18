@@ -310,26 +310,3 @@ class BinaryFormOperationsPGTests(unittest.TestCase):
         root = Path(self.row(dict(version_id=applied['apply_result']['skill_version_id']))['bundle_root_path'])
         self.assertFalse((root / 'README.md').exists())
         self.assertTrue((Path(self.row(base)['bundle_root_path']) / 'README.md').is_file())
-
-    def test_api_strict_user_request_and_model_tool_has_no_operation(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-        from app.api.deps import get_db,get_current_user
-        from app.api.v1.general_authoring import router
-        from app.schemas.auth import CurrentUser
-        app=FastAPI();app.include_router(router,prefix='/api/v1')
-        def connection():
-            with self.connection() as conn: yield conn
-        app.dependency_overrides[get_db]=connection
-        app.dependency_overrides[get_current_user]=lambda:CurrentUser(self.user,'admin','test','test','standard')
-        session,_=self.session_fixture(); target=next(f for f in session['bundle_assets']['files'] if f['path'].endswith('.xlsx'))
-        payload=dict(operation_id='api-delete',action='delete',expected_revision=session['revision'],target_ref=target['asset_ref'],before_sha256=target['sha256'],confirmed=True)
-        client=TestClient(app);url='/api/v1/general-authoring/sessions/'+session['session_id']+'/bundle-assets/operations'
-        for field in ('actor','path','sha256','bundle_asset_state'):
-            self.assertEqual(client.post(url,json={**payload,field:'forged'}).status_code,422)
-        self.assertEqual(client.post(url,json={**payload,'confirmed':False}).status_code,422)
-        self.assertEqual(client.post(url,json=payload).status_code,200)
-        self.assertEqual(client.post(url,json=payload).json(),client.post(url,json=payload).json())
-        from app.services.general_authoring_agent_service import _SKILL_TOOL_SCHEMAS
-        self.assertNotIn('operate_bundle_asset', _SKILL_TOOL_SCHEMAS)
-        self.assertNotIn('bundle-assets/operations', json.dumps(_SKILL_TOOL_SCHEMAS))
