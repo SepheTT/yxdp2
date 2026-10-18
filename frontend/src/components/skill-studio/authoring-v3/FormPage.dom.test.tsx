@@ -220,6 +220,40 @@ test('existing version reopens exact form and revision generates on that form, n
   assert.equal(calls.find(c => c.name === 'generate')!.args[0], 'draft-one');
   assert.equal(calls.some(c => c.name === 'publish'), false);
 });
+test('imported skill reopens as one prose box with its runtime kept, then checks and generates on that draft', async () => {
+  for (const runtime_mode of ['deep_agent', 'default'] as const) {
+    stored = draft({ ...emptyForm, name: '导入的技能', body: '# 标题\n\n原正文\n' });
+    stored.preserved_runtime = { runtime_mode, files: runtime_mode === 'deep_agent'
+      ? [{ asset_ref: 'ref-script', path: 'scripts/run.py', sha256: 'a'.repeat(64), size_bytes: 3 }] : [] };
+    stored.form.basis_file_ids = ['guide'];
+    window.history.replaceState(null, '', '/skill-studio/create?skill_id=skill-one&version_id=imported-version');
+    render(<FormPage />); await settle();
+    assert.equal(calls.find(c => c.name === 'reopen')!.args[0].version_id, 'imported-version');
+    assert.ok(screen.getByText(/这是导入的技能，运行方式沿用导入时的设置/));
+    assert.ok(screen.getByRole('heading', { name: '编辑能力' }));
+    assert.equal(document.querySelectorAll('textarea').length, 1);
+    assert.equal(input('body').value, '# 标题\n\n原正文\n');
+    for (const section of sections) assert.equal(input(section.key), null);
+    assert.equal(screen.queryByRole('radiogroup', { name: '处理什么' }), null);
+    assert.equal(screen.queryByRole('tab', { name: '流程 · 串几个步骤' }), null);
+    assert.equal((document.getElementById('ability-name') as HTMLInputElement).readOnly, true);
+    assert.equal(screen.queryByRole('button', { name: '选择依据资料' }), null);
+    assert.ok(screen.getByText('依据资料沿用原技能的绑定，这里不能修改。'));
+    assert.equal(screen.queryByRole('button', { name: /移除依据/ }), null);
+    assert.equal(!!screen.queryByRole('button', { name: '添加文件' }), runtime_mode === 'deep_agent');
+    assert.equal(/[A-Za-z_]{4,}/.test(screen.getByText(/这是导入的技能/).textContent || ''), false);
+    if (runtime_mode === 'deep_agent') await click('从新版本删除 scripts/run.py');
+    edit('body', '# 标题\n\n改过的正文\n'); await click('保存草稿');
+    const sent = calls.find(c => c.name === 'update')!.args[1].form;
+    assert.equal(sent.body, '# 标题\n\n改过的正文\n');
+    assert.deepEqual((sent.asset_operations || []).map((o: any) => [o.action, o.target_ref, o.before_sha256]),
+      runtime_mode === 'deep_agent' ? [['delete', 'ref-script', 'a'.repeat(64)]] : []);
+    await click('核对并准备草稿'); await click('生成草稿');
+    assert.equal(calls.some(c => c.name === 'create'), false);
+    assert.equal(calls.find(c => c.name === 'generate')!.args[0], 'draft-one');
+    cleanup(); calls.length = 0;
+  }
+});
 test('failed version recovery blocks writes and retries the same reopen request', async () => {
   loadError = new api.ApiRequestError(404, 'missing');
   window.history.replaceState(null, '', '/skill-studio/create?skill_id=skill-one&version_id=version-old');

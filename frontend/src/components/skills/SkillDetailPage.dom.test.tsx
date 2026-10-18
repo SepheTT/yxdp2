@@ -309,9 +309,11 @@ test("invalid version and detail load failure never substitute a different versi
   cleanup(); reset(); failure = new Error("能力不存在"); render(<SkillDetailPage />); await waitFor(() => assert.match(screen.getByRole("alert").textContent, /能力不存在/));
 });
 test("legacy edit forwards only version, supported tab and safe return for general/clinical/workflow", async () => {
-  for (const [kind, expected] of [["prompt", "ai-create?mode=revise&object_type=skill&skill_id=s&version_id=v2"], ["workflow", "flow/s?version_id=v2"], ["clinical", "ai-create?mode=revise&object_type=skill&skill_id=s&version_id=v2"]]) {
+  for (const [kind, expected] of [["prompt", "ai-create?mode=revise&object_type=skill&skill_id=s&version_id=v2"], ["workflow", "flow/s?version_id=v2"], ["clinical", "ai-create?mode=revise&object_type=skill&skill_id=s&version_id=v2"], ["imported", "create?skill_id=s&version_id=v2"]]) {
     cleanup(); reset(); params = new URLSearchParams("version_id=v2&return_to=%2Fskills%2Fs&arbitrary=bad");
     detail.skill_category = kind; if (kind === "clinical") { detail.skill_scope = "case"; }
+    // The backend now gives a general version without form provenance (e.g. imported) the form editor.
+    if (kind === "imported") editorOverride = { editor_kind: "form", editor_url: "/skill-studio/create?skill_id=s&version_id=v2", blocked_reason: null };
     render(<EditEntry />); await waitFor(() => assert.equal(redirects.length, 1)); assert.equal(redirects[0], `/skill-studio/${expected}&returnTo=%2Fskills%2Fs`);
   }
   cleanup(); reset(); params = new URLSearchParams("tab=product&version_id=v2&returnTo=https://evil.invalid"); render(<EditEntry />);

@@ -8,6 +8,7 @@ import {
   getSkillStudioEditorHref,
   getSkillStudioEditorLabel,
   getSkillStudioProductProfileHref,
+  importedEditorHref,
   normalizeRunReturnHref,
   skillRunDetailHref,
   normalizeStudioEditorHref,
@@ -129,6 +130,17 @@ test("legacy editor deep links preserve supported cross-editor tabs", () => {
     getLegacySkillStudioEntryHref(chartSkill, null)
     === "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1",
   );
+});
+
+test("imported skills continue in the form on the exact version; flows keep the canvas", () => {
+  assert(importedEditorHref({ skill_id: "s 1", version_id: "v/1", pack_format: "prompt_md" }, "skill")
+    === "/skill-studio/create?skill_id=s+1&version_id=v%2F1");
+  assert(normalizeStudioEditorHref("s 1", importedEditorHref({ skill_id: "s 1", version_id: "v1" }, "skill"))
+    === "/skill-studio/create?skill_id=s+1&version_id=v1");
+  assert(importedEditorHref({ skill_id: "s", version_id: "v", pack_format: "general_workflow_v2" }, "skill")
+    === "/skill-studio/flow/s?format=general_workflow_v2&version_id=v");
+  assert(importedEditorHref({ skill_id: "s", version_id: "v" }, "workflow")
+    === "/skill-studio/flow/s?format=general_workflow_v2&version_id=v");
 });
 
 test("buildStudioReturnView strips studio context params but keeps list controls", () => {

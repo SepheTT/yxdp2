@@ -1062,22 +1062,30 @@ def _projected_environment(version_row: dict[str, Any]) -> list[dict[str, Any]]:
     return projected
 
 
+def version_declarations(version_row):
+    """The exact Version's runtime declarations that its package manifest must agree with."""
+    config = loads_json(version_row.get("skill_config_json"), {}) or {}
+    meta = loads_json(version_row.get("authoring_meta_json"), {}) or {}
+    from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
+    # skill_meta is host projection metadata the importer adds next to the
+    # package's own output_schema; it is never a package declaration.
+    output_schema = {k: v for k, v in (loads_json(version_row.get("output_schema_json"), {}) or {}).items() if k != "skill_meta"}
+    return {"execution_protocol": version_row.get("execution_protocol") or "code_block_v1",
+            "agent_policy": loads_json(version_row.get("agent_policy_json"), {}) or {},
+            "input_schema": loads_json(version_row.get("input_schema_json"), {}) or {},
+            "output_schema": output_schema,
+            "skill_config": config, "template": config.get("template"), "material_plan": config.get("material_plan"),
+            "evidence_required": meta.get("evidence_required", False),
+            "tool_runtime_tools": (load_tool_runtime_tools(version_row.get("tool_runtime_tools_json")) or {}).get("enabled_tools", [])}
+
+
 def _freeze_version_bundle(conn, version_row):
     from pathlib import Path
     from app.services.authoring_bundle_asset_service import freeze_bundle, BundleAssetError
     from app.services.skill_service import _resolve_version_bundle_root
     from app.services.skill_snapshot_service import get_version_snapshot, _version_snapshot_dir
 
-    config = loads_json(version_row.get("skill_config_json"), {}) or {}
-    meta = loads_json(version_row.get("authoring_meta_json"), {}) or {}
-    from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
-    declarations = {"execution_protocol": version_row.get("execution_protocol") or "code_block_v1",
-                    "agent_policy": loads_json(version_row.get("agent_policy_json"), {}) or {},
-                    "input_schema": loads_json(version_row.get("input_schema_json"), {}) or {},
-                    "output_schema": loads_json(version_row.get("output_schema_json"), {}) or {},
-                    "skill_config": config, "template": config.get("template"), "material_plan": config.get("material_plan"),
-                    "evidence_required": meta.get("evidence_required", False),
-                    "tool_runtime_tools": (load_tool_runtime_tools(version_row.get("tool_runtime_tools_json")) or {}).get("enabled_tools", [])}
+    declarations = version_declarations(version_row)
     try:
         skill_id, version_id = version_row['skill_id'], version_row['skill_version_id']
         if version_row.get('is_published'):
@@ -1666,7 +1674,9 @@ def validate_candidate_for_session(
     # A revision never carries bindings: they stay on the skill and submit strips
     # them, so check the chosen basis against the bindings the host keeps.
     bound = candidate if str(session.get('operation') or 'create') != 'revise' else {**candidate, 'resources': session.get('resources') or []}
-    if session.get('form_source') and session['form_source'].get('mode', 'ability') == 'ability':
+    # A form edit that keeps the baseline's runtime has no form choices to route.
+    if (session.get('form_source') and session['form_source'].get('mode', 'ability') == 'ability'
+            and not session['form_source'].get('preserved_runtime')):
         from app.services.skill_brief import make_brief, route_errors, choice_errors
         source = session['form_source']
         live = _brief_catalog(conn, user_id=user_id, is_admin=is_admin)

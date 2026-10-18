@@ -1206,7 +1206,8 @@ def _enrich_v2_fields(
         enriched["result_surface"] = "review_detail"
 
     from app.core.database import loads_json
-    meta = loads_json((version or {}).get("authoring_meta_json"), {}) or {}
+    from app.services.authoring_form_assembler import behavior_meta
+    meta = behavior_meta(loads_json((version or {}).get("authoring_meta_json"), {}) or {})
     meta = meta if isinstance(meta, dict) else {}
     form_source = meta.get("form_source") or {}
     form_source = form_source if isinstance(form_source, dict) else {}

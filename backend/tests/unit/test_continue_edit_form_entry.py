@@ -35,8 +35,13 @@ class ContinueEditFormEntryTests(unittest.TestCase):
         self.assertEqual(result['editor_kind'], 'form')
 
     def test_business_labels_do_not_make_ordinary_skill_chart_studio(self):
-        self.assertEqual(self.contract()['editor_kind'], 'conversation')
-        self.assertEqual(self.contract(role='member')['editor_kind'], 'conversation')
+        # A general version without form provenance opens in the form, keeping its runtime.
+        self.assertEqual(self.contract()['editor_kind'], 'form')
+        self.assertEqual(self.contract(role='member')['editor_url'], '/skill-studio/create?skill_id=s&version_id=v')
+
+    def test_non_general_or_workflow_runtime_never_uses_the_preserved_form(self):
+        self.assertEqual(self.contract(skill={'execution_profile': 'medical_strict'})['editor_kind'], 'conversation')
+        self.assertEqual(self.contract(version={'runtime_mode': 'workflow'})['editor_kind'], 'conversation')
 
     def test_retired_clinical_metadata_uses_current_conversation_editor(self):
         for adapter in ['clinical_case', 'clinical_event', 'clinical_table_batch']:
