@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ApiRequestError, createAuthoringForm, getAuthoringForm,
-  listAuthoringForms, updateAuthoringForm, prepareAuthoringForm, generateAuthoringForm,
+  listAuthoringForms, updateAuthoringForm, prepareAuthoringForm, generateAuthoringForm, draftAuthoringFormFromText,
   type AuthoringFormAssetRole, type AuthoringFormDraft, type AuthoringFormInput,
 } from "./api";
 
@@ -81,5 +81,20 @@ test("prepare and generate bind the saved revision, checks review and explicit m
     assert.ok(calls[0].url.endsWith("/forms/a%2Fb/prepare"));
     assert.ok(calls[1].url.endsWith("/forms/a%2Fb/generate"));
     assert.deepEqual(JSON.parse(String(calls[1].init.body)), payload);
+  });
+});
+test("describe first posts only the raw text and propagates the reason code", async () => {
+  const text = "  原话\r\n第二行 ";
+  const suggestion = { processing: "material", multi_step: false, name: "名称", fallback: false, fallback_reason: null, empty_sections: [],
+    sections: { purpose: "原话", input: "", checks: "", steps: "", output: "", basis: "", notes: "第二行" } };
+  await withFetch({ success: true, data: suggestion, error: null }, 200, async (calls) => {
+    assert.deepEqual(await draftAuthoringFormFromText(text), suggestion);
+    assert.ok(calls[0].url.endsWith("/general-authoring/forms/draft-from-text"));
+    assert.equal(calls[0].init.method, "POST");
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)), { text });
+  });
+  await withFetch({ detail: "route_unavailable" }, 409, async () => {
+    await assert.rejects(draftAuthoringFormFromText(text), (error: unknown) =>
+      error instanceof ApiRequestError && error.status === 409 && error.error_code === "route_unavailable");
   });
 });

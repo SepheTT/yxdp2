@@ -199,3 +199,28 @@ class AnalyzeAuthoringFormTargetRequest(BaseModel):
     target_id: str = Field(strict=True, min_length=1, max_length=128,
         pattern=r'^(purpose|input|checks|steps|output|basis|notes|step:[A-Za-z][A-Za-z0-9_]{0,63})$')
     attempt_id: str = Field(strict=True, min_length=1, max_length=128)
+
+
+class DraftFormFromTextRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    # Hard transport cap only; the service returns a readable code above the per-section size.
+    text: str = Field(strict=True, max_length=1048576)
+
+
+class FormDescribeSections(BaseModel):
+    """Verbatim spans copied from the author's text; the host locates and joins them."""
+    purpose: list[str] = Field(default_factory=list)
+    input: list[str] = Field(default_factory=list)
+    checks: list[str] = Field(default_factory=list)
+    steps: list[str] = Field(default_factory=list)
+    output: list[str] = Field(default_factory=list)
+    basis: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class FormDescribeOutput(BaseModel):
+    """Model suggestion only; section text, coverage and the name limit are host-owned."""
+    processing: Literal['material', 'table', 'encounter']
+    multi_step: bool
+    name: str
+    sections: FormDescribeSections = Field(default_factory=FormDescribeSections)

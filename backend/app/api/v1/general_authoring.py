@@ -68,8 +68,9 @@ from app.services.general_workflow_v2_service import (
 from app.services.managed_external_connection_service import build_operation_catalog
 from app.schemas.authoring_form import (CreateAuthoringFormRequest, UpdateAuthoringFormRequest, ReopenAuthoringFormRequest,
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
-    BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest)
+    BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest)
 from app.services import authoring_form_compile_service as form_compile
+from app.services import authoring_form_describe_service as form_describe
 from app.services import authoring_form_service as forms
 from app.services import workflow_form_service as workflow_forms
 
@@ -108,6 +109,14 @@ def reopen_form_endpoint(payload: ReopenAuthoringFormRequest, conn=Depends(get_d
     return _form_call(forms.reopen_version_form, conn, current_user, skill_id=payload.skill_id,
                       version_id=payload.version_id, create_request_id=str(payload.create_request_id),
                       is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/draft-from-text')
+def draft_form_from_text_endpoint(payload: DraftFormFromTextRequest, conn=Depends(get_db),
+                                  current_user: CurrentUser = Depends(require_role('member'))):
+    # Suggestion only, before any draft exists: no form id/revision; writes no form or
+    # authoring draft (the platform model-call audit record is still kept).
+    return _form_call(form_describe.draft_form_from_text, conn, current_user, text=payload.text)
 
 
 @router.get("/forms/{form_draft_id}")

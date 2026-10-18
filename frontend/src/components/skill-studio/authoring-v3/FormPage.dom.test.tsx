@@ -56,6 +56,9 @@ function analyzed(target: string) {
   analysisResult = next; return clone(next);
 }
 let saveError: Error | null = null;
+let describeResult: any = null;
+let describeError: Error | null = null;
+let describeDelay: Promise<void> | null = null;
 let normalizeServer = false;
 // Real server returns the normalized form: `mode` added and its own key order.
 function serverForm(form: any) { return normalizeServer ? Object.fromEntries(Object.entries({ mode: "ability", ...form }).reverse()) : form; }
@@ -106,6 +109,8 @@ mock("@/lib/api", { ...api,
     if (refreshFailure) throw refreshFailure; return clone(analysisResult); },
   cancelAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: "analysis-cancel", args }); return { ...clone(analysisResult), status: "cancelled" }; },
   getWorkflowV2ResourceCatalog: async () => ({ capabilities: [], documents: [], collections: [] }),
+  draftAuthoringFormFromText: async (...args: any[]) => { calls.push({ name: "describe", args: clone(args) });
+    if (describeDelay) await describeDelay; if (describeError) throw describeError; return clone(describeResult); },
   createAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "create", args: clone(args) });
     if (saveError) throw saveError;
@@ -176,13 +181,15 @@ async function settle() { await React.act(async () => { await Promise.resolve();
 async function mount(saved = false) {
   window.history.replaceState(null, "", `/skill-studio/create${saved ? "?draft_id=draft-one" : ""}`);
   render(<FormPage />); await settle();
+  // A new ability opens on "describe first"; these tests start from the form itself.
+  if (!saved) { fireEvent.click(screen.getByRole("button", { name: "直接填表" })); await settle(); }
 }
 function input(key: string) { return document.getElementById(`form-${key}`) as HTMLTextAreaElement; }
 function edit(key: string, value: string) { fireEvent.change(input(key), { target: { value } }); }
 function button(label: string) { return screen.getByRole("button", { name: label }); }
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
 afterEach(() => {
-  cleanup(); professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
+  cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
 });
 
@@ -1115,4 +1122,130 @@ test("range, mode, dependency and tools persist through prepare and clear review
   fireEvent.click(screen.getByRole("checkbox", { name: "检查二使用能力一" }));
   assert.deepEqual(requests.at(-1)?.scope_overrides?.check_2.tools, []);
   assert.ok(reviews.every(value => value === false));
+});
+
+function described(extra: Record<string, unknown> = {}) {
+  const sectionsText = { purpose: "每天处理一份材料。", input: "", checks: "逐条看是否对得上", steps: "", output: "结果给负责人看", basis: "", notes: "" };
+  return { processing: "table", multi_step: false, name: "材料核对", sections: sectionsText,
+    empty_sections: ["input", "steps", "basis", "notes"], fallback: false, fallback_reason: null, ...extra };
+}
+async function openNew() {
+  window.history.replaceState(null, "", "/skill-studio/create");
+  render(<FormPage />); await settle();
+}
+function describeBox() { return document.getElementById("describe-text") as HTMLTextAreaElement; }
+test("new ability opens on describe first with both choices and no saved draft", async () => {
+  await openNew();
+  assert.ok(screen.getByLabelText("用大白话说说你要做什么"));
+  assert.match(document.body.textContent || "", /要处理什么、查什么、按什么判断、结果给谁看/);
+  assert.equal((button("帮我整理成表单") as HTMLButtonElement).disabled, true);
+  assert.ok(button("直接填表"));
+  assert.equal(input("purpose"), null);
+  assert.equal(calls.some(c => ["create", "describe"].includes(c.name)), false);
+});
+test("fill the form directly opens the existing seven fields unchanged", async () => {
+  await openNew(); await click("直接填表");
+  assert.equal(describeBox(), null);
+  assert.equal(document.querySelectorAll("textarea").length, 7);
+  for (const section of sections) assert.equal(input(section.key).value, "");
+  assert.equal(screen.queryByRole("note", { name: "整理结果" }), null);
+  assert.equal(calls.some(c => c.name === "describe" || c.name === "create"), false);
+});
+test("organizing fills sections, type and name, lists empty sections and autosaves as usual", async () => {
+  describeResult = described();
+  await openNew();
+  fireEvent.change(describeBox(), { target: { value: "每天处理一份材料。逐条看是否对得上，结果给负责人看" } });
+  await click("帮我整理成表单");
+  assert.deepEqual(calls.find(c => c.name === "describe")!.args, ["每天处理一份材料。逐条看是否对得上，结果给负责人看"]);
+  for (const [key, value] of Object.entries(described().sections)) assert.equal(input(key).value, value);
+  assert.equal((document.getElementById("ability-name") as HTMLInputElement).value, "材料核对");
+  assert.equal(screen.getByRole("radio", { name: /表格逐行或分组/ }).getAttribute("aria-checked"), "true");
+  const note = screen.getByRole("note", { name: "整理结果" });
+  assert.match(note.textContent || "", /已按你的原话分到各栏，没有替你补写内容。还没写到的栏目：输入说明、处理步骤、依据资料说明、注意事项和举例。/);
+  assert.equal(within(note).queryByRole("link"), null);
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)); });
+  const sent = calls.find(c => c.name === "create")!.args[0].form;
+  assert.equal(sent.checks, "逐条看是否对得上"); assert.equal(sent.processing, "table");
+});
+test("multi-step suggestion offers the workflow link without switching", async () => {
+  describeResult = described({ multi_step: true });
+  await openNew();
+  fireEvent.change(describeBox(), { target: { value: "先逐个看，再汇总" } });
+  await click("帮我整理成表单");
+  const note = screen.getByRole("note", { name: "整理结果" });
+  assert.match(note.textContent || "", /像是要分几步做，可以改用流程模式/);
+  assert.equal(within(note).getByRole("link", { name: "改用流程模式" }).getAttribute("href"), "/skill-studio/create?mode=workflow");
+  assert.ok(screen.getByRole("heading", { name: "创建能力" }));
+});
+test("fallback says the text went to purpose, worded by why", async () => {
+  for (const [reason, wording] of [["quote_unlocated", /没能自动分栏，原文已放进“用途”，请手动调整/],
+    ["model_failed", /暂时没能自动整理，原文已放进“用途”，请手动分到各栏/]] as const) {
+    describeResult = described({ fallback: true, fallback_reason: reason, sections: { ...described().sections, purpose: "原话", checks: "", output: "" } });
+    await openNew();
+    fireEvent.change(describeBox(), { target: { value: "原话" } });
+    await click("帮我整理成表单");
+    assert.equal(input("purpose").value, "原话");
+    const text = screen.getByRole("note", { name: "整理结果" }).textContent || "";
+    assert.match(text, wording); assert.doesNotMatch(text, /已按你的原话分到各栏/);
+    cleanup();
+  }
+});
+test("organizing failure stays on the first screen with the reason and the original text", async () => {
+  describeError = new api.ApiRequestError(409, "route_unavailable");
+  await openNew();
+  fireEvent.change(describeBox(), { target: { value: "我的原话" } });
+  await click("帮我整理成表单");
+  assert.equal(describeBox().value, "我的原话");
+  assert.match(screen.getByRole("alert").textContent || "", /模型当前不可用/);
+  assert.equal(input("purpose"), null);
+  assert.equal(calls.some(c => c.name === "create"), false);
+});
+test("fill the form directly keeps text already typed in purpose and saves it as usual", async () => {
+  await openNew();
+  fireEvent.change(describeBox(), { target: { value: "  已经写下的原话\n第二行 " } });
+  await click("直接填表");
+  assert.equal(input("purpose").value, "  已经写下的原话\n第二行 ");
+  for (const section of sections) if (section.key !== "purpose") assert.equal(input(section.key).value, "");
+  assert.equal(calls.some(c => c.name === "describe"), false);
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)); });
+  assert.equal(calls.find(c => c.name === "create")!.args[0].form.purpose, "  已经写下的原话\n第二行 ");
+});
+test("editing a saved draft or an existing version never shows describe first", async () => {
+  stored = draft({ ...emptyForm, purpose: "已保存的用途" }); await mount(true);
+  assert.equal(describeBox(), null); assert.equal(input("purpose").value, "已保存的用途");
+  cleanup(); window.history.replaceState(null, "", "/skill-studio/create?skill_id=skill-one&version_id=version-one");
+  render(<FormPage />); await settle();
+  assert.equal(describeBox(), null); assert.ok(input("purpose"));
+});
+test("a late organizing result is dropped once another draft is loaded and never saved into it", async () => {
+  let release!: () => void;
+  describeDelay = new Promise<void>(resolve => { release = resolve; });
+  describeResult = described();
+  stored = draft({ ...emptyForm, purpose: "草稿乙的用途", checks: "草稿乙的检查" });
+  await openNew();
+  fireEvent.change(describeBox(), { target: { value: "甲的原话" } });
+  fireEvent.click(button("帮我整理成表单")); await settle();
+  assert.ok(calls.some(c => c.name === "describe"));
+  await click("继续填写");
+  fireEvent.click(screen.getByRole("button", { name: /未命名能力 · 一份材料/ })); await settle();
+  assert.equal(input("purpose").value, "草稿乙的用途");
+  await React.act(async () => { release(); await describeDelay; await Promise.resolve(); });
+  await settle();
+  assert.equal(input("purpose").value, "草稿乙的用途");
+  assert.equal(input("checks").value, "草稿乙的检查");
+  assert.equal(screen.queryByRole("note", { name: "整理结果" }), null);
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)); });
+  assert.equal(calls.some(c => c.name === "update" || c.name === "create"), false);
+});
+test("a late organizing result is dropped after the page is left", async () => {
+  let release!: () => void;
+  describeDelay = new Promise<void>(resolve => { release = resolve; });
+  describeResult = described();
+  await openNew();
+  fireEvent.change(describeBox(), { target: { value: "甲的原话" } });
+  fireEvent.click(button("帮我整理成表单")); await settle();
+  cleanup();
+  await React.act(async () => { release(); await describeDelay; await Promise.resolve(); });
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)); });
+  assert.equal(calls.some(c => c.name === "update" || c.name === "create"), false);
 });

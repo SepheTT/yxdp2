@@ -1,0 +1,238 @@
+"""Form "describe first" uses synthetic text and an exact-route fake model; no form or draft is written."""
+from tests.support import test_env  # noqa: F401
+from collections import Counter
+from copy import deepcopy
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api.deps import get_current_user, get_db
+from app.api.v1.general_authoring import router
+from app.schemas.auth import CurrentUser
+from app.schemas.authoring_form import FormDescribeOutput
+from app.services import authoring_form_describe_service as describe
+from app.services import general_authoring_session_service as sessions
+from app.services.authoring_form_service import AuthoringFormError
+
+RAW = '每天处理一份出院小结。逐条看诊断和用药是否对得上\n结果给科室主任看，列出问题和原文位置'
+
+
+def reply(processing='material', multi_step=False, name='出院小结核对', **sections):
+    return dict(processing=processing, multi_step=multi_step, name=name, sections=sections)
+
+
+class DescribeTests(unittest.TestCase):
+    def run_describe(self, raw, replies):
+        model = MagicMock()
+        contexts = []
+
+        def respond(**kwargs):
+            contexts.append(deepcopy(kwargs['context']))
+            reply_ = replies[min(len(contexts) - 1, len(replies) - 1)]
+            if isinstance(reply_, Exception):
+                raise reply_
+            # Same schema validation as the real structured client.
+            return kwargs['output_model'].model_validate(deepcopy(reply_)).model_dump(), {}
+
+        model.call_structured_exact.side_effect = respond
+        with patch.object(sessions, '_assert_route_stable', return_value='route') as route:
+            result = describe.draft_form_from_text(None, text=raw, user_id='author', llm_client=model)
+        route.assert_called_once()
+        for call in model.call_structured_exact.call_args_list:
+            self.assertIs(call.kwargs['output_model'], FormDescribeOutput)
+            self.assertEqual(call.kwargs['task_name'], sessions.GENERAL_AUTHORING_TASK)
+            self.assertEqual(call.kwargs['resolved'], 'route')
+        return result, contexts
+
+    def test_sections_are_verbatim_spans_in_source_order(self):
+        result, contexts = self.run_describe(RAW, [reply(
+            purpose=['每天处理一份出院小结'], checks=['逐条看诊断和用药是否对得上'],
+            output=['列出问题和原文位置', '结果给科室主任看'])])
+        self.assertEqual(len(contexts), 1)
+        self.assertEqual(contexts[0]['user_text'], RAW)
+        sections = result['sections']
+        # Punctuation between spans stays with the sentence before it; spans join in source order.
+        self.assertEqual(sections['purpose'], '每天处理一份出院小结。')
+        self.assertEqual(sections['checks'], '逐条看诊断和用药是否对得上')
+        self.assertEqual(sections['output'], '结果给科室主任看，\n列出问题和原文位置')
+        self.assertEqual(sections['notes'], '')
+        self.assertEqual(result['empty_sections'], ['input', 'steps', 'basis', 'notes'])
+        self.assertEqual((result['processing'], result['multi_step'], result['name'], result['fallback'], result['fallback_reason']),
+                         ('material', False, '出院小结核对', False, None))
+
+    def test_typography_and_whitespace_differences_restore_the_original_span(self):
+        raw = '核对“名称”：规格（Ａ）；\n  其余照常'
+        result, contexts = self.run_describe(raw, [reply(checks=['核对"名称":规格(A);'], notes=['其余照常'])])
+        self.assertEqual(len(contexts), 1)
+        self.assertEqual(result['sections']['checks'], '核对“名称”：规格（Ａ）；')
+        self.assertEqual(result['sections']['notes'], '其余照常')
+
+    def test_uncovered_text_goes_to_notes_in_order(self):
+        raw = '甲段内容。乙段内容。丙段内容。'
+        result, _ = self.run_describe(raw, [reply(purpose=['甲段内容'], notes=['丙段内容'])])
+        self.assertEqual(result['sections']['purpose'], '甲段内容。')
+        self.assertEqual(result['sections']['notes'], '乙段内容。\n丙段内容。')
+        self.assertFalse(result['fallback'])
+
+    def test_nothing_placed_puts_the_whole_text_in_notes(self):
+        result, _ = self.run_describe(RAW, [reply()])
+        self.assertEqual(result['sections']['notes'], RAW)
+        self.assertEqual(result['empty_sections'], ['purpose', 'input', 'checks', 'steps', 'output', 'basis'])
+        self.assertFalse(result['fallback'])
+
+    def test_no_non_whitespace_character_is_lost_or_added(self):
+        # Promise is about non-whitespace text only: spans are joined with line breaks and
+        # whitespace between spans may be dropped.
+        def visible(text):
+            return Counter(c for c in text if not c.isspace())
+        raw = RAW + '\n  说明：“甲”与"乙"、（丙）都要看。 '
+        for quoted in (dict(purpose=['每天处理一份出院小结'], output=['结果给科室主任看']),
+                       dict(purpose=['甲'], checks=['乙'], output=['丙']), {}):
+            with self.subTest(quoted=quoted):
+                result, _ = self.run_describe(raw, [reply(**quoted)])
+                self.assertFalse(result['fallback'])
+                self.assertEqual(visible(''.join(result['sections'].values())), visible(raw))
+
+    def test_quotes_and_brackets_stay_with_the_span_they_belong_to(self):
+        cases = [
+            ('甲"乙"', dict(purpose=['甲'], output=['乙']), dict(purpose='甲', output='"乙"')),
+            ('甲“乙”', dict(purpose=['甲'], output=['乙']), dict(purpose='甲', output='“乙”')),
+            ("甲'乙'", dict(purpose=['甲'], output=['乙']), dict(purpose='甲', output="'乙'")),
+            ('甲‘乙’', dict(purpose=['甲'], output=['乙']), dict(purpose='甲', output='‘乙’')),
+            ('"甲"乙', dict(purpose=['甲'], output=['乙']), dict(purpose='"甲"', output='乙')),
+            ('“甲”，乙。', dict(purpose=['甲'], output=['乙']), dict(purpose='“甲”，', output='乙。')),
+            ('甲（乙）', dict(purpose=['甲'], output=['乙']), dict(purpose='甲', output='（乙）')),
+            ('甲「乙」', dict(purpose=['甲'], output=['乙']), dict(purpose='甲', output='「乙」')),
+        ]
+        for raw, quoted, expected in cases:
+            with self.subTest(raw=raw):
+                sections, errors = describe.place_sections(raw, quoted)
+                self.assertEqual(errors, [])
+                self.assertEqual({k: sections[k] for k in expected}, expected)
+                self.assertEqual(sections['notes'], '')
+
+    def test_bad_quotes_retry_with_reasons_then_accept(self):
+        for bad, reason in (('原文没有这句', 'source_quote_not_found'), ('内容', 'source_quote_ambiguous')):
+            with self.subTest(reason=reason):
+                raw = '甲段内容。乙段内容。'
+                result, contexts = self.run_describe(raw, [reply(purpose=[bad]), reply(purpose=['甲段内容'], notes=['乙段内容'])])
+                self.assertEqual(len(contexts), 2)
+                self.assertEqual(contexts[1]['quote_errors'], [dict(section='purpose', item=1, reason_code=reason)])
+                self.assertEqual(contexts[1]['previous_sections']['purpose'], [bad])
+                self.assertEqual(contexts[1]['user_text'], raw)
+                self.assertEqual(result['sections']['purpose'], '甲段内容。')
+                self.assertFalse(result['fallback'])
+
+    def test_overlapping_quotes_are_rejected(self):
+        raw = '甲段内容很长。乙段内容。'
+        result, contexts = self.run_describe(raw, [reply(purpose=['甲段内容很长'], checks=['内容很长。乙段'])] * 2)
+        self.assertEqual(contexts[1]['quote_errors'], [dict(section='checks', item=1, reason_code='source_quote_overlap')])
+        self.assertTrue(result['fallback'])
+        # The same span in two sections is an overlap too.
+        _, errors = describe.place_sections(raw, dict(purpose=['乙段内容'], notes=['乙段内容']))
+        self.assertEqual([e['reason_code'] for e in errors], ['source_quote_overlap'])
+
+    def test_still_invalid_after_retry_falls_back_to_purpose(self):
+        result, contexts = self.run_describe(RAW, [reply(processing='table', multi_step=True, purpose=['不存在的话'])])
+        self.assertEqual(len(contexts), 2)
+        self.assertEqual((result['fallback'], result['fallback_reason']), (True, 'quote_unlocated'))
+        self.assertEqual(result['sections']['purpose'], RAW)
+        self.assertEqual(result['empty_sections'], ['input', 'checks', 'steps', 'output', 'basis', 'notes'])
+        self.assertEqual((result['processing'], result['multi_step']), ('table', True))
+
+    def test_multi_step_and_processing_pass_through(self):
+        result, _ = self.run_describe(RAW, [reply(processing='encounter', multi_step=True, purpose=[RAW])])
+        self.assertEqual((result['processing'], result['multi_step']), ('encounter', True))
+        self.assertEqual(result['sections']['purpose'], RAW)
+
+    def test_long_name_is_truncated_to_twenty_characters_on_one_line(self):
+        result, _ = self.run_describe(RAW, [reply(name='一二三四五六七八九十\n一二三四五六七八九十多出来的字', purpose=[RAW])])
+        self.assertEqual(result['name'], '一二三四五六七八九十 一二三四五六七八九')
+        self.assertEqual(len(result['name']), describe.NAME_MAX_CHARS)
+
+    def test_model_failure_falls_back_to_purpose_and_logs_no_text(self):
+        secret = '模型输出里的原文片段'
+        for exc in (RuntimeError(secret), None):
+            with self.subTest(exc=type(exc).__name__), self.assertLogs(describe.logger, 'WARNING') as logs:
+                replies = [exc] if exc else [dict(processing='other', multi_step=False, name='', sections={})]
+                result, contexts = self.run_describe(RAW, replies)
+                self.assertEqual(len(contexts), 1)
+                self.assertEqual((result['fallback'], result['fallback_reason']), (True, 'model_failed'))
+                self.assertEqual(result['sections']['purpose'], RAW)
+                self.assertEqual(result['empty_sections'], ['input', 'checks', 'steps', 'output', 'basis', 'notes'])
+                self.assertEqual((result['processing'], result['multi_step'], result['name']), ('material', False, ''))
+                self.assertNotIn(secret, '\n'.join(logs.output))
+                self.assertNotIn(RAW, '\n'.join(logs.output))
+                self.assertIn('reason_code=' + ('form_describe_failed' if exc else 'form_describe_output_invalid'), '\n'.join(logs.output))
+
+    def test_model_failure_on_retry_keeps_first_suggestion_type_and_name(self):
+        with self.assertLogs(describe.logger, 'WARNING'):
+            result, contexts = self.run_describe(RAW, [reply(processing='table', name='表格核对', purpose=['不存在的话']),
+                                                       RuntimeError('boom')])
+        self.assertEqual(len(contexts), 2)
+        self.assertEqual((result['fallback_reason'], result['processing'], result['name']), ('model_failed', 'table', '表格核对'))
+        self.assertEqual(result['sections']['purpose'], RAW)
+
+    def test_input_limits_fail_before_any_model_call(self):
+        model = MagicMock()
+        for text, code in (('  \n ', 'form_describe_text_empty'), ('a' * (describe.DESCRIBE_TEXT_MAX_BYTES + 1), 'form_describe_text_too_large'),
+                           ('含\x00字符', 'form_text_invalid_character')):
+            with self.subTest(code=code), self.assertRaises(AuthoringFormError) as caught:
+                describe.draft_form_from_text(None, text=text, user_id='author', llm_client=model)
+            self.assertEqual(caught.exception.code, code)
+        model.call_structured_exact.assert_not_called()
+
+    def test_route_errors_propagate_without_model_call(self):
+        model = MagicMock()
+        with patch.object(sessions, '_assert_route_stable', side_effect=sessions.AuthoringError('route_unavailable')):
+            with self.assertRaises(sessions.AuthoringError):
+                describe.draft_form_from_text(None, text=RAW, user_id='author', llm_client=model)
+        model.call_structured_exact.assert_not_called()
+
+
+class DescribeApiTests(unittest.TestCase):
+    def client(self):
+        app = FastAPI()
+        app.include_router(router, prefix='/api/v1')
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser('author', 'member', 'test', 'test', 'standard')
+        app.dependency_overrides[get_db] = lambda: None
+        return TestClient(app)
+
+    def test_endpoint_returns_suggestion_and_maps_errors(self):
+        suggestion = dict(processing='material', multi_step=False, name='名称', sections={k: '' for k in describe.SECTION_KEYS},
+                          empty_sections=list(describe.SECTION_KEYS), fallback=False, fallback_reason=None)
+        with patch.object(describe, 'draft_form_from_text', return_value=suggestion) as call:
+            response = self.client().post('/api/v1/general-authoring/forms/draft-from-text', json=dict(text='原文'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['data'], suggestion)
+        self.assertEqual(call.call_args.kwargs, dict(user_id='author', text='原文'))
+        for exc, status, detail in ((AuthoringFormError('form_describe_text_too_large'), 422, 'form_describe_text_too_large'),
+                                    (sessions.AuthoringError('route_unavailable'), 409, 'route_unavailable')):
+            with patch.object(describe, 'draft_form_from_text', side_effect=exc):
+                response = self.client().post('/api/v1/general-authoring/forms/draft-from-text', json=dict(text='原文'))
+            self.assertEqual((response.status_code, response.json().get('detail')), (status, detail))
+        self.assertEqual(self.client().post('/api/v1/general-authoring/forms/draft-from-text', json=dict(text='x', extra=1)).status_code, 422)
+
+
+class DescribeClientSchemaTests(unittest.TestCase):
+    @patch('app.llm.client.load_prompt', return_value='prompt')
+    def test_authoring_route_accepts_describe_schema_with_its_own_tool_name(self, _prompt):
+        from app.llm.client import LLMClient
+        client = LLMClient.__new__(LLMClient)
+        client.settings = SimpleNamespace(llm_max_tokens=2000, llm_deterministic_temperature=0.0, llm_deterministic_top_p=1.0, llm_deterministic_seed=1)
+        client._remote_response = MagicMock(return_value=(reply(purpose=['原文']), [], []))
+        resolved = SimpleNamespace(task_name=sessions.GENERAL_AUTHORING_TASK, model_name='m', model_id='model-1',
+                                   model_alias='m', provider_id='provider-1', config_version=3)
+        out, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, context={'object_type': 'form_sections'},
+                                              output_model=FormDescribeOutput, resolved=resolved, deterministic=True)
+        self.assertEqual(out['sections']['purpose'], ['原文'])
+        kwargs = client._remote_response.call_args.kwargs
+        self.assertNotIn('$defs', kwargs['response_json_schema'])
+        self.assertEqual(kwargs['structured_tool_name_override'], 'submit_form_sections_v1')
+
+
+if __name__ == '__main__':
+    unittest.main()

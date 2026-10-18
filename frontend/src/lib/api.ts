@@ -3904,6 +3904,17 @@ export function getAuthoringForm(formDraftId: string): Promise<AuthoringFormDraf
 export function reopenAuthoringForm(payload: { skill_id: string; version_id: string; create_request_id: string }): Promise<AuthoringFormDraft> {
   return requestJson('/general-authoring/forms/reopen', { method: 'POST', body: JSON.stringify(payload) });
 }
+/** "Describe first" suggestion: the author's own words split into sections; no form is written. */
+export type AuthoringFormTextDraft = {
+  processing: "material" | "table" | "encounter"; multi_step: boolean; name: string;
+  sections: Record<"purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes", string>;
+  empty_sections: string[]; fallback: boolean;
+  /** Why everything went into purpose: spans could not be located, or the model gave no usable result. */
+  fallback_reason: "quote_unlocated" | "model_failed" | null;
+};
+export function draftAuthoringFormFromText(text: string): Promise<AuthoringFormTextDraft> {
+  return requestJson('/general-authoring/forms/draft-from-text', { method: 'POST', body: JSON.stringify({ text }) });
+}
 export function getCapabilityEditor(skillId: string, versionId: string): Promise<CapabilityLibraryItem['authoring']> {
   return requestJson(withQuery(`/capability-library/${encodeURIComponent(skillId)}/editor`, { version_id: versionId }), { cache: 'no-store' });
 }

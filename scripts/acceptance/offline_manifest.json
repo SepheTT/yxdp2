@@ -243,6 +243,9 @@
     "tests.unit.test_authoring_form_service",
     "tests.unit.test_authoring_form_pg"
   ],
+  "创建能力表单先说一遍：原话分栏、不补写与兜底": [
+    "tests.unit.test_authoring_form_describe"
+  ],
   "启动DDL与鉴权事务锁链": [
     "tests.unit.test_startup_ddl_lock_pileup",
     "tests.integration.test_startup_ddl_lock"
