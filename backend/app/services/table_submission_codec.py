@@ -1,0 +1,114 @@
+"""Expand compact table submissions before the existing evidence validators."""
+from copy import deepcopy
+import uuid
+
+
+def _aliases(registry):
+    state = getattr(registry, '_table_source_aliases', None)
+    if state is None:
+        state = dict(prefix=uuid.uuid4().hex[:12], forward={}, reverse={})
+        registry._table_source_aliases = state
+    return state
+
+
+def original_ref(registry, ref):
+    state = getattr(registry, '_table_source_aliases', None)
+    return state['reverse'].get(ref, ref) if state and isinstance(ref, str) else ref
+
+
+def source_refs(payload, registry, *, compact=False):
+    """Transport projection only; receipts/windows and persisted IDs stay original."""
+    if registry is None:
+        return deepcopy(payload)
+    state = _aliases(registry) if compact else None
+
+    def visit(value):
+        if isinstance(value, list):
+            return [visit(v) for v in value]
+        if not isinstance(value, dict):
+            return value
+        result = {k: visit(v) for k, v in value.items()}
+        ref = value.get('source_ref')
+        if isinstance(ref, str):
+            if compact:
+                known = ref in registry.delivery_windows or registry.get(ref) is not None
+                if known:
+                    if ref not in state['forward']:
+                        alias = f"r{len(state['forward']) + 1}_{state['prefix']}"
+                        state['forward'][ref] = alias
+                        state['reverse'][alias] = ref
+                    result['source_ref'] = state['forward'][ref]
+            else:
+                result['source_ref'] = original_ref(registry, ref)
+        return result
+    return visit(payload)
+
+
+def table_cells(obj):
+    """Stable cell numbers within the frozen object; columns alone must be unique."""
+    cells = []
+    for row in (obj or {}).get('rows', []):
+        for column, value in row.get('fields', {}).items():
+            cells.append(dict(cell_ref=f'c{len(cells) + 1}', row=row['row'], column=column,
+                              quote=str(value) if value is not None else ''))
+    return cells
+
+
+def cell_locators(obj):
+    return [{k: v for k, v in cell.items() if k != 'quote'} for cell in table_cells(obj)]
+
+
+def expand_submission(args, *, registry, object_ids=(), frozen_object=None, columns=None):
+    value = source_refs(args, registry)
+    if not isinstance(value, dict):
+        return value
+    if columns is not None and 'columns' not in value:
+        value['columns'] = list(columns)
+    for row in value.get('rows', []) if isinstance(value.get('rows'), list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get('cells'), dict):
+            continue
+        cells = row['cells']
+        if 'object_id' not in cells and len(object_ids) == 1:
+            cells['object_id'] = object_ids[0]
+        for claim in row.get('basis', []) if isinstance(row.get('basis'), list) else []:
+            if not isinstance(claim, dict) or 'cell_ref' not in claim:
+                continue
+            # Reject contradictory or surplus fields, never silently drop them.
+            if set(claim) - {'cell_ref', 'source_ref'} or not frozen_object or cells.get('object_id') != frozen_object.get('item_key'):
+                raise ValueError('table_cell_ref_invalid')
+            locator = claim['cell_ref']
+            candidates = []
+            for cell in table_cells(frozen_object):
+                if ((isinstance(locator, str) and locator in (cell['cell_ref'], cell['column']))
+                        or (isinstance(locator, dict) and locator == dict(row=cell['row'], column=cell['column']))):
+                    candidates.append(cell)
+            if len(candidates) != 1 or not candidates[0]['quote']:
+                raise ValueError('table_cell_ref_unknown_or_ambiguous')
+            cell = candidates[0]
+            windows = [w for w in registry.delivery_windows.values()
+                       if w['source'].get('source_kind') == 'table_object'
+                       and w['source'].get('object_id') == cells['object_id']
+                       and w['source'].get('row') == cell['row']
+                       and w['source'].get('table_ref') == {k: frozen_object[k] for k in
+                           ('file_id', 'file_hash', 'sheet', 'item_key', 'row_indices', 'source_type')}
+                       and cell['quote'] in w['text']
+                       and ('source_ref' not in claim or claim['source_ref'] == w['source_ref'])]
+            if len(windows) != 1:
+                raise ValueError('table_cell_original_unavailable')
+            claim.clear()
+            claim.update(source_ref=windows[0]['source_ref'], quote=cell['quote'])
+    return value
+
+
+def compact_basis_schema(*, page_no=False):
+    schema = dict(type='object', additionalProperties=False,
+        properties=dict(source_ref=dict(type='string', description='本次返回的短编号'),
+                        quote=dict(type='string', description='逐字原文'),
+                        cell_ref=dict(description='对象单元格：列名、c编号或{row,column}', anyOf=[
+                            dict(type='string'), dict(type='object', additionalProperties=False,
+                                required=['row', 'column'], properties=dict(row=dict(type='integer'), column=dict(type='string')))])),
+        anyOf=[dict(required=['source_ref', 'quote']), dict(required=['cell_ref'])])
+
+    if page_no:
+        schema['properties']['page_no'] = dict(type='integer')
+    return schema
