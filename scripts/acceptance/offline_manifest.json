@@ -31,7 +31,10 @@
     "tests.unit.test_table_output_truncation",
     "tests.unit.test_table_read_submit_interleave",
     "tests.unit.test_table_append_stall",
-    "tests.unit.test_organize_rows_rejected"
+    "tests.unit.test_organize_rows_rejected",
+    "tests.unit.test_batch_speed1.ContentStreamTests",
+    "tests.unit.test_batch_speed1.UpstreamTruncationTests",
+    "tests.unit.test_tool_call_protocol"
   ],
   "一格多个条目识别与逐字核对": [
     "tests.unit.test_check_runner_items"
@@ -62,7 +65,8 @@
     "tests.unit.test_user_table_review.GenericTablePG.test_timeout_releases_slot_but_preserves_live_item_for_recovery",
     "tests.unit.test_batch_check_concurrency_pg",
     "tests.unit.test_batch_check_s3s4_pg",
-    "tests.unit.test_batch_check_summary_pg"
+    "tests.unit.test_batch_check_summary_pg",
+    "tests.unit.test_batch_speed1.BatchSettingsTests"
   ],
   "病历默认材料与同一智能体补读": [
     "tests.unit.test_record_floor_adopt",

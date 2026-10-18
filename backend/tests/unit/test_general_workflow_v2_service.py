@@ -924,9 +924,11 @@ class TestIteration(unittest.TestCase):
         body_nodes, body_edges, last = body_chain("b", 1)
         definition = self._iteration_graph(
             {"nodes": body_nodes, "edges": body_edges, "output_ref": ref(last, "text")},
-            concurrency=5,
+            concurrency=9,
         )
         self.assertIn("workflow_iteration_body_invalid", self._codes(definition))
+        definition['nodes'][1]['config']['max_concurrency'] = 8
+        self.assertEqual(validate(definition)[0], "pass")
 
     def test_every_body_step_must_reach_the_result_step(self) -> None:
         body_nodes = [
