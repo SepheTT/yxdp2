@@ -608,13 +608,20 @@ def render_report(report):
         lines.append(f'未发现问题（共 {len(report["ledger"])} 项）')
     for row in shown:
         verdict = {'no_concern': '未见可疑', 'not_checked': '没查成', 'partial_checked': '部分检查，需人工核对',
-                   'class_confirmation_required': '需人工确认', 'not_applicable': '不适用'}.get(row['verdict'], row['verdict'])
+                   'class_confirmation_required': '需人工确认药物类别', 'not_applicable': '不适用'}.get(
+                       row['verdict'], '见问题 ' + row['verdict'][6:])
         lines.append(f"{row['name']}：{verdict}；{row['reason']}")
-        for key, dimension in row.get('dimensions', {}).items():
+        dimensions = row.get('dimensions', {})
+        for key, dimension in dimensions.items():
             if dimension['verdict'] in ('checked', 'not_applicable'):
                 continue
-            state = {'not_checked': '没查成'}.get(dimension['verdict'], dimension['verdict'])
+            state = {'not_checked': '没查成'}.get(dimension['verdict'], '见问题 ' + dimension['verdict'][6:])
             lines.append(f"{MEDICATION_CHECKS[key]}：{state}；{dimension['reason']}")
+        # Normal and not-applicable dimensions of a listed row are counted, not expanded.
+        checked = sum(d['verdict'] == 'checked' for d in dimensions.values())
+        exempt = sum(d['verdict'] == 'not_applicable' for d in dimensions.values())
+        if checked or exempt:
+            lines.append(f"其余检查：已检查未见可疑 {checked} 项 · 不适用 {exempt} 项")
     for gap in report['gaps']:
         lines.append('信息缺口：' + gap.get('detail', gap['code']))
     return '\n\n'.join(lines)

@@ -44,7 +44,10 @@ class PerDimensionTests(unittest.TestCase):
                          [('m1', 'dose', '儿童单次及每日剂量资料')])
         self.assertEqual(gaps[0]['name'], row['name'])
         self.assertIn('部分检查', result['output'])
-        self.assertIn('频次：已检查', result['output'])
+        # The checked dimensions are counted, not expanded; the missing one is listed with its reason.
+        self.assertIn(f'其余检查：已检查未见可疑 {len(gate.MEDICATION_CHECKS) - 1} 项', result['output'])
+        self.assertNotIn('\n\n频次：', result['output'])  # no separate line per checked dimension
+        self.assertIn('没查成；缺儿童剂量依据', result['output'])
         self.assertIn('儿童单次及每日剂量资料', result['output'])
 
     def test_all_checked_and_applicable_checks_complete(self):
