@@ -1,9 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getLegacySkillStudioEntryHref } from "@/lib/skill-studio-navigation";
-import { useAuth } from "@/lib/auth-context";
-import { canAccessProductCapability, matchProductCapability } from "@/lib/product-capabilities";
 import { PublishControls } from "./PublishControls";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,7 +13,7 @@ import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePrevie
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { ApiRequestError, cancelSavedVersionPreview, downloadLibraryFile, getLibraryFileTextPreview,
-  getPublishGateReadinessFromError, getSavedVersionPreview, getSkillDetail, listSkillVersions,
+  getPublishGateReadinessFromError, getSavedVersionPreview, listSkillVersions,
   uploadChatFiles, type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
 import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
 
@@ -91,10 +88,6 @@ export function TrialCompare({ version, form, files, stale, regenerate, previewR
   regenerate: { ready: boolean; blocked: boolean; run: () => Promise<unknown> };
   previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void; onPublished?: (versionId: string) => Promise<void>;
 }) {
-  const { user } = useAuth();
-  const [professionalHref, setProfessionalHref] = useState<string | null>(null);
-  const professionalEntry = professionalHref ? matchProductCapability(professionalHref.split("?")[0]) : undefined;
-  const canOpenProfessional = !!user && !!professionalEntry && canAccessProductCapability(professionalEntry, { role: user.role === "admin" ? "admin" : user.role === "member" ? "member" : "viewer", accessProfile: user.access_profile });
   const [input, setInput] = useState("");
   const [uploadedInput, setUploadedInput] = useState<Pick<LibraryFile, "file_id" | "original_name"> | null>(null);
   const [uploadingInput, setUploadingInput] = useState(false);
@@ -116,16 +109,12 @@ export function TrialCompare({ version, form, files, stale, regenerate, previewR
   const seenRun = useRef<string | null>(null);
   const record = useRef(recordPreview); record.current = recordPreview;
   const valid = !obsolete && !disabled && !active && !linking && trialCanPublish(detail, version);
-  const editorUrl = `/skills/${encodeURIComponent(version.skill_id)}/edit?version_id=${encodeURIComponent(version.version_id)}&tab=advanced${onPublished ? `&returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}` : ""}`;
   const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : { input };
   const inputFiles = form.processing === "encounter" || !inputFile ? [] : [inputFile];
   const outputSamples = form.assets.filter(a => a.role === "output_sample");
 
   useEffect(() => {
-    let live = true; setProfessionalHref(null);
-    void getSkillDetail(version.skill_id).then(skill => { if (live) {
-      setProfessionalHref(getLegacySkillStudioEntryHref(skill, "advanced"));
-    } }).catch(() => { /* The professional entry stays unavailable until verified. */ });
+    let live = true;
     void listSkillVersions(version.skill_id).then(versions => {
       if (live && versions.some(item => item.skill_version_id === version.version_id && item.is_published)) setPublished(true);
     }).catch(() => { /* A failed read is not proof of publication; the publish gate still owns transitions. */ });
@@ -170,7 +159,7 @@ export function TrialCompare({ version, form, files, stale, regenerate, previewR
   }, [version]);
   return <Card className="min-w-0" data-testid="authoring-trial"><CardHeader><CardTitle className="text-base">试跑与发布</CardTitle>
     <p className="text-sm text-muted-foreground">草稿已保存。使用实际输入试跑，对照结果后再发布。</p>
-    {canOpenProfessional ? <a className="text-sm text-primary underline" href={editorUrl}>高级配置与试跑核对（专业编辑器）</a> : <p className="text-sm text-muted-foreground">专业编辑器仅供管理员使用；你可以在本页试跑与发布。</p>}</CardHeader>
+    </CardHeader>
     <CardContent className="min-w-0 space-y-4">
       {obsolete && <p role="status" className="rounded-md border p-3 text-sm">{stale ? "草稿已过期，需重新生成后再试跑" : "试跑输入已改，结果已过期，请重新试跑"}</p>}
       {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}

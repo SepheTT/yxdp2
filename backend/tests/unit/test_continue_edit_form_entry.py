@@ -40,15 +40,15 @@ class ContinueEditFormEntryTests(unittest.TestCase):
         self.assertEqual(self.contract(role='member')['editor_url'], '/skill-studio/create?skill_id=s&version_id=v')
 
     def test_non_general_or_workflow_runtime_never_uses_the_preserved_form(self):
-        self.assertEqual(self.contract(skill={'execution_profile': 'medical_strict'})['editor_kind'], 'conversation')
-        self.assertEqual(self.contract(version={'runtime_mode': 'workflow'})['editor_kind'], 'conversation')
+        self.assertEqual(self.contract(skill={'execution_profile': 'medical_strict'})['editor_kind'], 'none')
+        self.assertEqual(self.contract(version={'runtime_mode': 'workflow'})['editor_kind'], 'none')
 
-    def test_retired_clinical_metadata_uses_current_conversation_editor(self):
+    def test_retired_clinical_metadata_has_no_online_editor(self):
         for adapter in ['clinical_case', 'clinical_event', 'clinical_table_batch']:
             result = self.contract(skill={'execution_profile': 'medical_strict'}, version={'runtime_adapter': adapter})
-            self.assertEqual(result['editor_kind'], 'conversation')
-            self.assertIn('/skill-studio/ai-create?', result['editor_url'])
-            self.assertIn('version_id=v', result['editor_url'])
+            self.assertEqual(result['editor_kind'], 'none')
+            self.assertIsNone(result['editor_url'])
+            self.assertEqual(result['blocked_reason'], 'non_form_authoring_unsupported')
 
     def test_form_never_offered_to_nonadmin_nonowner(self):
         result = self.contract(owner=False, role='member', meta={'schema_version': 'general_authoring_apply_v1',

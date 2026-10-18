@@ -461,7 +461,7 @@ class TableItemsFrontend(unittest.TestCase):
         env=dict(os.environ,NODE_PATH=str(deps))
         runner=deps/'.bin'/'tsx'
         for script in ('skill-run/PatientRecordReport.items.dom.test.tsx',
-                       'skill-run/UserTableReview.dom.test.tsx','skill-studio/authoring/SkillBrief.dom.test.tsx'):
+                       'skill-run/UserTableReview.dom.test.tsx'):
             result=subprocess.run(['node','--import','tsx','src/components/'+script],cwd=frontend,env=env,
                 capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)

@@ -584,7 +584,7 @@ test("generate uses confirmed hashes; trial sends real text and exact saved vers
   assert.deepEqual(runnerProps.inputs, { input: "  真实正文\n " }); assert.deepEqual(runnerProps.inputFiles, ["sample"]);
   assert.ok(screen.getByText("实际试跑答案")); assert.ok(screen.getByText("期望的样例正文"));
   assert.ok(screen.getByTestId("trial-compare").className.includes("lg:grid-cols-2"));
-  assert.equal(screen.getByRole("link", { name: "高级配置与试跑核对（专业编辑器）" }).getAttribute("href"), "/skills/skill-one/edit?version_id=version-one&tab=advanced");
+  assert.equal(screen.queryByRole("link", { name: "高级配置与试跑核对（专业编辑器）" }), null);
 });
 test("no sample renders only real results; binary output sample stays file preview and download", async () => {
   await generate(); await click("开始试跑"); assert.equal(screen.queryByRole("region", { name: "输出样例" }), null);
@@ -1078,9 +1078,9 @@ test("material trial uses temporary chat upload and refuses an unreadable PDF", 
   assert.deepEqual(runnerProps.inputFiles, []);
 });
 
-test('members can open the current professional mode and retain trial and publishing', async () => {
+test('members retain trial and publishing without the retired editor', async () => {
   trialRole = 'member'; await generate();
-  assert.ok(screen.getByRole('link', { name: /专业编辑器/ }));
+  assert.equal(screen.queryByRole('link', { name: /专业编辑器/ }), null);
   assert.ok(screen.getByRole('button', { name: '开始试跑' }));
 });
 

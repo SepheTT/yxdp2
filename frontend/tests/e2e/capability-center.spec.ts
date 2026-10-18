@@ -109,11 +109,11 @@ function ability(options: {
       can_uninstall: Boolean(options.installed),
     },
     authoring: {
-      editor_kind: options.kind === "workflow" ? "workflow_v2" : "conversation",
+      editor_kind: options.kind === "workflow" ? "workflow_v2" : "form",
       editor_url: editable
         ? options.kind === "workflow"
           ? `/skill-studio/flow/${options.id}?format=general_workflow_v2&version_id=draft-${options.id}`
-          : `/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=${options.id}&version_id=draft-${options.id}`
+          : `/skill-studio/create?skill_id=${options.id}&version_id=draft-${options.id}`
         : null,
       blocked_reason: editable ? null : "no_editable_draft",
     },
@@ -296,8 +296,8 @@ test("Studio has exactly three equal primary entries and no recommended workflow
   await expect(start.getByRole("link", { name: /创建能力/ })).toHaveAttribute("href", "/skill-studio/create?returnTo=%2Fskill-studio");
   await expect(start.getByRole("link", { name: /创建流程/ })).toHaveAttribute("href", "/skill-studio/create?mode=workflow&returnTo=%2Fskill-studio");
   await expect(start.getByRole("link", { name: /导入能力/ })).toHaveAttribute("href", "/skill-studio/import");
-  await expect(start.getByRole("link")).toHaveCount(4);
-  await expect(start.getByRole("link", { name: "专业模式", exact: true })).toHaveAttribute("href", "/skill-studio/ai-create?kind=skill&returnTo=%2Fskill-studio");
+  await expect(start.getByRole("link")).toHaveCount(3);
+  await expect(start.getByRole("link", { name: "专业模式", exact: true })).toHaveCount(0);
   await expect(page.getByText("推荐工作流")).toHaveCount(0);
   await expect(page.getByText("临床方法创建")).toHaveCount(0);
   await expect(page.getByText("只显示你最近创建或修改的内容，最多 6 条。")).toBeVisible();
@@ -343,7 +343,7 @@ test("member local import detects first, then materializes one personal draft", 
   await expect(page.getByTestId("import-detection-report")).toContainText("导入问答 Skill");
   await page.getByRole("button", { name: "确认并创建个人草稿" }).click();
   await expect(page.getByRole("heading", { name: "个人草稿已准备好" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /继续编辑/ })).toHaveAttribute("href", /skill-studio\/ai-create/);
+  await expect(page.getByRole("link", { name: /继续编辑/ })).toHaveAttribute("href", /skill-studio\/create/);
 });
 
 test("member runs a published Workflow in the modular workbench with a text execution log", async ({ page }) => {

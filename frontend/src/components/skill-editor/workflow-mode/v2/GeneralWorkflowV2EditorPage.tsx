@@ -277,7 +277,7 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
 
   useEffect(() => {
     if (!skillId) {
-      router.replace("/skill-studio/ai-create?kind=workflow");
+      router.replace("/skill-studio/create?mode=workflow");
       return;
     }
     void reload(requestedVersionId ?? undefined);

@@ -125,3 +125,144 @@
 
 ## 更正（10-16 晚，第二批合并验收发现）
 - **check_items/v1（逐项检查报告格式）不是旧东西，属于保留清单**：盘点称其“已被检查器 check_runner/v1 取代”，但检查器只覆盖表格；病历链路（逐对象 fanout、分包 per_check_packet、逐项标记的病历技能、病历批量汇总）现行使用它作为结果格式与覆盖账本。2a 删除后验收 135 项失败（3411 项中），已交 Codex 恢复（表格回退分支仍删除），展示仍按“只列有意义的”。
+
+## 2026-10-18 对话助手退场
+
+目标：创建入口统一到表单；对话新建/修订界面与独占 HTTP 入口退场。完成条件：无活跃入口生成旧地址、书签重定向、共享链路不删、受影响测试与类型检查完成。
+
+盘点范围：`rg` 全扫 `frontend/src`、`backend/app`、`agent-runtime/src`、`scripts`，排除环境文件与 secrets。下表为修改前的全部文件级引用（包含测试与文字引用，不把它们误当生产调用）。本次不修改运行时，不启动服务，不做 Git 写操作。
+
+### Now：删除独占文件与函数
+
+| 删除项 | 全部引用文件 | 决定 |
+| --- | --- | --- |
+| `frontend/src/components/skill-studio/authoring/SkillBrief.dom.test.tsx` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/authoring-gaps-batch1.dom.test.tsx` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/AuthoringBundleAssets.dom.test.tsx` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/EvidenceRequirementsEditor.dom.test.tsx` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/ReviseAuthoringEntry.tsx` | `frontend/src/app/(admin)/skill-studio/ai-create/page.tsx`；`frontend/src/lib/skill-studio-ai-create-visibility.test.ts` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/AuthoringApplyDirtyGate.dom.test.tsx` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx` | `frontend/src/app/(admin)/skill-studio/ai-create/page.tsx`；`frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-layout.test.ts`；`frontend/src/components/skill-studio/authoring/AuthoringWorkflowFlagGate.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/SkillBrief.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/authoring-gaps-batch1.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/authoring-session-view.test.ts`；`frontend/src/lib/skill-studio-ai-create-visibility.test.ts` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/authoring-candidate-review.test.ts` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/authoring-user-language.test.ts` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/AuthoringOperationCatalogGate.dom.test.tsx` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/EvidenceRequirementsEditor.tsx` | `frontend/src/components/skill-studio/authoring/AuthoringCandidateView.tsx`；`frontend/src/components/skill-studio/authoring/EvidenceRequirementsEditor.dom.test.tsx` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/AuthoringBundleAssets.tsx` | `frontend/src/components/skill-studio/authoring/AuthoringBundleAssets.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringSessionPanel.tsx`；`frontend/src/lib/api.ts` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/skill-brief-examples.ts` | `frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx`；`frontend/src/components/skill-studio/authoring/SkillBrief.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/SkillBriefEditor.tsx`；`frontend/src/components/skill-studio/authoring/authoring-gaps-batch1.dom.test.tsx` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/AuthoringWorkflowFlagGate.dom.test.tsx` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/AuthoringCollectionPicker.dom.test.tsx` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/skill-brief-examples.v1.json` | `frontend/src/components/skill-studio/authoring/skill-brief-examples.ts` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/authoring-operation-catalog.test.ts` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/authoring-operation-catalog.ts` | `frontend/src/components/skill-editor/workflow-mode/v2/GeneralWorkflowV2EditorPage.tsx`；`frontend/src/components/skill-editor/workflow-mode/v2/WorkflowPublishFeedback.dom.test.tsx`；`frontend/src/components/skill-editor/workflow-mode/v2/WorkflowV2Inspector.tsx`；`frontend/src/components/skill-editor/workflow-mode/v2/WorkflowV2IterationDialog.tsx`；`frontend/src/components/skill-editor/workflow-mode/v2/WorkflowV2LibraryEntry.dom.test.tsx`；`frontend/src/components/skill-editor/workflow-mode/v2/WorkflowV2PublishedDraft.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringCandidateView.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringOperationCatalogGate.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/authoring-operation-catalog.test.ts`；`frontend/src/lib/api.ts` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/AuthoringCollectionPicker.tsx` | `frontend/src/components/skill-studio/authoring/AuthoringCollectionPicker.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx`；`frontend/src/components/skill-studio/authoring/authoring-collection-selection.test.ts` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/AuthoringCandidateView.tsx` | `frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-layout.test.ts`；`frontend/src/components/skill-studio/authoring/AuthoringOperationCatalogGate.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx`；`frontend/src/components/skill-studio/authoring/ReviseAuthoringEntry.tsx`；`frontend/src/components/skill-studio/authoring/authoring-user-language.test.ts` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/authoring-collection-selection.ts` | `frontend/src/components/skill-studio/authoring/AuthoringCollectionPicker.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringCollectionPicker.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringSessionPanel.tsx`；`frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx`；`frontend/src/components/skill-studio/authoring/authoring-collection-selection.test.ts` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/SkillBriefEditor.tsx` | `frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx`；`frontend/src/components/skill-studio/authoring/SkillBrief.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/authoring-gaps-batch1.dom.test.tsx` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/authoring-collection-selection.test.ts` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/authoring-candidate-review.ts` | `frontend/src/components/skill-studio/authoring/AuthoringCandidateView.tsx`；`frontend/src/components/skill-studio/authoring/authoring-candidate-review.test.ts`；`frontend/src/components/skill-studio/authoring/authoring-collection-selection.test.ts` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/SkillBriefReview.tsx` | `frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx`；`frontend/src/components/skill-studio/authoring/SkillBrief.dom.test.tsx` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/components/skill-studio/authoring/AuthoringSessionPanel.tsx` | `frontend/src/components/skill-studio/authoring/AuthoringApplyDirtyGate.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringCollectionPicker.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringOperationCatalogGate.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx`；`frontend/src/components/skill-studio/authoring/ReviseAuthoringEntry.tsx`；`frontend/src/components/skill-studio/authoring/authoring-collection-selection.test.ts`；`frontend/src/components/skill-studio/authoring/authoring-gaps-batch1.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/authoring-user-language.test.ts` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `frontend/src/lib/skill-studio-ai-create-visibility.test.ts` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `backend/app/api/v1/skill_studio.py` | `backend/app/api/v1/features.py`；`backend/app/api/v1/skill_test.py`；`backend/app/core/config.py`；`backend/app/main.py`；`frontend/src/app/(admin)/skill-studio/layout.tsx`；`frontend/src/app/page.tsx`；`frontend/src/components/capabilities/CapabilityLibraryPage.actions.dom.test.tsx`；`frontend/src/components/capabilities/CapabilityLibraryPage.delete.dom.test.tsx`；`frontend/src/components/capabilities/CapabilityLibraryPage.tsx`；`frontend/src/components/layout/app-sidebar.tsx`；`frontend/src/components/skills/SkillDetailPage.dom.test.tsx`；`frontend/src/components/skills/SkillDetailPage.tsx`；`frontend/src/lib/api.ts`；`frontend/src/lib/feature-flag-policies.test.ts`；`frontend/src/lib/feature-flag-policies.ts`；`frontend/src/lib/home-capability-links.test.ts`；`frontend/src/lib/home-capability-links.ts`；`frontend/src/lib/product-capabilities.test.ts`；`frontend/src/lib/product-capability-registry.json`；`scripts/deploy.sh`；`scripts/post-deploy-check.sh` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `backend/app/schemas/skill_studio.py` | `backend/app/api/v1/features.py`；`backend/app/api/v1/skill_studio.py`；`backend/app/api/v1/skill_test.py`；`backend/app/core/config.py`；`backend/app/main.py`；`frontend/src/app/(admin)/skill-studio/layout.tsx`；`frontend/src/app/page.tsx`；`frontend/src/components/capabilities/CapabilityLibraryPage.actions.dom.test.tsx`；`frontend/src/components/capabilities/CapabilityLibraryPage.delete.dom.test.tsx`；`frontend/src/components/capabilities/CapabilityLibraryPage.tsx`；`frontend/src/components/layout/app-sidebar.tsx`；`frontend/src/components/skills/SkillDetailPage.dom.test.tsx`；`frontend/src/components/skills/SkillDetailPage.tsx`；`frontend/src/lib/api.ts`；`frontend/src/lib/feature-flag-policies.test.ts`；`frontend/src/lib/feature-flag-policies.ts`；`frontend/src/lib/home-capability-links.test.ts`；`frontend/src/lib/home-capability-links.ts`；`frontend/src/lib/product-capabilities.test.ts`；`frontend/src/lib/product-capability-registry.json`；`scripts/deploy.sh`；`scripts/post-deploy-check.sh` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `backend/app/llm/prompts/meta/skill_pattern_spec.md` | `backend/app/api/v1/skill_studio.py` | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `backend/tests/unit/test_skill_studio_api.py` | 无外部调用 | 删除；生产调用仅来自同批退场助手；共享入口中的测试分段相应更新 |
+| `api.ts::operateAuthoringBundleAsset` | `frontend/src/components/skill-studio/authoring/AuthoringBundleAssets.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringBundleAssets.dom.test.tsx` | 删除前端独占包装；后台内部服务按下表保留 |
+| `api.ts::getGeneralAuthoringReadiness` | `frontend/src/components/skill-studio/authoring/authoring-gaps-batch1.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx`；`frontend/src/components/skill-studio/authoring/SkillBrief.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/ReviseAuthoringEntry.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringWorkflowFlagGate.dom.test.tsx` | 删除前端独占包装；后台内部服务按下表保留 |
+| `api.ts::editSkillBrief` | `frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx`；`frontend/src/components/skill-studio/authoring/SkillBrief.dom.test.tsx` | 删除前端独占包装；后台内部服务按下表保留 |
+| `api.ts::confirmSkillBrief` | `frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx`；`frontend/src/components/skill-studio/authoring/SkillBrief.dom.test.tsx` | 删除前端独占包装；后台内部服务按下表保留 |
+| `api.ts::cancelGeneralAuthoringTurn` | `frontend/src/components/skill-studio/authoring/AuthoringSessionPanel.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringOperationCatalogGate.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/CapabilityAuthoringShell.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringApplyDirtyGate.dom.test.tsx` | 删除前端独占包装；后台内部服务按下表保留 |
+| `api.ts::submitGeneralAuthoringCandidate` | `frontend/src/components/skill-studio/authoring/AuthoringSessionPanel.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringBundleAssets.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringOperationCatalogGate.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/EvidenceRequirementsEditor.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringApplyDirtyGate.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringCandidateView.tsx`；`frontend/src/components/skill-studio/authoring/EvidenceRequirementsEditor.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringBundleAssets.tsx` | 删除前端独占包装；后台内部服务按下表保留 |
+| `api.ts::undoGeneralAuthoringSession` | `frontend/src/components/skill-studio/authoring/AuthoringSessionPanel.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringApplyDirtyGate.dom.test.tsx`；`frontend/src/components/skill-studio/authoring/AuthoringOperationCatalogGate.dom.test.tsx` | 删除前端独占包装；后台内部服务按下表保留 |
+
+### HTTP 接口
+
+| 删除项（均为 /api/v1 下） | 全部调用方 |
+| --- | --- |
+| `POST /skill-studio/ai-create/messages` | 前端/Node/脚本无调用；`main.py` 只为此挂载旧 skill_studio router；工具表、schema、独占提示词同时删 |
+| `GET /general-authoring/readiness`（`get_authoring_readiness`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `PUT /general-authoring/sessions/{session_id}/brief`（`edit_brief_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `POST /general-authoring/sessions/{session_id}/brief/confirm`（`confirm_brief_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `POST /general-authoring/sessions/{session_id}/bundle-assets/operations`（`bundle_asset_operation_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `POST /general-authoring/sessions/{session_id}/turns/{turn_id}/cancel`（`cancel_turn_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `PUT /general-authoring/sessions/{session_id}/candidate`（`submit_candidate_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `POST /general-authoring/sessions/{session_id}/undo`（`undo_session_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `POST /general-authoring/drafts/generate`（`generate_draft_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `GET /general-authoring/requests/{request_id}`（`get_request_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `POST /general-authoring/requests/{request_id}/cancel`（`cancel_request_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `GET /general-authoring/drafts/{draft_id}`（`get_draft_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `PUT /general-authoring/drafts/{draft_id}`（`update_draft_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `POST /general-authoring/drafts/{draft_id}/discard`（`discard_draft_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+| `POST /general-authoring/drafts/{draft_id}/apply`（`apply_draft_endpoint`） | 无直接调用；前端 brief/候选/撤销/取消/资产/就绪包装只被退场助手使用；旧 draft/request HTTP 无前端/Node/脚本调用 |
+
+### 保留边界
+
+- `WorkflowV2ConversationDrawer` → `create/get/run/discard/applyGeneralAuthoringSession` → sessions 创建/查询/turns/discard/apply HTTP：流程画布仍调用，全部保留；只改编辑页新建流程链接。
+- `/brief-options` → `getSkillBriefOptions` → `authoring-v3/ExternalOperationSource.tsx`：表单外部取数复用，保留；external-operation-catalog、workflow-v2/catalog 同样保留。
+- `general_authoring_session_service` / `general_authoring_service` / draft store 与内部 make_brief、organize_checks、submit_candidate、apply_session、project_baseline_snapshot：表单 prepare/generate 与表格批量派生复用，保留；删 HTTP 包装不删内部实现。
+- `skill_brief.document_table_choices` / `can_build_document_candidate` / `build_document_candidate`；general_authoring_service 的 document_batch_intent 与逐段入口派生；全部 `document_section_organize` 后台代码：**保留：以后接到表单，10-18 用户决定**。
+- `general-authoring-ui-state.ts`：流程画布 Drawer 仍调用消息与阻断投影，保留共享文件及相关测试。
+- `authoring/workflow-cards/**`、表单 authoring-v3、画布本身与 Agent runtime 均保留。
+- `general-authoring/agent-runtime/experimental/**`：独立实验接线，非本次创建页，不改运行时。
+
+### 入口与验证
+
+- 首页删除专业模式；导航普通技能改表单、流程仍画布；能力库无表单来源技能禁用编辑并显示中文原因。
+- 旧 page 删除，`/skill-studio/ai-create/route.ts` 仅保留最小 HTTP 书签重定向，skill_id/version_id 转表单查询，旧 workflow 新建转 mode=workflow。registry 删除专业模式能力项。
+- TrialCompare 删除高级编辑/advanced 跳转；layout 只删除旧说明，保留共享画布 CSS。
+- 删除旧测试与离线清单/package 脚本条目；混合测试仅删除旧助手部分。
+- Later：把长文档逐段整理接到表单（本次不做）。Not needed：运行时改造、业务专用逻辑、部署、Git 写操作。
+
+### 保留项调用方复核（删除后）
+
+| 项 | 全部文件级引用 |
+| --- | --- |
+| `make_brief` | `backend/app/services/skill_brief.py`；`backend/app/services/authoring_annotation_rules.py`；`backend/app/services/general_authoring_session_service.py`；`backend/app/services/authoring_form_compile_service.py` |
+| `organize_checks` | `backend/app/services/general_authoring_session_service.py`；`backend/app/services/authoring_form_compile_service.py` |
+| `submit_candidate` | `backend/app/services/authoring_form_compile_service.py`；`backend/app/services/general_authoring_session_service.py` |
+| `apply_session` | `backend/app/api/v1/general_authoring.py`；`backend/app/services/authoring_form_compile_service.py`；`backend/app/services/general_authoring_session_service.py` |
+| `project_baseline_snapshot` | `backend/app/services/authoring_form_compile_service.py`；`backend/app/services/general_authoring_session_service.py`；`backend/app/services/authoring_form_service.py`；`backend/app/services/workflow_form_service.py`；`backend/app/services/general_authoring_service.py` |
+| `document_table_choices` | `backend/app/services/skill_brief.py`；`backend/app/services/general_authoring_service.py` |
+| `can_build_document_candidate` | `backend/app/services/skill_brief.py`；`backend/app/services/general_authoring_session_service.py` |
+| `build_document_candidate` | `backend/app/services/skill_brief.py`；`backend/app/services/general_authoring_session_service.py` |
+| `document_batch_intent` | `backend/app/services/document_section_organize.py`；`backend/app/services/general_authoring_service.py` |
+| `document_section_organize` | `backend/app/services/general_workflow_v2_service.py`；`backend/app/services/deep_agent_tool_runtime_service.py`；`backend/app/services/user_table_review.py`；`backend/app/services/common_result_exit_service.py`；`backend/app/services/runtime_capability_catalog_service.py`；`backend/app/services/skill_service.py`；`backend/app/services/object_access_policy.py`；`backend/app/services/tool_runtime/read_skill_kb_section_tool.py`；`backend/app/services/general_authoring_service.py`；`backend/app/api/v1/skill_runs.py`；`backend/app/services/general_workflow_service.py`；`backend/app/services/general_workflow_v2_runtime.py`；`backend/app/services/structured_table_result_service.py`；`backend/app/services/general_workflow_v2_executors.py` |
+| `general_authoring_service` | `backend/app/services/document_section_organize.py`；`backend/app/services/authoring_form_assembler.py`；`backend/app/services/local_skill_package_service.py`；`backend/app/services/general_authoring_draft_store.py`；`backend/app/services/workflow_form_service.py`；`backend/app/services/general_authoring_agent_service.py`；`backend/app/services/library_file_service.py`；`backend/app/services/general_authoring_session_service.py`；`backend/app/services/general_skill_release_codec.py`；`backend/app/services/authoring_table_batch_service.py`；`backend/app/services/authoring_form_compile_service.py` |
+| `createGeneralAuthoringSession` | `frontend/src/lib/api.ts`；`frontend/src/components/skill-editor/workflow-mode/v2/WorkflowV2ConversationDrawer.tsx`；`frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-diff.test.ts` |
+| `getGeneralAuthoringSession` | `frontend/src/lib/api.ts`；`frontend/src/components/skill-editor/workflow-mode/v2/WorkflowV2ConversationDrawer.tsx` |
+| `runGeneralAuthoringTurn` | `frontend/src/lib/api.ts`；`frontend/src/components/skill-editor/workflow-mode/v2/WorkflowV2ConversationDrawer.tsx` |
+| `discardGeneralAuthoringSession` | `frontend/src/lib/api.ts`；`frontend/src/components/skill-editor/workflow-mode/v2/WorkflowV2ConversationDrawer.tsx`；`frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-diff.test.ts` |
+| `applyGeneralAuthoringSession` | `frontend/src/lib/api.ts`；`frontend/src/components/skill-editor/workflow-mode/v2/WorkflowV2ConversationDrawer.tsx`；`frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-diff.test.ts` |
+| `getSkillBriefOptions` | `frontend/src/lib/api.ts`；`frontend/src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx`；`frontend/src/components/skill-studio/authoring-v3/ExternalOperationSource.tsx` |
+
+补充删除：`backend/tests/unit/test_authoring_binary_operations_frontend.py`（仅调用退场 AuthoringBundleAssets DOM）；二进制资产 PG 测试只删独占 HTTP 测试，内部服务覆盖保留。
+
+### 退场收尾补充
+
+- sidebar-data 的 MEMBER_SKILL_STUDIO_ITEM 按旧 registry id 初始化，改为 structured_create，避免删除注册项后导入即报错。
+- 旧 page 删除，改用 `ai-create/route.ts` 的 GET 307 跳转，因此从页面与能力 registry 中完全移除；不把兼容跳转重新注册为可发现能力。新增 retired-authoring-entry.test.ts 验证版本参数、流程模式与重复参数。
+- 删除 general-authoring-ui-state 内独占的存储、恢复、应用/撤销/差异/资源描述函数，以及 authoring-session-view.test.ts。只保留 Drawer 使用的消息和阻断项投影；共享测试同步收窄。
+- 删除导航中无其他调用的 isChartStudioSkill、api.ts 的 GeneralAuthoringReadiness 和 BundleAssetOperationRequest 前端类型。后台共享 schema 与内部服务保留。
+- runtime_capability_catalog_policy.json 中旧 frontend_navigation/agent_admin.ai_create 是目录策略记录，不是入口链接；遵守不改运行时，本次保留记录。
+
+### 全仓扫描补充（含 frontend/tests）
+
+- 删除 `frontend/tests/e2e/ai-create-busy-feedback.spec.ts`：4 个用例仅验证已删消息接口和旧页面；指定调用范围无调用方。
+- 删除 `frontend/tests/e2e/skill-platform-ppi-table-batch-smoke.spec.ts`：仅通过旧页面创建已退场的临床表格包；指定调用范围无调用方，不改现行表格批量派生。
+- 更新 `frontend/tests/e2e/capability-center.spec.ts`：保留能力库/导入/导航覆盖，mock 编辑入口改表单，首页只剩三个入口、没有专业模式。调用方 `frontend/playwright.capability-center.config.ts` 保留。遵守不启动服务，本次不运行 E2E。
+
+- `_public_authoring_payload` 与 `_PRIVATE_AUTHORING_FIELDS` 只供已删 draft/request HTTP 投影使用，全仓无其他生产调用，删除及对应单测；会话共享错误映射保留。
+
+### 实际验证与剩余引用（2026-10-18）
+
+- 删除共 36 个文件、15 个 HTTP 接口；新增一个 GET 307 兼容路由及其 5 例测试。删除路径见 PR 改动；验证以合并前离线验收为准。
+- 前端实际命令：`npm run test:authoring-forms`（8/8 文件、214/214 个 node:test 用例）；`npm run test:workflow`（51/51 文件）；`npm run test:capability-center`（20/20 文件）；`node --import tsx src/components/layout/page-scroll-layout.test.ts`；`node node_modules/typescript/bin/tsc --noEmit --incremental false`。均通过。
+- 沙箱禁止 tsx CLI 的 IPC，以上 npm 命令通过临时 `npm_config_script_shell=/tmp/retire-shell` 仅将命令开头的 tsx 替换为 `node --import tsx`；测试内容不变。原始未加适配的 npm 命令因 IPC 权限失败，不记通过。
+- 后端从工作区根目录带 `PYTHONPATH=backend:.` 顺序检查 75 个直接引用相关模块（含 main/schema）的单测模块。标准测试引导受沙箱端口/PostgreSQL 限制，无法完成；无 PG/Redis 集成通过结论。
+- 补充离线命令：`PYTHONPATH=backend:. PYTHONPYCACHEPREFIX=/tmp/retire-pycache backend/.venv/bin/python /tmp/retire-backend-tests.py`（另两次通过 RETIRE_TEST_LIST/RETIRE_RESULTS 指定追加或重跑模块；按模块取最后结果）。临时 harness 保留仓库测试隔离、跳过启动时 DB 建表、真实连接立即失败、禁止 Redis 启动；仅把测试内 tsx 子进程换成 node --import tsx。
+- 离线合计 1505 次测试执行：1426 通过、31 断言失败、48 测试错误，另 21 类初始化错误（错误合计 69），0 跳过。错误类型为 40 OperationalError、23 DeepAgentError、3 DraftStoreUnavailable、StopIteration/KeyError/PermissionError 各 1；PermissionError 为本任务禁止访问受限文件的保护触发。不可将所有失败归因于数据库，也不把这些模块记通过。
+- 本次核心共享链路离线通过：general_authoring_api 20、general_authoring_service 22、capability_library_service 26、continue_edit_form_entry 8、general_authoring_session 61、general_authoring_workflow_v2 162、skill_brief 23、entry_audit_studio_frontend 1。未改运行时来修复扩展测试失败。
+- 全仓再查四个名称（排除环境/密钥目录、依赖、构建目录与本地存储）：ai-create 出现在 57 个文件，三个已删组件名分别在 18/6/8 个文件。生产源码内只有重定向测试显式引用旧 URL；旧 URL 的 GET 兼容路由通过目录名保留。其它均为历史文档、旧报告、非生产浏览器验证片段、本清单和验证记录，不是运行入口。详细路径全部保存在验证 JSON；frontend/tests 已无旧 URL。
+- 扩展查询 ai_create：product-capabilities.test.ts 仅断言旧注册项不存在；runtime_capability_catalog_policy.json 保留旧目录策略记录（无页面/链接，遵守不改运行时）。
+- `git diff --check` 通过；未启动应用或基础服务，未连远程机器，未做 Git 写操作。未执行浏览器 E2E。
+- 结论：退场改动已完成；前端验收通过。后端完整验收 **NOT READY**，需在可用的隔离 PG/Redis 测试环境重跑并核对扩展检查失败。

@@ -98,8 +98,8 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
             ('admin', 'skill', {}, {'runtime_mode': 'deep_agent'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
             ('admin', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
             ('member', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
-            ('admin', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'conversation', '/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=a%2Fb&version_id=v%2F1'),
-            ('member', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'conversation', '/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=a%2Fb&version_id=v%2F1'),
+            ('admin', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'none', None),
+            ('member', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'none', None),
             ('admin', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v2","nodes":[]}'}, 'workflow_v2', '/skill-studio/flow/a%2Fb?format=general_workflow_v2&version_id=v%2F1'),
             ('member', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v2","nodes":[]}'}, 'workflow_v2', '/skill-studio/flow/a%2Fb?format=general_workflow_v2&version_id=v%2F1'),
             ('admin', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v1"}'}, 'none', None),
@@ -347,9 +347,9 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
             role="member",
             can_manage=True,
         )
-        self.assertEqual(contract["editor_kind"], "conversation")
-        self.assertIn("/skill-studio/ai-create?", contract["editor_url"])
-        self.assertIsNone(contract["blocked_reason"])
+        self.assertEqual(contract["editor_kind"], "none")
+        self.assertIsNone(contract["editor_url"])
+        self.assertEqual(contract["blocked_reason"], "non_form_authoring_unsupported")
 
     def test_agent_and_skill_share_one_deduplicated_library_and_facets(self):
         rows = [

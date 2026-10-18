@@ -9,20 +9,13 @@ from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.schemas.general_authoring import (
-    SkillBriefEditRequest,
-    SkillBriefConfirmRequest,
     AuthoringApplyRequest,
-    BundleAssetOperationRequest,
-    AuthoringCandidateRequest,
     AuthoringRevisionRequest,
     AuthoringTurnRequest,
     CreateAuthoringSessionRequest,
-    GenerateAuthoringDraftRequest,
     ExperimentalAgentAuthoringDraftCreateRequest,
     ExperimentalAgentAuthoringRunCreateRequest,
     ExperimentalAgentAuthoringSessionCreateRequest,
-    RevisionRequest,
-    UpdateAuthoringDraftRequest,
 )
 from app.core.general_authoring_limits import AUTHORING_MESSAGE_TOO_LONG
 from app.core.config import get_settings
@@ -39,33 +32,19 @@ from app.services.general_authoring_draft_store import (
     DraftConflict,
     DraftNotFound,
     DraftStoreUnavailable,
-    GeneralAuthoringDraftStore,
-)
-from app.services.general_authoring_service import (
-    apply_authoring_draft,
-    generate_authoring_draft,
-    update_authoring_draft,
 )
 from app.services.general_authoring_session_service import (
     brief_options,
-    operate_bundle_asset,
-    edit_brief,
-    confirm_brief,
     apply_session,
-    authoring_readiness as session_readiness,
-    cancel_turn,
     create_session,
     discard_session,
     get_session,
     run_turn,
-    submit_candidate,
-    undo_session,
 )
 from app.services.general_workflow_v2_service import (
     build_workflow_v2_catalog,
     workflow_v2_enabled,
 )
-from app.services.managed_external_connection_service import build_operation_catalog
 from app.schemas.authoring_form import (CreateAuthoringFormRequest, UpdateAuthoringFormRequest, ReopenAuthoringFormRequest,
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
     BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest)
@@ -203,20 +182,6 @@ def get_form_analysis_endpoint(form_draft_id: UUID, analysis_id: str,
 def cancel_form_analysis_endpoint(form_draft_id: UUID, analysis_id: str,
                                   conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
     return _analysis_call('cancel', conn, current_user, form_draft_id=str(form_draft_id), analysis_id=analysis_id)
-
-
-_PRIVATE_AUTHORING_FIELDS = frozenset({
-    "owner_user_id",
-    "authoring_model",
-    "apply_lease_expires_at",
-    "created_at",
-    "updated_at",
-})
-
-
-def _public_authoring_payload(value: dict) -> dict:
-    """Project Redis-internal state to the member-safe public contract."""
-    return {key: item for key, item in value.items() if key not in _PRIVATE_AUTHORING_FIELDS}
 
 
 def _raise_authoring_error(exc: Exception) -> None:
@@ -402,14 +367,6 @@ def create_experimental_agent_run_endpoint(
             node.close()
 
 
-@router.get("/readiness")
-def get_authoring_readiness(
-    conn=Depends(get_db),
-    _current_user: CurrentUser = Depends(require_role("member")),
-):
-    return ok(session_readiness(conn))
-
-
 @router.get("/workflow-v2/catalog")
 def get_workflow_v2_catalog_endpoint(
     conn=Depends(get_db),
@@ -452,22 +409,6 @@ def brief_options_endpoint(conn=Depends(get_db), current_user: CurrentUser = Dep
         _raise_session_error(exc)
 
 
-@router.put("/sessions/{session_id}/brief")
-def edit_brief_endpoint(session_id: str, payload: SkillBriefEditRequest, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
-    try:
-        return ok(edit_brief(conn, session_id=session_id, payload=payload.model_dump(), user_id=current_user.user_id, is_admin=current_user.role == "admin"))
-    except Exception as exc:
-        _raise_session_error(exc)
-
-
-@router.post("/sessions/{session_id}/brief/confirm")
-def confirm_brief_endpoint(session_id: str, payload: SkillBriefConfirmRequest, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
-    try:
-        return ok(confirm_brief(conn, session_id=session_id, payload=payload.model_dump(), user_id=current_user.user_id, is_admin=current_user.role == "admin"))
-    except Exception as exc:
-        _raise_session_error(exc)
-
-
 @router.post("/sessions")
 def create_session_endpoint(
     payload: CreateAuthoringSessionRequest,
@@ -499,16 +440,6 @@ def get_session_endpoint(
         _raise_session_error(exc)
 
 
-@router.post('/sessions/{session_id}/bundle-assets/operations')
-def bundle_asset_operation_endpoint(session_id: str, payload: BundleAssetOperationRequest,
-    conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
-    try:
-        return ok(operate_bundle_asset(conn, session_id=session_id, payload=payload.model_dump(),
-            user_id=current_user.user_id, is_admin=current_user.role == 'admin'))
-    except Exception as exc:
-        _raise_session_error(exc)
-
-
 @router.post("/sessions/{session_id}/turns")
 def run_turn_endpoint(
     session_id: str,
@@ -526,61 +457,6 @@ def run_turn_endpoint(
                 message=payload.message,
                 user_id=current_user.user_id,
                 is_admin=current_user.role == "admin",
-            )
-        )
-    except Exception as exc:  # noqa: BLE001
-        _raise_session_error(exc)
-
-
-@router.post("/sessions/{session_id}/turns/{turn_id}/cancel")
-def cancel_turn_endpoint(
-    session_id: str,
-    turn_id: str,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        return ok(cancel_turn(conn, session_id=session_id, turn_id=turn_id, user_id=current_user.user_id))
-    except Exception as exc:  # noqa: BLE001
-        _raise_session_error(exc)
-
-
-@router.put("/sessions/{session_id}/candidate")
-def submit_candidate_endpoint(
-    session_id: str,
-    payload: AuthoringCandidateRequest,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        return ok(
-            submit_candidate(
-                conn,
-                session_id=session_id,
-                expected_revision=payload.expected_revision,
-                candidate=payload.candidate,
-                user_id=current_user.user_id,
-                is_admin=current_user.role == "admin",
-            )
-        )
-    except Exception as exc:  # noqa: BLE001
-        _raise_session_error(exc)
-
-
-@router.post("/sessions/{session_id}/undo")
-def undo_session_endpoint(
-    session_id: str,
-    payload: AuthoringRevisionRequest,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        return ok(
-            undo_session(
-                conn,
-                session_id=session_id,
-                expected_revision=payload.expected_revision,
-                user_id=current_user.user_id,
             )
         )
     except Exception as exc:  # noqa: BLE001
@@ -628,123 +504,3 @@ def apply_session_endpoint(
         )
     except Exception as exc:  # noqa: BLE001
         _raise_session_error(exc)
-
-
-@router.post("/drafts/generate")
-def generate_draft_endpoint(
-    payload: GenerateAuthoringDraftRequest,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        draft = generate_authoring_draft(
-            conn,
-            payload=payload,
-            user_id=current_user.user_id,
-            is_admin=current_user.role == "admin",
-        )
-    except Exception as exc:  # mapped to stable API semantics below
-        _raise_authoring_error(exc)
-    return ok(_public_authoring_payload(draft))
-
-
-@router.get("/requests/{request_id}")
-def get_request_endpoint(
-    request_id: str,
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        result = GeneralAuthoringDraftStore().get_request(
-            user_id=current_user.user_id,
-            request_id=request_id,
-        )
-    except Exception as exc:
-        _raise_authoring_error(exc)
-    return ok(_public_authoring_payload(result))
-
-
-@router.post("/requests/{request_id}/cancel")
-def cancel_request_endpoint(
-    request_id: str,
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        result = GeneralAuthoringDraftStore().cancel_request(
-            user_id=current_user.user_id,
-            request_id=request_id,
-        )
-    except Exception as exc:
-        _raise_authoring_error(exc)
-    return ok(_public_authoring_payload(result))
-
-
-@router.get("/drafts/{draft_id}")
-def get_draft_endpoint(
-    draft_id: str,
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        result = GeneralAuthoringDraftStore().get_draft(
-            user_id=current_user.user_id,
-            draft_id=draft_id,
-        )
-    except Exception as exc:
-        _raise_authoring_error(exc)
-    return ok(_public_authoring_payload(result))
-
-
-@router.put("/drafts/{draft_id}")
-def update_draft_endpoint(
-    draft_id: str,
-    payload: UpdateAuthoringDraftRequest,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        result = update_authoring_draft(
-            conn,
-            draft_id=draft_id,
-            payload=payload,
-            user_id=current_user.user_id,
-            is_admin=current_user.role == "admin",
-        )
-    except Exception as exc:
-        _raise_authoring_error(exc)
-    return ok(_public_authoring_payload(result))
-
-
-@router.post("/drafts/{draft_id}/discard")
-def discard_draft_endpoint(
-    draft_id: str,
-    payload: RevisionRequest,
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        result = GeneralAuthoringDraftStore().discard_draft(
-            user_id=current_user.user_id,
-            draft_id=draft_id,
-            revision=payload.revision,
-        )
-    except Exception as exc:
-        _raise_authoring_error(exc)
-    return ok(_public_authoring_payload(result))
-
-
-@router.post("/drafts/{draft_id}/apply")
-def apply_draft_endpoint(
-    draft_id: str,
-    payload: RevisionRequest,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        result = apply_authoring_draft(
-            conn,
-            draft_id=draft_id,
-            revision=payload.revision,
-            user_id=current_user.user_id,
-            is_admin=current_user.role == "admin",
-        )
-    except Exception as exc:
-        _raise_authoring_error(exc)
-    return ok(_public_authoring_payload(result))

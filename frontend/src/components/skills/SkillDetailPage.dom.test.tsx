@@ -50,8 +50,8 @@ mock("@/lib/api", { ...original,
   getFeatureFlagsResult: async () => ({ flags: { skill_studio: enabled } }),
   getSkillDetail: async () => { if (failure) throw failure; return detail; },
   getCapabilityEditor: async (_s: string, v: string) => editorOverride || {
-    editor_kind: detail.skill_category === 'workflow' ? 'workflow_v2' : 'conversation',
-    editor_url: detail.skill_category === 'workflow' ? `/skill-studio/flow/s?version_id=${v}` : `/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=s&version_id=${v}`,
+    editor_kind: detail.skill_category === 'workflow' ? 'workflow_v2' : 'form',
+    editor_url: detail.skill_category === 'workflow' ? `/skill-studio/flow/s?version_id=${v}` : `/skill-studio/create?skill_id=s&version_id=${v}`,
     blocked_reason: null,
   },
   listSkillVersions: async () => versions,
@@ -173,15 +173,22 @@ test("exact selected version is downloaded; unpublished directory has no false d
   assert.equal(screen.getByRole("button", { name: "下载目录包" }).disabled, true);
 });
 test("professional edit is exact-version and route/role/flag aware", async () => {
-  reset(); editorOverride = { editor_kind: 'conversation', editor_url: '/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=s&version_id=v1' };
-  await mount(); assert.match(screen.getByRole("link", { name: "专业编辑" }).getAttribute("href"), /^\/skill-studio\/ai-create\?mode=revise&object_type=skill&skill_id=s&version_id=v1&returnTo=/);
-  assert.equal(screen.getByRole('link', { name: '专业编辑' }).title, '对话编辑器');
+  reset(); editorOverride = { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=s&version_id=v1' };
+  await mount(); assert.match(screen.getByRole("link", { name: "继续编辑" }).getAttribute("href"), /^\/skill-studio\/create\?skill_id=s&version_id=v1&returnTo=/);
+  assert.equal(screen.getByRole('link', { name: '继续编辑' }).title, '创建能力表单');
   cleanup(); reset(); role = 'member'; await mount();
-  assert.match(screen.getByRole('link', { name: '专业编辑' }).getAttribute('href'), /^\/skill-studio\/ai-create\?mode=revise&object_type=skill&skill_id=s&version_id=v1&returnTo=/);
+  assert.match(screen.getByRole('link', { name: '继续编辑' }).getAttribute('href'), /^\/skill-studio\/create\?skill_id=s&version_id=v1&returnTo=/);
   cleanup(); reset(); role = "member"; detail.skill_category = "workflow"; await mount(); assert.ok(screen.getByRole("link", { name: "专业编辑" }));
   for (const [nextRole, flag] of [["viewer", true], ["admin", false]] as const) {
-    cleanup(); reset(); role = nextRole; enabled = flag; await mount(); assert.equal(screen.queryByRole("link", { name: "专业编辑" }), null);
+    cleanup(); reset(); role = nextRole; enabled = flag; await mount(); assert.equal(screen.queryByRole("link", { name: "继续编辑" }), null);
   }
+});
+
+test("non-form capabilities explain why online editing is unavailable", async () => {
+  reset(); editorOverride = { editor_kind: 'none', editor_url: null, blocked_reason: 'non_form_authoring_unsupported' };
+  await mount();
+  assert.equal(screen.queryByRole('link', { name: '继续编辑' }), null);
+  assert.ok(screen.getByText('这个能力不是用创建页做的，暂不支持在线编辑'));
 });
 
 test('readonly resource tree nests paths, keeps preview and folds empty groups', async () => {
@@ -251,7 +258,7 @@ test('form and managed detail entries consume the common backend contract', asyn
   assert.equal(screen.getByRole('link', { name: '继续编辑' }).title, '创建能力表单');
   cleanup(); reset(); editorOverride = { editor_kind: 'none', editor_url: null, blocked_reason: 'content_release_managed' };
   await mount(); assert.ok(screen.getByText('该能力由内容发布管理，请在来源环境修改后重新发布。'));
-  assert.equal(screen.queryByRole('link', { name: '专业编辑' }), null);
+  assert.equal(screen.queryByRole('link', { name: '继续编辑' }), null);
 });
 test('admin edits another authors published and draft forms through the latest form', async () => {
   for (const id of ['v1', 'v2']) {
@@ -277,7 +284,7 @@ test("production requests filter exact IDs with pagination and result links pres
   reset(); params.set("return_to", "/my-skills?relation=created"); await mount(); await tab("运行记录"); await waitFor(() => assert.ok(screen.queryByText("正式-v1-1")));
   assert.deepEqual(calls.find(c => c[0] === "runs")[1], { skill_id: "s", skill_version_id: "v1", page: 1, page_size: 10 });
   assert.equal(new URL(screen.getByRole("link", { name: "查看结果" }).getAttribute("href"), "http://localhost").searchParams.get("returnTo"), "/skills/s?version_id=v1&returnTo=%2Fmy-skills%3Frelation%3Dcreated");
-  assert.equal(new URL(screen.getByRole("link", { name: "专业编辑" }).getAttribute("href"), "http://localhost").searchParams.get("returnTo"), "/skills/s?version_id=v1&returnTo=%2Fmy-skills%3Frelation%3Dcreated");
+  assert.equal(new URL(screen.getByRole("link", { name: "继续编辑" }).getAttribute("href"), "http://localhost").searchParams.get("returnTo"), "/skills/s?version_id=v1&returnTo=%2Fmy-skills%3Frelation%3Dcreated");
   assert.equal(screen.getByRole("link", { name: "能力" }).getAttribute("href"), "/my-skills?relation=created");
 });
 test("trial is separate, exact, owner-bound and renders the persisted failure", async () => {
@@ -309,7 +316,7 @@ test("invalid version and detail load failure never substitute a different versi
   cleanup(); reset(); failure = new Error("能力不存在"); render(<SkillDetailPage />); await waitFor(() => assert.match(screen.getByRole("alert").textContent, /能力不存在/));
 });
 test("legacy edit forwards only version, supported tab and safe return for general/clinical/workflow", async () => {
-  for (const [kind, expected] of [["prompt", "ai-create?mode=revise&object_type=skill&skill_id=s&version_id=v2"], ["workflow", "flow/s?version_id=v2"], ["clinical", "ai-create?mode=revise&object_type=skill&skill_id=s&version_id=v2"], ["imported", "create?skill_id=s&version_id=v2"]]) {
+  for (const [kind, expected] of [["prompt", "create?skill_id=s&version_id=v2"], ["workflow", "flow/s?version_id=v2"], ["clinical", "create?skill_id=s&version_id=v2"], ["imported", "create?skill_id=s&version_id=v2"]]) {
     cleanup(); reset(); params = new URLSearchParams("version_id=v2&return_to=%2Fskills%2Fs&arbitrary=bad");
     detail.skill_category = kind; if (kind === "clinical") { detail.skill_scope = "case"; }
     // The backend now gives a general version without form provenance (e.g. imported) the form editor.
@@ -322,7 +329,7 @@ test("legacy edit forwards only version, supported tab and safe return for gener
 test("studio has one default ability card, separate professional mode and workflow form entry", async () => {
   reset(); render(<Studio />); await act(async () => {});
   assert.equal(screen.getByRole("link", { name: /创建能力/ }).getAttribute("href"), "/skill-studio/create?returnTo=%2Fskill-studio");
-  assert.equal(screen.getByRole("link", { name: "专业模式" }).getAttribute("href"), "/skill-studio/ai-create?kind=skill&returnTo=%2Fskill-studio");
+  assert.equal(screen.queryByRole("link", { name: "专业模式" }), null);
   assert.equal(screen.getByRole("link", { name: /创建流程/ }).getAttribute("href"), "/skill-studio/create?mode=workflow&returnTo=%2Fskill-studio");
 });
 

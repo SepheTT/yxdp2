@@ -837,33 +837,6 @@
       "backendPolicyRef": "authenticated_member"
     },
     {
-      "id": "agent_admin.ai_create",
-      "label": "专业模式",
-      "description": "创建 Skill 草稿并复用现有编辑、测试和发布链路",
-      "route": "/skill-studio/ai-create",
-      "sourceFile": "src/app/(admin)/skill-studio/ai-create/page.tsx",
-      "ownerDomain": "agent_admin",
-      "audience": [
-        "member",
-        "admin"
-      ],
-      "accessProfiles": [
-        "standard"
-      ],
-      "featureFlag": "skill_studio",
-      "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": [
-        "专业模式",
-        "对话创建"
-      ],
-      "parentId": "agent_admin.studio",
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
-      "showInGlobalSearch": true,
-      "entrySurface": "global_search",
-      "backendPolicyRef": "authenticated_member"
-    },
-    {
       "id": "agent_admin.structured_create",
       "label": "创建能力",
       "description": "按七栏填写、保存与继续核对能力草稿",

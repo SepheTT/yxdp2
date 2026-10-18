@@ -977,9 +977,8 @@ def _editor_contract(
             ),
         }
 
-    query = ("mode=revise&object_type=skill"
-        f"&skill_id={encoded_skill_id}&version_id={encoded_version_id}")
-    return {"editor_kind": "conversation", "editor_url": f"/skill-studio/ai-create?{query}"}
+    query = f"skill_id={encoded_skill_id}&version_id={encoded_version_id}"
+    return {"editor_kind": "form", "editor_url": f"/skill-studio/create?{query}"}
 
 
 def _editor_url(object_type: str, skill_id: str, version_id: str = "", workflow_format: str = "") -> str:

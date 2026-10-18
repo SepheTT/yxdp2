@@ -15,11 +15,11 @@ assert.equal(checkIsActive("/my-skills", "presentation=agent", skill), false);
 assert.equal(checkIsActive("/my-skills", "presentation=skill", skill), true);
 assert.equal(checkIsActive("/agents/skill-1", "", agent), true);
 assert.equal(checkIsActive("/skills/skill-1/run", "", group, true), true);
-assert.equal(checkIsActive("/skill-studio/ai-create", "", group, true), true);
+assert.equal(checkIsActive("/skill-studio/create", "", group, true), true);
 
 const flatCapability = { title: "能力", url: "/my-skills", activeMatch: "capability_group" } as NavItem;
 assert.equal(checkIsActive("/agents/skill-1", "", flatCapability), true);
-assert.equal(checkIsActive("/skill-studio/ai-create", "", flatCapability), true);
+assert.equal(checkIsActive("/skill-studio/create", "", flatCapability), true);
 
 const capabilityAdmin = { title: "能力治理", url: "/skills", activeMatch: "management_capabilities" } as NavItem;
 assert.equal(checkIsActive("/skills/skill-1/run", "", capabilityAdmin), false);

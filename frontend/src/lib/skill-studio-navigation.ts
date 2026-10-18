@@ -45,7 +45,6 @@ export function normalizeStudioEditorHref(
   fallbackHref?: string | null | undefined,
 ): string {
   const allowedPrefixes = [
-    "/skill-studio/ai-create",
     `/skill-studio/flow/${skillId}`,
     "/skill-studio/create",
     `/skills/${skillId}/edit`,
@@ -85,21 +84,11 @@ export function isWorkflowStudioSkill(skill: SkillItem): boolean {
   return skill.skill_category === "workflow";
 }
 
-export function isChartStudioSkill(skill: SkillItem): boolean {
-  return (skill.execution_profile === "medical_strict"
-      && (skill.runtime_adapter === "clinical_case"
-        || skill.runtime_adapter === "clinical_event"
-        || skill.runtime_adapter === "clinical_table_batch"));
-}
-
 export function getSkillStudioEditorHref(skill: SkillItem): string {
   if (isWorkflowStudioSkill(skill)) {
     return `/skill-studio/flow/${skill.skill_id}`;
   }
-  if (isChartStudioSkill(skill)) {
-    return `/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=${skill.skill_id}`;
-  }
-  return `/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=${skill.skill_id}`;
+  return `/skill-studio/create?${new URLSearchParams({ skill_id: skill.skill_id })}`;
 }
 
 /** Where "继续编辑" goes after an import: flows open the canvas; skills open the form,

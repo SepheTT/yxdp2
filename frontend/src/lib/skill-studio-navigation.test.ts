@@ -59,11 +59,11 @@ test("normalizeStudioReturnHref rejects external and non-studio paths", () => {
 
 test("normalizeStudioEditorHref allows prompt, flow, chart, and generic editor paths for same skill", () => {
   assert(
-    normalizeStudioEditorHref("skill-1", "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1&returnTo=%2Fskill-studio")
-      === "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1&returnTo=%2Fskill-studio",
+    normalizeStudioEditorHref("skill-1", "/skill-studio/create?skill_id=skill-1&returnTo=%2Fskill-studio")
+      === "/skill-studio/create?skill_id=skill-1&returnTo=%2Fskill-studio",
   );
   assert(normalizeStudioEditorHref("skill-1", "/skill-studio/flow/skill-1") === "/skill-studio/flow/skill-1");
-  assert(normalizeStudioEditorHref("skill-1", "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1") === "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1");
+  assert(normalizeStudioEditorHref("skill-1", "/skill-studio/create?skill_id=skill-1") === "/skill-studio/create?skill_id=skill-1");
   assert(normalizeStudioEditorHref("skill-1", "/skills/skill-1/edit") === "/skills/skill-1/edit");
 });
 
@@ -74,8 +74,8 @@ test("normalizeStudioEditorHref falls back to generic editor when no explicit st
 
 test("normalizeStudioEditorHref keeps an explicit per-surface fallback when provided", () => {
   assert(
-    normalizeStudioEditorHref("skill-1", "/skill-studio/prompt/skill-2", "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1")
-      === "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1",
+    normalizeStudioEditorHref("skill-1", "/skill-studio/prompt/skill-2", "/skill-studio/create?skill_id=skill-1")
+      === "/skill-studio/create?skill_id=skill-1",
   );
   assert(
     normalizeStudioEditorHref("skill-1", "https://example.com/editor", "/skill-studio/flow/skill-1")
@@ -85,8 +85,8 @@ test("normalizeStudioEditorHref keeps an explicit per-surface fallback when prov
 
 test("withStudioReturnTo injects sanitized returnTo into local hrefs", () => {
   assert(
-    withStudioReturnTo("/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1", "/skill-studio?type=workflow")
-    === "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1&returnTo=%2Fskill-studio%3Ftype%3Dworkflow",
+    withStudioReturnTo("/skill-studio/create?skill_id=skill-1", "/skill-studio?type=workflow")
+    === "/skill-studio/create?skill_id=skill-1&returnTo=%2Fskill-studio%3Ftype%3Dworkflow",
   );
 });
 
@@ -128,7 +128,7 @@ test("legacy editor deep links preserve supported cross-editor tabs", () => {
   );
   assert(
     getLegacySkillStudioEntryHref(chartSkill, null)
-    === "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1",
+    === "/skill-studio/create?skill_id=skill-1",
   );
 });
 
@@ -163,7 +163,7 @@ test("getSkillStudioEditorHref routes workflow, chart, and prompt skills", () =>
     updated_at: "2026-05-12T00:00:00Z",
   } as const;
 
-  assert(getSkillStudioEditorHref(base) === "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1");
+  assert(getSkillStudioEditorHref(base) === "/skill-studio/create?skill_id=skill-1");
   assert(getSkillStudioEditorLabel(base) === "编辑");
   assert(
     getSkillStudioEditorHref({ ...base, skill_category: "workflow" })
@@ -171,11 +171,11 @@ test("getSkillStudioEditorHref routes workflow, chart, and prompt skills", () =>
   );
   assert(
     getSkillStudioEditorHref({ ...base, execution_profile: "medical_strict", runtime_adapter: "clinical_case" })
-    === "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1",
+    === "/skill-studio/create?skill_id=skill-1",
   );
   assert(
     getSkillStudioEditorHref({ ...base, execution_profile: "medical_strict", runtime_adapter: "clinical_table_batch" })
-    === "/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=skill-1",
+    === "/skill-studio/create?skill_id=skill-1",
   );
   assert(
     getSkillStudioEditorLabel({ ...base, execution_profile: "medical_strict", runtime_adapter: "clinical_case" })
