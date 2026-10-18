@@ -116,7 +116,8 @@ class DocumentDelivery:
                 source = item.get('source', item)
                 if not isinstance(source, dict):
                     continue
-                ref = source.get('source_ref')
+                from app.services.table_submission_codec import original_ref
+                ref = original_ref(self.registry, source.get('source_ref'))
                 w = self.registry.delivery_windows.get(ref)
                 text = item.get('text', item.get('content', item.get('excerpt')))
                 if not w or not isinstance(text, str):

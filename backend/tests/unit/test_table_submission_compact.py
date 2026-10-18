@@ -1,0 +1,227 @@
+"""Compact wire inputs use the same delivered-original and persisted contracts."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from app.services.table_submission_codec import source_refs, expand_submission
+from app.services.check_items_contract import COLUMNS, digest
+from app.services.tool_runtime.table_rows_tool import builder
+from app.services import per_check_packet_service as packets
+from tests.unit import test_table_check_items as fixtures
+from tests.unit import test_per_check_packet_executor as packet_fixtures
+
+
+class CompactTableTests(unittest.TestCase):
+    def setUp(self):
+        self.fx = fixtures.TableItems()
+        self.fx.setUp()
+
+    def compact(self, basis=None):
+        row = self.fx.row(basis=basis if basis is not None else [dict(cell_ref='c1')])
+        del row['cells']['object_id']
+        return dict(start_row=0, rows=[row])
+
+    def test_omitted_identity_and_columns_match_explicit_persisted_report(self):
+        old = self.fx.row(basis=[dict(source_ref=self.fx.refs[0], quote='合成药A')])
+        self.fx.append([old])
+        expected = self.fx.finish()['output_object']
+        self.fx.setUp()
+        args = self.compact()
+        receipt = self.fx.acc.append(args)
+        self.assertTrue(receipt['ok'])
+        self.assertNotIn('columns', args)
+        self.assertNotIn('object_id', args['rows'][0]['cells'])
+        actual = self.fx.finish()['output_object']
+        self.assertTrue(actual == expected, 'persisted report differs')
+        self.assertEqual(actual['items'][0]['basis'][0]['quote'], '合成药A')
+
+    def test_cell_column_and_coordinate_expand_to_full_cell(self):
+        for locator in ('c1', dict(row=2, column='药品')):
+            expanded = expand_submission(self.compact([dict(cell_ref=locator)]),
+                registry=self.fx.registry, object_ids=['one'], frozen_object=self.fx.obj, columns=COLUMNS)
+            self.assertTrue(expanded['rows'][0]['basis'] == [dict(source_ref=self.fx.refs[0], quote='合成药A')])
+        self.fx.obj['rows'][1]['fields'].pop('药品')
+        expanded = expand_submission(self.compact([dict(cell_ref='药品')]),
+            registry=self.fx.registry, object_ids=['one'], frozen_object=self.fx.obj, columns=COLUMNS)
+        self.assertEqual(expanded['rows'][0]['basis'][0]['quote'], '合成药A')
+
+    def test_unknown_ambiguous_or_conflicting_cell_is_rejected(self):
+        for claim in (dict(cell_ref='不存在'), dict(cell_ref='药品'), dict(cell_ref='c1', quote='篡改'),
+                      dict(cell_ref='c1', source_ref='foreign')):
+            self.assertFalse(self.fx.acc.append(self.compact([claim]))['ok'])
+            self.assertEqual(len(self.fx.acc.item_rows), 0)
+
+    def test_cell_cannot_authorize_unsent_or_changed_input(self):
+        w = self.fx.registry.delivery_windows[self.fx.refs[0]]
+        w.update(actually_sent=False, sent_ranges=[])
+        self.assertTrue(self.fx.acc.append(self.compact())['ok'])
+        item = self.fx.acc.item_rows['one', 'c0']
+        self.assertEqual(item['conclusion_code'], 'manual_required')
+        self.assertIn('citation_rejected', item['gap_reasons'])
+
+    def test_multi_object_omission_is_rejected_without_guessing(self):
+        acc = self.fx.acc
+        acc.item_snapshot['object_ids'].append('two')
+        acc.item_snapshot['objects'].append(dict(acc.item_snapshot['objects'][0], object_id='two'))
+        acc.item_snapshot.pop('snapshot_hash')
+        acc.item_snapshot['snapshot_hash'] = digest(acc.item_snapshot)
+        result = acc.append(self.compact([self.fx.claim()]))
+        self.assertTrue(result['rejected_rows'])
+        self.assertFalse(acc.item_rows)
+
+    def test_short_alias_same_source_stable_and_original_persisted(self):
+        payload = dict(ok=True, results=[dict(source_ref=self.fx.refs[0], content='合成药A')])
+        projected = source_refs(payload, self.fx.registry, compact=True)
+        alias = projected['results'][0]['source_ref']
+        self.assertLess(len(alias), 24)
+        self.assertTrue(source_refs(payload, self.fx.registry, compact=True) == projected)
+        self.assertTrue(payload['results'][0]['source_ref'] == self.fx.refs[0])
+        self.fx.acc.append(self.compact([dict(source_ref=alias, quote='合成药A')]))
+        item = self.fx.finish()['output_object']['items'][0]
+        self.assertEqual(item['conclusion_code'], 'no_concern')
+        self.assertTrue(item['basis'][0]['source_ref'] == self.fx.refs[0])
+
+    def test_forged_and_foreign_run_alias_fail_even_when_local_ordinal_exists(self):
+        real = fixtures.TableRowAccumulator
+        with patch.object(fixtures, 'TableRowAccumulator', lambda **kw: real(**dict(kw, run_id='other-run'))):
+            foreign = fixtures.TableItems(); foreign.setUp()
+        self.assertNotEqual(foreign.refs[0], self.fx.refs[0])
+        alias = source_refs(dict(source_ref=foreign.refs[0]), foreign.registry, compact=True)['source_ref']
+        for bad in ('r_forged', alias):
+            self.fx.setUp()
+            source_refs(dict(source_ref=self.fx.refs[0]), self.fx.registry, compact=True)
+            self.fx.acc.append(self.compact([dict(source_ref=bad, quote='合成药A')]))
+            item = self.fx.acc.item_rows['one', 'c0']
+            self.assertEqual(item['conclusion_code'], 'manual_required')
+            self.assertEqual(item['basis'], [])
+
+    def test_same_original_gets_same_alias_in_every_packet_registry(self):
+        other = fixtures.TableItems(); other.setUp()
+        first = source_refs(dict(source_ref=self.fx.refs[0]), self.fx.registry, compact=True)
+        second = source_refs(dict(source_ref=other.refs[0]), other.registry, compact=True)
+        self.assertEqual(first, second)
+
+    def test_alias_transport_only_marks_exact_sent_prefix(self):
+        ref = self.fx.refs[0]
+        window = self.fx.registry.delivery_windows[ref]
+        window.update(actually_sent=False, sent_ranges=[])
+        payload = dict(results=[dict(source_ref=ref, content=window['text'][:3])])
+        payload = source_refs(payload, self.fx.registry, compact=True)
+        self.fx.acc.item_input.delivery.input_sent([dict(role='tool',content=json.dumps(payload))])
+        self.assertTrue(window['sent_ranges'] == [[0, 3]])
+        self.fx.acc.append(self.compact())
+        self.assertEqual(self.fx.acc.item_rows['one', 'c0']['conclusion_code'], 'manual_required')
+
+    def test_legacy_verbatim_and_idempotent_compact_retry(self):
+        self.assertTrue(self.fx.append([self.fx.row()])['ok'])
+        self.fx.setUp()
+        args = self.compact()
+        self.assertTrue(self.fx.acc.append(args)['ok'])
+        self.assertTrue(self.fx.acc.append(args)['already_saved'])
+        explicit = dict(columns=COLUMNS, start_row=0, rows=[self.fx.row(basis=[dict(source_ref=self.fx.refs[0], quote='合成药A')])])
+        self.assertTrue(self.fx.acc.append(explicit)['already_saved'])
+
+    def test_reference_alias_is_checked_and_sealed_as_original(self):
+        ref = 'kb_' + 'a' * 64
+        text = '合成规范：对象不得重复'
+        registry = self.fx.registry
+        registry.prepare_window(ref, start=0, end=len(text), text=text, source=dict(
+            source_ref=ref, source_role='reference', source_kind='reference', origin_run_id='run',
+            runtime_owner='tool_runtime', document_id='doc', document_name='规范', page_no=1))
+        payload = dict(ok=True, results=[dict(source_ref=ref, content=text, page_no=1, doc_title='规范')])
+        self.fx.acc.returned('read_skill_kb_section', payload)
+        view = source_refs(payload, registry, compact=True)
+        self.fx.budget.input_sent([dict(role='tool', content=json.dumps(view))])
+        alias = view['results'][0]['source_ref']
+        row = self.fx.row(code='issue', basis=[dict(cell_ref='c1'), dict(source_ref=alias, quote=text, page_no=1)])
+        del row['cells']['object_id']
+        from app.services.check_items_contract import authorize_source
+        def auth(source, *args, **kwargs):
+            return None if source['source_kind'] == 'reference' else authorize_source(source, *args, **kwargs)
+        with patch('app.services.check_items_contract.authorize_source', side_effect=auth):
+            self.assertTrue(self.fx.acc.append(dict(start_row=0, rows=[row]))['ok'])
+            report = self.fx.finish()['output_object']
+        item = report['items'][0]
+        self.assertEqual(item['conclusion_code'], 'issue')
+        self.assertEqual(item['basis'][1]['source_ref'], ref)
+        self.assertEqual(item['basis'][1]['quote'], text)
+        self.assertNotIn(alias, json.dumps(report))
+
+    def test_fixed_columns_are_filled_for_document_accumulator(self):
+        from app.services.structured_table_result_service import TableRowAccumulator
+        acc = TableRowAccumulator()
+        acc.expected_columns = ['内容']
+        receipt = acc.append(dict(start_row=0, rows=[dict(cells={'内容':'合成内容'}, basis=[])]))
+        self.assertTrue(receipt['ok'])
+        self.assertTrue(acc.table['columns'] == ['内容'])
+        unknown = TableRowAccumulator()
+        self.assertFalse(unknown.append(dict(start_row=0, rows=[]))['ok'])
+
+    def test_model_view_and_schema_use_compact_contract(self):
+        schema = builder(self.fx.acc.item_contract).schema['function']['parameters']
+        self.assertNotIn('columns', schema['required'])
+        self.assertNotIn('object_id', schema['properties']['rows']['items']['properties']['cells']['required'])
+        self.assertIn('page_no', schema['properties']['rows']['items']['properties']['basis']['items']['properties'])
+        from app.services.deep_agent_tool_runtime_service import _model_tool_payload
+        tools = SimpleNamespace(spec_table={}, dispatch_context=SimpleNamespace(table_row_accumulator=self.fx.acc))
+        payload = dict(ok=True, results=[dict(source_ref=self.fx.refs[0], content='原文')])
+        view = _model_tool_payload(tools, 'search_skill_kb', payload)
+        self.assertTrue(view['results'][0]['source_ref'] != self.fx.refs[0])
+
+
+class CompactPacketTests(unittest.TestCase):
+    def test_packet_parse_fills_identity_and_columns_with_legacy_compatibility(self):
+        resource = packet_fixtures.PacketExecutorTests().resource()
+        args = packets.example_submission(resource)
+        del args['columns']
+        del args['rows'][0]['cells']['object_id']
+        args['rows'][0]['basis'] = [dict(cell_ref='c1')]
+        response = dict(tool_calls=[dict(function=dict(name='append_table_rows', arguments=json.dumps(args)))])
+        parsed = packets.parse(response, resource)
+        self.assertTrue(parsed['columns'] == COLUMNS)
+        self.assertEqual(parsed['rows'][0]['cells']['object_id'], 'o')
+        schema = packets.submission_tool(resource)['function']['parameters']
+        self.assertNotIn('columns', schema['required'])
+        self.assertNotIn('object_id', schema['properties']['rows']['items']['properties']['cells']['required'])
+
+    def test_packet_message_alias_delivery_and_normalization(self):
+        fx = fixtures.TableItems(); fx.setUp()
+        resource = packet_fixtures.PacketExecutorTests().resource()
+        resource['input']['originals'] = json.loads(fx.message['content'])['table_originals']
+        request = packets.messages(resource, registry=fx.registry, frozen_object=fx.obj)
+        body = json.loads(request[1]['content'])
+        self.assertTrue(body['originals'][0]['source']['source_ref'] != fx.refs[0])
+        self.assertEqual(body['cell_refs'][0]['cell_ref'], 'c1')
+        self.assertTrue(source_refs(body, fx.registry)['originals'] == resource['input']['originals'])
+
+    def test_packet_seal_equals_legacy_with_actual_alias_transport(self):
+        fx = fixtures.TableItems(); fx.setUp()
+        resource = packet_fixtures.PacketExecutorTests().resource()
+        resource['object'] = deepcopy(fx.acc.item_snapshot['objects'][0])
+        resource['check'] = deepcopy(fx.acc.item_snapshot['checks'][0])
+        resource['input']['originals'] = json.loads(fx.message['content'])['table_originals']
+        from app.services.per_check_packet_input import staged_registry
+        windows = fx.registry.export_delivery_windows()
+        resource['input']['windows'] = staged_registry('run', windows['windows']).export_delivery_windows()
+        sealed = []
+        for compact in (False, True):
+            acc = packets.accumulator_for(None, fx.acc, fx.acc.item_snapshot, resource, None)
+            acc.item_revalidate = lambda: None
+            request = packets.messages(resource, registry=acc.registry, frozen_object=acc.item_input.frozen_object)
+            acc.item_input.delivery.input_sent(request)
+            ref = json.loads(request[1]['content'])['originals'][0]['source']['source_ref']
+            row = fx.row(basis=[dict(source_ref=fx.refs[0], quote='合成药A')])
+            args = dict(columns=COLUMNS, start_row=0, rows=[row])
+            if compact:
+                del args['columns']
+                del row['cells']['object_id']
+                row['basis'] = [dict(cell_ref='c1', source_ref=ref)]
+            response = dict(tool_calls=[dict(function=dict(name='append_table_rows', arguments=json.dumps(args)))])
+            self.assertTrue(acc._append_items(packets.parse(response, resource))['ok'])
+            self.assertEqual(acc.item_rows['one', 'c0']['conclusion_code'], 'no_concern')
+            item = dict(parent_run_id='run', item_key='packet', attempt=1)
+            sealed.append(packets.seal_packet(item, resource, acc, 'technical_complete'))
+        self.assertTrue(sealed[0] == sealed[1], 'sealed packet differs')
