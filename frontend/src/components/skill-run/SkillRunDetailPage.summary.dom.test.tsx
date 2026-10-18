@@ -33,7 +33,6 @@ mock("next/link", { __esModule: true, default: React.forwardRef<HTMLAnchorElemen
   ({ children, ...props }, ref) => <a ref={ref} {...props}>{children}</a>,
 ) });
 mock("@/components/layout/header", { Header: ({breadcrumbs}: any) => <header aria-label="面包屑">{breadcrumbs.map((b:any,i:number)=><a key={i} href={b.href}>{b.label}</a>)}</header> });
-mock("@/components/skill-run/ChartQc0603ResultPanel", { ChartQc0603ResultPanel: () => <div /> });
 
 const batchDetail = batchDetailFixture as SkillRunDetail;
 const batchSummary = batchDetail.analysis_result!.batch_check_summary as BatchSummary;

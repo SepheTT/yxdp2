@@ -7,8 +7,8 @@
 #      healthcheck status reused, no invented per-service HTTP endpoints),
 #      plus /health via nginx.
 #   2. platform layer - published skills, runtime/bundle status, external
-#      interface materialization, active exposures (0519/0603 required;
-#      insurance_appeal.v2 optional - never blocks when absent), optional
+#      interface materialization and active exposures only for the explicitly
+#      declared APIs of skills in the shipped content-release manifest; optional
 #      caller-token API visibility.
 #   3. config & index - effective_config_summary (LLM/OCR/embedding static
 #      summary; secrets only as configured:true/false) and
@@ -300,7 +300,7 @@ PY
     verify_check "deployment_profile" "pass" "profile=$profile_id"
   else
     verify_check "deployment_profile" "warn" "profile=$profile_id with $profile_warnings warning(s)" \
-      "检查 DEPLOYMENT_MANIFEST.json deployment_profile 字段；旧 manifest 会回退 hospital-core-qc 默认值"
+      "检查 DEPLOYMENT_MANIFEST.json 的 content_release 与内容发布包；缺少清单时未验收任何技能"
   fi
 else
   profile_error="$(cat "$PROFILE_ERROR_FILE" 2>/dev/null || true)"
@@ -478,8 +478,8 @@ from psycopg.rows import dict_row
 
 profile = json.loads(os.environ.get("DEPLOYMENT_PROFILE_JSON") or "{}")
 profile_items = [
-    item for item in (profile.get("external_skills") or [])
-    if isinstance(item, dict) and item.get("external_skill_id") and item.get("skill_code")
+    item for item in (profile.get("skills") or [])
+    if isinstance(item, dict) and item.get("skill_code")
 ]
 required_items = [item for item in profile_items if item.get("requiredness") == "required"]
 errors: list[str] = []
@@ -491,9 +491,8 @@ summary: dict[str, object] = {
 }
 if not profile_items:
     print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
-    print("[offline-verify] FAILED", file=sys.stderr)
-    print("  - deployment profile contains no external skills", file=sys.stderr)
-    raise SystemExit(1)
+    print("内容发布清单没有待验技能；请检查部署包内容（未执行技能验收）。", file=sys.stderr)
+    raise SystemExit(0)
 
 with psycopg.connect(os.environ["PG_DSN"], row_factory=dict_row) as conn:
     skill_codes = sorted({str(item["skill_code"]) for item in profile_items})
@@ -521,7 +520,7 @@ with psycopg.connect(os.environ["PG_DSN"], row_factory=dict_row) as conn:
 
     for item in profile_items:
         code = str(item["skill_code"])
-        external_skill_id = str(item["external_skill_id"])
+        external_skill_id = next((entry["external_skill_id"] for entry in profile.get("external_skills", []) if entry["skill_code"] == code), "")
         requiredness = str(item.get("requiredness") or "optional")
         row = by_code.get(code)
         result = {
@@ -555,7 +554,7 @@ with psycopg.connect(os.environ["PG_DSN"], row_factory=dict_row) as conn:
         if row.get("bundle_status") not in (None, "", "ready"):
             if requiredness == "required":
                 errors.append(f"{code} bundle_status={row.get('bundle_status')}")
-        if not row.get("external_interface_materialized"):
+        if external_skill_id and not row.get("external_interface_materialized"):
             if requiredness == "required":
                 errors.append(f"{code} external interface is not materialized")
         if not result.get("status"):
@@ -571,7 +570,11 @@ if errors:
 PY
   cat "$DB_SUMMARY_FILE"
   if [[ "$db_check_ok" == true ]]; then
-    verify_check "db_skills_runtime" "pass" "published skills/runtime/interface OK; exposure readiness is checked by external_api_readiness"
+    if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("skills") else 1)' "$DEPLOYMENT_PROFILE_FILE"; then
+      verify_check "db_skills_runtime" "pass" "内容发布清单中的技能发布与运行状态已检查；外部接口仅检查明确声明项"
+    else
+      verify_check "db_skills_runtime" "warn" "内容发布清单没有待验技能；未执行技能验收" "需要技能验收时请附带内容发布包"
+    fi
     rm -f "$db_errors_file"
   else
     cat "$db_errors_file" >&2

@@ -25,7 +25,6 @@ from app.external.record_findings_projection import (
     status_result_for_run_row,
     validate_prescription_review_input,
 )
-from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_external_result
 from app.services.external_skill_facade_admin_service import (
     EXTERNAL_FACADE_ADAPTER_KINDS,
     facade_user_id_for_tenant,
@@ -701,7 +700,6 @@ def project_external_run(row: dict[str, Any]) -> dict[str, Any]:
             result = status_result_for_run_row(row)
         if error is not None:
             error = public_error_for_prescription_review(row) or error
-    result = normalize_chart_qc_0519_external_result(result)
     try:
         result = wrap_external_result_if_requested(result, row.get("output_schema_json"))
     except ValueError as exc:

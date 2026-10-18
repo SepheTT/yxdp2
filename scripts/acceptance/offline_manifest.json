@@ -678,5 +678,10 @@
   ],
   "检查结果通用展示规矩": [
     "tests.unit.test_result_display"
+  ],
+  "内容发布清单验收与旧质控退场": [
+    "tests.unit.test_deployment_profile",
+    "tests.unit.test_offline_delivery_acceptance_packaging",
+    "tests.unit.test_yibao_appeal_regression"
   ]
 }

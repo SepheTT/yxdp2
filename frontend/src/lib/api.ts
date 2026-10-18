@@ -1183,44 +1183,6 @@ export type SkillRunDetail = {
   knowledge_grounding?: import("@/lib/knowledge-grounding").KnowledgeGrounding | null;
 };
 
-export type ChartQc0603RecognitionDetail = {
-  run_id: string;
-  case_id?: string | null;
-  result_schema_version?: string | null;
-  final_outcome?: string | null;
-  map_record: {
-    status?: string | null;
-    source_run_id?: string | null;
-    updated_at?: string | null;
-    created_at?: string | null;
-    error_text?: string | null;
-    warnings?: Array<unknown>;
-    is_current_run_source?: boolean;
-  };
-  medical_record_map: {
-    schema_version?: string | null;
-    contract_id?: string | null;
-    source?: string | null;
-    generated_at?: string | null;
-    section_schema_hash?: string | null;
-    counts?: Record<string, unknown>;
-    generation_stats?: Record<string, unknown>;
-    documents?: Array<Record<string, unknown>>;
-    document_inventory?: Array<Record<string, unknown>>;
-    possible_case_features?: Record<string, unknown>;
-    case_features?: Record<string, unknown>;
-    extracted_facts?: Array<Record<string, unknown>>;
-    qc_ready_facts?: Array<Record<string, unknown>>;
-    timeline?: Array<Record<string, unknown>>;
-    normalization_debug?: Record<string, unknown>;
-    warnings?: Array<unknown>;
-  };
-  chart_qc_0603_result?: {
-    counts?: Record<string, unknown>;
-    performance?: Record<string, unknown>;
-    overall_summary?: string | null;
-  };
-};
 
 export type RuleCollectionOption = {
   collection_id: string;
@@ -9337,9 +9299,6 @@ export async function getUnifiedSkillRunDetail(runId: string): Promise<SkillRunD
   return requestJson<SkillRunDetail>(`/skill-runs/${runId}`);
 }
 
-export async function getChartQc0603RecognitionDetail(runId: string): Promise<ChartQc0603RecognitionDetail> {
-  return requestJson<ChartQc0603RecognitionDetail>(`/skill-runs/${runId}/chart-qc-0603/recognition`);
-}
 
 export async function getUnifiedSkillRunEvents(
   runId: string,
