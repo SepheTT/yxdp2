@@ -84,6 +84,12 @@ def _arguments_length(value: Any) -> int | None:
     return None
 
 
+def _incomplete_json(value: str, error: json.JSONDecodeError) -> bool:
+    tail = value.rstrip()[error.pos:]
+    return (not tail or error.msg.startswith('Unterminated string')
+            or tail in ('t', 'tr', 'tru', 'f', 'fa', 'fal', 'fals', 'n', 'nu', 'nul'))
+
+
 def _raise_protocol_error(
     reason_code: str,
     message: str,
@@ -255,9 +261,11 @@ def validate_tool_call_response(response: dict[str, Any]) -> dict[str, Any]:
                 )
             try:
                 parsed = json.loads(raw_arguments)
-            except (json.JSONDecodeError, TypeError):
+            except json.JSONDecodeError as exc:
                 _raise_protocol_error(
-                    "tool_call_arguments_invalid_json",
+                    ("tool_call_incomplete_finish_reason"
+                     if not finish_reason and sse_done_seen and _incomplete_json(raw_arguments, exc)
+                     else "tool_call_arguments_invalid_json"),
                     "tool function arguments are not valid JSON",
                     content=content,
                     finish_reason=finish_reason,
@@ -310,7 +318,7 @@ def build_tool_call_protocol_nudge(error: ToolCallProtocolError) -> str:
     if error.reason_code == "tool_call_incomplete_finish_reason" and error.tool_name == "append_table_rows":
         lines.insert(
             1,
-            "上一轮 append_table_rows 超出单次输出长度被截断，整批未保存。"
+            "上一轮 append_table_rows 输出被上游截断，整批未保存。"
             "请分多次提交：每批只提交1至2项，理由精简，只写判断所需要点；之前已保存的项不要重发。",
         )
     if error.tool_name == "write_file":

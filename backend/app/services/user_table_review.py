@@ -13,6 +13,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
+from app.core.execution_settings import batch_concurrency, MAX_ITERATION_CONCURRENCY
 from fastapi import HTTPException
 from app.core.database import dumps_json, loads_json, execute, fetch_one, utc_now_iso
 from app.services.general_workflow_v2_executors import NodeFailure, RuntimeValue, NodeResult, WorkflowReceiptRegistry
@@ -63,7 +64,7 @@ def definition(instructions, scope_refs=(), *, query_template='{{object}}', revi
                 node('result', 'table_review_result', {'mode': PROFILE, 'prescription_ref': item('object'),
                     'result_ref': ref('judge', 'text'), 'review_mode': 'call_skill',
                     'result_format': deepcopy(result_format or DEFAULT_RESULT_FORMAT)})]
-    concurrency = max_concurrency if max_concurrency is not None else (3 if reviewer else 1)
+    concurrency = max_concurrency if max_concurrency is not None else batch_concurrency()
     return dict(format='general_workflow_v2',schema_version=1,nodes=[
         node('start','start_input',{'fields':[{'key':'file','label':'审核表格','type':'file','required':True},
                                              {'key':'mapping','label':'已确认列对应','type':'text','required':True}]}),
@@ -85,7 +86,7 @@ def qualified_definition(graph):
         body = loop['config']['body']['nodes']
         judge = next(n for n in body if n['id']=='judge')
         concurrency = loop['config']['max_concurrency']
-        if type(concurrency) is not int or not 1 <= concurrency <= 4:
+        if type(concurrency) is not int or not 1 <= concurrency <= MAX_ITERATION_CONCURRENCY:
             return False
         if judge['type'] == 'skill':
             render = next(n for n in body if n['id'] == 'render')

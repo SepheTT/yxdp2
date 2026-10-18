@@ -53,7 +53,7 @@ class GenericTableTests(TestCase):
             g=deepcopy(graph)
             if mutation=='gate': g['nodes'][2]['config']['body']['nodes'].pop()
             if mutation=='mode': g['nodes'][1]['config'].pop('mode')
-            if mutation=='concurrency': g['nodes'][2]['config']['max_concurrency']=5
+            if mutation=='concurrency': g['nodes'][2]['config']['max_concurrency']=9
             if mutation=='output': g['nodes'][2]['config']['body']['output_ref']['node_id']='judge'
             self.assertFalse(table.qualified_definition(g))
             self.assertNotEqual(validate_general_workflow_v2_definition(workflow_definition=g)[0],'pass')

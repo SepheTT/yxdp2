@@ -4533,7 +4533,7 @@ def _parse_non_stream_tool_response(
 
 
 def _parse_stream_tool_response(
-    response_text: str,
+    response_text,
     *,
     strip_think: bool,
 ) -> dict[str, Any]:
@@ -4546,11 +4546,12 @@ def _parse_stream_tool_response(
     usage: dict[str, Any] = {}
     invalid_fragment: tuple[int, str | None] | None = None
 
-    for raw_line in response_text.splitlines():
+    lines = response_text.splitlines() if isinstance(response_text, str) else response_text
+    for raw_line in lines:
         line = raw_line.strip()
-        if not line.startswith("data: "):
+        if not line.startswith("data:"):
             continue
-        data_str = line[6:]
+        data_str = line[5:].strip()
         if data_str == "[DONE]":
             sse_done_seen = True
             break
@@ -4774,6 +4775,10 @@ def _call_llm_with_tools(
             attempts = 1
     material_budget = ACTIVE.get() if patient_record_run_id else None
     request_timeout = max(settings.llm_timeout_seconds, 360) if patient_record_run_id else settings.llm_timeout_seconds
+    from app.core.execution_settings import stream_content_idle_seconds
+    from app.llm.content_stream import content_lines, ContentIdleTimeout
+    from contextlib import closing
+    idle_seconds = stream_content_idle_seconds() if payload.get('stream') else None
     with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
         for attempt in range(attempts):
             # The loop's growth estimate is the admission for every cumulative
@@ -4790,6 +4795,16 @@ def _call_llm_with_tools(
             if material_budget:
                 remaining = material_budget.remaining()
                 request_options["timeout"] = httpx.Timeout(min(request_timeout, remaining), connect=min(10.0, remaining))
+            if idle_seconds is not None:
+                timeout = request_options.get('timeout', httpx.Timeout(request_timeout, connect=10.0))
+                request_options['timeout'] = httpx.Timeout(
+                    connect=timeout.connect, read=min(timeout.read, idle_seconds),
+                    write=timeout.write, pool=timeout.pool)
+            attempt_params = dict(generation_params)
+            stream_metrics = {}
+            if idle_seconds is not None:
+                attempt_params['stream_timing'] = stream_metrics
+            resp = None
             started = time.monotonic()
             status_code: int | None = None
             try:
@@ -4797,6 +4812,7 @@ def _call_llm_with_tools(
                     target.url, settings=settings, resolved=getattr(target, "resolved", None), api_base=getattr(target, "api_base", target.url),
                     headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
                     json=payload,
+                    stream=bool(payload.get("stream")),
                     **request_options,
                 )
                 status_code = getattr(resp, "status_code", None)
@@ -4805,10 +4821,11 @@ def _call_llm_with_tools(
                     loop_budget.input_sent(payload['messages'])
                 try:
                     if payload.get("stream"):
-                        parsed_response = _parse_stream_tool_response(
-                            resp.text,
-                            strip_think=settings.llm_reasoning_split,
-                        )
+                        with closing(content_lines(resp, idle_seconds=idle_seconds,
+                                                   started=started, metrics=stream_metrics)) as lines:
+                            parsed_response = _parse_stream_tool_response(
+                                lines, strip_think=settings.llm_reasoning_split,
+                            )
                     else:
                         parsed_response = _parse_non_stream_tool_response(
                             resp.json(),
@@ -4825,7 +4842,7 @@ def _call_llm_with_tools(
                         usage=exc.usage,
                         error=exc,
                         generation_params=_tool_call_attempt_generation_params(
-                            generation_params,
+                            attempt_params,
                             error=exc,
                         ),
                     )
@@ -4835,6 +4852,8 @@ def _call_llm_with_tools(
                     if material_budget:
                         material_budget.reconcile(reserved, exc.usage)
                     record_pool_usage(pool_reservation, exc.usage)
+                    raise
+                except (httpx.TimeoutException, httpx.ReadError, httpx.RemoteProtocolError):
                     raise
                 except Exception as exc:  # noqa: BLE001
                     protocol_error = ToolCallProtocolError(
@@ -4852,7 +4871,7 @@ def _call_llm_with_tools(
                         usage={},
                         error=protocol_error,
                         generation_params=_tool_call_attempt_generation_params(
-                            generation_params,
+                            attempt_params,
                             error=protocol_error,
                         ),
                     )
@@ -4867,7 +4886,7 @@ def _call_llm_with_tools(
                     usage=parsed_response.get("usage") or {},
                     error=None,
                     generation_params=_tool_call_attempt_generation_params(
-                        generation_params,
+                        attempt_params,
                         response=parsed_response,
                     ),
                 )
@@ -4893,20 +4912,21 @@ def _call_llm_with_tools(
                     elapsed_ms=int((time.monotonic() - started) * 1000),
                     usage={},
                     error=exc,
-                    generation_params=generation_params,
+                    generation_params=attempt_params,
                 )
                 if loop_budget and not loop_budget.finalizing and loop_budget.remaining() <= loop_budget.reserve_seconds:
                     raise ToolLoopBudgetExceeded("time_cap") from exc
                 if attempt >= attempts - 1:
                     break
-                backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
-                time.sleep(min(backoff, 4.0))
+                if not isinstance(exc, ContentIdleTimeout):
+                    backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
+                    time.sleep(min(backoff, 4.0))
             except ProviderQuotaExhausted as exc:
                 record_chat_completion_attempt(
                     target, logical_call_id=logical_call_id, retry_index=attempt,
                     request_hash_value=req_hash, status_code=exc.status_code,
                     elapsed_ms=int((time.monotonic()-started)*1000), usage={},
-                    error=exc, generation_params=generation_params,
+                    error=exc, generation_params=attempt_params,
                 )
                 raise
             except httpx.HTTPStatusError as exc:
@@ -4928,7 +4948,7 @@ def _call_llm_with_tools(
                     elapsed_ms=int((time.monotonic() - started) * 1000),
                     usage={},
                     error=audit_error,
-                    generation_params=generation_params,
+                    generation_params=attempt_params,
                 )
                 if exc.response.status_code >= 500:
                     last_error = exc
@@ -4938,6 +4958,9 @@ def _call_llm_with_tools(
                     time.sleep(min(backoff, 4.0))
                 else:
                     raise
+            finally:
+                if resp is not None:
+                    resp.close()
 
     raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
 

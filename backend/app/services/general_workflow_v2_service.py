@@ -2135,8 +2135,7 @@ def _v_iteration(validator, node, spec, config, scope) -> dict[str, OutputField]
     if not _types_compatible(items_type, "list<*>"):
         validator.fail("workflow_iteration_input_invalid", f"逐项处理 requires a list, got {items_type}", node_id=node_id, field="items_ref")
     concurrency = config.get("max_concurrency")
-    # table_profile is established by an exact execution hash, not a node label.
-    limit = 60 if getattr(validator, "table_profile", False) else MAX_ITERATION_CONCURRENCY
+    limit = MAX_ITERATION_CONCURRENCY
     if isinstance(concurrency, bool) or not isinstance(concurrency, int) or not 1 <= concurrency <= limit:
         validator.fail(
             "workflow_iteration_body_invalid",

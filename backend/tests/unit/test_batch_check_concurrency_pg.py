@@ -35,11 +35,12 @@ class ConcurrentBatchPG(unittest.TestCase):
     def test_default_and_configuration_are_per_batch_soft_configuration(self):
         with patch.dict('os.environ', {}, clear=True):
             import os
-            self.assertEqual(runtime_concurrency(), 4)
-            os.environ['ENCOUNTER_BATCH_CONCURRENCY'] = '2'
+            self.assertEqual(runtime_concurrency(), 6)
+            os.environ['BATCH_CONCURRENCY'] = '2'
             self.assertEqual(runtime_concurrency(), 2)
-            os.environ['ENCOUNTER_BATCH_CONCURRENCY'] = 'invalid'
-            self.assertEqual(runtime_concurrency(), 4)
+            os.environ['BATCH_CONCURRENCY'] = 'invalid'
+            with self.assertRaises(ValueError):
+                runtime_concurrency()
 
     def test_three_l7_calls_really_overlap_and_export_order_stays_input_order(self):
         self.freeze(count=3)

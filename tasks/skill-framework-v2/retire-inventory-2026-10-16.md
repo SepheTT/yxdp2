@@ -266,3 +266,14 @@
 - 扩展查询 ai_create：product-capabilities.test.ts 仅断言旧注册项不存在；runtime_capability_catalog_policy.json 保留旧目录策略记录（无页面/链接，遵守不改运行时）。
 - `git diff --check` 通过；未启动应用或基础服务，未连远程机器，未做 Git 写操作。未执行浏览器 E2E。
 - 结论：退场改动已完成；前端验收通过。后端完整验收 **NOT READY**，需在可用的隔离 PG/Redis 测试环境重跑并核对扩展检查失败。
+
+
+## 2026-10-18 批量提速第一刀
+
+- 删除：表格的默认并发 3/1、病历独立的 `ENCOUNTER_BATCH_CONCURRENCY` 及默认 4、worker 固定 4 槽；三处统一读取后端 `execution_settings.batch_concurrency()`，环境变量 `BATCH_CONCURRENCY` 默认 6，合法范围 1–8。部署时旧环境变量需改名；不再保留独立覆盖入口。
+- 删除：迭代硬上限 4、表格校验上限 4 和表格特例上限 60；统一硬上限 8。保留流程中显式声明及运行已冻结的并发，避免修改既有执行语义。
+- 删除：工具调用 HTTP 流在完整缓冲后访问 `resp.text` 的读取路径；替换为逐行读取，`LLM_STREAM_CONTENT_IDLE_SECONDS` 默认 20 秒无内容增量即关闭并沿现有有界重试链立即重试，心跳不续期。
+- 保留：非流式调用、工具参数原子校验、额度门禁、重试次数与预算限制、写操作串行约束、两类批量的线程池子运行路径。子运行不占 arq 独立槽位，worker 槽位同步使用共享设置即可。
+- 扩展：空结束原因且已见结束标志的未完成参数 JSON 归入上游截断，沿用小批提交提示；合法参数不受影响。审计沿用 `generation_params_json.stream_timing`，记录 `first_content_ms`（请求开始至首内容增量）与 `max_content_gap_ms`（包括末尾停滞），不新建表。
+
+- 前端同步退场：删除选择表格审核技能时强制覆盖并发为 3 的逻辑，保留后端生成或流程显式声明的值；编辑器上限改读后端目录，删除固定上限 4，同步目录测试快照。
