@@ -140,7 +140,10 @@ mock("@/lib/api", { ...api,
     return result;
   },
   generateAuthoringForm: async (...args: any[]) => { calls.push({ name: "generate", args: clone(args) }); if (generateDelay) await generateDelay(); if (generationFailure) throw generationFailure;
-    const result = { skill_id: "skill-one", version_id: "version-one", editor_url: "/skills/skill-one/edit" };
+    const result = { skill_id: "skill-one", version_id: "version-one", editor_url: "/skills/skill-one/edit",
+      ...(stored.form.mode !== "workflow" && stored.form.processing === "document" ? {
+        document_batch_entry: { skill_id: "sections", version_id: "sections-v1", editor_kind: "workflow", editor_url: "/skill-studio/flow/sections?version=sections-v1" },
+      } : {}) };
     stored.generation = { ...prepared(), apply_result: result }; return result;
   },
   getSkillDetail: async () => { if (professionalReadFailure) throw new Error("unavailable"); return { skill_id: "skill-one", visibility_scope: "user" }; },
@@ -288,12 +291,14 @@ test("restored CRLF is sent unchanged when another field changes", async () => {
   await mount(true); edit("input", "输入"); await click("保存草稿");
   assert.equal(calls.find(call => call.name === "update")!.args[1].form.purpose, original);
 });
-test("all nine scenarios cover seven fields with two to four substantial paragraphs", () => {
-  assert.equal(examples.length, 9);
+test("existing scenarios keep substantial writing examples and document has all seven fields", () => {
+  assert.equal(examples.length, 10);
+  const doc = examples.find(item => item.group === "document")!;
+  for (const { key } of sections) assert.ok(doc.fields[key].length > 0);
   for (const [group, count] of [["material", 3], ["table", 2], ["encounter", 2], ["workflow", 2]] as const) {
     assert.equal(examples.filter(item => item.group === group).length, count);
   }
-  for (const item of examples) for (const { key } of sections) {
+  for (const item of examples.filter(item => item.group !== "document")) for (const { key } of sections) {
     const paragraphs = item.fields[key].split(/\n\s*\n/);
     assert.ok(paragraphs.length >= 2 && paragraphs.length <= 4, `${item.title}/${key}`);
     assert.ok(paragraphs.every(paragraph => paragraph.trim().length >= 30), `${item.title}/${key} has a short paragraph`);
@@ -1318,4 +1323,34 @@ test('display control appears for material checks and encounter, hides for plain
   stored=draft({...emptyForm,processing:'table',checks:'检查一',body:'原正文'});
   stored.preserved_runtime={runtime_mode:'deep_agent',files:[]};await mount(true);
   assert.equal(screen.queryByRole('checkbox',{name:'也逐条列出没问题的项'}),null);
+});
+test("document type card persists, explains bound objects and columns, and supports keyboard", async () => {
+  await mount();
+  fireEvent.click(screen.getByRole("radio", { name: /按文档逐段整理/ })); await settle();
+  assert.ok(screen.getByText(/这里写的栏目就是汇总表栏目/));
+  assert.equal(screen.queryByRole("button", { name: "运行时提供材料" }), null);
+  assert.equal(screen.queryByRole("button", { name: "运行时从外部系统取数" }), null);
+  assert.ok(screen.getByText(/下方选定的所有文档都是被整理对象/));
+  await click("保存草稿");
+  assert.equal(stored.form.mode === "ability" && stored.form.processing, "document");
+  fireEvent.keyDown(screen.getByRole("radio", { name: /按文档逐段整理/ }), { key: "ArrowRight" }); await settle();
+  assert.equal(screen.getByRole("radio", { name: /一份材料/ }).getAttribute("aria-checked"), "true");
+  fireEvent.keyDown(screen.getByRole("radio", { name: /一份材料/ }), { key: "End" }); await settle();
+  assert.equal(screen.getByRole("radio", { name: /按文档逐段整理/ }).getAttribute("aria-checked"), "true");
+});
+test("document entry is displayed and trial uses its exact workflow version and notes", async () => {
+  await generate({ processing: "document", output: "栏目：条目、内容、出处。", basis_file_ids: ["guide"] });
+  assert.ok(screen.getByRole("link", { name: "打开逐段入口" }).getAttribute("href")?.includes("sections"));
+  assert.ok(screen.getByRole("link", { name: "查看单段技能" }));
+  assert.equal(runnerProps.skillId, "sections");
+  assert.equal(runnerProps.skillVersionId, "sections-v1");
+  assert.equal(runnerProps.runtimeMode, "workflow");
+  assert.deepEqual(runnerProps.inputFiles, []);
+  assert.equal(screen.queryByLabelText("输入样例文件"), null);
+  fireEvent.change(screen.getByLabelText("补充说明（可选）"), { target: { value: "保留条目原文" } }); await settle();
+  assert.deepEqual(runnerProps.inputs, { notes: "保留条目原文" });
+  preview = trial({ skill_id: "sections", skill_version_id: "sections-v1", runtime_mode: "workflow" });
+  await click("开始试跑");
+  assert.ok(screen.getByText("实际试跑答案"));
+  assert.equal(calls.some(c => c.name === "update" && c.args[1].preview_run_id === "preview-one"), true);
 });

@@ -80,7 +80,7 @@ class FormExternalOperation(BaseModel):
 
 class AuthoringFormInput(CommonFormInput):
     mode: Literal['ability'] = 'ability'
-    processing: Literal['material', 'table', 'encounter'] = 'material'
+    processing: Literal['material', 'table', 'encounter', 'document'] = 'material'
     record_variant: Literal['general_record_check', 'medication_review'] = 'general_record_check'
     asset_operations: list[FormAssetOperation] = Field(default_factory=list, max_length=256)
     operation: FormExternalOperation | None = None
@@ -232,7 +232,7 @@ class FormDescribeSections(BaseModel):
 
 class FormDescribeOutput(BaseModel):
     """Model suggestion only; section text, coverage and the name limit are host-owned."""
-    processing: Literal['material', 'table', 'encounter']
+    processing: Literal['material', 'table', 'encounter', 'document']
     multi_step: bool
     name: str
     sections: FormDescribeSections = Field(default_factory=FormDescribeSections)

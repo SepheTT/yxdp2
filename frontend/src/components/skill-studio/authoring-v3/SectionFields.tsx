@@ -41,7 +41,11 @@ export function SectionFields({ form, onChange, basis, checks, disabled, stepsSl
           </label></CardTitle>
           <Button size="sm" variant="ghost" onClick={() => setExample(section.key)} aria-label={`${section.title}看例子`}>看例子</Button>
         </div>
-        <p className="text-sm leading-6 text-muted-foreground">{section.hint}</p>
+        <p className="text-sm leading-6 text-muted-foreground">{form.processing === "document" && section.key === "output"
+          ? "这里写的栏目就是汇总表栏目，请明确写成“栏目：条目、内容、出处”。取不到栏目时会提示补充。"
+          : form.processing === "document" && section.key === "basis"
+            ? "下方选定的所有文档都是被整理对象，运行时无需上传；将自动切段、逐段整理，再汇总导出。"
+            : section.hint}</p>
       </CardHeader>
       <CardContent className={section.key === "checks" && form.processing === "table" ? "grid min-w-0 gap-4 xl:grid-cols-2" : "space-y-3"}>
         <AnnotatedField field={section.key} title={section.title} required={section.required} disabled={disabled} value={form[section.key]}
@@ -70,7 +74,7 @@ export function SectionFields({ form, onChange, basis, checks, disabled, stepsSl
         <DialogHeader><DialogTitle>看例子 · {sections.find(s => s.key === example)?.title}</DialogTitle>
           <DialogDescription>{exampleNotice}</DialogDescription></DialogHeader>
         {example && <Tabs defaultValue={defaultExampleGroup(form)} className="min-w-0">
-          <TabsList aria-label="例子处理类型" className="grid h-auto w-full grid-cols-4">{exampleGroups.map(group =>
+          <TabsList aria-label="例子处理类型" className="grid h-auto w-full grid-cols-5">{exampleGroups.map(group =>
             <TabsTrigger className="whitespace-normal px-2" key={group.key} value={group.key}>{group.title}</TabsTrigger>)}</TabsList>
           {exampleGroups.map(group => {
             const items = examples.filter(item => item.group === group.key);

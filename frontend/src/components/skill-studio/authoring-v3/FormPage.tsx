@@ -119,7 +119,9 @@ function FormEntryPage() {
     setDescribing(false);
   }
   const workflowHref = `/skill-studio/create?${new URLSearchParams({ mode: "workflow", ...(returnTo !== "/skill-studio" ? { return_to: returnTo } : {}) })}`;
-  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "body" | "show_normal_items">>) { state.change({ ...formRef.current, ...next }); }
+  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "body" | "show_normal_items">>) {
+    state.change({ ...formRef.current, ...next, ...(next.processing === "document" ? { operation: undefined } : {}) });
+  }
   async function upload(list: FileList | null) {
     if (!list?.length) return;
     setUploading(true); setUploadError(null);
@@ -245,15 +247,15 @@ function FormEntryPage() {
       </div>}
       {!workflow && !preserved && <Card><CardHeader><CardTitle className="text-base">处理什么</CardTitle><p className="text-sm text-muted-foreground">先选这次工作面对的材料，原文由你填写。</p></CardHeader>
         <CardContent className="space-y-4">
-          <div role="radiogroup" aria-label="处理什么" className="grid min-w-0 gap-3 md:grid-cols-3">
+          <div role="radiogroup" aria-label="处理什么" className="grid min-w-0 gap-3 md:grid-cols-4">
             {processingOptions.map((option, index) => <Button key={option.key} role="radio" aria-checked={(form.processing || "material") === option.key}
               disabled={disabled} variant="outline" className={`h-auto min-w-0 items-start justify-start whitespace-normal p-4 text-left ${form.processing === option.key ? "border-primary bg-secondary" : ""}`}
               tabIndex={(form.processing || "material") === option.key ? 0 : -1}
               onKeyDown={event => {
                 if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
                 event.preventDefault();
-                const next = event.key === "Home" ? 0 : event.key === "End" ? 2
-                  : (index + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? 2 : 1)) % 3;
+                const next = event.key === "Home" ? 0 : event.key === "End" ? processingOptions.length - 1
+                  : (index + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? processingOptions.length - 1 : 1)) % processingOptions.length;
                 update({ processing: processingOptions[next].key });
                 event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
               }}
@@ -267,13 +269,13 @@ function FormEntryPage() {
                 <SelectItem value="general_record_check">病历逐项检查</SelectItem><SelectItem value="medication_review">用药点评报告</SelectItem>
               </SelectContent></Select>
           </div>}
-          <ExternalOperationSource form={form} disabled={disabled || busy} onChange={operation => {
+          {form.processing === "document" ? <p className="text-sm">资料从哪来：使用下方依据资料中选定的文档，运行时只补充说明。</p> : <ExternalOperationSource form={form} disabled={disabled || busy} onChange={operation => {
             const { operation: previous, ...rest } = form;
             state.change(operation ? { ...rest, operation } : rest);
-          }} />
+          }} />}
         </CardContent>
       </Card>}
-      {!workflow && !preserved && !form.basis.trim() && !form.basis_file_ids.length && !form.checks.trim() && !form.assets.length && (dirty || !prepared?.notices?.includes(noBasisNotice)) &&
+      {!workflow && !preserved && form.processing !== "document" && !form.basis.trim() && !form.basis_file_ids.length && !form.checks.trim() && !form.assets.length && (dirty || !prepared?.notices?.includes(noBasisNotice)) &&
         <p role="note" className="rounded-md border p-4 text-sm text-muted-foreground">{noBasisNotice}</p>}
       <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-4">

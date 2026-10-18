@@ -1588,14 +1588,8 @@ def execute_general_workflow_v2(
         result['evidence_floor_active'] = True
         result['output_object']['evidence_floor'] = floor
     if document_active:
-        table=result['output_object']['table']
-        from app.services.common_result_exit_service import inherit_floors
-        inherit_floors(result,[table['evidence_floor']])
-        result['trace']['evidence_floor']['needs_manual'] |= table['evidence_floor']['needs_manual']
-        result['output_object']=table
-        result['output']=json.dumps(table,ensure_ascii=False)
-        from app.services.document_section_organize import qualify_parent
-        qualify_parent(result,table)
+        from app.services.document_section_organize import finalize_parent
+        finalize_parent(result, result['output_object']['table'])
     if user_table_active:
         result["table_review_active"] = True
         reports = result["output_object"]["reports"]

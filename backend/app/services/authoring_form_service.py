@@ -323,8 +323,9 @@ def _attach_preview(conn, current, *, form, run_id, user_id, expected_revision):
     generation = _generation(current, current['revision'])
     applied = _result(conn, generation, user_id=user_id, is_admin=False) if generation else None
     run = fetch_one(conn, "SELECT * FROM general_runs WHERE run_id=%s AND user_id=%s AND run_purpose='studio_eval'", (run_id, user_id))
-    if (not applied or not run or str(run['skill_id']) != applied['skill_id']
-            or str(run['skill_version_id']) != applied['version_id']):
+    trial_target = ((applied or {}).get('document_batch_entry') or applied) if form.processing == 'document' else applied
+    if (not trial_target or not run or str(run['skill_id']) != trial_target['skill_id']
+            or str(run['skill_version_id']) != trial_target['version_id']):
         raise AuthoringFormError('form_preview_mismatch', 422)
     _, error = bound_run_read_access(conn, run_id, user_id)
     if error:
