@@ -30,6 +30,7 @@ REMOVED_CODE_KEYS = frozenset({
     ('repo_packages', 'medication_order_safety_v0'),
     ('repo_packages', 'ppi_table_batch_v1'),
     ('policy_references', 'admin_ui_member_read_api'),
+    ('frontend_navigation', 'agent_admin.ai_create'),  # 2026-10-18: conversational authoring retired; form is the only entry
     ('frontend_navigation', 'agent_admin.eval'), ('frontend_navigation', 'agent_admin.eval_benchmark'),
     ('frontend_navigation', 'agent_admin.eval_iteration'), ('frontend_navigation', 'agent_admin.package_detail'),
     ('frontend_navigation', 'agent_admin.packages'), ('frontend_navigation', 'agent_admin.sandbox'),
