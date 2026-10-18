@@ -13,6 +13,7 @@ from psycopg import Error as PGError
 
 from app.core.database import execute, fetch_one, dumps_json, loads_json, utc_now_iso
 from app.schemas.skill_runs import ENCOUNTER_BATCH_MAX
+from app.core.execution_settings import batch_concurrency
 from app.services import workflow_v2_iteration_store as store
 from app.services import encounter_skill_run_launch as launch
 from app.services.general_workflow_v2_executors import NodeFailure
@@ -256,16 +257,6 @@ def wait_child(conn, ctx, child_id, future=None):
                     raise RunCancelled()
                 raise NodeFailure('workflow_batch_child_still_running', '子检查已请求停止，尚未确认终止；请稍后继续核对')
         time.sleep(0.05)
-
-
-def batch_concurrency():
-    """Per-batch runtime tuning, independent of the generic V2 graph hash."""
-    import os
-    try:
-        return max(1, int(os.environ.get('ENCOUNTER_BATCH_CONCURRENCY', '4')))
-    except ValueError:
-        logger.warning('invalid ENCOUNTER_BATCH_CONCURRENCY; using 4')
-        return 4
 
 
 def prepare_item(conn, ctx, item):

@@ -144,7 +144,7 @@ class TestSafeCatalog(unittest.TestCase):
                 "max_edges": 40,
                 "max_iteration_body_nodes": 10,
                 "max_iteration_items": 50,
-                "max_iteration_concurrency": 4,
+                "max_iteration_concurrency": 8,
                 "max_node_executions": 500,
                 "max_value_path_depth": 8,
                 "max_run_seconds": 600,

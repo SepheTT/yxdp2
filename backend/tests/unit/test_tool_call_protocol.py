@@ -309,7 +309,8 @@ class TestToolCallProtocolAudit(unittest.TestCase):
             {"choices": [], "usage": {"prompt_tokens": 11, "completion_tokens": 5}},
         )
         client = MagicMock()
-        client.post.return_value = response
+        response.iter_lines.return_value = iter(response.text.splitlines())
+        client.send.return_value = response
         client_context = MagicMock()
         client_context.__enter__.return_value = client
         client_context.__exit__.return_value = False

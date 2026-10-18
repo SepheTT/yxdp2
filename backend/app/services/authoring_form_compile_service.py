@@ -34,6 +34,9 @@ RULES = {
     'form_catalog_unavailable': ('暂时无法核对，请稍后重试。', 'runtime_capability_catalog_service.build_runtime_capability_catalog'),
     'form_email_unavailable': ('平台当前没有可用的邮件发送操作；请改成结果下载后人工发送，或由管理员接入后再核对。', 'authoring_form_compile_service.operation_requirements'),
     'form_his_unavailable': ('当前没有可用的所需院内取数操作；请上传所需材料，或由管理员接入后再核对。', 'authoring_form_compile_service.operation_requirements'),
+    'form_document_columns_required': ('请在输出要求中明确写出汇总表栏目，例如：栏目：条目、内容、出处。', 'document_section_organize.columns_from_text'),
+    'form_document_basis_required': ('请在依据资料中选择要逐段整理的文档；运行时不上传整理对象。', 'authoring_form_compile_service.deterministic_form_checks'),
+    'form_document_operation_unsupported': ('按文档逐段整理使用下方绑定的文档，请取消外部取数选择。', 'authoring_form_assembler.form_choices'),
     'form_table_checks_required': ('请先整理并核对逐项检查清单。', 'skill_brief.scoped_table_checks'),
     'form_required_field': ('请填写用途、输入、输出，并确认能力名称。', 'authoring_form_compile_service.prepare_form'),
     'form_contract_unavailable': ('当前选择不满足现有输入或结果合同，请调整选择后重新核对。', 'skill_brief.make_brief'),
@@ -283,6 +286,12 @@ def _existing(conn, generation, *, user_id, is_admin):
 def _result(conn, generation, *, user_id, is_admin):
     # Always read the formal PG version, including after a lost response/Redis TTL.
     result = _existing(conn, generation, user_id=user_id, is_admin=is_admin)
+    if result and generation.get('source_form', {}).get('processing') == 'document':
+        from app.core.database import loads_json
+        row = fetch_one(conn, 'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s', (result['version_id'],))
+        entry = loads_json((row or {}).get('authoring_meta_json'), {}).get('document_batch_intent', {}).get('entry')
+        if entry:
+            result = {**result, 'document_batch_entry': entry}
     mode = generation.get('source_form', {}).get('mode', 'ability')
     return {**result, 'notices': list(generation.get('notices') or []), **apply_owner._editor_contract('workflow' if mode == 'workflow' else 'skill',
         result['skill_id'], result['version_id'], 'general_workflow_v2' if mode == 'workflow' else '', is_admin=is_admin)} if result else None
@@ -305,14 +314,24 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
         missing.append('name')
     if missing:
         errors.append(issue('form_required_field', missing))
-    if form.operation and not any(all(op[k] == v for k, v in form.operation.model_dump().items())
+    if form.operation and form.processing != 'document' and not any(all(op[k] == v for k, v in form.operation.model_dump().items())
                                   for op in options_from_catalog(catalog)['operations']):
         errors.append(issue('form_operation_unavailable', ['operation']))
+    if form.processing == 'document':
+        from app.services.document_section_organize import columns_from_text
+        try:
+            columns_from_text(form.output)
+        except ValueError:
+            errors.append(issue('form_document_columns_required', ['output']))
+        if not resources:
+            errors.append(issue('form_document_basis_required', ['basis']))
+        if form.operation:
+            errors.append(issue('form_document_operation_unsupported', ['input']))
     brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources)
     if brief['platform_gaps']:
         errors.append(issue('form_contract_unavailable', ['processing']))
     operation_errors, notices = operation_requirements(form, catalog)
-    if not form.basis.strip() and not form.basis_file_ids and not form.checks.strip() and not form.assets:
+    if form.processing != 'document' and not form.basis.strip() and not form.basis_file_ids and not form.checks.strip() and not form.assets:
         notices.append(NO_BASIS_NOTICE)
     errors += operation_errors
     candidate = None
@@ -439,7 +458,8 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         checks_status=status, checks_error=checks_error, issues=errors, notices=notices + [NOTICE],
         external_assets=external, candidate=candidate,
         preview=dict(body=form.body, skill_md=_preserved_prompt(candidate) if candidate else form.body, bundle_files=bundle) if preserved
-        else dict(body=assemble_body(form), skill_md=serialize_form_skill_md(form.name, assemble_body(form)), bundle_files=bundle),
+        else dict(body=assemble_body(form), skill_md=serialize_form_skill_md(form.name,
+            candidate['skill_spec']['system_prompt'] if form.processing == 'document' and candidate else assemble_body(form)), bundle_files=bundle),
         checks_review_hash=digest(dict(raw=form.checks, checks=checks, status=status)))
     generation['prepared_hash'] = digest({k: generation.get(k) for k in ('source_hash', 'assembler_version', 'catalog_revision',
         'checks_review_hash', 'candidate', 'external_assets', 'issues', 'bundle_assets')})
@@ -527,6 +547,9 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     else:
         source.update(processing=form.processing, choices=form_choices(form), route=g['route'],
                       source_text=assemble_body(form), table_checks=g['checks'])
+        if form.processing == 'document':
+            from app.services.document_section_organize import columns_from_text
+            source['declared_columns'] = columns_from_text(form.output)
     # CAS the saved revision before entering the formal session. No model/lease is held in PG.
     row = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s AND owner_user_id=%s FOR UPDATE', (form_draft_id, user_id))
     if row['revision'] != expected_revision or row['state'] == 'archived' or _generation(row, expected_revision)['prepared_hash'] != prepared_hash:
@@ -575,6 +598,13 @@ def _apply_generation(conn, *, form_draft_id, g, source, candidate, resources, u
     result = dict(applied['apply_result'])
     result['notices'] = list(g.get('notices') or [])
     result['version_id'] = result.pop('skill_version_id')
+    if source.get('processing') == 'document':
+        # Session acknowledgement carries only the single skill identity.
+        # Read the entry from the persisted exact version.
+        projected = _result(conn, g, user_id=user_id, is_admin=is_admin)
+        if not projected or not projected.get('document_batch_entry'):
+            raise forms.AuthoringFormError('form_document_entry_missing', 409)
+        result = projected
     g['failed'] = False
     g['apply_result'] = result
     _persist(conn, form_draft_id=form_draft_id, user_id=user_id, generation=g, state='applied')
