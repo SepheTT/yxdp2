@@ -1295,3 +1295,27 @@ test("preserved runtime hides external source controls", async () => {
   assert.equal(screen.queryByText("资料从哪来"), null);
   assert.equal(screen.queryByRole("button", { name: "运行时从外部系统取数" }), null);
 });
+
+
+test('check-result display checkbox is visible, saved and omitted when unchecked', async () => {
+  stored = draft({...emptyForm, processing:'table', purpose:'检查', input:'表格', checks:'核对', output:'报告'});
+  await mount(true);
+  const checkbox=screen.getByRole('checkbox',{name:'也逐条列出没问题的项'}) as HTMLInputElement;
+  assert.equal(checkbox.checked,false);
+  assert.ok(screen.getByText('结果只列有问题、需人工和没查成的；没问题的只计数'));
+  fireEvent.click(checkbox);await settle();await click('保存草稿');
+  assert.equal((stored.form as AbilityAuthoringFormInput).show_normal_items,true);
+  fireEvent.click(screen.getByRole('checkbox',{name:'也逐条列出没问题的项'}));await settle();await click('保存草稿');
+  assert.equal('show_normal_items' in stored.form,false);
+});
+test('display control appears for material checks and encounter, hides for plain prose and preserved runtime', async () => {
+  for(const fields of [{processing:'encounter'}, {processing:'material',checks:'检查一'}]) {
+    stored=draft({...emptyForm,...fields} as AbilityAuthoringFormInput);await mount(true);
+    assert.ok(screen.getByRole('checkbox',{name:'也逐条列出没问题的项'}));cleanup();
+  }
+  stored=draft({...emptyForm,processing:'material',checks:''});await mount(true);
+  assert.equal(screen.queryByRole('checkbox',{name:'也逐条列出没问题的项'}),null);cleanup();
+  stored=draft({...emptyForm,processing:'table',checks:'检查一',body:'原正文'});
+  stored.preserved_runtime={runtime_mode:'deep_agent',files:[]};await mount(true);
+  assert.equal(screen.queryByRole('checkbox',{name:'也逐条列出没问题的项'}),null);
+});

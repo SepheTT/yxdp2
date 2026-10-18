@@ -89,6 +89,16 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
             from app.services.check_items_contract import table_declaration
             contract = table_declaration(checks, description=form.output.strip() or '逐项检查结果')
         spec['output_schema'] = _output_schema(dict(input_schema=spec['input_schema'], output_schema=dict(result_contract=contract)))
+    from app.services.result_display import normalize_display, is_check_contract
+    contract = spec['output_schema']['result_contract']
+    # Explicit check instructions on material prose also opt into the presentation policy.
+    if form.checks.strip() and not is_check_contract(contract):
+        contract['display'] = {}
+    if is_check_contract(contract):
+        normalize_display(contract)
+        if form.show_normal_items:
+            contract['display']['counts'].remove('no_concern')
+            contract['display']['shown'].append('no_concern')
     if form.processing == 'table':
         if authoring_enabled():
             spec['check_runner'] = {'version': 1}

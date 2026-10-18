@@ -4189,6 +4189,10 @@ def run_tool_runtime_agent(
                 prompt,
                 dispatch_ctx.capability_decision_state.frozen_target,
             )
+            from app.services.result_display import display_instruction, display_from_version, is_check_contract
+            result_schema = _load_version_meta_object(version_meta, "output_schema") or {}
+            if is_check_contract(result_schema.get('result_contract') or {}) and (not patient_report_bound or record_skill_loop):
+                prompt += display_instruction(display_from_version(version_meta))
             if patient_report_bound and not record_skill_loop:
                 from app.services.patient_record_result_contract import report_prompt
 
@@ -6645,6 +6649,11 @@ def run_tool_runtime_agent(
         result['patient_record_report_active']=True
     if patient_report is not None:
         result["output_object"] = patient_report["output_object"]
+        if result["output_object"].get('schema_version') != 'check_items/v1':
+            from app.services.result_display import display_from_version
+            from app.services.patient_record_result_contract import render_report
+            result["output_object"]["display"] = display_from_version(version_meta)
+            result['output'] = render_report(result['output_object'])
         result["patient_record_report_active"] = True
         result["trace"]["patient_record_report"] = patient_report["audit"]
         from app.services.material_blocks.supplements import PRIVATE_KEY

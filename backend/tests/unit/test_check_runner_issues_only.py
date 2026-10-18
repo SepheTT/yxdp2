@@ -254,6 +254,8 @@ class IssuesContractReportTests(unittest.TestCase):
             self.assertNotIn('检查一', saved, 'a clear-only check must not leave an empty export column')
             self.assertIn('其余 1 项未见问题', saved)
         value['result_scope'] = 'all'
+        self.assertEqual(len(report.visible_cells(value)), 2)  # Execution scope no longer controls display.
+        value['display'] = {'shown':['issue','manual_required','not_checked','no_concern'], 'counts':['not_applicable','out_of_scope']}
         self.assertEqual(len(report.visible_cells(value)), 3)
         self.assertIn('不应出现在', report.chat_text(value))
         value.pop('result_scope')

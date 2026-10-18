@@ -100,6 +100,7 @@ class SummaryExportTests(unittest.TestCase):
         from app.services.table_review_export_service import workbook_bytes
         from app.services.check_runner.tools import REGISTRY
         value = sample()
+        value['display'] = {'shown':['issue','manual_required','not_checked','no_concern'], 'counts':['not_applicable','out_of_scope']}
         value['pairs'] = [dict(pair_id='p1', check_id='c1', unit_a='u1', unit_b='u2',
             status='hit', status_label='命中', level='Major', level_label='严重',
             mechanism='机制原文', source='资料集一 · 许可一 · v1')]

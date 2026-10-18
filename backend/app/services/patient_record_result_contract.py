@@ -92,7 +92,9 @@ def normalize_result_contract(input_schema, output_schema):
         from app.services.check_items_contract import validate_declaration
         validate_declaration(current)
         return False
-    contract = {'kind': REPORT_CONTRACT_KIND, 'description': '系统规定的病历报告格式', 'required_keys': []}
+    from app.services.result_display import display_for
+    contract = {'kind': REPORT_CONTRACT_KIND, 'description': '系统规定的病历报告格式', 'required_keys': [],
+                'display': display_for(current)}
     changed = output_schema.get('result_contract') != contract
     output_schema['result_contract'] = contract
     return changed
@@ -599,23 +601,20 @@ def render_report(report):
         lines.append('台账不适用（N/A）')
     for entry in report.get('ledger_missing_entries', []):
         lines.append(f"【缺失台账】{entry['name']}（{entry['entry_id']}）")
-    for row in report.get('ledger', []):
-        if row['verdict'] in ('not_applicable', 'class_confirmation_required'): continue
-        verdict = {'no_concern': '未见可疑', 'not_checked': '未检查', 'partial_checked': '部分检查'}.get(row['verdict'], '见问题 ' + row['verdict'][6:])
+    from app.services.result_display import partition_items
+    shown, counts = partition_items(report.get('ledger', []), report.get('display'))
+    lines.append(' · '.join(f'{k} {v} 项' for k,v in counts.items()))
+    if report.get('ledger') and counts.get('no_concern') == len(report['ledger']) and not report.get('ledger_missing_entries'):
+        lines.append(f'未发现问题（共 {len(report["ledger"])} 项）')
+    for row in shown:
+        verdict = {'no_concern': '未见可疑', 'not_checked': '没查成', 'partial_checked': '部分检查，需人工核对',
+                   'class_confirmation_required': '需人工确认', 'not_applicable': '不适用'}.get(row['verdict'], row['verdict'])
         lines.append(f"{row['name']}：{verdict}；{row['reason']}")
         for key, dimension in row.get('dimensions', {}).items():
-            state = {'checked': '已检查，未见可疑', 'not_checked': '未检查',
-                     'not_applicable': '不适用'}.get(dimension['verdict'], '见问题 ' + dimension['verdict'][6:])
+            if dimension['verdict'] in ('checked', 'not_applicable'):
+                continue
+            state = {'not_checked': '没查成'}.get(dimension['verdict'], dimension['verdict'])
             lines.append(f"{MEDICATION_CHECKS[key]}：{state}；{dimension['reason']}")
-    exempt = [row for row in report.get('ledger', []) if row['verdict'] == 'not_applicable']
-    if exempt:
-        # Counted with names only; each row's category and reason stay in the ledger.
-        lines.append(f'不适用（溶媒/造影剂等）{len(exempt)} 项：' + '、'.join(row['name'] for row in exempt))
-    pending = [row for row in report.get('ledger', []) if row['verdict'] == 'class_confirmation_required']
-    if pending:
-        lines.append(f'需人工确认药物类别（{len(pending)} 项，不计未检查）')
-        for row in pending:
-            lines.append(f"{row['name']}：需人工确认药物类别；{row['reason']}")
     for gap in report['gaps']:
         lines.append('信息缺口：' + gap.get('detail', gap['code']))
     return '\n\n'.join(lines)

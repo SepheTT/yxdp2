@@ -96,7 +96,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
 
 
 
-      <EvidenceFloorPanel value={analysis.evidence_floor} />
+      {!runnerReport && !patientReport && <EvidenceFloorPanel value={analysis.evidence_floor} />}
 
       <AnswerSourcesWithPreview
         grounding={detail.knowledge_grounding}

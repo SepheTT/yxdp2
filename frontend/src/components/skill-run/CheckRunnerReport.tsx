@@ -1,4 +1,5 @@
 "use client";
+import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
 
 import {useState} from 'react';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
@@ -6,7 +7,6 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {Button} from '@/components/ui/button';
 import {KnowledgeSourcePreviewDialog} from '@/components/knowledge-sources/KnowledgeSourcePreviewDialog';
 import {skillRunKnowledgeSourceOwner} from '@/lib/knowledge-source-preview';
-import {visibleCheckCells} from '@/lib/run-skill-artifacts';
 
 type Unit = {unit_id: string; text: string; scope_ids: string[]; status: string; reason_label: string; reason: string;
   source: {file_id?: string; file_hash?: string; sheet?: string; row?: number; item_index?: number; quote?: string}};
@@ -23,6 +23,7 @@ export type BasisGap = {module_label: string; unit_id: string; reason_code: stri
 export type CheckRunnerReportValue = {
   schema_version: 'check_runner/v1'; kind: 'object';
   result_scope?: 'issues' | 'all';
+  display?: ResultDisplay;
   binding: {run_id: string; table_ref: {file_id: string; file_hash: string; sheet: string; row_indices: number[]}};
   group: {label: string}; checks: {check_id: string; label: string}[]; units: Unit[]; cells: Cell[];
   basis: {basis_id: string; title: string; text: string; source_ref: string; page_no?: number | null; locator: {provider?: string}}[];
@@ -45,9 +46,8 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
   const [selected,setSelected]=useState<string | null>(null);
   const checks=Object.fromEntries(report.checks.map(c=>[c.check_id,c.label]));
   const units=Object.fromEntries(report.units.map(u=>[u.unit_id,u]));
-  const issuesOnly = report.result_scope === 'issues';
-  const cells = visibleCheckCells(report);
-  const cleared = report.cells.length - cells.length;
+  const {shown: cells, counts} = resultVisibility(report.cells, report.display);
+  const notice = report.completion.technical_incomplete && !counts.not_checked ? "" : resultVisibilityNotice(counts, report.cells.length);
   function gaps(cell: Cell) {
     return (report.basis_gap_details || []).filter(g=>g.unit_id===cell.target_id || cell.unit_ids.includes(g.unit_id)
       || !units[cell.target_id]);
@@ -71,7 +71,8 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
     </details>;
   }
   return <div className="space-y-4" data-testid="check-runner-report">
-    {issuesOnly && <p>其余 {cleared} 项未见问题</p>}
+    {notice && <p role="status">{notice}</p>}
+    <p>未见问题 {counts.no_concern || 0} 项 · 不适用/范围外 {(counts.not_applicable || 0) + (counts.out_of_scope || 0)} 项</p>
     {report.completion.technical_incomplete && <p role="status">部分检查未完成，请核对核查清单。</p>}
     {report.completion.item_split && <details><summary>条目识别详情</summary>
       <p>从「{report.completion.item_split.column}」识别出 {report.completion.item_split.accepted} 条，丢弃 {report.completion.item_split.discarded} 条。</p>
@@ -87,7 +88,6 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
           {cell.gap_label && <p>缺口：{cell.gap_label}</p>}{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}
           {sources(cell)}{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}
         </article>)}
-        {!issuesOnly && report.units.map(u=><p key={u.unit_id}>{sourceMatches(report,u,frozenRefs) ? u.text : '条目出处待核对'} · {u.status==='pending' ? '没判出来' : u.scope_ids.length ? '纳入检查' : '作参考'} · {u.reason_label}：{u.reason}</p>)}
       </TabsContent>
       <TabsContent value="checklist"><Table>
         <TableHeader><TableRow>{['检查项','条目','结论','说明与缺口','出处'].map(label=><TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>

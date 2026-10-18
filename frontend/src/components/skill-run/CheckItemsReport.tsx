@@ -1,4 +1,5 @@
 "use client";
+import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
 
 import {citationLocationLabel} from '@/lib/patient-record-location';
 import { ReportSources } from './ReportSources';
@@ -18,6 +19,7 @@ export type CheckItem = {
   gap_reasons: string[]; review_reasons?: string[]; rejected_citations?: { code: string }[]; clinical_review_status: string;
 };
 export type CheckItemsReportValue = {
+  display?: ResultDisplay;
   schema_version: 'check_items/v1'; record_reading_contract?: 'bound_document_items_v1';
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
   coverage_snapshot?: {local_rule_snapshot?: unknown};
@@ -52,7 +54,9 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
   const priority = (item: CheckItem) => item.conclusion_code === 'issue' ? 0
     : item.conclusion_code === 'manual_required' || item.completion_state === 'manual_required' ? 1
     : item.conclusion_code === 'not_checked' || item.completion_state === 'not_checked' ? 2 : 3;
-  const visibleItems = report.items.filter(item => priority(item) < 3).sort((a, b) => priority(a) - priority(b));
+  const {shown, counts} = resultVisibility(report.items, report.display);
+  const visibleItems = shown.sort((a, b) => priority(a) - priority(b));
+  const notice = inProgress ? "" : resultVisibilityNotice(counts, report.items.length);
   const table = report.table_review_contract === 'frozen_table_items_v1';
   const local = Boolean(report.coverage_snapshot?.local_rule_snapshot) || report.items.some(i=>i.basis_status.local_rule_original !== undefined);
   return <div className="space-y-4" data-testid="patient-record-report">
@@ -65,11 +69,11 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
     {table && <p>总体结论：{report.overall_verdict}</p>}
     <p>临床：待药师审核</p>
     {showDiagnostics && <p>检查{({ complete:'已完成',partial:'部分完成',not_completed:'未完成' }[c.status] || c.status)} · 已交代 {c.addressed_pairs}/{c.expected_pairs} 组合 · 已核对 {c.resolved_pairs} 组合 · 模型提交 {c.model_submitted_pairs} · 宿主补缺 {c.host_missing_pairs}</p>}
-    <p>{Object.entries(labels).map(([code,label])=>`${label} ${c.counts[code] || 0} 项`).join(' · ')}</p>
+    <p>{Object.entries(labels).map(([code,label])=>`${label} ${counts[code] || 0} 项`).join(' · ')}</p>
     <ReportNotes notes={c.stop_reason ? [`停止原因：${({input_cap:'单次输入已达到模型的有效容量',cumulative_input_cap:'本次累计输入额度已用完',time_cap:'本次检查时间已用完'} as Record<string,string>)[c.stop_reason] || '本次已停止，请查看逐项未完成原因'}`] : []} />
     <section className="space-y-3" aria-label="逐项检查结果">
       {!report.items.length && <p>无对象</p>}
-      {report.items.length > 0 && !visibleItems.length && <p>无需要展开的问题、人工核对或未完成项目</p>}
+      {notice && <p role="status">{notice}</p>}
       {visibleItems.map(item=><article key={`${item.object_id}:${item.check_id}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
         <h3 className="font-medium">{item.object_name} · {item.check_label} · {labels[item.conclusion_code]}</h3>
         {item.completion_state && <p>完成状态：{{done:'已完成',manual_required:'需人工',not_checked:'未检查'}[item.completion_state]}</p>}
@@ -80,12 +84,12 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
         <p>{table ? '表格对象依据' : '病历对象依据'}：{basisLabel(item.basis_status.object_original)} · 规范资料依据：{basisLabel(item.basis_status.reference_original)}{local && <> · 本院规则依据：{basisLabel(item.basis_status.local_rule_original || 'not_required')}</>}</p>
         {item.gap_reasons.length>0 && <p>缺口：{(item.review_reasons || item.gap_reasons).join('；')}</p>}
         {item.rejected_citations?.map((r,i)=><p key={i}>引用未接受：{r.code}</p>)}
-        {item.basis.map((b,i)=><div key={`${b.source_ref}:${i}`}>
+         <details><summary>查看出处</summary>{item.basis.map((b,i)=><div key={`${b.source_ref}:${i}`}>
           <p>{b.role==='local_rule_original' ? '本院规则原文' : local ? (b.role==='object_original' ? '对象原文' : '指南·说明书原文') : b.role==='object_original'?(table ? '表格对象原文' : '病历对象原文'):'规范资料原文'} · {b.document_name} · {b.role==='local_rule_original' ? `${b.rule_id} · 技能版本 ${b.skill_version_id}` : table && b.role==='object_original' ? `第${b.row}行` : citationLocationLabel(b)}</p>
           <blockquote className="whitespace-pre-wrap">{b.quote}</blockquote>
           {b.channel?.startsWith('supplement') ? <Supplement source={b} /> : b.role==='object_original' && !table && report.encounter_ref ?
             <ReportSources sources={[{...b,excerpt:b.quote}]} encounterRef={report.encounter_ref} /> : null}
-        </div>)}
+        </div>)}</details>
       </article>)}
     </section>
   </div>;

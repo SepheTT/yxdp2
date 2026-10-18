@@ -80,7 +80,7 @@ export function RecordRunResults({ encounterId }: { encounterId: string }) {
             <span>{getSkillRunStatusMeta(run.status).label}{run.report_status === "partial" ? " · 部分结果" : ""}</span>
             <time dateTime={run.created_at}>{localTime(run.created_at)}</time>
             <a className="text-primary underline" href={`/skill-runs/${encodeURIComponent(run.run_id)}`}>查看结果</a></div>
-          <p>病历引用：{recordReportStatus(run.record_evidence_status)} · 依据：{recordReportStatus(run.basis_status)} · 临床：待药师审核</p>
+          <p>病历引用：{recordReportStatus(run.record_evidence_status)} · 依据：{recordReportStatus(run.basis_status)} · 问题：{run.issue_count == null ? "尚未形成结果" : `${run.issue_count} 项`}</p>
         </li>)}
       </ol>}
     <div className="flex items-center gap-3">

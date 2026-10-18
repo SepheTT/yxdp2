@@ -27,7 +27,7 @@ def binding_for(*, run_id, version_id, obj):
 
 
 def object_report(*, binding, group, units, scopes, checks, decisions, cells, pairs,
-                  basis, basis_gaps, ddi_package, supplement_stats=None, item_split=None, result_scope='issues'):
+                  basis, basis_gaps, ddi_package, supplement_stats=None, item_split=None, result_scope='issues', display=None):
     by_unit = {d.unit_id: d for d in decisions}
     unit_ids, basis_ids, pair_ids = ({u.unit_id for u in units}, {b.basis_id for b in basis},
                                     {p.pair_id for p in pairs if p.status == 'hit'})
@@ -48,7 +48,8 @@ def object_report(*, binding, group, units, scopes, checks, decisions, cells, pa
         row.update(target_label=targets[cell.target_id], code_label=LABELS[cell.code],
                    gap_label=GAP_LABELS[cell.gap] if cell.gap else '')
         rendered_cells.append(row)
-    return dict(schema_version='check_runner/v1', kind='object', result_scope=result_scope, binding=deepcopy(binding),
+    from app.services.result_display import display_for
+    return dict(schema_version='check_runner/v1', kind='object', result_scope=result_scope, display=display_for({'display':display}), binding=deepcopy(binding),
         group=dict(group_id=group.group_id, label=group.label, **({'context': group.context} if group.context else {})),
         units=[dict(unit_id=u.unit_id, text=u.text, source=deepcopy(u.source),
                     **{k: deepcopy(getattr(by_unit[u.unit_id], k)) for k in
@@ -87,14 +88,10 @@ def source_matches(value, unit, frozen_refs=None):
                 for r in frozen_refs.values())))
 
 
-# Issues-only reports still show cells that were not checked: an unfinished check is not a clear one.
-VISIBLE_IN_ISSUES = ('issue', 'manual_required', 'not_checked')
-
-
 def visible_cells(value):
     cells = value.get('cells') or []
-    return ([c for c in cells if c['code'] in VISIBLE_IN_ISSUES]
-            if value.get('result_scope') == 'issues' else cells)
+    from app.services.result_display import partition_items
+    return partition_items(cells, value.get('display'))[0]
 
 
 def clear_count(value):
@@ -154,7 +151,9 @@ def table_summary(projection):
             missing += is_technical
             manual += cell['code'] == 'manual_required' and not is_technical
             unresolved += cell.get('gap') == 'source_unresolved'
-            if value.get('result_scope') == 'issues' and cell['code'] not in VISIBLE_IN_ISSUES:
+            # This internal completion ledger retains the execution protocol's coverage.
+            from app.services.result_display import DEFAULT_SHOWN
+            if value.get('result_scope') == 'issues' and cell['code'] not in DEFAULT_SHOWN:
                 continue
             cells.append(dict(object_id=str(item['item_index']), check_id=cell['check_id'],
                 target_id=cell['target_id'], label=checks[cell['check_id']],

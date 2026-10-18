@@ -64,7 +64,8 @@ def item_prompt(contract):
     legacy_checks = [{k: v for k, v in c.items() if k not in CHECK_FIELDS} for c in contract['checks']]
     if contract.get('local_rules'):
         return local_rule_item_prompt(contract, legacy_checks)
-    return ('\n[逐项检查合同] 每个对象ID×检查项ID必须交代。使用append_table_rows分批提交，columns固定为'
+    from app.services.result_display import display_instruction, display_for
+    return (display_instruction(display_for(contract)) + '\n[逐项检查合同] 每个对象ID×检查项ID必须交代。使用append_table_rows分批提交，columns固定为'
         + json.dumps(COLUMNS, ensure_ascii=False) + '；cells全部字符串，basis与cells并列。'
         '每项basis必须附本项对象原文的source_ref+quote：source_ref原样复制读原文工具返回编号，'
         'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
@@ -218,7 +219,8 @@ def validate_declaration(contract):
             raise ValueError('check_items_table_roles_invalid')
         if set(check['assessed_basis_roles']) != set(ROLES):
             raise ValueError('check_items_clinical_roles_required')
-    normalized = deepcopy(contract)
+    from app.services.result_display import normalize_display
+    normalized = normalize_display(deepcopy(contract))
     from app.services.per_check_packet_contract import CHECK_FIELDS, validate_check_content
     for check in normalized['checks']:
         check.pop('_local_rule_ids', None)
@@ -246,7 +248,8 @@ def freeze(contract, objects, *, complete, generation, context, version_id):
         raise ValueError('check_items_objects_incomplete')
     if len(objects) * len(contract['checks']) > 10000:
         raise ValueError('check_items_capacity_exceeded')
-    snapshot = dict(object_collection=contract['object_collection'], object_ids=list(objects),
+    from app.services.result_display import display_for
+    snapshot = dict(display=display_for(contract), object_collection=contract['object_collection'], object_ids=list(objects),
         check_ids=[c['check_id'] for c in contract['checks']], object_generation=deepcopy(generation),
         objects=[dict(object_id=k, **{n:deepcopy(v.get(n)) for n in ('name', 'source_role', 'sources')})
                  for k,v in objects.items()], checks=deepcopy(contract['checks']),
@@ -371,14 +374,14 @@ def render(report):
         usage=report['object_scope'].get('call_usage')
         if usage:
             lines.append(f"范围调用 {usage['http_attempts']} 次（真实审计）")
-        # Out-of-scope objects are counted with their names only. Their per-check
-        # rows stay in items as internal coverage and are not listed below.
-        excluded = [d for d in report['object_scope']['decisions'] if d['decision'] == 'out_of_scope']
-        names = [d['items'][0]['object_name'] if d.get('items') else d['object_id'] for d in excluded]
-        lines.append(f"范围外对象 {len(excluded)} 个（已核范围，未执行后续检查，待药师核对）" + ('：' + '、'.join(names) if names else ''))
-    for item in report['items']:
-        if item.get('origin') == 'host_scope':
-            continue
+        excluded = report['object_scope']['excluded_objects']
+        lines.append(f"范围外对象 {excluded} 个（已核范围，未执行后续检查，待药师核对）")
+    from app.services.result_display import partition_items
+    shown, counts = partition_items(report['items'], report.get('display'))
+    lines.append(' · '.join(f'{LABELS.get(k,k)} {v} 项' for k,v in counts.items()))
+    if report['items'] and counts.get('no_concern') == len(report['items']):
+        lines.append(f'未发现问题（共 {len(report["items"])} 项）')
+    for item in shown:
         lines.extend([f"{item['object_name']} · {item['check_label']} · {LABELS[item['conclusion_code']]}",
             item['conclusion'], '原因：'+item['reason'], '建议：'+item['recommendation']])
         if item.get('proposed_conclusion'):
@@ -763,7 +766,8 @@ def build_check_items_report(snapshot, qualified_items, qualified_findings, miss
     floor=dict(schema_version='evidence_floor/v1',findings=findings,needs_manual=any(i['gap_reasons'] for i in items))
     table_domain = snapshot['object_collection'] == 'table_objects'
     from app.services.check_items_contract import TABLE_MARKER, table_item_verdict
-    report=dict(schema_version=SCHEMA,
+    from app.services.result_display import display_for
+    report=dict(schema_version=SCHEMA, display=display_for(snapshot),
         **(dict(table_review_contract=TABLE_MARKER,table_ref=deepcopy(snapshot['table_ref']),overall_verdict=table_item_verdict(items)) if table_domain else
            dict(record_reading_contract=MARKER,encounter_ref=deepcopy(snapshot['encounter_ref']))),
         coverage_snapshot=deepcopy(snapshot),

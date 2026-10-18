@@ -1,3 +1,4 @@
+import { resultVisibility } from "./result-visibility";
 import type { ArtifactMeta, ChatInlineArtifact } from "./api";
 import type { CheckRunnerReportValue } from "@/components/skill-run/CheckRunnerReport";
 import type { KnowledgeGrounding } from "./knowledge-grounding";
@@ -159,17 +160,10 @@ export function checkRunnerReportFromRunSkillResult(
   return value as CheckRunnerReportValue;
 }
 
-/** Cells a reader sees: issues-only reports hide cleared cells but keep issues, needs-manual and unfinished checks. */
-export function visibleCheckCells(report: CheckRunnerReportValue): CheckRunnerReportValue["cells"] {
-  return report.result_scope === "issues"
-    ? report.cells.filter(c => ["issue", "manual_required", "not_checked"].includes(c.code))
-    : report.cells;
-}
-
 /** One reading line for a check report: overall verdict plus per-conclusion counts. */
 export function checkRunnerReportSummary(report: CheckRunnerReportValue): string {
   const counts = new Map<string, number>();
-  const cells = visibleCheckCells(report);
+  const cells = resultVisibility(report.cells, report.display).shown;
   for (const cell of cells) {
     const label = cell.code_label || "未标注";
     counts.set(label, (counts.get(label) || 0) + 1);

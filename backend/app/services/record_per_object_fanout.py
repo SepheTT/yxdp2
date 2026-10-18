@@ -332,7 +332,8 @@ def aggregate(snapshot, results, gaps, *, called_objects=0, scope_decisions=None
         host_missing_pairs=len(missing),missing_items=missing,stop_reason=None,rejected_rows=[],
         counts={code:sum(i['conclusion_code']==code for i in rows) for code in
             ('issue','no_concern','manual_required','not_checked','not_applicable','out_of_scope')},notice='无对象' if not rows else '')
-    report = dict(schema_version='check_items/v1',record_reading_contract=MARKER,
+    from app.services.result_display import display_for
+    report = dict(schema_version='check_items/v1',display=display_for(snapshot),record_reading_contract=MARKER,
         execution_mode=PROFILE,encounter_ref=deepcopy(snapshot['encounter_ref']),coverage_snapshot=deepcopy(snapshot),
         items=rows,completion=completion,clinical_review_status='pending_pharmacist_review',evidence_floor=deepcopy(floor),
         object_execution=dict(expected_objects=len(snapshot['object_ids']),called_objects=called_objects,
