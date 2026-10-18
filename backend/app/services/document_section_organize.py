@@ -719,7 +719,23 @@ def linked_child(conn, *, parent_skill_id, skill_id, version_id, user_id, is_adm
     return row
 
 
-def materialize_wrapper(conn, *, child, draft, user_id, is_admin):
+def _bindable_resources(conn, resources):
+    """A revise inherits bindings as doc-only projections; binding needs the file."""
+    out=[]
+    for resource in deepcopy(resources or []):
+        if not resource.get('file_id') and resource.get('doc_id'):
+            row=fetch_one(conn,'SELECT source_file_id FROM kb_documents WHERE doc_id=%s',(resource['doc_id'],))
+            resource['file_id']=(row or {}).get('source_file_id') or ''
+        out.append(resource)
+    return out
+
+
+def materialize_wrapper(conn, *, child, draft, user_id, is_admin, base=None):
+    """Derive the section entry for this exact child version.
+
+    A revise of the child gives the entry the base already derived a new
+    Version (same Skill) instead of another entry Skill in the library.
+    """
     from app.services.general_authoring_service import _create_skill_record, _freeze_v2_definition, _v2_version_payload, _editor_contract
     from app.services.skill_service import create_skill_version
     row=fetch_one(conn,'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(child['version_id'],))
@@ -728,29 +744,46 @@ def materialize_wrapper(conn, *, child, draft, user_id, is_admin):
     if not intent: return child
     def project(entry):
         if (draft.get('form_source') or {}).get('processing') == 'document':
-            return {**child, 'document_batch_entry': entry}
+            # The single-section skill reopens in the form; its derived
+            # section entry carries its own workflow canvas contract.
+            return {**child, **_editor_contract('skill',child['skill_id'],child['version_id'],is_admin=is_admin),
+                    'document_batch_entry': entry}
         return entry
-    if intent.get('entry'): return project(intent['entry'])
+    entry=intent.get('entry')
+    # A revise may carry the baseline's intent; its entry binds the old child.
+    if entry and intent.get('child_version_id',child['version_id'])==child['version_id']: return project(entry)
     wrapper=dict(draft_id=draft['draft_id']+'_sections', request_id=draft['request_id'],object_type='workflow',
         display_name='绑定资料分段整理',description='按章节或页段独立调用同一整理版本，汇总依据与逐段完成清单，导出Excel。',
         workflow_spec=dict(format='general_workflow_v2',workflow_definition=definition(child['skill_id'],child['version_id'])),
-        resources=deepcopy(draft.get('resources') or []),environment_requirements=[],authoring_model={})
-    parent_id=_create_skill_record(conn,draft=wrapper,user_id=user_id,skill_kind='workflow')
+        resources=_bindable_resources(conn,draft.get('resources')),environment_requirements=[],authoring_model={})
+    parent_id=intent.get('parent_skill_id') or _base_entry_skill(conn,child=child,base=base)
+    if not parent_id:
+        parent_id=_create_skill_record(conn,draft=wrapper,user_id=user_id,skill_kind='workflow')
+    parent=fetch_one(conn,'SELECT skill_id,visibility_scope,owner_user_id,updated_by FROM skills WHERE skill_id=%s',(parent_id,))
+    if not parent: raise ValueError('document_section_entry_missing')
     # The persisted relation precedes compilation. A request-supplied flag does
     # not open arbitrary draft dependencies or publish either side.
     intent['parent_skill_id']=parent_id
     execute(conn,'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',(dumps_json(meta),child['version_id']))
-    frozen=_freeze_v2_definition(conn,parent_skill={'skill_id':parent_id},definition=wrapper['workflow_spec']['workflow_definition'],user_id=user_id,is_admin=is_admin)
-    version_id=create_skill_version(conn,parent_id,_v2_version_payload(wrapper,label='authoring-draft-v1',frozen=frozen),caller_is_admin=is_admin,caller_user_id=user_id)
+    frozen=_freeze_v2_definition(conn,parent_skill=dict(parent),definition=wrapper['workflow_spec']['workflow_definition'],user_id=user_id,is_admin=is_admin)
+    label='authoring-revise' if entry or base else 'authoring-draft-v1'
+    version_id=create_skill_version(conn,parent_id,_v2_version_payload(wrapper,label=label,frozen=frozen),caller_is_admin=is_admin,caller_user_id=user_id)
     execute(conn,"UPDATE skill_versions SET compiled_dsl_json=%s,validation_result='pass',validation_messages_json='[]',is_published=0 WHERE skill_version_id=%s",(dumps_json(frozen),version_id))
     # Reference bindings are inherited through the exact child by the existing
     # publish owner; draft trial needs the same authorized binding set now.
     from app.services.general_authoring_service import _bind_resources
     _bind_resources(conn,skill_id=parent_id,draft=wrapper,user_id=user_id,is_admin=is_admin)
     entry=dict(skill_id=parent_id,version_id=version_id,**_editor_contract('workflow',parent_id,version_id,'general_workflow_v2',is_admin=is_admin))
-    intent['entry']=entry
+    intent.update(entry=entry,child_version_id=child['version_id'])
     execute(conn,'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',(dumps_json(meta),child['version_id']))
     return project(entry)
+
+
+def _base_entry_skill(conn, *, child, base):
+    """The entry Skill the revised baseline version already derived, if any."""
+    if not base or str(base.get('skill_id') or '')!=str(child['skill_id']) or not base.get('version_id'): return None
+    row=fetch_one(conn,'SELECT authoring_meta_json FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',(child['skill_id'],base['version_id']))
+    return (loads_json((row or {}).get('authoring_meta_json'),{}) or {}).get('document_batch_intent',{}).get('parent_skill_id')
 
 
 def assert_published_child(conn, graph):

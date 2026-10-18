@@ -572,6 +572,7 @@ class FormCompilePGTests(unittest.TestCase):
         self.assertFalse(prepared['issues'])
         first = self.generate(draft, prepared)
         entry = first['document_batch_entry']
+        self.assertEqual((first['editor_kind'], entry['editor_kind']), ('form', 'workflow_v2'))
         child = self.row(first)
         self.assertEqual(json.loads(child['authoring_meta_json'])['document_batch_intent']['columns'], ['条目', '内容', '出处'])
         self.assertTrue((Path(child['bundle_root_path']) / 'SKILL.md').read_bytes() == prepared['preview']['skill_md'].encode(), 'SKILL.md: system_prompt')
@@ -591,6 +592,10 @@ class FormCompilePGTests(unittest.TestCase):
         second = self.generate(updated, self.prepare(updated))
         self.assertEqual(second['skill_id'], first['skill_id'])
         self.assertNotEqual(second['version_id'], first['version_id'])
+        # A revise gives the same entry workflow a new version, not another workflow.
+        self.assertEqual(second['document_batch_entry']['skill_id'], entry['skill_id'])
+        self.assertEqual(second['document_batch_entry']['editor_kind'], 'workflow_v2')
+        self.assertEqual(second['editor_kind'], 'form')
         self.assertNotEqual(second['document_batch_entry']['version_id'], entry['version_id'])
         graph = json.loads(self.row(second['document_batch_entry'])['compiled_dsl_json'])
         self.assertEqual(graph['nodes'][2]['config']['body']['nodes'][0]['config']['skill_version_id'], second['version_id'])

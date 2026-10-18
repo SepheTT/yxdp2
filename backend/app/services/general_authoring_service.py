@@ -1617,7 +1617,7 @@ def _apply_session_candidate(
                 result = _revise_default_skill(conn, draft=draft, base=base, is_admin=is_admin, user_id=user_id)
             if (draft.get('form_source') or {}).get('processing') == 'document':
                 from app.services.document_section_organize import materialize_wrapper
-                result = materialize_wrapper(conn, child=result, draft=draft, user_id=user_id, is_admin=is_admin)
+                result = materialize_wrapper(conn, child=result, draft=draft, user_id=user_id, is_admin=is_admin, base=base)
     return {
         **result,
         **_editor_contract(
