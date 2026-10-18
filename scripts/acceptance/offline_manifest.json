@@ -123,7 +123,8 @@
     "tests.unit.test_organize_section_cost_columns",
     "tests.unit.test_document_section_attempt_cap",
     "tests.unit.test_document_section_structure_gap",
-    "tests.unit.test_document_section_same_source_merge"
+    "tests.unit.test_document_section_same_source_merge",
+    "tests.unit.test_document_section_presentation"
   ],
   "病历逐项合同与唯一依据出口": [
     "tests.unit.test_check_items_basis_identity",
