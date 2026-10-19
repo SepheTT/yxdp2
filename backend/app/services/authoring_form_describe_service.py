@@ -61,21 +61,21 @@ _INSTRUCTION = (
 )
 
 
-def _locate(raw: str, quote: str):
-    """Unique span of one quote; tolerant of width/typography/whitespace like checklist quotes."""
-    start = raw.find(quote)
-    if start >= 0:
-        if raw.find(quote, start + 1) >= 0:
-            return None, 'source_quote_ambiguous'
-        return (start, start + len(quote)), None
+def _occurrences(raw: str, quote: str) -> list:
+    """Every span of one quote; tolerant of width/typography/whitespace like checklist quotes."""
+    found, start = [], raw.find(quote)
+    while start >= 0:
+        found.append((start, start + len(quote)))
+        start = raw.find(quote, start + 1)
+    if found:
+        return found
     normalized, offsets = sessions._quote_text_with_offsets(raw)
     needle, _ = sessions._quote_text_with_offsets(quote)
     start = normalized.find(needle) if needle else -1
-    if start < 0:
-        return None, 'source_quote_not_found'
-    if normalized.find(needle, start + 1) >= 0:
-        return None, 'source_quote_ambiguous'
-    return (offsets[start], offsets[start + len(needle) - 1] + 1), None
+    while start >= 0:
+        found.append((offsets[start], offsets[start + len(needle) - 1] + 1))
+        start = normalized.find(needle, start + 1)
+    return found
 
 
 # Sentence ends and separators (full and half width); quotes/brackets are decided by direction.
@@ -97,25 +97,39 @@ def _opens(char: str) -> bool:
 
 
 def place_sections(raw: str, quoted: dict) -> tuple[dict, list]:
-    """Host-side placement: locate spans, reject overlap, keep every uncovered character in notes."""
-    spans, errors = [], []
+    """Host-side placement: locate spans, skip the ones that cannot be placed, keep every
+    uncovered character in notes. Errors list the skipped quotes; the rest are still placed."""
+    found, errors = [], []
     for key in SECTION_KEYS:
         for number, quote in enumerate(quoted.get(key) or [], 1):
             if not quote.strip():
                 continue
-            span, reason = _locate(raw, quote)
-            if reason:
-                errors.append(dict(section=key, item=number, reason_code=reason))
+            spans = _occurrences(raw, quote)
+            if spans:
+                found.append((key, number, spans))
             else:
-                spans.append([span[0], span[1], key, number])
-    spans.sort()
-    reach = 0
-    for current in spans:
-        if current[0] < reach:
-            errors.append(dict(section=current[2], item=current[3], reason_code='source_quote_overlap'))
-        reach = max(reach, current[1])
-    if errors:
-        return {}, errors
+                errors.append(dict(section=key, item=number, reason_code='source_quote_not_found'))
+    taken = []
+
+    def free(span):
+        return all(span[1] <= other[0] or other[1] <= span[0] for other in taken)
+
+    # Unique quotes first, in source order; the later of two overlapping spans is skipped.
+    for key, number, spans in sorted((f for f in found if len(f[2]) == 1), key=lambda f: f[2][0]):
+        if free(spans[0]):
+            taken.append([spans[0][0], spans[0][1], key, number])
+        else:
+            errors.append(dict(section=key, item=number, reason_code='source_quote_overlap'))
+    # A repeated quote takes the first free occurrence after the section's previous quote
+    # (sections list quotes in reading order), else the first free one anywhere.
+    for key, number, spans in (f for f in found if len(f[2]) > 1):
+        after = max((s[1] for s in taken if s[2] == key and s[3] < number), default=0)
+        choice = next((s for s in spans if s[0] >= after and free(s)), None) or next(filter(free, spans), None)
+        if choice:
+            taken.append([choice[0], choice[1], key, number])
+        else:
+            errors.append(dict(section=key, item=number, reason_code='source_quote_ambiguous'))
+    spans = sorted(taken)
     # Closing punctuation right after a span (a sentence's final "。", a closing quote) stays
     # with it, and an opening quote/bracket right before a span stays with that span, rather
     # than becoming notes lines; any other uncovered text goes to notes, in source order.
@@ -140,7 +154,7 @@ def place_sections(raw: str, quoted: dict) -> tuple[dict, list]:
     parts = {key: [] for key in SECTION_KEYS}
     for start, end, key, _ in sorted(spans + extra):
         parts[key].append(raw[start:end])
-    return {key: '\n'.join(parts[key]) for key in SECTION_KEYS}, []
+    return {key: '\n'.join(parts[key]) for key in SECTION_KEYS}, errors
 
 
 def _result(output: dict | None, sections: dict, *, fallback_reason: str | None = None) -> dict:
@@ -193,5 +207,9 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
             context.update(quote_errors=errors, previous_sections=output['sections'], instruction=_INSTRUCTION +
                 '上次结果中 quote_errors 所列片段未通过定位（找不到、多处匹配或与其他片段重叠）。'
                 '请重新返回完整结果，这些片段改为逐字复制原文中可唯一定位、互不重叠的完整一段，不改写标点或空白。')
-    logger.info('form_describe_fallback reason_codes=%s', ','.join(sorted({e['reason_code'] for e in errors})))
+    logger.info('form_describe_partial reason_codes=%s', ','.join(sorted({e['reason_code'] for e in errors})))
+    # Quotes that still cannot be placed leave their text in notes; the placed ones stand.
+    # Only when nothing at all was placed does the whole text go back to purpose.
+    if any(sections[key].strip() for key in SECTION_KEYS if key != 'notes'):
+        return _result(output, sections)
     return _fallback(text, output, 'quote_unlocated')
