@@ -1616,7 +1616,7 @@ def install_content_deployment(
         manifest = _read_json_file(staging_root / "manifest.json", "staged_manifest_invalid")
         if manifest.get("manifest_hash") != row.get("manifest_hash"):
             raise ContentReleaseError("staged_manifest_hash_mismatch")
-        pending_kb: list[tuple[str, str]] = []
+        pending_kb: list[tuple[Mapping[str, Any], dict[str, Any]]] = []
         item_refs: list[tuple[Mapping[str, Any], dict[str, Any]]] = []
         knowledge_items_present = False
         ordered_items = sorted(_items(conn, deployment_id), key=lambda i: 0 if i["asset_type"] == "knowledge" else 2 if i["family"] == "general_workflow_v2" else 1)
@@ -1721,7 +1721,7 @@ def install_content_deployment(
                     detail="资产安装结果属于已失效的 generation",
                 )
             if next_item_status == "indexing" and not unchanged and refs.get("ingest_required", True):
-                pending_kb.append((str(item["asset_key"]), str(refs["kb_doc_id"])))
+                pending_kb.append((item, refs))
             item_refs.append((item, refs))
             conn.commit()
         _rebuild_general_skill_kb_bindings(conn, deployment_id=deployment_id, generation=generation, owner_token=job_id, item_refs=item_refs)
@@ -1751,17 +1751,31 @@ def install_content_deployment(
         conn.commit()
         from app.services.kb_service import enqueue_canonical_ingest
 
-        for asset_key, doc_id in pending_kb:
+        for item, refs in pending_kb:
             try:
-                enqueue_canonical_ingest(
+                ingest = enqueue_canonical_ingest(
                     conn,
-                    doc_id=doc_id,
+                    doc_id=str(refs["kb_doc_id"]),
                     operation_kind="ensure",
-                    created_by=f"content_release:{deployment_id}:{generation}:{asset_key}",
+                    created_by=f"content_release:{deployment_id}:{generation}:{item['asset_key']}",
                     job_action="parse",
                 )
             except Exception as exc:
                 raise ContentReleaseError("content_kb_enqueue_failed", detail=str(exc)) from exc
+            # Bind the probe to this task, not to possibly older searchable data.
+            # A paused enqueue has no request yet and must remain waiting.
+            refs["ingest_request_id"] = str(ingest.get("request_id") or "").strip() or None
+            saved = conn.execute(
+                """UPDATE content_deployment_items
+                   SET target_refs_json=%s,row_version=row_version+1,updated_at=%s
+                   WHERE import_id=%s AND asset_type=%s AND asset_key=%s
+                     AND job_generation=%s AND job_id=%s""",
+                (dumps_json(refs), utc_now_iso(), deployment_id, item["asset_type"],
+                 item["asset_key"], generation, job_id),
+            )
+            if saved.rowcount != 1:
+                raise ContentReleaseError("content_install_owner_lost", category="retryable")
+            conn.commit()
         if knowledge_items_present:
             try:
                 from arq.constants import default_queue_name
@@ -1855,13 +1869,42 @@ def reconcile_content_deployment(
                 break
         doc = fetch_one(
             conn,
-            """SELECT doc_id,index_status,is_searchable,availability_state,active_parse_run_id
-               FROM kb_documents WHERE doc_id=%s""",
-            (refs.get("kb_doc_id"),),
+            """SELECT d.doc_id,d.index_status,d.is_searchable,d.availability_state,
+                      d.active_parse_run_id,d.current_ingest_request_id,
+                      r.request_status AS ingest_request_status,
+                      r.failure_code AS ingest_failure_code
+               FROM kb_documents d
+               LEFT JOIN document_ingest_requests r
+                 ON r.request_id=COALESCE(%s,d.current_ingest_request_id)
+                AND r.source_document_id=d.doc_id
+               WHERE d.doc_id=%s""",
+            (refs.get("ingest_request_id"), refs.get("kb_doc_id")),
         )
         if not doc:
             failed = ContentReleaseError("content_kb_target_missing")
             break
+        request_id = refs.get("ingest_request_id") or doc.get("current_ingest_request_id")
+        if request_id:
+            from app.services.document_ingest_contract import REQUEST_FAILED, REQUEST_PARTIAL, REQUEST_SUCCESS
+
+            # Task status and served document identity share one DB snapshot.
+            request_status = doc.get("ingest_request_status")
+            if request_status == REQUEST_FAILED:
+                failed = ContentReleaseError("content_kb_index_failed", category="retryable")
+                break
+            if request_status == REQUEST_PARTIAL:
+                # Terminal but not activated (e.g. OCR policy unset): waiting
+                # would never end, so report why instead.
+                failed = ContentReleaseError(
+                    "content_kb_index_not_activated", category="remediation_required",
+                    detail=str(doc.get("ingest_failure_code") or ""))
+                break
+            if request_status != REQUEST_SUCCESS:
+                pending = True
+                continue
+        elif "ingest_request_id" in refs:
+            pending = True
+            continue
         if str(doc.get("index_status") or "") == "failed" or str(doc.get("availability_state") or "") == "failed":
             failed = ContentReleaseError("content_kb_index_failed", category="retryable")
             break
