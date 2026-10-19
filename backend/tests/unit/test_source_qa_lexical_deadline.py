@@ -183,7 +183,7 @@ class LexicalEquivalenceTests(unittest.TestCase):
         with psycopg.connect(get_settings().pg_dsn,row_factory=dict_row) as conn:
             # This table exists only in the isolated test transaction.
             columns='chunk_id source_scope run_id case_id doc_id doc_title doc_version paragraph_id file_id chunk_text evidence_text search_text text_hash evidence_text_hash search_text_hash projection_id structure_annotation_id source_unit_id semantic_parent_id section_path_json structure_source_kind source_ref_json retrieval_tier lifecycle_identity lifecycle_hash lifecycle_status'.split()
-            conn.execute('CREATE TEMP TABLE lexical_test ('+','.join(n+' text' for n in columns)+',case_version int,page_no int,child_order_in_parent int,window_index int,window_count int,updated_at timestamptz,chunk_tsv tsvector,is_searchable boolean)')
+            conn.execute('CREATE TEMP TABLE lexical_test ('+','.join(n+' text' for n in columns)+',case_version int,page_no int,child_order_in_parent int,window_index int,window_count int,updated_at timestamptz,chunk_tsv tsvector,is_searchable boolean,lexical_analyzer_version text,lexical_body_in_search boolean)')
             for i in range(650):
                 doc=['doc-a','doc-b','doc-c'][i%3]
                 terms=rng.choices(['ldl','糖尿病','高血压','缺血性卒中','患者','目标','无关'],k=rng.randint(1,20))
