@@ -1,0 +1,607 @@
+lexical ms: 2830 hits: 40
+lexical ms: 441 hits: 40
+--- stmt 0 explain wall ms: 500
+Nested Loop  (cost=68003.90..68011.93 rows=1 width=1421) (actual time=492.557..492.683 rows=40 loops=1)
+  Buffers: shared hit=164478 read=69870
+  CTE query_input
+    ->  Result  (cost=0.00..0.01 rows=1 width=64) (actual time=0.000..0.003 rows=1 loops=1)
+  CTE scope_keys
+    ->  Function Scan on keys  (cost=0.01..7.43 rows=742 width=224) (actual time=0.068..0.111 rows=742 loops=1)
+  CTE rank_terms
+    ->  Nested Loop  (cost=0.01..0.28 rows=10 width=32) (actual time=0.017..0.020 rows=15 loops=1)
+          ->  CTE Scan on query_input  (cost=0.00..0.02 rows=1 width=32) (actual time=0.001..0.001 rows=1 loops=1)
+          ->  Function Scan on unnest terms  (cost=0.01..0.11 rows=10 width=32) (actual time=0.009..0.009 rows=15 loops=1)
+  CTE admission_terms
+    ->  Nested Loop  (cost=0.01..0.28 rows=10 width=32) (actual time=0.011..0.013 rows=7 loops=1)
+          ->  CTE Scan on query_input query_input_1  (cost=0.00..0.02 rows=1 width=32) (actual time=0.001..0.002 rows=1 loops=1)
+          ->  Function Scan on unnest terms_1  (cost=0.01..0.11 rows=10 width=32) (actual time=0.006..0.007 rows=7 loops=1)
+  CTE scope_titles
+    ->  Unique  (cost=6342.38..6347.94 rows=200 width=64) (actual time=118.248..118.307 rows=742 loops=1)
+          Buffers: shared hit=9463 read=29112
+          ->  Sort  (cost=6342.38..6344.23 rows=742 width=64) (actual time=118.247..118.264 rows=742 loops=1)
+                Sort Key: scope.doc_id, (lower(COALESCE(title_row.doc_title, ''::text)))
+                Sort Method: quicksort  Memory: 118kB
+                Buffers: shared hit=9463 read=29112
+                ->  Nested Loop  (cost=8.46..6307.00 rows=742 width=64) (actual time=1.322..118.167 rows=742 loops=1)
+                      Buffers: shared hit=9463 read=29112
+                      ->  CTE Scan on scope_keys scope  (cost=0.00..14.84 rows=742 width=128) (actual time=0.000..0.085 rows=742 loops=1)
+                      ->  Unique  (cost=8.46..8.47 rows=1 width=62) (actual time=0.150..0.158 rows=1 loops=742)
+                            Buffers: shared hit=9463 read=29112
+                            ->  Sort  (cost=8.46..8.47 rows=1 width=62) (actual time=0.150..0.154 rows=178 loops=742)
+                                  Sort Key: title_row.doc_title
+                                  Sort Method: quicksort  Memory: 29kB
+                                  Buffers: shared hit=9463 read=29112
+                                  ->  Result  (cost=0.42..8.45 rows=1 width=62) (actual time=0.006..0.144 rows=178 loops=742)
+                                        One-Time Filter: (scope.kind = 'projection'::text)
+                                        Buffers: shared hit=9463 read=29112
+                                        ->  Index Scan using idx_retrieval_chunks_doc_run_projection on retrieval_chunks title_row  (cost=0.42..8.45 rows=1 width=62) (actual time=0.005..0.137 rows=178 loops=742)
+                                              Index Cond: ((source_scope = 'kb'::text) AND (doc_id = scope.doc_id) AND (run_id = scope.run_id) AND (projection_id = scope.projection_id))
+                                              Filter: (is_searchable AND (retrieval_tier IS DISTINCT FROM 'semantic_search_unit'::text) AND (lifecycle_status = 'active'::text))
+                                              Buffers: shared hit=9463 read=29112
+  CTE frequencies
+    ->  GroupAggregate  (cost=4.81..34.04 rows=7 width=52) (actual time=118.993..118.996 rows=7 loops=1)
+          Group Key: patterns.priority, patterns.pattern
+          Buffers: shared hit=9463 read=29112
+          ->  Incremental Sort  (cost=4.81..33.89 rows=7 width=72) (actual time=118.989..118.990 rows=22 loops=1)
+                Sort Key: patterns.priority, patterns.pattern, scope_titles.doc_id
+                Presorted Key: patterns.priority
+                Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 26kB  Peak Memory: 26kB
+                Buffers: shared hit=9463 read=29112
+                ->  Nested Loop Left Join  (cost=0.00..33.57 rows=7 width=72) (actual time=118.258..118.984 rows=22 loops=1)
+                      Join Filter: (scope_titles.title_lower ~~ patterns.pattern)
+                      Rows Removed by Join Filter: 5176
+                      Buffers: shared hit=9463 read=29112
+                      ->  Function Scan on unnest patterns  (cost=0.00..0.07 rows=7 width=40) (actual time=0.001..0.001 rows=7 loops=1)
+                      ->  CTE Scan on scope_titles  (cost=0.00..4.00 rows=200 width=64) (actual time=16.893..16.926 rows=742 loops=7)
+                            Buffers: shared hit=9463 read=29112
+  CTE admission_input
+    ->  CTE Scan on query_input query_input_2  (cost=84.89..84.91 rows=1 width=64) (actual time=120.420..120.425 rows=1 loops=1)
+          Buffers: shared hit=9463 read=29112
+          InitPlan 8 (returns $13)
+            ->  CTE Scan on frequencies  (cost=4.51..4.74 rows=2 width=32) (actual time=119.042..119.047 rows=7 loops=1)
+                  Filter: (document_frequency < (GREATEST('4'::numeric, (($12)::numeric * 0.25)))::double precision)
+                  Buffers: shared hit=9463 read=29112
+                  InitPlan 7 (returns $12)
+                    ->  Aggregate  (cost=4.50..4.51 rows=1 width=8) (actual time=0.041..0.042 rows=1 loops=1)
+                          ->  CTE Scan on scope_titles scope_titles_1  (cost=0.00..4.00 rows=200 width=0) (actual time=0.000..0.026 rows=742 loops=1)
+          InitPlan 11 (returns $16)
+            ->  Aggregate  (cost=80.14..80.15 rows=1 width=32) (actual time=1.369..1.370 rows=1 loops=1)
+                  InitPlan 10 (returns $15)
+                    ->  Aggregate  (cost=4.50..4.51 rows=1 width=8) (actual time=0.033..0.033 rows=1 loops=1)
+                          ->  CTE Scan on scope_titles scope_titles_3  (cost=0.00..4.00 rows=200 width=0) (actual time=0.000..0.018 rows=742 loops=1)
+                  ->  CTE Scan on admission_terms  (cost=0.00..75.60 rows=3 width=32) (actual time=0.245..1.366 rows=7 loops=1)
+                        Filter: (((SubPlan 9))::numeric < GREATEST('4'::numeric, (($15)::numeric * 0.25)))
+                        SubPlan 9
+                          ->  Aggregate  (cost=7.52..7.53 rows=1 width=8) (actual time=0.188..0.188 rows=1 loops=7)
+                                ->  Sort  (cost=7.51..7.52 rows=1 width=32) (actual time=0.187..0.187 rows=3 loops=7)
+                                      Sort Key: scope_titles_2.doc_id
+                                      Sort Method: quicksort  Memory: 25kB
+                                      ->  CTE Scan on scope_titles scope_titles_2  (cost=0.00..7.50 rows=1 width=32) (actual time=0.108..0.187 rows=3 loops=7)
+                                            Filter: (title_lower ~~ (('%'::text || replace(replace((admission_terms.term_query)::text, ''''::text, ''::text), ':*'::text, ''::text)) || '%'::text))
+                                            Rows Removed by Filter: 739
+  CTE term_weights
+    ->  Aggregate  (cost=4.86..4.87 rows=1 width=32) (actual time=0.044..0.045 rows=1 loops=1)
+          InitPlan 13 (returns $18)
+            ->  Aggregate  (cost=4.50..4.51 rows=1 width=8) (actual time=0.034..0.034 rows=1 loops=1)
+                  ->  CTE Scan on scope_titles scope_titles_4  (cost=0.00..4.00 rows=200 width=0) (actual time=0.000..0.020 rows=742 loops=1)
+          ->  Sort  (cost=0.24..0.26 rows=7 width=12) (actual time=0.005..0.005 rows=7 loops=1)
+                Sort Key: frequencies_1.term
+                Sort Method: quicksort  Memory: 25kB
+                ->  CTE Scan on frequencies frequencies_1  (cost=0.00..0.14 rows=7 width=12) (actual time=0.001..0.001 rows=7 loops=1)
+  CTE index_input
+    ->  CTE Scan on admission_input  (cost=0.00..0.02 rows=1 width=32) (actual time=120.423..120.424 rows=1 loops=1)
+          Buffers: shared hit=9463 read=29112
+  CTE gin_ids
+    ->  Nested Loop  (cost=20.90..2580.72 rows=726 width=44) (actual time=1.714..4.053 rows=6369 loops=1)
+          Buffers: shared hit=3221
+          ->  CTE Scan on index_input  (cost=0.00..0.02 rows=1 width=32) (actual time=0.000..0.004 rows=1 loops=1)
+          ->  Bitmap Heap Scan on retrieval_chunks  (cost=20.90..2573.44 rows=726 width=241) (actual time=1.710..3.749 rows=6369 loops=1)
+                Recheck Cond: (chunk_tsv @@ index_input.candidate_query)
+                Heap Blocks: exact=3173
+                Buffers: shared hit=3221
+                ->  Bitmap Index Scan on idx_retrieval_chunks_tsv  (cost=0.00..20.72 rows=726 width=0) (actual time=1.526..1.526 rows=6369 loops=1)
+                      Index Cond: (chunk_tsv @@ index_input.candidate_query)
+                      Buffers: shared hit=48
+  CTE admission_ids
+    ->  Nested Loop  (cost=20.90..2580.72 rows=726 width=44) (never executed)
+          ->  CTE Scan on admission_input admission_input_1  (cost=0.00..0.02 rows=1 width=32) (never executed)
+          ->  Bitmap Heap Scan on retrieval_chunks retrieval_chunks_1  (cost=20.90..2573.44 rows=726 width=241) (never executed)
+                Recheck Cond: (chunk_tsv @@ admission_input_1.admission_query)
+                ->  Bitmap Index Scan on idx_retrieval_chunks_tsv  (cost=0.00..20.72 rows=726 width=0) (never executed)
+                      Index Cond: (chunk_tsv @@ admission_input_1.admission_query)
+  CTE title_docs
+    ->  HashAggregate  (cost=8.54..8.64 rows=10 width=32) (actual time=0.458..0.461 rows=10 loops=1)
+          Group Key: scope_titles_5.doc_id
+          Batches: 1  Memory Usage: 24kB
+          ->  Nested Loop  (cost=0.00..8.52 rows=10 width=32) (actual time=0.015..0.454 rows=10 loops=1)
+                Join Filter: (scope_titles_5.title_lower ~~ ANY (admission_input_2.title_patterns))
+                Rows Removed by Join Filter: 732
+                ->  CTE Scan on admission_input admission_input_2  (cost=0.00..0.02 rows=1 width=32) (actual time=0.000..0.000 rows=1 loops=1)
+                ->  CTE Scan on scope_titles scope_titles_5  (cost=0.00..4.00 rows=200 width=64) (actual time=0.001..0.023 rows=742 loops=1)
+  CTE matched
+    ->  Nested Loop  (cost=37.69..56291.69 rows=1 width=148) (actual time=123.143..437.712 rows=6647 loops=1)
+          Buffers: shared hit=95465 read=68637
+          ->  Nested Loop  (cost=37.69..56291.64 rows=1 width=103) (actual time=123.092..434.447 rows=6647 loops=1)
+                Buffers: shared hit=95465 read=68637
+                ->  Nested Loop  (cost=37.69..56291.51 rows=1 width=219) (actual time=123.086..422.328 rows=6647 loops=1)
+                      Buffers: shared hit=95465 read=68637
+                      InitPlan 19 (returns $26)
+                        ->  CTE Scan on admission_input admission_input_3  (cost=0.00..0.02 rows=1 width=32) (actual time=0.001..0.003 rows=1 loops=1)
+                      ->  Hash Semi Join  (cost=37.67..56291.41 rows=1 width=1420) (actual time=123.077..396.573 rows=6647 loops=1)
+                            Hash Cond: (("*SELECT* 1".doc_id = scope_1.doc_id) AND ("*SELECT* 1".run_id = scope_1.run_id) AND ("*SELECT* 1".projection_id = scope_1.projection_id))
+                            Buffers: shared hit=81674 read=67138
+                            ->  Append  (cost=20.90..56051.60 rows=28324 width=525) (actual time=122.761..394.182 rows=6649 loops=1)
+                                  Buffers: shared hit=81674 read=67138
+                                  ->  Subquery Scan on "*SELECT* 1"  (cost=20.90..2598.17 rows=600 width=525) (actual time=122.761..134.012 rows=5801 loops=1)
+                                        Buffers: shared hit=11335 read=30461
+                                        ->  Nested Loop  (cost=20.90..2592.17 rows=600 width=1431) (actual time=122.760..133.723 rows=5801 loops=1)
+                                              Buffers: shared hit=11335 read=30461
+                                              ->  CTE Scan on index_input index_input_1  (cost=0.00..0.02 rows=1 width=32) (actual time=120.424..120.424 rows=1 loops=1)
+                                                    Buffers: shared hit=9463 read=29112
+                                              ->  Subquery Scan on c  (cost=20.90..2586.15 rows=600 width=524) (actual time=2.334..12.505 rows=5801 loops=1)
+                                                    Filter: (c.is_searchable AND (c.retrieval_tier IS DISTINCT FROM 'semantic_search_unit'::text) AND (c.source_scope = 'kb'::text) AND (c.lifecycle_status = 'active'::text))
+                                                    Rows Removed by Filter: 568
+                                                    Buffers: shared hit=1872 read=1349
+                                                    ->  Bitmap Heap Scan on retrieval_chunks retrieval_chunks_2  (cost=20.90..2573.44 rows=726 width=1353) (actual time=2.329..11.961 rows=6369 loops=1)
+                                                          Recheck Cond: (chunk_tsv @@ index_input_1.candidate_query)
+                                                          Heap Blocks: exact=3173
+                                                          Buffers: shared hit=1872 read=1349
+                                                          ->  Bitmap Index Scan on idx_retrieval_chunks_tsv  (cost=0.00..20.72 rows=726 width=0) (actual time=2.144..2.144 rows=6369 loops=1)
+                                                                Index Cond: (chunk_tsv @@ index_input_1.candidate_query)
+                                                                Buffers: shared hit=45 read=3
+                                  ->  Subquery Scan on "*SELECT* 2"  (cost=22.27..7674.26 rows=810 width=525) (actual time=5.743..9.815 rows=848 loops=1)
+                                        Buffers: shared hit=3439 read=116
+                                        ->  Nested Loop  (cost=22.27..7666.16 rows=810 width=1431) (actual time=5.743..9.775 rows=848 loops=1)
+                                              Buffers: shared hit=3439 read=116
+                                              ->  CTE Scan on title_docs titles  (cost=0.00..0.20 rows=10 width=32) (actual time=0.458..0.464 rows=10 loops=1)
+                                                    Filter: (doc_id IS NOT NULL)
+                                              ->  Subquery Scan on c_1  (cost=22.27..765.79 rows=81 width=524) (actual time=0.557..0.917 rows=85 loops=10)
+                                                    Filter: (c_1.is_searchable AND (NOT (hashed SubPlan 20)) AND (c_1.retrieval_tier IS DISTINCT FROM 'semantic_search_unit'::text) AND (c_1.source_scope = 'kb'::text) AND (c_1.lifecycle_status = 'active'::text))
+                                                    Rows Removed by Filter: 28
+                                                    Buffers: shared hit=3439 read=116
+                                                    ->  Bitmap Heap Scan on retrieval_chunks retrieval_chunks_3  (cost=5.94..745.53 rows=196 width=1353) (actual time=0.032..0.359 rows=113 loops=10)
+                                                          Recheck Cond: (doc_id = titles.doc_id)
+                                                          Heap Blocks: exact=304
+                                                          Buffers: shared hit=218 read=116
+                                                          ->  Bitmap Index Scan on idx_retrieval_chunks_doc  (cost=0.00..5.89 rows=196 width=0) (actual time=0.010..0.010 rows=113 loops=10)
+                                                                Index Cond: (doc_id = titles.doc_id)
+                                                                Buffers: shared hit=18 read=12
+                                                    SubPlan 20
+                                                      ->  CTE Scan on gin_ids  (cost=0.00..14.52 rows=726 width=32) (actual time=1.715..4.587 rows=6369 loops=1)
+                                                            Buffers: shared hit=3221
+                                  ->  Subquery Scan on "*SELECT* 3"  (cost=16.34..45637.54 rows=26914 width=525) (actual time=250.039..250.040 rows=0 loops=1)
+                                        Buffers: shared hit=66900 read=36561
+                                        ->  Nested Loop Anti Join  (cost=16.34..45368.40 rows=26914 width=1431) (actual time=250.038..250.039 rows=0 loops=1)
+                                              Join Filter: (NOT (title_docs.doc_id IS DISTINCT FROM c_2.doc_id))
+                                              Buffers: shared hit=66900 read=36561
+                                              ->  Seq Scan on retrieval_chunks c_2  (cost=16.34..39229.85 rows=27282 width=524) (actual time=250.038..250.038 rows=0 loops=1)
+                                                    Filter: (is_searchable AND is_searchable AND (retrieval_tier IS DISTINCT FROM 'semantic_search_unit'::text) AND (NOT (hashed SubPlan 21)) AND (retrieval_tier IS DISTINCT FROM 'semantic_search_unit'::text) AND (source_scope = 'kb'::text) AND (lifecycle_status = 'active'::text) AND CASE WHEN (lexical_analyzer_version = 'cjk_lexical_analyzer/v1'::text) THEN ((COALESCE(POSITION((chunk_text) IN (search_text)), 0) = 0) AND (chunk_text ~~ ANY ('{%奥美%,%美拉%,%拉唑%,%唑的%,%的适%,%适应%,%应证%}'::text[]))) ELSE (((lower(COALESCE(search_text, ''::text)) || ' '::text) || lower(COALESCE(chunk_text, ''::text))) ~~ ANY ('{%奥美%,%美拉%,%拉唑%,%唑的%,%的适%,%适应%,%应证%}'::text[])) END)
+                                                    Rows Removed by Filter: 145190
+                                                    Buffers: shared hit=66900 read=36561
+                                                    SubPlan 21
+                                                      ->  CTE Scan on gin_ids gin_ids_1  (cost=0.00..14.52 rows=726 width=32) (actual time=0.000..0.169 rows=6369 loops=1)
+                                              ->  CTE Scan on title_docs  (cost=0.00..0.20 rows=10 width=32) (never executed)
+                            ->  Hash  (cost=16.70..16.70 rows=4 width=96) (actual time=0.311..0.311 rows=742 loops=1)
+                                  Buckets: 1024  Batches: 1  Memory Usage: 113kB
+                                  ->  CTE Scan on scope_keys scope_1  (cost=0.00..16.70 rows=4 width=96) (actual time=0.068..0.247 rows=742 loops=1)
+                                        Filter: (kind = 'projection'::text)
+                      ->  Result  (cost=0.00..0.03 rows=1 width=130) (actual time=0.003..0.003 rows=1 loops=6647)
+                            Buffers: shared hit=13791 read=1499
+                ->  Result  (cost=0.00..0.11 rows=1 width=14) (actual time=0.002..0.002 rows=1 loops=6647)
+          ->  CTE Scan on term_weights  (cost=0.00..0.02 rows=1 width=32) (actual time=0.000..0.000 rows=1 loops=6647)
+  CTE coarse
+    ->  Limit  (cost=35.57..35.58 rows=2 width=80) (actual time=445.205..445.296 rows=1024 loops=1)
+          Buffers: shared hit=95465 read=68637
+          ->  Sort  (cost=35.57..35.58 rows=2 width=80) (actual time=445.205..445.262 rows=1024 loops=1)
+                Sort Key: (CASE WHEN matched_1.content_match THEN 0.08 ELSE '0'::numeric END) DESC, matched_1.title_rarity DESC, matched_1.updated_at DESC, matched_1.chunk_id
+                Sort Method: top-N heapsort  Memory: 285kB
+                Buffers: shared hit=95465 read=68637
+                ->  Result  (cost=16.34..35.56 rows=2 width=80) (actual time=123.146..441.321 rows=6647 loops=1)
+                      Buffers: shared hit=95465 read=68637
+                      ->  Append  (cost=16.34..35.54 rows=2 width=49) (actual time=123.146..440.899 rows=6647 loops=1)
+                            Buffers: shared hit=95465 read=68637
+                            ->  CTE Scan on matched matched_1  (cost=16.34..16.36 rows=1 width=49) (actual time=123.146..439.969 rows=6647 loops=1)
+                                  Filter: ((content_match OR selective_title_match OR (hashed SubPlan 23)) AND (cardinality(matches) > 0))
+                                  Buffers: shared hit=95465 read=68637
+                                  SubPlan 23
+                                    ->  CTE Scan on admission_ids  (cost=0.00..14.52 rows=726 width=32) (never executed)
+                            ->  Result  (cost=16.41..19.17 rows=1 width=49) (actual time=0.679..0.680 rows=0 loops=1)
+                                  One-Time Filter: ($43 < '1024'::smallint)
+                                  InitPlan 24 (returns $43)
+                                    ->  Aggregate  (cost=0.03..0.04 rows=1 width=8) (actual time=0.673..0.673 rows=1 loops=1)
+                                          ->  CTE Scan on matched  (cost=0.00..0.03 rows=1 width=0) (actual time=0.003..0.536 rows=6647 loops=1)
+                                                Filter: ((content_match OR selective_title_match) AND (cardinality(matches) > 0))
+                                  ->  Hash Join  (cost=16.38..19.13 rows=1 width=40) (never executed)
+                                        Hash Cond: (admission_ids_1.chunk_id = matched_2.chunk_id)
+                                        ->  HashAggregate  (cost=16.34..18.34 rows=200 width=32) (never executed)
+                                              Group Key: admission_ids_1.chunk_id
+                                              ->  CTE Scan on admission_ids admission_ids_1  (cost=0.00..14.52 rows=726 width=32) (never executed)
+                                        ->  Hash  (cost=0.03..0.03 rows=1 width=40) (never executed)
+                                              ->  CTE Scan on matched matched_2  (cost=0.00..0.03 rows=1 width=40) (never executed)
+                                                    Filter: (cardinality(matches) = 0)
+  CTE scored
+    ->  Nested Loop  (cost=0.42..17.20 rows=1 width=188) (actual time=445.447..463.477 rows=1024 loops=1)
+          Join Filter: ((retrieval_chunks_4.chunk_tsv @@ query_input_3.tsquery) OR ((lower(retrieval_chunks_4.chunk_text)) ~~ ANY ('{%奥美%,%美拉%,%拉唑%,%唑的%,%的适%,%适应%,%应证%}'::text[])) OR ((lower(retrieval_chunks_4.search_text)) ~~ ANY ('{%奥美%,%美拉%,%拉唑%,%唑的%,%的适%,%适应%,%应证%}'::text[])) OR ((lower(retrieval_chunks_4.doc_title)) ~~ ANY ('{%奥美%,%美拉%,%拉唑%,%唑的%,%的适%,%适应%,%应证%}'::text[])))
+          Buffers: shared hit=103051 read=69870
+          ->  Nested Loop  (cost=0.42..17.02 rows=2 width=798) (actual time=445.244..450.084 rows=1024 loops=1)
+                Buffers: shared hit=98730 read=69468
+                ->  CTE Scan on query_input query_input_3  (cost=0.00..0.02 rows=1 width=32) (actual time=0.001..0.002 rows=1 loops=1)
+                ->  Nested Loop  (cost=0.42..16.96 rows=2 width=1704) (actual time=445.243..450.033 rows=1024 loops=1)
+                      Buffers: shared hit=98730 read=69468
+                      ->  CTE Scan on coarse ids  (cost=0.00..0.04 rows=2 width=32) (actual time=445.207..445.405 rows=1024 loops=1)
+                            Buffers: shared hit=95465 read=68637
+                      ->  Index Scan using retrieval_chunks_pkey on retrieval_chunks retrieval_chunks_4  (cost=0.42..8.44 rows=1 width=1704) (actual time=0.004..0.004 rows=1 loops=1024)
+                            Index Cond: (chunk_id = ids.chunk_id)
+                            Buffers: shared hit=3265 read=831
+          ->  Result  (cost=0.00..0.02 rows=1 width=128) (actual time=0.007..0.007 rows=1 loops=1024)
+                Buffers: shared hit=1323 read=37
+  CTE bounds
+    ->  WindowAgg  (cost=0.03..0.16 rows=1 width=159) (actual time=464.214..466.499 rows=1024 loops=1)
+          Buffers: shared hit=103051 read=69870
+          ->  Sort  (cost=0.03..0.04 rows=1 width=142) (actual time=464.155..464.177 rows=1024 loops=1)
+                Sort Key: scored.doc_id
+                Sort Method: quicksort  Memory: 674kB
+                Buffers: shared hit=103051 read=69870
+                ->  CTE Scan on scored  (cost=0.00..0.02 rows=1 width=142) (actual time=445.451..463.836 rows=1024 loops=1)
+                      Buffers: shared hit=103051 read=69870
+          SubPlan 27
+            ->  Aggregate  (cost=0.09..0.11 rows=1 width=8) (actual time=0.002..0.002 rows=1 loops=1024)
+                  ->  Function Scan on unnest title_topic  (cost=0.00..0.09 rows=1 width=0) (actual time=0.001..0.002 rows=1 loops=1024)
+                        Filter: (COALESCE(scored.doc_title, ''::text) ~* pattern)
+                        Rows Removed by Filter: 6
+  CTE evaluated
+    ->  Nested Loop  (cost=0.46..8.77 rows=1 width=163) (actual time=464.314..489.434 rows=1024 loops=1)
+          Buffers: shared hit=164318 read=69870
+          InitPlan 30 (returns $53)
+            ->  Limit  (cost=0.04..0.04 rows=1 width=8) (actual time=2.398..2.398 rows=1 loops=1)
+                  ->  Sort  (cost=0.03..0.04 rows=1 width=8) (actual time=2.395..2.397 rows=40 loops=1)
+                        Sort Key: bounds.score_floor DESC
+                        Sort Method: top-N heapsort  Memory: 25kB
+                        ->  CTE Scan on bounds  (cost=0.00..0.02 rows=1 width=8) (actual time=0.002..2.369 rows=1024 loops=1)
+                              Filter: (content_floor > '0'::double precision)
+          ->  CTE Scan on bounds bounds_1  (cost=0.00..0.04 rows=1 width=159) (actual time=464.223..467.021 rows=1024 loops=1)
+                Filter: ((needs_title_rank AND (facet_rank <= 2)) OR ((((score_floor - content_floor) + '1.000001'::double precision) + (CASE WHEN strong_title_match THEN 1.0 WHEN title_matches THEN 0.02 ELSE 0.0 END)::double precision) >= COALESCE($53, '-Infinity'::double precision)))
+                Buffers: shared hit=103051 read=69870
+          ->  Index Scan using retrieval_chunks_pkey on retrieval_chunks rank_source  (cost=0.42..8.44 rows=1 width=241) (actual time=0.002..0.002 rows=1 loops=1024)
+                Index Cond: (chunk_id = bounds_1.chunk_id)
+                Buffers: shared hit=4096
+          SubPlan 29
+            ->  Aggregate  (cost=0.23..0.25 rows=1 width=32) (actual time=0.012..0.012 rows=1 loops=1024)
+                  Buffers: shared hit=50445
+                  ->  CTE Scan on rank_terms  (cost=0.00..0.22 rows=1 width=32) (actual time=0.001..0.011 rows=6 loops=1024)
+                        Filter: (rank_source.chunk_tsv @@ term_query)
+                        Rows Removed by Filter: 9
+                        Buffers: shared hit=50445
+  ->  Limit  (cost=0.20..0.21 rows=1 width=48) (actual time=492.552..492.555 rows=40 loops=1)
+        Buffers: shared hit=164318 read=69870
+        ->  Sort  (cost=0.20..0.21 rows=1 width=48) (actual time=492.552..492.553 rows=40 loops=1)
+              Sort Key: (((ranked.content_score + (CASE WHEN (ranked.strong_title_match AND (ranked.title_fallback_rank <= 2)) THEN 1.0 WHEN (ranked.title_matches AND (ranked.title_fallback_rank <= 2)) THEN 0.02 ELSE 0.0 END)::double precision) + (SubPlan 32))) DESC, ranked.updated_at DESC, ranked.chunk_id
+              Sort Method: top-N heapsort  Memory: 30kB
+              Buffers: shared hit=164318 read=69870
+              ->  Subquery Scan on ranked  (cost=0.03..0.19 rows=1 width=48) (actual time=490.442..492.497 rows=1024 loops=1)
+                    Filter: ((ranked.content_score > '0'::double precision) OR (ranked.title_matches AND (ranked.title_fallback_rank <= 2)))
+                    Buffers: shared hit=164318 read=69870
+                    ->  WindowAgg  (cost=0.03..0.06 rows=1 width=171) (actual time=490.411..490.574 rows=1024 loops=1)
+                          Buffers: shared hit=164318 read=69870
+                          ->  Sort  (cost=0.03..0.04 rows=1 width=110) (actual time=490.407..490.426 rows=1024 loops=1)
+                                Sort Key: evaluated.doc_id, evaluated.content_score DESC, evaluated.updated_at DESC, evaluated.chunk_id
+                                Sort Method: quicksort  Memory: 237kB
+                                Buffers: shared hit=164318 read=69870
+                                ->  CTE Scan on evaluated  (cost=0.00..0.02 rows=1 width=110) (actual time=464.321..489.950 rows=1024 loops=1)
+                                      Buffers: shared hit=164318 read=69870
+                    SubPlan 32
+                      ->  Aggregate  (cost=0.09..0.11 rows=1 width=8) (actual time=0.002..0.002 rows=1 loops=1024)
+                            ->  Function Scan on unnest title_topic_1  (cost=0.00..0.09 rows=1 width=0) (actual time=0.001..0.002 rows=1 loops=1024)
+                                  Filter: (COALESCE(ranked.doc_title, ''::text) ~* pattern)
+                                  Rows Removed by Filter: 6
+  ->  Index Scan using retrieval_chunks_pkey on retrieval_chunks result  (cost=0.42..8.44 rows=1 width=1373) (actual time=0.001..0.001 rows=1 loops=40)
+        Index Cond: (chunk_id = ranked.chunk_id)
+        Buffers: shared hit=160
+Planning:
+  Buffers: shared hit=3
+Planning Time: 1.472 ms
+Execution Time: 493.190 ms
+--- stmt 1 explain wall ms: 13
+Nested Loop  (cost=8626.35..8634.38 rows=1 width=1421) (actual time=9.576..9.588 rows=2 loops=1)
+  Buffers: shared hit=6069 read=483
+  CTE query_input
+    ->  Result  (cost=0.00..0.01 rows=1 width=64) (actual time=0.000..0.001 rows=1 loops=1)
+  CTE scope_keys
+    ->  Function Scan on keys  (cost=0.01..0.03 rows=2 width=224) (actual time=0.003..0.003 rows=2 loops=1)
+  CTE rank_terms
+    ->  Nested Loop  (cost=0.01..0.28 rows=10 width=32) (actual time=0.005..0.007 rows=15 loops=1)
+          ->  CTE Scan on query_input  (cost=0.00..0.02 rows=1 width=32) (actual time=0.000..0.000 rows=1 loops=1)
+          ->  Function Scan on unnest terms  (cost=0.01..0.11 rows=10 width=32) (actual time=0.003..0.004 rows=15 loops=1)
+  CTE admission_terms
+    ->  Nested Loop  (cost=0.01..0.28 rows=10 width=32) (actual time=0.004..0.005 rows=7 loops=1)
+          ->  CTE Scan on query_input query_input_1  (cost=0.00..0.02 rows=1 width=32) (actual time=0.000..0.000 rows=1 loops=1)
+          ->  Function Scan on unnest terms_1  (cost=0.01..0.11 rows=10 width=32) (actual time=0.003..0.003 rows=7 loops=1)
+  CTE scope_titles
+    ->  Unique  (cost=16.76..16.78 rows=2 width=64) (actual time=0.018..0.019 rows=2 loops=1)
+          Buffers: shared hit=4 read=2
+          ->  Sort  (cost=16.76..16.77 rows=2 width=64) (actual time=0.018..0.018 rows=2 loops=1)
+                Sort Key: scope.doc_id, (lower(COALESCE(title_row.doc_title, ''::text)))
+                Sort Method: quicksort  Memory: 25kB
+                Buffers: shared hit=4 read=2
+                ->  Nested Loop  (cost=8.34..16.75 rows=2 width=64) (actual time=0.012..0.017 rows=2 loops=1)
+                      Buffers: shared hit=4 read=2
+                      ->  CTE Scan on scope_keys scope  (cost=0.00..0.04 rows=2 width=160) (actual time=0.000..0.000 rows=2 loops=1)
+                      ->  Unique  (cost=8.34..8.34 rows=1 width=62) (actual time=0.007..0.007 rows=1 loops=2)
+                            Buffers: shared hit=4 read=2
+                            ->  Sort  (cost=8.34..8.34 rows=1 width=62) (actual time=0.007..0.007 rows=1 loops=2)
+                                  Sort Key: title_row.doc_title
+                                  Sort Method: quicksort  Memory: 25kB
+                                  Buffers: shared hit=4 read=2
+                                  ->  Result  (cost=0.29..8.33 rows=1 width=62) (actual time=0.006..0.006 rows=1 loops=2)
+                                        One-Time Filter: (scope.kind = 'lifecycle'::text)
+                                        Buffers: shared hit=4 read=2
+                                        ->  Index Scan using idx_retrieval_chunks_tier_lifecycle on retrieval_chunks title_row  (cost=0.29..8.33 rows=1 width=62) (actual time=0.005..0.006 rows=1 loops=2)
+                                              Index Cond: ((retrieval_tier = scope.retrieval_tier) AND (lifecycle_identity = scope.lifecycle_identity) AND (lifecycle_hash = scope.lifecycle_hash))
+                                              Filter: ((run_id IS NULL) AND (projection_id IS NULL) AND is_searchable AND (retrieval_tier IS DISTINCT FROM 'semantic_search_unit'::text) AND (doc_id = scope.doc_id) AND (source_scope = 'kb'::text) AND (lifecycle_status = 'active'::text))
+                                              Buffers: shared hit=4 read=2
+  CTE frequencies
+    ->  GroupAggregate  (cost=0.07..0.88 rows=7 width=52) (actual time=0.026..0.028 rows=7 loops=1)
+          Group Key: patterns.priority, patterns.pattern
+          Buffers: shared hit=4 read=2
+          ->  Incremental Sort  (cost=0.07..0.72 rows=7 width=72) (actual time=0.025..0.025 rows=7 loops=1)
+                Sort Key: patterns.priority, patterns.pattern, scope_titles.doc_id
+                Presorted Key: patterns.priority
+                Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+                Buffers: shared hit=4 read=2
+                ->  Nested Loop Left Join  (cost=0.00..0.41 rows=7 width=72) (actual time=0.021..0.023 rows=7 loops=1)
+                      Join Filter: (scope_titles.title_lower ~~ patterns.pattern)
+                      Rows Removed by Join Filter: 14
+                      Buffers: shared hit=4 read=2
+                      ->  Function Scan on unnest patterns  (cost=0.00..0.07 rows=7 width=40) (actual time=0.001..0.001 rows=7 loops=1)
+                      ->  CTE Scan on scope_titles  (cost=0.00..0.04 rows=2 width=64) (actual time=0.003..0.003 rows=2 loops=7)
+                            Buffers: shared hit=4 read=2
+  CTE admission_input
+    ->  CTE Scan on query_input query_input_2  (cost=1.73..1.75 rows=1 width=64) (actual time=0.051..0.053 rows=1 loops=1)
+          Buffers: shared hit=4 read=2
+          InitPlan 8 (returns $14)
+            ->  CTE Scan on frequencies  (cost=0.06..0.28 rows=2 width=32) (actual time=0.029..0.032 rows=7 loops=1)
+                  Filter: (document_frequency < (GREATEST('4'::numeric, (($13)::numeric * 0.25)))::double precision)
+                  Buffers: shared hit=4 read=2
+                  InitPlan 7 (returns $13)
+                    ->  Aggregate  (cost=0.04..0.06 rows=1 width=8) (actual time=0.001..0.001 rows=1 loops=1)
+                          ->  CTE Scan on scope_titles scope_titles_1  (cost=0.00..0.04 rows=2 width=0) (actual time=0.000..0.000 rows=2 loops=1)
+          InitPlan 11 (returns $17)
+            ->  Aggregate  (cost=1.43..1.45 rows=1 width=32) (actual time=0.018..0.019 rows=1 loops=1)
+                  InitPlan 10 (returns $16)
+                    ->  Aggregate  (cost=0.04..0.06 rows=1 width=8) (actual time=0.000..0.001 rows=1 loops=1)
+                          ->  CTE Scan on scope_titles scope_titles_3  (cost=0.00..0.04 rows=2 width=0) (actual time=0.000..0.000 rows=2 loops=1)
+                  ->  CTE Scan on admission_terms  (cost=0.00..1.35 rows=3 width=32) (actual time=0.008..0.016 rows=7 loops=1)
+                        Filter: (((SubPlan 9))::numeric < GREATEST('4'::numeric, (($16)::numeric * 0.25)))
+                        SubPlan 9
+                          ->  Aggregate  (cost=0.09..0.10 rows=1 width=8) (actual time=0.001..0.001 rows=1 loops=7)
+                                ->  Sort  (cost=0.09..0.09 rows=1 width=32) (actual time=0.001..0.001 rows=0 loops=7)
+                                      Sort Key: scope_titles_2.doc_id
+                                      Sort Method: quicksort  Memory: 25kB
+                                      ->  CTE Scan on scope_titles scope_titles_2  (cost=0.00..0.08 rows=1 width=32) (actual time=0.001..0.001 rows=0 loops=7)
+                                            Filter: (title_lower ~~ (('%'::text || replace(replace((admission_terms.term_query)::text, ''''::text, ''::text), ':*'::text, ''::text)) || '%'::text))
+                                            Rows Removed by Filter: 2
+  CTE term_weights
+    ->  Aggregate  (cost=0.40..0.41 rows=1 width=32) (actual time=0.006..0.006 rows=1 loops=1)
+          InitPlan 13 (returns $19)
+            ->  Aggregate  (cost=0.04..0.06 rows=1 width=8) (actual time=0.001..0.001 rows=1 loops=1)
+                  ->  CTE Scan on scope_titles scope_titles_4  (cost=0.00..0.04 rows=2 width=0) (actual time=0.000..0.000 rows=2 loops=1)
+          ->  Sort  (cost=0.24..0.26 rows=7 width=12) (actual time=0.003..0.003 rows=7 loops=1)
+                Sort Key: frequencies_1.term
+                Sort Method: quicksort  Memory: 25kB
+                ->  CTE Scan on frequencies frequencies_1  (cost=0.00..0.14 rows=7 width=12) (actual time=0.000..0.001 rows=7 loops=1)
+  CTE index_input
+    ->  CTE Scan on admission_input  (cost=0.00..0.02 rows=1 width=32) (actual time=0.052..0.053 rows=1 loops=1)
+          Buffers: shared hit=4 read=2
+  CTE gin_ids
+    ->  Nested Loop  (cost=20.90..2580.72 rows=726 width=44) (actual time=1.688..2.638 rows=6369 loops=1)
+          Buffers: shared hit=3221
+          ->  CTE Scan on index_input  (cost=0.00..0.02 rows=1 width=32) (actual time=0.000..0.000 rows=1 loops=1)
+          ->  Bitmap Heap Scan on retrieval_chunks  (cost=20.90..2573.44 rows=726 width=241) (actual time=1.686..2.394 rows=6369 loops=1)
+                Recheck Cond: (chunk_tsv @@ index_input.candidate_query)
+                Heap Blocks: exact=3173
+                Buffers: shared hit=3221
+                ->  Bitmap Index Scan on idx_retrieval_chunks_tsv  (cost=0.00..20.72 rows=726 width=0) (actual time=1.517..1.517 rows=6369 loops=1)
+                      Index Cond: (chunk_tsv @@ index_input.candidate_query)
+                      Buffers: shared hit=48
+  CTE admission_ids
+    ->  Nested Loop  (cost=20.90..2580.72 rows=726 width=44) (never executed)
+          ->  CTE Scan on admission_input admission_input_1  (cost=0.00..0.02 rows=1 width=32) (never executed)
+          ->  Bitmap Heap Scan on retrieval_chunks retrieval_chunks_1  (cost=20.90..2573.44 rows=726 width=241) (never executed)
+                Recheck Cond: (chunk_tsv @@ admission_input_1.admission_query)
+                ->  Bitmap Index Scan on idx_retrieval_chunks_tsv  (cost=0.00..20.72 rows=726 width=0) (never executed)
+                      Index Cond: (chunk_tsv @@ admission_input_1.admission_query)
+  CTE title_docs
+    ->  HashAggregate  (cost=0.11..0.12 rows=1 width=32) (actual time=0.003..0.003 rows=0 loops=1)
+          Group Key: scope_titles_5.doc_id
+          Batches: 1  Memory Usage: 24kB
+          ->  Nested Loop  (cost=0.00..0.10 rows=1 width=32) (actual time=0.002..0.002 rows=0 loops=1)
+                Join Filter: (scope_titles_5.title_lower ~~ ANY (admission_input_2.title_patterns))
+                Rows Removed by Join Filter: 2
+                ->  CTE Scan on admission_input admission_input_2  (cost=0.00..0.02 rows=1 width=32) (actual time=0.000..0.000 rows=1 loops=1)
+                ->  CTE Scan on scope_titles scope_titles_5  (cost=0.00..0.04 rows=2 width=64) (actual time=0.000..0.000 rows=2 loops=1)
+  CTE matched
+    ->  Nested Loop  (cost=20.99..3382.01 rows=1 width=148) (actual time=4.053..9.429 rows=2 loops=1)
+          Buffers: shared hit=5975 read=481
+          ->  Nested Loop  (cost=20.99..3381.96 rows=1 width=103) (actual time=4.042..9.416 rows=2 loops=1)
+                Buffers: shared hit=5975 read=481
+                ->  Nested Loop  (cost=20.99..3381.82 rows=1 width=219) (actual time=4.037..9.407 rows=2 loops=1)
+                      Buffers: shared hit=5975 read=481
+                      InitPlan 19 (returns $27)
+                        ->  CTE Scan on admission_input admission_input_3  (cost=0.00..0.02 rows=1 width=32) (actual time=0.000..0.001 rows=1 loops=1)
+                      ->  Hash Semi Join  (cost=20.97..3381.73 rows=1 width=1420) (actual time=4.031..9.399 rows=2 loops=1)
+                            Hash Cond: (("*SELECT* 1".doc_id = scope_1.doc_id) AND ("*SELECT* 1".retrieval_tier = scope_1.retrieval_tier) AND ("*SELECT* 1".lifecycle_identity = scope_1.lifecycle_identity) AND ("*SELECT* 1".lifecycle_hash = scope_1.lifecycle_hash))
+                            Buffers: shared hit=5975 read=481
+                            ->  Append  (cost=20.90..3381.63 rows=3 width=565) (actual time=4.014..9.381 rows=2 loops=1)
+                                  Buffers: shared hit=5975 read=481
+                                  ->  Subquery Scan on "*SELECT* 1"  (cost=20.90..2586.19 rows=1 width=565) (actual time=4.014..5.660 rows=2 loops=1)
+                                        Buffers: shared hit=2752 read=475
+                                        ->  Nested Loop  (cost=20.90..2586.18 rows=1 width=1439) (actual time=4.013..5.659 rows=2 loops=1)
+                                              Buffers: shared hit=2752 read=475
+                                              ->  CTE Scan on index_input index_input_1  (cost=0.00..0.02 rows=1 width=32) (actual time=0.053..0.053 rows=1 loops=1)
+                                                    Buffers: shared hit=4 read=2
+                                              ->  Subquery Scan on c  (cost=20.90..2586.15 rows=1 width=564) (actual time=3.958..5.603 rows=2 loops=1)
+                                                    Filter: (c.is_searchable AND (c.run_id IS NULL) AND (c.projection_id IS NULL) AND (c.retrieval_tier IS DISTINCT FROM 'semantic_search_unit'::text) AND (c.source_scope = 'kb'::text) AND (c.lifecycle_status = 'active'::text))
+                                                    Rows Removed by Filter: 6367
+                                                    Buffers: shared hit=2748 read=473
+                                                    ->  Bitmap Heap Scan on retrieval_chunks retrieval_chunks_2  (cost=20.90..2573.44 rows=726 width=1395) (actual time=1.672..5.477 rows=6369 loops=1)
+                                                          Recheck Cond: (chunk_tsv @@ index_input_1.candidate_query)
+                                                          Heap Blocks: exact=3173
+                                                          Buffers: shared hit=2748 read=473
+                                                          ->  Bitmap Index Scan on idx_retrieval_chunks_tsv  (cost=0.00..20.72 rows=726 width=0) (actual time=1.494..1.494 rows=6369 loops=1)
+                                                                Index Cond: (chunk_tsv @@ index_input_1.candidate_query)
+                                                                Buffers: shared hit=45 read=3
+                                  ->  Subquery Scan on "*SELECT* 2"  (cost=22.27..765.83 rows=1 width=565) (actual time=0.003..0.004 rows=0 loops=1)
+                                        ->  Nested Loop  (cost=22.27..765.82 rows=1 width=1439) (actual time=0.003..0.004 rows=0 loops=1)
+                                              ->  CTE Scan on title_docs titles  (cost=0.00..0.02 rows=1 width=32) (actual time=0.003..0.003 rows=0 loops=1)
+                                                    Filter: (doc_id IS NOT NULL)
+                                              ->  Subquery Scan on c_1  (cost=22.27..765.79 rows=1 width=564) (never executed)
+                                                    Filter: (c_1.is_searchable AND (c_1.run_id IS NULL) AND (c_1.projection_id IS NULL) AND (NOT (hashed SubPlan 20)) AND (c_1.retrieval_tier IS DISTINCT FROM 'semantic_search_unit'::text) AND (c_1.source_scope = 'kb'::text) AND (c_1.lifecycle_status = 'active'::text))
+                                                    ->  Bitmap Heap Scan on retrieval_chunks retrieval_chunks_3  (cost=5.94..745.53 rows=196 width=1395) (never executed)
+                                                          Recheck Cond: (doc_id = titles.doc_id)
+                                                          ->  Bitmap Index Scan on idx_retrieval_chunks_doc  (cost=0.00..5.89 rows=196 width=0) (never executed)
+                                                                Index Cond: (doc_id = titles.doc_id)
+                                                    SubPlan 20
+                                                      ->  CTE Scan on gin_ids  (cost=0.00..14.52 rows=726 width=32) (never executed)
+                                  ->  Subquery Scan on "*SELECT* 3"  (cost=25.50..29.60 rows=1 width=565) (actual time=3.715..3.715 rows=0 loops=1)
+                                        Buffers: shared hit=3223 read=6
+                                        ->  Nested Loop Anti Join  (cost=25.50..29.59 rows=1 width=1439) (actual time=3.715..3.715 rows=0 loops=1)
+                                              Join Filter: (NOT (title_docs.doc_id IS DISTINCT FROM c_2.doc_id))
+                                              Buffers: shared hit=3223 read=6
+                                              ->  Bitmap Heap Scan on retrieval_chunks c_2  (cost=25.50..29.56 rows=1 width=564) (actual time=3.714..3.715 rows=0 loops=1)
+                                                    Recheck Cond: ((run_id IS NULL) AND (projection_id IS NULL))
+                                                    Filter: (is_searchable AND is_searchable AND (retrieval_tier IS DISTINCT FROM 'semantic_search_unit'::text) AND (NOT (hashed SubPlan 21)) AND (retrieval_tier IS DISTINCT FROM 'semantic_search_unit'::text) AND (source_scope = 'kb'::text) AND (lifecycle_status = 'active'::text) AND CASE WHEN (lexical_analyzer_version = 'cjk_lexical_analyzer/v1'::text) THEN ((COALESCE(POSITION((chunk_text) IN (search_text)), 0) = 0) AND (chunk_text ~~ ANY ('{%奥美%,%美拉%,%拉唑%,%唑的%,%的适%,%适应%,%应证%}'::text[]))) ELSE (((lower(COALESCE(search_text, ''::text)) || ' '::text) || lower(COALESCE(chunk_text, ''::text))) ~~ ANY ('{%奥美%,%美拉%,%拉唑%,%唑的%,%的适%,%适应%,%应证%}'::text[])) END)
+                                                    Rows Removed by Filter: 2
+                                                    Heap Blocks: exact=2
+                                                    Buffers: shared hit=3223 read=6
+                                                    ->  BitmapAnd  (cost=9.17..9.17 rows=1 width=0) (actual time=0.014..0.014 rows=0 loops=1)
+                                                          Buffers: shared read=6
+                                                          ->  Bitmap Index Scan on idx_retrieval_chunks_run_token  (cost=0.00..4.46 rows=5 width=0) (actual time=0.008..0.008 rows=2 loops=1)
+                                                                Index Cond: (run_id IS NULL)
+                                                                Buffers: shared read=3
+                                                          ->  Bitmap Index Scan on idx_retrieval_chunks_parent  (cost=0.00..4.46 rows=5 width=0) (actual time=0.006..0.006 rows=2 loops=1)
+                                                                Index Cond: (projection_id IS NULL)
+                                                                Buffers: shared read=3
+                                                    SubPlan 21
+                                                      ->  CTE Scan on gin_ids gin_ids_1  (cost=0.00..14.52 rows=726 width=32) (actual time=1.689..3.103 rows=6369 loops=1)
+                                                            Buffers: shared hit=3221
+                                              ->  CTE Scan on title_docs  (cost=0.00..0.02 rows=1 width=32) (never executed)
+                            ->  Hash  (cost=0.04..0.04 rows=1 width=128) (actual time=0.013..0.013 rows=2 loops=1)
+                                  Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                  ->  CTE Scan on scope_keys scope_1  (cost=0.00..0.04 rows=1 width=128) (actual time=0.004..0.005 rows=2 loops=1)
+                                        Filter: (kind = 'lifecycle'::text)
+                      ->  Result  (cost=0.00..0.03 rows=1 width=130) (actual time=0.001..0.001 rows=1 loops=2)
+                ->  Result  (cost=0.00..0.11 rows=1 width=14) (actual time=0.004..0.004 rows=1 loops=2)
+          ->  CTE Scan on term_weights  (cost=0.00..0.02 rows=1 width=32) (actual time=0.003..0.003 rows=1 loops=2)
+  CTE coarse
+    ->  Limit  (cost=35.57..35.58 rows=2 width=80) (actual time=9.438..9.439 rows=2 loops=1)
+          Buffers: shared hit=5975 read=481
+          ->  Sort  (cost=35.57..35.58 rows=2 width=80) (actual time=9.438..9.439 rows=2 loops=1)
+                Sort Key: (CASE WHEN matched_1.content_match THEN 0.08 ELSE '0'::numeric END) DESC, matched_1.title_rarity DESC, matched_1.updated_at DESC, matched_1.chunk_id
+                Sort Method: quicksort  Memory: 25kB
+                Buffers: shared hit=5975 read=481
+                ->  Result  (cost=16.34..35.56 rows=2 width=80) (actual time=4.055..9.436 rows=2 loops=1)
+                      Buffers: shared hit=5975 read=481
+                      ->  Append  (cost=16.34..35.54 rows=2 width=49) (actual time=4.054..9.436 rows=2 loops=1)
+                            Buffers: shared hit=5975 read=481
+                            ->  CTE Scan on matched matched_1  (cost=16.34..16.36 rows=1 width=49) (actual time=4.054..9.428 rows=2 loops=1)
+                                  Filter: ((content_match OR selective_title_match OR (hashed SubPlan 23)) AND (cardinality(matches) > 0))
+                                  Buffers: shared hit=5975 read=481
+                                  SubPlan 23
+                                    ->  CTE Scan on admission_ids  (cost=0.00..14.52 rows=726 width=32) (never executed)
+                            ->  Result  (cost=16.41..19.17 rows=1 width=49) (actual time=0.006..0.006 rows=0 loops=1)
+                                  One-Time Filter: ($44 < '1024'::smallint)
+                                  InitPlan 24 (returns $44)
+                                    ->  Aggregate  (cost=0.03..0.04 rows=1 width=8) (actual time=0.002..0.002 rows=1 loops=1)
+                                          ->  CTE Scan on matched  (cost=0.00..0.03 rows=1 width=0) (actual time=0.001..0.001 rows=2 loops=1)
+                                                Filter: ((content_match OR selective_title_match) AND (cardinality(matches) > 0))
+                                  ->  Hash Join  (cost=16.38..19.13 rows=1 width=40) (actual time=0.003..0.003 rows=0 loops=1)
+                                        Hash Cond: (admission_ids_1.chunk_id = matched_2.chunk_id)
+                                        ->  HashAggregate  (cost=16.34..18.34 rows=200 width=32) (never executed)
+                                              Group Key: admission_ids_1.chunk_id
+                                              ->  CTE Scan on admission_ids admission_ids_1  (cost=0.00..14.52 rows=726 width=32) (never executed)
+                                        ->  Hash  (cost=0.03..0.03 rows=1 width=40) (actual time=0.001..0.001 rows=0 loops=1)
+                                              Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                              ->  CTE Scan on matched matched_2  (cost=0.00..0.03 rows=1 width=40) (actual time=0.001..0.001 rows=0 loops=1)
+                                                    Filter: (cardinality(matches) = 0)
+                                                    Rows Removed by Filter: 2
+  CTE scored
+    ->  Nested Loop  (cost=0.42..17.20 rows=1 width=188) (actual time=9.474..9.484 rows=2 loops=1)
+          Join Filter: ((retrieval_chunks_4.chunk_tsv @@ query_input_3.tsquery) OR ((lower(retrieval_chunks_4.chunk_text)) ~~ ANY ('{%奥美%,%美拉%,%拉唑%,%唑的%,%的适%,%适应%,%应证%}'::text[])) OR ((lower(retrieval_chunks_4.search_text)) ~~ ANY ('{%奥美%,%美拉%,%拉唑%,%唑的%,%的适%,%适应%,%应证%}'::text[])) OR ((lower(retrieval_chunks_4.doc_title)) ~~ ANY ('{%奥美%,%美拉%,%拉唑%,%唑的%,%的适%,%适应%,%应证%}'::text[])))
+          Buffers: shared hit=5985 read=483
+          ->  Nested Loop  (cost=0.42..17.02 rows=2 width=798) (actual time=9.450..9.453 rows=2 loops=1)
+                Buffers: shared hit=5982 read=482
+                ->  CTE Scan on query_input query_input_3  (cost=0.00..0.02 rows=1 width=32) (actual time=0.001..0.001 rows=1 loops=1)
+                ->  Nested Loop  (cost=0.42..16.96 rows=2 width=1704) (actual time=9.449..9.451 rows=2 loops=1)
+                      Buffers: shared hit=5982 read=482
+                      ->  CTE Scan on coarse ids  (cost=0.00..0.04 rows=2 width=32) (actual time=9.438..9.439 rows=2 loops=1)
+                            Buffers: shared hit=5975 read=481
+                      ->  Index Scan using retrieval_chunks_pkey on retrieval_chunks retrieval_chunks_4  (cost=0.42..8.44 rows=1 width=1704) (actual time=0.005..0.005 rows=1 loops=2)
+                            Index Cond: (chunk_id = ids.chunk_id)
+                            Buffers: shared hit=7 read=1
+          ->  Result  (cost=0.00..0.02 rows=1 width=128) (actual time=0.004..0.004 rows=1 loops=2)
+  CTE bounds
+    ->  WindowAgg  (cost=0.03..0.16 rows=1 width=159) (actual time=9.495..9.499 rows=2 loops=1)
+          Buffers: shared hit=5985 read=483
+          ->  Sort  (cost=0.03..0.04 rows=1 width=142) (actual time=9.487..9.487 rows=2 loops=1)
+                Sort Key: scored.doc_id
+                Sort Method: quicksort  Memory: 26kB
+                Buffers: shared hit=5985 read=483
+                ->  CTE Scan on scored  (cost=0.00..0.02 rows=1 width=142) (actual time=9.475..9.485 rows=2 loops=1)
+                      Buffers: shared hit=5985 read=483
+          SubPlan 27
+            ->  Aggregate  (cost=0.09..0.11 rows=1 width=8) (actual time=0.004..0.004 rows=1 loops=2)
+                  ->  Function Scan on unnest title_topic  (cost=0.00..0.09 rows=1 width=0) (actual time=0.004..0.004 rows=0 loops=2)
+                        Filter: (COALESCE(scored.doc_title, ''::text) ~* pattern)
+                        Rows Removed by Filter: 7
+  CTE evaluated
+    ->  Nested Loop  (cost=0.46..8.77 rows=1 width=163) (actual time=9.527..9.555 rows=2 loops=1)
+          Buffers: shared hit=6061 read=483
+          InitPlan 30 (returns $54)
+            ->  Limit  (cost=0.04..0.04 rows=1 width=8) (actual time=0.005..0.005 rows=0 loops=1)
+                  ->  Sort  (cost=0.03..0.04 rows=1 width=8) (actual time=0.005..0.005 rows=2 loops=1)
+                        Sort Key: bounds.score_floor DESC
+                        Sort Method: quicksort  Memory: 25kB
+                        ->  CTE Scan on bounds  (cost=0.00..0.02 rows=1 width=8) (actual time=0.000..0.004 rows=2 loops=1)
+                              Filter: (content_floor > '0'::double precision)
+          ->  CTE Scan on bounds bounds_1  (cost=0.00..0.04 rows=1 width=159) (actual time=9.503..9.504 rows=2 loops=1)
+                Filter: ((needs_title_rank AND (facet_rank <= 2)) OR ((((score_floor - content_floor) + '1.000001'::double precision) + (CASE WHEN strong_title_match THEN 1.0 WHEN title_matches THEN 0.02 ELSE 0.0 END)::double precision) >= COALESCE($54, '-Infinity'::double precision)))
+                Buffers: shared hit=5985 read=483
+          ->  Index Scan using retrieval_chunks_pkey on retrieval_chunks rank_source  (cost=0.42..8.44 rows=1 width=241) (actual time=0.004..0.004 rows=1 loops=2)
+                Index Cond: (chunk_id = bounds_1.chunk_id)
+                Buffers: shared hit=8
+          SubPlan 29
+            ->  Aggregate  (cost=0.23..0.25 rows=1 width=32) (actual time=0.013..0.013 rows=1 loops=2)
+                  Buffers: shared hit=60
+                  ->  CTE Scan on rank_terms  (cost=0.00..0.22 rows=1 width=32) (actual time=0.004..0.012 rows=4 loops=2)
+                        Filter: (rank_source.chunk_tsv @@ term_query)
+                        Rows Removed by Filter: 12
+                        Buffers: shared hit=60
+  ->  Limit  (cost=0.20..0.21 rows=1 width=48) (actual time=9.574..9.575 rows=2 loops=1)
+        Buffers: shared hit=6061 read=483
+        ->  Sort  (cost=0.20..0.21 rows=1 width=48) (actual time=9.574..9.574 rows=2 loops=1)
+              Sort Key: (((ranked.content_score + (CASE WHEN (ranked.strong_title_match AND (ranked.title_fallback_rank <= 2)) THEN 1.0 WHEN (ranked.title_matches AND (ranked.title_fallback_rank <= 2)) THEN 0.02 ELSE 0.0 END)::double precision) + (SubPlan 32))) DESC, ranked.updated_at DESC, ranked.chunk_id
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=6061 read=483
+              ->  Subquery Scan on ranked  (cost=0.03..0.19 rows=1 width=48) (actual time=9.567..9.572 rows=2 loops=1)
+                    Filter: ((ranked.content_score > '0'::double precision) OR (ranked.title_matches AND (ranked.title_fallback_rank <= 2)))
+                    Buffers: shared hit=6061 read=483
+                    ->  WindowAgg  (cost=0.03..0.06 rows=1 width=171) (actual time=9.559..9.561 rows=2 loops=1)
+                          Buffers: shared hit=6061 read=483
+                          ->  Sort  (cost=0.03..0.04 rows=1 width=110) (actual time=9.558..9.558 rows=2 loops=1)
+                                Sort Key: evaluated.doc_id, evaluated.content_score DESC, evaluated.updated_at DESC, evaluated.chunk_id
+                                Sort Method: quicksort  Memory: 25kB
+                                Buffers: shared hit=6061 read=483
+                                ->  CTE Scan on evaluated  (cost=0.00..0.02 rows=1 width=110) (actual time=9.528..9.556 rows=2 loops=1)
+                                      Buffers: shared hit=6061 read=483
+                    SubPlan 32
+                      ->  Aggregate  (cost=0.09..0.11 rows=1 width=8) (actual time=0.004..0.004 rows=1 loops=2)
+                            ->  Function Scan on unnest title_topic_1  (cost=0.00..0.09 rows=1 width=0) (actual time=0.004..0.004 rows=0 loops=2)
+                                  Filter: (COALESCE(ranked.doc_title, ''::text) ~* pattern)
+                                  Rows Removed by Filter: 7
+  ->  Index Scan using retrieval_chunks_pkey on retrieval_chunks result  (cost=0.42..8.44 rows=1 width=1373) (actual time=0.001..0.001 rows=1 loops=2)
+        Index Cond: (chunk_id = ranked.chunk_id)
+        Buffers: shared hit=8
+Planning:
+  Buffers: shared hit=2 read=1
+Planning Time: 1.144 ms
+Execution Time: 9.762 ms

@@ -389,6 +389,9 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
                 conn=Conn(),
             )
 
+        # Round 7: the one-time schema lookup (uncached for a stand-in
+        # connection) precedes each LIKE-capable search; count searches only.
+        captured_sql[:] = [sql for sql in captured_sql if "pg_attribute" not in sql]
         self.assertEqual(len(captured_sql), 3)
         self.assertIn("normalized.chunk_lower LIKE ANY(%s)", captured_sql[0])
         self.assertNotIn("normalized.chunk_lower LIKE ANY(%s)", captured_sql[1])
