@@ -23,19 +23,20 @@ class MaterializedScopeTests(unittest.TestCase):
         self.assertEqual(sql.count('scope_keys AS MATERIALIZED'), 1)
         keys = sql.split('scope_keys AS MATERIALIZED', 1)[1].split('rank_terms AS', 1)[0]
         self.assertEqual(keys.count('FROM unnest('), 5)
-        self.assertEqual(keys.count("'projection'::text AS kind"), 1)
-        self.assertEqual(keys.count("'lifecycle'::text AS kind"), 1)
+        self.assertEqual(keys.count("'projection:'"), 1)
+        self.assertEqual(keys.count("'lifecycle:'"), 1)
         self.assertIn(['d'], c.params)  # duplicate requests are normalized once
         rest = sql.split('rank_terms AS', 1)[1]
         self.assertNotIn('SELECT * FROM unnest', rest)
         self.assertNotIn('unnest(%s::text[], %s::text[]', rest)
         titles = rest.split('scope_titles AS', 1)[1].split('frequencies AS', 1)[0]
-        self.assertIn('FROM scope_keys AS scope', titles)
+        self.assertTrue('FROM (SELECT DISTINCT doc_id FROM scope_keys) AS scope' in titles)
         self.assertNotIn('%s::text[]', titles)
         members = rest.split('candidate_rows AS', 1)[1].split('scoped AS', 1)[0].rsplit(') AS candidate', 1)[1]
-        self.assertIn('scope.doc_id = candidate.doc_id', members)
+        self.assertTrue('IN (SELECT member_key FROM scope_keys)' in members)
+        self.assertTrue('EXISTS' not in members)
         for column in ['run_id', 'projection_id', 'lifecycle_identity', 'lifecycle_hash']:
-            self.assertIn(f'candidate.{column} = scope.{column}', members)
+            self.assertTrue(f'length(candidate.{column})::text' in members)
         self.assertNotIn('unnest', members)
         self.assertEqual(sql.count('%s'), len(c.params))
 

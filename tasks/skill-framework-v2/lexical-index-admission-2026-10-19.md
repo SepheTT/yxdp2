@@ -488,3 +488,39 @@ PYTHONPATH=backend:. PYTHONPYCACHEPREFIX=/tmp/lexical-round4-pycache backend/.ve
 - **P2 兼容汉字未归一化**：第 2 轮“孤立单字/被二字组覆盖”的判断改为逐字先做与分析器相同的 NFKC + casefold，再用原文相邻关系判断连续/孤立。修复前 “車甲 車”（后一个是 U+F902）会把“車”当作只在连续串里出现而删掉入围项；现在保留。补了“車甲 車”“車甲 車(U+F902)”召回用例及“U+F902 开头的连续串仍算连续”用例。
 
 修复后：指定 5 个模块 + `test_lexical_body_flag` 共 46 个测试通过；扩展回归 31 个模块 499 个测试通过（本机真实 PG）。40 题已回填：run1（紧接回归、缓存偏冷）p50 492 / p95 1,542 / max 1,712；run2 p50 487 / p95 1,263 / max 1,512；均 40/40 一致；同时段第 5 轮代码 p50 706–722、p95 1,711–1,712。没有回退。
+
+## 第 3 轮：范围成员哈希比对（2026-10-20）
+
+### 原因与边界
+
+用户提供的中间机 `35d8dff52` 实测：742 个范围键、约 13 万切片，GIN 预筛约 2.9 万候选后，相关 `EXISTS + kind OR` 被规划为 Nested Loop Semi Join；每个候选平均扫描 387 个范围键，成员判断耗时约 3.1 秒。本次工作区起始 HEAD 与本地 origin/main 均为该提交，仅处理这条因果链，不改入围、分数、排序、截止、索引或迁移。
+
+### 改法与退场
+
+- `scope_keys` 改为 doc_id 与 member_key 两列；键是 kind 前缀加各字段的“字符长度:原值”。长度编码避免 ID 自带分隔符时串键歧义，无需假设 ID 字符集。
+- 通过严格 `||` 拼接保留 NULL 传播；任一必需字段为 NULL 时键为 NULL，不通过 IN。lifecycle 仍要求 run_id/projection_id 均为空；legacy 仍要求 run_id 为空。
+- 候选与 admission 尾部按实际出现的 kind 生成独立、无相关引用的 `IN (SELECT member_key FROM scope_keys)`，使成员查找可使用 hashed SubPlan/Hash Semi Join；没有 lifecycle 范围就不计算 lifecycle 键。不声称规划器在所有数据规模上必然选择哈希。
+- `scope_titles` 按去重后的 doc_id 驱动原窄标题读取，覆盖索引与 overflow 两段使用相同成员判断；只改变授权集合的判定方式。删除生产旧 EXISTS/OR 及标题 kind OR，旧片段仅保留于测试对照。
+
+### 等价性与计划证据
+
+新增 `test_lexical_scope_hash_membership`，沿用 `test_lexical_index_admission` 的真实 PG 连接、`CREATE TEMP TABLE ... LIKE retrieval_chunks INCLUDING ALL`、事务回滚方式，不初始化生产 schema：
+
+- 1460 条构造行覆盖五类范围、同 doc 多 run/projection、范围外同 doc 版本、NULL doc/run/projection/tier/identity/hash、lifecycle 四列部分不匹配，以及包含分隔符/冒号/中文的 ID。
+- 8 组范围（单类、混合、重叠、分隔符碰撞控制）直接比较新旧成员判断的 chunk_id 集合。
+- 6 组范围 × 4 个查询 × facet 开关 × 2 个 limit，共 96 组完整检索结果对照；旧成员与旧标题读取替换回当前同一份 SQL，逐项比较完整 payload、顺序和浮点分数。
+- 单 projection 与五类混合各构造 742 个键，facet 开关各执行一次 `EXPLAIN (FORMAT JSON)`；只检查目标反模式“Nested Loop 的内侧关系树包含 scope_keys CTE Scan”，不固定扫描类型、成本或连接顺序，忽略独立 SubPlan/InitPlan，允许标题从范围文档驱动的正常嵌套循环。
+- 上述真实 PG 用例已编写，**本轮未执行成功**：沙箱连接 `127.0.0.1:5432` 的 socket 探针返回 `EPERM`，因此集合、分数、计划及速度尚无本轮 PG 实证。不能据离线 SQL 结构检查宣称性能验收通过；可访问 PG 后仍需原 benchmark 对比。
+
+### 本轮实际验证
+
+- 根目录命令：`PYTHONPATH=backend:. YXDP2_TEST_MODE=1 LLM_MOCK_MODE=true MODEL_REGISTRY_ENABLED=false PYTHONDONTWRITEBYTECODE=1 backend/.venv/bin/python -`，stdin 安全 unittest 包装器加载 `test_lexical_scope_hash_membership`、`test_lexical_index_admission`、`test_lexical_candidate_driven`、`test_lexical_materialized_scope`、`test_lexical_single_character_admission`、`test_lexical_body_flag`、`test_lexical_generic_term_scoring`、`test_lexical_bench` 八个模块。
+- 包装器跳过会启动 Redis/初始化 schema 的全套 bootstrap，阻止配置文件加载，将连接尝试固定到本机测试库；失败输出只含异常类型，不打印断言操作数或配置值。实际 **40 通过、0 失败、0 错误、9 个跳过入口**（4 个类级 setup、5 个测试方法，均需要不可访问的 PG；unittest 显示 Ran 45，类级跳过不计入此数）。
+- 新测试已加入 offline_manifest 原全文检索组。未启动服务、未连接远程机器、未执行任何 git 写操作；`scripts/dev/lexical_bench.py` 未修改。
+
+### 第 3 轮真实 PG 验收（Claude，10-20）
+- Claude 补改：单一范围类型时 `IN` 会被规划器提升为半连接、连接方式按代价选择（中间机正是逐行嵌套循环），改为 `COALESCE(键 IN (子查询), FALSE)`，固定为一次建好的哈希子计划；NULL/FALSE 同样拒绝，语义不变。
+- 本机真实 PG：test_lexical_scope_hash_membership / candidate_driven / materialized_scope / index_admission 共 25 个，全部通过（含计划形状检查）。
+- 本机中间机副本 40 题：新旧逐题候选与分数 40/40 一致；本机耗时无变化（本机规划器原本就选哈希）。
+- 中间机只读影子基准（新 pg_fts.py 只放容器 /tmp/ops/new 加载，未部署，只读事务）：40/40 一致；p50 2145→1955 ms，p95 5745→4387 ms；超 3.5 s 截止 11→3 题。
+- 剩余 3 题的形状：粘贴整张医嘱表的长输入（大量数字/剂量/频次词，非汉字词无法用索引证明→全表扫描约 0.75 s，标题命中带入 4.6 万候选），以及缓存波动。属于“长输入词太多”，不是范围判断，另行处理。

@@ -385,3 +385,10 @@
 - 删除/替换：每次查询对全范围逐行 position(chunk_text IN search_text) 找“正文未被索引覆盖”的行，改为读新列 `lexical_body_in_search`（触发器维护，空值退回原判定）及其部分索引；scope_titles 每键回表读全部切片，改为覆盖索引纯索引读取（超长标题单独读）；不开 facet 时把“只被入围 tsquery 命中”的行随候选一起读出解压，改为只在粗排尾部需要时按编号读取。
 - 保留：入围政策、评分、排序、权限/版本/生命周期；facet 读取形状；含英文/数字词项时的原文正则扫描。只新增可空列、函数、触发器和三个 CONCURRENTLY 索引，不删不改已有列与数据；存量由 `scripts/backfill_lexical_body_flag.py` 分批回填，可中断重跑。推荐先跑脚本再部署代码；先部署代码也不出错（列或覆盖索引不存在时自动退回原判定，进程内缓存，缺失时每 60 秒复查）。
 - 评审修复：覆盖索引 `idx_retrieval_chunks_doc_title_cover` / `idx_retrieval_chunks_doc_long_title`（只限标题长度、可能阻断写入）由 `idx_retrieval_chunks_title_cover` / `idx_retrieval_chunks_title_overflow`（按整个条目长度划分）取代；旧两个只在本机 midcopy 建过，已删除，未进入任何部署。列存在缓存改为按库与会话身份、不缓存含写入的事务；孤立单字判断改为与分析器同样的 NFKC 归一化。
+
+## 2026-10-20：全文检索范围成员哈希比对
+
+- 删除：keyed KB 路径中候选与 admission 尾部的相关 `EXISTS + kind OR` 成员判断、`scope_conditions/scope_condition` 生成器，以及 `scope_keys` 中只供旧判断使用的 kind/版本/生命周期列。生产只保留可哈希的等值成员判断。
+- 删除/替换：标题逐范围键执行 kind OR 的路径；按去重 doc_id 驱动原有窄索引读取，覆盖与 overflow 两段均使用同一成员键判定，保留同文档不同版本标题的集合语义。
+- 保留：五类范围、NULL 严格等值与 lifecycle/legacy 的空版本约束、原入围/评分/排序/截止、标题索引和超长条目兜底；非 keyed、单字及 patient_record 读取形状不变。旧 EXISTS/OR 与旧标题读取只在新增测试中冻结，用于结果对照，不是生产备选路径。
+- 未新增索引、迁移、服务或业务规则；未改 benchmark 输出。真实 PG 集合、分数及 EXPLAIN 验收仍待可访问本机 PG 的环境执行（本沙箱回环连接返回 EPERM）。

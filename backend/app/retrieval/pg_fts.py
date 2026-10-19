@@ -770,7 +770,15 @@ def search_retrieval_chunks_fts(
     params: list[Any] = [source_scope]
     scope_definitions: list[str] = []
     scope_params: list[Any] = []
-    scope_conditions: list[str] = []
+    scope_key_shapes: list[tuple[str, tuple[str, ...], str]] = []
+
+    def scope_member_key(kind, columns, alias=""):
+        # Length-prefixed fields are unambiguous even if IDs contain delimiters.
+        # || (unlike concat/concat_ws) propagates NULL, preserving SQL = semantics.
+        fields = [f"{alias}.{name}" if alias else name for name in columns]
+        return " || ".join([f"'{kind}:'", *(
+            f"length({field})::text || ':' || {field}" for field in fields
+        )])
 
     if source_scope == "patient_record":
         where_clauses.extend(["doc_id = %s", "run_id = %s", "projection_id = %s", "is_searchable = TRUE"])
@@ -851,22 +859,17 @@ def search_retrieval_chunks_fts(
         group_clauses: list[str] = []
         # One small, unique key relation for every KB membership check. Keep
         # the original predicates for readers without coarse admission.
-        def add_scope_keys(kind, columns, values, condition):
-            names = ("doc_id", "run_id", "projection_id", "retrieval_tier",
-                     "lifecycle_identity", "lifecycle_hash")
-            selected = ", ".join(name if name in columns else f"NULL::text AS {name}"
-                                 for name in names)
+        def add_scope_keys(kind, columns, values, guard="TRUE"):
             arrays = ", ".join("%s::text[]" for _ in columns)
             scope_definitions.append(
-                f"SELECT '{kind}'::text AS kind, {selected} "
+                f"SELECT doc_id, {scope_member_key(kind, columns)} AS member_key "
                 f"FROM unnest({arrays}) AS keys({', '.join(columns)})"
             )
             scope_params.extend([list(items) for items in zip(*values)])
-            scope_conditions.append(f"(scope.kind = '{kind}' AND {condition})")
+            scope_key_shapes.append((kind, columns, guard))
 
         if canonical_triples:
-            add_scope_keys("projection", ("doc_id", "run_id", "projection_id"), canonical_triples,
-                           "run_id = scope.run_id AND projection_id = scope.projection_id")
+            add_scope_keys("projection", ("doc_id", "run_id", "projection_id"), canonical_triples)
             group_clauses.append(
                 "(doc_id, run_id, projection_id) IN "
                 "(SELECT * FROM unnest(%s::text[], %s::text[], %s::text[]))"
@@ -875,7 +878,7 @@ def search_retrieval_chunks_fts(
             params.append([item[1] for item in canonical_triples])
             params.append([item[2] for item in canonical_triples])
         if canonical_pairs:
-            add_scope_keys("run", ("doc_id", "run_id"), canonical_pairs, "run_id = scope.run_id")
+            add_scope_keys("run", ("doc_id", "run_id"), canonical_pairs)
             # (doc_id, run_id) as one composite predicate — never two ANY sets.
             group_clauses.append(
                 "(doc_id, run_id) IN (SELECT * FROM unnest(%s::text[], %s::text[]))"
@@ -885,9 +888,7 @@ def search_retrieval_chunks_fts(
         if exact_lifecycle_scopes:
             add_scope_keys("lifecycle", ("doc_id", "retrieval_tier", "lifecycle_identity", "lifecycle_hash"),
                            exact_lifecycle_scopes,
-                           "run_id IS NULL AND projection_id IS NULL AND "
-                           "retrieval_tier = scope.retrieval_tier AND "
-                           "lifecycle_identity = scope.lifecycle_identity AND lifecycle_hash = scope.lifecycle_hash")
+                           "run_id IS NULL AND projection_id IS NULL")
             group_clauses.append(
                 "(run_id IS NULL AND projection_id IS NULL AND "
                 "(doc_id, retrieval_tier, lifecycle_identity, lifecycle_hash) IN "
@@ -1070,11 +1071,19 @@ def search_retrieval_chunks_fts(
                 if keyed_scope else ""
             )
 
-            def scope_condition(alias):
-                condition = " OR ".join(scope_conditions)
-                for name in ("projection_id", "retrieval_tier", "lifecycle_identity", "lifecycle_hash", "run_id"):
-                    condition = re.sub(rf"(?<![.\w]){name}\b", f"{alias}.{name}", condition)
-                return condition
+            def scope_membership(alias):
+                # Uncorrelated equality subqueries are hashed once per kind,
+                # rather than scanning all scope rows for each candidate.
+                # COALESCE keeps a lone IN from being pulled up into a semi
+                # join, whose method is cost-chosen and was measured as a
+                # per-candidate nested loop; NULL and FALSE both reject.
+                members = []
+                for kind, columns, guard in scope_key_shapes:
+                    key = scope_member_key(kind, columns, alias)
+                    guard = re.sub(r"\b(run_id|projection_id)\b", rf"{alias}.\1", guard)
+                    members.append(
+                        f"({guard} AND COALESCE(({key}) IN (SELECT member_key FROM scope_keys), FALSE))")
+                return "(" + " OR ".join(members) + ")"
 
             def base_sql(alias, steer=False):
                 # steer: "source_scope || ''" (source_scope is NOT NULL, so the
@@ -1093,11 +1102,10 @@ def search_retrieval_chunks_fts(
                               rf"{alias}.\1", where_sql)
 
             def member_sql(alias):
-                """Exact scope membership; keyed scopes use one hashed semi join."""
+                """Exact scope membership via hashable, NULL-strict keys."""
                 if not keyed_scope:
                     return qualified_where(alias), list(params)
-                return (f"{base_sql(alias)} AND EXISTS (SELECT 1 FROM scope_keys AS scope "
-                        f"WHERE scope.doc_id = {alias}.doc_id AND ({scope_condition(alias)}))"), [source_scope]
+                return f"{base_sql(alias)} AND {scope_membership(alias)}", [source_scope]
 
             # Rows the GIN superset cannot vouch for: a body that is absent
             # from its current-analyzer search_text, an unknown analyzer, or a
@@ -1121,16 +1129,16 @@ def search_retrieval_chunks_fts(
                 scan_conditions.append("""(lower(COALESCE(c.search_text, '')) || ' ' ||
                         lower(COALESCE(c.chunk_text, ''))) LIKE ANY(%s)""")
                 scan_params.append(complex_patterns)
-            # Distinct titles per authorized key: a narrow per-key btree read.
+            # Distinct titles per authorized document: a narrow btree read.
             if keyed_scope:
-                # Distinct titles per authorized key, split by title length:
+                # Distinct titles per authorized document, split by entry size:
                 # titles that fit a btree entry (and NULL) come from a covering
                 # index-only scan, over-long ones from a tiny partial index.
                 # The two parts partition the rows, so the set is unchanged.
-                member = f"({scope_condition('title_row')}) AND {base_sql('title_row', steer=title_index)}"
+                member = f"{scope_membership('title_row')} AND {base_sql('title_row', steer=title_index)}"
                 scope_titles_sql = f"""
               SELECT DISTINCT scope.doc_id, lower(COALESCE(titles.doc_title, '')) AS title_lower
-              FROM scope_keys AS scope
+              FROM (SELECT DISTINCT doc_id FROM scope_keys) AS scope
               CROSS JOIN LATERAL (
                 SELECT DISTINCT title_row.doc_title FROM {table_name} AS title_row
                 WHERE title_row.doc_id = scope.doc_id AND {_title_entry_fits_sql('title_row.')} AND {member}
