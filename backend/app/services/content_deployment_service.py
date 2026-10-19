@@ -156,6 +156,9 @@ def _project_deployment(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
         "summary": result.get("summary") or {},
         "blockers": result.get("blockers") or [],
         "maintenance": result.get("maintenance") or {},
+        "removals": result.get("removals"),
+        "replacement_candidates": result.get("replacement_candidates") or [],
+        "target_decisions": result.get("target_decisions") or {},
         "receipt": result.get("receipt"),
         "items": item_rows,
         "row_version": int(row.get("row_version") or 1),
@@ -389,6 +392,19 @@ def preflight_content_deployment(
 ) -> dict[str, Any]:
     row = _load_deployment(conn, deployment_id, lock=True)
     status = str(row.get("status") or "")
+    result = loads_json(row.get("result_json"), {}) or {}
+    if "removals" not in result and status in ({"preflight_passed", "install_failed"} | _VALIDATION_STATES):
+        # Upgrade an in-flight deployment's missing lifecycle check without
+        # reinstalling assets, losing proofs, or changing its maintenance fence.
+        items = _plan_items(conn, deployment_id)
+        removals, blockers = _removal_blockers(
+            conn, target_environment_key=row["target_environment_key"], desired_items=items)
+        result["removals"] = _project_removals(conn, removals, blockers)
+        result["replacement_candidates"] = _replacement_candidates(conn, items)
+        result["target_decisions"] = {**(result.get("target_decisions") or {}), "confirmed_removals": []}
+        conn.execute("""UPDATE skill_asset_imports SET result_json=%s,row_version=row_version+1,updated_at=%s
+            WHERE import_id=%s""", (dumps_json(result), utc_now_iso(), deployment_id))
+        return get_content_deployment(conn, deployment_id)
     if status not in _PRE_INSTALL_STATES:
         raise ContentReleaseError(
             "content_deployment_preflight_state_invalid",
@@ -502,6 +518,16 @@ def preflight_content_deployment(
         block("insufficient_disk_space", f"至少需要 {required_free} 字节空闲空间")
 
     result = loads_json(row.get("result_json"), {}) or {}
+    plan_items = _plan_items(conn, deployment_id)
+    removals, removal_blockers = _removal_blockers(
+        conn, target_environment_key=configured_environment, desired_items=plan_items)
+    result["removals"] = _project_removals(conn, removals, removal_blockers)
+    result["replacement_candidates"] = _replacement_candidates(conn, plan_items)
+    for problem in removal_blockers:
+        # A reference blocker can be resolved by a replacement selection made
+        # after preflight. Keep it on the removal row; install rechecks it.
+        if problem["code"] != "managed_asset_in_use_by_unmanaged_consumer":
+            block(problem["code"], _removal_reason(problem))
     result["blockers"] = blockers
     result["preflight"] = {
         "checked_at": utc_now_iso(),
@@ -691,11 +717,6 @@ def _materialize_workflow_v2(
 def _check_general_install_plan(conn: Any, manifest: Mapping[str, Any], archive: Path, created_by: str, deployment_id: str = "") -> None:
     if not any(a["family"] == "general_skill" for a in manifest["assets"]):
         return
-    desired = {(a["asset_type"], a["asset_key"]) for a in manifest["assets"]}
-    managed_rows = fetch_all(conn, "SELECT * FROM content_managed_assets WHERE target_environment_key=%s AND lifecycle_state='active'",
-                             (manifest["target_environment_key"],))
-    if any((m["asset_type"], m["asset_key"]) not in desired for m in managed_rows):
-        raise ContentReleaseError("general_skill_implicit_removal_blocked")
     with zipfile.ZipFile(archive) as package:
         planned_names: set[str] = set()
 
@@ -1520,6 +1541,8 @@ def install_content_deployment(
     deployment_id: str,
     *,
     maintenance_confirmed: bool,
+    confirmed_removals: list[str] | None = None,
+    replacements: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     row = _load_deployment(conn, deployment_id, lock=True)
     status = str(row.get("status") or "")
@@ -1549,6 +1572,9 @@ def install_content_deployment(
     if any(a.get("family") == "general_skill" for a in (result.get("manifest") or {}).get("assets", [])):
         archive_manifest = validate_content_archive(Path(str(row["archive_path"]))).manifest
         _check_general_install_plan(conn, archive_manifest, Path(str(row["archive_path"])), str(row.get("created_by") or "system"), deployment_id)
+    decisions, _, _ = _check_target_decisions(
+        conn, row, confirmed_removals=confirmed_removals, replacements=replacements)
+    result["target_decisions"] = decisions
     generation = int(row.get("job_generation") or 0) + 1
     job_id = f"content-install:{deployment_id}:{generation}"
     _acquire_content_write_fence(conn, deployment_id)
@@ -2208,6 +2234,7 @@ def _general_stage_failed(conn: Any, deployment_id: str, item: Mapping, refs: di
 def _rollback_general_publications(conn: Any, row: Mapping) -> None:
     """Existing exact label gate, child first. No SQL publication repair."""
     from app.services.skill_service import rollback_skill
+    _restore_replacements(conn, (loads_json(row.get("activation_snapshot_json"), {}) or {}).get("replacements", []))
     journal = []
     for item in sorted(_items(conn, row["import_id"]), key=lambda i: i["family"] == "general_workflow_v2"):
         refs = loads_json(item.get("target_refs_json"), {}) or {}
@@ -2238,18 +2265,30 @@ def _rollback_general_publications(conn: Any, row: Mapping) -> None:
                  (dumps_json(result), row["import_id"]))
 
 
-def activate_content_deployment(conn: Any, deployment_id: str) -> dict[str, Any]:
+def activate_content_deployment(conn: Any, deployment_id: str, *,
+        confirmed_removals: list[str] | None = None,
+        replacements: Mapping[str, str] | None = None,
+        activated_by: str | None = None) -> dict[str, Any]:
+    decision_row = _load_deployment(conn, deployment_id, lock=True)
+    if decision_row["status"] == "ready_to_activate":
+        _check_target_decisions(conn, decision_row, confirmed_removals=confirmed_removals, replacements=replacements)
     general = any(i["family"] == "general_skill" for i in _items(conn, deployment_id))
-    if not general:
-        return _activate_content_deployment(conn, deployment_id)
-    row = _load_deployment(conn, deployment_id, lock=True)
-    if row["status"] == "ready_to_activate":
+    row = decision_row
+    if general and row["status"] == "ready_to_activate":
         _assert_general_maintenance(conn, row)
         _assert_general_inactive(conn, _items(conn, deployment_id))
     try:
-        return _activate_content_deployment(conn, deployment_id)
+        return _activate_content_deployment(conn, deployment_id, confirmed_removals=confirmed_removals,
+                                            replacements=replacements, activated_by=activated_by)
     except Exception as exc:
         conn.rollback()
+        if isinstance(exc, ContentReleaseError) and exc.code in {
+            "managed_asset_removal_confirmation_required", "managed_asset_removal_confirmation_mismatch",
+            "managed_asset_removal_blocked", "content_replacement_blocked",
+        }:
+            raise  # A decision recheck before activation writes needs confirmation, not publication recovery.
+        if not general:
+            raise
         row = _load_deployment(conn, deployment_id, lock=True)
         # If final commit succeeded, retry smoke; never roll back a lost response.
         if row["status"] in {"activated", "activated_pending_smoke", "activated_degraded"}:
@@ -2403,18 +2442,157 @@ def validate_content_deployment_asset(
     return get_content_deployment(conn, deployment_id)
 
 
+def _plan_items(conn: Any, deployment_id: str) -> list[dict[str, Any]]:
+    """Preflight has no staged IDs yet: include existing IDs for retained assets."""
+    items = [dict(item) for item in _items(conn, deployment_id)]
+    row = _load_deployment(conn, deployment_id)
+    managed = fetch_all(conn, "SELECT * FROM content_managed_assets WHERE target_environment_key=%s",
+                        (row["target_environment_key"],))
+    by_key = {(m["asset_type"], m["asset_key"]): m for m in managed}
+    for item in items:
+        if not (loads_json(item.get("target_refs_json"), {}) or {}).get("skill_id"):
+            previous = by_key.get((item["asset_type"], item["asset_key"]))
+            if previous:
+                item["target_refs_json"] = previous["target_refs_json"]
+    return items
+
+
+def _removal_reason(problem: Mapping[str, Any]) -> str:
+    if problem["code"] == "reused_asset_removal_blocked":
+        return f"{problem['asset_key']} 是复用的本机资产，不能随发布下线"
+    if problem["code"] == "required_skill_removal_blocked":
+        return f"{problem['asset_key']} 是平台运行必需的能力，不能下线"
+    consumers = "、".join(f"『{key}』" for key in problem.get("consumer_keys") or [])
+    return f"『{problem.get('label') or problem['asset_key']}』还在被{consumers}使用，请把使用它的能力也一起取代或下线"
+
+
+def _project_removals(conn: Any, removals: list[dict], blockers: list[dict]) -> list[dict]:
+    projected = []
+    for managed in removals:
+        refs = loads_json(managed.get("target_refs_json"), {}) or {}
+        if managed["asset_type"] in {"skill", "workflow"}:
+            target = fetch_one(conn, "SELECT skill_name AS label FROM skills WHERE skill_id=%s", (refs.get("skill_id"),))
+        else:
+            target = fetch_one(conn, "SELECT doc_title AS label FROM kb_documents WHERE doc_id=%s", (refs.get("kb_doc_id"),))
+        label = (target or {}).get("label") or managed["asset_key"]
+        projected.append(dict(asset_key=managed["asset_key"], asset_type=managed["asset_type"], label=label,
+            blockers=[{**b, "detail": _removal_reason({**b, "label": label})}
+                      for b in blockers if b["asset_key"] == managed["asset_key"]]))
+    return projected
+
+
+def _replacement_candidates(conn: Any, items: list[dict]) -> list[dict]:
+    from app.services.seed_skill_policy import seed_policy
+    package_ids = {(loads_json(i.get("target_refs_json"), {}) or {}).get("skill_id") for i in items}
+    package_codes = {i["asset_key"].removeprefix("skill:") for i in items if i["asset_type"] in {"skill", "workflow"}}
+    rows = fetch_all(conn, """SELECT s.skill_id,s.skill_code,s.skill_name,s.status,v.runtime_mode
+        FROM skills s JOIN LATERAL (
+            SELECT runtime_mode FROM skill_versions WHERE skill_id=s.skill_id
+            ORDER BY is_published DESC,created_at DESC,skill_version_id DESC LIMIT 1
+        ) v ON TRUE WHERE s.status IN ('published','draft') ORDER BY s.skill_name,s.skill_id""")
+    return [dict(skill_id=r["skill_id"], label=r["skill_name"], status=r["status"],
+                 asset_type="workflow" if r["runtime_mode"] == "workflow" else "skill")
+            for r in rows if r["skill_id"] not in package_ids and r["skill_code"] not in package_codes
+            and not ((policy := seed_policy(r["skill_code"])) and policy.required)]
+
+
+def _check_target_decisions(conn: Any, row: Mapping, *, confirmed_removals: list[str] | None,
+                            replacements: Mapping[str, str] | None) -> tuple[dict, list[dict], list[dict]]:
+    saved = (loads_json(row.get("result_json"), {}) or {}).get("target_decisions") or {}
+    confirmed = confirmed_removals if confirmed_removals is not None else saved.get("confirmed_removals", [])
+    chosen = dict(replacements if replacements is not None else saved.get("replacements", {}))
+    items = _plan_items(conn, row["import_id"])
+    removals, blockers = _removal_blockers(conn, target_environment_key=row["target_environment_key"],
+                                         desired_items=items, replacement_skill_ids=set(chosen.values()))
+    expected = {m["asset_key"] for m in removals}
+    if len(confirmed) != len(set(confirmed)) or set(confirmed) != expected:
+        raise ContentReleaseError("managed_asset_removal_confirmation_required" if expected and not confirmed
+                                  else "managed_asset_removal_confirmation_mismatch", category="remediation_required",
+                                  detail="待下线清单已重新检查，请逐项重新确认", blockers=blockers,
+                                  removals=_project_removals(conn, removals, blockers))
+    if blockers:
+        raise ContentReleaseError("managed_asset_removal_blocked", category="remediation_required", blockers=blockers,
+                                  detail="；".join(_removal_reason(b) for b in blockers))
+    plan = []
+    if chosen:
+        by_key = {i["asset_key"]: i for i in items if i["asset_type"] in {"skill", "workflow"}}
+        # Lock every selected target, then re-read its current status and version type.
+        for old_id in sorted(set(chosen.values())):
+            fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id=%s FOR UPDATE", (old_id,))
+        candidates = {c["skill_id"]: c for c in _replacement_candidates(conn, items)}
+        managed = fetch_all(conn, "SELECT * FROM content_managed_assets WHERE lifecycle_state='active'")
+        for key, old_id in chosen.items():
+            item, target = by_key.get(key), candidates.get(old_id)
+            if not item or not target or target["asset_type"] != item["asset_type"]:
+                raise ContentReleaseError("content_replacement_target_invalid", detail="取代对象不存在、已归档、属于本包或类型不一致")
+            if list(chosen.values()).count(old_id) != 1:
+                raise ContentReleaseError("content_replacement_target_duplicate")
+            for m in managed:
+                if (loads_json(m.get("target_refs_json"), {}) or {}).get("skill_id") == old_id:
+                    if m["target_environment_key"] != row["target_environment_key"] or m["asset_key"] not in expected:
+                        raise ContentReleaseError("content_replacement_managed_removal_required")
+            refs = loads_json(item.get("target_refs_json"), {}) or {}
+            plan.append(dict(asset_key=key, old_skill_id=old_id, new_skill_id=refs.get("skill_id")))
+        allowed = _asset_skill_ids(items + removals) | set(chosen.values())
+        retiring = _asset_skill_ids(removals)
+        replacement_blockers = []
+        for change in plan:
+            if change["old_skill_id"] in retiring:
+                continue  # Already checked by the same query in _removal_blockers.
+            target = candidates[change["old_skill_id"]]
+            problem = _skill_reference_blocker(conn, skill_id=change["old_skill_id"],
+                asset_key=change["asset_key"], allowed_consumer_ids=allowed, label=target.get("label"))
+            if problem:
+                replacement_blockers.append(problem)
+        if replacement_blockers:
+            raise ContentReleaseError("content_replacement_blocked", category="remediation_required",
+                blockers=replacement_blockers, detail="；".join(_removal_reason(b) for b in replacement_blockers))
+    return dict(confirmed_removals=sorted(expected), replacements=chosen), removals, plan
+
+
+def _restore_replacements(conn: Any, changes: list[dict]) -> None:
+    from app.services.skill_lifecycle_service import restore_skill
+    for change in reversed(changes):
+        skill = fetch_one(conn, "SELECT status,replaced_by_skill_id FROM skills WHERE skill_id=%s FOR UPDATE",
+                          (change["old_skill_id"],))
+        before = change["before"]["skill"]
+        if skill and skill.get("status") == before["status"] and skill.get("replaced_by_skill_id") == before.get("replaced_by_skill_id"):
+            continue  # Whole-database restore already restored the lifecycle state.
+        if not skill or skill.get("status") != "archived" or skill.get("replaced_by_skill_id") != change["new_skill_id"]:
+            raise ContentReleaseError("content_replacement_restore_drift", category="restore_required")
+        restore_skill(conn, change["old_skill_id"], commit=False, previous_state=change["before"])
+
+
+def _asset_skill_ids(items: list[dict]) -> set[str]:
+    return {str(refs["skill_id"]) for item in items
+            if item.get("asset_type") in {"skill", "workflow"}
+            if (refs := loads_json(item.get("target_refs_json"), {}) or {}).get("skill_id")}
+
+
+def _skill_reference_blocker(conn: Any, *, skill_id: str, asset_key: str,
+                             allowed_consumer_ids: set[str], label: str | None = None) -> dict | None:
+    inbound = fetch_all(conn, """SELECT DISTINCT s.skill_id,s.skill_code,s.skill_name
+        FROM skill_versions v JOIN skills s ON s.skill_id=v.skill_id
+        WHERE v.is_published=1 AND s.status<>'archived'
+          AND v.compiled_dsl_json LIKE %s AND s.skill_id<>%s
+        ORDER BY s.skill_code,s.skill_id""", (f"%{skill_id}%", skill_id))
+    consumers = [row for row in inbound if str(row.get("skill_id") or "") not in allowed_consumer_ids]
+    if not consumers:
+        return None
+    return dict(code="managed_asset_in_use_by_unmanaged_consumer", asset_key=asset_key, label=label,
+                consumer_skill_ids=[str(row["skill_id"]) for row in consumers],
+                consumer_keys=[f"{row.get('skill_name') or row.get('skill_code') or row['skill_id']}（{row.get('skill_code') or row['skill_id']}）"
+                               for row in consumers])
+
+
 def _removal_blockers(
     conn: Any,
     *,
     target_environment_key: str,
     desired_items: list[dict[str, Any]],
+    replacement_skill_ids: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     desired_identities = {(str(item["asset_type"]), str(item["asset_key"])) for item in desired_items}
-    desired_skill_ids = {
-        str((loads_json(item.get("target_refs_json"), {}) or {}).get("skill_id") or "")
-        for item in desired_items
-        if item.get("asset_type") in {"skill", "workflow"}
-    }
     current = fetch_all(
         conn,
         """SELECT * FROM content_managed_assets
@@ -2426,47 +2604,45 @@ def _removal_blockers(
         for item in current
         if (str(item["asset_type"]), str(item["asset_key"])) not in desired_identities
     ]
+    allowed_consumer_ids = _asset_skill_ids(desired_items + removals) | (replacement_skill_ids or set())
     blockers: list[dict[str, Any]] = []
     for managed in removals:
         refs = loads_json(managed.get("target_refs_json"), {}) or {}
+        if managed["asset_type"] in {"skill", "workflow"}:
+            from app.services.seed_skill_policy import seed_policy
+            target = fetch_one(conn, "SELECT skill_code,skill_name FROM skills WHERE skill_id=%s", (refs.get("skill_id"),))
+            policy = seed_policy((target or {}).get("skill_code"))
+            if policy and policy.required:
+                blockers.append({"code": "required_skill_removal_blocked", "asset_key": managed["asset_key"]})
+                continue
         if refs.get("reused") or refs.get("owned_by_deployment") is False:
             blockers.append({"code": "reused_asset_removal_blocked", "asset_key": managed["asset_key"]})
             continue
         if managed["asset_type"] == "knowledge":
             inbound = fetch_all(
                 conn,
-                """SELECT DISTINCT s.skill_id,s.skill_code
+                """SELECT DISTINCT s.skill_id,s.skill_code,s.skill_name
                    FROM skill_kb_bindings b JOIN skills s ON s.skill_id=b.skill_id
                    WHERE b.doc_id=%s AND b.enabled IS TRUE""",
                 (refs.get("kb_doc_id"),),
             )
-            unmanaged = [row for row in inbound if str(row.get("skill_id") or "") not in desired_skill_ids]
+            unmanaged = [row for row in inbound if str(row.get("skill_id") or "") not in allowed_consumer_ids]
             if unmanaged:
                 blockers.append(
                     {
                         "code": "managed_asset_in_use_by_unmanaged_consumer",
                         "asset_key": managed["asset_key"],
-                        "consumer_keys": [str(row.get("skill_code") or row.get("skill_id")) for row in unmanaged],
+                        "consumer_keys": [f"{row.get('skill_name') or row.get('skill_code') or row['skill_id']}（{row.get('skill_code') or row['skill_id']}）"
+                                          for row in unmanaged],
+                        "consumer_skill_ids": [str(row["skill_id"]) for row in unmanaged],
                     }
                 )
         elif managed["asset_type"] in {"skill", "workflow"}:
-            skill_id = str(refs.get("skill_id") or "")
-            inbound = fetch_all(
-                conn,
-                """SELECT DISTINCT s.skill_id,s.skill_code
-                   FROM skill_versions v JOIN skills s ON s.skill_id=v.skill_id
-                   WHERE v.is_published=1 AND v.compiled_dsl_json LIKE %s AND s.skill_id<>%s""",
-                (f"%{skill_id}%", skill_id),
-            )
-            unmanaged = [row for row in inbound if str(row.get("skill_id") or "") not in desired_skill_ids]
-            if unmanaged:
-                blockers.append(
-                    {
-                        "code": "managed_asset_in_use_by_unmanaged_consumer",
-                        "asset_key": managed["asset_key"],
-                        "consumer_keys": [str(row.get("skill_code") or row.get("skill_id")) for row in unmanaged],
-                    }
-                )
+            problem = _skill_reference_blocker(conn, skill_id=str(refs.get("skill_id") or ""),
+                asset_key=managed["asset_key"], allowed_consumer_ids=allowed_consumer_ids,
+                label=(target or {}).get("skill_name"))
+            if problem:
+                blockers.append(problem)
     return removals, blockers
 
 
@@ -2515,6 +2691,11 @@ def _build_activated_receipt(
         "previous_receipt_id": previous_receipt.get("receipt_id"),
         "activated_at": utc_now_iso(),
         "smoke": dict(smoke),
+        "removals": (loads_json(row.get("activation_snapshot_json"), {}) or {}).get("removals", []),
+        "replacements": [
+            {key: change[key] for key in ("asset_key", "old_skill_id", "new_skill_id")}
+            for change in (loads_json(row.get("activation_snapshot_json"), {}) or {}).get("replacements", [])
+        ],
         "assets": [
             {
                 "asset_type": item["asset_type"],
@@ -2577,7 +2758,10 @@ def _post_activation_smoke(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _activate_content_deployment(conn: Any, deployment_id: str) -> dict[str, Any]:
+def _activate_content_deployment(conn: Any, deployment_id: str, *,
+        confirmed_removals: list[str] | None = None,
+        replacements: Mapping[str, str] | None = None,
+        activated_by: str | None = None) -> dict[str, Any]:
     row = _load_deployment(conn, deployment_id, lock=True)
     status = str(row.get("status") or "")
     if status == "activated":
@@ -2624,18 +2808,10 @@ def _activate_content_deployment(conn: Any, deployment_id: str) -> dict[str, Any
             elif refs.get("source_payload"):
                 _check_general_batch_target(conn, item, refs)
                 _verify_general_run(conn, item, refs, proof.get("run_id"))
-    removals, removal_blockers = _removal_blockers(
-        conn,
-        target_environment_key=str(row["target_environment_key"]),
-        desired_items=desired_items,
-    )
-    if removal_blockers:
-        raise ContentReleaseError(
-            "managed_asset_removal_blocked",
-            category="remediation_required",
-            blockers=removal_blockers,
-        )
+    decisions, removals, replacement_plan = _check_target_decisions(
+        conn, row, confirmed_removals=confirmed_removals, replacements=replacements)
     result = loads_json(row.get("result_json"), {}) or {}
+    result["target_decisions"] = decisions
     activation_snapshot = {
         "schema_version": "yxdp2_content_activation_snapshot/v1",
         "deployment_id": deployment_id,
@@ -2655,15 +2831,16 @@ def _activate_content_deployment(conn: Any, deployment_id: str) -> dict[str, Any
             for item in desired_items
         ],
         "removals": [item["asset_key"] for item in removals],
+        "replacements": [],
         "backup_receipt": (result.get("preflight") or {}).get("backup_receipt"),
         "publications": result.get("general_publications") or [],
         "created_at": utc_now_iso(),
     }
     conn.execute(
         """UPDATE skill_asset_imports
-           SET status='activating',activation_snapshot_json=%s,row_version=row_version+1,updated_at=%s
+           SET status='activating',activation_snapshot_json=%s,result_json=%s,row_version=row_version+1,updated_at=%s
            WHERE import_id=%s""",
-        (dumps_json(activation_snapshot), utc_now_iso(), deployment_id),
+        (dumps_json(activation_snapshot), dumps_json(result), utc_now_iso(), deployment_id),
     )
     from app.services.skill_service import publish_version
 
@@ -2700,9 +2877,22 @@ def _activate_content_deployment(conn: Any, deployment_id: str) -> dict[str, Any
                     before=before, after=refs["skill_version_id"], actor=row.get("created_by"), generation=row["job_generation"]))
         except Exception as exc:
             raise ContentReleaseError("content_asset_publish_gate_failed", detail=str(exc)) from exc
+    # Lifecycle owner joins this transaction; its default per-action commit is disabled.
+    from app.services.skill_lifecycle_service import archive_skill, capture_lifecycle_state
+    replaced_ids = set()
+    for change in replacement_plan:
+        old_id = change["old_skill_id"]
+        before = capture_lifecycle_state(conn, old_id)
+        archive_skill(conn, old_id, archived_by=activated_by or str(row.get("created_by") or "system"),
+                      reason=f"content release {row['release_id']}",
+                      replaced_by_skill_id=change["new_skill_id"],
+                      replacement_reason=f"content release {row['release_id']} deployment {deployment_id}",
+                      commit=False, allow_draft=True)
+        activation_snapshot["replacements"].append({**change, "before": before})
+        replaced_ids.add(old_id)
     for managed in removals:
         refs = loads_json(managed.get("target_refs_json"), {}) or {}
-        if managed["asset_type"] in {"skill", "workflow"}:
+        if managed["asset_type"] in {"skill", "workflow"} and refs.get("skill_id") not in replaced_ids:
             conn.execute("UPDATE skill_versions SET is_published=0 WHERE skill_id=%s", (refs.get("skill_id"),))
             conn.execute("UPDATE skills SET status='archived',updated_at=%s WHERE skill_id=%s", (utc_now_iso(), refs.get("skill_id")))
         elif managed["asset_type"] == "knowledge":
@@ -2842,6 +3032,7 @@ def prepare_content_restore_handoff(conn: Any, deployment_id: str) -> Path:
         "from_release_id": row["release_id"],
         "from_desired_state_hash": row["desired_state_hash"],
         "to_backup_id": backup["backup_id"],
+        "replacements": (loads_json(row.get("activation_snapshot_json"), {}) or {}).get("replacements", []),
         "to_release_id": backup.get("current_release_id"),
         "to_desired_state_hash": backup.get("current_desired_state_hash"),
         "to_receipt_id": backup.get("current_receipt_id"),
@@ -2937,6 +3128,7 @@ def reconcile_content_restore_evidence(
         )
     ):
         raise ContentReleaseError("restored_live_state_mismatch")
+    _restore_replacements(conn, handoff.get("replacements") or [])
     smoke = _post_activation_smoke(conn, current)
     if smoke.get("status") != "pass":
         raise ContentReleaseError("restored_state_smoke_failed", category="restore_required")

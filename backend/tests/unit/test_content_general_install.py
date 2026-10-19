@@ -320,12 +320,12 @@ class GeneralInstallPGTests(unittest.TestCase):
         pre=self.preflight(dep,self.backup)
         self.assertIn('general_skill_target_content_drift',[b['code'] for b in pre['blockers']])
 
-    def test_missing_managed_asset_blocks_implicit_removal(self):
+    def test_reused_managed_asset_blocks_explicit_removal(self):
         old=self.baseline()
         self.conn.execute("""INSERT INTO content_managed_assets(target_environment_key,asset_type,asset_key,current_content_hash,target_refs_json,managed_release_id,managed_desired_state_hash,last_import_id,lifecycle_state,created_at,updated_at)
             VALUES(%s,'knowledge','kb:must-keep',%s,%s,'fixture',%s,%s,'active','fixture','fixture')""",(self.target,sha256_uri(b'keep'),dumps_json({'reused':True}),sha256_uri(b'base'),old['deployment_id']));self.conn.commit()
         dep=self.upload(self.archive(based_on=self.base));pre=self.preflight(dep,self.backup)
-        self.assertIn('general_skill_implicit_removal_blocked',[b['code'] for b in pre['blockers']])
+        self.assertIn('reused_asset_removal_blocked',[b['code'] for b in pre['blockers']])
 
     def existing_document(self, metadata, *, personal=False, ready=True):
         from app.services.upload_service import register_copied_file, create_pending_kb_document

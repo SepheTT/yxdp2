@@ -209,6 +209,7 @@ class ContentDeploymentServiceTests(unittest.TestCase):
             archive = Path(raw) / "release.zip"
             archive.write_bytes(b"placeholder")
             load.return_value = {
+                "import_id": "dep-1",
                 "status": "install_failed",
                 "archive_path": str(archive),
                 "manifest_hash": "sha256:" + "b" * 64,
@@ -261,6 +262,7 @@ class ContentDeploymentServiceTests(unittest.TestCase):
             archive = Path(raw) / "release.zip"
             archive.write_bytes(b"placeholder")
             deployment = {
+                "import_id": "dep-1",
                 "status": "install_failed",
                 "archive_path": str(archive),
                 "manifest_hash": "sha256:" + "b" * 64,
