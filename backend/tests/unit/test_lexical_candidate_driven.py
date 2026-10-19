@@ -42,8 +42,10 @@ class CandidateDrivenTests(unittest.TestCase):
         self.assertNotIn("lower(c.chunk_text", scan)
         # Without facets the GIN reader holds only the Han substring superset.
         self.assertIn("SELECT to_tsquery('simple', %s) AS candidate_query", cte(sql, "index_input", "gin_ids"))
-        # Membership is one hashed semi join against the key relation.
-        self.assertIn("EXISTS (SELECT 1 FROM scope_keys AS scope", rows.rsplit(") AS candidate", 1)[1])
+        # Membership is an uncorrelated equality subquery eligible for hashing.
+        member = rows.rsplit(") AS candidate", 1)[1]
+        self.assertTrue("IN (SELECT member_key FROM scope_keys)" in member)
+        self.assertTrue("EXISTS (SELECT 1 FROM scope_keys" not in member)
 
     def test_non_han_scan_keeps_every_row_eligible(self):
         sql = capture_search("中文 abc", source_scope="kb", doc_ids=["d"]).sql
