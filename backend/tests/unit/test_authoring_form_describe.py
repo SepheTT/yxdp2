@@ -115,25 +115,47 @@ class DescribeTests(unittest.TestCase):
                 self.assertEqual(sections['notes'], '')
 
     def test_bad_quotes_retry_with_reasons_then_accept(self):
-        for bad, reason in (('原文没有这句', 'source_quote_not_found'), ('内容', 'source_quote_ambiguous')):
-            with self.subTest(reason=reason):
-                raw = '甲段内容。乙段内容。'
-                result, contexts = self.run_describe(raw, [reply(purpose=[bad]), reply(purpose=['甲段内容'], notes=['乙段内容'])])
+        raw = '甲段内容。乙段内容。'
+        for first, error in ((reply(purpose=['原文没有这句']), dict(section='purpose', item=1, reason_code='source_quote_not_found')),
+                             (reply(purpose=['甲段内容。乙'], notes=['乙段内容']), dict(section='notes', item=1, reason_code='source_quote_overlap'))):
+            with self.subTest(error=error['reason_code']):
+                result, contexts = self.run_describe(raw, [first, reply(purpose=['甲段内容'], notes=['乙段内容'])])
                 self.assertEqual(len(contexts), 2)
-                self.assertEqual(contexts[1]['quote_errors'], [dict(section='purpose', item=1, reason_code=reason)])
-                self.assertEqual(contexts[1]['previous_sections']['purpose'], [bad])
+                self.assertEqual(contexts[1]['quote_errors'], [error])
+                self.assertEqual({k: v for k, v in contexts[1]['previous_sections'].items() if v}, first['sections'])
                 self.assertEqual(contexts[1]['user_text'], raw)
                 self.assertEqual(result['sections']['purpose'], '甲段内容。')
                 self.assertFalse(result['fallback'])
 
     def test_overlapping_quotes_are_rejected(self):
         raw = '甲段内容很长。乙段内容。'
-        result, contexts = self.run_describe(raw, [reply(purpose=['甲段内容很长'], checks=['内容很长。乙段'])] * 2)
-        self.assertEqual(contexts[1]['quote_errors'], [dict(section='checks', item=1, reason_code='source_quote_overlap')])
-        self.assertTrue(result['fallback'])
+        _, errors = describe.place_sections(raw, dict(purpose=['甲段内容很长'], checks=['内容很长。乙段']))
+        self.assertEqual(errors, [dict(section='checks', item=1, reason_code='source_quote_overlap')])
         # The same span in two sections is an overlap too.
         _, errors = describe.place_sections(raw, dict(purpose=['乙段内容'], notes=['乙段内容']))
         self.assertEqual([e['reason_code'] for e in errors], ['source_quote_overlap'])
+
+    def test_repeated_quotes_take_successive_free_occurrences(self):
+        # Long instructions repeat the same wording (two tables with the same column hint).
+        raw = '甲表：包含序号、科室。\n乙表：包含序号、科室。\n注意核对'
+        sections, errors = describe.place_sections(raw, dict(
+            output=['甲表：', '包含序号、科室', '乙表：', '包含序号、科室'], checks=['注意核对']))
+        self.assertEqual(errors, [])
+        self.assertEqual(sections['output'], '甲表：\n包含序号、科室。\n乙表：\n包含序号、科室。')
+        self.assertEqual(sections['notes'], '')
+        # A repeat with no free occurrence left is skipped and its text stays in notes.
+        sections, errors = describe.place_sections('甲甲', dict(purpose=['甲'], checks=['甲'], output=['甲']))
+        self.assertEqual(errors, [dict(section='output', item=1, reason_code='source_quote_ambiguous')])
+        self.assertEqual((sections['purpose'], sections['checks']), ('甲', '甲'))
+
+    def test_quotes_still_bad_after_retry_keep_the_placed_ones(self):
+        raw = '甲段内容很长。乙段内容。丙段内容。'
+        result, contexts = self.run_describe(raw, [reply(purpose=['甲段内容很长'], checks=['内容很长。乙段', '丙段内容'])] * 2)
+        self.assertEqual(len(contexts), 2)
+        self.assertFalse(result['fallback'])
+        self.assertEqual(result['sections']['purpose'], '甲段内容很长。')
+        self.assertEqual(result['sections']['checks'], '丙段内容。')
+        self.assertEqual(result['sections']['notes'], '乙段内容。')
 
     def test_still_invalid_after_retry_falls_back_to_purpose(self):
         result, contexts = self.run_describe(RAW, [reply(processing='table', multi_step=True, purpose=['不存在的话'])])
