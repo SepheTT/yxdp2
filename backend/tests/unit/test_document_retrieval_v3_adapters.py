@@ -79,9 +79,11 @@ class DocumentRetrievalV3AdapterTests(unittest.TestCase):
 
         # The exact triple is one key: doc, run and projection are matched
         # together against the materialized scope keys, never as ANY sets.
-        self.assertIn("'projection'::text AS kind", conn.cursor_value.sql)
-        self.assertIn("scope.doc_id = candidate.doc_id AND ((scope.kind = 'projection' AND "
-                      "candidate.run_id = scope.run_id AND candidate.projection_id = scope.projection_id))",
+        self.assertIn("'projection:' || length(doc_id)::text", conn.cursor_value.sql)
+        self.assertIn("COALESCE(('projection:' || length(candidate.doc_id)::text || ':' || candidate.doc_id || "
+                      "length(candidate.run_id)::text || ':' || candidate.run_id || "
+                      "length(candidate.projection_id)::text || ':' || candidate.projection_id) "
+                      "IN (SELECT member_key FROM scope_keys), FALSE)",
                       conn.cursor_value.sql)
         self.assertIn(
             "retrieval_tier IS DISTINCT FROM 'semantic_search_unit'",
