@@ -53,7 +53,7 @@ def main() -> int:
     suite = unittest.TestSuite()
     # Load files directly: tests/__init__.py starts infrastructure in the ordinary
     # integration harness, which is outside this offline command's contract.
-    for stem in ('content_retire_replace', 'skill_lifecycle_service', 'content_deployment_service', 'content_release_contract'):
+    for stem in ('content_retire_replace', 'skill_lifecycle_service', 'content_deployment_service', 'content_release_contract', 'content_install_probe_wait'):
         name = f'offline_{stem}'
         spec = importlib.util.spec_from_file_location(name, root / f'backend/tests/unit/test_{stem}.py')
         module = importlib.util.module_from_spec(spec)
