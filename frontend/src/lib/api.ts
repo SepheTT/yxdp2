@@ -1438,6 +1438,25 @@ export type ContentDeploymentItem = {
   attempt_count: number;
 };
 
+export type ContentDeploymentDecisions = {
+  confirmed_removals: string[];
+  replacements: Record<string, string>;
+};
+
+export type ContentDeploymentRemoval = {
+  asset_key: string;
+  asset_type: string;
+  label: string;
+  blockers: { code: string; detail: string; consumer_keys?: string[]; consumer_skill_ids?: string[] }[];
+};
+
+export type ContentReplacementCandidate = {
+  skill_id: string;
+  label: string;
+  asset_type: string;
+  status: string;
+};
+
 export type ContentDeployment = {
   deployment_id: string;
   release_id: string;
@@ -1460,6 +1479,9 @@ export type ContentDeployment = {
   summary: Record<string, unknown>;
   blockers: ContentBlocker[];
   maintenance: Record<string, unknown>;
+  removals?: ContentDeploymentRemoval[] | null;
+  replacement_candidates?: ContentReplacementCandidate[];
+  target_decisions?: Partial<ContentDeploymentDecisions>;
   receipt?: Record<string, unknown> | null;
   items: ContentDeploymentItem[];
   created_at?: string | null;
@@ -4747,10 +4769,10 @@ export async function preflightContentDeployment(
   });
 }
 
-export async function installContentDeployment(deploymentId: string): Promise<ContentDeployment> {
+export async function installContentDeployment(deploymentId: string, decisions?: ContentDeploymentDecisions): Promise<ContentDeployment> {
   return requestJson<ContentDeployment>(`/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/install`, {
     method: "POST",
-    body: JSON.stringify({ maintenance_confirmed: true }),
+    body: JSON.stringify({ maintenance_confirmed: true, ...decisions }),
   });
 }
 
@@ -4765,9 +4787,10 @@ export async function validateContentDeploymentAsset(
   );
 }
 
-export async function activateContentDeployment(deploymentId: string): Promise<ContentDeployment> {
+export async function activateContentDeployment(deploymentId: string, decisions?: ContentDeploymentDecisions): Promise<ContentDeployment> {
   return requestJson<ContentDeployment>(`/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/activate`, {
     method: "POST",
+    ...(decisions ? { body: JSON.stringify(decisions) } : {}),
   });
 }
 

@@ -49,6 +49,7 @@ class ContentReleaseError(ValueError):
         current_state: str | None = None,
         target_step: int | None = None,
         blockers: Iterable[Mapping[str, Any]] | None = None,
+        removals: Iterable[Mapping[str, Any]] | None = None,
     ) -> None:
         if category not in _ERROR_CATEGORIES:
             raise ValueError("invalid_content_release_error_category")
@@ -58,6 +59,7 @@ class ContentReleaseError(ValueError):
         self.current_state = current_state
         self.target_step = target_step
         self.blockers = [dict(item) for item in (blockers or [])]
+        self.removals = None if removals is None else [dict(item) for item in removals]
         super().__init__(self.code)
 
     def as_dict(self) -> dict[str, Any]:
@@ -68,6 +70,7 @@ class ContentReleaseError(ValueError):
             "current_state": self.current_state,
             "target_step": self.target_step,
             "blockers": self.blockers,
+            **({"removals": self.removals} if self.removals is not None else {}),
         }
 
 

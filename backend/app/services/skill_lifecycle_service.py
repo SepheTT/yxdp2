@@ -160,6 +160,8 @@ def archive_skill(
     reason: str = "",
     replaced_by_skill_id: str | None = None,
     replacement_reason: str | None = None,
+    commit: bool = True,
+    allow_draft: bool = False,
 ) -> dict:
     """Archive a published skill. Returns skill + impact summary."""
     from app.services.chat_service import utc_now_iso
@@ -170,7 +172,7 @@ def archive_skill(
     policy = seed_policy(skill.get("skill_code"))
     if policy and policy.required:
         raise ValueError("平台运行必需的系统内置能力不能归档")
-    if skill.get("status") != "published":
+    if skill.get("status") not in ({"published", "draft"} if allow_draft else {"published"}):
         raise ValueError("only published skills can be archived")
 
     replacement_id = str(replaced_by_skill_id or "").strip() or None
@@ -231,7 +233,8 @@ def archive_skill(
         (now, skill_id),
     )
 
-    conn.commit()
+    if commit:
+        conn.commit()
 
     impact = compute_lifecycle_impact(conn, skill_id)
     updated_skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
@@ -246,10 +249,45 @@ def archive_skill(
     }
 
 
+_LIFECYCLE_FIELDS = (
+    "status", "archived_at", "archived_by", "archived_reason",
+    "replaced_by_skill_id", "replaced_at", "replacement_reason", "updated_at",
+)
+
+
+def capture_lifecycle_state(conn: Any, skill_id: str) -> dict:
+    """Snapshot only lifecycle data, locking it until the caller commits."""
+    skill = fetch_one(conn, "SELECT " + ",".join(_LIFECYCLE_FIELDS) +
+                      " FROM skills WHERE skill_id=%s FOR UPDATE", (skill_id,))
+    if not skill:
+        raise ValueError("skill not found")
+    return {
+        "skill": dict(skill),
+        "listings": fetch_all(conn, "SELECT listing_id,status,updated_at FROM skill_market_listings "
+                              "WHERE skill_id=%s AND status='published' FOR UPDATE", (skill_id,)),
+        "tasks": fetch_all(conn, "SELECT task_id,is_active,next_run_at,updated_at FROM scheduled_tasks "
+                           "WHERE skill_id=%s AND is_active IS TRUE FOR UPDATE", (skill_id,)),
+    }
+
+
+def _restore_lifecycle_state(conn: Any, skill_id: str, state: dict) -> None:
+    skill = state["skill"]
+    if skill.get("status") not in {"published", "draft"}:
+        raise ValueError("invalid lifecycle restore state")
+    execute(conn, "UPDATE skills SET " + ",".join(f"{key}=%s" for key in _LIFECYCLE_FIELDS) +
+            " WHERE skill_id=%s", tuple(skill.get(key) for key in _LIFECYCLE_FIELDS) + (skill_id,))
+    for row in state.get("listings", []):
+        execute(conn, "UPDATE skill_market_listings SET status=%s,updated_at=%s "
+                "WHERE listing_id=%s AND skill_id=%s", (row["status"], row["updated_at"], row["listing_id"], skill_id))
+    for row in state.get("tasks", []):
+        execute(conn, "UPDATE scheduled_tasks SET is_active=%s,next_run_at=%s,updated_at=%s "
+                "WHERE task_id=%s AND skill_id=%s", (row["is_active"], row["next_run_at"], row["updated_at"], row["task_id"], skill_id))
+
+
 # ─── Restore ─────────────────────────────────────────────────────
 
 
-def restore_skill(conn: Any, skill_id: str) -> dict:
+def restore_skill(conn: Any, skill_id: str, *, commit: bool = True, previous_state: dict | None = None) -> dict:
     """Restore an archived skill to published."""
     from app.services.chat_service import utc_now_iso
 
@@ -258,6 +296,13 @@ def restore_skill(conn: Any, skill_id: str) -> dict:
         raise ValueError("skill not found")
     if skill.get("status") != "archived":
         raise ValueError("only archived skills can be restored")
+    if previous_state is not None:
+        # A content activation journal captures exactly the rows archive_skill changes.
+        # The deployment owner validates its provenance before calling this branch.
+        _restore_lifecycle_state(conn, skill_id, previous_state)
+        if commit:
+            conn.commit()
+        return dict(fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,)) or {})
     published_version = fetch_one(
         conn,
         "SELECT skill_version_id, input_schema_json FROM skill_versions WHERE skill_id = %s AND is_published = 1 LIMIT 1",
@@ -285,7 +330,8 @@ def restore_skill(conn: Any, skill_id: str) -> dict:
            WHERE skill_id = %s""",
         (now, skill_id),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
     return dict(fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,)) or {})
 

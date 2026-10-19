@@ -324,6 +324,9 @@
     "tests.unit.test_authoring_binary_inheritance",
     "tests.unit.test_authoring_binary_inheritance_pg"
   ],
+  "内容发布目标机确认下线与取代": [
+    "tests.unit.test_content_retire_replace"
+  ],
   "内容发布普通能力PR4目标证明正式发布批量重绑与恢复": [
     "tests.unit.test_content_general_lifecycle"
   ],

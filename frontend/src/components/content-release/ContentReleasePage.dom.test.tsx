@@ -24,7 +24,7 @@ const batch=()=>({family:'general_workflow_v2',asset_type:'workflow',asset_key:'
     ...(phase==='installed'||phase==='single-validated'?{}:{skill_id:'batch',skill_version_id:'target-batch'})},proof_refs:{}});
 function deployment(){const s=single();if(phase==='single-validated')s.status='validated';return {deployment_id:'dep',release_id:'release',status:phase==='activated'?'activated':phase==='ready'?'ready_to_activate':phase==='publish-failed'||phase==='batch-failed'?'validation_failed':'validation_required',ui_step:phase==='activated'?5:4,
   allowed_actions:restoreAllowed?['restore_handoff']:phase==='activated'?['download_receipt']:phase==='ready'?['activate']:['validate',...(phase==='installed'||phase==='single-validated'||phase==='publish-failed'?['prepare_batch']:[])],
-  items:[s,batch(),{family:'uploaded_knowledge',asset_type:'knowledge',asset_key:'kb:doc',status:'validated',target_refs:{kb_doc_id:'target-doc'},proof_refs:{}}],blockers:[],target_environment_key:'test',
+   items:[s,batch(),{family:'uploaded_knowledge',asset_type:'knowledge',asset_key:'kb:doc',status:'validated',target_refs:{kb_doc_id:'target-doc'},proof_refs:{}}],blockers:[],removals:[],target_environment_key:'test',
   error_code:phase==='publish-failed'?'publish_failed':phase==='batch-failed'?'batch_prepare_failed':null,error_detail:phase==='publish-failed'?'正式发布被拒绝':null};}
 mock('@/lib/api',{
   ApiRequestError:class extends Error {},

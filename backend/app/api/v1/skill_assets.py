@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -72,7 +72,12 @@ class ContentDeploymentPreflightRequest(BaseModel):
     backup_receipt: Optional[dict[str, Any]] = None
 
 
-class ContentDeploymentInstallRequest(BaseModel):
+class ContentDeploymentDecisionsRequest(BaseModel):
+    confirmed_removals: Optional[list[str]] = None
+    replacements: Optional[dict[str, str]] = None
+
+
+class ContentDeploymentInstallRequest(ContentDeploymentDecisionsRequest):
     maintenance_confirmed: bool = False
 
 
@@ -292,7 +297,8 @@ def install_content_deployment_endpoint(
     del current_user
     try:
         return install_content_deployment(
-            conn, deployment_id, maintenance_confirmed=payload.maintenance_confirmed
+            conn, deployment_id, maintenance_confirmed=payload.maintenance_confirmed,
+            confirmed_removals=payload.confirmed_removals, replacements=payload.replacements
         )
     except ContentReleaseError as exc:
         _raise_content_error(exc)
@@ -347,12 +353,17 @@ def prepare_content_general_batch_endpoint(
 @router.post("/content-deployments/{deployment_id}/activate")
 def activate_content_deployment_endpoint(
     deployment_id: str,
+    payload: Optional[ContentDeploymentDecisionsRequest] = Body(default=None),
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
-    del current_user
     try:
-        return activate_content_deployment(conn, deployment_id)
+        return activate_content_deployment(
+            conn, deployment_id,
+            confirmed_removals=payload.confirmed_removals if payload else None,
+            replacements=payload.replacements if payload else None,
+            activated_by=current_user.user_id,
+        )
     except ContentReleaseError as exc:
         _raise_content_error(exc)
 
