@@ -335,6 +335,16 @@ def continue_batch_check_endpoint(
     return ok(continue_batch(conn, run_id, user_id=current_user.user_id))
 
 
+@router.post("/{run_id}/table-review/rerun-failed")
+def rerun_failed_table_endpoint(
+    run_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    """Table batches only: re-review the failed objects, keeping successful results."""
+    from app.services.table_review_service import rerun_failed
+    return ok(rerun_failed(conn, run_id, user_id=current_user.user_id))
+
+
 
 
 
