@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from fastapi import HTTPException
 from psycopg import errors as pg_errors
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -406,6 +407,103 @@ class TableResumePG(unittest.TestCase):
         with self.connection() as conn:
             self.assertEqual(table.continue_table(conn, self.run_id, user_id=self.user)['status'], 'queued')
         self.assertEqual(self.submit.submit.call_count, 1)
+
+    def end_with_failures(self, status='success'):
+        """Object 0 succeeded; object 1 exhausted its attempts; object 2 failed once."""
+        table.prepare(self.ctx, self.inputs)
+        first, second, third = self.items()
+        with self.connection() as conn:
+            running = store.update_table(conn, first, status='running', retry=True)
+            store.update_table(conn, running, status='success',
+                               result={'result': {'item_key': first['item_key'], 'verdict': '合理', 'findings': []}})
+            for row, attempts in ((second, 3), (third, 1)):
+                for _ in range(attempts):
+                    row = store.update_table(conn, row, status='running', retry=True)
+                    row = store.update_table(conn, row, status='failed', error_code='workflow_node_timeout',
+                                             safe_reason='对象审核超过允许的执行时间',
+                                             result={'result': {'item_key': row['item_key'], 'verdict': '待核对', 'findings': []}})
+            conn.execute("UPDATE general_runs SET status=%s,ended_at=%s WHERE run_id=%s",
+                         (status, datetime.now(timezone.utc).isoformat(), self.run_id))
+
+    def test_rerun_failed_requeues_only_failed_objects_and_keeps_successes(self):
+        self.end_with_failures()
+        success_before = self.items()[0]
+        with self.connection() as conn:
+            self.assertEqual(table.rerun_failed(conn, self.run_id, user_id=self.user)['status'], 'queued')
+            self.assertEqual(conn.execute('SELECT status FROM general_runs WHERE run_id=%s', (self.run_id,)).fetchone()['status'], 'queued')
+        self.assertEqual(self.submit.submit.call_count, 1)
+        self.assertTrue(self.submit.submit.call_args.args[2]['options']['_user_table_resume'])
+        first, second, third = self.items()
+        self.assertEqual(first, success_before)
+        for row, previous in ((second, 3), (third, 1)):
+            self.assertEqual((row['status'], row['attempt'], row['error_code'], row['result_json']), ('pending', 0, None, None))
+            history = json.loads(row['attempts_json'])
+            # The exhausted attempts and their reason stay in the item's history.
+            self.assertEqual(len([h for h in history if h.get('status') == 'failed']), previous)
+            marker = history[-1]
+            self.assertEqual((marker['kind'], marker['previous_attempt'], marker['previous_status'], marker['error_code'], marker['by_user_id']),
+                             ('manual_rerun_failed', previous, 'failed', 'workflow_node_timeout', self.user))
+            self.assertEqual(marker['safe_reason'], '对象审核超过允许的执行时间')
+        # The resumed run executes only the reset objects and reports all three.
+        self.ctx.runtime_options = self.submit.submit.call_args.args[2]['options']
+        table.prepare(self.ctx, self.inputs)
+        called = []
+
+        def callback(index, ctx):
+            called.append(index)
+            return index, dict(item_key=ctx.user_table_item['item_key'], verdict='合理', findings=[]), frozenset(), {}
+        values = table.execute_items(self.ctx, callback)
+        self.assertEqual(sorted(called), [1, 2])
+        self.assertEqual([v['status'] for v in values], ['success'] * 3)
+        rows = self.items()
+        self.assertEqual(rows[0], success_before)
+        self.assertEqual([r['attempt'] for r in rows[1:]], [1, 1])
+        self.assertEqual(json.loads(rows[1]['attempts_json'])[-1]['status'], 'success')
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET status='success' WHERE run_id=%s", (self.run_id,))
+            counts = table.summary(conn, self.run_id, user_id=self.user)['counts']
+        self.assertEqual((counts['total'], counts.get('合理'), counts.get('technical_failures')), (3, 3, None))
+
+    def test_rerun_failed_refuses_live_runs_runs_without_failures_and_changed_tables(self):
+        self.end_with_failures(status='running')
+        with self.connection() as conn, self.assertRaises(HTTPException) as live:
+            table.rerun_failed(conn, self.run_id, user_id=self.user)
+        self.assertEqual((live.exception.status_code, live.exception.detail), (409, 'TABLE_REVIEW_STILL_RUNNING'))
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET status='failed' WHERE run_id=%s", (self.run_id,))
+        with patch('app.services.table_review_service.read_access', return_value=(True, 'TABLE_REVIEW_ACCESS_DENIED')), \
+                self.connection() as conn, self.assertRaises(HTTPException) as changed:
+            table.rerun_failed(conn, self.run_id, user_id=self.user)
+        self.assertEqual(changed.exception.status_code, 403)
+        self.assertEqual([r['status'] for r in self.items()], ['success', 'failed', 'failed'])
+        with self.connection() as conn:
+            conn.execute("UPDATE workflow_v2_iteration_items SET status='success' WHERE parent_run_id=%s", (self.run_id,))
+        with self.connection() as conn, self.assertRaises(HTTPException) as none:
+            table.rerun_failed(conn, self.run_id, user_id=self.user)
+        self.assertEqual((none.exception.status_code, none.exception.detail), (409, 'TABLE_REVIEW_NO_FAILED_ITEMS'))
+        self.assertEqual(self.submit.submit.call_count, 0)
+
+    def test_rerun_failed_also_continues_objects_an_interrupted_run_shows_as_failed(self):
+        self.crash_after_first_object()
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET status='failed' WHERE run_id=%s", (self.run_id,))
+        before = self.items()
+        with self.connection() as conn:
+            self.assertEqual(table.rerun_failed(conn, self.run_id, user_id=self.user)['status'], 'queued')
+        # Nothing was failed in the ledger, so no attempt budget is reset.
+        self.assertEqual(self.items(), before)
+        self.assertEqual(self.submit.submit.call_count, 1)
+
+    def test_rerun_failed_gets_a_fresh_workflow_clock(self):
+        from app.services.workflow_item_dispatch import remaining_budget
+        self.end_with_failures()
+        self._freeze_workflow_clock(hours_ago=6)
+        before = datetime.now(timezone.utc)
+        with self.connection() as conn:
+            table.rerun_failed(conn, self.run_id, user_id=self.user)
+        clock = self._workflow_clock()
+        self.assertGreaterEqual(datetime.fromisoformat(clock['started_at']), before)
+        self.assertGreater(remaining_budget(clock['T'], clock['started_at']), 8000)
 
     def test_table_run_holds_the_session_lock_and_refuses_a_second_executor(self):
         from app.services import general_workflow_v2_runtime as runtime

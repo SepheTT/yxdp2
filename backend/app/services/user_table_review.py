@@ -830,6 +830,18 @@ def summary(conn,run_id,*,user_id):
 def continue_table(conn, run_id, *, user_id, janitor_claimed=False):
     """janitor_claimed: the janitor proved the executor gone (free lock, silent
     heartbeat) and refreshed the heartbeat as its claim; only the lock is rechecked."""
+    return _requeue(conn, run_id, user_id=user_id, janitor_claimed=janitor_claimed)
+
+
+def rerun_failed(conn, run_id, *, user_id):
+    """Re-review only the failed objects of an ended table run, in the same run.
+
+    Each failed object gets a fresh attempt budget; successes keep their saved
+    results and never execute again, so the run ends with one combined report."""
+    return _requeue(conn, run_id, user_id=user_id, failed_only=True)
+
+
+def _requeue(conn, run_id, *, user_id, janitor_claimed=False, failed_only=False):
     from app.services.table_review_service import authorize, read_access
     from app.services import workflow_v2_iteration_store as store, general_task_service as tasks
     tasks._ensure_skill_runs_create_accept()
@@ -841,13 +853,21 @@ def continue_table(conn, run_id, *, user_id, janitor_claimed=False):
         # The executor holds this session lock for the whole run, so a free lock
         # plus a silent heartbeat means the process that owned it is gone.
         live = row['status'] == 'queued' or (row['status'] == 'running' and recently_active(row))
+        if failed_only and (not free or row['status'] in ('queued', 'running')):
+            # Only an ended run may reopen its failures; a stranded one is continued first.
+            raise HTTPException(409, 'TABLE_REVIEW_STILL_RUNNING')
         if not free or (live and not janitor_claimed):
             return {'run_id': run_id, 'status': row['status'], 'executor_active': True}
         _, error = read_access(conn, run_id, user_id)
         if error: raise HTTPException(403, error)
         rows = store.items(conn, run_id)
+        failed = [r for r in rows if r['status'] == 'failed']
+        # An ended run shows its interrupted objects as failed too; they still have
+        # attempts and simply continue, so only an all-success run has nothing to redo.
+        if failed_only and all(r['status'] == 'success' for r in rows):
+            raise HTTPException(409, 'TABLE_REVIEW_NO_FAILED_ITEMS')
         # A stranded run may have lost only its summary; it is finished again.
-        if row['status'] != 'running' and not any(r['status'] != 'success' and r['attempt'] < MAX_ITEM_ATTEMPTS for r in rows):
+        if not failed_only and row['status'] != 'running' and not any(r['status'] != 'success' and r['attempt'] < MAX_ITEM_ATTEMPTS for r in rows):
             raise HTTPException(409, 'TABLE_REVIEW_NO_RETRYABLE_ITEMS')
         # Do not overlap a timed-out child that has not settled yet.
         for item in rows:
@@ -856,6 +876,9 @@ def continue_table(conn, run_id, *, user_id, janitor_claimed=False):
                 current = fetch_one(conn, 'SELECT status FROM general_runs WHERE run_id=%s', (child['run_id'],))
                 if (current and current['status'] in ('queued', 'running')) or (not current and item['status'] == 'running'):
                     raise HTTPException(409, 'TABLE_REVIEW_CHILD_STILL_RUNNING')
+        if failed_only:
+            for item in failed:
+                store.reset_failed_table(conn, item, by_user_id=user_id)
         version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
         payload = {'skill_id': row['skill_id'], 'input_text': row['input_text'],
                    'input_files': loads_json(row['input_files_json'], []),

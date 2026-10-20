@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
 import { isCancellableSkillRunStatus, isTerminalSkillRunStatus } from './skillRunStatus';
 import { Button } from '@/components/ui/button';
-import { getTableReviewSummary, downloadTableReview, cancelSkillRun, continueBatchCheck } from '@/lib/api';
+import { getTableReviewSummary, downloadTableReview, cancelSkillRun, continueBatchCheck, rerunFailedTableGroups } from '@/lib/api';
 import { CheckItemsReport, type CheckItemsReportValue } from './CheckItemsReport';
 import { FindingEvidence } from './EvidenceFloorPanel';
 import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
@@ -80,6 +80,14 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
     } catch { setActionError('导出失败，请核对权限后重试。'); } finally { setBusy(false); }
   }
   async function retry() { if (!canExecute || busy) return; setActionError(''); setBusy(true); try { await continueBatchCheck(runId); await refresh(); } catch { setActionError('重跑未完成对象没成功，请刷新结果确认审核已结束后重试；每个对象最多尝试三次。'); } finally { setBusy(false); } }
+  async function rerunFailed(count: number) {
+    if (!canExecute || busy) return;
+    if (!window.confirm(`将重新审核 ${count} 个失败组，已成功的组保留原结果、不会重跑。完成后本批次合并为一份结果。确定继续吗？`)) return;
+    setActionError(''); setBusy(true);
+    try { await rerunFailedTableGroups(runId); await refresh(); }
+    catch { setActionError('只重审失败组没成功，请刷新结果确认审核已结束、表格未改动后重试。'); }
+    finally { setBusy(false); }
+  }
   async function stop() {
     if (!canExecute || stopping || stopRequest.current === runId) return;
     stopRequest.current = runId; stopInFlight.current = true; setStopPhase('requesting'); setActionError('');
@@ -99,9 +107,10 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
     const label = objectStatus(item, summary!.status);
     if (label in counts) counts[label]++;
   }
+  const failedGroups = summary?.items.filter(i => (i.execution_status || i.status) === 'failed').length || 0;
   const completed = summary?.items.filter(i => (i.execution_status || i.status) === 'success').length || 0;
   return <section className="space-y-4" data-testid="user-table-summary"><h2 className="font-semibold">表格审核结果</h2>
-    <div className="flex gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button><Button disabled={!summary || busy} onClick={()=>void download()}>下载 Excel</Button>{active || stopPhase !== 'idle' ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止审核'}</Button> : summary?.items.some(rerunnable) && isTerminalSkillRunStatus(status) ? <Button disabled={busy || !canExecute} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void retry()}>重跑未完成对象</Button> : null}</div>
+    <div className="flex gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button><Button disabled={!summary || busy} onClick={()=>void download()}>下载 Excel</Button>{active || stopPhase !== 'idle' ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止审核'}</Button> : summary?.items.some(rerunnable) && isTerminalSkillRunStatus(status) ? <Button disabled={busy || !canExecute} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void retry()}>重跑未完成对象</Button> : null}{!active && stopPhase === 'idle' && isTerminalSkillRunStatus(status) && failedGroups > 0 ? <Button variant="outline" disabled={busy || !canExecute} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>只重审失败组（{failedGroups} 组）</Button> : null}</div>
     {error || actionError ? <p role="alert">{actionError || error}</p> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {stopPhase === 'waiting' ? <p role="status">已请求停止，正在等待审核结束；结果会自动刷新。</p> : null}
