@@ -3488,33 +3488,46 @@ def _resolve_parse_run(
                     parse_fact_identity_hash,
                 )
 
+    # A request owns exactly one parse run. A recovered request (its earlier
+    # attempt was killed before the run finished) resumes that run; an unfinished
+    # run never has committed structure rows, so parsing into it again is safe.
+    earlier = fetch_one(
+        conn,
+        "SELECT parse_run_id, parse_status FROM document_parse_runs WHERE origin_ingest_request_id = %s",
+        (request_id,),
+    )
+    if earlier and earlier["parse_status"] != "queued":
+        raise CanonicalIngestError(
+            contract.STAGE_REQUEST_CREATED, "request_parse_run_already_finished", str(earlier["parse_run_id"])
+        )
     # New version: create the row first so a crash still leaves an auditable
     # attempt, then parse, then fill in the facts.
-    parse_run_id = contract.new_parse_run_id()
+    parse_run_id = str(earlier["parse_run_id"]) if earlier else contract.new_parse_run_id()
     now = utc_now_iso()
-    execute(
-        conn,
-        """INSERT INTO document_parse_runs(
-             parse_run_id, source_document_id, origin_ingest_request_id, parse_input_identity_hash,
-             parse_fact_identity_hash,
-             parse_policy_snapshot_json, source_file_id, source_file_sha256, parse_strategy,
-             parse_status, graph_status, created_by, created_at, updated_at)
-           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued','not_applicable',%s,%s,%s)""",
-        (
-            parse_run_id,
-            doc_id,
-            request_id,
-            identity_hash,
-            parse_fact_identity_hash,
-            dumps_json(resolved_policy["snapshot"]),
-            document.get("source_file_id"),
-            document.get("file_sha256"),
-            str(resolved_policy["effective_strategy"]),
-            str(claimed.get("created_by") or "system"),
-            now,
-            now,
-        ),
-    )
+    if not earlier:
+        execute(
+            conn,
+            """INSERT INTO document_parse_runs(
+                 parse_run_id, source_document_id, origin_ingest_request_id, parse_input_identity_hash,
+                 parse_fact_identity_hash,
+                 parse_policy_snapshot_json, source_file_id, source_file_sha256, parse_strategy,
+                 parse_status, graph_status, created_by, created_at, updated_at)
+               VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued','not_applicable',%s,%s,%s)""",
+            (
+                parse_run_id,
+                doc_id,
+                request_id,
+                identity_hash,
+                parse_fact_identity_hash,
+                dumps_json(resolved_policy["snapshot"]),
+                document.get("source_file_id"),
+                document.get("file_sha256"),
+                str(resolved_policy["effective_strategy"]),
+                str(claimed.get("created_by") or "system"),
+                now,
+                now,
+            ),
+        )
     requests.record_incremental_request_identity(
         conn,
         request_id=request_id,
