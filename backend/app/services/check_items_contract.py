@@ -363,7 +363,9 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, sou
                             excerpts.append(resolved['excerpt'])
                         if resolved and (quote in resolved['excerpt'] if packet_scope or role == 'local_rule_original' else item_quote_supported(quote,resolved['excerpt'])):
                             # The matched physical window, not invented model offsets.
-                            position=resolved['excerpt'].find(quote)
+                            position=item_quote_offset(quote,resolved['excerpt'])
+                            if position < 0:
+                                position=resolved['excerpt'].find(quote)
                             if position >= 0:
                                 resolved.update(start=lo+position,end=lo+position+len(quote))
                             selected = dict(resolved, quote=quote, role=role,
@@ -595,23 +597,32 @@ def authorize_saved_sources(accumulator, *, checked=None):
             accumulator.item_rows[key],accumulator.item_findings[key]=updated,finding
 
 
+def item_quote_offset(quote, excerpt):
+    """First literal occurrence that is a whole token and not negated, else -1.
+
+    Every occurrence is tried: 2 quoted from 数量：2 must not fail because an
+    earlier 2 sits inside 2026.
+    """
+    offset=excerpt.find(quote)
+    while offset>=0:
+        end=offset+len(quote)
+        # Literal token boundaries: 10 cannot be an excerpt from 100.
+        if not (quote[0].isascii() and quote[0].isalnum() and offset and excerpt[offset-1].isascii() and excerpt[offset-1].isalnum()
+                or quote[-1].isascii() and quote[-1].isalnum() and end<len(excerpt) and excerpt[end].isascii() and excerpt[end].isalnum()
+                or offset and excerpt[offset-1] in '未不无' and quote.startswith(('使用','给予','记录','发现','见','存在'))):
+            return offset
+        offset=excerpt.find(quote,offset+1)
+    return -1
+
+
 def item_quote_supported(quote, excerpt):
     from difflib import SequenceMatcher
     from app.services.table_finding_evidence import _quote_supported, _passage_text, _SUPERSCRIPT
     if not _quote_supported(quote,excerpt):
         return False
     q=_passage_text(quote.translate(_SUPERSCRIPT));e=_passage_text(excerpt.translate(_SUPERSCRIPT))
-    offset=e.find(q)
-    if offset>=0:
-        # Literal token boundaries: 10 cannot be an excerpt from 100.
-        if q[0].isascii() and q[0].isalnum() and offset and e[offset-1].isascii() and e[offset-1].isalnum():
-            return False
-        end=offset+len(q)
-        if q[-1].isascii() and q[-1].isalnum() and end<len(e) and e[end].isascii() and e[end].isalnum():
-            return False
-        if offset and e[offset-1] in '未不无' and q.startswith(('使用','给予','记录','发现','见','存在')):
-            return False
-        return True
+    if q in e:
+        return item_quote_offset(q,e) >= 0
     # Existing typography matcher is retained; deletion of a negation is not typography.
     for tag,a,b,c,d in SequenceMatcher(None,q,e,autojunk=False).get_opcodes():
         if tag!='equal' and any(char in '未不无否' for char in q[a:b]+e[c:d]):
