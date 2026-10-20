@@ -222,6 +222,23 @@ class ReadinessProjectionTests(unittest.TestCase):
         self.assertFalse(value['can_approve'])
         self.assertIn('重新试跑', value['message_zh'])
 
+    def test_running_trial_reads_as_in_progress_not_rerun(self):
+        import json
+        from app.services import patient_record_publish_service as gate
+        from app.services.skill_normalizer.publish_gate_errors import readiness_for_publish_gate_error
+        snapshot = json.dumps(dict(skill_id='s', skill_version_id='v', encounter_trial_content_hash='fp'))
+        for status in ('queued', 'running'):
+            run = dict(run_id='r', run_purpose='studio_eval', skill_id='s', skill_version_id='v', status=status,
+                skill_version_snapshot_json=snapshot)
+            with patch.object(gate, 'has_encounter_input', return_value=True), \
+                 patch.object(gate, 'version_fingerprint', return_value='fp'), \
+                 patch.object(gate, 'fetch_one', side_effect=[{'skill_id': 's'}, run]):
+                with self.assertRaisesRegex(ValueError, 'encounter_trial_run_in_progress'):
+                    gate.trial_proof(None, 's', 'v', 'r')
+        message = readiness_for_publish_gate_error(ValueError('encounter_trial_run_in_progress'))['message_zh']
+        self.assertIn('试跑进行中', message)
+        self.assertNotIn('重新试跑', message)
+
     def test_every_encounter_reason_has_backend_chinese_mapping(self):
         import ast
         from pathlib import Path

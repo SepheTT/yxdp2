@@ -64,6 +64,11 @@ def continue_table(conn, run_id, *, user_id, janitor_claimed=False):
     from app.services.user_table_review import continue_table as continue_user_table
     return continue_user_table(conn, run_id, user_id=user_id, janitor_claimed=janitor_claimed)
 
+def rerun_failed(conn, run_id, *, user_id):
+    authorize(conn, run_id, user_id)
+    from app.services.user_table_review import rerun_failed as rerun_user_table_failed
+    return rerun_user_table_failed(conn, run_id, user_id=user_id)
+
 def summary(conn, run_id, *, user_id):
     row, marker = authorize(conn, run_id, user_id)
     from app.services.user_table_review import summary as user_summary
