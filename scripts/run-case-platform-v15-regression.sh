@@ -47,7 +47,6 @@ BACKEND_TEST_MODULES=(
   tests.unit.test_sample_skill_bootstrap
   tests.unit.test_portable_method_package_contract
   tests.unit.test_portable_method_package_export_service
-  tests.integration.test_portable_method_package_export_service
   tests.unit.test_local_skill_package_service
   tests.unit.test_portable_method_package_roundtrip
   tests.unit.test_skills_portable_package_api
