@@ -215,7 +215,7 @@ def _validate_launch_contract_files(contract: dict[str, Any], files: list[dict[s
     if contract.get("requires_upload") is True and not files:
         raise _validation_error(
             "files_required",
-            "This skill requires uploaded input files before it can run.",
+            "这个技能需要先上传文件才能运行" + (f"（可接受：{_type_list(accepted)}）。" if accepted else "。"),
             runtime_adapter=runtime_adapter,
             accepted_file_types=sorted(accepted) if accepted else None,
             max_files=max_files,
@@ -224,7 +224,7 @@ def _validate_launch_contract_files(contract: dict[str, Any], files: list[dict[s
     if max_files is not None and len(files) > max_files:
         raise _validation_error(
             "too_many_files",
-            f"This skill accepts at most {max_files} uploaded file(s) per run.",
+            f"这个技能每次最多接受 {max_files} 个文件，本次上传了 {len(files)} 个。",
             runtime_adapter=runtime_adapter,
             file_count=len(files),
             max_files=max_files,
@@ -236,7 +236,7 @@ def _validate_launch_contract_files(contract: dict[str, Any], files: list[dict[s
         if accepted and suffix not in accepted:
             raise _validation_error(
                 "invalid_file_type",
-                "This skill does not accept the uploaded file type.",
+                f"这个技能只接受 {_type_list(accepted)} 文件，「{original_name}」是 {suffix or '无扩展名'} 文件。",
                 runtime_adapter=runtime_adapter,
                 file_id=str(file_row.get("file_id") or ""),
                 original_name=original_name,
@@ -247,13 +247,17 @@ def _validate_launch_contract_files(contract: dict[str, Any], files: list[dict[s
         if max_size_bytes is not None and isinstance(size, int) and size > max_size_bytes:
             raise _validation_error(
                 "file_too_large",
-                f"This skill file exceeds the {max_size_mb} MB limit.",
+                f"「{original_name}」超过了这个技能 {max_size_mb} MB 的文件大小上限。",
                 runtime_adapter=runtime_adapter,
                 file_id=str(file_row.get("file_id") or ""),
                 original_name=original_name,
                 file_size_bytes=size,
                 max_file_size_bytes=max_size_bytes,
             )
+
+
+def _type_list(accepted: set[str]) -> str:
+    return "、".join(sorted(accepted))
 
 
 def _validation_error(
