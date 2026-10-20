@@ -1,0 +1,131 @@
+"""Frozen material requirements distinguish original reads from fact consumers."""
+import copy
+import json
+import unittest
+from contextlib import ExitStack
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from app.services import patient_record_run_context as contexts
+from app.services import patient_record_runtime_source as sources
+from app.services import patient_record_medication_tool as medications
+
+
+def snapshot(block='record.original_pages', contract='skill_loop_v1'):
+    return {'_material_plan_snapshot':{
+        'record_reading_contract':contract,
+        'input_schema':{'fields':[{'key':'record','type':'encounter','required':True}]},
+        'plan':{'schema_version':'material_plan_v1','blocks':[
+            {'key':'material','block':block,'version':1,'params':{}}]}}}
+
+
+class FactRequirements(unittest.TestCase):
+    def required(self, frozen):
+        value=json.dumps(frozen) if not isinstance(frozen,str) else frozen
+        with patch.object(contexts,'fetch_one',return_value={'skill_version_snapshot_json':value}) as read:
+            result=contexts.facts_required(None,'run')
+        self.assertEqual(read.call_args.args[2],('run',))
+        self.assertIn('general_runs',read.call_args.args[1])
+        return result
+
+    def test_explicit_original_only_plan_needs_structure_but_not_facts(self):
+        self.assertFalse(self.required(snapshot()))
+
+    def test_every_classification_block_and_medication_ledger_requires_facts(self):
+        for block in ('record.medications','record.basics','record.diagnoses','record.procedures','record.key_labs'):
+            with self.subTest(block=block):
+                self.assertTrue(self.required(snapshot(block)))
+
+    def test_bound_document_contracts_eagerly_require_medications(self):
+        for contract in ('bound_document_v1','bound_document_items_v1','bound_document_items_per_object_v1'):
+            with self.subTest(contract=contract):
+                self.assertTrue(self.required(snapshot(contract=contract)))
+
+    def test_missing_default_invalid_and_unknown_declarations_fail_closed(self):
+        missing_plan=snapshot();missing_plan['_material_plan_snapshot']['plan']=None
+        unknown=snapshot('record.future')
+        invalid=copy.deepcopy(snapshot());invalid['_material_plan_snapshot']['plan']['ledger_mode']='medication_entries'
+        no_schema=snapshot();no_schema['_material_plan_snapshot']['input_schema']={}
+        for frozen in ({},'bad json',[],snapshot(contract='future'),missing_plan,unknown,invalid,no_schema):
+            with self.subTest(kind=type(frozen).__name__):
+                self.assertTrue(self.required(frozen))
+
+    def bind_stack(self, frozen, *, directory=None, kind='mda_medcase', generation=None):
+        stack=ExitStack();self.addCleanup(stack.close)
+        stack.enter_context(patch.object(contexts,'host_user',return_value=SimpleNamespace(user_id='user')))
+        version=dict(version_id='version',document_id='doc',file_id='file',file_sha256='hash',revision=1,source_kind=kind)
+        stack.enter_context(patch.object(contexts,'authorized_version',return_value=(version,{'parse_run_id':'parse'})))
+        stack.enter_context(patch.object(contexts.facts,'current_for_run',return_value=generation))
+        stack.enter_context(patch.object(contexts,'fetch_one',return_value={'skill_version_snapshot_json':json.dumps(frozen)}))
+        stack.enter_context(patch.object(contexts.structures,'directory',return_value=directory if directory is not None else
+            dict(structure_id='structure',items=[dict(document_id='structure:0')],document_structure={'status':'complete'})))
+        stack.enter_context(patch.object(contexts.chat,'page_manifest',return_value='manifest'))
+        stack.enter_context(patch.object(sources,'source_context',return_value={}))
+        return stack.enter_context(patch.object(contexts,'execute'))
+
+    def test_original_read_binding_keeps_directory_without_inventing_generation(self):
+        for kind in ('pdf','mda_medcase'):
+            with self.subTest(source_kind=kind):
+                write=self.bind_stack(snapshot(),kind=kind)
+                context=contexts.bind_run(None,'run','encounter','version')
+                self.assertIsNone(context['generation_id'])
+                self.assertEqual(context['structure_id'],'structure')
+                self.assertEqual(context['directory']['items'][0]['document_id'],'structure:0')
+                write.assert_called_once()
+
+    def test_fact_consumer_is_rejected_before_binding_insert(self):
+        for frozen in ({},snapshot('record.medications'),snapshot('record.basics'),snapshot(contract='bound_document_v1')):
+            with self.subTest(frozen_contract=frozen.get('_material_plan_snapshot',{}).get('record_reading_contract')):
+                write=self.bind_stack(frozen)
+                with self.assertRaises(HTTPException) as caught:
+                    contexts.bind_run(None,'run','encounter','version')
+                self.assertEqual(caught.exception.detail['code'],contexts.FACTS_NOT_READY)
+                write.assert_not_called()
+
+    def test_published_generation_keeps_default_binding_and_avoids_requirement_lookup(self):
+        write=self.bind_stack({},generation=dict(generation_id='generation',structure_id='structure'))
+        with patch.object(contexts,'facts_required',side_effect=AssertionError('ready run needs no fallback')):
+            context=contexts.bind_run(None,'run','encounter','version')
+        self.assertEqual(context['generation_id'],'generation')
+        self.assertEqual(context['structure_id'],'structure')
+        write.assert_called_once()
+
+    def test_original_only_still_rejects_incomplete_or_inconsistent_directory(self):
+        for directory in (
+            dict(items=[],document_structure={'status':'pending'}),
+            dict(structure_id='structure',items=[dict(document_id='other:0')],document_structure={'status':'complete'}),
+        ):
+            with self.subTest(status=directory['document_structure']['status']):
+                write=self.bind_stack(snapshot(),directory=directory)
+                with self.assertRaises(HTTPException):
+                    contexts.bind_run(None,'run','encounter','version')
+                write.assert_not_called()
+
+    def test_original_only_binding_cannot_silently_use_medication_tool(self):
+        self.bind_stack(snapshot())
+        context=contexts.bind_run(None,'run','encounter','version')
+        with patch.object(medications,'get_conn') as connection:
+            with self.assertRaises(HTTPException) as caught:
+                medications.load_list(context)
+            self.assertEqual(caught.exception.detail,'PATIENT_RECORD_MEDICATION_SNAPSHOT_UNAVAILABLE')
+            connection.assert_not_called()
+
+    def test_actual_original_only_adapter_prepares_without_classification_or_medication_reads(self):
+        from tests.unit.test_record_skill_input import RecordSkillInputTests
+        harness=RecordSkillInputTests()
+        harness.setUp();self.addCleanup(harness.doCleanups)
+        harness.context['generation_id']=None
+        frozen=snapshot()
+        plan=frozen['_material_plan_snapshot']['plan']
+        plan['blocks'][0]['params']={'pages':[1]}
+        self.assertFalse(self.required(frozen))
+        reader=harness.make(plan)
+        self.assertTrue(reader.preparation.navigation_pages)
+        self.assertFalse(harness.calls)
+        payload,message=harness.sent_tool(reader,'patient_record_read_original',{'page_no':1})
+        self.assertTrue(payload['items'])
+        reader.input_sent([message])
+        self.assertTrue(reader.delivery.ranges)
+        self.assertTrue(harness.calls)
+        self.assertTrue(all(name=='patient_record_read_original' for name,_ in harness.calls))

@@ -2393,7 +2393,7 @@ export type PatientRecordVersion = {
   processing?: {
     recognition?: { status: string; total_pages?: number; processed_pages?: number; total_details?: number; empty_source?: boolean };
     directory?: { status: string };
-    classification?: { status: string };
+    classification?: { status: string; has_published?: boolean };
   };
   source_kind?: "pdf" | "mda_medcase"; read_at?: string; processing_mode?: "readable_only";
   source_record_number?: string | null;
@@ -2407,7 +2407,7 @@ export type PatientRecordEncounter = {
   resolved_encounter_id?: string; redirect_required?: boolean; resolved_revision?: number;
   identifier_summary: { identifier_type: string; raw_value: string }[];
   latest_uploaded_version_id?: string | null;
-  latest_active_version_id: string | null; default_readable_version_id: string | null;
+  latest_active_version_id: string | null; default_readable_version_id: string | null; default_run_ready?: boolean;
   version_count: number; active_version_count: number; voided_version_count: number; voided: boolean;
 };
 export type PatientRecordIdentityState = {

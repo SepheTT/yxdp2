@@ -171,6 +171,9 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
                         inputs=child_inputs, user_id=user_id, parent_run_id=run_id, content_hash=frozen['content_hash'],
                         safe_mode=safe_mode, commit_launch=False)['run_id']
             except (HTTPException, ValueError) as exc:
+                from app.services.patient_record_run_context import FACTS_NOT_READY
+                if isinstance(exc, HTTPException) and isinstance(exc.detail, dict) and exc.detail.get('code') == FACTS_NOT_READY:
+                    raise
                 logger.info('batch %s item %s rejected during freeze: %s', run_id, index, type(exc).__name__)
                 error = safe_item_error(exc)
             store.insert(conn, run_id, index, resource, child_id, error)

@@ -6,7 +6,7 @@ The page parser owns all recognition and grading decisions.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, fields, is_dataclass, replace
 import hashlib
 import json
 import os
@@ -306,6 +306,23 @@ def _artifact(root, value):
     return str(path),sha
 
 
+def storage_page(value):
+    """Derive one PostgreSQL-safe page before artifacts, units and hashes diverge.
+
+    PostgreSQL text/jsonb reject U+0000; other control characters are valid.
+    Raw response artifacts are written separately from the untouched parser result.
+    """
+    if isinstance(value, str):
+        return value.replace('\x00', '')
+    if is_dataclass(value):
+        return replace(value, **{f.name: storage_page(getattr(value, f.name)) for f in fields(value)})
+    if isinstance(value, dict):
+        return {storage_page(k): storage_page(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [storage_page(v) for v in value]
+    return value
+
+
 def publish_batch(job, result):
     with get_conn() as conn:
         fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(job['parse_run_id'],))
@@ -326,10 +343,6 @@ def publish_batch(job, result):
             state = fetch_one(conn,'SELECT * FROM document_parse_pages WHERE parse_run_id=%s AND page_no=%s FOR UPDATE', (run['parse_run_id'],page.page_no))
             if state['status']!='running':
                 raise ValueError('PAGE_CLAIM_LOST')
-            payload = asdict(page)
-            payload['previous_artifact'] = {'path':state['artifact_path'],'sha256':state['artifact_sha256']} if state['artifact_path'] else None
-            payload['raw_response_artifacts'] = {k:{'path':v[0],'sha256':v[1]} for k,v in raw_paths.items()}
-            artifact,sha = _artifact(root,payload)
             raw_path,raw_sha = raw_paths.get(page.raw_response_hash,(None,None))
             response_hash = page.raw_response_hash
             if not response_hash:
@@ -337,6 +350,11 @@ def publish_batch(job, result):
                 native = {'raw':page.text_layer_raw, 'blocks':[asdict(b) for b in page.blocks if b.source=='text_layer']}
                 response_hash = parser._hash(native)
                 raw_path,raw_sha = _artifact(root,{'hash_scope':'native_response','payload':native})
+            page = storage_page(page)
+            payload = asdict(page)
+            payload['previous_artifact'] = {'path':state['artifact_path'],'sha256':state['artifact_sha256']} if state['artifact_path'] else None
+            payload['raw_response_artifacts'] = {k:{'path':v[0],'sha256':v[1]} for k,v in raw_paths.items()}
+            artifact,sha = _artifact(root,payload)
             retry = page.status=='failed' and state['retry_count']<MAX_RETRIES
             execute(conn,"""UPDATE document_parse_pages SET status=%s,recognition_method=%s,quality_grade=%s,
                 quality_signals_json=%s,quality_reasons_json=%s,geometry_json=%s,artifact_path=%s,artifact_sha256=%s,
@@ -366,20 +384,21 @@ def process_batch(batch_id):
     if not job:
         return
     numbers = json.loads(job['pages_json'])
-    with get_conn() as conn:
-        source = fetch_one(conn,"""SELECT f.*,r.source_file_sha256 FROM document_parse_runs r
+    try:
+        with get_conn() as conn:
+            source = fetch_one(conn,"""SELECT f.*,r.source_file_sha256 FROM document_parse_runs r
             JOIN encounter_versions v ON v.parse_run_id=r.parse_run_id AND v.document_id=r.source_document_id
               AND v.file_id=r.source_file_id AND v.file_sha256=r.source_file_sha256
             JOIN documents d ON d.document_id=v.document_id AND d.owner_kind='encounter'
             JOIN files f ON f.file_id=v.file_id AND f.source_channel='patient_record_upload'
             WHERE r.parse_run_id=%s""",(job['parse_run_id'],))
-        policy = processing_policy(conn)
-    try:
+            policy = processing_policy(conn)
         path = require_local_path(source)
         if file_hash(path)!=source['source_file_sha256']:
             raise ValueError('SOURCE_HASH_MISMATCH')
         result = parse_batch(path,numbers,source['source_file_sha256'],policy)
-    except Exception:
+        publish_batch(job,result)
+    except Exception as exc:
         # Durable readable failure; never pretend unreadable/mutated inputs are blank.
         with get_conn() as conn:
             fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(job['parse_run_id'],))
@@ -388,14 +407,24 @@ def process_batch(batch_id):
                 (batch_id,job['lease_token'],time.time()))
             if current:
                 for n in numbers:
-                    execute(conn,"""UPDATE document_parse_pages SET status='failed',quality_grade='识别失败',
-                        failure_reason='原件不可读、哈希不符或页面处理异常，请核对原件后重试',updated_at=%s
-                        WHERE parse_run_id=%s AND page_no=%s AND status='running'""",(utc_now_iso(),job['parse_run_id'],n))
+                    state = fetch_one(conn, """SELECT retry_count FROM document_parse_pages
+                        WHERE parse_run_id=%s AND page_no=%s AND status='running' FOR UPDATE""",
+                        (job['parse_run_id'],n))
+                    if not state:
+                        continue
+                    retry = state['retry_count'] < MAX_RETRIES
+                    execute(conn,"""UPDATE document_parse_pages SET status=%s,quality_grade='识别失败',
+                        failure_reason=%s,retry_count=retry_count+%s,updated_at=%s
+                        WHERE parse_run_id=%s AND page_no=%s AND status='running'""",
+                        ('retry_pending' if retry else 'failed',
+                         f'页面处理或入库失败（{type(exc).__name__}），请核对原件后重试',
+                         int(retry),utc_now_iso(),job['parse_run_id'],n))
+                    if retry:
+                        _new_batch(conn,job['parse_run_id'],[n],delay=(15,60)[state['retry_count']])
                 execute(conn,"UPDATE patient_record_parse_batches SET status='done',updated_at=%s WHERE batch_id=%s",(utc_now_iso(),batch_id))
                 _refresh_run(conn,job['parse_run_id'])
                 conn.commit()
         return
-    publish_batch(job,result)
 
 
 async def run_batch(ctx,batch_id):
