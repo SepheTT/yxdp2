@@ -1644,6 +1644,12 @@ _DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT = (
     "⚠️ 本回答未引用知识库资料，请结合实际情况核实。（当前会话未接入知识库）"
 )
 
+_RECORD_SKILL_KB_ABSENT_PROMPT = (
+    "\n[参考资料] 本技能没有可读取的绑定参考资料，本次不能检索技能资料（search_skill_kb 不可用）。"
+    "技能写明的判断依据若不在已交付材料或 read_skill_rules 返回的规则原文中，依赖它的检查项写需人工"
+    "（缺依据标 basis_not_found）后照常提交报告；不要用病历工具或反复查询去寻找判断标准。"
+)
+
 _DEFAULT_AGENT_DOCUMENT_CONTEXT_UNMAPPED_RUNTIME_PROMPT = (
     "[系统] 当前是文档限定会话，但该文档尚未映射到可检索的 KB 文档；"
     "本轮不能使用 search_skill_kb，也绝不能回落检索全库。不要声称"
@@ -4229,6 +4235,11 @@ def run_tool_runtime_agent(
                 else:
                     from app.services.check_items_contract import item_prompt
                     prompt += item_prompt(items_contract)
+                if "tool_runtime_search_skill_kb_no_readable_docs" in dispatch_ctx.warnings:
+                    # The reference search was dropped at tool-set build. Say so,
+                    # as the default agent does, instead of letting the model
+                    # look for the skill's named standard with record tools.
+                    prompt += _RECORD_SKILL_KB_ABSENT_PROMPT
                 # Only deterministic encounter inputs and bound-reference reads;
                 # no sandbox/file escape or model-based QA sub-agent for this input.
                 input_tools = READ_TOOLS | {'search_skill_kb', 'read_skill_kb_section', 'read_skill_rules'} | REFERENCE_DATA_TOOLS
@@ -4400,6 +4411,10 @@ def run_tool_runtime_agent(
             terminal_finalization_started = False
             budget_stop_reason = None
             incomplete_tool_calls = {}
+            # Record reads/calculations are deterministic within one run. An
+            # identical call that already succeeded returns the same payload,
+            # so the repeat is named to the model before the repeat guard stops.
+            completed_tool_calls = set()
             table_output_stop_reason = None
             capability_decision_retries = 0
             final_gate_retries = 0
@@ -5621,6 +5636,13 @@ def run_tool_runtime_agent(
                                 ' 已返回相同结果，请改用其它依据或把该项标为需人工后继续；不要重复同一调用。').strip())
                     elif not repeated_in_round:
                         incomplete_tool_calls.pop(call_signature, None)
+                        if record_input is not None:
+                            if call_signature in completed_tool_calls:
+                                tool_payload = dict(tool_payload, notice=(
+                                    str(tool_payload.get('notice') or '') +
+                                    ' 本调用与本次运行此前的一次调用完全相同，结果没有变化；直接使用已返回的结果继续或提交报告，'
+                                    '不要重复同一调用。').strip())
+                            completed_tool_calls.add(call_signature)
 
                     duration_ms = int((time.monotonic() - step_start) * 1000)
                     result_preview = _tool_result_preview_json(
