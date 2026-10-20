@@ -25,6 +25,8 @@ CANCEL_GRACE_SECONDS = 5
 HEARTBEAT_SECONDS = 15
 STALE_SECONDS = 60
 CHILD_TIMEOUT_CODE = 'workflow_batch_child_still_running'
+RECORD_UNAVAILABLE_CODE = 'workflow_batch_record_unavailable'
+RECORD_UNAVAILABLE_REASON = '这份病历不存在或当前账号无权查看，未展示其内容'
 
 
 def fixed_batch_child(conn, definition):
@@ -91,7 +93,7 @@ def remaining_parent_budget(conn, run_id, budget):
 def safe_item_error(exc):
     # No raw exception message, patient name or source text in the parent.
     if isinstance(exc, HTTPException):
-        return 'workflow_batch_record_unavailable'
+        return RECORD_UNAVAILABLE_CODE
     return 'workflow_skill_version_drift' if str(exc) == 'workflow_skill_version_drift' else 'workflow_batch_item_failed'
 
 
@@ -426,27 +428,52 @@ def authorized_parent(conn, run_id, user_id, *, lock=True):
     return row, marker
 
 
-def batch_read_access(conn, run_id, user_id):
-    """A batch never falls through to department/shared general-run ACL."""
+def item_record_readable(conn, item, actor, user_id):
+    """Live per-record ACL; a denied item is redacted, never its siblings."""
+    from app.services import patient_record_access as access, patient_record_versions as versions
+    from app.services.patient_record_run_access import bound_run_read_access
+    try:
+        encounter = access.encounter(conn, item['encounter_id'], actor)
+        version = access.version(conn, item['version_id'], actor)
+        if versions.resolve(conn, encounter['encounter_id']) != versions.resolve(conn, version['encounter_id']):
+            return False
+        if item['child_run_id']:
+            bound, error = bound_run_read_access(conn, item['child_run_id'], user_id)
+            if not bound or error:
+                return False
+    except (HTTPException, ValueError):
+        return False
+    return True
+
+
+def batch_parent_access(conn, run_id, user_id):
+    """Parent-only gate (owner/admin, live active record reader).
+
+    The parent stores only a status index, so it may be read even when one of
+    its records is unavailable; each item's content is gated in ``summary``.
+    A batch never falls through to department/shared general-run ACL.
+    """
     row = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
     if not loads_json((row or {}).get('inputs_json'), {}).get('_batch_check'):
         return False, None
     try:
         authorized_parent(conn, run_id, user_id, lock=False)
         from app.services.patient_record_run_context import load_user
-        from app.services import patient_record_access as access, patient_record_versions as versions
-        from app.services.patient_record_run_access import bound_run_read_access
-        actor = load_user(conn, user_id)
-        for item in store.items(conn, run_id):
-            encounter = access.encounter(conn, item['encounter_id'], actor)
-            version = access.version(conn, item['version_id'], actor)
-            if versions.resolve(conn, encounter['encounter_id']) != versions.resolve(conn, version['encounter_id']):
-                raise HTTPException(403, 'BATCH_RECORD_ACCESS_DENIED')
-            if item['child_run_id']:
-                bound, error = bound_run_read_access(conn, item['child_run_id'], user_id)
-                if not bound or error:
-                    raise HTTPException(403, 'BATCH_RECORD_ACCESS_DENIED')
+        from app.services.patient_record_access import require_reader
+        require_reader(load_user(conn, user_id))
     except (HTTPException, ValueError):
+        return True, 'BATCH_RECORD_ACCESS_DENIED'
+    return True, None
+
+
+def batch_read_access(conn, run_id, user_id):
+    """All-or-nothing gate for saved export snapshots, which may embed any record."""
+    batch, error = batch_parent_access(conn, run_id, user_id)
+    if not batch or error:
+        return batch, error
+    from app.services.patient_record_run_context import load_user
+    actor = load_user(conn, user_id)
+    if not all(item_record_readable(conn, item, actor, user_id) for item in store.items(conn, run_id)):
         return True, 'BATCH_RECORD_ACCESS_DENIED'
     return True, None
 
@@ -564,11 +591,10 @@ def issue_detail(report, issue, field):
 
 def summary(conn, run_id, *, user_id):
     row, marker = authorized_parent(conn, run_id, user_id, lock=False)
-    _, error = batch_read_access(conn, run_id, user_id)
+    _, error = batch_parent_access(conn, run_id, user_id)
     if error:
         raise HTTPException(403, error)
     from app.services.patient_record_run_context import load_user
-    from app.services import patient_record_access as access
     actor = load_user(conn, user_id)
     from app.services.patient_record_report_presentation import record_identity
     projected = []
@@ -580,7 +606,13 @@ def summary(conn, run_id, *, user_id):
                           (item['child_run_id'],)) if item['child_run_id'] else None
         if child and child['parent_run_id'] != run_id:
             raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')
-        encounter = access.encounter(conn, item['encounter_id'], actor)
+        if not item_record_readable(conn, item, actor, user_id):
+            # Listed, never skipped; no child report, label or identity of that record.
+            hidden = project_item({**item, 'status': 'failed'}, None, None, record_label='病历不可查看')
+            hidden.update(execution_status=item['status'], error_code=RECORD_UNAVAILABLE_CODE,
+                          safe_reason=RECORD_UNAVAILABLE_REASON, record_identity={})
+            projected.append(hidden)
+            continue
         identity = record_identity(conn, item['version_id'])
         projected.append(project_item(item, child, loads_json((child or {}).get('output_object_json'), None),
                                       record_label=identity['label']))

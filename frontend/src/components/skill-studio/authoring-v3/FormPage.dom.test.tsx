@@ -1404,7 +1404,20 @@ for(const status of ['organized','failed'] as const) test(`zero-item ${status} c
   prepareResult={...prepared(),checks_status:status,checks:[]};
   await mount(true);await click('核对并准备草稿');
   assert.equal((button('生成草稿') as HTMLButtonElement).disabled,true);
-  assert.ok(screen.getByText('请先勾选“我已核对检查项”，再生成草稿。'));
+  assert.ok(screen.getByText('请先勾选上方检查项下的核对确认，再生成草稿。'));
   fireEvent.click(screen.getByRole('checkbox',{name:'我已核对检查项'}));await settle();
   assert.equal((button('生成草稿') as HTMLButtonElement).disabled,false);
+});
+test("the tick-to-generate hint is gone once the draft is generated, also after reopening", async () => {
+  const hint = "请先勾选上方检查项下的核对确认，再生成草稿。";
+  stored = draft(fullForm({ checks: "合成检查" })); await mount(true); await click("核对并准备草稿");
+  assert.ok(screen.getByText(hint));
+  fireEvent.click(screen.getByRole("checkbox", { name: "我已核对检查项" })); await settle();
+  assert.equal(screen.queryByText(hint), null);
+  await click("生成草稿");
+  assert.ok(screen.getByText("草稿已生成。下一步：试跑与发布。"));
+  assert.equal(screen.queryByText(hint), null);
+  cleanup(); await mount(true);
+  assert.ok(screen.getByText("草稿已生成。下一步：试跑与发布。"));
+  assert.equal(screen.queryByText(hint), null);
 });

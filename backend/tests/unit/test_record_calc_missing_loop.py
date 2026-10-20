@@ -58,7 +58,7 @@ class CalculationGapTests(unittest.TestCase):
 
     def test_date_precision_requires_days(self):
         self.assert_gap(self.calculate('hours_between', ['2026-10-01', '2026-10-02'],
-            ['datetime', 'datetime'], 'h'), 'date_precision_requires_days', '原文日期判断')
+            ['datetime', 'datetime'], 'h'), 'date_precision_requires_days', '改用 days_between')
 
     def test_input_count(self):
         self.assert_gap(self.calculate('multiply', [1], ['g'], 'g*g'), 'input_count', '两个输入')
@@ -79,6 +79,59 @@ class CalculationGapTests(unittest.TestCase):
         self.assertEqual(result['result'], 1000)
         self.assertEqual(result['missing'], [])
         self.assertNotIn('instruction', result)
+
+
+class DateOnlyRecordCalculationTests(unittest.TestCase):
+    """Synthetic date-only record: the acceptance runs' structural failure mode."""
+    setUp = record_fixture.RecordSkillInputTests.setUp
+    dispatch = record_fixture.RecordSkillInputTests.dispatch
+    make = record_fixture.RecordSkillInputTests.make
+    sent_tool = record_fixture.RecordSkillInputTests.sent_tool
+
+    def deliver(self):
+        text = '合成医嘱：开始2026-10-01，停止2026-10-05。'
+        self.source.update(excerpt=text, end=len(text), unit_length=len(text), content_hash=record_fixture.digest(text))
+        reader = self.make()
+        _, message = self.sent_tool(reader, 'patient_record_read_original', {'page_no': 1})
+        reader.input_sent([message])
+        operand = dict(source_ref='record', subrange=dict(start=0, end=len(text)), unit='datetime')
+        return reader, [dict(operand, value='2026-10-01'), dict(operand, value='2026-10-05')]
+
+    def call(self, reader, args):
+        # The model-facing path: schema validation, executor and trace redaction.
+        payload = reader.tool_set.executors['calculate_record_values'](args).payload
+        return payload, reader.tool_set.result_trace_preview('calculate_record_values', payload), \
+            reader.tool_set.observability_args('calculate_record_values', args)
+
+    def test_date_only_interval_is_computable_as_a_date_difference(self):
+        reader, inputs = self.deliver()
+        payload, _, _ = self.call(reader, dict(operation='days_between', output_unit='天', inputs=inputs))
+        self.assertEqual(payload['status'], 'computed', payload)
+        self.assertEqual(payload['result'], 4)
+        self.assertEqual(payload['display'], '4 天')
+        self.assertIn('不含首日', payload['text'])
+        self.assertTrue(payload['record_refs'])
+        message = dict(role='tool', content=json.dumps(payload, ensure_ascii=False))
+        reader.returned('calculate_record_values', payload)
+        reader.input_sent([message])
+        self.assertIn(payload['fact_id'], reader.delivery.computations)
+
+    def test_hours_on_dates_points_to_the_date_operation_and_reason_is_persisted(self):
+        reader, inputs = self.deliver()
+        payload, preview, args = self.call(reader, dict(operation='hours_between', output_unit='h', inputs=inputs))
+        self.assertEqual(payload['missing'], ['date_precision_requires_days'])
+        self.assertIn('days_between', payload['instruction'])
+        self.assertEqual(preview['missing'], ['date_precision_requires_days'])
+        self.assertEqual(args['operation'], 'hours_between')
+        self.assertEqual(args['input_units'], ['datetime', 'datetime'])
+        self.assertNotIn('2026-10-01', json.dumps([preview, args], ensure_ascii=False))
+
+    def test_schema_declares_the_date_unit_and_operation(self):
+        reader, _ = self.deliver()
+        schema = next(s['function'] for s in reader.tool_set.schemas if s['function']['name'] == 'calculate_record_values')
+        self.assertIn('days_between', schema['parameters']['properties']['operation']['enum'])
+        unit = schema['parameters']['properties']['inputs']['items']['properties']['unit']
+        self.assertIn('datetime', unit['description'])
 
 
 class RecordRepeatTests(unittest.TestCase):

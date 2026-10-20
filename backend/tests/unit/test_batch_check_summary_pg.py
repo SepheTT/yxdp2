@@ -131,24 +131,137 @@ class BatchSummaryPG(unittest.TestCase):
             self.assertTrue(admin['publishable'], admin)
 
 
-    def test_revoked_one_record_blocks_summary_export_parent_and_child_detail(self):
+    def test_revoked_one_record_is_shown_unavailable_without_its_content(self):
         rows = self.save_reports()
         with self.connection() as conn:
             conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, rows[1]['encounter_id']))
             conn.commit()
         with self.connection() as conn:
-            for read in [batch.summary, export_batch]:
-                with self.assertRaises(HTTPException) as error: read(conn, self.parent, user_id=self.owner)
-                self.assertEqual(error.exception.status_code, 403)
-            for run in [self.parent, rows[1]['child_run_id']]:
-                self.assertIsNotNone(check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=run,
-                    user_id=self.owner, role='member', owner_column='user_id'))
+            result = batch.summary(conn, self.parent, user_id=self.owner)
+            self.assertEqual([i['status'] for i in result['items']], ['success', 'failed', 'not_completed'])
+            hidden = result['items'][1]
+            self.assertEqual(hidden['error_code'], 'workflow_batch_record_unavailable')
+            self.assertTrue(hidden['safe_reason'])
+            self.assertIsNone(hidden['report_url'])
+            self.assertIsNone(hidden['issue_count'])
+            self.assertEqual(hidden['issues'], [])
+            self.assertEqual(hidden['record_identity'], {})
+            self.assertNotIn('blocked detail', json.dumps(hidden, ensure_ascii=False))
+            self.assertEqual(result['counts']['failed'], 1)
+            self.assertEqual(result['counts']['issue_count'], 2)
+            excel = load_workbook(BytesIO(export_batch(conn, self.parent, user_id=self.owner)))
+            self.assertEqual(excel['逐份汇总'].max_row, 4)
+            # The revoked record's own child report stays closed.
+            self.assertIsNotNone(check_object_read_access(conn, table_name='general_runs', id_column='run_id',
+                id_value=rows[1]['child_run_id'], user_id=self.owner, role='member', owner_column='user_id'))
+            self.assertIsNone(check_object_read_access(conn, table_name='general_runs', id_column='run_id',
+                id_value=self.parent, user_id=self.owner, role='member', owner_column='user_id'))
         with self.client() as client, patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
             for path in [f'/skill-runs/{self.parent}', f'/skill-runs/{self.parent}/batch-check',
-                         f'/skill-runs/{self.parent}/batch-check/export', f"/skill-runs/{rows[1]['child_run_id']}"]:
+                         f'/skill-runs/{self.parent}/batch-check/export']:
                 response = client.get('/api/v1' + path)
-                self.assertEqual(response.status_code, 403, response.text)
-                self.assertNotIn('blocked detail', response.text)
+                self.assertEqual(response.status_code, 200, path)
+            body = client.get(f'/api/v1/skill-runs/{self.parent}/batch-check').json()['data']
+            self.assertEqual(body['items'][1]['error_code'], 'workflow_batch_record_unavailable')
+            self.assertEqual(sum('blocked detail' in json.dumps(i) for i in body['items']), 2)
+            response = client.get(f"/api/v1/skill-runs/{rows[1]['child_run_id']}")
+            self.assertEqual(response.status_code, 403, response.text)
+            self.assertNotIn('blocked detail', response.text)
+
+    def test_parent_detail_events_progress_carry_nothing_of_a_revoked_record(self):
+        """The real batch coordinator writes the parent while every record is readable; revoke afterwards."""
+        from app.schemas.skill_runs import BatchCheckCreateRequest
+        from app.services.general_workflow_v2_runtime import execute_general_workflow_v2
+        from app.services import general_task_service as tasks, general_workflow_v2_service as v2
+        from app.core.database import dumps_json
+        import uuid
+        resources = [self.raw()['record']] + [dict(zip(('encounter_id', 'version_id'), self.readable())) for _ in range(2)]
+        def child(child_id, *args, **kwargs):
+            with self.connection() as conn:
+                ref = conn.execute('SELECT encounter_id,version_id FROM encounter_run_bindings WHERE run_id=%s', (child_id,)).fetchone()
+            value = report('completed')
+            value['encounter_ref'] = dict(ref)
+            value['issues'][0]['problem'] = 'LEAKMARK-issue-' + ref['version_id']
+            return {'status': 'success', 'output': 'LEAKMARK-output-' + ref['version_id'], 'output_object': value,
+                    'patient_record_report_active': True, 'artifacts': []}
+        with self.connection() as conn:
+            conn.execute('UPDATE skill_versions SET is_published=0 WHERE skill_version_id=%s', (self.wrapper_id,))
+            conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.owner,))
+            conn.commit()
+            payload = BatchCheckCreateRequest(skill_id=self.sid, skill_version_id=self.svid, encounters=resources, trial=True)
+            parent = batch.create_batch(conn, payload, user_id=self.owner)['run_id']
+            conn.commit()
+            with patch.object(v2, 'require_workflow_v2_enabled'), patch.object(tasks, '_execute_deep_agent', side_effect=child):
+                result = execute_general_workflow_v2(conn, parent_skill_id=self.sid, workflow_definition=self.definition,
+                    input_text='', user_id=self.owner, is_admin=True, parent_run_id=parent, safe_mode=False,
+                    runtime_file_ids=[], skill_version_id=self.wrapper_id, version_is_published=False,
+                    run_purpose='studio_eval', workflow_inputs={'encounters': resources, 'focus': ''},
+                    conn_factory=self.connection)
+            self.assertTrue(result['batch_check_active'])
+            rows = store.items(conn, parent)
+            self.assertEqual([r['status'] for r in rows], ['success'] * 3)
+            hidden, shown = rows[1]['version_id'], rows[0]['version_id']
+            # Everything the completion step can persist on the parent row comes from this result.
+            self.assertNotIn('LEAKMARK', json.dumps(result, default=str, ensure_ascii=False))
+            conn.execute("""UPDATE general_runs SET status='success',output=%s,output_object_json=%s,
+                workflow_trace_json=%s,trace_json=%s WHERE run_id=%s""",
+                (result['output'] if isinstance(result['output'], str) else dumps_json(result['output']),
+                 dumps_json(result['output_object']), dumps_json(result['workflow_trace']),
+                 dumps_json({'agent_trace': result.get('trace') or {}, 'workflow_trace': result['workflow_trace']}), parent))
+            conn.execute("""INSERT INTO encounter_identity_confirmations(confirmation_id,version_id,candidates_json,
+                confirmed_values_json,config_version,match_result_json,confirmed_by,confirmed_at)
+                VALUES(%s,%s,'[]',%s,'t','{}',%s,'2026-10-21')""", (str(uuid.uuid4()), hidden,
+                json.dumps([{'field': 'medical_record_no', 'value': 'LEAKMARK-label'}]), self.owner))
+            conn.execute("UPDATE users SET role='member' WHERE user_id=%s", (self.owner,))
+            # Read it back as a formal batch so /events (production runs only) is reachable too.
+            conn.execute("UPDATE general_runs SET run_purpose='production_review' WHERE run_id=%s", (parent,))
+            conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, rows[1]['encounter_id']))
+            conn.commit()
+            stored = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (parent,)).fetchone()
+            events = conn.execute('SELECT * FROM general_run_events WHERE run_id=%s', (parent,)).fetchall()
+            self.assertTrue(events)
+            self.assertNotIn('LEAKMARK', json.dumps([dict(stored), *map(dict, events)], default=str, ensure_ascii=False))
+        with self.client() as client, patch('app.services.skill_run_router_service._ensure_general_engine_enabled'), \
+                patch('app.services.skill_run_router_service.check_run_technical_access', return_value=True):
+            bodies = {}
+            for name in ['', '/progress', '/events', '/batch-check']:
+                response = client.get(f'/api/v1/skill-runs/{parent}{name}')
+                self.assertEqual(response.status_code, 200, name)
+                bodies[name] = response.text
+        for name, text in bodies.items():
+            self.assertNotIn('LEAKMARK-label', text, name)
+            self.assertNotIn('LEAKMARK-issue-' + hidden, text, name)
+            self.assertNotIn('LEAKMARK-output-' + hidden, text, name)
+        # Readable siblings are still projected with their own issue text.
+        self.assertIn('LEAKMARK-issue-' + shown, bodies['/batch-check'])
+        self.assertIn('LEAKMARK-issue-' + shown, bodies[''])
+        self.assertIn('workflow_batch_record_unavailable', bodies['/batch-check'])
+
+    def test_record_unavailable_at_launch_is_listed_not_denying_the_batch(self):
+        resources = [self.raw()['record'], dict(zip(('encounter_id', 'version_id'), self.readable()))]
+        with self.connection() as conn:
+            conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, resources[1]['encounter_id']))
+            conn.commit()
+        self.freeze(resources=resources)
+        with self.connection() as conn:
+            result = batch.summary(conn, self.parent, user_id=self.owner)
+        self.assertEqual([i['status'] for i in result['items']], ['not_run', 'failed'])
+        self.assertEqual(result['items'][1]['error_code'], 'workflow_batch_record_unavailable')
+        self.assertEqual(result['counts']['total'], 2)
+
+    def test_snapshot_artifact_still_requires_every_record_readable(self):
+        from app.services.batch_export_presentation import register_export
+        from app.services.run_artifact_service import resolve_accessible_artifact_path
+        rows = self.save_reports()
+        with self.connection() as conn:
+            data = export_batch(conn, self.parent, user_id=self.owner)
+            register_export(conn, self.parent, data, user_id=self.owner, role='member')
+            path = json.loads(conn.execute('SELECT output_artifacts_json FROM general_runs WHERE run_id=%s',
+                (self.parent,)).fetchone()['output_artifacts_json'])[0]['path']
+            conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, rows[1]['encounter_id']))
+            # A snapshot taken while the record was readable may hold its content.
+            with self.assertRaisesRegex(ValueError, 'ARTIFACT_ACCESS_DENIED'):
+                resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path=path, user_id=self.owner, role='member')
 
     def test_parent_never_uses_shared_general_acl(self):
         self.save_reports()

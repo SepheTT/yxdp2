@@ -65,6 +65,10 @@ def trial_proof(conn, skill_id, version_id, run_id):
     fingerprint = version_fingerprint(version)
     if snapshot.get('encounter_trial_content_hash') != fingerprint:
         raise ValueError('encounter_trial_version_changed')
+    # A run still in flight is not a failed proof: report it as in progress so the
+    # UI does not ask for a re-run before this one has ended.
+    if run.get('status') in ('queued', 'running'):
+        raise ValueError('encounter_trial_run_in_progress')
     # S2 forbids mock transport. Additionally require a successful remote outer
     # call recorded by the host, so synthetic/mock historical rows fail closed.
     from app.services.patient_record_models import SKILL_RUN_TASK, MODEL
