@@ -46,6 +46,28 @@ def authorized_version(conn, encounter_id, version_id, user, *, lock=False):
     return version,run
 
 
+def facts_required(conn, run_id):
+    """Only an explicit, validated original-only plan may omit published facts.
+
+    Use the host's frozen declaration, never live skill edits or model arguments.
+    Bound-document readers eagerly enumerate medications even for other plans.
+    """
+    row=fetch_one(conn,'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(run_id,))
+    try:
+        snapshot=json.loads((row or {}).get('skill_version_snapshot_json') or '{}')
+        material=snapshot.get('_material_plan_snapshot') or {}
+        if material.get('record_reading_contract')!='skill_loop_v1' or not material.get('plan'):
+            return True
+        from app.services.material_blocks.contracts import validate_plan
+        from app.services.material_blocks.registry import BLOCKS
+        plan=validate_plan(material['plan'],material.get('input_schema') or {})
+        return (plan['ledger_mode']!='not_applicable' or any(
+            dependency in ('patient_record_list_records','patient_record_medication_list')
+            for declaration in plan['blocks'] for dependency in BLOCKS[declaration['block']].dependencies))
+    except (ValueError,TypeError,AttributeError,KeyError):
+        return True
+
+
 def bind_run(conn, run_id, encounter_id, version_id):
     """Internal only; caller owns the same transaction as general_runs creation."""
     user=host_user(conn,run_id)
@@ -56,25 +78,27 @@ def bind_run(conn, run_id, encounter_id, version_id):
             raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE}) from exc
         raise
     generation=facts.current_for_run(conn,version,run)
-    if not generation:
+    if not generation and facts_required(conn,run_id):
         raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE})
     try:
         directory=structures.directory(conn,version,run)
     except (ValueError,OSError) as exc:
         raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE}) from exc
-    structure_id=generation['structure_id']
+    structure_id=(generation['structure_id'] if generation else directory.get('structure_id') or
+                  next((d['document_id'].split(':')[0] for d in directory['items']),None))
     if (directory.get('document_structure',{}).get('status')!='complete'
+            or not structure_id
             or directory.get('structure_id',structure_id)!=structure_id
             or any(not d['document_id'].startswith(structure_id+':') for d in directory['items'])):
         raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE})
     context=dict(general_run_id=run_id,user_id=user.user_id,encounter_id=encounter_id,version_id=version_id,
         document_id=version['document_id'],file_id=version['file_id'],file_sha256=version['file_sha256'],
         parse_run_id=run['parse_run_id'],version_revision=version['revision'],page_manifest=chat.page_manifest(conn,run),
-        generation_id=generation['generation_id'],
+        generation_id=generation['generation_id'] if generation else None,
         structure_id=structure_id,
         directory=directory)
     from app.services.patient_record_terminology import restore, LEGACY_REF
-    vocabulary=restore(json.loads(generation.get('snapshot_json') or '{}').get('terminology_context'))
+    vocabulary=restore(json.loads(generation.get('snapshot_json') or '{}').get('terminology_context')) if generation else None
     context['terminology_ref']=vocabulary.ref if vocabulary else dict(LEGACY_REF)
     from app.services.patient_record_runtime_source import source_context
     context.update(source_context(conn,version))

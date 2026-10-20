@@ -712,6 +712,7 @@
   ],
   "病历处理NUL清理、发布失败收尾与运行事实就绪": [
     "tests.unit.test_record_processing_nul_readiness",
+    "tests.unit.test_record_run_fact_requirements",
     "tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_nul_transcription_commits_clean_units_and_preserves_raw_response",
     "tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_transaction_failure_does_not_publish_partial_progress",
     "tests.unit.test_skill_run_encounter_contract.EncounterInputPGContracts.test_unpublished_facts_reject_single_trial_and_batch_child_without_dispatch"

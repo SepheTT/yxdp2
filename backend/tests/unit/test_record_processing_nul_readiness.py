@@ -145,6 +145,7 @@ class ReadinessTests(unittest.TestCase):
                 stack.enter_context(patch.object(contexts,'host_user',return_value=MagicMock(user_id='u')))
                 stack.enter_context(patch.object(contexts,'authorized_version',return_value=({},{})))
                 stack.enter_context(patch.object(facts,'current_for_run',return_value=generation))
+                stack.enter_context(patch.object(contexts,'fetch_one',return_value={'skill_version_snapshot_json':'{}'}))
                 stack.enter_context(patch.object(contexts.structures,'directory',return_value=directory))
                 insert = stack.enter_context(patch.object(contexts,'execute'))
                 with self.assertRaises(HTTPException) as error: contexts.bind_run(None,'r','e','v')
