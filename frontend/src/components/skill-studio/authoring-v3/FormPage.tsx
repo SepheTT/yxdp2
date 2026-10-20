@@ -338,7 +338,7 @@ function FormEntryPage() {
             target?.scrollIntoView({ block: "center", behavior: "smooth" }); target?.focus();
           }} /> : <DirectoryPreview form={form} prepared={prepared} names={names} busy={busy} disabled={disabled} onPreview={openPreview} />}
           {!workflow && !!prepared?.issues.length && <Card><CardHeader><CardTitle className="text-base">需要核对</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
-            {prepared.issues.map((issue, index) => <p key={index} className="break-words">{issue.code === "form_contract_unavailable" ? "当前选择的处理方式暂不可用，请调整选择后重新核对。" : "message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>}
+            {prepared.issues.map((issue, index) => <p key={index} className="break-words">{"message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>}
         </aside>
       </div>
       {!workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none">{trialContract.current?.scoped ? <TrialPanel key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
@@ -348,6 +348,7 @@ function FormEntryPage() {
         <div role="status" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
           <p>{busy ? "正在处理…" : dirty ? "有未保存的修改" : state.draft ? "已保存" : "填写后会自动保存，也可以手动保存"}</p>
           {!busy && state.error && <p className="text-danger-fg">上一步没有完成，原因见页面顶部。<button type="button" className="ml-1 underline" onClick={() => window.scrollTo?.({ top: 0, behavior: "smooth" })}>查看原因</button></p>}
+          {readyToGenerate && !workflow && prepared?.checks_status !== "empty" && !state.reviewed && <p>请先勾选“我已核对检查项”，再生成草稿。</p>}
           {missing.length > 0 && <p>以后生成前需要填写：{missing.map(item => item.title).join("、")}。现在可以先保存。</p>}
         </div>
         {!workflow && state.generated && !state.generationStale && <>

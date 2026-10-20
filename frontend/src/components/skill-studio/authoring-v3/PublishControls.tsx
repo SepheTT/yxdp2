@@ -24,7 +24,7 @@ export function previewCanPublish(detail: SavedVersionPreviewDetail | null, vers
 }
 export function PublishControls({version, name, detail, stale, disabled, noSample = false, requireFill = false, onPublishingChange, onPublished, formatError}: {
   version: AuthoringFormApplyResult; name: string; detail: SavedVersionPreviewDetail | null; stale: boolean; disabled: boolean;
-  noSample?: boolean; requireFill?: boolean; formatError?: (error:unknown)=>string; onPublishingChange?: (value:boolean)=>void; onPublished?: (id:string)=>Promise<void>;
+  noSample?: boolean; requireFill?: boolean; formatError?: (error:unknown)=>string; onPublishingChange?: (value:boolean)=>void; onPublished?: (id:string, entry?: import('@/lib/api').RecordBatchEntry | null, message?: string | null)=>Promise<void>;
 }) {
   const [open,setOpen]=useState(false), [checked,setChecked]=useState(false), [busy,setBusy]=useState(false);
   const [published,setPublished]=useState(false), [note,setNote]=useState(''), [scope,setScope]=useState('正在读取使用范围…'), [error,setError]=useState('');
@@ -52,9 +52,9 @@ export function PublishControls({version, name, detail, stale, disabled, noSampl
       if(current.current!==source)return;
       const result=await publishSkillVersion(version.skill_id,version.version_id,note);
       if(current.current!==source)return;
-      setPublished(true);setOpen(false);toast.success('能力已发布');
+      setPublished(true);setOpen(false);toast.success(result.record_batch_entry ? '能力已发布；已生成批量草稿，由管理员试跑后发布' : '能力已发布');
       if(result.warnings?.length)setError(result.warnings.join('；'));
-      await onPublished?.(version.version_id);
+      await onPublished?.(version.version_id, result.record_batch_entry, result.record_batch_message);
     } catch(reason) {setError(formatError?.(reason) || getPublishGateReadinessFromError(reason)?.message_zh || (reason instanceof Error ? `发布未完成：${reason.message}` : '暂时无法发布，请稍后重试。'));}
     finally {setBusy(false);onPublishingChange?.(false);}
   }

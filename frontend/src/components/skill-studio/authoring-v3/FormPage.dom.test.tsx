@@ -29,6 +29,8 @@ const calls: { name: string; args: any[] }[] = [];
 let stored = draft();
 let sourceOperations: { connection_id: string; operation_id: string; label: string }[] = [];
 let sourceFailure = false;
+let sourceRecordNote = "";
+let batchMissing = false;
 let analysisResult: any = null;
 let targetFailure: string | null = null;
 let analysisDelay: (() => Promise<any>) | null = null;
@@ -102,7 +104,7 @@ function mock(path: string, exports: unknown) {
   require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports } as never;
 }
 mock("@/lib/api", { ...api,
-  getSkillBriefOptions: async () => { if (sourceFailure) throw new Error("catalog unavailable"); return { operations: sourceOperations }; },
+  getSkillBriefOptions: async () => { if (sourceFailure) throw new Error("catalog unavailable"); return { operations: sourceOperations, objects: sourceRecordNote ? [{id:"single",available:false,note:sourceRecordNote}] : [] }; },
   beginAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: "analysis-begin", args });
     if (beginDelay) return beginDelay(); analysisResult ||= analysisFixture(); return clone(analysisResult); },
   analyzeAuthoringFormTarget: async (...args: any[]) => { calls.push({ name: "analysis-target", args });
@@ -146,6 +148,9 @@ mock("@/lib/api", { ...api,
       } : {}) };
     stored.generation = { ...prepared(), apply_result: result }; return result;
   },
+  getEncounterTrialReadiness: async () => ({ run_id: 'preview-one', trial_valid: true, approved: encounterApproved,
+    can_approve: trialRole === 'admin', reason: null, message_zh: null, publish_reason: 'encounter_trial_run_required', publish_message_zh: '等待管理员核对批准。' }),
+  approveEncounterTrial: async (...args: any[]) => { calls.push({name:'approve-record', args}); encounterApproved = true; },
   getSkillDetail: async () => { if (professionalReadFailure) throw new Error("unavailable"); return { skill_id: "skill-one", visibility_scope: "user" }; },
   listSkillVersions: async () => versionPublished ? [{ skill_version_id: "version-one", is_published: true }] : [],
   downloadChatArtifact: async (...args: any[]) => { calls.push({ name: "artifact", args }); },
@@ -153,8 +158,10 @@ mock("@/lib/api", { ...api,
   getLibraryFileTextPreview: async (id: string) => ({ file_id: id, original_name: "样例.md", content: "期望的样例正文", truncated: false }),
   cancelSavedVersionPreview: async () => { preview = { ...preview, status: "cancelled", cancel_requested_at: "today" }; return {}; },
   publishSkillVersion: async (...args: any[]) => { calls.push({ name: "publish", args }); if (publishFailure) throw publishFailure;
-    if (publishDelay) return publishDelay(); return { status: "published" };
+    if (publishDelay) return publishDelay(); return { status: "published", ...(batchMissing ? {record_batch_entry:null,record_batch_message:'批量草稿暂未生成：暂时无法解析已发布的单份能力依赖，可在能力详情点「生成批量草稿」重试'}
+      : stored.form.mode !== "workflow" && stored.form.processing === "encounter" ? {record_batch_entry:{skill_id:"batch",version_id:"batch-v1",editor_url:"/skill-studio/flow/batch?version=batch-v1"}} : {}) };
   },
+  createRecordBatchDraft: async (...args: any[]) => { calls.push({ name: 'batch-retry', args }); return {record_batch_entry:{skill_id:'batch',version_id:'batch-v1',editor_url:'/skill-studio/flow/batch?version=batch-v1'}}; },
   listAuthoringForms: async (...args: any[]) => { calls.push({ name: "list", args }); return { items: [{ ...stored, name: stored.form.name, processing: stored.form.mode === "workflow" ? undefined : stored.form.processing }], total: 1, page: 1, page_size: 10 }; },
   getLibraryFile: async (id: string) => file(id, id === "uploaded" ? "sample.md" : id === "binary" ? "报告.xlsx" : id === "guide" ? "指南.pdf" : `${id}.md`),
   uploadChatFiles: async (...args: any[]) => { calls.push({ name: "chat-upload", args }); return [{ file_id: "uploaded", is_ready: chatUploadReady }]; },
@@ -164,6 +171,7 @@ mock("@/lib/api", { ...api,
 });
 let professionalReadFailure = false;
 let trialRole = "admin";
+let encounterApproved = false;
 mock("@/lib/auth-context", { useAuth: () => ({ user: { role: trialRole, access_profile: "standard" } }) });
 mock("next/navigation", { useRouter: () => ({ push: (href: string) => calls.push({ name: 'navigate', args: [href] }) }) });
 mock("@/components/layout/header", { Header: () => <header>现有页头</header> });
@@ -195,7 +203,7 @@ function edit(key: string, value: string) { fireEvent.change(input(key), { targe
 function button(label: string) { return screen.getByRole("button", { name: label }); }
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
 afterEach(() => {
-  sourceOperations = []; sourceFailure = false;
+  sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; encounterApproved = false; batchMissing = false;
   cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
 });
@@ -409,7 +417,7 @@ test("organizing failure keeps raw text; table cannot confirm a fabricated list"
   stored = draft({ ...emptyForm, processing: "table", checks: "原文" }); prepareResult = { source_revision: 0, checks_status: "failed", checks: [], issues: [] };
   await mount(true); await click("整理检查项");
   assert.equal(input("checks").value, "原文"); assert.ok(screen.getByText(/表格检查需要逐项清单/));
-  assert.equal(screen.queryByRole("checkbox", { name: "我已核对检查项" }), null);
+  assert.ok(screen.queryByRole("checkbox", { name: "我已核对检查项" }));
   prepareResult = null; await click("整理检查项"); assert.ok(screen.getByText("1. 重复用药"));
 });
 test("organizing failure shows the server item reason and keeps retry available", async () => {
@@ -421,7 +429,7 @@ test("organizing failure shows the server item reason and keeps retry available"
   assert.ok(screen.getByText(/checks_source_quote_invalid/));
   assert.equal(input("checks").value, "合成检查原文");
   assert.equal((screen.getByRole("button", { name: "整理检查项" }) as HTMLButtonElement).disabled, false);
-  assert.equal(screen.queryByRole("checkbox", { name: "我已核对检查项" }), null);
+  assert.ok(screen.queryByRole("checkbox", { name: "我已核对检查项" }));
 });
 test("six asset roles restore with the correct planned paths, without declaring binary materialized", async () => {
   stored = draft({ ...emptyForm, assets: assetRoles.map(role => ({ file_id: role.key, role: role.key })) }); await mount(true);
@@ -624,8 +632,10 @@ test("publish confirmation requires review and gate refusal preserves actual rea
   assert.equal((button("确认发布") as HTMLButtonElement).disabled, true);
   assert.ok(screen.getByText(/使用范围：仅本人/));
   fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle();
-  publishFailure = new api.ApiRequestError(422, "gate", "encounter_trial_fact_check_required", "encounter_trial_fact_check_required");
-  await click("确认发布"); assert.ok(screen.getAllByText(/病历试跑还需要管理员核对事实来源/).length);
+  publishFailure = new api.ApiRequestError(422, "gate", "encounter_trial_fact_check_required", "等待管理员核对病历事实与出处并批准用于发布。", {
+    publish_gate_readiness: {code:'encounter_trial_fact_check_required',params:{},legacy_message:'encounter_trial_fact_check_required',severity:'error',
+      message_zh:'等待管理员核对病历事实与出处并批准用于发布。',fix_hint_zh:'请联系管理员核对。'}});
+  await click("确认发布"); assert.ok(screen.getAllByText(/等待管理员核对病历事实与出处/).length);
   assert.equal(input("purpose").value, "用途"); assert.equal(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" }).getAttribute("data-state"), "checked");
   publishFailure = null; await click("确认发布"); assert.ok(screen.getByText("已发布。可在能力页查看和使用。"));
   assert.deepEqual(calls.filter(c => c.name === "publish").at(-1)!.args, ["skill-one", "version-one", ""]);
@@ -1353,4 +1363,48 @@ test("document entry is displayed and trial uses its exact workflow version and 
   await click("开始试跑");
   assert.ok(screen.getByText("实际试跑答案"));
   assert.equal(calls.some(c => c.name === "update" && c.args[1].preview_run_id === "preview-one"), true);
+});
+
+
+test('encounter approval unlocks publication and the generated batch draft link is shown', async () => {
+  await generate({processing:'encounter'}); await click('选择固定病历'); await click('开始试跑');
+  assert.equal((button('发布能力') as HTMLButtonElement).disabled,true);
+  await click('我已核对病历事实与出处，批准用于发布');
+  assert.equal((button('发布能力') as HTMLButtonElement).disabled,false);
+  await click('发布能力');
+  fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'})); await settle();
+  await click('确认发布');
+  assert.equal(calls.filter(call=>call.name==='approve-record').length,1);
+  assert.ok(screen.getByText(/已生成批量草稿，由管理员试跑后发布/));
+  assert.equal(screen.getByRole('link',{name:'打开逐份病历检查草稿'}).getAttribute('href'),'/skill-studio/flow/batch?version=batch-v1');
+});
+test('record availability explanation appears immediately on selection',async()=>{
+  sourceRecordNote='病历检查模板尚在验收中，目前只能由管理员创建；验收通过后对所有成员开放。';
+  await mount();fireEvent.click(screen.getByRole('radio',{name:/一次住院病历/}));await settle();
+  assert.ok(screen.getByText(sourceRecordNote));
+});
+test('record publication stays successful with a readable batch failure and can retry in place', async () => {
+  batchMissing = true;
+  await generate({processing:'encounter'}); await click('选择固定病历'); await click('开始试跑');
+  await click('我已核对病历事实与出处，批准用于发布');
+  await click('发布能力');
+  fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'})); await settle();
+  await click('确认发布');
+  assert.ok(screen.getByText('已发布。可在能力页查看和使用。'));
+  assert.ok(screen.getByText(/批量草稿暂未生成：暂时无法解析已发布的单份能力依赖/));
+  assert.equal(screen.queryByRole('button', {name:'发布能力'}), null);
+  await click('生成批量草稿');
+  assert.deepEqual(calls.find(call => call.name === 'batch-retry')?.args, ['skill-one','version-one']);
+  assert.equal(calls.filter(call => call.name === 'publish').length, 1);
+  assert.ok(screen.getByRole('link', {name:'打开逐份病历检查草稿'}));
+  assert.equal(screen.queryByText(/批量草稿暂未生成/), null);
+});
+for(const status of ['organized','failed'] as const) test(`zero-item ${status} checklist still exposes explicit raw review`,async()=>{
+  stored=draft({...emptyForm,processing:'table',purpose:'用途',input:'输入',output:'输出',checks:'合成检查'});
+  prepareResult={...prepared(),checks_status:status,checks:[]};
+  await mount(true);await click('核对并准备草稿');
+  assert.equal((button('生成草稿') as HTMLButtonElement).disabled,true);
+  assert.ok(screen.getByText('请先勾选“我已核对检查项”，再生成草稿。'));
+  fireEvent.click(screen.getByRole('checkbox',{name:'我已核对检查项'}));await settle();
+  assert.equal((button('生成草稿') as HTMLButtonElement).disabled,false);
 });

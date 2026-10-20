@@ -329,7 +329,8 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
             errors.append(issue('form_document_operation_unsupported', ['input']))
     brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources)
     if brief['platform_gaps']:
-        errors.append(issue('form_contract_unavailable', ['processing']))
+        errors.append({**issue('form_contract_unavailable', ['processing']),
+            'message_template': brief['platform_gaps'][0]['message']})
     operation_errors, notices = operation_requirements(form, catalog)
     if form.processing != 'document' and not form.basis.strip() and not form.basis_file_ids and not form.checks.strip() and not form.assets:
         notices.append(NO_BASIS_NOTICE)

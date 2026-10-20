@@ -796,6 +796,9 @@ def resolve_preferred_entry_shell(
     *,
     launch_contract: dict[str, Any] | None = None,
 ) -> str | None:
+    from app.services.patient_record_publish_service import has_encounter_input
+    if has_encounter_input(version or skill or {}):
+        return None
     runner_scope = _resolve_runner_scope_for_skill(skill, version=version)
     if runner_scope == "case":
         return "case_workspace"

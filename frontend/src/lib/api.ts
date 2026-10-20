@@ -5319,8 +5319,8 @@ export async function publishSkillVersion(
   skillId: string,
   versionId: string,
   releaseNote?: string
-): Promise<{ skill_id: string; version_id: string; status: string; warnings?: string[] }> {
-  return requestJson<{ skill_id: string; version_id: string; status: string; warnings?: string[] }>(`/skills/${skillId}/publish`, {
+): Promise<{ skill_id: string; version_id: string; status: string; warnings?: string[] } & RecordBatchDraftResult> {
+  return requestJson<{ skill_id: string; version_id: string; status: string; warnings?: string[] } & RecordBatchDraftResult>(`/skills/${skillId}/publish`, {
     method: "POST",
     body: JSON.stringify({ version_id: versionId, release_note: releaseNote })
   });
@@ -11446,4 +11446,28 @@ export function getSkillRunControls(runId: string): Promise<SkillRunControls> {
 }
 export function rerunSkillRun(runId: string): Promise<SkillRunCreateResult> {
   return requestJson(`/skill-runs/${encodeURIComponent(runId)}/rerun`, { method: 'POST' });
+}
+
+export type RecordBatchEntry = { skill_id: string; version_id: string; editor_url: string };
+export type RecordBatchDraftResult = { record_batch_entry?: RecordBatchEntry | null; record_batch_message?: string | null };
+export function createRecordBatchDraft(skillId: string, versionId: string): Promise<RecordBatchDraftResult> {
+  return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/record-batch-draft`, { method: 'POST' });
+}
+export type EncounterTrialReadiness = {
+  run_id: string | null; trial_valid: boolean; reason: string | null; message_zh: string | null;
+  publish_reason: string | null; publish_message_zh: string | null;
+  can_approve: boolean; approved: boolean; approval?: { note?: string | null } | null;
+};
+export function getEncounterTrialReadiness(skillId: string, versionId: string, runId?: string | null): Promise<EncounterTrialReadiness> {
+  return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-readiness${runId ? `?run_id=${encodeURIComponent(runId)}` : ''}`);
+}
+export function approveEncounterTrial(skillId: string, versionId: string, runId: string, note?: string): Promise<unknown> {
+  return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-approval`, {
+    method: 'POST', body: JSON.stringify({ run_id: runId, note: note || null }),
+  });
+}
+export function listPendingEncounterTrials(): Promise<{ items: (EncounterTrialReadiness & {
+  skill_id: string; version_id: string; skill_name: string; version_label: string;
+})[] }> {
+  return requestJson('/skills/encounter-trials/pending');
 }

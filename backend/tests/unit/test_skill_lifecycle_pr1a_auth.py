@@ -27,6 +27,19 @@ def _user(user_id: str, role: str = "member") -> CurrentUser:
     )
 
 
+
+class _FakeConn:
+    """Routes now commit the publication before generating a record batch draft."""
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+    def transaction(self):
+        import contextlib
+        return contextlib.nullcontext()
+
 class SkillLifecyclePr1AAuthTests(unittest.TestCase):
     @patch("app.api.v1.skills.fetch_one")
     def test_authoring_guard_rejects_non_owner_member(self, mock_fetch_one):
@@ -105,7 +118,7 @@ class SkillLifecyclePr1ARouteAuthTests(unittest.TestCase):
         self.app = FastAPI()
         self.app.include_router(skills_api.router, prefix="/api/v1")
         self.client = TestClient(self.app, raise_server_exceptions=False)
-        self.mock_conn = object()
+        self.mock_conn = _FakeConn()
         self.app.dependency_overrides[get_db] = lambda: self.mock_conn
         self.app.dependency_overrides[get_current_user] = lambda: _user("member-1")
 

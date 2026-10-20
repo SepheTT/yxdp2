@@ -190,3 +190,16 @@ test("numbers confirmed by several versions are shown once", () => {
   assert.deepEqual(uniqueIdentifiers(items).map((i) => `${i.identifier_type}=${i.raw_value.trim()}`),
     ["medical_record_no=590905", "admission_count=7", "inpatient_no=7"]);
 });
+
+
+test("unchanged inpatient number and admission date preserve recognized bytes and need no basis", () => {
+  const found: IdentityCandidate[] = [
+    { candidate_id: "inpatient", field: "inpatient_no", value: "123456", snippet: "住院号123456", page_no: 1 },
+    { candidate_id: "date", field: "admission_date", value: "2026-10-20 ", snippet: "入院日期2026-10-20 ", page_no: 1 },
+  ];
+  const values = buildIdentityValues(found, initialCandidateSelection(found), {}, []);
+  assert.equal(values.length, 2);
+  assert.equal(needsModificationBasis(found, values), false);
+  assert.equal(values[1].value, found[1].value);
+  assert.equal(needsModificationBasis(found, buildIdentityValues(found, initialCandidateSelection(found), {inpatient_no: "654321"}, [])), true);
+});

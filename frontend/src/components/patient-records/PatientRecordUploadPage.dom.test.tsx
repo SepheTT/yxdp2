@@ -262,3 +262,25 @@ test("HIS identity confirmation replays JSON fields without a PDF reader or fake
     assert.equal(document.querySelectorAll("img").length,0);
   } finally {cleanup();Object.assign(version,original);delete version.source_kind;delete version.read_at;found.candidates[0]=oldCandidate;}
 });
+
+test('two unchanged recognized candidates can be confirmed without a modification basis', async () => {
+  const { render, screen, waitFor, fireEvent, cleanup } = await import('@testing-library/react');
+  const { default: Page } = await import('../../app/(reviewer)/patient-records/uploads/[uploadId]/page');
+  const previous = found.candidates;
+  found.candidates = [
+    {candidate_id:'ip',field:'inpatient_no',value:'123456',snippet:'住院号123456',page_no:1},
+    {candidate_id:'date',field:'admission_date',value:'2026-10-20 ',snippet:'入院日期2026-10-20 ',page_no:1},
+  ];
+  identityRequests = 1;
+  try {
+    render(<Page />);
+    await waitFor(() => assert.ok(screen.getByText('123456')));
+    assert.equal(screen.queryByText('修改依据'), null);
+    const confirm = screen.getByRole('button', {name:'确认并进入病历'}) as HTMLButtonElement;
+    assert.equal(confirm.disabled, false);
+    fireEvent.click(screen.getAllByRole('button', {name:'修改候选值'})[0]);
+    fireEvent.change(screen.getByLabelText(/按原件更正/), {target:{value:'654321'}});
+    assert.ok(screen.getByText('修改依据'));
+    assert.equal(confirm.disabled, true);
+  } finally { cleanup(); found.candidates = previous; }
+});

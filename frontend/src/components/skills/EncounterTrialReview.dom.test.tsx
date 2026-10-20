@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {afterEach, test} from 'node:test';
+import React from 'react';
+import {JSDOM} from 'jsdom';
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {url:'http://localhost/platform-config'});
+for (const key of ['window','document','navigator','HTMLElement','Element','Node','MutationObserver','Event'] as const)
+  Object.defineProperty(globalThis,key,{value:dom.window[key], configurable:true});
+Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)});
+globalThis.fetch=async()=>{throw new Error('unexpected network');};
+function mock(name:string,exports:unknown){const path=require.resolve(name);require.cache[path]={id:path,filename:path,loaded:true,exports} as never;}
+const api=require('@/lib/api') as typeof import('@/lib/api');
+let admin=true, approved=false, valid=true, previewFails=false, queueFails=false;
+let approvals:unknown[][]=[];
+mock('@/lib/api',{...api,
+  getEncounterTrialReadiness:async()=>({run_id:'run',trial_valid:valid,approved,can_approve:admin&&valid,
+    reason:valid?null:'encounter_trial_version_changed',message_zh:valid?null:'试跑后内容已修改，请重新试跑。',
+    publish_reason:'encounter_trial_run_required',publish_message_zh:'等待管理员核对批准。'}),
+  approveEncounterTrial:async(...args:unknown[])=>{approvals.push(args);approved=true;},
+  getSavedVersionPreview:async()=>{if(previewFails)throw new Error('unavailable');return {skill_id:'s',skill_version_id:'v',run_id:'run',run_purpose:'studio_eval',status:'success',output:'合成试跑报告',artifacts:[]};},
+  listPendingEncounterTrials:async()=>{if(queueFails)throw new Error('unavailable');return {items:[{skill_id:'s',version_id:'v',skill_name:'合成能力',version_label:'v1'}]};},
+});
+mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:()=> <p>合成试跑报告和出处</p>});
+const {render,screen,fireEvent,cleanup}=require('@testing-library/react') as typeof import('@testing-library/react');
+const {EncounterTrialReview}=require('./EncounterTrialReview') as typeof import('./EncounterTrialReview');
+const {PendingEncounterTrials}=require('./PendingEncounterTrials') as typeof import('./PendingEncounterTrials');
+const settle=async()=>{await React.act(async()=>{await Promise.resolve();await Promise.resolve();});};
+afterEach(()=>{cleanup();admin=true;approved=false;valid=true;previewFails=false;queueFails=false;approvals=[];});
+test('admin reads trial, adds note, approves exact version and sees refreshed status',async()=>{
+  let ready=false;
+  render(<EncounterTrialReview skillId="s" versionId="v" showResult onChange={value=>{ready=!!value?.approved;}}/>);await settle();
+  assert.ok(screen.queryByText('合成试跑报告和出处'));
+  fireEvent.change(screen.getByLabelText('核对说明'),{target:{value:'已核对原件'}});
+  fireEvent.click(screen.getByRole('button',{name:'我已核对病历事实与出处，批准用于发布'}));await settle();
+  assert.equal(approvals.length,1);
+  assert.deepEqual(approvals[0],['s','v','run','已核对原件']);
+  assert.ok(screen.queryByText('管理员已核对批准，可以发布。'));
+  assert.equal(ready,true);
+});
+test('member waits and refreshes approval without an approval action',async()=>{
+  admin=false;render(<EncounterTrialReview skillId="s" versionId="v"/>);await settle();
+  assert.ok(screen.queryByText('等待管理员核对批准。'));
+  assert.equal(!!screen.queryByRole('button',{name:'我已核对病历事实与出处，批准用于发布'}),false);
+  approved=true;fireEvent.click(screen.getByRole('button',{name:'刷新核对状态'}));await settle();
+  assert.ok(screen.queryByText('管理员已核对批准，可以发布。'));
+});
+test('stale proof shows backend explanation and cannot be approved',async()=>{
+  valid=false;render(<EncounterTrialReview skillId="s" versionId="v"/>);await settle();
+  assert.ok(screen.queryByText(/试跑后内容已修改/));
+  assert.equal(screen.getByRole('region',{name:'试跑核对'}).textContent?.includes('encounter_'),false);
+  assert.equal(!!screen.queryByRole('button',{name:'我已核对病历事实与出处，批准用于发布'}),false);
+});
+test('detail review cannot approve when result cannot be read',async()=>{
+  previewFails=true;render(<EncounterTrialReview skillId="s" versionId="v" showResult/>);await settle();
+  assert.equal((screen.getByRole('button',{name:'我已核对病历事实与出处，批准用于发布'}) as HTMLButtonElement).disabled,true);
+  assert.ok(screen.queryByRole('alert'));
+});
+test('management queue links to the exact version and offers retry on failure',async()=>{
+  render(<PendingEncounterTrials/>);await settle();
+  assert.equal(screen.getByRole('link',{name:/合成能力/}).getAttribute('href'),'/skills/s?version_id=v&tab=runs');
+  queueFails=true;fireEvent.click(screen.getByRole('button',{name:'刷新待核对列表'}));await settle();
+  assert.ok(screen.queryByRole('alert'));
+});

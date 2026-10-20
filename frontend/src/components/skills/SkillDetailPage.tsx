@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { EncounterTrialReview } from "./EncounterTrialReview";
+import { RecordBatchDraft } from "./RecordBatchDraft";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { SkillResourceTree } from "./SkillResourceTree";
@@ -53,7 +55,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const [versionId, setVersionId] = useState("");
   const [editor, setEditor] = useState<{ versionId: string; contract: CapabilityLibraryItem['authoring'] } | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
-  const [tab, setTab] = useState("files");
+  const [tab, setTab] = useState(query.get("tab") === "runs" ? "runs" : "files");
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [resources, setResources] = useState<SkillResourcesResponse | null>(null);
@@ -233,6 +235,11 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
           </div>}
         </Card>}
         {actionError && <p role="alert" className="break-words text-sm text-danger-fg">{actionError}</p>}
+        {!readOnly && canAuthor && version?.is_published && ((version.input_schema?.fields || []) as {type?: string}[]).some(field => field.type === 'encounter') &&
+          <RecordBatchDraft key={`${skillId}:${versionId}`} skillId={skillId} versionId={versionId}
+            entry={version.authoring_meta?.record_batch_entry as import('@/lib/api').RecordBatchEntry | undefined} />}
+        {versionId && canAuthor && ((version?.input_schema?.fields || []) as {type?: string}[]).some(field => field.type === 'encounter') &&
+          <EncounterTrialReview key={versionId} skillId={skillId} versionId={versionId} showResult disabled={readOnly} />}
         {!versionId ? <EmptyState title="还没有保存的版本" description="保存版本后可查看能力文件与运行记录。" /> : <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="w-full sm:w-fit"><TabsTrigger className="flex-1" value="files">{isWorkflow ? '流程步骤' : '能力文件'}</TabsTrigger><TabsTrigger className="flex-1" value="versions">版本</TabsTrigger><TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger></TabsList>
           <TabsContent value="files"><Card className="min-w-0 gap-3 p-4">
