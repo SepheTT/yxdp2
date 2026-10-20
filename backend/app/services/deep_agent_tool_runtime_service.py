@@ -4399,6 +4399,7 @@ def run_tool_runtime_agent(
             recovery_continuation_retries = 0
             terminal_finalization_started = False
             budget_stop_reason = None
+            incomplete_tool_calls = {}
             table_output_stop_reason = None
             capability_decision_retries = 0
             final_gate_retries = 0
@@ -5431,13 +5432,14 @@ def run_tool_runtime_agent(
 
                 # ── Repeated tool-call stall detection ──
                 # If LLM keeps calling the exact same tool with same args,
-                # it's stuck in a loop (e.g. ls on empty dir). Abort early.
+                # Stop work early and drain existing record/table results.
                 _MAX_REPEATED_CALLS = 5
                 repeat_notice = None
                 if len(tool_calls) == 1:
                     _tc_sig = json.dumps(
                         {"n": tool_calls[0].get("function", {}).get("name"),
-                         "a": tool_calls[0].get("function", {}).get("arguments")},
+                         "a": (response.get("parsed_tool_args") or
+                               [tool_calls[0].get("function", {}).get("arguments")])[0]},
                         sort_keys=True,
                     )
                     if _tc_sig == counters._last_tc_sig:
@@ -5447,7 +5449,8 @@ def run_tool_runtime_agent(
                         counters._tc_repeat_count = 1
                     if counters._tc_repeat_count >= _MAX_REPEATED_CALLS:
                         _stall_tool = tool_calls[0].get("function", {}).get("name", "unknown")
-                        if table_rows is not None and any(s['function']['name'] == 'append_table_rows' for s in tool_schemas):
+                        if record_input is not None or (table_rows is not None and any(
+                                s['function']['name'] == 'append_table_rows' for s in tool_schemas)):
                             budget_stop_reason = 'tool_call_repeated'
                             trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=_stall_tool,
                                 repeat_count=counters._tc_repeat_count, disposition='submit_only_finalize'))
@@ -5493,6 +5496,7 @@ def run_tool_runtime_agent(
                 parsed_tool_args = (response.get("parsed_tool_args") or [])[:len(tool_calls)]
                 round_reads = 0
 
+                round_signatures = set()
                 for tool_call, tool_args in zip(tool_calls, parsed_tool_args):
                     if _general_run_cancel_requested(host_conn, run_id):
                         return _cancelled_result()
@@ -5507,6 +5511,21 @@ def run_tool_runtime_agent(
                     if (batch_stop == 'input_cap' and table_rows is not None
                             and tool_call.get('function', {}).get('name') == 'append_table_rows'):
                         batch_stop = None
+                    function = tool_call.get('function', {})
+                    tool_name = function.get('name', '')
+                    call_signature = json.dumps(dict(name=tool_name, args=tool_args), sort_keys=True)
+                    # Repeats are counted across rounds; identical parallel calls in one
+                    # round are one attempt, not a loop.
+                    repeated_in_round = call_signature in round_signatures
+                    round_signatures.add(call_signature)
+                    previous_incomplete = incomplete_tool_calls.get(call_signature, 0)
+                    if (not budget_stop_reason and not repeated_in_round
+                            and previous_incomplete >= _MAX_REPEATED_CALLS - 1
+                            and (record_input is not None or table_rows is not None)):
+                        budget_stop_reason = 'tool_call_repeated'
+                        trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
+                            repeat_count=previous_incomplete + 1, disposition='submit_only_finalize'))
+                    batch_stop = budget_stop_reason or batch_stop
                     if batch_stop:
                         budget_stop_reason = batch_stop
                         messages.append({"role": "tool", "tool_call_id": tool_call.get("id"),
@@ -5515,8 +5534,6 @@ def run_tool_runtime_agent(
                         continue
                     counters.tool_calls_executed += 1
 
-                    function = tool_call.get("function", {})
-                    tool_name = function.get("name", "")
                     if _is_default_agent_chat_substrate(version_meta) and tool_name != "search_skill_kb":
                         setattr(dispatch_ctx, "default_agent_non_kb_tool_called", True)
                     budget_class = runtime_tool_set.budget_class(tool_name).value
@@ -5592,6 +5609,18 @@ def run_tool_runtime_agent(
                         if isinstance(exc,SectionIdentityError) or items_contract is not None and isinstance(exc,(ItemIdentityError,HTTPException)):
                             raise
                         tool_payload = {"ok": False, "error": str(exc)}
+
+                    if ((record_input is not None or table_rows is not None)
+                            and (tool_payload.get('status') in ('missing', 'failed', 'error')
+                                 or tool_payload.get('ok') is False)):
+                        if not repeated_in_round:
+                            incomplete_tool_calls[call_signature] = previous_incomplete + 1
+                        if previous_incomplete:
+                            tool_payload = dict(tool_payload, notice=(
+                                str(tool_payload.get('notice') or '') +
+                                ' 已返回相同结果，请改用其它依据或把该项标为需人工后继续；不要重复同一调用。').strip())
+                    elif not repeated_in_round:
+                        incomplete_tool_calls.pop(call_signature, None)
 
                     duration_ms = int((time.monotonic() - step_start) * 1000)
                     result_preview = _tool_result_preview_json(
