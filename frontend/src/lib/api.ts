@@ -11131,6 +11131,10 @@ export function getBatchCheckSummary(runId: string) {
 export function continueBatchCheck(runId: string) {
   return requestJson<{ status: string }>(`/skill-runs/${encodeURIComponent(runId)}/continue`, { method: 'POST' });
 }
+// Table batches only: re-review the failed groups in the same run; successful groups keep their results.
+export function rerunFailedTableGroups(runId: string) {
+  return requestJson<{ status: string }>(`/skill-runs/${encodeURIComponent(runId)}/table-review/rerun-failed`, { method: 'POST' });
+}
 export async function downloadBatchCheck(runId: string): Promise<Blob> {
   const response = await fetch(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/batch-check/export`, {
     headers: userHeaders(), cache: 'no-store',
