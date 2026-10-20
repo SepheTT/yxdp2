@@ -30,7 +30,8 @@ class CatalogPg(unittest.TestCase):
                 active_parse_run_id text,active_retrieval_projection_id text,active_projection_hash text,
                 retrieval_tier text,lifecycle_identity text,lifecycle_hash text,version_label text,
                 source_version_state text,identity_card_state text,identity_card_revision int,
-                identity_card_json jsonb,identity_card_draft_json jsonb);
+                identity_card_json jsonb,identity_card_draft_json jsonb,
+                default_retrieval_excluded bool NOT NULL DEFAULT false);
             CREATE TABLE system_settings(setting_key text,setting_value_json text);
             CREATE TABLE general_runs(run_id text,user_id text,status text,skill_id text,skill_version_id text,run_purpose text,
                 options_json text,inputs_json text,skill_version_snapshot_json text);
@@ -91,7 +92,6 @@ class CatalogPg(unittest.TestCase):
         self.assertNotIn('specification', self.row)
 
     def test_default_excluded_label_never_enters_frozen_scope(self):
-        self.conn.execute('ALTER TABLE kb_documents ADD COLUMN default_retrieval_excluded bool DEFAULT false')
         self.conn.execute('UPDATE kb_documents SET default_retrieval_excluded=true')
         self.freeze()
         self.assertEqual(cards.load_scope(self.conn, 'run', 'actor')['documents'], [])

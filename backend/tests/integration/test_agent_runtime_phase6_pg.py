@@ -297,6 +297,14 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 session_id TEXT NOT NULL,namespace TEXT NOT NULL,register_key TEXT NOT NULL,value JSONB NOT NULL,
                 PRIMARY KEY(session_id,namespace,register_key))""").format(sql.Identifier(self.schema))
         )
+        # Node's run index (agent-runtime/src/postgres/migrations.ts). Python
+        # only claims domain tool jobs whose run this runtime instance indexed
+        # (agent_runtime_job_ownership_service), so the fixture runtime must too.
+        self.conn.execute(
+            sql.SQL("""CREATE TABLE {}.agent_operation_index (
+                session_id TEXT NOT NULL,operation_id TEXT NOT NULL,run_id TEXT NULL,
+                PRIMARY KEY(session_id,operation_id))""").format(sql.Identifier(self.schema))
+        )
         self.now = datetime(2026, 8, 16, 3, 0, tzinfo=timezone.utc)
         self.key = "phase6-default-agent-derivation-key-at-least-32-bytes"
         self.conn.execute(
@@ -343,6 +351,10 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 "initial_grant_id": self.grant["grant_id"], "operation_id": "operation-1", "attempt_id": "attempt-1",
             },
             owner_id="run-owner", now=self.now,
+        )
+        self.conn.execute(
+            sql.SQL("INSERT INTO {}.agent_operation_index VALUES (%s,%s,%s)").format(sql.Identifier(self.schema)),
+            ("runtime-session-1", "operation-1", "runtime-run-1"),
         )
         self.conn.commit()
 
