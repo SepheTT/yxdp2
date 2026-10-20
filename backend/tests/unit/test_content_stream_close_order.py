@@ -4,15 +4,15 @@ import time
 from contextlib import closing
 from unittest import TestCase
 
-from app.llm import content_stream
 from app.llm.content_stream import ContentIdleTimeout, content_lines
 
 
 class BlockingResponse:
     """Yields lines, then blocks in 'read' until the socket is shut down."""
 
-    def __init__(self, lines, interruptible=True):
+    def __init__(self, lines, interruptible=True, read_timeout=10):
         self.lines = lines
+        self.read_timeout = read_timeout
         self.wake = threading.Event()
         self.in_read = threading.Event()
         self.left_read = threading.Event()
@@ -38,7 +38,7 @@ class BlockingResponse:
     def iter_lines(self):
         yield from self.lines
         self.in_read.set()
-        self.wake.wait(10)
+        self.wake.wait(self.read_timeout)
         self.left_read.set()
         raise OSError('connection shut down')
 
@@ -71,21 +71,19 @@ class CloseOrder(TestCase):
         self.assertFalse(resp.close_while_reading)
         self.assertEqual(resp.closes, 1)
 
-    def test_uninterruptible_reader_closes_its_own_response_when_its_read_ends(self):
-        resp = BlockingResponse(['data: [DONE]'], interruptible=False)
-        old = content_stream.READER_EXIT_SECONDS
-        content_stream.READER_EXIT_SECONDS = 0.2
+    def test_uninterruptible_read_is_out_before_the_caller_closes(self):
+        # The caller closes the response (and its client's pool) as soon as the stream
+        # returns; with no way to interrupt the read, the stream must not return while
+        # the reader is still inside it. The read ends at the transport read timeout.
+        resp = BlockingResponse(['data: [DONE]'], interruptible=False, read_timeout=0.5)
+        started = time.monotonic()
         try:
-            with closing(content_lines(resp, idle_seconds=5, started=time.monotonic(), metrics={})) as lines:
+            with closing(content_lines(resp, idle_seconds=5, started=started, metrics={})) as lines:
                 for line in lines:
                     break
-            self.assertEqual(resp.closes, 0)   # the consumer never closes under a live read
-            resp.wake.set()
-            for _ in range(50):
-                if resp.closes:
-                    break
-                time.sleep(0.05)
         finally:
-            content_stream.READER_EXIT_SECONDS = old
+            resp.close()   # as general_task_service does in its finally
+        self.assertTrue(resp.left_read.is_set())
+        self.assertLess(time.monotonic() - started, 3)
         self.assertFalse(resp.close_while_reading)
-        self.assertEqual(resp.closes, 1)
+        self.assertEqual(resp.closes, 2)   # the stream's own close, then the caller's

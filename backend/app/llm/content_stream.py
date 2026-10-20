@@ -41,9 +41,6 @@ def _increment(line):
     return kind
 
 
-READER_EXIT_SECONDS = 5
-
-
 def _interrupt(response):
     """Wake a reader blocked on this response without releasing its fd."""
     stream = (getattr(response, 'extensions', None) or {}).get('network_stream')
@@ -65,24 +62,13 @@ def content_lines(response, *, idle_seconds, started, metrics, tool_idle_seconds
     Once a tool call has started, the gap may grow to tool_idle_seconds: some
     providers stream the call's name, then hold its arguments and send them in
     one piece, so the wait grows with the argument length. The transport read
-    timeout is <= the larger limit, bounding the lifetime of the daemon reader
-    after closing a stalled response. No request is replayed
+    timeout is <= the larger limit, bounding how long the reader of a read that
+    cannot be interrupted stays in it. No request is replayed
     here: the caller owns retries, budgets and per-attempt auditing.
     """
     inbox = queue.Queue(maxsize=32)
     stopped = threading.Event()
     reader_done = threading.Event()
-    close_lock = threading.Lock()
-    closed = []
-
-    def close_once():
-        # Only called when the reader is outside iter_lines: closing a socket another
-        # thread is still reading frees its fd number, a concurrent open() reuses it,
-        # and the pending TLS read then consumes that file's bytes.
-        with close_lock:
-            if not closed:
-                closed.append(True)
-                response.close()
 
     def send(item):
         while not stopped.is_set():
@@ -103,8 +89,6 @@ def content_lines(response, *, idle_seconds, started, metrics, tool_idle_seconds
             send(('error', exc, time.monotonic()))
         finally:
             reader_done.set()
-            if stopped.is_set():
-                close_once()
 
     reader = threading.Thread(target=read, name='llm-content-stream', daemon=True)
     last = started
@@ -143,8 +127,13 @@ def content_lines(response, *, idle_seconds, started, metrics, tool_idle_seconds
     finally:
         gap(time.monotonic())
         stopped.set()
-        # The reader leaves promptly once its read is interrupted. One that cannot be
-        # interrupted closes the response itself when its read ends (bounded by the
-        # transport read timeout), so the caller is never held up waiting for it.
-        if reader_done.is_set() or (_interrupt(response) and reader_done.wait(READER_EXIT_SECONDS)):
-            close_once()
+        # Never return while the reader is inside a read: the caller closes the
+        # response and its client's pool next, and closing a socket another thread is
+        # still reading frees its fd number, a concurrent open() reuses it, and the
+        # pending TLS read then consumes that file's bytes. The interrupt makes the
+        # reader leave at once; a read it cannot reach ends at the transport read
+        # timeout.
+        if not reader_done.is_set():
+            _interrupt(response)
+            reader_done.wait()
+        response.close()
