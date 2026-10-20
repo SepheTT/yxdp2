@@ -130,7 +130,7 @@ class MineruContentAdmissionTests(unittest.TestCase):
         from app.services import canonical_ingest_service as canonical
         from app.services.document_distillation_scope import canonical_hash
         saved = {"document_ir": {}, "raw_ocr_payload": self.raw, "raw_artifact_hash": canonical_hash(self.raw)}
-        with patch.object(canonical, "fetch_one", side_effect=[None, None,
+        with patch.object(canonical, "fetch_one", side_effect=[None, None, None,
                  {"source_file_sha256": self.source_hash, "structure_repair_id": None}, {"file_sha256": self.source_hash}]), \
              patch.object(canonical, "execute"), patch.object(canonical.requests, "record_incremental_request_identity"), \
              patch.object(canonical.requests, "record_stage"), \
