@@ -6,13 +6,14 @@ for(const [key,value] of Object.entries({window:dom.window,document:dom.window.d
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
 function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 let retries=0;
+let failedReruns=0;
 let itemReport: Record<string, unknown> | null = null;
 let itemsOverride: Record<string, unknown>[] | null = null;
 let parentStatus = 'success';
 mock('@/lib/api', {getTableReviewSummary:async()=>({status:parentStatus,owner_user_id:'owner',counts:{total:1,technical_failures:1},
  items:itemsOverride || [{item_index:0,group_key:'组1',row_indices:[2],status:'technical_failures',execution_status:'failed',
  result:itemReport ? {findings:[],check_items_report:itemReport} : {verdict:'待核对',check_runner_report:{completion:{technical_incomplete:true}},findings:[{check_label:'检查一',verdict:'待核对',reason:'部分结果',basis_text:'原文一'}]},tool_calls:[],deliveries:[]}]}),
- continueBatchCheck:async()=>{retries++;},downloadTableReview:async()=>new Blob(),cancelSkillRun:async()=>({})});
+ continueBatchCheck:async()=>{retries++;},rerunFailedTableGroups:async()=>{failedReruns++;},downloadTableReview:async()=>new Blob(),cancelSkillRun:async()=>({})});
 mock('@/lib/auth-context',{useAuth:()=>({user:{user_id:'owner',role:'member'}}),canExecuteOwnedRun:()=>true});
 const {render,fireEvent,waitFor,cleanup}=require('@testing-library/react');
 const {UserTableReviewSummary}=require('./UserTableReviewSummary');
@@ -51,5 +52,22 @@ void(async()=>{
   const exhausted=render(<UserTableReviewSummary runId="run-exhausted"/>);
   await waitFor(()=>assert.match(exhausted.container.textContent || '',/技术失败 1/));
   assert.equal(exhausted.queryByRole('button',{name:'重跑未完成对象'}),null);
+  // Exhausted failures can still be re-reviewed on their own, after a confirm that keeps successes.
+  const prompts:string[]=[];let answer=false;
+  Object.defineProperty(dom.window,'confirm',{value:(text:string)=>{prompts.push(text);return answer;},configurable:true});
+  fireEvent.click(exhausted.getByRole('button',{name:'只重审失败组（1 组）'}));
+  assert.equal(failedReruns,0);assert.match(prompts[0],/1 个失败组/);assert.match(prompts[0],/已成功的组保留原结果/);
+  answer=true;fireEvent.click(exhausted.getByRole('button',{name:'只重审失败组（1 组）'}));
+  await waitFor(()=>assert.equal(failedReruns,1));
   cleanup();console.log('Queued objects of a finished parent are rerunnable; exhausted objects are not: passed');
+  // No failed group, or a batch still running: no failed-only rerun.
+  itemsOverride=[{item_index:0,group_key:'组1',row_indices:[2],status:'合理',execution_status:'success',attempt:1,result:{verdict:'合理',findings:[]},tool_calls:[],deliveries:[]}];
+  const clean=render(<UserTableReviewSummary runId="run-clean"/>);
+  await waitFor(()=>assert.match(clean.container.textContent || '',/已完成 1 \/ 1 个对象/));
+  assert.equal(clean.queryByRole('button',{name:/只重审失败组/}),null);cleanup();
+  parentStatus='running';itemsOverride=[{item_index:0,group_key:'组1',row_indices:[2],status:'technical_failures',execution_status:'failed',attempt:3,tool_calls:[],deliveries:[]}];
+  const running=render(<UserTableReviewSummary runId="run-running"/>);
+  await waitFor(()=>assert.ok(running.getByRole('button',{name:'停止审核'})));
+  assert.equal(running.queryByRole('button',{name:/只重审失败组/}),null);cleanup();
+  console.log('Failed-only rerun shows only for a finished batch with failed groups and asks first: passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
