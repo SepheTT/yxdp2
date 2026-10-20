@@ -364,6 +364,39 @@ class TableResumePG(unittest.TestCase):
         self.assertEqual((first['status'], first['error_code']), ('failed', 'workflow_table_attempts_exhausted'))
         self.assertTrue(first['safe_reason'])
 
+    def _freeze_workflow_clock(self, hours_ago):
+        from app.services.workflow_item_dispatch import remaining_budget
+        limits = {'T': 8160, 'skills': {}, 'started_at': _ago(hours_ago * 60).isoformat()}
+        self.assertEqual(remaining_budget(limits['T'], limits['started_at']), 0)
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET options_json=%s WHERE run_id=%s",
+                         (json.dumps({'_workflow_runtime_limits': limits}), self.run_id))
+
+    def _workflow_clock(self):
+        with self.connection() as conn:
+            row = conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s', (self.run_id,)).fetchone()
+        return json.loads(row['options_json'])['_workflow_runtime_limits']
+
+    def test_user_rerun_after_a_long_pause_gets_a_fresh_workflow_clock(self):
+        from app.services.workflow_item_dispatch import remaining_budget
+        self.crash_after_first_object()
+        self._freeze_workflow_clock(hours_ago=6)
+        before = datetime.now(timezone.utc)
+        with self.connection() as conn:
+            self.assertEqual(table.continue_table(conn, self.run_id, user_id=self.user)['status'], 'queued')
+        clock = self._workflow_clock()
+        self.assertGreaterEqual(datetime.fromisoformat(clock['started_at']), before)
+        self.assertGreater(remaining_budget(clock['T'], clock['started_at']), 8000)
+        self.assertEqual(clock['T'], 8160)
+
+    def test_janitor_resume_keeps_the_original_workflow_clock(self):
+        self.crash_after_first_object()
+        self._freeze_workflow_clock(hours_ago=6)
+        frozen = self._workflow_clock()['started_at']
+        with self.connection() as conn:
+            table.continue_table(conn, self.run_id, user_id=self.user, janitor_claimed=True)
+        self.assertEqual(self._workflow_clock()['started_at'], frozen)
+
     def test_continue_takes_over_a_silent_run_only_when_the_executor_lock_is_free(self):
         self.crash_after_first_object()
         with self.connection() as holder, store.executor_lock(holder, self.run_id) as held:
