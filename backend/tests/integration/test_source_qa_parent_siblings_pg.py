@@ -25,7 +25,9 @@ class ParentSiblingPostgresTests(unittest.TestCase):
             doc_id text, doc_title text, source_file_id text, is_searchable boolean,
             kb_tier text, visibility_scope text, owner_user_id text,
             active_parse_run_id text, active_retrieval_projection_id text,
-            retrieval_tier text, lifecycle_identity text, lifecycle_hash text)""")
+            retrieval_tier text, lifecycle_identity text, lifecycle_hash text,
+            source_version_state text NOT NULL DEFAULT 'current',
+            default_retrieval_excluded boolean NOT NULL DEFAULT false)""")
         self.conn.execute("""CREATE TEMP TABLE document_blocks (
             parse_run_id text, block_id text, block_kind text, role_hint text)""")
         self.conn.execute("""CREATE TEMP TABLE kb_chunks (
@@ -37,7 +39,10 @@ class ParentSiblingPostgresTests(unittest.TestCase):
             source_ref_json text, chunk_kind text, chunk_text text)""")
         self.conn.execute("INSERT INTO users VALUES ('fixture-user','admin',true)")
         self.conn.execute("INSERT INTO chat_sessions(session_id,user_id) VALUES ('fixture-session','fixture-user')")
-        self.conn.execute("""INSERT INTO kb_documents VALUES
+        self.conn.execute("""INSERT INTO kb_documents
+            (doc_id, doc_title, source_file_id, is_searchable, kb_tier, visibility_scope,
+             owner_user_id, active_parse_run_id, active_retrieval_projection_id,
+             retrieval_tier, lifecycle_identity, lifecycle_hash) VALUES
             ('fixture-doc','Fixture CAP guideline',NULL,true,NULL,'user','fixture-user',
              'fixture-parse','fixture-projection','canonical',NULL,NULL)""")
         self.context = {"source_document_id": "fixture-doc", "document_title": "Fixture CAP guideline",
