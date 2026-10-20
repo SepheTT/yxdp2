@@ -534,12 +534,16 @@ class RecordSkillInput:
             ('read_record_reference', '按本次已枚举药品的精确产品身份读取说明书的指定章节：先本院已确认说明书，没有时查说明书数据包（match_level 说明产品对上的程度）；身份不一致返回缺口，不猜替代产品。',
              dict(entry_id=dict(type='string'), sections=dict(type='array', minItems=1, maxItems=30, items=dict(type='string', minLength=1, maxLength=100))),
              ['entry_id', 'sections'], self.reference),
-            ('calculate_record_values', '只做显式单位换算/乘除/日期差；每个输入必须含已交付原文范围、字面值和单位。返回公式、来源或缺口，不判断合理性。',
-             dict(operation=dict(type='string', enum=['convert_mass', 'multiply', 'divide', 'hours_between']),
+            ('calculate_record_values', '只做显式单位换算/乘除/时刻差/日期差；每个输入必须含已交付原文范围、字面值和单位。'
+             'hours_between 要求原文写有时刻，输出单位 h；days_between 计算日期差（不含首日），输出单位 天，原文只有日期时用它。'
+             '返回公式、来源或缺口，不判断合理性。',
+             dict(operation=dict(type='string', enum=['convert_mass', 'multiply', 'divide', 'hours_between', 'days_between']),
                   inputs=dict(type='array', minItems=1, maxItems=2, items=dict(type='object', additionalProperties=False,
                       properties=dict(source_ref=dict(type='string'), subrange=dict(type='object', additionalProperties=False,
                           properties=dict(start=dict(type='integer'), end=dict(type='integer')), required=['start','end']),
-                          value=dict(type=['string','number']), unit=dict(type='string')), required=['source_ref','subrange','value','unit'])),
+                          value=dict(type=['string','number'], description='原文字面值，不改写格式、不补时刻；日期写 YYYY-MM-DD 或 YYYY-MM-DD HH:MM。'),
+                          unit=dict(type='string', description='数值写原文单位；hours_between/days_between 的日期或时刻固定写 datetime。')),
+                      required=['source_ref','subrange','value','unit'])),
                   output_unit=dict(type='string')), ['operation','inputs','output_unit'], self.calculate),
         ]
         for name, description, properties, required, execute in tools:
@@ -552,7 +556,11 @@ class RecordSkillInput:
             self.tool_set.spec_table[name] = ToolSpec(name, Realm.HOST_CONTEXT, 'read', False, False, required_context=('encounter_context',))
             self.tool_set.budget_class_table[name] = BudgetClass.WORK
             self.tool_set.redact_args_table[name] = lambda args: dict(parameter_names=sorted(args))
-            self.tool_set.redact_result_table[name] = lambda result: {k:result[k] for k in ('ok','reason_codes','status') if k in result}
+            # Reason codes and operation shape only; literal values stay out of the trace.
+            self.tool_set.redact_result_table[name] = lambda result: {k:result[k] for k in ('ok','reason_codes','status','missing') if k in result}
+        self.tool_set.redact_args_table['calculate_record_values'] = lambda args: dict(parameter_names=sorted(args),
+            operation=args.get('operation'), output_unit=args.get('output_unit'),
+            input_units=[i.get('unit') for i in args.get('inputs') or [] if isinstance(i, dict)])
 
     def objects(self, args):
         from app.services.material_blocks.record_index import catalogue, INDEX_PAGE_SIZE
@@ -612,7 +620,7 @@ class RecordSkillInput:
                 'input_not_delivered': '输入所指原文尚未实际交付，请先读取对应原文，再使用已交付的范围计算。',
                 'input_value_or_unit_not_in_original': '输入数值或单位未在所指原文范围内出现，请核对原文并修正数值、单位或范围；不得猜测补值。',
                 'unit_mismatch': '输入单位、输出单位或输入数量不符合本运算要求，请按工具声明核对并修正；不能换算时改用其它依据。',
-                'date_precision_requires_days': '原文只有日期没有时刻，无法按小时计算，请改用原文日期判断，不要补成零点时刻。',
+                'date_precision_requires_days': '原文只有日期没有时刻，无法按小时计算，请改用 days_between（输出单位 天）计算日期差，不要补成零点时刻。',
                 'input_count': '本运算需要两个输入，请从已交付原文补齐第二个输入；原文没有时无法计算。',
                 'non_finite': '计算结果不是有限数值，请核对输入数值及数量级，无法获得有效数值时停止本项计算。',
             }
@@ -630,12 +638,16 @@ class RecordSkillInput:
                 if len(values) != 1 or units[0] not in MASS_TO_MG or unit not in MASS_TO_MG: raise ValueError('unit_mismatch')
                 number = float(values[0]) * MASS_TO_MG[units[0]] / MASS_TO_MG[unit]
                 formula = f'{values[0]} {units[0]} * {MASS_TO_MG[units[0]]} / {MASS_TO_MG[unit]}'
-            elif op == 'hours_between':
-                if len(values) != 2 or unit != 'h' or any(u != 'datetime' for u in units): raise ValueError('unit_mismatch')
+            elif op in ('hours_between', 'days_between'):
+                hours = op == 'hours_between'
+                if len(values) != 2 or unit != ('h' if hours else '天') or any(u != 'datetime' for u in units):
+                    raise ValueError('unit_mismatch')
                 from app.services.material_blocks.compute import time_difference
                 difference = time_difference(str(values[0]), str(values[1]), allow_negative=True)
-                if difference['granularity'] != 'datetime': raise ValueError('date_precision_requires_days')
-                number, formula = difference['value'], difference['formula']
+                if hours and difference['granularity'] != 'datetime': raise ValueError('date_precision_requires_days')
+                # A calendar date difference, never a dosing-day count.
+                number, formula = ((difference['value'], difference['formula']) if hours else
+                                   (difference['crossed_date_days'], f'{values[1]} - {values[0]}（日期差，不含首日）'))
             else:
                 if len(values) != 2: raise ValueError('input_count')
                 wanted = '*'.join(units) if op == 'multiply' else '/'.join(units)
