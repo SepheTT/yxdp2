@@ -158,7 +158,7 @@ def register_export(conn, run_id, data, *, user_id, role):
     from app.core.database import fetch_one, execute, loads_json, dumps_json
     from app.services.general_agent_runtime_service import _persist_artifacts
     from app.services.artifact_file_validation import build_persist_receipt
-    from app.services.run_artifact_service import ensure_run_read_access, resolve_accessible_artifact_path
+    from app.services.run_artifact_service import ensure_run_read_access
     ensure_run_read_access(conn, run_id=run_id, user_id=user_id, role=role)
     relative = 'exports/batch-' + hashlib.sha256(data).hexdigest()[:24] + '.xlsx'
     candidate = {'path': relative, 'name': '批量结果.xlsx', 'type': 'file',
@@ -179,4 +179,8 @@ def register_export(conn, run_id, data, *, user_id, role):
         execute(conn, 'UPDATE general_runs SET output_artifacts_json=%s WHERE run_id=%s',
                 (dumps_json([*prior, *artifacts]), run_id))
     conn.commit()
-    return resolve_accessible_artifact_path(conn, run_id=run_id, artifact_path=relative, user_id=user_id, role=role)
+    # These bytes were just rendered from the caller's live, item-redacted
+    # projection. A later download of the saved snapshot goes through the
+    # strict artifact gate (every source still readable), since it may predate
+    # a revocation.
+    return Path(artifacts[0]['stored_path'])

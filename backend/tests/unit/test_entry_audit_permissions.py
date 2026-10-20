@@ -114,5 +114,5 @@ class EntryAuditPermissionsTests(unittest.TestCase):
 
     def test_batch_summary_projects_actual_owner(self):
         from app.services import batch_check_service as batch
-        with patch.object(batch, 'authorized_parent', return_value=({'user_id': 'owner', 'status': 'failed'}, {'wrapper_version_id': 'version', 'inputs': {'encounters': []}})), patch('app.services.patient_record_run_context.load_user', return_value=self.actor), patch.object(batch, 'batch_read_access', return_value=(True, None)), patch.object(batch.store, 'items', return_value=[]):
+        with patch.object(batch, 'authorized_parent', return_value=({'user_id': 'owner', 'status': 'failed'}, {'wrapper_version_id': 'version', 'inputs': {'encounters': []}})), patch('app.services.patient_record_run_context.load_user', return_value=self.actor), patch.object(batch, 'batch_parent_access', return_value=(True, None)), patch.object(batch.store, 'items', return_value=[]):
             self.assertEqual(batch.summary(self.conn, 'run', user_id='reader')['owner_user_id'], 'owner')

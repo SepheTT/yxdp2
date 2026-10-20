@@ -316,7 +316,7 @@ class CheckItemsTests(unittest.TestCase):
 
     def test_new_artifact_rechecks_bound_and_supplement_acl(self):
         from app.services import run_artifact_service as art
-        with patch('app.services.table_review_service.read_access',return_value=(False,None)),patch('app.services.batch_check_service.batch_read_access',return_value=(False,None)),patch('app.services.patient_record_run_access.bound_run_read_access',return_value=(True,'access_denied')):
+        with patch('app.services.table_review_service.read_access',return_value=(False,None)),patch('app.services.batch_check_service.batch_parent_access',return_value=(False,None)),patch('app.services.patient_record_run_access.bound_run_read_access',return_value=(True,'access_denied')):
             with self.assertRaisesRegex(ValueError,'ACCESS_DENIED'):art.ensure_run_read_access(None,run_id='run',user_id='actor',role='admin')
 
 
