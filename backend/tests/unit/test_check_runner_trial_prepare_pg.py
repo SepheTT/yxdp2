@@ -1,6 +1,7 @@
 """Private trial preparation against persisted versions; synthetic files only."""
 from tests.support import test_env  # noqa: F401
 import csv
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,9 @@ from app.schemas.auth import CurrentUser
 from tests.unit import test_authoring_form_compile_pg as fixture
 
 
+# Table skills compile to the item ledger by default (71ed333f8); the checker
+# trial path only exists for the explicit CHECK_RUNNER_AUTHORING=1 fallback.
+@patch.dict(os.environ, {'CHECK_RUNNER_AUTHORING': '1'})
 class TrialPreparePGTests(unittest.TestCase):
     setUpClass = classmethod(fixture.FormCompilePGTests.setUpClass.__func__)
     tearDownClass = classmethod(fixture.FormCompilePGTests.tearDownClass.__func__)
