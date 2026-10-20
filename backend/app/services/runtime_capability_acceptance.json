@@ -1744,7 +1744,7 @@
       "limitations": [
         "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
         "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。",
-        "批量仍 admin/dev 试用；最多 100 项、按系统并发设置同时检查（默认 6 份），子 skill 发布资格和取消需真实验收。"
+        "批量仍 admin/dev 试用；批量病历检查最多 100 项、普通工作流最多 50 项，按系统并发设置同时检查（默认 6 份），子 skill 发布资格和取消需真实验收。"
       ],
       "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
       "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
