@@ -27,6 +27,7 @@ const versions: PatientRecordVersion[] = [1, 2, 3].map((number) => ({
   original_name: `v${number}.pdf`, file_size_bytes: 1, created_at: `2026-09-2${number}`,
   status: "active", revision: 1, processing_status: "success", page_count: number,
 }));
+let progressUpdate: ((value: any) => void) | undefined;
 let record = { ...base };
 let versionList = [...versions];
 let failVersion = "";
@@ -89,7 +90,7 @@ for (const [path, exports] of [
   ["@/components/layout/header", { Header: () => null }],
   ["@/components/layout/main", { Main: ({ children }: { children: React.ReactNode }) => <main>{children}</main> }],
   ["@/components/patient-records/RecordProgress", {
-    RecordProgress: ({ versionId }: { versionId: string }) => <p data-testid="progress-version">{versionId}</p>,
+    RecordProgress: ({ versionId, onUpdate }: { versionId: string; onUpdate?: (value: any) => void }) => { progressUpdate = onUpdate; return <p data-testid="progress-version">{versionId}</p>; },
   }],
   ["@/components/patient-records/RecordWorkspace", {
     RecordWorkspace: ({ versionId, page }: { versionId: string; page: number }) => (
@@ -206,5 +207,19 @@ test("old encounter link announces destination and offers navigation", async () 
   await waitFor(() => assert.ok(screen.getByText(/这条记录已合并到“病案号 12345 · 医院甲”/)));
   fireEvent.click(screen.getByRole("button", { name: "查看合并后的记录" }));
   assert.ok(pushed.some((url) => url.includes("/patient-records/target?version=v1")));
+  cleanup();
+});
+
+test("record detail blocks unready runs and unlocks after published facts", async () => {
+  reset();
+  const { render, screen, waitFor, act, cleanup } = await import("@testing-library/react");
+  const { default: Page } = await import("../../app/(reviewer)/patient-records/[encounterId]/page");
+  render(<Page />);
+  await waitFor(() => assert.ok(screen.getByText("病历分类信息还在整理，完成后再运行")));
+  assert.equal((screen.getByRole("button", {name:"运行能力"}) as HTMLButtonElement).disabled, true);
+  versionList[0] = {...versionList[0], processing: {classification:{status:"published",has_published:true}}};
+  await act(async () => progressUpdate?.({updated_at:"new",document_structure:{status:"complete"},facts:{status:"published"}}));
+  await waitFor(() => assert.equal((screen.getByRole("button", {name:"运行能力"}) as HTMLButtonElement).disabled, false));
+  assert.equal(screen.queryByText("病历分类信息还在整理，完成后再运行"), null);
   cleanup();
 });

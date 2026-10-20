@@ -54,9 +54,11 @@ class RefreshPG(SnapshotPGBase):
         self.assertEqual(self.counts(), counts)
 
     def test_changed_queues_once_no_half_finished_binding_and_old_run_frozen(self):
-        run_id = self.host_run(self.owner)
+        run_id = self.source_only_run()
         with self.connection() as conn:
             frozen = contexts.bind_run(conn, run_id, self.eid, self.version['version_id'])
+            self.assertIsNone(frozen['generation_id'])
+            self.assertTrue(frozen['structure_id'])
         self.age()
         with self.connection() as conn:
             conn.execute("UPDATE mda_medcase_data SET data_content='合成更新' WHERE mcid=%s", (self.source,))
@@ -83,7 +85,7 @@ class RefreshPG(SnapshotPGBase):
             result = refresh.before_launch(self.version, self.user)
             self.assertEqual(result['status'], 'failed')
             self.assertEqual(result['read_at'], self.version['source_metadata_json']['source']['source_read_completed_at'])
-            run_id = self.host_run(self.owner)
+            run_id = self.source_only_run()
             with self.connection() as conn:
                 self.assertEqual(contexts.bind_run(conn, run_id, self.eid, self.version['version_id'])['version_id'], self.version['version_id'])
         finally:

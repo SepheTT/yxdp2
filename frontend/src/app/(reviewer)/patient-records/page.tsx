@@ -1,4 +1,5 @@
 "use client";
+import { patientRecordRunReady, PATIENT_RECORD_FACTS_NOT_READY } from "@/lib/patient-records";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -107,6 +108,7 @@ export default function PatientRecordsPage() {
   const [query, setQuery] = useState("");
   const [uploaderDraft, setUploaderDraft] = useState(filters.uploader);
   const [rows, setRows] = useState<Row[]>([]);
+  const [readyVersionIds, setReadyVersionIds] = useState<Set<string>>(new Set());
   const [batchResources, setBatchResources] = useState<BatchResource[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -148,6 +150,7 @@ export default function PatientRecordsPage() {
     ])
       .then(([versions, activeEncounters, voidedEncounters]) => {
         if (!active) return;
+        setReadyVersionIds(new Set(versions.filter(patientRecordRunReady).map((v) => v.version_id)));
         const known = new Map(
           [...activeEncounters, ...voidedEncounters].map((item) => [item.encounter_id, item]),
         );
@@ -263,7 +266,7 @@ export default function PatientRecordsPage() {
               onPageChange={(hisPage) => update({ hisPage })} />
           </TabsContent> : null}
           <TabsContent value="mine" className="space-y-5">
-        {canWrite ? <BatchRecordLaunch resources={batchResources} /> : null}
+        {canWrite ? <BatchRecordLaunch resources={batchResources} disabled={batchResources.some((v) => !readyVersionIds.has(v.version_id))} /> : null}
         <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4">
           <label className="min-w-56 flex-1 text-sm">
             搜索姓名、医院或号码
@@ -369,13 +372,14 @@ export default function PatientRecordsPage() {
                     <TableRow key={`${row.kind}:${id}`}>
                       {canWrite ? <TableCell><input type="checkbox" aria-label={`选择病历 ${rowName(row)}`}
                         checked={batchResources.some((v) => v.encounter_id === id)}
-                        disabled={filters.status !== 'active' || row.kind !== 'encounter' || !row.encounter.default_readable_version_id ||
+                        disabled={filters.status !== 'active' || row.kind !== 'encounter' || !readyVersionIds.has(row.encounter.default_readable_version_id || '') ||
                           (batchResources.length >= ENCOUNTER_BATCH_MAX && !batchResources.some((v) => v.encounter_id === id))}
                         onChange={() => {
                           if (row.kind !== 'encounter' || !row.encounter.default_readable_version_id) return;
                           setBatchResources((prev) => prev.some((v) => v.encounter_id === id) ? prev.filter((v) => v.encounter_id !== id)
                             : [...prev, { encounter_id: id, version_id: row.encounter.default_readable_version_id! }]);
-                        }} /></TableCell> : null}
+                        }} />{row.kind === 'encounter' && !readyVersionIds.has(row.encounter.default_readable_version_id || '')
+                          ? <span className="text-xs">{PATIENT_RECORD_FACTS_NOT_READY}</span> : null}</TableCell> : null}
                       <TableCell className="font-medium">
                         <div>{rowName(row)}</div>
                         {display?.subtitle ? (

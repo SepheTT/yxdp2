@@ -139,6 +139,16 @@ def _encounter_view(conn, row: dict) -> dict:
         FROM encounter_identifiers WHERE encounter_id=ANY(%s) ORDER BY confirmed_at,identifier_id""",
         (versioning.members(conn, resolved),))
     active = sum(v['status'] == 'active' for v in rows)
+    selected = versioning.selection(rows)
+    default = next((v for v in rows if v['version_id']==selected['default_readable_version_id']), None)
+    default_run_ready = False
+    if default:
+        from app.services.patient_record_facts_storage import current_for_run
+        from app.services.patient_record_processing import bound_run
+        try:
+            default_run_ready = bool(current_for_run(conn, default, bound_run(conn, default)))
+        except (ValueError, OSError):
+            pass
     return {
         'encounter_id': row['encounter_id'], 'resolved_encounter_id': resolved,
         'redirect_required': resolved != row['encounter_id'],
@@ -149,7 +159,7 @@ def _encounter_view(conn, row: dict) -> dict:
         'identifier_summary': identifiers, 'display_summary': target['display_summary'],
         'encounter_time': target['encounter_time'], 'created_at': row['created_at'],
         'revision': row['revision'], 'resolved_revision': target['revision'],
-        **versioning.selection(rows), 'version_count': len(rows), 'active_version_count': active,
+        **selected, 'default_run_ready': default_run_ready, 'version_count': len(rows), 'active_version_count': active,
         'voided_version_count': len(rows)-active, 'voided': active == 0,
     }
 
