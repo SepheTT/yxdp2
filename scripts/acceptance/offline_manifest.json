@@ -26,6 +26,7 @@
     "tests.unit.test_search_skill_kb_tool_builder"
   ],
   "工具循环与收尾输出上限": [
+    "tests.unit.test_record_calc_missing_loop",
     "tests.unit.test_tool_loop_repeat_finalize",
     "tests.unit.test_skill_tool_loop_budget",
     "tests.unit.test_table_output_truncation",

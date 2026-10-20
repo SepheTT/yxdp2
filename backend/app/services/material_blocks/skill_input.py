@@ -607,8 +607,20 @@ class RecordSkillInput:
             refs.append(ref)
         result = dict(ok=True, algorithm_version='record_arithmetic/v1', operation=args['operation'],
             inputs=deepcopy(args['inputs']), record_refs=refs, unit=args['output_unit'], missing=gaps)
+        def missing_result(missing):
+            instructions = {
+                'input_not_delivered': '输入所指原文尚未实际交付，请先读取对应原文，再使用已交付的范围计算。',
+                'input_value_or_unit_not_in_original': '输入数值或单位未在所指原文范围内出现，请核对原文并修正数值、单位或范围；不得猜测补值。',
+                'unit_mismatch': '输入单位、输出单位或输入数量不符合本运算要求，请按工具声明核对并修正；不能换算时改用其它依据。',
+                'date_precision_requires_days': '原文只有日期没有时刻，无法按小时计算，请改用原文日期判断，不要补成零点时刻。',
+                'input_count': '本运算需要两个输入，请从已交付原文补齐第二个输入；原文没有时无法计算。',
+                'non_finite': '计算结果不是有限数值，请核对输入数值及数量级，无法获得有效数值时停止本项计算。',
+            }
+            return dict(result, status='missing', missing=missing, instruction=' '.join(dict.fromkeys(
+                instructions.get(code, '输入来源、数值或日期格式无法核对，请读取并核对原文后修正输入。')
+                for code in missing)) + ' 缺口无法补齐时把该项标为需人工后继续，不要重复同一调用。')
         if gaps:
-            return dict(result, status='missing')
+            return missing_result(gaps)
         try:
             values = [v['value'] for v in args['inputs']]
             units = [v['unit'] for v in args['inputs']]
@@ -639,7 +651,7 @@ class RecordSkillInput:
             return dict(result, status='computed', fact_id='calc_' + identity,
                         formula=formula, result=number, text=text, display=display)
         except (ValueError, TypeError, ZeroDivisionError) as exc:
-            return dict(result, status='missing', missing=[str(exc)])
+            return missing_result([str(exc)])
 
     def input_sent(self, messages):
         # Parse exactly the request, including the finalizer's reduced results.
