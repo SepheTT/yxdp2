@@ -175,6 +175,9 @@ function FormEntryPage() {
   // The one next step towards a fresh draft, shared by the bottom bar and an expired trial:
   // check first when nothing current is checked, otherwise generate from that check.
   const readyToGenerate = !!prepared?.prepared_hash && !dirty;
+  // Generating is the next step only while there is no current draft; a generated, fresh draft
+  // (also when reopened, where the tick is not restored) must not ask to tick and generate again.
+  const generateNext = !state.generated || state.generationStale;
   const draftStepBlocked = busy || disabled || uploading || pending.length > 0 || missing.length > 0 || (readyToGenerate
     && (!!prepared?.issues.length || (!workflow && (analysis.mustFix || prepared?.checks_status !== "empty" && !state.reviewed))));
   function runDraftStep() {
@@ -348,7 +351,7 @@ function FormEntryPage() {
         <div role="status" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
           <p>{busy ? "正在处理…" : dirty ? "有未保存的修改" : state.draft ? "已保存" : "填写后会自动保存，也可以手动保存"}</p>
           {!busy && state.error && <p className="text-danger-fg">上一步没有完成，原因见页面顶部。<button type="button" className="ml-1 underline" onClick={() => window.scrollTo?.({ top: 0, behavior: "smooth" })}>查看原因</button></p>}
-          {readyToGenerate && !workflow && prepared?.checks_status !== "empty" && !state.reviewed && <p>请先勾选“我已核对检查项”，再生成草稿。</p>}
+          {generateNext && readyToGenerate && !workflow && prepared?.checks_status !== "empty" && !state.reviewed && <p>请先勾选“我已核对检查项”，再生成草稿。</p>}
           {missing.length > 0 && <p>以后生成前需要填写：{missing.map(item => item.title).join("、")}。现在可以先保存。</p>}
         </div>
         {!workflow && state.generated && !state.generationStale && <>
@@ -357,7 +360,7 @@ function FormEntryPage() {
         </>}
         <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || (!dirty && !!state.draft)} onClick={() => void state.save()}>保存草稿</Button>
         {workflow && state.generated && !state.generationStale && <Button disabled={busy || disabled || dirty} onClick={() => router.push(workflowCardEditingHref(state.generated!.skill_id, state.generated!.version_id))}>打开已保存版本</Button>}
-        {(!state.generated || state.generationStale) && <Button disabled={draftStepBlocked} onClick={() => void runDraftStep()}>{readyToGenerate ? "生成草稿" : "核对并准备草稿"}</Button>}
+        {generateNext && <Button disabled={draftStepBlocked} onClick={() => void runDraftStep()}>{readyToGenerate ? "生成草稿" : "核对并准备草稿"}</Button>}
       </div>
       </>}
     </Main>

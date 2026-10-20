@@ -31,6 +31,11 @@ codes:
     message_zh: "试跑与当前保存版本不一致，请对当前版本重新试跑并核对。"
     fix_hint_zh: "试跑与当前保存版本不一致，请对当前版本重新试跑并核对。"
 
+  encounter_trial_run_in_progress:
+    severity: error
+    message_zh: "试跑进行中，结束后再核对。"
+    fix_hint_zh: "试跑进行中，结束后再核对。"
+
   encounter_trial_version_changed:
     severity: error
     message_zh: "试跑后内容已修改，请重新试跑并请管理员重新批准。"
