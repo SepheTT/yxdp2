@@ -139,7 +139,7 @@ class RecordRepeatTests(unittest.TestCase):
     dispatch = record_fixture.RecordSkillInputTests.dispatch
     empty_report = record_fixture.RecordSkillInputTests.empty_report
 
-    def exercise(self, *, ledger=True, batched=False, failure=False, finalizer_fails=False):
+    def exercise(self, *, ledger=True, batched=False, failure=False, finalizer_fails=False, success=False, kb_absent=False):
         self.medications = [dict(entry_id='o0', name='合成对象', source_role='order',
                                  classification='drug', sources=[])]
         version = items_version(3) if ledger else dict(skill_version_id='sv',
@@ -196,6 +196,8 @@ class RecordRepeatTests(unittest.TestCase):
 
             def build_tools(*, dispatch_ctx, **kwargs):
                 dispatch_ctx.knowledge_receipt_registry = self.registry
+                if kb_absent:
+                    dispatch_ctx.warnings.append('tool_runtime_search_skill_kb_no_readable_docs')
                 names = ['patient_record_medication_list', 'patient_record_list_records',
                          'patient_record_read_original', 'read_skill_kb_section', 'search_skill_kb']
                 tools = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n,
@@ -212,6 +214,10 @@ class RecordRepeatTests(unittest.TestCase):
                 dispatched.append(deepcopy(values))
                 if failure:
                     raise ValueError('synthetic calculation failure')
+                if success:
+                    return dict(ok=True, operation='convert_mass', status='computed', missing=[],
+                                record_refs=[], formula='1 g * 1000 / 1', result=1000.0,
+                                text='1 g * 1000 / 1 = 1000 mg', display='1000 mg')
                 return real_calculate(reader, values)
             stack.enter_context(patch.object(runtime, '_build_tool_runtime_tool_set', side_effect=build_tools))
             stack.enter_context(patch.object(RecordSkillInput, 'calculate', calculate))
@@ -271,3 +277,36 @@ class RecordRepeatTests(unittest.TestCase):
         self.assertEqual(report['analysis_completion'], 'not_completed')
         self.assertTrue(report['ledger'])
         self.assertTrue(all(r['verdict'] == 'not_checked' for r in report['ledger']))
+
+    def test_identical_repeat_of_a_successful_call_is_named_before_the_stop(self):
+        # Acceptance 2026-10-21: a computed result was requested 4 more times
+        # with no host signal until the repeat guard ended the run partial.
+        result, requests, dispatched, _ = self.exercise(ledger=False, success=True)
+        self.assertEqual(len(dispatched), 4)  # the guard itself is unchanged
+        self.assertEqual(result['output_object']['analysis_completion'], 'not_completed')
+        sent = {m['tool_call_id']: json.loads(m['content']) for m in requests[-1][0]
+                if m.get('role') == 'tool' and str(m.get('tool_call_id', '')).startswith('calc')}
+        self.assertEqual(sent['calc1']['status'], 'computed')
+        self.assertNotIn('notice', sent['calc1'])
+        for call_id in ('calc2', 'calc3', 'calc4'):
+            self.assertEqual(sent[call_id]['status'], 'computed')
+            self.assertIn('与本次运行此前的一次调用完全相同', sent[call_id]['notice'])
+            self.assertIn('不要重复同一调用', sent[call_id]['notice'])
+
+    def test_failed_repeat_keeps_its_own_notice_only(self):
+        result, requests, dispatched, _ = self.exercise(ledger=False)
+        sent = [json.loads(m['content']) for m in requests[-1][0]
+                if m.get('role') == 'tool' and m.get('tool_call_id') == 'calc2']
+        self.assertIn('已返回相同结果', sent[0]['notice'])
+        self.assertNotIn('与本次运行此前的一次调用完全相同', sent[0]['notice'])
+
+    def test_missing_skill_reference_material_is_stated_in_the_record_prompt(self):
+        # Acceptance 2026-10-21: the skill names a guideline, its KB had no
+        # readable document, and search_skill_kb was silently absent.
+        notice = '本技能没有可读取的绑定参考资料'
+        _, requests, _, _ = self.exercise(ledger=False, success=True, kb_absent=True)
+        system = requests[0][0][0]['content']
+        self.assertIn(notice, system)
+        self.assertIn('写需人工', system)
+        _, requests, _, _ = self.exercise(ledger=False, success=True)
+        self.assertNotIn(notice, requests[0][0][0]['content'])
