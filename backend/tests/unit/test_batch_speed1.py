@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 import httpx
 
-from app.core.execution_settings import batch_concurrency, stream_content_idle_seconds
+from app.core.execution_settings import batch_concurrency, stream_content_idle_seconds, stream_tool_args_idle_seconds
 from app.llm.content_stream import ContentIdleTimeout, content_lines
 
 
@@ -88,6 +88,16 @@ class BatchSettingsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     stream_content_idle_seconds()
 
+    def test_stream_tool_args_idle_setting(self):
+        with patch.dict('os.environ', {}, clear=True):
+            self.assertEqual(stream_tool_args_idle_seconds(), 120)
+        with patch.dict('os.environ', {'LLM_STREAM_TOOL_ARGS_IDLE_SECONDS': '45'}):
+            self.assertEqual(stream_tool_args_idle_seconds(), 45)
+        for raw in ('0', '-1', 'nan', 'inf', 'bad'):
+            with patch.dict('os.environ', {'LLM_STREAM_TOOL_ARGS_IDLE_SECONDS': raw}):
+                with self.assertRaises(ValueError):
+                    stream_tool_args_idle_seconds()
+
     def test_worker_capacity_uses_same_setting(self):
         # Inspect the assignment without importing/starting an ARQ worker.
         import ast
@@ -120,9 +130,9 @@ class BatchSettingsTests(unittest.TestCase):
 
 
 class ContentStreamTests(unittest.TestCase):
-    def read(self, response, idle=.05):
+    def read(self, response, idle=.05, tool_idle=None):
         metrics = {}
-        with closing(content_lines(response, idle_seconds=idle,
+        with closing(content_lines(response, idle_seconds=idle, tool_idle_seconds=tool_idle,
                                    started=time.monotonic(), metrics=metrics)) as lines:
             result = list(lines)
         return result, metrics
@@ -160,6 +170,34 @@ class ContentStreamTests(unittest.TestCase):
             {'tool_calls': [{'function': {'arguments': '}'}}]},
         )])
         self.assertEqual(len(self.read(response)[0]), 5)
+
+    def test_held_tool_arguments_wait_for_the_tool_limit(self):
+        # Observed provider behaviour: reasoning streams, the call name arrives,
+        # then the whole argument string comes after a long silent gap.
+        response = FakeResponse([
+            (0, event({'reasoning_content': 'thinking'})),
+            (.01, event({'tool_calls': [{'id': 'call', 'function': {'name': 'submit'}}]})),
+            (.15, event({'tool_calls': [{'function': {'arguments': '{"items": []}'}}]})),
+            (0, 'data: [DONE]'),
+        ])
+        lines, metrics = self.read(response, idle=.05, tool_idle=.5)
+        self.assertEqual(len(lines), 4)
+        self.assertGreaterEqual(metrics['max_content_gap_ms'], 140)
+
+    def test_tool_limit_still_cuts_a_stalled_call(self):
+        response = FakeResponse([(0, event({'tool_calls': [{'id': 'call', 'function': {'name': 'submit'}}]}))],
+                                stall=True)
+        started = time.monotonic()
+        with self.assertRaises(ContentIdleTimeout):
+            self.read(response, idle=.05, tool_idle=.2)
+        self.assertGreaterEqual(time.monotonic() - started, .19)
+        self.assertTrue(response.closed.is_set())
+
+    def test_text_gap_keeps_the_short_limit_before_any_tool_call(self):
+        response = FakeResponse([(0, event({'reasoning_content': 'thinking'})),
+                                 (.15, event({'tool_calls': [{'id': 'call', 'function': {'name': 'submit'}}]}))])
+        with self.assertRaises(ContentIdleTimeout):
+            self.read(response, idle=.05, tool_idle=.5)
 
     def test_no_first_content_also_times_out(self):
         response = FakeResponse([(.01, ': ping')] * 10)

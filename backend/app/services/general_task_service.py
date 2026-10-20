@@ -4775,10 +4775,11 @@ def _call_llm_with_tools(
             attempts = 1
     material_budget = ACTIVE.get() if patient_record_run_id else None
     request_timeout = max(settings.llm_timeout_seconds, 360) if patient_record_run_id else settings.llm_timeout_seconds
-    from app.core.execution_settings import stream_content_idle_seconds
+    from app.core.execution_settings import stream_content_idle_seconds, stream_tool_args_idle_seconds
     from app.llm.content_stream import content_lines, ContentIdleTimeout
     from contextlib import closing
     idle_seconds = stream_content_idle_seconds() if payload.get('stream') else None
+    tool_idle_seconds = stream_tool_args_idle_seconds() if payload.get('stream') else None
     reuse_input_reservation = False
     with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
         for attempt in range(attempts):
@@ -4807,7 +4808,7 @@ def _call_llm_with_tools(
             if idle_seconds is not None:
                 timeout = request_options.get('timeout', httpx.Timeout(request_timeout, connect=10.0))
                 request_options['timeout'] = httpx.Timeout(
-                    connect=timeout.connect, read=min(timeout.read, idle_seconds),
+                    connect=timeout.connect, read=min(timeout.read, max(idle_seconds, tool_idle_seconds)),
                     write=timeout.write, pool=timeout.pool)
             attempt_params = dict(generation_params)
             stream_metrics = {}
@@ -4831,6 +4832,7 @@ def _call_llm_with_tools(
                 try:
                     if payload.get("stream"):
                         with closing(content_lines(resp, idle_seconds=idle_seconds,
+                                                   tool_idle_seconds=tool_idle_seconds,
                                                    started=started, metrics=stream_metrics)) as lines:
                             parsed_response = _parse_stream_tool_response(
                                 lines, strip_think=settings.llm_reasoning_split,
