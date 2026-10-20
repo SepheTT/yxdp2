@@ -201,23 +201,27 @@ class SupplementPG(unittest.TestCase):
             self.assertIn('冲突待人工核对',result['output'])
 
     def test_pdf_pages_and_unparsed_gap_and_row_cell_paging(self):
-        # Rewriting the page invalidates its published facts; this test only reads source material.
-        self.version['skill_config_json']=json.dumps(dict(
-            record_reading_contract='skill_loop_v1',
-            material_plan=dict(schema_version='material_plan_v1',ledger_mode='not_applicable',
-                blocks=[dict(key='original',block='record.original_pages',version=1,params={})])))
+        # Prepare a separate supplement; the main record's directory and facts stay current.
+        import fitz
+        with fitz.open() as document:
+            document.new_page().insert_text((72,72),'weight: 60 kg')
+            uploaded=self.upload(payload=document.tobytes())
+        self.assertEqual(uploaded.status_code,200)
+        supplement_version=uploaded.json()['data']['version_id']
         with self.connection() as conn:
-            fid=conn.execute('SELECT file_id FROM encounter_versions WHERE version_id=%s',(self.vid,)).fetchone()['file_id']
-            page=conn.execute('SELECT p.* FROM document_parse_pages p JOIN encounter_versions v ON v.parse_run_id=p.parse_run_id WHERE v.version_id=%s AND p.page_no=1',(self.vid,)).fetchone()
-            path=Path(page['artifact_path']);path.write_text(json.dumps(dict(page_no=1,blocks=[dict(text='体重60 kg',quality='fixture')],quality_grade='fixture')))
-            conn.execute('UPDATE document_parse_pages SET artifact_sha256=%s WHERE parse_run_id=%s AND page_no=1',(sup.file_hash(path),page['parse_run_id']))
+            fid=conn.execute('SELECT file_id FROM encounter_versions WHERE version_id=%s',(supplement_version,)).fetchone()['file_id']
+            page=conn.execute('SELECT p.* FROM document_parse_pages p JOIN encounter_versions v ON v.parse_run_id=p.parse_run_id WHERE v.version_id=%s AND p.page_no=1',(supplement_version,)).fetchone()
+            path=Path(self.tmp.name)/'supplement-page.json'
+            path.write_text(json.dumps(dict(page_no=1,blocks=[dict(text='体重60 kg',quality='fixture')],quality_grade='fixture')))
+            conn.execute("UPDATE document_parse_pages SET status='success',artifact_path=%s,artifact_sha256=%s WHERE parse_run_id=%s AND page_no=1",(str(path),sup.file_hash(path),page['parse_run_id']))
+            conn.execute("UPDATE document_parse_runs SET parse_status='success' WHERE parse_run_id=%s",(page['parse_run_id'],))
             run=self.launch(conn,False,[dict(file_id=fid,role='patient_data',association_confirmed=True)])
-            self.assertFalse(contexts.facts_required(conn,run))
             context,_,_=contexts.start_run_context(conn,run)
-            # Original-text-only: no facts, and an unfinished directory is tolerated.
-            self.assertIsNone(context['generation_id'])
+            self.assertTrue(context['generation_id'])
+            self.assertTrue(context['structure_id'])
             frozen=sup.frozen_inputs(conn,run)[0];packet=sup.read_page(conn,run,frozen)
             self.assertTrue(packet['items']);self.assertEqual(packet['items'][0]['source']['location']['page_no'],1)
+            self.assertEqual(packet['items'][0]['text'],'体重60 kg')
             self.assertNotIn('upload_document_id',packet['items'][0]['source'])
         table,_=self.file('项目,结果\n体重,60 kg\n肌酐,100 umol/L\n')
         with self.connection() as conn:
