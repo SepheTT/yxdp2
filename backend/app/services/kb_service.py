@@ -1239,6 +1239,12 @@ def _do_repair(conn, *, force: bool = False) -> int:
             "not enqueued here, resume via resume_deferred_ingest()",
             deferred_count,
         )
+    from app.services import document_ingest_request_service as ingest_requests
+
+    settled = ingest_requests.settle_unfinished_parse_runs(conn)
+    conn.commit()
+    if settled:
+        logger.info("KB repair: marked %d unfinished parse run(s) of ended requests failed", settled)
     recoverable = _recover_expired_ingest_requests(conn, limit=max_repair)
     if recoverable:
         logger.info("KB repair: re-delivered %d ingest request(s) with expired leases", recoverable)
