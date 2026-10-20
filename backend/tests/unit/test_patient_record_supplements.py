@@ -201,12 +201,21 @@ class SupplementPG(unittest.TestCase):
             self.assertIn('冲突待人工核对',result['output'])
 
     def test_pdf_pages_and_unparsed_gap_and_row_cell_paging(self):
+        # Rewriting the page invalidates its published facts; this test only reads source material.
+        self.version['skill_config_json']=json.dumps(dict(
+            record_reading_contract='skill_loop_v1',
+            material_plan=dict(schema_version='material_plan_v1',ledger_mode='not_applicable',
+                blocks=[dict(key='original',block='record.original_pages',version=1,params={})])))
         with self.connection() as conn:
             fid=conn.execute('SELECT file_id FROM encounter_versions WHERE version_id=%s',(self.vid,)).fetchone()['file_id']
             page=conn.execute('SELECT p.* FROM document_parse_pages p JOIN encounter_versions v ON v.parse_run_id=p.parse_run_id WHERE v.version_id=%s AND p.page_no=1',(self.vid,)).fetchone()
             path=Path(page['artifact_path']);path.write_text(json.dumps(dict(page_no=1,blocks=[dict(text='体重60 kg',quality='fixture')],quality_grade='fixture')))
             conn.execute('UPDATE document_parse_pages SET artifact_sha256=%s WHERE parse_run_id=%s AND page_no=1',(sup.file_hash(path),page['parse_run_id']))
             run=self.launch(conn,False,[dict(file_id=fid,role='patient_data',association_confirmed=True)])
+            self.assertFalse(contexts.facts_required(conn,run))
+            context,_,_=contexts.start_run_context(conn,run)
+            # Original-text-only: no facts, and an unfinished directory is tolerated.
+            self.assertIsNone(context['generation_id'])
             frozen=sup.frozen_inputs(conn,run)[0];packet=sup.read_page(conn,run,frozen)
             self.assertTrue(packet['items']);self.assertEqual(packet['items'][0]['source']['location']['page_no'],1)
             self.assertNotIn('upload_document_id',packet['items'][0]['source'])

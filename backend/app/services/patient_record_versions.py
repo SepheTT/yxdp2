@@ -93,7 +93,7 @@ def processing_view(conn, row):
     from app.services.patient_record_facts_storage import current_for_run
     try:
         has_published = bool(current_for_run(conn, row, run))
-    except (ValueError, OSError):
+    except (ValueError, OSError, KeyError):
         # An unreadable snapshot means "not ready to run", never an unreadable progress page.
         has_published = False
     classification = {**progress['facts'], 'has_published': has_published}

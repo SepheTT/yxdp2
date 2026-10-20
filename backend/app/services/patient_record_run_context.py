@@ -78,15 +78,19 @@ def bind_run(conn, run_id, encounter_id, version_id):
             raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE}) from exc
         raise
     generation=facts.current_for_run(conn,version,run)
-    if not generation and facts_required(conn,run_id):
+    needs_facts=facts_required(conn,run_id)
+    if not generation and needs_facts:
         raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE})
     try:
         directory=structures.directory(conn,version,run)
     except (ValueError,OSError) as exc:
-        raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE}) from exc
+        if needs_facts:
+            raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE}) from exc
+        # An original-text-only run never reads the directory; keep the old tolerance.
+        directory={'items':[],'total':0,'document_structure':{'status':'failed'}}
     structure_id=(generation['structure_id'] if generation else directory.get('structure_id') or
                   next((d['document_id'].split(':')[0] for d in directory['items']),None))
-    if (directory.get('document_structure',{}).get('status')!='complete'
+    if needs_facts and (directory.get('document_structure',{}).get('status')!='complete'
             or not structure_id
             or directory.get('structure_id',structure_id)!=structure_id
             or any(not d['document_id'].startswith(structure_id+':') for d in directory['items'])):
