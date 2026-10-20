@@ -47,6 +47,16 @@ class DescribeTests(unittest.TestCase):
             self.assertEqual(call.kwargs['resolved'], 'route')
         return result, contexts
 
+    def test_walkthrough_excerpt_exact_quotes_locate_but_rewrites_do_not(self):
+        # Only the excerpt supplied in the bug report, not the unavailable full input or historical model output.
+        raw = '每次选一份住院病历，帮我检查质子泵抑制剂（PPI）的使用：只列有问题的地方和病历原文位置。'
+        result, _ = self.run_describe(raw, [reply(processing='encounter',
+            input=['每次选一份住院病历'], checks=['帮我检查质子泵抑制剂(PPI)的使用'],
+            output=['只列有问题的地方和病历原文位置'])])
+        self.assertFalse(result['fallback'])
+        rewritten, _ = self.run_describe(raw, [reply(checks=['审查抑酸药合理性'])])
+        self.assertEqual(rewritten['fallback_reason'], 'quote_unlocated')
+
     def test_sections_are_verbatim_spans_in_source_order(self):
         result, contexts = self.run_describe(RAW, [reply(
             purpose=['每天处理一份出院小结'], checks=['逐条看诊断和用药是否对得上'],

@@ -3526,12 +3526,22 @@ def match_workflow_v2_proof_runs(
         """,
         (skill_id, version_id),
     )
+    from app.services.batch_check_service import fixed_batch_child
+    fixed_batch = fixed_batch_child(conn, workflow_definition) is not None
     matched_runs: list[str] = []
     matched_details: list[dict[str, Any]] = []
     covered_write_nodes: set[str] = set()
     covered_write_skills: set[str] = set()
     for row in rows:
-        if str(row.get("user_id") or "") not in allowed_users:
+        actor_id = str(row.get("user_id") or "")
+        if fixed_batch:
+            # Fixed compositions can only be trialled/published by administrators,
+            # including when the platform generated the draft for a member.
+            actor = fetch_one(conn, 'SELECT role,is_active,access_profile FROM users WHERE user_id=%s', (actor_id,))
+            if (not actor or actor.get('role') != 'admin' or actor.get('is_active') is not True
+                    or actor.get('access_profile') == 'chat_first'):
+                continue
+        elif actor_id not in allowed_users:
             continue
         snapshot = loads_json(row.get("skill_version_snapshot_json"), {}) or {}
         proof = snapshot.get("workflow_v2_proof") if isinstance(snapshot, dict) else None

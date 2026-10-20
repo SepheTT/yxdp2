@@ -15,3 +15,73 @@ codes:
     severity: error
     message_zh: "完成契约缺少可用的宿主校验器：{detail}"
     fix_hint_zh: "改用已有确定性宿主校验器的交付格式，或先接通该结构化族的 validator receipt，再重新发布。"
+
+  encounter_trial_version_required:
+    severity: error
+    message_zh: "请先保存一个病历能力版本，再试跑并请管理员核对。"
+    fix_hint_zh: "请先保存一个病历能力版本，再试跑并请管理员核对。"
+
+  encounter_trial_run_required:
+    severity: error
+    message_zh: "尚未完成可用于发布的病历试跑核对；请先试跑，再等待管理员核对批准。"
+    fix_hint_zh: "尚未完成可用于发布的病历试跑核对；请先试跑，再等待管理员核对批准。"
+
+  encounter_trial_exact_version_required:
+    severity: error
+    message_zh: "试跑与当前保存版本不一致，请对当前版本重新试跑并核对。"
+    fix_hint_zh: "试跑与当前保存版本不一致，请对当前版本重新试跑并核对。"
+
+  encounter_trial_version_changed:
+    severity: error
+    message_zh: "试跑后内容已修改，请重新试跑并请管理员重新批准。"
+    fix_hint_zh: "试跑后内容已修改，请重新试跑并请管理员重新批准。"
+
+  encounter_trial_bundle_unavailable:
+    severity: error
+    message_zh: "当前版本的附件无法读取，请恢复附件后重新试跑。"
+    fix_hint_zh: "当前版本的附件无法读取，请恢复附件后重新试跑。"
+
+  encounter_trial_real_model_required:
+    severity: error
+    message_zh: "病历发布需要真实模型的成功试跑记录，请重新试跑。"
+    fix_hint_zh: "病历发布需要真实模型的成功试跑记录，请重新试跑。"
+
+  encounter_trial_active_record_required:
+    severity: error
+    message_zh: "试跑使用的病历版本已不可用，请选择有效病历重新试跑。"
+    fix_hint_zh: "试跑使用的病历版本已不可用，请选择有效病历重新试跑。"
+
+  encounter_trial_analysis_not_completed:
+    severity: error
+    message_zh: "病历试跑未完成分析，请查看未完成项并重新试跑。"
+    fix_hint_zh: "病历试跑未完成分析，请查看未完成项并重新试跑。"
+
+  encounter_trial_report_gate_required:
+    severity: error
+    message_zh: "病历试跑的报告、出处或覆盖检查未通过，请核对结果并重新试跑。"
+    fix_hint_zh: "病历试跑的报告、出处或覆盖检查未通过，请核对结果并重新试跑。"
+
+  encounter_trial_fact_check_required:
+    severity: error
+    message_zh: "等待管理员核对病历事实与出处并批准用于发布。"
+    fix_hint_zh: "等待管理员核对病历事实与出处并批准用于发布。"
+
+  encounter_trial_approval_invalid:
+    severity: error
+    message_zh: "批准已失效，请管理员重新核对并批准；内容有改动时须先重新试跑。"
+    fix_hint_zh: "批准已失效，请管理员重新核对并批准；内容有改动时须先重新试跑。"
+
+  encounter_trial_approval_audit_required:
+    severity: error
+    message_zh: "缺少有效的管理员批准记录，请管理员重新核对批准。"
+    fix_hint_zh: "缺少有效的管理员批准记录，请管理员重新核对批准。"
+
+  encounter_trial_admin_approval_required:
+    severity: error
+    message_zh: "只有管理员可以核对批准病历试跑，请联系管理员。"
+    fix_hint_zh: "只有管理员可以核对批准病历试跑，请联系管理员。"
+
+  encounter_trial_note_invalid:
+    severity: error
+    message_zh: "批准说明最多填写2000字，请修改后重试。"
+    fix_hint_zh: "批准说明最多填写2000字，请修改后重试。"

@@ -133,7 +133,7 @@ const { default: SkillRunEntryPage } = require("../../app/skills/[skillId]/run/p
 const { RecordRunEntry, RecordRunResults } = require("../patient-records/RecordRunSection");
 const { RunResultRenderer } = require("./RunResultRenderer");
 const { render, screen, fireEvent, waitFor, cleanup } = require("@testing-library/react");
-const base = { skill_id: "skill_1", skill_code: "fixture", skill_category: "general", skill_name: "用药点评", skill_scope: "general", execution_profile: "general_flexible", runtime_mode: "deep_agent", selected_version_id: "sv1", selected_version_label: "v0.3", can_run: true, is_owner: true, preferred_entry_shell: "case_workspace", skill_config_json: {}, output_schema_json: {}, input_schema: { fields: [{ key: "record", label: "一次就诊", type: "encounter", required: true }, { key: "focus", label: "关注范围", type: "text" }] } } as RunConfig;
+const base = { skill_id: "skill_1", skill_code: "fixture", skill_category: "general", skill_name: "用药点评", skill_scope: "general", execution_profile: "general_flexible", runtime_mode: "deep_agent", selected_version_id: "sv1", selected_version_label: "v0.3", can_run: true, is_owner: true, preferred_entry_shell: "chat", skill_config_json: {}, output_schema_json: {}, input_schema: { fields: [{ key: "record", label: "一次就诊", type: "encounter", required: true }, { key: "focus", label: "关注范围", type: "text" }] } } as RunConfig;
 
 async function submit() {
   fireEvent.change(screen.getByLabelText("关注范围"), { target: { value: "关注用药" } });
@@ -166,6 +166,8 @@ async function run() {
   render(React.createElement(SkillRunEntryPage, { params: { skillId: "skill_1" } }));
   await waitFor(() => assert.equal((screen.getByLabelText("病历版本") as HTMLSelectElement).value, "v1"));
   assert.ok((screen.getByLabelText("病历版本") as HTMLSelectElement).disabled);
+  assert.equal(!!screen.queryByText("当前能力更适合通过对话入口使用。"), false);
+  assert.equal(!!screen.queryByRole("link", {name:"打开对话入口"}), false);
   assert.deepEqual(calls.find((c) => c.name === "run-config")!.args, ["skill_1", "sv1"]);
   await addSupplement();
   const primary = await submit();

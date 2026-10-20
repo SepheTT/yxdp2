@@ -92,28 +92,20 @@ def runtime_capability_catalog(conn=Depends(get_db), current_user: CurrentUser =
 @router.get("/{skill_id}/versions/{version_id}/encounter-trial-readiness")
 def encounter_trial_readiness(skill_id: str, version_id: str, run_id: Optional[str] = None,
         conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
-    from app.services.patient_record_publish_service import (
-        trial_proof, encounter_publish_readiness, has_encounter_input, APPROVAL_KEY,
-    )
+    from app.services.patient_record_publish_service import encounter_trial_readiness as readiness, has_encounter_input
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id=%s", (skill_id,))
     if not skill or check_skill_edit(skill, current_user):
         raise HTTPException(404, "Skill not found")
     version = fetch_one(conn, "SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s", (skill_id, version_id))
     if not version or not has_encounter_input(version):
-        raise HTTPException(404, "encounter_trial_version_required")
-    if not run_id:
-        latest = fetch_one(conn, """SELECT run_id FROM general_runs WHERE skill_id=%s AND skill_version_id=%s
-            AND run_purpose='studio_eval' ORDER BY created_at DESC,run_id DESC LIMIT 1""", (skill_id, version_id))
-        run_id = (latest or {}).get('run_id')
-    reason = None
-    try:
-        trial_proof(conn, skill_id, version_id, run_id)
-    except ValueError as exc:
-        reason = str(exc)
-    return ok({'run_id': run_id, 'trial_valid': reason is None, 'reason': reason,
-        'can_approve': current_user.role == 'admin',
-        'approved': encounter_publish_readiness(conn, skill_id, version_id, version) is None,
-        'approval': (loads_json(version.get('authoring_meta_json'), {}) or {}).get(APPROVAL_KEY)})
+        raise HTTPException(404, readiness_http_detail_for_publish_gate_error(ValueError('encounter_trial_version_required')))
+    return ok(readiness(conn, skill_id=skill_id, version_id=version_id, version=version, role=current_user.role, run_id=run_id))
+
+
+@router.get("/encounter-trials/pending")
+def pending_encounter_trial_list(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
+    from app.services.patient_record_publish_service import pending_encounter_trials
+    return ok({'items': pending_encounter_trials(conn)})
 
 
 class _EncounterTrialApprovalRequest(_BaseModel):
@@ -130,9 +122,9 @@ def encounter_trial_approval(skill_id: str, version_id: str, payload: _Encounter
         return ok(approve_encounter_trial(conn, skill_id=skill_id, version_id=version_id,
             run_id=payload.run_id, user_id=current_user.user_id, note=payload.note))
     except PermissionError as exc:
-        raise HTTPException(403, str(exc)) from exc
+        raise HTTPException(403, readiness_http_detail_for_publish_gate_error(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, readiness_http_detail_for_publish_gate_error(exc) or str(exc)) from exc
 
 
 class _RemotePackageImportRequest(_BaseModel):
@@ -3333,7 +3325,9 @@ def save_and_publish_version(
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
-    return ok({"version_id": version_id, "warnings": warnings})
+    conn.commit()
+    batch = _try_record_batch_draft(conn, skill_id=skill_id, version_id=version_id)
+    return ok({"version_id": version_id, "warnings": warnings, **batch})
 
 
 @router.post("/{skill_id}/compile")
@@ -3387,7 +3381,60 @@ def publish_skill_version(
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
-    return ok({"skill_id": skill_id, "version_id": payload.version_id, "status": "published", "warnings": warnings})
+    # The workflow compiler must resolve a durably published single capability.
+    # Draft generation must never undo this publication.
+    conn.commit()
+    batch = _try_record_batch_draft(conn, skill_id=skill_id, version_id=payload.version_id)
+    return ok({"skill_id": skill_id, "version_id": payload.version_id, "status": "published", "warnings": warnings,
+        **batch})
+
+
+def _try_record_batch_draft(conn, *, skill_id: str, version_id: str) -> dict:
+    try:
+        from app.services.authoring_record_batch_service import materialize_record_batch_after_publish
+        from app.services.patient_record_publish_service import has_encounter_input
+
+        with conn.transaction():
+            version = fetch_one(conn, 'SELECT input_schema_json,is_published FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                                (skill_id, version_id))
+            if not version or not version['is_published'] or not has_encounter_input(version):
+                return {}
+            entry = materialize_record_batch_after_publish(conn, skill_id=skill_id, version_id=version_id)
+            if entry:
+                return {'record_batch_entry': entry}
+            reason = '该版本不满足批量草稿生成条件'
+    except Exception as exc:
+        # Never expose arbitrary DB/configuration exception text to the client,
+        # but keep the cause in the server log.
+        logger.exception('record batch draft generation failed for %s/%s', skill_id, version_id)
+        reason = '生成服务暂时不可用'
+        if isinstance(exc, ValueError):
+            codes = {code.strip() for code in str(exc).split(';')}
+            if codes & {'workflow_input_unavailable:list<encounter>', 'trial_admin_dev_required',
+                        'material_blocks_trial_admin_required', 'material_template_trial_admin_required'}:
+                reason = '病历批量输入尚在验收中，验收通过后可生成批量草稿'
+            elif 'workflow_dependency_unresolved' in str(exc):
+                reason = '暂时无法解析已发布的单份能力依赖'
+            elif str(exc) == 'record_batch_owner_required':
+                reason = '单份能力尚未设置所有者'
+    return {'record_batch_entry': None,
+            'record_batch_message': f'批量草稿暂未生成：{reason}，可在能力详情点「生成批量草稿」重试'}
+
+
+@router.post("/{skill_id}/versions/{version_id}/record-batch-draft")
+def create_record_batch_draft(skill_id: str, version_id: str, conn=Depends(get_db),
+        current_user: CurrentUser = Depends(require_role("member"))):
+    from app.services.patient_record_publish_service import has_encounter_input
+
+    _require_skill_authoring_access(conn, skill_id, current_user)
+    version = fetch_one(conn, 'SELECT input_schema_json,is_published FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                        (skill_id, version_id))
+    if not version:
+        raise HTTPException(404, '找不到能力版本')
+    if not version['is_published'] or not has_encounter_input(version):
+        raise HTTPException(422, '只能为已发布的病历能力生成批量草稿')
+    conn.commit()
+    return ok(_try_record_batch_draft(conn, skill_id=skill_id, version_id=version_id))
 
 
 class _ApproveNextPublishRequest(_BaseModel):

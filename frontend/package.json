@@ -41,7 +41,8 @@
     "test:retire2-integrate": "node --import tsx src/lib/external-facade.test.ts",
     "test:retired-chart-qc": "node --import tsx src/components/skill-run/SkillRunDetailPage.summary.dom.test.tsx && node --import tsx src/components/skill-run/UnifiedSkillRunPage.workflowV2.dom.test.tsx && node --import tsx src/components/skill-run/UnifiedSkillRunPage.result-surface.test.ts",
     "test:content-release": "node --import tsx --test --test-reporter=tap src/components/content-release/ContentReleasePage.dom.test.tsx src/components/content-release/ContentRetireReplace.dom.test.tsx",
-    "test:document-sections": "node --import tsx --test src/components/skill-run/DocumentSectionResult.test.tsx"
+    "test:document-sections": "node --import tsx --test src/components/skill-run/DocumentSectionResult.test.tsx",
+    "test:record-skill-path": "node --import tsx --test src/components/skills/EncounterTrialReview.dom.test.tsx src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx src/components/patient-records/PatientRecordUploadPage.dom.test.tsx src/lib/patient-records.test.ts src/components/skills/SkillDetailPage.dom.test.tsx src/components/skill-run/PatientRecordRun.dom.test.tsx"
   },
   "dependencies": {
     "@ai-sdk/react": "^1.2.12",

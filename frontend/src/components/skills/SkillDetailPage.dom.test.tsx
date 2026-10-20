@@ -33,6 +33,7 @@ let trialVersion = "v1";
 let failure: Error | null = null;
 let redirects: string[] = [];
 let editorOverride: any = null;
+let batchRetryFailure = false;
 const router = { replace: (href: string) => redirects.push(href) };
 mock("next/link", { __esModule: true, default: React.forwardRef(({ href, children, ...rest }: any, ref: any) => <a href={href} ref={ref} {...rest}>{children}</a>) });
 mock("next/navigation", { useParams: () => ({ skillId: "s" }), useSearchParams: () => params, useRouter: () => router });
@@ -47,6 +48,10 @@ const resource = (id: string) => ({ skill_id: "s", version: { skill_version_id: 
 ] }] });
 const runs = (query: any) => ({ items: [{ run_id: "r-" + query.skill_version_id + "-" + query.page, display_title: "正式-" + query.skill_version_id + "-" + query.page, status: query.page === 1 ? "success" : "failed", created_at: "2026-10-09", case_name: "运行" }], total: 11, page: query.page, page_size: 10 });
 mock("@/lib/api", { ...original,
+  getEncounterTrialReadiness: async () => ({ trial_valid: true, approved: true, can_approve: false }),
+  createRecordBatchDraft: async (...args: any[]) => { calls.push(['batch-retry', ...args]); return batchRetryFailure
+    ? {record_batch_entry:null,record_batch_message:'批量草稿暂未生成：生成服务暂时不可用，可在能力详情点「生成批量草稿」重试'}
+    : {record_batch_entry:{skill_id:'batch',version_id:'bv1',editor_url:'/skill-studio/flow/batch?version_id=bv1'}}; },
   getFeatureFlagsResult: async () => ({ flags: { skill_studio: enabled } }),
   getSkillDetail: async () => { if (failure) throw failure; return detail; },
   getCapabilityEditor: async (_s: string, v: string) => editorOverride || {
@@ -72,6 +77,7 @@ const { SkillDetailPage } = require("./SkillDetailPage");
 const EditEntry = require("@/app/skills/[skillId]/edit/page").default;
 const Studio = require("@/app/(admin)/skill-studio/page").default;
 function reset() {
+  batchRetryFailure = false;
   editorOverride = null;
   params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; fileMetadata = false; trialFailure = false; previewDelay = null; trialVersion = "v1"; failure = null;
   detail = { skill_id: "s", skill_name: "能力名称", skill_category: "prompt", owner_user_id: "owner", domain_engine: "general", execution_profile: "general_flexible", runnable_version_id: "v1" };
@@ -346,13 +352,50 @@ test("real frontend clients serialize both exact resource and run filters", asyn
     await original.listSkillRuns({ skill_id: "s", skill_version_id: "v/2", page: 2, page_size: 10 });
     await original.getCapabilityEditor('s', 'v/2');
     await original.reopenAuthoringForm({ skill_id: 's', version_id: 'v/2', create_request_id: 'request-one' });
+    await original.createRecordBatchDraft('s/1', 'v/2');
     assert.match(requests[0], /\/skills\/s\/resources\?version_id=v%2F2$/);
     const url = new URL(requests[1], "http://localhost");
     assert.equal(url.searchParams.get("skill_id"), "s"); assert.equal(url.searchParams.get("skill_version_id"), "v/2");
     assert.equal(url.searchParams.get("page"), "2");
     assert.match(requests[2], /\/capability-library\/s\/editor\?version_id=v%2F2$/);
     assert.match(requests[3], /\/general-authoring\/forms\/reopen$/);
+    assert.match(requests[4], /\/skills\/s%2F1\/versions\/v%2F2\/record-batch-draft$/);
   } finally { globalThis.fetch = async () => { throw new Error("Unexpected live fetch"); }; }
+});
+
+test('published record detail retries without republishing and displays the existing draft link', async () => {
+  reset(); role = 'member'; batchRetryFailure = true;
+  versions[0].input_schema = {fields:[{key:'record',type:'encounter'}]};
+  await mount();
+  fireEvent.click(screen.getByRole('button', {name:'生成批量草稿'})); await act(async () => {});
+  assert.ok(screen.getByText(/批量草稿暂未生成：生成服务暂时不可用/));
+  batchRetryFailure = false;
+  fireEvent.click(screen.getByRole('button', {name:'生成批量草稿'})); await act(async () => {});
+  assert.deepEqual(calls.filter(c => c[0] === 'batch-retry'), [['batch-retry','s','v1'],['batch-retry','s','v1']]);
+  assert.equal(screen.getByRole('link', {name:'打开逐份病历检查草稿'}).getAttribute('href'), '/skill-studio/flow/batch?version_id=bv1');
+  select('v2'); await act(async () => {});
+  assert.equal(screen.queryByRole('button', {name:'生成批量草稿'}), null);
+  assert.equal(screen.queryByRole('link', {name:'打开逐份病历检查草稿'}), null);
+  cleanup(); reset();
+  versions[0].input_schema = {fields:[{key:'record',type:'encounter'}]};
+  versions[0].authoring_meta.record_batch_entry = {skill_id:'existing',version_id:'old',editor_url:'/existing-draft'};
+  await mount();
+  assert.equal(screen.getByRole('link', {name:'打开逐份病历检查草稿'}).getAttribute('href'), '/existing-draft');
+  assert.equal(screen.queryByRole('button', {name:'生成批量草稿'}), null);
+  assert.equal(calls.some(c => c[0] === 'batch-retry'), false);
+});
+
+test('batch generation is limited to owners or admins of published record versions', async () => {
+  for (const variant of ['viewer', 'nonowner', 'draft', 'text', 'readonly']) {
+    cleanup(); reset();
+    versions[0].input_schema = {fields:[{key:'record',type:'encounter'}]};
+    if (variant === 'viewer') role = 'viewer';
+    if (variant === 'nonowner') { role = 'member'; detail.owner_user_id = 'someone-else'; }
+    if (variant === 'draft') { versions[0].is_published = false; params.set('version_id','v1'); }
+    if (variant === 'text') versions[0].input_schema = {fields:[{key:'input',type:'text'}]};
+    await act(async () => { render(<SkillDetailPage readOnly={variant === 'readonly'} />); });
+    assert.equal(screen.queryByRole('button', {name:'生成批量草稿'}), null);
+  }
 });
 
 test('workflow detail uses fixed display, exact trial and unchanged exact formal history', async () => {

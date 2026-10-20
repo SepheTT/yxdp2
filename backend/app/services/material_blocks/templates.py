@@ -102,9 +102,14 @@ def assert_template_selection(config, *, privileged):
     if config.get('material_plan') is not None and config.get('template') is None and not privileged:
         raise ValueError('material_blocks_trial_admin_required')
     if config.get('template') is not None:
-        resolve_template(config['template'])
-        if CHECK_ONE_RECORD_STATUS != 'accepted' and not privileged:
-            raise ValueError('material_template_trial_admin_required')
+        template = resolve_template(config['template'])
+        if not privileged:
+            from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+            catalog = build_runtime_capability_catalog(role='member', include_resources=False)
+            if not any(t.get('catalog_entry_ref') == dict(id='template.' + template.id,
+                    version=template.version, variant=template.variant) and t.get('selectable')
+                    for t in catalog['templates']):
+                raise ValueError('material_template_trial_admin_required')
 
 
 def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', authoring=False, new_version=False):

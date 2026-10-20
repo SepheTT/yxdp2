@@ -248,8 +248,11 @@ export function buildIdentityValues(
   const selected = Object.entries(selection).flatMap(([field, id]) => {
     const candidate = candidates.find((item) => item.candidate_id === id && item.field === field);
     if (!candidate) return [];
-    const value = (edits[field] ?? candidate.value).trim();
-    return value ? [{ field: candidate.field, value, candidate_id: candidate.candidate_id }] : [];
+    // Keep the recognized bytes when unchanged. The confirmation API compares
+    // against the original candidate, including OCR whitespace.
+    const edit = edits[field];
+    const value = edit === undefined || edit.trim() === candidate.value.trim() ? candidate.value : edit.trim();
+    return value.trim() ? [{ field: candidate.field, value, candidate_id: candidate.candidate_id }] : [];
   });
   return [
     ...selected,
@@ -266,7 +269,7 @@ export function needsModificationBasis(
   return values.some(
     (value) =>
       !value.candidate_id ||
-      candidates.find((candidate) => candidate.candidate_id === value.candidate_id)?.value !==
+      candidates.find((candidate) => candidate.candidate_id === value.candidate_id && candidate.field === value.field)?.value !==
         value.value,
   );
 }

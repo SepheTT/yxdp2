@@ -11,9 +11,14 @@ export function ExternalOperationSource({ form, disabled, onChange }: {
 }) {
   const [operations, setOperations] = useState<SkillBriefOptions["operations"] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [recordNote, setRecordNote] = useState("");
   useEffect(() => {
     let cancelled = false;
-    void getSkillBriefOptions().then(options => { if (!cancelled) setOperations(options.operations); })
+    void getSkillBriefOptions().then(options => { if (!cancelled) {
+      setOperations(options.operations);
+      const record = options.objects?.find(item => item.id === "single");
+      setRecordNote(record && !record.available ? record.note : "");
+    } })
       .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
   }, []);
@@ -24,6 +29,7 @@ export function ExternalOperationSource({ form, disabled, onChange }: {
     if (op) onChange({ connection_id: op.connection_id, operation_id: op.operation_id });
   }
   return <div className="space-y-3">
+    {form.processing === "encounter" && recordNote && <p role="status" className="text-sm">{recordNote}</p>}
     <p id="form-source-label" className="text-sm font-medium">资料从哪来</p>
     <div role="group" aria-labelledby="form-source-label" className="flex flex-wrap gap-2">
       <Button variant="outline" disabled={disabled} aria-pressed={!form.operation} onClick={() => onChange(undefined)}>{providedLabel}</Button>
