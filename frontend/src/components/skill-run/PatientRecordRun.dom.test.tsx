@@ -126,8 +126,8 @@ require.cache[headerPath] = {
 } as never;
 
 
-const encounter = { encounter_id: "e1", uploaded_by: "u1", hospital: "测试医院", identifier_summary: [], version_count: 2, active_version_count: 2, default_readable_version_id: "v2" };
-const versions = [1, 2].map((n) => ({ version_id: `v${n}`, encounter_id: "e1", upload_sequence: n, status: "active", created_at: "2026-10-01" }));
+const encounter = { encounter_id: "e1", uploaded_by: "u1", hospital: "测试医院", identifier_summary: [], version_count: 2, active_version_count: 2, default_readable_version_id: "v2", default_run_ready: true };
+const versions = [1, 2].map((n) => ({ version_id: `v${n}`, encounter_id: "e1", upload_sequence: n, status: "active", processing: { classification: { status: "published", has_published: true } }, created_at: "2026-10-01" }));
 const { UnifiedSkillRunPage } = require("./UnifiedSkillRunPage");
 const { default: SkillRunEntryPage } = require("../../app/skills/[skillId]/run/page");
 const { RecordRunEntry, RecordRunResults } = require("../patient-records/RecordRunSection");
@@ -152,6 +152,25 @@ async function addSupplement() {
 }
 
 async function run() {
+  runConfig = base;
+  const readyProjection = versions[0].processing;
+  versions[0].processing = { classification: { status: "pending", has_published: false } };
+  render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1", fixedEncounter: {encounter_id:"e1",version_id:"v1"} }));
+  await waitFor(() => assert.ok(screen.getByText("病历分类信息还在整理，完成后再运行")));
+  assert.equal((screen.getByRole("button", { name: "创建运行" }) as HTMLButtonElement).disabled, true);
+  fireEvent.click(screen.getByRole("button", { name: "创建运行" }));
+  assert.equal(calls.filter((c) => c.name === "create-run").length, 0);
+  cleanup(); calls.length = 0;
+  // A selectable unready version stays visible while the parent submit is disabled.
+  render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1" }));
+  await waitFor(() => assert.ok(screen.getByLabelText("选择一次就诊")));
+  fireEvent.change(screen.getByLabelText("选择一次就诊"), {target:{value:"e1"}});
+  await waitFor(() => assert.ok(screen.getByRole("option", {name:/^第 1 版/})));
+  fireEvent.change(screen.getByLabelText("病历版本"), {target:{value:"v1"}});
+  assert.ok(screen.getByText("病历分类信息还在整理，完成后再运行"));
+  assert.equal((screen.getByRole("button", {name:"创建运行"}) as HTMLButtonElement).disabled, true);
+  cleanup(); calls.length = 0;
+  versions[0].processing = readyProjection;
   runConfig = base;
   render(React.createElement(RecordRunEntry, { encounterId: "e1", versionId: "v1", disabled: false }));
   fireEvent.click(screen.getByRole("button", { name: "运行能力" }));

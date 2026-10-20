@@ -9,8 +9,8 @@ import { patientRecordError } from "@/lib/patient-records";
 import { recordReportStatus } from "@/lib/patient-record-report";
 import { getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
 
-export function RecordRunEntry({ encounterId, versionId, disabled }: {
-  encounterId: string; versionId: string; disabled: boolean;
+export function RecordRunEntry({ encounterId, versionId, disabled, unavailableReason }: {
+  encounterId: string; versionId: string; disabled: boolean; unavailableReason?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -29,7 +29,8 @@ export function RecordRunEntry({ encounterId, versionId, disabled }: {
     return () => { live = false; };
   }, [open]);
   return <div className="space-y-2">
-    <Button variant="outline" disabled={disabled} onClick={() => setOpen((value) => !value)}>运行能力</Button>
+    <Button variant="outline" disabled={disabled || Boolean(unavailableReason)} onClick={() => setOpen((value) => !value)}>运行能力</Button>
+    {unavailableReason ? <p role="status" className="text-sm">{unavailableReason}</p> : null}
     {open ? <div className="space-y-2 rounded-md border border-border bg-card p-3">
       <p className="text-sm">病历输入已固定为当前页面版本。</p>
       <select aria-label="选择病历能力" className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
@@ -39,7 +40,7 @@ export function RecordRunEntry({ encounterId, versionId, disabled }: {
           {skill.skill_name} · {skill.runnable_version_label}
         </option>)}
       </select>
-      <Button disabled={loading || !selection} onClick={() => {
+      <Button disabled={disabled || Boolean(unavailableReason) || loading || !selection} onClick={() => {
         const skill = skills.find((item) => item.skill_id === selection);
         if (!skill?.runnable_version_id) return;
         const query = new URLSearchParams({ skill_version_id: skill.runnable_version_id,

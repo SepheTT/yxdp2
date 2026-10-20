@@ -480,6 +480,7 @@ export function UnifiedSkillRunPage({
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [supplementaryBusy, setSupplementaryBusy] = useState(false);
   const [supplementaryFiles, setSupplementaryFiles] = useState<SupplementarySelection[]>([]);
+  const [recordReadiness, setRecordReadiness] = useState<Record<string, boolean>>({});
   const [workflowValues, setWorkflowValues] = useState<WorkflowV2FormValues>({});
   const [workflowResources, setWorkflowResources] = useState<WorkflowV2Resources>({});
   const [workflowFiles, setWorkflowFiles] = useState<WorkflowV2FileSelection>({});
@@ -1972,9 +1973,11 @@ export function UnifiedSkillRunPage({
                         </Label>
                         {field.type === 'encounter' ? <EncounterSelector id={`workflow-input-${field.key}`}
                           value={workflowResources[field.key] as EncounterInput | null || null} fixed={fixedEncounter}
+                          onReadinessChange={(ready) => setRecordReadiness((prev) => prev[field.key] === ready ? prev : ({ ...prev, [field.key]: ready }))}
                           onChange={(value) => setWorkflowResources((prev) => ({ ...prev, [field.key]: value }))} />
                         : field.type === 'list<encounter>' ? <BatchEncounterSelector
                           value={Array.isArray(workflowResources[field.key]) ? workflowResources[field.key] as EncounterInput[] : []}
+                          onReadinessChange={(ready) => setRecordReadiness((prev) => prev[field.key] === ready ? prev : ({ ...prev, [field.key]: ready }))}
                           onChange={(value) => setWorkflowResources((prev) => ({ ...prev, [field.key]: value }))} />
                         : field.type === "boolean" ? (
                           <Select
@@ -2070,6 +2073,7 @@ export function UnifiedSkillRunPage({
                               <EncounterSelector id={field.key}
                                 value={typeof generalInputs[field.key] === "object" ? generalInputs[field.key] as EncounterInput : null}
                                 fixed={fixedEncounter}
+                                onReadinessChange={(ready) => setRecordReadiness((prev) => prev[field.key] === ready ? prev : ({ ...prev, [field.key]: ready }))}
                                 onChange={(value) => updateGeneralInput(field, value || "")} />
                             ) : field.type === "textarea" ? (
                               <Textarea
@@ -2429,7 +2433,9 @@ export function UnifiedSkillRunPage({
                   <Button
                     data-testid="create-run-button"
                     onClick={handleSubmit}
-                    disabled={submitting || Boolean(createRunBlockedMessage)}
+                    disabled={submitting || Boolean(createRunBlockedMessage) ||
+                      [...generalFields, ...workflowFields].some((field) =>
+                        (field.type === 'encounter' || field.type === 'list<encounter>') && recordReadiness[field.key] !== true)}
                   >
                     {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
                     {isWorkflowRun ? "运行流程" : "创建运行"}

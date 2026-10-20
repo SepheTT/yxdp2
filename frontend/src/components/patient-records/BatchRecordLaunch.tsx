@@ -3,9 +3,10 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { ENCOUNTER_BATCH_MAX, listSkills, type SkillItem } from '@/lib/api';
+import { PATIENT_RECORD_FACTS_NOT_READY } from "@/lib/patient-records";
 import type { BatchResource } from '@/components/skill-run/batch-check-types';
 
-export function BatchRecordLaunch({ resources }: { resources: BatchResource[] }) {
+export function BatchRecordLaunch({ resources, disabled = false }: { resources: BatchResource[]; disabled?: boolean }) {
   const router = useRouter();
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [skillId, setSkillId] = useState('');
@@ -19,7 +20,7 @@ export function BatchRecordLaunch({ resources }: { resources: BatchResource[] })
   }, []);
   function launch() {
     const skill = skills.find((s) => s.skill_id === skillId);
-    if (!skill?.runnable_version_id || !resources.length || resources.length > ENCOUNTER_BATCH_MAX) return;
+    if (disabled || !skill?.runnable_version_id || !resources.length || resources.length > ENCOUNTER_BATCH_MAX) return;
     const key = crypto.randomUUID();
     try {
       sessionStorage.setItem(`batch-check-selection:${key}`, JSON.stringify(resources));
@@ -31,7 +32,8 @@ export function BatchRecordLaunch({ resources }: { resources: BatchResource[] })
       <select aria-label="批量检查能力" value={skillId} onChange={(e) => setSkillId(e.target.value)} className="h-10 rounded-md border border-border bg-background px-3">
         <option value="">选择已发布的检查能力</option>
         {skills.map((s) => <option key={s.skill_id} value={s.skill_id}>{s.skill_name} · {s.runnable_version_label}</option>)}
-      </select><Button disabled={!skillId || !resources.length || resources.length > ENCOUNTER_BATCH_MAX} onClick={launch}>批量检查</Button></div>
+      </select><Button disabled={disabled || !skillId || !resources.length || resources.length > ENCOUNTER_BATCH_MAX} onClick={launch}>批量检查</Button></div>
+    {disabled ? <p role="status">{PATIENT_RECORD_FACTS_NOT_READY}</p> : null}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
   </div>;
 }

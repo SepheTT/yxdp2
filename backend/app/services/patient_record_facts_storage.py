@@ -499,6 +499,17 @@ def current(conn,version,run):
         AND parse_run_id=%s AND status='published'""",(version['current_fact_generation_id'],version['version_id'],run['parse_run_id']))
 
 
+def current_for_run(conn, version, run):
+    """Only published facts for the selected version's current completed structure."""
+    generation = current(conn, version, run)
+    if not generation:
+        return None
+    row = structures.current_row(conn, version['version_id'], run['parse_run_id'])
+    if not row or row['status'] != 'complete' or row['structure_id'] != generation['structure_id']:
+        return None
+    return generation
+
+
 def summary(conn,version,run):
     row=current(conn,version,run)
     counts={d:{'count':0,'needs_review':0} for d in DIMENSIONS}

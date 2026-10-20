@@ -19,6 +19,7 @@ export function BatchCheckLauncher({ skillId, versionId, selectionKey, initially
   const { user } = useAuth();
   const [trial, setTrial] = useState(false);
   const [open, setOpen] = useState(initiallyOpen || Boolean(selectionKey));
+  const [recordsReady, setRecordsReady] = useState(false);
   const [resources, setResources] = useState<BatchResource[]>([]);
   const [focus, setFocus] = useState('');
   const [readiness, setReadiness] = useState<{ ready: boolean; reason?: string } | null>(null);
@@ -44,7 +45,7 @@ export function BatchCheckLauncher({ skillId, versionId, selectionKey, initially
     return () => { live = false; };
   }, [open, skillId, versionId, trial]);
   async function submit() {
-    if (!versionId || !readiness?.ready || resources.length === 0 || resources.length > ENCOUNTER_BATCH_MAX) return;
+    if (!recordsReady || !versionId || !readiness?.ready || resources.length === 0 || resources.length > ENCOUNTER_BATCH_MAX) return;
     setBusy(true); setError('');
     try {
       const checked = await prepareRecordInputs(resources);
@@ -67,9 +68,9 @@ export function BatchCheckLauncher({ skillId, versionId, selectionKey, initially
       {readiness && !readiness.ready ? <p role="status">{readiness.reason}</p> : null}
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
       <RecordRefreshNotice results={refreshResults} />
-      <BatchEncounterSelector value={resources} onChange={setResources} />
+      <BatchEncounterSelector value={resources} onChange={(value) => { setRecordsReady(false); setResources(value); }} onReadinessChange={setRecordsReady} />
       <label className="block text-sm">关注范围<Textarea aria-label="批量关注范围" value={focus} maxLength={4000} onChange={(e) => setFocus(e.target.value)} /></label>
-      <Button disabled={busy || !readiness?.ready || resources.length === 0 || resources.length > ENCOUNTER_BATCH_MAX} onClick={() => void submit()}>{busy ? '正在创建…' : '开始批量检查'}</Button>
+      <Button disabled={busy || !recordsReady || !readiness?.ready || resources.length === 0 || resources.length > ENCOUNTER_BATCH_MAX} onClick={() => void submit()}>{busy ? '正在创建…' : '开始批量检查'}</Button>
     </> : null}
   </section>;
 }

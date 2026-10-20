@@ -1,5 +1,10 @@
 import type { PatientRecordEncounter, PatientRecordVersion } from "./api";
 
+export const PATIENT_RECORD_FACTS_NOT_READY = "病历分类信息还在整理，完成后再运行";
+export function patientRecordRunReady(version: PatientRecordVersion | null | undefined): boolean {
+  return version?.status === "active" && version.processing?.classification?.has_published === true;
+}
+
 export type RecordStatus = "active" | "voided";
 export function canWritePatientRecords(
   user: { role: string; access_profile: string } | null | undefined,
@@ -330,6 +335,11 @@ export function patientRecordError(error: unknown): string {
     typeof error === "object" && error !== null && "detail" in error ? String(error.detail) : "";
   if (detail.includes("patient_record_initial_delivery_target_exceeded"))
     return "本次用药条目较多，改为编号索引后仍超出读取容量。请按具体药名或药类拆开提问。";
+  if ((typeof error === "object" && error !== null && "error_code" in error && error.error_code === "PATIENT_RECORD_FACTS_NOT_READY") ||
+      detail.includes("PATIENT_RECORD_FACTS_NOT_READY") ||
+      (typeof error === "object" && error !== null && "detail" in error &&
+       typeof error.detail === "object" && error.detail !== null && "code" in error.detail &&
+       error.detail.code === "PATIENT_RECORD_FACTS_NOT_READY")) return PATIENT_RECORD_FACTS_NOT_READY;
   if (status === 409) return "内容已被更新，请刷新后重试";
   if (status === 403) return "没有权限执行此操作";
   if (status === 404) return "病历或原件未找到，请返回列表刷新";
