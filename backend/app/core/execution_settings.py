@@ -17,11 +17,20 @@ def batch_concurrency():
     return value
 
 
-def stream_content_idle_seconds():
+def _positive_seconds(name, default):
     try:
-        value = float(os.getenv('LLM_STREAM_CONTENT_IDLE_SECONDS', '20'))
+        value = float(os.getenv(name, default))
     except ValueError:
-        raise ValueError('LLM_STREAM_CONTENT_IDLE_SECONDS must be positive and finite') from None
+        raise ValueError(f'{name} must be positive and finite') from None
     if not math.isfinite(value) or value <= 0:
-        raise ValueError('LLM_STREAM_CONTENT_IDLE_SECONDS must be positive and finite')
+        raise ValueError(f'{name} must be positive and finite')
     return value
+
+
+def stream_content_idle_seconds():
+    return _positive_seconds('LLM_STREAM_CONTENT_IDLE_SECONDS', '20')
+
+
+def stream_tool_args_idle_seconds():
+    """Gap allowed after a tool call starts; providers may send its arguments at once."""
+    return _positive_seconds('LLM_STREAM_TOOL_ARGS_IDLE_SECONDS', '120')
