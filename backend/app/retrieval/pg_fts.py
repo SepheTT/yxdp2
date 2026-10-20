@@ -1068,6 +1068,7 @@ def search_retrieval_chunks_fts(
                                 if i not in han_terms and i not in regex_terms]
             substring_query = _substring_superset_query([f"%{t}%" for t in han_terms.values()])
             keyed_scope = content_like_enabled and bool(scope_definitions)
+            small_scope = keyed_scope and len(scope_doc_ids) <= 32
             scope_cte = (
                 "scope_keys AS MATERIALIZED (" + " UNION ".join(scope_definitions) + "),"
                 if keyed_scope else ""
@@ -1165,7 +1166,7 @@ def search_retrieval_chunks_fts(
             # remains free to choose btree or bitmap reads by actual row costs.
             # Exact version/lifecycle membership remains on candidate_rows.
             scan_doc_filter = (" AND c.doc_id IN (SELECT doc_id FROM scope_keys)"
-                               if keyed_scope and len(scope_doc_ids) <= 32 else "")
+                               if small_scope else "")
             scan_scope_sql, scan_scope_params = (
                 (base_sql("c") + scan_doc_filter, [source_scope])
                 if keyed_scope else (qualified_where("c"), list(params))
@@ -1194,7 +1195,27 @@ def search_retrieval_chunks_fts(
                   " AND c.chunk_id NOT IN (SELECT chunk_id FROM admission_title_ids)" if lazy_admission else ""}
                   AND NOT EXISTS (
                     SELECT 1 FROM title_docs WHERE title_docs.doc_id IS NOT DISTINCT FROM c.doc_id
-                  )"""
+                   )"""
+            # All five exact keys contain doc_id. Materialize only the narrow
+            # index input before evaluating any tsquery: a global GIN scan can
+            # otherwise emit tens of thousands of out-of-scope ids even when
+            # the later membership check is hashed. No scoring or admission
+            # rule changes; exact version/lifecycle checks still run below.
+            # Keep the library-wide GIN path unchanged above 32 documents.
+            index_table = "scope_index_rows" if small_scope else table_name
+            scoped_index_sql = f"""scope_index_rows AS MATERIALIZED (
+              SELECT chunk_id, chunk_tsv, doc_title FROM {table_name}
+              WHERE doc_id IN (SELECT doc_id FROM scope_keys)
+            ),""" if small_scope else ""
+            gin_reader_sql = f"""SELECT c.*, TRUE AS gin_hit FROM gin_ids AS ids
+                CROSS JOIN LATERAL (
+                  SELECT * FROM {table_name} WHERE chunk_id = ids.chunk_id OFFSET 0
+                ) AS c""" if small_scope else f"""SELECT c.*, TRUE AS gin_hit FROM index_input
+                CROSS JOIN LATERAL (
+                  SELECT * FROM {table_name}
+                  WHERE chunk_tsv @@ index_input.candidate_query
+                  OFFSET 0
+                ) AS c"""
             if lazy_admission:
                 # GIN reads only the Han substring superset (rows with a term
                 # hit). A title-only term hit still needs the admission tsquery:
@@ -1202,10 +1223,10 @@ def search_retrieval_chunks_fts(
                 # exactly when lower(title) LIKE a term pattern).
                 index_sql = ("SELECT to_tsquery('simple', %s) AS candidate_query" if substring_query
                              else "SELECT NULL::tsquery AS candidate_query WHERE FALSE")
-                admission_ids_sql = (f"SELECT chunk_id FROM {table_name} CROSS JOIN admission_input "
+                admission_ids_sql = (f"SELECT chunk_id FROM {index_table} CROSS JOIN admission_input "
                                      "WHERE chunk_tsv @@ admission_input.admission_query")
                 title_ids_sql = f""", admission_title_ids AS MATERIALIZED (
-              SELECT a.chunk_id FROM {table_name} AS a CROSS JOIN admission_input
+              SELECT a.chunk_id FROM {index_table} AS a CROSS JOIN admission_input
               WHERE EXISTS (SELECT 1 FROM scope_titles WHERE title_lower LIKE ANY(%s))
                 AND a.chunk_tsv @@ admission_input.admission_query
                 AND lower(COALESCE(a.doc_title, '')) LIKE ANY(%s)
@@ -1224,15 +1245,16 @@ def search_retrieval_chunks_fts(
                 index_sql = ("SELECT admission_query"
                              + (" || to_tsquery('simple', %s)" if substring_query else "")
                              + " AS candidate_query FROM admission_input")
-                admission_ids_sql = (f"SELECT chunk_id FROM {table_name} CROSS JOIN admission_input "
+                admission_ids_sql = (f"SELECT chunk_id FROM {index_table} CROSS JOIN admission_input "
                                      "WHERE chunk_tsv @@ admission_input.admission_query"
                                      if substring_query else "SELECT chunk_id FROM gin_ids")
                 title_ids_sql = title_reader_sql = ""
             admission_sql = f"""
+            {scoped_index_sql}
             index_input AS MATERIALIZED (
               {index_sql}
             ), gin_ids AS MATERIALIZED (
-              SELECT chunk_id FROM {table_name} CROSS JOIN index_input
+              SELECT chunk_id FROM {index_table} CROSS JOIN index_input
               WHERE chunk_tsv @@ index_input.candidate_query
             ), admission_ids AS MATERIALIZED (
               -- GIN answers the admission match by id, so candidates never
@@ -1245,12 +1267,7 @@ def search_retrieval_chunks_fts(
               -- Disjoint readers: GIN superset (bitmap heap), chunks of
               -- title-selected documents (doc_id btree), the narrow scan.
               SELECT candidate.* FROM (
-                SELECT c.*, TRUE AS gin_hit FROM index_input
-                CROSS JOIN LATERAL (
-                  SELECT * FROM {table_name}
-                  WHERE chunk_tsv @@ index_input.candidate_query
-                  OFFSET 0
-                ) AS c
+                {gin_reader_sql}
                 UNION ALL
                 SELECT c.*, FALSE FROM title_docs AS titles
                 CROSS JOIN LATERAL (

@@ -27,7 +27,8 @@ class CandidateDrivenTests(unittest.TestCase):
         sql = capture_search("中文条目", source_scope="kb", doc_ids=["d"]).sql
         rows = cte(sql, "candidate_rows", "scoped")
         gin, titles, admitted_titles, scan = rows.split("UNION ALL")
-        self.assertIn("WHERE chunk_tsv @@ index_input.candidate_query", gin)
+        self.assertIn("FROM gin_ids AS ids", gin)
+        self.assertIn("WHERE chunk_id = ids.chunk_id", gin)
         self.assertIn("WHERE doc_id = titles.doc_id", titles)
         self.assertIn("c.chunk_id NOT IN (SELECT chunk_id FROM gin_ids)", titles)
         self.assertIn("FROM admission_title_ids AS a", admitted_titles)

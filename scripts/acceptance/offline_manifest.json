@@ -320,7 +320,10 @@
     "tests.unit.test_lexical_materialized_scope",
     "tests.unit.test_lexical_single_character_admission",
     "tests.unit.test_lexical_body_flag",
-    "tests.unit.test_lexical_bench"
+    "tests.unit.test_lexical_bench",
+    "tests.unit.test_small_scope_retrieval",
+    "tests.unit.test_scoped_lexical_reuse",
+    "tests.unit.test_scoped_retrieval_bench"
   ],
   "二进制继承 PR2 精确基线完整继承与正式Apply故障恢复": [
     "tests.unit.test_authoring_binary_inheritance",

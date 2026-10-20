@@ -58,7 +58,7 @@ def scope_scan_reference(sql, params, scope_kwargs):
     reference = capture_search('甲', **scope_kwargs)
     where = re.search(r'WHERE \((.*?)\) AND chunk_tsv @@', reference.sql, re.S).group(1)
     scope = reference.params[1:-2]
-    table = re.search(r'gin_ids AS MATERIALIZED \(\s*SELECT chunk_id FROM (\S+)', sql).group(1)
+    table = re.search(r'FROM selected JOIN (\S+) AS result', sql).group(1)
     if 'scope_keys AS MATERIALIZED' in sql:
         start = sql.index('scope_keys AS MATERIALIZED')
         sql, params = replace_fragment(sql, params, start, sql.index('rank_terms AS MATERIALIZED', start), '', [])
@@ -304,11 +304,11 @@ class LexicalIndexEquivalencePGTests(unittest.TestCase):
                             self.assertTrue({"body_only", "enriched", "truncated"} <= ids)
                             self.assertTrue("evidence_only" not in ids)
 
-    def test_gin_predicate_has_an_index_plan_before_scope_join(self):
+    def _index_plan(self, pairs):
         # A tiny table may rationally use a sequential scan. Verify index
         # eligibility, with planner settings restored even if EXPLAIN fails.
         with patch.object(pg_fts, "_table_name", return_value="lexical_equivalence"):
-            c = capture_search("甲乙丙", source_scope="kb", doc_run_pairs=[("d0", "r")])
+            c = capture_search("甲乙丙", source_scope="kb", doc_run_pairs=pairs)
         self.conn.execute("SAVEPOINT lexical_index_plan")
         try:
             self.conn.execute("SET LOCAL enable_seqscan = off")
@@ -320,6 +320,11 @@ class LexicalIndexEquivalencePGTests(unittest.TestCase):
             yield node
             for child in node.get("Plans", []):
                 yield from walk(child)
+        return plan, walk
+
+    def test_gin_predicate_has_an_index_plan_before_scope_join(self):
+        # Library-wide scopes (> 32 documents) keep the GIN admission path.
+        plan, walk = self._index_plan([("d0", "r")] + [(f"absent-{i}", "r") for i in range(40)])
         gin = next(n for n in walk(plan) if n.get("Subplan Name") == "CTE gin_ids")
         self.assertTrue(any("chunk_tsv" in n.get("Index Cond", "") for n in walk(gin)))
         # Candidate rows come from the GIN bitmap and the doc_id btree, and
@@ -327,6 +332,16 @@ class LexicalIndexEquivalencePGTests(unittest.TestCase):
         matched = next(n for n in walk(plan) if n.get("Subplan Name") == "CTE matched")
         self.assertTrue(any("chunk_tsv" in n.get("Index Cond", "") for n in walk(matched)))
         self.assertTrue(any("doc_id" in n.get("Index Cond", "") for n in walk(matched)))
+        scored = next(n for n in walk(plan) if n.get("Subplan Name") == "CTE scored")
+        self.assertTrue(any("chunk_id" in n.get("Index Cond", "") for n in walk(scored)))
+
+    def test_small_scope_reads_its_documents_by_index_before_any_tsquery(self):
+        plan, walk = self._index_plan([("d0", "r")])
+        rows = next(n for n in walk(plan) if n.get("Subplan Name") == "CTE scope_index_rows")
+        self.assertTrue(any("doc_id" in n.get("Index Cond", "") for n in walk(rows)))
+        gin = next(n for n in walk(plan) if n.get("Subplan Name") == "CTE gin_ids")
+        self.assertTrue(not any(n.get("Relation Name") == "lexical_equivalence" for n in walk(gin)),
+                        "small scope gin_ids reads the chunk table")
         scored = next(n for n in walk(plan) if n.get("Subplan Name") == "CTE scored")
         self.assertTrue(any("chunk_id" in n.get("Index Cond", "") for n in walk(scored)))
 
