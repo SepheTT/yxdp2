@@ -86,6 +86,19 @@ class BasisIdentityTests(unittest.TestCase):
             self.append([self.row(code='not_applicable', basis=[], reason=f'对象原文“{text}”')])
             self.assertEqual(self.acc.item_rows['o0', 'c0']['basis'], [])
 
+    def test_short_quote_matches_later_whole_token_not_first_embedded_one(self):
+        ref = self.window('object', '处方日期：2026-01-02；数量：2；包装：盒', start=40, source_kind='record')
+        self.append([self.row(code='issue', basis=[dict(source_ref=ref, quote='2'), self.claim(self.guide_ref)])])
+        item = self.acc.item_rows['o0', 'c0']
+        self.assertEqual(item['conclusion_code'], 'issue')
+        self.assertEqual(item['rejected_citations'], [])
+        basis = next(b for b in item['basis'] if b['source_ref'] == ref)
+        self.assertEqual(basis['start'], 40 + len('处方日期：2026-01-02；数量：'))
+        for quote in ('0', '1'):  # only ever inside 2026 / 01 / 02: still not a whole token
+            self.acc = self.make()
+            self.append([self.row(code='issue', basis=[dict(source_ref=ref, quote=quote), self.claim(self.guide_ref)])])
+            self.assertEqual(self.acc.item_rows['o0', 'c0']['conclusion_code'], 'manual_required')
+
     def test_reason_returned_unsent_gaps_and_other_object_are_not_basis(self):
         for mode in ('unsent', 'gap', 'other', 'reference'):
             self.acc = self.make()
