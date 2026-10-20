@@ -1,11 +1,14 @@
 """Shared access and lifecycle for generic workflow table runs."""
 import hashlib
 import json
+import logging
 from datetime import datetime, timezone
 from fastapi import HTTPException
 from app.core.database import execute, fetch_one, loads_json, utc_now_iso
 from app.services import workflow_v2_iteration_store as store
 from app.services.general_workflow_v2_executors import NodeFailure
+
+logger = logging.getLogger(__name__)
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
@@ -29,11 +32,14 @@ def read_access(conn, run_id, user_id):
     row, marker = marker_for(conn, run_id)
     if not marker:
         return False, None
+    stage = 'authorize'
     try:
         authorize(conn, run_id, user_id)
+        stage = 'material'
         from app.services.user_table_review import read_material as read_user_material
         if digest(read_user_material(conn,marker['inputs'],user_id)) != marker['material_hash']:
             raise ValueError('table_changed')
+        stage = 'sources'
         from app.services.general_workflow_v2_service import DbDependencyResolver
         from app.services.patient_record_run_context import load_user
         actor = load_user(conn, user_id)
@@ -46,7 +52,10 @@ def read_access(conn, run_id, user_id):
                 # The item's own skill rules are not a KB document; they belong to the version that ran.
                 if source['document_id'] != f"skill_rule:{child.get('skill_version_id')}":
                     resolver._readable_document(source['document_id'])
-    except (HTTPException, ValueError, NodeFailure, DependencyUnavailable):
+    except (HTTPException, ValueError, NodeFailure, DependencyUnavailable) as exc:
+        # The caller only sees a generic denial; keep the real cause diagnosable.
+        logger.warning('table review access denied: run=%s stage=%s error=%s:%s', run_id, stage,
+                       type(exc).__name__, str(getattr(exc, 'detail', None) or getattr(exc, 'code', None) or exc)[:200])
         return True, 'TABLE_REVIEW_ACCESS_DENIED'
     return True, None
 
