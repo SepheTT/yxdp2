@@ -649,7 +649,9 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
             if ctx.llm_invoke_factory:
                 item_ctx.llm_invoke=ctx.llm_invoke_factory(item_ctx)
             item_ctx.user_table_calls=[{'tool':'compute_supply_days','row':r['row'],'result':r['calculations']} for r in loads_json(row['frozen_input_json'],{}).get('rows',[]) if r.get('calculations')]
-            if object_text_too_large(loads_json(row['frozen_input_json'],{})):
+            # Document sections carry page pointers, not rows; only table objects render to review text.
+            if (len(row['frozen_input_json']) > MAX_OBJECT_TEXT_CHARS if item_ctx.document_section_definition is not None
+                    else object_text_too_large(loads_json(row['frozen_input_json'],{}))):
                 raise NodeFailure('workflow_table_input_too_large','对象审核文字过长，请缩小分组')
             _, value, refs, failure=callback(row['item_index'],item_ctx)
             if failure: raise NodeFailure(failure.get('error_code','workflow_table_item_failed'),failure.get('error_message') or '对象审核失败')
