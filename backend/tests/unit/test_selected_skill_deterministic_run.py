@@ -116,8 +116,34 @@ class SelectedSkillDispatchTests(unittest.TestCase):
                 requested_skill_id='ordinary',requested_skill_version_id='published-v1')])
         with patch.object(chat,'get_conn',side_effect=lambda:nullcontext(MagicMock())),patch.object(chat,'fetch_all',return_value=[]),patch.object(chat,'append_message'),patch('app.services.skill_run_service.resolve_public_run_target',return_value=target),patch('app.services.chat_content_work_context_service.build_content_work_context',return_value={'original_request':'合成原文'}),patch('app.services.general_task_service.run_skill_sync') as run,patch('app.services.source_qa_service.accept_context') as qa:
             output=asyncio.run(consume())
-        self.assertIn('requires uploaded input files',output)
+        self.assertIn('需要先上传文件',output.encode().decode('unicode_escape'))
         run.assert_not_called();qa.assert_not_called()
+
+    def test_rejected_launch_closes_the_tool_call_with_a_readable_reason(self):
+        from contextlib import nullcontext
+        from unittest.mock import MagicMock
+        from app.services.launch_input_validator import _validate_launch_contract_files, LaunchInputValidationError
+        try:
+            _validate_launch_contract_files({'accepts_file_types':['pdf','docx','txt','md']},
+                [{'file_id':'f1','original_name':'处方点评工作表.xlsx'}])
+        except LaunchInputValidationError as exc:
+            rejection = exc
+        target = {'skill': {'skill_id':'ordinary','skill_name':'文件能力'}, 'version': {'skill_version_id':'published-v1',
+            'is_published':True,'runtime_mode':'deep_agent'},'can_run':True}
+        async def consume():
+            return ''.join([event async for event in chat._handle_pinned_skill_turn(session_id='session-1', session={'pinned_skill_id':'ordinary'},
+                user_message='点评', pinned_inputs=None,user_id='u',is_admin=True,runtime_file_ids=['f1'])])
+        with patch.object(chat,'get_conn',side_effect=lambda:nullcontext(MagicMock())),patch.object(chat,'fetch_all',return_value=[]),\
+                patch.object(chat,'fetch_one',return_value={'max_seq':1}),patch.object(chat,'append_message'),\
+                patch.object(chat,'append_tool_result_if_absent') as closed,\
+                patch('app.services.skill_run_service.resolve_public_run_target',return_value=target),\
+                patch('app.services.general_run_lifecycle_service.run_heartbeat_sync',side_effect=lambda *a,**k:nullcontext()),\
+                patch('app.services.general_task_service.run_skill_sync',side_effect=rejection):
+            output=asyncio.run(consume())
+        self.assertIn('只接受 docx、md、pdf、txt 文件，「处方点评工作表.xlsx」是 xlsx 文件',output.encode().decode('unicode_escape'))
+        closed.assert_called_once()
+        self.assertEqual(closed.call_args.kwargs['tool_call_id'],'pinned-session--2')
+        self.assertIn('处方点评工作表.xlsx',closed.call_args.kwargs['tool_result_json'])
 
     def test_selected_permission_or_version_refusal_preserves_422_before_node(self):
         from fastapi import HTTPException

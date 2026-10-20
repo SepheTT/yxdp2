@@ -2680,6 +2680,7 @@ async def _handle_pinned_skill_turn(
     t0 = _time.time()
     run_id_override = ""
     last_progress_seq = 0
+    tool_call_id = ""
 
     def _persist_error_text(message: str) -> None:
         try:
@@ -3045,6 +3046,23 @@ async def _handle_pinned_skill_turn(
     except Exception as exc:
         logger.exception("pinned skill turn error for session=%s", session_id)
         error_text = f"⚠️ 技能执行失败: {str(exc)[:200]}"
+        if tool_call_id:
+            # Close the tool call this turn opened; otherwise it stays "running" until stale recovery.
+            try:
+                tool_result_json = _build_recovered_pinned_skill_tool_result(
+                    skill["skill_name"],
+                    {"status": "failed", "runtime_mode": runtime_mode, "error_text": str(exc)[:200], "output": ""},
+                )
+                with get_conn() as conn:
+                    append_tool_result_if_absent(
+                        conn, session_id, "assistant", tool_result_json,
+                        tool_name="run_skill",
+                        tool_result_json=tool_result_json,
+                        tool_call_id=tool_call_id,
+                    )
+                yield format_tool_result(tool_call_id, tool_result_json)
+            except Exception:
+                logger.exception("failed to close pinned skill tool call for session=%s", session_id)
         _persist_error_text(error_text)
         # Flush any terminal run_progress events the service layer wrote to
         # general_run_events (status handled by _run_task:3342). Without this
