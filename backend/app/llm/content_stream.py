@@ -1,6 +1,7 @@
 """Read SSE lines with a content deadline independent of provider heartbeats."""
 import json
 import queue
+import socket
 import threading
 import time
 
@@ -40,6 +41,24 @@ def _increment(line):
     return kind
 
 
+READER_EXIT_SECONDS = 5
+
+
+def _interrupt(response):
+    """Wake a reader blocked on this response without releasing its fd."""
+    stream = (getattr(response, 'extensions', None) or {}).get('network_stream')
+    sock = stream.get_extra_info('socket') if stream is not None else None
+    if sock is None:
+        return False
+    try:
+        # The plain-socket shutdown keeps the fd allocated; SSLSocket.shutdown would
+        # also drop its SSL object under the reader.
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
+    except OSError:
+        return False
+    return True
+
+
 def content_lines(response, *, idle_seconds, started, metrics, tool_idle_seconds=None):
     """A bounded reader lets the caller stop even while iter_lines is blocked.
 
@@ -52,6 +71,18 @@ def content_lines(response, *, idle_seconds, started, metrics, tool_idle_seconds
     """
     inbox = queue.Queue(maxsize=32)
     stopped = threading.Event()
+    reader_done = threading.Event()
+    close_lock = threading.Lock()
+    closed = []
+
+    def close_once():
+        # Only called when the reader is outside iter_lines: closing a socket another
+        # thread is still reading frees its fd number, a concurrent open() reuses it,
+        # and the pending TLS read then consumes that file's bytes.
+        with close_lock:
+            if not closed:
+                closed.append(True)
+                response.close()
 
     def send(item):
         while not stopped.is_set():
@@ -70,6 +101,10 @@ def content_lines(response, *, idle_seconds, started, metrics, tool_idle_seconds
             send(('end', None, time.monotonic()))
         except Exception as exc:
             send(('error', exc, time.monotonic()))
+        finally:
+            reader_done.set()
+            if stopped.is_set():
+                close_once()
 
     reader = threading.Thread(target=read, name='llm-content-stream', daemon=True)
     last = started
@@ -108,4 +143,8 @@ def content_lines(response, *, idle_seconds, started, metrics, tool_idle_seconds
     finally:
         gap(time.monotonic())
         stopped.set()
-        response.close()
+        # The reader leaves promptly once its read is interrupted. One that cannot be
+        # interrupted closes the response itself when its read ends (bounded by the
+        # transport read timeout), so the caller is never held up waiting for it.
+        if reader_done.is_set() or (_interrupt(response) and reader_done.wait(READER_EXIT_SECONDS)):
+            close_once()
