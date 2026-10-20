@@ -122,6 +122,24 @@ def validate_result_format(fmt):
         raise ValueError('user_table_result_format_invalid')
 
 
+# The full calculation record stays in the frozen input and tool_calls for audit;
+# the model only needs the outcome, its reason and how it was derived.
+SUPPLY_DAYS_MODEL_KEYS = ('status', 'days', 'reason', 'formula', 'container_rule', 'normalized', 'meaning')
+# Measured on the text the model receives, not on the stored object with cell provenance.
+MAX_OBJECT_TEXT_CHARS = 60000
+
+
+def _model_calculations(calculations):
+    supply = calculations.get('supply_days')
+    if not isinstance(supply, dict):
+        return calculations
+    return {**calculations, 'supply_days': {k: supply[k] for k in SUPPLY_DAYS_MODEL_KEYS if supply.get(k) not in (None, '', {})}}
+
+
+def object_text_too_large(obj):
+    return len(render_object(obj)) > MAX_OBJECT_TEXT_CHARS
+
+
 def render_object(obj):
     """Keep all user fields on every row, including repeats in a group."""
     lines = [f"对象：{obj['item_key']}", f"分组键：{obj.get('group_key') or ''}"]
@@ -129,7 +147,7 @@ def render_object(obj):
         lines.append(f"原表第 {row['row']} 行：")
         lines.extend(f"{key}：{value}" for key, value in row['fields'].items())
         if row.get('calculations'):
-            lines.append('计算结果：' + dumps_json(row['calculations']))
+            lines.append('计算结果：' + dumps_json(_model_calculations(row['calculations'])))
     return '\n'.join(lines)
 
 
@@ -631,8 +649,10 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
             if ctx.llm_invoke_factory:
                 item_ctx.llm_invoke=ctx.llm_invoke_factory(item_ctx)
             item_ctx.user_table_calls=[{'tool':'compute_supply_days','row':r['row'],'result':r['calculations']} for r in loads_json(row['frozen_input_json'],{}).get('rows',[]) if r.get('calculations')]
-            if len(row['frozen_input_json'])>60000:
-                raise NodeFailure('workflow_table_input_too_large','对象输入过大，请缩小分组')
+            # Document sections carry page pointers, not rows; only table objects render to review text.
+            if (len(row['frozen_input_json']) > MAX_OBJECT_TEXT_CHARS if item_ctx.document_section_definition is not None
+                    else object_text_too_large(loads_json(row['frozen_input_json'],{}))):
+                raise NodeFailure('workflow_table_input_too_large','对象审核文字过长，请缩小分组')
             _, value, refs, failure=callback(row['item_index'],item_ctx)
             if failure: raise NodeFailure(failure.get('error_code','workflow_table_item_failed'),failure.get('error_message') or '对象审核失败')
             if not isinstance(value,dict) or value.get('item_key')!=row['item_key']: raise NodeFailure('workflow_table_result_invalid')
@@ -764,6 +784,10 @@ def summary(conn,run_id,*,user_id):
     items=[]; counts=Counter()
     for r in store.items(conn,run_id):
         obj=loads_json(r['frozen_input_json'],{}); saved=loads_json(r['result_json'],{}) or {}
+        if row['status']=='failed' and r['status'] in ('pending','running'):
+            # A failed run executes nothing further; its unfinished objects must not read as queued or in progress.
+            r={**r,'status':'failed','error_code':r['error_code'] or 'workflow_table_run_interrupted',
+               'safe_reason':r.get('safe_reason') or '批次已中断，本组未审核，可点“重跑未完成对象”继续'}
         result=saved.get('result'); status='technical_failures' if r['status']=='failed' else result['verdict'] if r['status']=='success' and result else 'pending'
         counts['total']+=1; counts[status]+=1
         items.append(dict(item_index=r['item_index'],item_key=r['item_key'],group_key=obj.get('group_key'),

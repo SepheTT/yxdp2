@@ -28,6 +28,7 @@ from typing import Any, Literal, Optional
 import httpx
 
 from app.core.config import get_settings
+from app.core.execution_settings import GENERAL_TASK_WORKERS
 from app.core.private_file_sources import exclude_private_source_channels
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.core.storage import FileResolverError, require_local_path, resolver_error_code
@@ -153,8 +154,8 @@ def _clean_ocr_html(text: str) -> str:
     text = _re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
-# Module-level singleton executor (max_workers=4 for single-tenant)
-_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="general-task")
+# Module-level singleton executor; the connection pool is sized from the same constant.
+_EXECUTOR = ThreadPoolExecutor(max_workers=GENERAL_TASK_WORKERS, thread_name_prefix="general-task")
 
 _DEFAULT_EXECUTION_PROTOCOL = "code_block_v1"
 _SUPPORTED_EXECUTION_PROTOCOLS = frozenset({"code_block_v1", "tool_runtime_v1"})

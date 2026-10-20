@@ -4,6 +4,10 @@ import os
 
 
 MAX_ITERATION_CONCURRENCY = 8
+# Runs executed in-process at once (general_task_service._EXECUTOR).
+GENERAL_TASK_WORKERS = 4
+# Connections kept free for page requests, heartbeats and per-call audit writes.
+POOL_HEADROOM = 10
 
 
 def batch_concurrency():
@@ -15,6 +19,13 @@ def batch_concurrency():
     if not 1 <= value <= MAX_ITERATION_CONCURRENCY:
         raise ValueError('BATCH_CONCURRENCY must be an integer between 1 and 8')
     return value
+
+
+def run_pool_floor():
+    """Each running batch holds one connection plus one per in-flight object for the
+    whole object run (model calls included), so the pool must cover every worker's
+    batch at full concurrency or page requests and the batch itself starve."""
+    return GENERAL_TASK_WORKERS * (batch_concurrency() + 1) + POOL_HEADROOM
 
 
 def _positive_seconds(name, default):
