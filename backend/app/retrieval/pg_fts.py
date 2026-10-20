@@ -771,6 +771,7 @@ def search_retrieval_chunks_fts(
     scope_definitions: list[str] = []
     scope_params: list[Any] = []
     scope_key_shapes: list[tuple[str, tuple[str, ...], str]] = []
+    scope_doc_ids: set[str] = set()
 
     def scope_member_key(kind, columns, alias=""):
         # Length-prefixed fields are unambiguous even if IDs contain delimiters.
@@ -860,6 +861,7 @@ def search_retrieval_chunks_fts(
         # One small, unique key relation for every KB membership check. Keep
         # the original predicates for readers without coarse admission.
         def add_scope_keys(kind, columns, values, guard="TRUE"):
+            scope_doc_ids.update(row[0] for row in values)
             arrays = ", ".join("%s::text[]" for _ in columns)
             scope_definitions.append(
                 f"SELECT doc_id, {scope_member_key(kind, columns)} AS member_key "
@@ -1155,9 +1157,18 @@ def search_retrieval_chunks_fts(
                     WHERE {where_sql}) AS distinct_titles
             """
                 scope_titles_params = list(params)
-            # Membership is applied later, with the other candidate readers.
+            # All five member keys are NULL-strict and include doc_id. This
+            # necessary (not sufficient) prefilter admits exactly the same final
+            # rows, including rejecting SQL NULL doc_ids. Cap this optimization
+            # at 32 distinct documents: library-wide readers keep their existing
+            # SQL and do not pay for an additional semijoin. Within the cap PG
+            # remains free to choose btree or bitmap reads by actual row costs.
+            # Exact version/lifecycle membership remains on candidate_rows.
+            scan_doc_filter = (" AND c.doc_id IN (SELECT doc_id FROM scope_keys)"
+                               if keyed_scope and len(scope_doc_ids) <= 32 else "")
             scan_scope_sql, scan_scope_params = (
-                (base_sql("c"), [source_scope]) if keyed_scope else (qualified_where("c"), list(params))
+                (base_sql("c") + scan_doc_filter, [source_scope])
+                if keyed_scope else (qualified_where("c"), list(params))
             )
             title_member_sql, title_member_params = member_sql("c")
             candidate_member_sql, candidate_member_params = member_sql("candidate")

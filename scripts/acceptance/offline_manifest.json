@@ -315,6 +315,7 @@
     "tests.unit.test_lexical_generic_term_scoring",
     "tests.unit.test_lexical_index_admission",
     "tests.unit.test_lexical_scope_hash_membership",
+    "tests.unit.test_lexical_scan_scope",
     "tests.unit.test_lexical_candidate_driven",
     "tests.unit.test_lexical_materialized_scope",
     "tests.unit.test_lexical_single_character_admission",
@@ -329,7 +330,8 @@
     "tests.unit.test_content_retire_replace"
   ],
   "内容发布普通能力PR4目标证明正式发布批量重绑与恢复": [
-    "tests.unit.test_content_general_lifecycle"
+    "tests.unit.test_content_general_lifecycle",
+    "tests.unit.test_content_proof_coverage"
   ],
   "创建能力PR4试跑指针精确版本恢复与既有发布门和离线DOM": [
     "tests.unit.test_authoring_form_trial_pg",

@@ -33,7 +33,8 @@ class ContentInstallProbeWaitTests(unittest.TestCase):
         stack.enter_context(patch.object(service, "_release_content_write_fence_if_owned", return_value=True))
         self.search = stack.enter_context(patch(
             "app.services.document_retrieval_gateway.search",
-            return_value=SimpleNamespace(candidates=[{"doc_id": "doc"}], trace={}, receipt={}),
+            return_value=SimpleNamespace(candidates=[{"doc_id": "doc"}],
+                                         trace={"retrieval_status": "complete"}, receipt={}),
         ))
 
     def items(self, *args):
@@ -92,6 +93,47 @@ class ContentInstallProbeWaitTests(unittest.TestCase):
     def test_successful_task_and_probe_miss_keeps_failure_semantics(self):
         self.search.return_value.candidates = []
         self.assertEqual(self.reconcile(), dict(status="install_failed", error_code="content_kb_probe_no_match"))
+
+    def test_miss_from_failed_or_degraded_retrieval_is_retryable(self):
+        for status in ("failed", "degraded", None):
+            with self.subTest(status=status):
+                self.search.return_value.trace = {"retrieval_status": status,
+                                                  "deadline_stage": "lexical_sql"}
+                self.search.return_value.candidates = []
+                with patch.object(service, "_mark_content_install_failed") as mark:
+                    self.reconcile()
+                error = mark.call_args.args[2]
+                self.assertTrue(error.code == "content_kb_probe_failed", "wrong probe failure code")
+                self.assertTrue(error.category == "retryable", "probe failure is not retryable")
+                self.assertTrue("lexical_sql" in error.detail, "deadline stage missing")
+                self.assertTrue(not any("proof_refs_json=%s" in c.args[0]
+                                       for c in self.conn.execute.call_args_list), "failed probe saved proof")
+
+    def test_hit_from_degraded_retrieval_still_proves_searchable(self):
+        for status in ("degraded", "failed"):
+            with self.subTest(status=status):
+                self.search.return_value.trace = {"retrieval_status": status, "deadline_exceeded": True}
+                self.search.return_value.candidates = [{"doc_id": "doc"}]
+                self.assertEqual(self.reconcile()["status"], "ready_to_activate")
+
+    def test_deadline_flag_rejects_otherwise_complete_retrieval(self):
+        self.search.return_value.trace = dict(retrieval_status="complete", deadline_exceeded=True,
+                                               deadline_stage="lexical_sql")
+        self.search.return_value.candidates = []
+        with patch.object(service, "_mark_content_install_failed") as mark:
+            self.reconcile()
+        error = mark.call_args.args[2]
+        self.assertTrue(error.code == "content_kb_probe_failed", "deadline reported as no match")
+        self.assertTrue(error.category == "retryable", "deadline is not retryable")
+        self.assertTrue("lexical_sql" in error.detail, "deadline stage missing")
+
+    def test_retrieval_exception_is_retryable(self):
+        self.search.side_effect = TimeoutError("lexical_sql")
+        with patch.object(service, "_mark_content_install_failed") as mark:
+            self.reconcile()
+        error = mark.call_args.args[2]
+        self.assertTrue(error.code == "content_kb_probe_failed" and error.category == "retryable",
+                        "retrieval exception classification changed")
 
     def test_failed_task_reports_index_failure_despite_searchable_document(self):
         self.request["request_status"] = "failed"
