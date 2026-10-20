@@ -37,6 +37,19 @@ def _head_user():
     )
 
 
+
+class _FakeConn:
+    """Routes now commit the publication before generating a record batch draft."""
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+    def transaction(self):
+        import contextlib
+        return contextlib.nullcontext()
+
 class TestSkillPublishRestrictionApi(unittest.TestCase):
     def setUp(self) -> None:
         from app.api.v1.skills import router
@@ -45,7 +58,7 @@ class TestSkillPublishRestrictionApi(unittest.TestCase):
         self.app = FastAPI()
         self.app.include_router(router, prefix="/api/v1")
         self.client = TestClient(self.app, raise_server_exceptions=False)
-        self.mock_conn = object()
+        self.mock_conn = _FakeConn()
         self.app.dependency_overrides[get_db] = lambda: self.mock_conn
         self.app.dependency_overrides[get_current_user] = _member_user
 

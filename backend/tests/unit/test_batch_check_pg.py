@@ -313,5 +313,16 @@ class BatchLaunchPG(unittest.TestCase):
             # run owner does; the proof itself was written by the V2 runtime.
             conn.execute("UPDATE general_runs SET status='success',ended_at='fixture' WHERE run_id=%s", (self.parent,))
             conn.commit()
+            # Fixed batch flows are trialled and published by administrators only,
+            # so a member owner's own run is not a publish proof.
+            with self.assertRaises(ValueError):
+                v2.assert_workflow_v2_publish_proof(conn, skill_id=wrapper_id, version_id=wrapper_version,
+                    workflow_definition=definition, owner_user_id=self.owner)
+            conn.rollback()
+            conn.execute("""INSERT INTO users SELECT (jsonb_populate_record(NULL::users, to_jsonb(u) ||
+                jsonb_build_object('user_id','fixture-batch-admin','username','fixture-batch-admin','role','admin'))).*
+                FROM users u WHERE user_id=%s""", (self.owner,))
+            conn.execute("UPDATE general_runs SET user_id='fixture-batch-admin' WHERE run_id=%s", (self.parent,))
+            conn.commit()
             v2.assert_workflow_v2_publish_proof(conn, skill_id=wrapper_id, version_id=wrapper_version,
                 workflow_definition=definition, owner_user_id=self.owner)

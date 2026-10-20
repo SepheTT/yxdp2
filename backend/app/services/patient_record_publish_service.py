@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from app.core.database import execute, fetch_one, loads_json, dumps_json, utc_now_iso
+from app.core.database import execute, fetch_one, fetch_all, loads_json, dumps_json, utc_now_iso
 
 APPROVAL_KEY = 'encounter_trial_approval'
 APPROVAL_EVENT = 'encounter_trial_fact_check_approved'
@@ -202,3 +202,43 @@ def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id, note
         WHERE skill_id=%s AND skill_version_id=%s''',
         (dumps_json(meta), run_id, approval['approved_at'], skill_id, version_id))
     return approval
+
+
+def encounter_trial_readiness(conn, *, skill_id, version_id, version, role, run_id=None):
+    """Read-only UI projection of the existing trial and publish gates."""
+    from app.services.skill_normalizer.publish_gate_errors import readiness_for_publish_gate_error
+    if not run_id:
+        latest = fetch_one(conn, """SELECT run_id FROM general_runs WHERE skill_id=%s AND skill_version_id=%s
+            AND run_purpose='studio_eval' ORDER BY created_at DESC,run_id DESC LIMIT 1""", (skill_id, version_id))
+        run_id = (latest or {}).get('run_id')
+    reason = None
+    try:
+        trial_proof(conn, skill_id, version_id, run_id)
+    except ValueError as exc:
+        reason = str(exc)
+    publish_reason = encounter_publish_readiness(conn, skill_id, version_id, version)
+    return dict(run_id=run_id, trial_valid=reason is None, reason=reason,
+        message_zh=readiness_for_publish_gate_error(ValueError(reason))['message_zh'] if reason else None,
+        publish_reason=publish_reason,
+        publish_message_zh=readiness_for_publish_gate_error(ValueError(publish_reason))['message_zh'] if publish_reason else None,
+        can_approve=role == 'admin' and reason is None, approved=publish_reason is None,
+        approval=(loads_json(version.get('authoring_meta_json'), {}) or {}).get(APPROVAL_KEY))
+
+
+def pending_encounter_trials(conn):
+    """Admin-only caller: list latest unpublished record trials using the same gate."""
+    rows = fetch_all(conn, """SELECT sv.*,s.skill_name FROM skill_versions sv
+        JOIN skills s ON s.skill_id=sv.skill_id
+        WHERE sv.is_published=0 AND EXISTS (SELECT 1 FROM general_runs r
+            WHERE r.skill_id=sv.skill_id AND r.skill_version_id=sv.skill_version_id AND r.run_purpose='studio_eval')
+        ORDER BY sv.created_at DESC,sv.skill_version_id DESC""")
+    items = []
+    for version in rows:
+        if not has_encounter_input(version):
+            continue
+        readiness = encounter_trial_readiness(conn, skill_id=version['skill_id'],
+            version_id=version['skill_version_id'], version=version, role='admin')
+        if readiness['trial_valid'] and not readiness['approved']:
+            items.append(dict(skill_id=version['skill_id'], version_id=version['skill_version_id'],
+                skill_name=version['skill_name'], version_label=version.get('version_label'), **readiness))
+    return items

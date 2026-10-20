@@ -94,7 +94,14 @@ def options_from_catalog(catalog):
         if key == "single":
             available = available and any(t.get("selectable") for t in catalog.get("templates", []) if t.get("id") == "check_one_record")
             if not available:
-                note = "病历检查样板尚未向当前账号开放；不能绕过试用和发布检查。"
+                reasons = (entry or {}).get('availability', {}).get('reasons', [])
+                reason_messages = {
+                    'general_engine_disabled': '平台尚未启用病历能力运行，请联系管理员检查功能配置。',
+                    'tool_runtime_disabled': '平台尚未启用病历能力运行，请联系管理员检查功能配置。',
+                    'runtime_run_permission_required': '当前账号没有病历能力运行权限，请联系管理员。',
+                }
+                note = next((reason_messages[r] for r in reasons if r in reason_messages),
+                    "病历检查模板尚在验收中，目前只能由管理员创建；验收通过后对所有成员开放。")
         if key == "batch":
             available = available and all(any(n.get("selectable") and n.get("type") == kind for n in catalog.get("nodes", []))
                                           for kind in ("start_input", "iteration", "skill", "output"))
@@ -599,17 +606,22 @@ def add_batch_inventory(conn, catalog, *, user_id):
     return catalog
 
 
+def batch_candidate_for(child):
+    """The fixed record batch draft for one single-record version; runnability is checked at run time."""
+    from app.services.encounter_batch_workflow import fixed_batch_definition
+    return dict(object_type="workflow", display_name="逐份病历检查", description="按选定的已发布单份能力检查病历中心就诊清单。",
+                workflow_spec=dict(format="general_workflow_v2", workflow_definition=fixed_batch_definition(child)),
+                environment_requirements=[], resources=[], open_questions=[])
+
+
 def build_batch_candidate(conn, *, brief, user_id):
     from app.services.encounter_skill_run_launch import eligible_child
-    from app.services.encounter_batch_workflow import fixed_batch_definition
     from app.services.patient_record_publish_service import version_fingerprint
     proof = brief["route"]["batch_proof"]
     child = eligible_child(conn, skill_id=proof["skill_id"], version_id=proof["skill_version_id"], user_id=user_id)
     if version_fingerprint(child) != proof["content_hash"]:
         raise ValueError("workflow_skill_version_drift")
-    return dict(object_type="workflow", display_name="逐份病历检查", description="按选定的已发布单份能力检查病历中心就诊清单。",
-                workflow_spec=dict(format="general_workflow_v2", workflow_definition=fixed_batch_definition(child)),
-                environment_requirements=[], resources=[], open_questions=[])
+    return batch_candidate_for(child)
 
 
 def scoped_table_checks(checks, *, source_text=None):

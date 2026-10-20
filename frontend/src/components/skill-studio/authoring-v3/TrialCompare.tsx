@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { EncounterTrialReview } from "@/components/skills/EncounterTrialReview";
+import { RecordBatchDraft } from "@/components/skills/RecordBatchDraft";
 import { PublishControls } from "./PublishControls";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,16 +32,6 @@ export function publishError(error: unknown): string {
   if (gate) return gate.message_zh;
   const raw = error instanceof ApiRequestError ? error.detail || error.error_code || error.message
     : error instanceof Error ? error.message : "暂时无法发布，请稍后重试。";
-  const reasons: Record<string, string> = {
-    encounter_trial_fact_check_required: "病历试跑还需要管理员核对事实来源，请在专业编辑器中完成核对后发布。",
-    encounter_trial_admin_approval_required: "病历试跑需要管理员确认，请联系管理员核对。",
-    encounter_trial_real_model_required: "病历发布需要真实模型试跑结果，请重新试跑。",
-    encounter_trial_version_changed: "版本内容已变化，请重新试跑并核对。",
-    encounter_trial_report_gate_required: "病历报告的来源或逐项覆盖未通过检查，请核对结果。",
-    encounter_trial_approval_invalid: "病历试跑确认已失效，请在专业编辑器中重新核对。",
-    encounter_trial_approval_audit_required: "病历试跑缺少确认记录，请在专业编辑器中重新核对。",
-  };
-  if (reasons[raw]) return reasons[raw];
   if (raw.includes("sandbox")) return "当前版本还没有通过运行环境验证，请在专业编辑器中检查并完成验证。";
   if (error instanceof ApiRequestError && error.status === 403) return "你目前没有发布这项能力的权限，请联系管理员。";
   return `发布未完成：${raw}`;
@@ -103,6 +95,9 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const [error, setError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
+  const [approval, setApproval] = useState<import('@/lib/api').EncounterTrialReadiness | null>(null);
+  const [batchEntry, setBatchEntry] = useState<import('@/lib/api').RecordBatchEntry | null>(null);
+  const [batchMessage, setBatchMessage] = useState<string | null>(null);
   const obsolete = stale || inputStale || form.processing === "document" && !documentEntry;
   const active = uploadingInput || running || detail?.status === "running" || detail?.status === "queued";
   const current = useRef({ obsolete, disabled, form }); current.current = { obsolete, disabled, form };
@@ -117,8 +112,14 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
 
   useEffect(() => {
     let live = true;
+    setPublished(false); setBatchEntry(null); setBatchMessage(null);
     void listSkillVersions(version.skill_id).then(versions => {
-      if (live && versions.some(item => item.skill_version_id === version.version_id && item.is_published)) setPublished(true);
+      if (live) {
+        const saved = versions.find(item => item.skill_version_id === version.version_id);
+        if (saved?.is_published) setPublished(true);
+        const entry = saved?.authoring_meta?.record_batch_entry as import('@/lib/api').RecordBatchEntry | undefined;
+        if (entry) setBatchEntry(entry);
+      }
     }).catch(() => { /* A failed read is not proof of publication; the publish gate still owns transitions. */ });
     return () => { live = false; };
   }, [version.skill_id, version.version_id]);
@@ -206,9 +207,9 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
         <div className="flex flex-wrap gap-2">
           {active ? <Button variant="outline" disabled={!detail?.run_id} onClick={() => {
             if (detail) void cancelSavedVersionPreview(detail.run_id).then(() => getSavedVersionPreview(detail.run_id)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
-          }}>停止试跑</Button> : valid ? <><PublishControls version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking}
+          }}>停止试跑</Button> : valid ? <><PublishControls version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking || form.processing === "encounter" && !approval?.approved}
               formatError={publishError} onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
-              onPublished={async id => { setPublished(true); await onPublished?.(id); }} />
+              onPublished={async (id, entry, message) => { setBatchEntry(entry || null); setBatchMessage(message || null); setPublished(true); await onPublished?.(id); }} />
             <Button variant="outline" disabled={linking} onClick={() => { hasRun.current = true; setDetail(null); setError(null); runEpoch.current += 1; setToken(v => v + 1); }}>重新试跑</Button></>
             : stale ? <Button disabled={regenerate.blocked || publishing || linking} onClick={() => void regenerate.run()}>
               {regenerate.ready ? "重新生成" : "重新核对并准备草稿"}</Button>
@@ -217,11 +218,15 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
             }}>开始试跑</Button>}
         </div>
       </>}
+      {published && form.processing === 'encounter' && <RecordBatchDraft key={`${version.skill_id}:${version.version_id}`} skillId={version.skill_id}
+        versionId={version.version_id} entry={batchEntry} message={batchMessage} disabled={disabled || publishing} />}
       <div data-testid="trial-compare" className={`grid min-w-0 gap-4 ${outputSamples.length ? "lg:grid-cols-2" : ""}`}>
         <section aria-label="试跑结果" className="min-w-0 space-y-3 overflow-x-auto"><h3 className="font-medium">试跑结果</h3>
           {detail ? <RunResultRenderer markdownOutput detail={resultDetail(detail)} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} />
             : <p role="status" className="text-sm text-muted-foreground">{active ? "正在试跑，结果会从保存的运行记录读取…" : "试跑后在这里查看结果、来源与生成文件。"}</p>}
           <p className="text-xs text-muted-foreground">发布后在对话结果面板可下载 Markdown（.md）、Word（.doc）或 PDF；这里显示试跑正文和实际生成的文件。</p>
+          {form.processing === "encounter" && <EncounterTrialReview skillId={version.skill_id} versionId={version.version_id}
+            runId={detail?.run_id} revision={detail?.status} disabled={obsolete || active || disabled || publishing || !trialCanPublish(detail, version)} onChange={setApproval} />}
           {detail?.status === "cancelled" && <p role="status">试跑已停止，请重新试跑。</p>}
         </section>
         {outputSamples.length > 0 && <section aria-label="输出样例" className="min-w-0 space-y-3"><h3 className="font-medium">输出样例</h3>

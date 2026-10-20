@@ -71,7 +71,7 @@ export function ChecksReview({ prepared, raw, table, busy, disabled, reviewed, o
           }} />未见问题也须引用依据资料
       </label>}
     </li>)}</ol>}
-    {prepared && (organized || (!table && prepared.checks_status === "failed")) && <label className="flex items-start gap-2 border-t pt-3 text-sm">
+    {prepared && prepared.checks_status !== "empty" && <label className="flex items-start gap-2 border-t pt-3 text-sm">
       <Checkbox checked={reviewed} disabled={busy || disabled} onCheckedChange={value => onReview(value === true)} aria-label="我已核对检查项" />
       {organized ? "我已逐项核对清单与原文" : "本次未整理出清单，我已核对原文"}
     </label>}

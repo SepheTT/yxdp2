@@ -113,7 +113,7 @@ class CatalogAcceptanceTests(unittest.TestCase):
             result = self.build(proofs, role=role)
             self.assertTrue(all(not t['selectable'] for t in result['tools']))
 
-    def test_template_directory_promotion_preserves_independent_legacy_selection_gate(self):
+    def test_template_directory_promotion_opens_member_save_gate_only_with_real_proof(self):
         from app.services.material_blocks.templates import TEMPLATES, assert_template_selection
         from app.services import general_authoring_session_service as sessions
         records = self.proofs()
@@ -127,9 +127,12 @@ class CatalogAcceptanceTests(unittest.TestCase):
         with self.assertRaises(AuthoringReply):
             sessions._refuse_unavailable_selection(candidate, before)
         sessions._refuse_unavailable_selection(candidate, after)
-        # This distinct owner still requires trial privilege. Directory acceptance
-        # alone does not authorize a member to save/publish the actual Skill.
+        # A constant cannot grant selection. The exact-binding acceptance that
+        # opened the directory must also open save/studio_eval, never publishing.
         with self.assertRaisesRegex(ValueError, 'material_template_trial_admin_required'):
+            assert_template_selection(candidate, privileged=False)
+        index = AcceptanceIndex(schema_version='runtime_capability_acceptance_v1', records=records)
+        with patch.object(catalog, '_load_catalog_metadata', return_value=(self.policy, index)):
             assert_template_selection(candidate, privileged=False)
 
     def test_workflow_compiler_keeps_shape_validation_when_directory_is_promoted(self):

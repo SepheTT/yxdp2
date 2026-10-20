@@ -709,5 +709,13 @@
     "tests.unit.test_deployment_profile",
     "tests.unit.test_offline_delivery_acceptance_packaging",
     "tests.unit.test_yibao_appeal_regression"
+  ],
+  "病历能力创建批准与固定批量发布": [
+    "tests.unit.test_record_skill_path",
+    "tests.unit.test_publish_patient_record_trial",
+    "tests.unit.test_patient_record_templates",
+    "tests.unit.test_runtime_capability_catalog_acceptance",
+    "tests.unit.test_workflow_v2_publish_proof",
+    "tests.unit.test_authoring_form_describe"
   ]
 }
