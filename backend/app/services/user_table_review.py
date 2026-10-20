@@ -861,6 +861,13 @@ def continue_table(conn, run_id, *, user_id, janitor_claimed=False):
                    'input_files': loads_json(row['input_files_json'], []),
                    'options': {**loads_json(row['options_json'], {}), '_workflow_inputs': marker['inputs'],
                                '_user_table_resume': True}}
+        options = loads_json(row['options_json'], {}) or {}
+        if not janitor_claimed and options.get('_workflow_runtime_limits'):
+            # A user's rerun of unfinished objects gets a fresh workflow clock, matching the
+            # table marker that prepare() restarts; the frozen first start would leave a
+            # rerun after a long pause with no time at all. Janitor resumes keep the clock.
+            options['_workflow_runtime_limits'] = {**options['_workflow_runtime_limits'], 'started_at': utc_now_iso()}
+            execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), run_id))
         # started_at restarts the queued age clock (see continue_batch).
         execute(conn, "UPDATE general_runs SET status='queued',cancel_requested_at=NULL,ended_at=NULL,error_text=NULL,error_stage=NULL,started_at=%s WHERE run_id=%s", (utc_now_iso(), run_id))
         conn.commit()
