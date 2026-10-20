@@ -1938,7 +1938,16 @@ def reconcile_content_deployment(
             failed = ContentReleaseError("content_kb_probe_failed", category="retryable", detail=str(exc))
             break
         if not any(str(hit.get("doc_id") or "") == str(doc["doc_id"]) for hit in hits):
-            failed = ContentReleaseError("content_kb_probe_no_match", category="remediation_required")
+            # A hit proves the document is searchable even from a degraded
+            # search; a miss only counts when the search itself completed.
+            if bundle.trace.get("retrieval_status") != "complete" or bundle.trace.get("deadline_exceeded"):
+                failed = ContentReleaseError(
+                    "content_kb_probe_failed", category="retryable",
+                    detail=f"retrieval_status={bundle.trace.get('retrieval_status')}; "
+                           f"deadline_exceeded={bool(bundle.trace.get('deadline_exceeded'))}; "
+                           f"deadline_stage={bundle.trace.get('deadline_stage') or 'unknown'}")
+            else:
+                failed = ContentReleaseError("content_kb_probe_no_match", category="remediation_required")
             break
         proof = {
             "kind": "deterministic_retrieval_probe",
@@ -2043,6 +2052,42 @@ def capture_content_release_run_proof(conn: Any, version: Mapping[str, Any], inp
                 content_hash=item["content_hash"], material_hash=_general_material_fingerprint(conn, inputs))
 
 
+def _proof_not_checked_count(value: Any) -> int:
+    """Read host coverage ledgers, never infer completion from display text.
+
+    Counts and rows describe the same items, so take their maximum; disjoint
+    batch reports are summed. manual_required remains a delivered judgement.
+    """
+    if not isinstance(value, dict):
+        return 0
+    completion = value.get("completion") or {}
+    if value.get("schema_version") == "check_items/v1":
+        return max(
+            int((completion.get("counts") or {}).get("not_checked") or 0),
+            int(completion.get("host_missing_pairs") or 0),
+            sum(i.get("conclusion_code") == "not_checked" or i.get("completion_state") == "not_checked"
+                for i in value.get("items", [])))
+    if value.get("schema_version") == "check_runner/v1":
+        from app.services.check_runner.ledger import TECHNICAL_GAPS
+        return max(
+            int((completion.get("counts") or {}).get("not_checked") or 0),
+            sum(c.get("code") == "not_checked" or c.get("gap") in TECHNICAL_GAPS
+                for c in value.get("cells", [])))
+    summary = value.get("check_runner_summary") or {}
+    return max(
+        int((summary.get("cells") or {}).get("not_checked") or 0),
+        sum(_proof_not_checked_count(report.get("result")) for report in value.get("reports", [])),
+        *(_proof_not_checked_count(value.get(key))
+          for key in ("check_items_report", "check_runner_report")))
+
+
+def _require_checked_run_proof(result: Mapping) -> None:
+    count = _proof_not_checked_count(result.get("output_object"))
+    if count:
+        raise ContentReleaseError("general_saved_version_proof_not_checked", category="remediation_required",
+                                  detail=f"试跑有 {count} 项未检查，请重跑并完成检查后重新验证。")
+
+
 def _verify_general_run(conn: Any, item: Mapping, refs: Mapping, run_id: str | None) -> dict:
     if not run_id:
         raise ContentReleaseError("general_saved_version_proof_required")
@@ -2067,6 +2112,7 @@ def _verify_general_run(conn: Any, item: Mapping, refs: Mapping, run_id: str | N
                   trace=loads_json(run.get("agent_trace_json"), {}) or {})
     if not isinstance(result["trace"], dict) or not verify_submission(result, run_id=run_id, version_id=refs["skill_version_id"]):
         raise ContentReleaseError("general_saved_version_submission_invalid")
+    _require_checked_run_proof(result)
     if item["family"] == "general_workflow_v2":
         children = fetch_all(conn, "SELECT * FROM general_runs WHERE parent_run_id=%s", (run_id,))
         if not children:
@@ -2080,6 +2126,7 @@ def _verify_general_run(conn: Any, item: Mapping, refs: Mapping, run_id: str | N
                 trace=loads_json(child.get("agent_trace_json"), {}) or {})
             if not verify_submission(child_result, run_id=child["run_id"], version_id=refs["judge_refs"]["skill_version_id"]):
                 raise ContentReleaseError("general_batch_child_submission_invalid")
+            _require_checked_run_proof(child_result)
     return dict(kind="general_saved_version", run_id=run_id, skill_version_id=refs["skill_version_id"],
                 content_hash=item["content_hash"], material_hash=stamp["material_hash"],
                 submission_hash=sha256_uri(canonical_json_bytes(result)), validated_at=utc_now_iso())
@@ -2391,7 +2438,7 @@ def validate_content_deployment_asset(
             )
             run = fetch_one(
                 conn,
-                """SELECT run_id,user_id,status,run_purpose,skill_id,skill_version_id,ended_at
+                """SELECT run_id,user_id,status,run_purpose,skill_id,skill_version_id,ended_at,output_object_json
                    FROM general_runs WHERE run_id=%s""",
                 (proof_run_id,),
             )
@@ -2407,6 +2454,7 @@ def validate_content_deployment_asset(
                 )
             ):
                 raise ContentReleaseError("workflow_v2_studio_eval_proof_mismatch")
+            _require_checked_run_proof(dict(output_object=loads_json(run.get("output_object_json"), None)))
             from app.services.general_workflow_v2_service import (
                 compile_workflow_v2_for_version,
                 match_workflow_v2_proof_runs,

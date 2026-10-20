@@ -349,7 +349,7 @@ class GeneralInstallPGTests(unittest.TestCase):
         self.assertEqual(before,fetch_one(self.conn,'SELECT * FROM kb_documents WHERE doc_id=%s',(doc['doc_id'],)))
         service._check_general_knowledge_refs(self.conn,ref)
         # Simulate restarted reconciler with deterministic scoped candidates.
-        with patch('app.services.document_retrieval_gateway.search',return_value=type('Bundle',(),dict(candidates=[{'doc_id':doc['doc_id']}],trace={},receipt={}))()):
+        with patch('app.services.document_retrieval_gateway.search',return_value=type('Bundle',(),dict(candidates=[{'doc_id':doc['doc_id']}],trace={'retrieval_status':'complete'},receipt={}))()):
             reconciled=service.reconcile_content_deployment(self.conn,dep,generation=1)
         self.assertEqual(reconciled['status'],'validation_required',reconciled)
 
