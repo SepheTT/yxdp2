@@ -1,5 +1,6 @@
 """Synthetic scheduling and HTTP stream regressions; no live model calls."""
 import json
+import socket
 import threading
 import time
 import unittest
@@ -25,15 +26,31 @@ class FakeResponse:
         self.stall = stall
         self.closed = threading.Event()
         self.reader_done = threading.Event()
+        # Like a real connection, only a socket shutdown wakes a blocked read; a
+        # close from another thread does not.
+        self.interrupted = threading.Event()
+        self._sock, peer = socket.socketpair()
+        stream = SimpleNamespace(get_extra_info=lambda name: self._sock if name == 'socket' else None)
+        self.extensions = {'network_stream': stream}
+
+        def watch():
+            try:
+                while peer.recv(1):
+                    pass
+            except OSError:
+                pass
+            self.interrupted.set()
+            peer.close()
+        threading.Thread(target=watch, daemon=True).start()
 
     def iter_lines(self):
         try:
             for delay, line in self.events:
-                if self.closed.wait(delay):
+                if self.interrupted.wait(delay):
                     return
                 yield line
             if self.stall:
-                self.closed.wait(1)
+                self.interrupted.wait(1)
         finally:
             self.reader_done.set()
 
@@ -46,6 +63,7 @@ class FakeResponse:
 
     def close(self):
         self.closed.set()
+        self._sock.close()
 
 
 class BatchSettingsTests(unittest.TestCase):
