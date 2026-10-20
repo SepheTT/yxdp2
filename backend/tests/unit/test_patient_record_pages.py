@@ -336,5 +336,53 @@ class PatientRecordPagesTests(unittest.TestCase):
                             for p in result['pages']))
 
 
+
+class GarbledTextLayerTests(unittest.TestCase):
+    """A text layer that cannot become text is transcribed by OCR, not read as the page."""
+
+    @staticmethod
+    def _page(doc, text, *, unmappable=False):
+        page = doc.new_page()
+        page.insert_text((72, 72), text, fontname='Times-Roman')
+        if unmappable:
+            xref = page.get_fonts(full=True)[0][0]
+            differences = ' '.join(f'{code} /G{code:02X}' for code in range(33, 127))
+            doc.xref_set_key(xref, 'Encoding', f'<</Type/Encoding/Differences[{differences}]>>')
+        return page
+
+    def test_unmappable_font_page_goes_to_ocr_without_native_blocks(self):
+        with fitz.open() as doc:
+            result = service.inspect_page(self._page(doc, 'Admission record 0123456789 ABCDEFGHIJ', unmappable=True), 1, 'test')
+        self.assertEqual((result.page_kind, result.needs_ocr), ('scan', True))
+        self.assertEqual(result.blocks, [])
+        self.assertTrue(result.text_layer_raw.strip())
+        signal = next(s for s in result.quality_signals if s.code == 'text_layer_unusable')
+        self.assertEqual(signal.value, 'font_unmappable')
+
+    def test_control_character_text_layer_is_unusable(self):
+        with fitz.open() as doc:
+            page = self._page(doc, 'placeholder')
+            garbage = 'RES%&!\x14\x1aIV`R\x02\x11ESR\x01\x95' * 4
+            self.assertEqual(service._text_layer_unusable(page, garbage), 'control_characters')
+            self.assertIsNone(service._text_layer_unusable(page, '入院记录 主诉：上腹痛3天\t体温 36.5℃'))
+
+    def test_ocr_chinese_overrides_a_text_layer_without_any(self):
+        with fitz.open() as doc:
+            page = service.inspect_page(self._page(doc, 'RES%&IV`R ESRVo/Y.%S Oe' * 3), 1, 'test')
+        page.page_kind, page.needs_ocr = 'electronic_mixed', True
+        chinese = '入院记录 主诉：上腹部疼痛三天，伴恶心呕吐，无发热，既往体健。'
+        service._apply_ocr(page, {'text': chinese}, [], 'hash', {})
+        self.assertEqual((page.page_kind, page.selected_source, page.selected_text), ('scan', 'ocr', chinese))
+        self.assertFalse(any(b.source == 'text_layer' for b in page.blocks))
+        self.assertEqual(next(s.value for s in page.quality_signals if s.code == 'text_layer_unusable'),
+                         'no_chinese_in_text_layer')
+
+    def test_readable_text_layer_is_unchanged(self):
+        with fitz.open() as doc:
+            result = service.inspect_page(self._page(doc, 'Admission record 0123456789 ABCDEFGHIJ'), 1, 'test')
+        self.assertNotEqual(result.page_kind, 'scan')
+        self.assertIn('Admission record', result.selected_text)
+        self.assertFalse(any(s.code == 'text_layer_unusable' for s in result.quality_signals))
+
 if __name__ == '__main__':
     unittest.main()
