@@ -56,12 +56,15 @@ class OcrTableRepairConcurrencyTests(unittest.TestCase):
                     state['calls'].append((kind, physical, len(texts)))
                     retry = repair and physical == state['retry_page'] and not state['retry_seen']
                     state['retry_seen'] |= retry
-                # Opt-in rendezvous: hold early calls until the expected peak is reached
-                # so slow worker start-up on a busy machine cannot hide real concurrency.
-                # If the code under test allows fewer concurrent calls, the peak never
-                # arrives, the wait times out, and the maximum assertion still fails.
+                # Opt-in rendezvous: hold early repair calls until the expected peak is
+                # reached so slow worker start-up on a busy machine cannot hide real
+                # concurrency. If the code under test allows fewer concurrent calls, the
+                # peak never arrives, the wait times out, and the maximum assertion still
+                # fails. Primary calls are never held: there is only one per group, so
+                # they cannot reach the peak alone, and holding them would only stall
+                # every run until the deadline before their repairs could start.
                 target = state['await_peak']
-                if target:
+                if target and repair:
                     deadline = time.monotonic() + 15
                     while time.monotonic() < deadline:
                         with lock:
