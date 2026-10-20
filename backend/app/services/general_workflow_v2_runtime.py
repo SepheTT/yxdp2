@@ -1594,6 +1594,10 @@ def execute_general_workflow_v2(
         result["table_review_active"] = True
         reports = result["output_object"]["reports"]
         result["output_object"]["batch_status"] = "all_succeeded" if all(v["status"] == "success" for v in reports) else "completed_with_failures"
+        if 'evidence_floor' not in result.get('trace', {}):
+            from app.services.user_table_review import batch_floor
+            result['trace'] = {'evidence_floor': batch_floor(reports)}
+            result['evidence_floor_active'] = True
     if batch_marker:
         reports = result['output_object']['reports']
         result['batch_check_active'] = True

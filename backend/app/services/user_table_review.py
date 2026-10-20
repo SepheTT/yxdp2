@@ -880,6 +880,17 @@ def continue_table(conn, run_id, *, user_id, janitor_claimed=False):
     return {'run_id': run_id, 'status': 'queued', 'executor_active': False}
 
 
+def batch_floor(reports):
+    """Each item was qualified by its own executor; the batch only projects those decisions.
+
+    Without this floor the common exit would quote-match the whole batch again
+    against the parent run, which never received any item's sources.
+    """
+    findings = [deepcopy(f) for r in reports for f in ((r.get('result') or {}).get('findings') or [])]
+    return dict(schema_version='evidence_floor/v1', findings=findings,
+                needs_manual=any(f.get('gap_reasons') for f in findings) or any(r.get('status') != 'success' for r in reports))
+
+
 def _extract_child_items(obj, child):
     from app.services.check_items_contract import TABLE_MARKER, validate_saved, table_item_verdict
     report = deepcopy(child['check_items_report'])
