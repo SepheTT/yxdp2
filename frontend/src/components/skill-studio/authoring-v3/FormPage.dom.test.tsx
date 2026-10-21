@@ -202,6 +202,11 @@ function input(key: string) { return document.getElementById(`form-${key}`) as H
 function edit(key: string, value: string) { fireEvent.change(input(key), { target: { value } }); }
 function button(label: string) { return screen.getByRole("button", { name: label }); }
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
+async function startTrial() {
+  const text = screen.queryByLabelText("本次输入文字") as HTMLTextAreaElement | null;
+  if (text && !text.value) fireEvent.change(text, { target: { value: "处方正文" } });
+  await click("开始试跑");
+}
 afterEach(() => {
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; encounterApproved = false; batchMissing = false;
   cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
@@ -591,7 +596,7 @@ test("confirmed asset landing paths are consistent before save and after resume 
 test("generate uses confirmed hashes; trial sends real text and exact saved version then compares sample", async () => {
   await generate({ assets: [{ file_id: "sample", role: "input_sample" }, { file_id: "out", role: "output_sample" }] });
   assert.deepEqual(calls.find(c => c.name === "generate")!.args[1], { expected_revision: 0, prepared_hash: "server-hash", checks_review_hash: "checks-hash", review_mode: "organized" });
-  fireEvent.change(screen.getByLabelText("本次输入文字"), { target: { value: "  真实正文\n " } }); await click("开始试跑");
+  fireEvent.change(screen.getByLabelText("本次输入文字"), { target: { value: "  真实正文\n " } }); await startTrial();
   assert.equal(runnerProps.skillId, "skill-one"); assert.equal(runnerProps.skillVersionId, "version-one");
   assert.equal(runnerProps.savedVersionPreview, true); assert.equal(runnerProps.hideControls, true);
   assert.deepEqual(runnerProps.inputs, { input: "  真实正文\n " }); assert.deepEqual(runnerProps.inputFiles, ["sample"]);
@@ -599,8 +604,14 @@ test("generate uses confirmed hashes; trial sends real text and exact saved vers
   assert.ok(screen.getByTestId("trial-compare").className.includes("lg:grid-cols-2"));
   assert.equal(screen.queryByRole("link", { name: "高级配置与试跑核对（专业编辑器）" }), null);
 });
+test("a material trial with no text and no file does not start", async () => {
+  await generate(); await click("开始试跑");
+  assert.ok(screen.getByText(/还没有试跑材料/)); assert.equal(runnerProps.autoRunToken, 0);
+  assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
+  assert.ok(screen.getByText(/PDF、Word \.docx、文本 \.txt\/\.md/));
+});
 test("no sample renders only real results; binary output sample stays file preview and download", async () => {
-  await generate(); await click("开始试跑"); assert.equal(screen.queryByRole("region", { name: "输出样例" }), null);
+  await generate(); await startTrial(); assert.equal(screen.queryByRole("region", { name: "输出样例" }), null);
   assert.ok(screen.getByTestId("run-result-renderer")); cleanup();
   await generate({ assets: [{ file_id: "binary", role: "output_sample" }] });
   assert.ok(screen.getAllByText("报告.xlsx", { selector: "p" }).length); assert.ok(button("预览样例")); assert.ok(button("下载样例"));
@@ -609,11 +620,11 @@ test("no sample renders only real results; binary output sample stays file previ
 test("table trial uses the current ordinary text result when no checker report is returned", async () => {
   await generate({ processing: "table", checks: "核对重复用药" });
   preview = trial({ output: "表格检查文字结果", output_object: null });
-  await click("开始试跑"); assert.ok(screen.getByText("表格检查文字结果"));
+  await startTrial(); assert.ok(screen.getByText("表格检查文字结果"));
 });
 test("every raw field, processing choice, assets and basis changes expire prior trial even after save", async () => {
   for (const key of ["name", ...sections.map(s => s.key), "processing", "assets", "basis_files"]) {
-    cleanup(); await generate(); await click("开始试跑");
+    cleanup(); await generate(); await startTrial();
     if (key === "name") fireEvent.change(screen.getByLabelText("能力名称"), { target: { value: "新名字" } });
     else if (key === "processing") fireEvent.click(screen.getByRole("radio", { name: /表格逐行或分组/ }));
     else if (key === "assets") {
@@ -628,7 +639,7 @@ test("every raw field, processing choice, assets and basis changes expire prior 
   }
 });
 test("publish confirmation requires review and gate refusal preserves actual reason and original text", async () => {
-  await generate(); await click("开始试跑"); await click("发布能力");
+  await generate(); await startTrial(); await click("发布能力");
   assert.equal((button("确认发布") as HTMLButtonElement).disabled, true);
   assert.ok(screen.getByText(/使用范围：仅本人/));
   fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle();
@@ -642,13 +653,13 @@ test("publish confirmation requires review and gate refusal preserves actual rea
 });
 test("failed, cancelled, in-flight and wrong-version trials never enable publish", async () => {
   for (const extra of [{ status: "failed", error_text: "authoring_result_text_empty" }, { status: "cancelled" }, { status: "running" }, { skill_version_id: "old" }, { run_purpose: "production_review" }]) {
-    cleanup(); await generate(); preview = trial(extra); await click("开始试跑"); assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
+    cleanup(); await generate(); preview = trial(extra); await startTrial(); assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
     if (extra.status === "failed") assert.ok(screen.getByText("运行结束但没有产生任何文本输出。"));
     if (extra.status === "running") { await click("停止试跑"); assert.ok(screen.getByText("试跑已停止，请重新试跑。")); }
   }
 });
 test("missing run ID or disconnected stream does not authorize publish", async () => {
-  await generate(); await click("开始试跑");
+  await generate(); await startTrial();
   await React.act(async () => { runnerProps.onSavedVersionRunChange({ runId: null, running: false, detail: null, error: "没有运行编号" }); });
   assert.ok(screen.getByText("没有运行编号")); assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
   await React.act(async () => { runnerProps.onSavedVersionRunChange({ runId: "preview-one", running: false, detail: null }); });
@@ -660,7 +671,7 @@ test("resume fetches persisted exact-version preview and resets human confirmati
   await click("发布能力"); assert.equal(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" }).getAttribute("data-state"), "unchecked");
 });
 test("publication re-reads current run; a changed persisted verdict blocks the API call", async () => {
-  await generate(); await click("开始试跑"); await click("发布能力");
+  await generate(); await startTrial(); await click("发布能力");
   fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle(); preview = trial({ status: "failed" });
   await click("确认发布"); assert.equal(calls.filter(c => c.name === "publish").length, 0);
   assert.ok(screen.getAllByText("试跑结果已失效，请重新试跑并核对。").length);
@@ -673,12 +684,12 @@ test("optional empty headings are absent from the server body shown in the previ
   for (const title of ["## 依据资料说明", "## 注意事项和举例", "## 检查项和判断规则"]) assert.equal(pre.textContent?.includes(title), false);
 });
 test("regeneration resets the trial even if an idempotent generate returns the same version", async () => {
-  await generate(); await click("开始试跑"); edit("notes", "新的原文"); await click("核对并准备草稿"); await click("生成草稿");
+  await generate(); await startTrial(); edit("notes", "新的原文"); await click("核对并准备草稿"); await click("生成草稿");
   assert.equal(screen.queryByText("实际试跑答案"), null); assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
   assert.equal((button("开始试跑") as HTMLButtonElement).disabled, false);
 });
 test("expired trial offers regenerate in place: same check and generate as the page, disabled while running, then a fresh start", async () => {
-  await generate(); await click("开始试跑"); edit("notes", "新的原文");
+  await generate(); await startTrial(); edit("notes", "新的原文");
   assert.equal(screen.queryByRole("button", { name: "开始试跑" }) === null, true);
   const card = () => within(screen.getByTestId("authoring-trial"));
   let releasePrepare!: (value: AuthoringFormPrepared) => void;
@@ -710,14 +721,14 @@ test("a trial vetoed because the draft expired shows the reason instead of silen
   assert.match(within(screen.getByTestId("authoring-trial")).getByRole("alert").textContent || "", /草稿已过期，试跑没有开始/);
 });
 test("result sources and artifacts reuse their owners with the persisted preview run ID", async () => {
-  await generate(); preview = trial({ artifacts: [{ name: "result.md", path: "/outputs/result.md" }], knowledge_grounding: { sources: [] } }); await click("开始试跑");
+  await generate(); preview = trial({ artifacts: [{ name: "result.md", path: "/outputs/result.md" }], knowledge_grounding: { sources: [] } }); await startTrial();
   assert.deepEqual(sourceProps.owner, { runtime: "general_run", runId: "preview-one" }); assert.ok(screen.getByText("已保存来源"));
   await click("下载文件"); assert.deepEqual(calls.find(c => c.name === "artifact")!.args, ["preview-one", "/outputs/result.md", "result.md"]);
 });
 test("material trial with an evidence object renders as normal output and stays publishable", async () => {
   await generate();
   preview = trial({ output: "禁忌：对本品过敏者禁用", output_object: { schema_version: "evidence_floor/v1", findings: [{ conclusion: "过敏者禁用", basis: [] }] } });
-  await click("开始试跑");
+  await startTrial();
   assert.ok(screen.getByTestId("run-result-renderer"));
   assert.ok(screen.getAllByText(/禁忌：对本品过敏者禁用/).length);
   assert.ok(button("发布能力"));
@@ -726,19 +737,19 @@ test("encounter trial sends the fixed record version and keeps the existing pati
   await generate({ processing: "encounter" }); await click("选择固定病历");
   preview = trial({ output: null, output_object: { encounter_ref: { encounter_id: "record-one", version_id: "record-v1" },
     facts: [], issues: [], gaps: [], record_identity: { label: "合成病历" }, record_evidence_status: "verified", basis_status: "unverified", clinical_review_status: "pending" } });
-  await click("开始试跑"); assert.deepEqual(runnerProps.inputs.encounter, { encounter_id: "record-one", version_id: "record-v1" });
+  await startTrial(); assert.deepEqual(runnerProps.inputs.encounter, { encounter_id: "record-one", version_id: "record-v1" });
   assert.deepEqual(runnerProps.inputFiles, []); assert.ok(screen.getByText("合成病历"));
 });
 test("changing trial input expires review and a fresh trial restores eligibility", async () => {
-  await generate(); await click("开始试跑"); fireEvent.change(screen.getByLabelText("本次输入文字"), { target: { value: "新的试跑输入" } });
+  await generate(); await startTrial(); fireEvent.change(screen.getByLabelText("本次输入文字"), { target: { value: "新的试跑输入" } });
   assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
   // Only the input changed: the banner asks for a new trial, not a regeneration.
   assert.equal(screen.queryByText("试跑输入已改，结果已过期，请重新试跑") !== null, true);
   assert.equal(screen.queryByText("草稿已过期，需重新生成后再试跑") === null, true);
-  await click("开始试跑"); assert.ok(button("发布能力"));
+  await startTrial(); assert.ok(button("发布能力"));
 });
 test("publication freezes editing and restored published versions do not offer another publish", async () => {
-  await generate(); await click("开始试跑"); await click("发布能力"); fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle();
+  await generate(); await startTrial(); await click("发布能力"); fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle();
   let resolve!: (value: any) => void; publishDelay = () => new Promise(done => { resolve = done; });
   fireEvent.click(button("确认发布")); await settle(); assert.equal(input("purpose").readOnly, true);
   await React.act(async () => resolve({ status: "published" })); await settle(); cleanup();
@@ -1070,10 +1081,10 @@ test("walkthrough: draft completion locates trial; uploaded runtime file and Mar
   assert.ok(scrollTargets.includes("authoring-trial"));
   await click("去试跑");
   assert.equal(scrollTargets.at(-1), "authoring-trial");
-  fireEvent.change(screen.getByLabelText("上传本次输入文件（可与文字同时使用）"), {
+  fireEvent.change(screen.getByLabelText(/^上传本次输入文件/), {
     target: { files: [new dom.window.File(["【合成病例】标记739"], "synthetic.txt", { type: "text/plain" })] },
   }); await settle();
-  await click("开始试跑");
+  await startTrial();
   assert.deepEqual(runnerProps.inputFiles, ["uploaded"]);
   preview = trial({ output: "# 合成结果\n\n**已读取**\n\n|栏目|内容|\n|---|---|\n|来源|合成病例|" });
   await React.act(async () => { runnerProps.onSavedVersionRunChange({ runId: preview.run_id, running: false, detail: preview }); });
@@ -1085,7 +1096,7 @@ test("walkthrough: draft completion locates trial; uploaded runtime file and Mar
 
 test("material trial uses temporary chat upload and refuses an unreadable PDF", async () => {
   await generate(); chatUploadReady = false;
-  fireEvent.change(screen.getByLabelText("上传本次输入文件（可与文字同时使用）"), {
+  fireEvent.change(screen.getByLabelText(/^上传本次输入文件/), {
     target: { files: [new dom.window.File(["synthetic PDF"], "synthetic.pdf", { type: "application/pdf" })] },
   }); await settle();
   assert.ok(calls.some(call => call.name === "chat-upload"));
@@ -1360,7 +1371,7 @@ test("document entry is displayed and trial uses its exact workflow version and 
   fireEvent.change(screen.getByLabelText("补充说明（可选）"), { target: { value: "保留条目原文" } }); await settle();
   assert.deepEqual(runnerProps.inputs, { notes: "保留条目原文" });
   preview = trial({ skill_id: "sections", skill_version_id: "sections-v1", runtime_mode: "workflow" });
-  await click("开始试跑");
+  await startTrial();
   assert.ok(screen.getByText("实际试跑答案"));
   assert.equal(calls.some(c => c.name === "update" && c.args[1].preview_run_id === "preview-one"), true);
 });

@@ -18,8 +18,8 @@ export const sections = [
 ] as const;
 export type FieldKey = typeof sections[number]["key"];
 export const processingOptions = [
-  { key: "material", title: "一份材料", hint: "读一份文件或一段文字，按你的要求整理结果。" },
-  { key: "table", title: "表格逐行或分组", hint: "逐行检查，或把同一处方号等多行合在一起检查，再汇总。" },
+  { key: "material", title: "一份材料", hint: "读一份 PDF、Word 或文本文件，或一段文字，按你的要求整理结果；不能读 Excel/CSV 表格。" },
+  { key: "table", title: "表格逐行或分组", hint: "上传 Excel/CSV 表格，逐行检查，或把同一处方号等多行合在一起检查，再汇总。" },
   { key: "encounter", title: "一次住院病历", hint: "围绕一次住院的病历，逐项检查并整理报告。" },
   { key: "document", title: "按文档逐段整理", hint: "整理下方依据资料中选定的文档，自动切段、逐段整理，再汇总导出。" },
 ] as const;

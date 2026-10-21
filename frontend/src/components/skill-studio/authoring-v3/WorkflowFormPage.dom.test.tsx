@@ -447,7 +447,7 @@ test('published child restores exact version returns and duplicate callback does
   assert.equal(calls.filter(c => c.name === 'complete')[0].args[2].version_id, 'version-one');
 });
 test('actual publish callback fills exact version and failed return leaves successful publication recoverable', async () => {
-  await generatedChild(); await click('开始试跑'); await click('发布能力'); fireEvent.click(screen.getByRole('checkbox', { name: '我已看过检查项和试跑结果' })); await settle();
+  await generatedChild(); fireEvent.change(screen.getByLabelText('本次输入文字'), { target: { value: '处方正文' } }); await click('开始试跑'); await click('发布能力'); fireEvent.click(screen.getByRole('checkbox', { name: '我已看过检查项和试跑结果' })); await settle();
   returnFailure = new Error('response dropped'); await click('确认发布'); assert.equal(versionPublished, true); assert.ok(screen.getByText('已发布。可在能力页查看和使用。'));
   assert.ok(screen.getByRole('alert')); returnFailure = null; await click('已发布，返回流程'); assert.equal(navigations[navigations.length - 1], '/skill-studio/create?draft_id=parent');
 });
