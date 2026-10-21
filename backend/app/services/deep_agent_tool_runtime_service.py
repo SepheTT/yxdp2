@@ -5491,12 +5491,16 @@ def run_tool_runtime_agent(
                             f"工具调用陷入循环: {_stall_tool} 连续重复 {_MAX_REPEATED_CALLS} 次",
                             partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                         )
-                    if (table_rows is not None and counters._tc_repeat_count in (2, 3)
-                            and table_rows.is_read(tool_calls[0]['function']['name'])):
+                    if counters._tc_repeat_count in (2, 3) and (
+                            table_rows is not None and table_rows.is_read(tool_calls[0]['function']['name'])
+                            # Record report loop: every tool is a read and the stop above
+                            # applies to all of them, so the warning does too.
+                            or table_rows is None and record_input is not None):
                         repeat_notice = dict(role='system', content=(
                             '[宿主重复检索提醒] 相同工具和参数已检索过，请复用已实际交付的原文，'
-                            '用append_table_rows提交能核对的项；依据不足明确说明缺口，禁止编造。'
-                            '继续重复将停止读取并进入仅提交收尾。'))
+                            + ('用append_table_rows提交能核对的项' if table_rows is not None
+                               else '按报告格式提交能判断的结论')
+                            + '；依据不足明确说明缺口，禁止编造。继续重复将停止读取并进入仅提交收尾。'))
                         trace_steps.append(dict(tool='tool_call_repeat_warning',
                             repeated_tool=tool_calls[0]['function']['name'], repeat_count=counters._tc_repeat_count))
                 else:

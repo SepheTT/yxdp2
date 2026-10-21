@@ -21,7 +21,8 @@ SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {
         "description": (
             "搜索当前会话有权访问的知识库文档，并返回可用于回答的原文片段和来源。"
             "结果中的 content 是可引用原文；parent_context 仅用于理解相邻片段关系和消歧，"
-            "不可作为答案事实来源或引用依据。"
+            "不可作为答案事实来源或引用依据。section_path、table_title 只说明片段所属章节和表格，"
+            "不是原文，不可引用。"
         ),
         "parameters": {
             "type": "object",
@@ -260,7 +261,8 @@ def build_search_skill_kb_runtime_tool(
         if "error" in payload:
             return ToolDispatchResult({"ok": False, **payload})
         if remember_returned(dispatch_ctx, payload.get("results")):
-            payload["notice"] = NOTHING_NEW_NOTICE
+            payload["notice"] = (DEFAULT_AGENT_NOTHING_NEW_NOTICE if dual_layer_scope is not None
+                                 else NOTHING_NEW_NOTICE)
         ledger = getattr(dispatch_ctx, "evidence_ledger", None)
         results = payload.get("results")
         if isinstance(ledger, EvidenceTokenLedger) and isinstance(results, list):
@@ -291,8 +293,16 @@ def build_search_skill_kb_runtime_tool(
     )
 
 
+# Skill runs (record, table, document): every format has a needs-manual exit, so
+# "submit now" holds; the field that carries it is named by each skill's own prompt.
 NOTHING_NEW_NOTICE = ("本次检索结果都已在本次运行中返回过，资料里可能没有更多相关内容。"
-                      "不要换词重复检索同一内容：基于已返回的资料判断，或写明缺口并标需人工。")
+                      "本主题不要再调用 search_skill_kb，换词或原样重复都不行。"
+                      "现在就按已有结果提交本主题的结论：能判断的照常判断，"
+                      "查不到依据的项标为需人工并写明缺哪类依据，不要编造。")
+# Default Agent answers in chat: there is nothing to submit or mark.
+DEFAULT_AGENT_NOTHING_NEW_NOTICE = ("本次检索结果都已在本轮返回过，资料里可能没有更多相关内容。"
+                                    "本主题不要再调用 search_skill_kb，换词或原样重复都不行。"
+                                    "现在就基于已返回的资料作答，查不到的写明缺口，不要编造。")
 
 
 def remember_returned(dispatch_ctx: Any, results: Any) -> bool:
@@ -455,6 +465,57 @@ def _attach_source_receipts(
         source_ref = receipt_minter(served)
         if source_ref:
             item["source_ref"] = source_ref
+
+
+def _table_titles(conn: Any, hits: list[dict[str, Any]]) -> dict[str, str]:
+    """Caption of the table a returned table row/footnote belongs to.
+
+    A footnote such as "表注：a…" does not say which table it annotates. The
+    caption comes from the hit's own verified parse run (document IR), the same
+    source the gateway hydrates table rows from. Locator only: never content,
+    never a citation range. Hits whose text already carries the caption get
+    nothing; a failed lookup omits the label, never the hit.
+    """
+    import json
+
+    from app.services.document_ir_repository_service import load_document_ir_view
+
+    wanted: dict[str, tuple[str, str, str]] = {}
+    for hit in hits:
+        ref = hit.get("source_ref")
+        if isinstance(ref, str):
+            try:
+                ref = json.loads(ref)
+            except ValueError:
+                ref = None
+        scope = hit.get("exact_evidence_scope")
+        parse_run_id = str(
+            (scope or {}).get("active_parse_run_id") or (scope or {}).get("parse_run_id") or ""
+        ) if isinstance(scope, dict) else ""
+        if (not isinstance(ref, dict) or not ref.get("table_id") or not parse_run_id
+                or ref.get("unit_kind") == "table_caption" or not hit.get("chunk_id")):
+            continue
+        wanted[str(hit["chunk_id"])] = (str(hit.get("doc_id") or ""), parse_run_id, str(ref["table_id"]))
+    captions: dict[tuple[str, str, str], str] = {}
+    for doc_id, parse_run_id in {(d, p) for d, p, _t in wanted.values()}:
+        try:
+            loaded = load_document_ir_view(conn, parse_run_id)
+        except Exception:  # noqa: BLE001 - optional locator label
+            continue
+        if not doc_id or str(loaded.get("source_document_id") or "") != doc_id:
+            continue
+        for table in (loaded.get("document_ir") or {}).get("tables") or []:
+            caption = "；".join(
+                " ".join(str(value).split()) for value in table.get("caption") or [] if str(value).strip()
+            )
+            if caption:
+                captions[(doc_id, parse_run_id, str(table.get("table_id") or ""))] = caption
+    titles: dict[str, str] = {}
+    for hit in hits:
+        caption = captions.get(wanted.get(str(hit.get("chunk_id") or ""), ("", "", "")))
+        if caption and caption not in str(hit.get("text") or hit.get("chunk_text") or ""):
+            titles[str(hit["chunk_id"])] = caption
+    return titles
 
 
 def build_search_skill_kb_payload_executor(
@@ -634,6 +695,11 @@ def build_search_skill_kb_payload_executor(
                 allow_linearrag=False,
                 # Figure text is identity-checked by the gateway like any other child.
                 allow_figure_text=True,
+                # No reranker runs on this path, so fusion decides the final
+                # top_k. Raw-score addition let near-tied lexical scores hand
+                # the order to the semantic score and dropped the lexical best
+                # hit (a verbatim clause query lost its clause); fuse by rank.
+                rank_only_fusion=True,
                 **({"query_title_context": True} if query_title_context else {}),
             )
             # Retrieval may use the caller's larger recall budget, but the
@@ -663,6 +729,7 @@ def build_search_skill_kb_payload_executor(
                     "limitations": list(bundle.limitations),
                 }
 
+            table_titles = _table_titles(conn, hits)
             results = [
                 {
                     "doc_title": hit.get("doc_title", ""),
@@ -675,9 +742,13 @@ def build_search_skill_kb_payload_executor(
                     "version_id": hit.get("version_id"),
                     "source_type": hit.get("source_type") or "paragraph",
                     **figure_text_notice(hit),
+                    # Locator context only: kept outside `content`, so receipts,
+                    # evidence tokens and delivered windows never cover it.
+                    "section_path": list(hit.get('section_path') or hit.get('section_path_json') or []),
+                    **({"table_title": table_titles[hit.get("chunk_id")]}
+                       if hit.get("chunk_id") in table_titles else {}),
                     **({"named_document_topic_anchor": bool(hit.get('named_document_topic_anchor')),
-                        "document_id": hit.get('doc_id'),
-                        "section_path": hit.get('section_path') or hit.get('section_path_json') or []}
+                        "document_id": hit.get('doc_id')}
                        if query_title_context else {}),
                     "retrieval_scores": {
                         "lexical": round(float(hit.get("_lexical_score", 0.0)), 6),

@@ -834,7 +834,12 @@ class RecordSkillInput:
             check_status=rows.get(o.get('entry_id'), {}).get('verdict', 'not_checked'))
             for o in self.preparation.enumerated_objects.values()]
         expected_complete = self.delivery.expected_complete and all(self.preparation.enumeration_complete.values())
-        incomplete = failed or bounded or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or any(c['delivery_status'] != 'delivered' for c in coverage)
+        # A repeat stop withholds only a call that already returned the same
+        # result, so it alone cuts nothing short: completion then follows the
+        # real per-item and delivery coverage below. Other stops interrupt work
+        # that was still making progress and keep counting as incomplete.
+        cut_short = bounded and stop_reason != 'tool_call_repeated'
+        incomplete = failed or cut_short or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or any(c['delivery_status'] != 'delivered' for c in coverage)
         incomplete |= any(r['verdict'] in ('not_checked', 'partial_checked', 'class_confirmation_required') for r in rows.values())
         # Withheld blocks were prepared but not sent; their gaps still count.
         withheld = getattr(self, 'withheld_materials', [])
