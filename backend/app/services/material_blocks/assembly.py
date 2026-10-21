@@ -176,6 +176,8 @@ class Preparation:
         self.available_tools = available_tools
         self.cancelled = cancelled
         self.original_cache = {}
+        # Set by the skill loop, whose request carries only SENT_SOURCE_FIELDS.
+        self.sent_originals = False
         self.projection_cache = {}
         self.projection_gaps = {}
         self.medication_rows = None
@@ -252,13 +254,30 @@ class Preparation:
             for row in payload.get('items', []):
                 source = row.get('source', {})
                 if source.get('citation_eligible') is not True: raise ValueError('MATERIAL_ORIGINAL_NOT_CITABLE')
-                items.append(dict(text=row['text'], source=source, quality=row.get('quality'),
-                    usage_restrictions=row.get('usage_restrictions', []), structure_defect=row.get('structure_defect')))
+                original = dict(text=row['text'], source=source, quality=row.get('quality'),
+                    usage_restrictions=row.get('usage_restrictions', []), structure_defect=row.get('structure_defect'))
+                # Charge the block budget for what the model is sent: the skill
+                # loop drops receipt host state (~350 chars each) before sending,
+                # so measuring it here crowded out whole objects.
+                items.append(sent_original(original) if self.sent_originals else original)
             continuation = payload.get('continuation') if payload.get('has_more') else None
             if not continuation: break
         result = (items, continuation)
         self.original_cache[key] = result
         return result
+
+
+# Source fields a facts-first model request carries; the rest is receipt host state.
+SENT_SOURCE_FIELDS = ('source_ref','start','end','page_no','unit_id','unit_length','version_id','parse_run_id','locator','citation_eligible')
+
+
+def sent_original(original):
+    """Project one original to its facts-first sent form, in place."""
+    original['source'] = {k:v for k,v in original['source'].items() if k in SENT_SOURCE_FIELDS}
+    for key in ('quality','usage_restrictions','structure_defect'):
+        if original.get(key) is None or original.get(key) == []:
+            original.pop(key, None)
+    return original
 
 
 def drop_satisfied_required_gaps(material):
