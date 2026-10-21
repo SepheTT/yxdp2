@@ -289,11 +289,14 @@ class GeneratorTests(unittest.TestCase):
         self.assertNotIn('source_coverage', member)
         self.assertNotIn('source_coverage', admin)
         self.assertEqual(admin['catalog_revision'], member['catalog_revision'])
-        self.assertFalse(member['templates'])
-        # Only blocks with an approved real-data proof reach members (2026-10-21 registration).
+        # Only templates and blocks with an approved real-data proof reach members;
+        # trial ones stay admin/dev-only.
+        self.assertTrue(all(t['status'] == 'accepted' for t in member['templates']))
         self.assertTrue(all(b['catalog_status'] == 'accepted' for b in member['material_blocks']))
         self.assertTrue(all(e['status'] == 'accepted' for e in member['entries'] if e['kind'] in ('template', 'block')))
-        self.assertFalse(any(e['kind'] == 'template' for e in member['entries']))
+        self.assertTrue(any(t['status'] == 'trial' for t in admin['templates']))
+        self.assertFalse({(t['id'], t['variant']) for t in admin['templates'] if t['status'] == 'trial'}
+                         & {(t['id'], t['variant']) for t in member['templates']})
         from app.services.general_workflow_v2_registry import NODE_SPECS
         self.assertEqual(len(member['nodes']), len(NODE_SPECS))
         self.assertEqual({node['type'] for node in member['nodes']}, set(NODE_SPECS))
@@ -359,7 +362,8 @@ class GeneratorTests(unittest.TestCase):
         with patch.object(service,'fetch_one',return_value={'role':'member','is_active':True,'access_profile':'standard'}) as read:
             result=self.build(conn=object(),user_id='synthetic-actor',role='admin',include_resources=False)
         read.assert_called_once()
-        self.assertFalse(result['templates'])
+        # The live member actor wins over the admin role argument: no trial template leaks.
+        self.assertTrue(all(t['status'] == 'accepted' for t in result['templates']))
         for role, profile in (('inactive','standard'),('viewer','standard'),('admin','chat_first')):
             value=self.build(role=role,access_profile=profile)
             self.assertTrue(all(not t['available'] for t in value['tools']))
