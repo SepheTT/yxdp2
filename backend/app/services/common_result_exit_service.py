@@ -252,7 +252,8 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
         from app.services.material_blocks.supplements import PRIVATE_KEY, private_area
         if not table_domain and item_accumulator.item_input.conn is not None:
             result['trace'][PRIVATE_KEY]=private_area(item_accumulator.item_input.delivery,item_accumulator.item_input.conn,run_id)
-        result.setdefault('warnings',[])
+        warnings = result.setdefault('warnings', [])
+        warnings.extend(w for w in item_accumulator.warnings if w not in warnings)
         result['verification_status']='needs_manual' if floor['needs_manual'] else 'verified'
         result['status']=terminal_status(result)
         return seal_submission(result,run_id=run_id,version=version,original_input=original_input)

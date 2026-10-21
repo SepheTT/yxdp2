@@ -82,6 +82,46 @@ class ReviewServiceTests(unittest.TestCase):
         seen = [item['key'] for m in calls for item in json.loads(m[1]['content'])['saved_items']]
         self.assertEqual(seen, [c['key'] for c in many])
 
+    def check(self, call):
+        warnings = []
+        findings, step = service.checked(call, rules=RULES, conclusions=self.CONCLUSIONS,
+                                         allowed=ALLOWED, warnings=warnings)
+        return findings, step, warnings
+
+    def test_exception_is_skipped_and_warns(self):
+        findings, step, warnings = self.check(failing)
+        self.assertEqual(findings, {})
+        self.assertEqual(step, dict(tool='consistency_review', status='skipped', error_type='RuntimeError'))
+        self.assertEqual(warnings, [service.INCOMPLETE_WARNING])
+
+    def test_non_json_or_wrong_items_shape_is_partial_and_warns(self):
+        for content in ('无法判断', '{"items":{}}', '{"items":[null, {"key":["item0"]}]}'):
+            with self.subTest(content=content):
+                findings, step, warnings = self.check(lambda m: dict(content=content))
+                self.assertEqual(findings, {})
+                self.assertEqual((step['status'], step['checked'], step['unreviewed']), ('partial', 0, 2))
+                self.assertEqual(warnings, [service.INCOMPLETE_WARNING])
+
+    def test_missing_answer_is_counted_once_and_valid_findings_are_kept(self):
+        findings, step, warnings = self.check(reply([('item0', RULE, '问题提示'),
+                                                   ('item0', RULE, '问题提示'), ('unknown', '', '')]))
+        self.assertEqual(list(findings), ['item0'])
+        self.assertEqual((step['status'], step['checked'], step['unreviewed']), ('partial', 1, 1))
+        self.assertEqual(warnings, [service.INCOMPLETE_WARNING])
+
+    def test_complete_answers_without_contradictions_are_done_without_warning(self):
+        findings, step, warnings = self.check(reply([('item0', RULE, '未见可疑'),
+                                                   ('item1', '', '问题提示')]))
+        self.assertEqual(findings, {})
+        self.assertEqual(step, dict(tool='consistency_review', status='done', checked=2, contradictions=0))
+        self.assertEqual(warnings, [])
+
+    def test_answers_from_another_chunk_do_not_hide_omissions(self):
+        with mock.patch.object(service, 'CHUNK_ITEMS', 1):
+            _, step, warnings = self.check(reply([('item0', RULE, '未见可疑')]))
+        self.assertEqual((step['status'], step['unreviewed']), ('partial', 1))
+        self.assertEqual(warnings, [service.INCOMPLETE_WARNING])
+
 
 class AccumulatorReviewTests(unittest.TestCase):
     def accumulator(self, reviewer):
@@ -123,6 +163,28 @@ class AccumulatorReviewTests(unittest.TestCase):
         acc._review_saved_items()
         self.assertEqual(acc.steps[-1], dict(tool='consistency_review', status='skipped', error_type='RuntimeError'))
         self.assertEqual(acc.item_rows[('o1', 'c1')]['conclusion_code'], 'no_concern')
+        self.assertEqual(acc.warnings, [service.INCOMPLETE_WARNING])
+
+    def test_partial_review_warns_without_changing_unreviewed_conclusions(self):
+        acc = self.accumulator(reply([('item0', RULE, '未见可疑')]))
+        acc._review_saved_items()
+        self.assertEqual((acc.steps[-1]['status'], acc.steps[-1]['unreviewed']), ('partial', 1))
+        self.assertEqual(acc.warnings, [service.INCOMPLETE_WARNING])
+        self.assertEqual(acc.item_rows[('o1', 'c2')]['conclusion_code'], 'issue')
+
+    def test_table_submission_preserves_review_warning(self):
+        from tests.unit.test_table_check_items import TableItems
+        from app.services.common_result_exit_service import submit_result
+        fixture = TableItems()
+        fixture.setUp()
+        fixture.acc.reviewer, fixture.acc.review_rules = failing, RULES
+        fixture.append([fixture.row(), fixture.row('c1'), fixture.row('c2')])
+        result = fixture.finish()
+        self.assertIn(service.INCOMPLETE_WARNING, result['warnings'])
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual([i['conclusion_code'] for i in result['output_object']['items']], ['no_concern'] * 3)
+        adopted = submit_result(result, version=fixture.version, original_input={'input': 'host'}, run_id='run')
+        self.assertIn(service.INCOMPLETE_WARNING, adopted['warnings'])
 
 
 def record_result(reasoning='依据规则推定已完成'):
@@ -178,7 +240,18 @@ class RecordReportReviewTests(unittest.TestCase):
         self.assertIsNone(checker.challenge(result))
         self.assertEqual(checker.settle(result), 0)
         self.assertEqual(checker.step['status'], 'skipped')
+        self.assertEqual(checker.warnings, [service.INCOMPLETE_WARNING])
         self.assertNotIn('consistency_review', result['output_object']['issues'][0])
+
+    def test_partial_report_warns_through_the_bound_run_warning_list(self):
+        warnings = []
+        checker = ReportReview(reply([]), RULES, conclusions=review_conclusions, flag=flag_inconsistent,
+                               allowed=REVIEW_CONCLUSIONS, warnings=warnings)
+        result = record_result()
+        self.assertEqual(checker.settle(result), 0)
+        self.assertEqual((checker.step['status'], checker.step['unreviewed']), ('partial', 1))
+        self.assertEqual(warnings, [service.INCOMPLETE_WARNING])
+        self.assertEqual(result, record_result())
 
 
 if __name__ == '__main__':

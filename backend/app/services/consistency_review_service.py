@@ -17,6 +17,7 @@ PROMPT = ('你是复核员，只核对一致性，不重新做检查。下面是
           '规则写有例外时，只有理由指出了对象原文或所引原文中符合例外的具体内容，才算适用例外；泛泛的"可能""无法排除"不算。'
           '只用规则和理由里已查明的事实，不重新检查，不补充推测。'
           '只输出 JSON：{"items":[{"key":"","deciding_rule":"","rule_conclusion":"","why":"一句话"}]}')
+INCOMPLETE_WARNING = 'consistency_review_incomplete'
 # One call sees a bounded slice, so thousands of conclusions cost proportionally, not one huge prompt.
 CHUNK_CHARS, CHUNK_ITEMS = 16000, 12  # each answer quotes a rule; keeps a slice within 3000 output tokens
 
@@ -57,11 +58,11 @@ def _chunks(conclusions):
         yield chunk
 
 
-def review(call, *, rules, conclusions, allowed):
+def review(call, *, rules, conclusions, allowed, unreviewed=None):
     """conclusions: [{key, label, conclusion, reason, quotes}] -> {key: finding} for contradictions only.
 
     The reviewer names the rule sentence that decides each item and the conclusion
-    it implies; the host compares. A contradiction counts only when that sentence is
+    it implies; the host compares. Missing answers are appended to `unreviewed` when supplied. A contradiction counts only when that sentence is
     verbatim in the skill rules or the item's cited originals, so the reviewer cannot
     invent a standard, and its conclusion is one of `allowed` and differs.
     """
@@ -72,9 +73,14 @@ def review(call, *, rules, conclusions, allowed):
     for chunk in _chunks(conclusions):
         messages = [dict(role='system', content=PROMPT), dict(role='user', content=json.dumps(
             dict(skill_rules=rules, allowed_conclusions=list(allowed), saved_items=chunk), ensure_ascii=False))]
-        for item in _json((call(messages) or {}).get('content')).get('items') or []:
-            if not isinstance(item, dict) or item.get('key') not in by_key:
+        answered = set()
+        response = _json((call(messages) or {}).get('content'))
+        items = response.get('items') if isinstance(response, dict) else None
+        chunk_keys = {c['key'] for c in chunk}
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict) or not isinstance(item.get('key'), str) or item['key'] not in chunk_keys:
                 continue
+            answered.add(item['key'])
             entry, quotes, expected = by_key[item['key']], _quote_forms(item.get('deciding_rule')), item.get('rule_conclusion')
             sources = [plain_rules, *(_plain(q) for q in entry.get('quotes') or [])]
             if (expected not in allowed or expected == entry['conclusion']
@@ -83,16 +89,25 @@ def review(call, *, rules, conclusions, allowed):
                 continue
             findings[item['key']] = dict(rule_quote=str(item['deciding_rule'])[:500], why=str(item.get('why') or '')[:500],
                                          expected_conclusion=expected)
+        if unreviewed is not None:
+            unreviewed.extend(c['key'] for c in chunk if c['key'] not in answered)
     return findings
 
 
-def checked(call, *, rules, conclusions, allowed):
-    """review() plus its trace step; a failing reviewer is skipped and never blocks the run."""
+def checked(call, *, rules, conclusions, allowed, warnings=None):
+    """review() plus its trace step; a failing reviewer is visible but never blocks the run."""
+    unreviewed = []
     try:
-        findings = review(call, rules=rules, conclusions=conclusions, allowed=allowed)
+        findings = review(call, rules=rules, conclusions=conclusions, allowed=allowed, unreviewed=unreviewed)
+        step = dict(tool='consistency_review', status='partial' if unreviewed else 'done',
+                    checked=len(conclusions) - len(unreviewed), contradictions=len(findings))
+        if unreviewed:
+            step['unreviewed'] = len(unreviewed)
     except Exception as exc:  # noqa: BLE001 - an extra guard, not a gate
-        return {}, dict(tool='consistency_review', status='skipped', error_type=type(exc).__name__)
-    return findings, dict(tool='consistency_review', status='done', checked=len(conclusions), contradictions=len(findings))
+        findings, step = {}, dict(tool='consistency_review', status='skipped', error_type=type(exc).__name__)
+    if step['status'] in ('partial', 'skipped') and warnings is not None and INCOMPLETE_WARNING not in warnings:
+        warnings.append(INCOMPLETE_WARNING)
+    return findings, step
 
 
 def reason(finding):
@@ -112,16 +127,18 @@ class ReportReview:
     the challenge stays needs-manual instead of silently passing.
     """
 
-    def __init__(self, call, rules, *, conclusions, flag, allowed):
+    def __init__(self, call, rules, *, conclusions, flag, allowed, warnings=None):
         self.call, self.rules, self.conclusions, self.flag, self.allowed = call, rules, conclusions, flag, allowed
         self.flagged, self.step = {}, None
+        self.warnings = warnings if warnings is not None else []
 
     def challenge(self, report):
         """Findings to send back once, or None."""
         if self.step is not None:
             return None
         conclusions = self.conclusions(report)
-        findings, self.step = checked(self.call, rules=self.rules, conclusions=conclusions, allowed=self.allowed)
+        findings, self.step = checked(self.call, rules=self.rules, conclusions=conclusions, allowed=self.allowed,
+                                      warnings=self.warnings)
         by_key = {c['key']: c for c in conclusions}
         self.flagged = {_digest(by_key[k]): f for k, f in findings.items()}
         return [dict(key=k, label=by_key[k].get('label'), **f) for k, f in findings.items()] or None

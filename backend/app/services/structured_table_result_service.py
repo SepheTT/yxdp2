@@ -169,6 +169,7 @@ class TableRowAccumulator:
         self.item_correction_pending = set()
         # Bound by the runtime for item ledgers: one fresh-context consistency review.
         self.reviewer, self.review_rules, self.reviewed = None, '', False
+        self.warnings = []
         self.item_corrected = set()
         self.item_correction_counts = {}
         self.item_revalidate = None
@@ -283,7 +284,7 @@ class TableRowAccumulator:
             quotes=[b.get('quote') for b in self.item_rows[key].get('basis') or [] if b.get('quote')][:6])
             for name, key in names.items()]
         findings, step = checked(self.reviewer, rules=self.review_rules, conclusions=conclusions,
-                                 allowed=tuple(LABELS.values()))
+                                 allowed=tuple(LABELS.values()), warnings=self.warnings)
         for name, finding in findings.items():
             key = names[name]
             item, record = self.item_rows[key], self.item_findings[key]

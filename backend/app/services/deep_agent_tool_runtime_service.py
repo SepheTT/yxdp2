@@ -4423,6 +4423,12 @@ def run_tool_runtime_agent(
             terminal_finalization_started = False
             budget_stop_reason = None
             incomplete_tool_calls = {}
+            # Cache only empty deliveries; keys include the tool's last observed package version.
+            empty_tool_calls = {}
+            empty_tool_versions = {}
+            empty_tool_repeats = {}
+            empty_notice = ('本次运行已用相同参数查过，结果为空；更换同一成分的盐型/剂型名称也不会改变结果。'
+                            '请把相关项标为需人工或用已有依据继续，不要再查。')
             # Record reads/calculations are deterministic within one run. An
             # identical call that already succeeded returns the same payload,
             # so the repeat is named to the model before the repeat guard stops.
@@ -4457,7 +4463,7 @@ def run_tool_runtime_agent(
                     from app.services.patient_record_result_contract import (
                         REVIEW_CONCLUSIONS, flag_inconsistent, review_conclusions)
                     report_review = ReportReview(_review_call, review_rules, conclusions=review_conclusions,
-                                                 flag=flag_inconsistent, allowed=REVIEW_CONCLUSIONS)
+                                                 flag=flag_inconsistent, allowed=REVIEW_CONCLUSIONS, warnings=warnings)
             if section_active:
                 from app.core.database import fetch_one
                 parent=fetch_one(host_conn,'SELECT parent_run_id FROM general_runs WHERE run_id=%s',(run_id,))
@@ -5561,6 +5567,9 @@ def run_tool_runtime_agent(
                     # round are one attempt, not a loop.
                     repeated_in_round = call_signature in round_signatures
                     round_signatures.add(call_signature)
+                    empty_signature = (call_signature, empty_tool_versions.get(tool_name))
+                    previous_empty = empty_tool_calls.get(empty_signature)
+                    bounded_items = record_input is not None or table_rows is not None
                     previous_incomplete = incomplete_tool_calls.get(call_signature, 0)
                     if (not budget_stop_reason and not repeated_in_round
                             and previous_incomplete >= _MAX_REPEATED_CALLS - 1
@@ -5611,7 +5620,9 @@ def run_tool_runtime_agent(
                                 if round_reads > 4:
                                     read_block = dict(ok=False, error='read_batch_limit',
                                         notice='本轮读取最多执行4次；请先提交已有结论，再分批读取。')
-                            dispatch_result = (ToolDispatchResult(read_block) if read_block else
+                            dispatch_result = (ToolDispatchResult(dict(previous_empty, ok=True, result_count=0, notice=empty_notice))
+                                               if previous_empty is not None and bounded_items else
+                                               ToolDispatchResult(read_block) if read_block else
                                                record_input.dispatch(tool_name, tool_args) if record_input is not None
                                                else runtime_tool_set.dispatch(tool_name, tool_args))
                         tool_payload = dispatch_result.payload
@@ -5653,6 +5664,25 @@ def run_tool_runtime_agent(
                             raise
                         tool_payload = {"ok": False, "error": str(exc)}
 
+                    failed_payload = (tool_payload.get('status') in ('missing', 'failed', 'error')
+                                      or tool_payload.get('ok') is False)
+                    if 'package_version' in tool_payload:
+                        empty_tool_versions[tool_name] = tool_payload['package_version']
+                    empty_payload = (not failed_payload and (tool_payload.get('result_count') == 0
+                        or tool_payload.get('results') == [] and 'reason_codes' in tool_payload))
+                    if empty_payload:
+                        empty_signature = (call_signature, empty_tool_versions.get(tool_name))
+                        if empty_signature in empty_tool_calls:
+                            tool_payload = dict(tool_payload, notice=empty_notice)
+                            if bounded_items:
+                                repeats = empty_tool_repeats.get(tool_name, 0) + 1
+                                empty_tool_repeats[tool_name] = repeats
+                                if repeats >= 3:
+                                    budget_stop_reason = 'tool_call_repeated'
+                                    trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
+                                        repeat_count=repeats, disposition='submit_only_finalize'))
+                        empty_tool_calls[empty_signature] = dict(tool_payload)
+
                     if ((record_input is not None or table_rows is not None)
                             and (tool_payload.get('status') in ('missing', 'failed', 'error')
                                  or tool_payload.get('ok') is False)):
@@ -5665,7 +5695,7 @@ def run_tool_runtime_agent(
                     elif not repeated_in_round:
                         incomplete_tool_calls.pop(call_signature, None)
                         if record_input is not None:
-                            if call_signature in completed_tool_calls:
+                            if call_signature in completed_tool_calls and not empty_payload:
                                 tool_payload = dict(tool_payload, notice=(
                                     str(tool_payload.get('notice') or '') +
                                     ' 本调用与本次运行此前的一次调用完全相同，结果没有变化；直接使用已返回的结果继续或提交报告，'
