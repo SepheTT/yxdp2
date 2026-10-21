@@ -981,7 +981,9 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 delivered = model_delivery.facts.get(fact.get('fact_id'))
                 if delivered:
                     for key in ('dimension', 'record_refs'):
-                        if key not in fact:
+                        # An empty list names no source, same as leaving it out;
+                        # wrong refs are still checked as written, never repaired.
+                        if key not in fact or (key == 'record_refs' and fact[key] == []):
                             fact[key] = deepcopy(delivered[key])
         ids, invalid_facts = [], set()
         for index, fact in enumerate(draft['facts']):
