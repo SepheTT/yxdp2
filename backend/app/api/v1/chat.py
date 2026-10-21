@@ -4390,6 +4390,13 @@ async def api_send_message(
 ):
     user_id = current_user.user_id
 
+    if req.capability_selection_decision is not None and (
+        not str(req.selection_source_turn_id or "").strip()
+        or req.requested_skill_id is not None
+        or req.requested_skill_version_id is not None
+    ):
+        raise HTTPException(422, "capability_selection_decision_invalid")
+
     # Resolve user role early (needed for file visibility + tool gate)
     _user_role = str(current_user.role or "member")
     try:
@@ -4493,6 +4500,8 @@ async def api_send_message(
             request_identity["selection_source_turn_id"] = str(
                 req.selection_source_turn_id
             ).strip()
+        if req.capability_selection_decision is not None:
+            request_identity["capability_selection_decision"] = req.capability_selection_decision
         try:
             with get_conn() as conn:
                 replay = replay_accepted_turn(
@@ -4708,7 +4717,7 @@ async def api_send_message(
                             source="requested",
                             version_id=str(req.requested_skill_version_id or "").strip() or None,
                         )
-                    elif default_target_id:
+                    elif default_target_id and req.capability_selection_decision != "native":
                         structured_target = _freeze_default_agent_target(
                             conn,
                             skill_id=default_target_id,
@@ -4814,6 +4823,7 @@ async def api_send_message(
                         selection_skill_version_id=str(
                             req.requested_skill_version_id or ""
                         ).strip() or None,
+                        capability_selection_decision=req.capability_selection_decision,
                     )
                     if req.source_qa_mode is not None and not turn.get("deduplicated"):
                         execute(conn, "UPDATE chat_sessions SET source_qa_preferences=%s::jsonb WHERE session_id=%s",

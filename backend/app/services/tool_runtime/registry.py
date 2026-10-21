@@ -241,6 +241,11 @@ class RuntimeToolSet:
         )
         if decision is not None and decision.enabled and decision.terminal:
             return ToolDispatchResult(decision.terminal_payload())
+        if (
+            decision is not None and decision.enabled and decision.native_path_user_selected
+            and name in {"list_skills", "request_skill_selection", "run_skill"}
+        ):
+            return ToolDispatchResult(decision.capability_declined_payload())
         executor = self.executors.get(name)
         if executor is None:
             return ToolDispatchResult({"ok": False, "error": f"未知工具: {name}"})

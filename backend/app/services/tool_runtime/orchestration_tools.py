@@ -855,6 +855,7 @@ def build_host_recovery_selection(run_ctx: Any, dispatch_ctx: Any) -> dict[str, 
     state = dispatch_ctx.capability_decision_state
     if (
         not state.enabled
+        or state.native_path_user_selected
         or state.phase != "delivered"
         or state.decision_path_committed
         or state.terminal
@@ -1609,6 +1610,9 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
 
     def run_skill_executor(run_ctx: Any, dispatch_ctx: Any):
         def execute(args: dict[str, Any]) -> ToolDispatchResult:
+            decision = dispatch_ctx.capability_decision_state
+            if decision.enabled and decision.native_path_user_selected:
+                return ToolDispatchResult(decision.capability_declined_payload())
             skill_id = str(args.get("skill_id") or "").strip()
             if not skill_id:
                 return ToolDispatchResult(_error_payload("run_skill 需要 list_skills 返回的精确 skill_id", code="skill_target_required"))

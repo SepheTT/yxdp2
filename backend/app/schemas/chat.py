@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from app.services.patient_record_qa_contract import ToolInput
 
 
@@ -56,11 +56,22 @@ class SendMessageRequest(BaseModel):
     #: server consumes it atomically; it never trusts a client-supplied copy of
     #: the original task or source material.
     selection_source_turn_id: Optional[str] = Field(None, max_length=120)
+    capability_selection_decision: Optional[Literal["native"]] = None
     file_ids: Optional[List[str]] = None
     referenced_file_ids: Optional[List[str]] = None
     selected_document_ids: List[str] = Field(default_factory=list, max_length=100)
     selected_collection_ids: List[str] = Field(default_factory=list, max_length=100)
     pinned_inputs: Optional[Dict[str, str]] = None
+
+    @model_validator(mode="after")
+    def validate_capability_selection_decision(self):
+        if self.capability_selection_decision is not None and (
+            not str(self.selection_source_turn_id or "").strip()
+            or self.requested_skill_id is not None
+            or self.requested_skill_version_id is not None
+        ):
+            raise ValueError("capability_selection_decision_invalid")
+        return self
 
 
 class FastAnswerRecentContextItem(BaseModel):

@@ -55,6 +55,7 @@ type AssistantTurnCardProps = {
   selection?: AgentActivitySelection;
   chatStatus?: string;
   selectionSubmitting?: boolean;
+  onDeclineCapability?: (selectionSourceTurnId: string) => void;
   onSelectCapability?: (
     candidate: AgentActivitySelectionCandidate,
     visibleUserMessage: string,
@@ -399,10 +400,12 @@ function CapabilitySelectionContent({
   chatStatus,
   submitting,
   onSelectCapability,
+  onDeclineCapability,
 }: {
   selection: AgentActivitySelection;
   chatStatus: string;
   submitting: boolean;
+  onDeclineCapability?: (selectionSourceTurnId: string) => void;
   onSelectCapability?: (
     candidate: AgentActivitySelectionCandidate,
     visibleUserMessage: string,
@@ -430,8 +433,18 @@ function CapabilitySelectionContent({
             {capabilitySelectionCandidateLabel(candidate, index)}
           </Button>
         ))}
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="rounded-full px-3 text-xs"
+          disabled={chatStatus !== "ready" || submitting || !onDeclineCapability || !selection.candidates[0]?.selectionSourceTurnId}
+          onClick={() => onDeclineCapability?.(selection.candidates[0].selectionSourceTurnId!)}
+        >
+          都不用，直接处理
+        </Button>
       </div>
-      <p className="text-xs text-muted-foreground">点击候选，或回复编号。</p>
+      <p className="text-xs text-muted-foreground">点击候选、回复编号，或选择‘都不用，直接处理’。</p>
     </div>
   );
 }
@@ -446,6 +459,7 @@ export function AssistantTurnCard({
   chatStatus = "ready",
   selectionSubmitting = false,
   onSelectCapability,
+  onDeclineCapability,
   chatArtifactsEnabled = false,
   piExperience = false,
   knowledgeGrounding = null,
@@ -498,6 +512,7 @@ export function AssistantTurnCard({
             chatStatus={chatStatus}
             submitting={selectionSubmitting}
             onSelectCapability={onSelectCapability}
+            onDeclineCapability={onDeclineCapability}
           />
         ) : isFailure ? (
           <div className="flex min-w-0 items-start gap-3">

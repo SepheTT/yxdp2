@@ -61,6 +61,52 @@ def runtime_counters() -> dict:
 class AgentRuntimePhase6HostPolicyTests(unittest.TestCase):
     token = "python-service-token-at-least-32-characters"
 
+    def test_native_opt_out_serialization_and_legacy_hash_compatibility(self):
+        from app.services.agent_runtime_phase6_host_service import (
+            _verify_row_hashes, capability_state_from_json, capability_state_to_json,
+            default_capability_state, default_orchestration_state, default_runtime_counters,
+        )
+        for opt_out in (False, True):
+            state = default_capability_state(frozen_target={"capability_native_opt_out": opt_out})
+            self.assertEqual(state["native_path_user_selected"], opt_out)
+            self.assertEqual(capability_state_to_json(capability_state_from_json(state)), state)
+        self.assertFalse(default_capability_state()["native_path_user_selected"])
+        legacy = default_capability_state()
+        del legacy["native_path_user_selected"]
+        self.assertFalse(capability_state_from_json(legacy).native_path_user_selected)
+        orchestration, counters = default_orchestration_state(), default_runtime_counters()
+        row = {
+            "capability_state_json": legacy, "capability_state_hash": canonical_sha256(legacy),
+            "orchestration_state_json": orchestration, "orchestration_state_hash": canonical_sha256(orchestration),
+            "runtime_counters_json": counters, "runtime_counters_hash": canonical_sha256(counters),
+            "frozen_target_json": {}, "frozen_target_hash": canonical_sha256({}), "current_round": 0,
+        }
+        _verify_row_hashes(row)
+        for invalid in ({**legacy, "unknown": False}, {k: v for k, v in legacy.items() if k != "phase"}):
+            with self.assertRaisesRegex(AgentHostPolicyError, "capability_state_invalid"):
+                capability_state_from_json(invalid)
+        row["capability_state_hash"] = "invalid"
+        with self.assertRaisesRegex(AgentHostPolicyError, "agent_host_state_corrupt"):
+            _verify_row_hashes(row)
+
+    def test_native_opt_out_does_not_reserve_orchestration_budget(self):
+        from app.services.agent_runtime_phase6_host_service import (
+            default_capability_state, default_orchestration_state, default_runtime_counters, reserve_host_tool,
+        )
+        host = {
+            "runtime_run_id": "run-1", "attempt_id": "attempt-1", "state": "active", "current_round": 1,
+            "capability_state_json": default_capability_state(frozen_target={"capability_native_opt_out": True}),
+            "orchestration_state_json": default_orchestration_state(), "runtime_counters_json": default_runtime_counters(),
+        }
+        module = "app.services.agent_runtime_phase6_host_service."
+        for name in ("list_skills", "request_skill_selection", "run_skill"):
+            with self.subTest(tool=name), patch(module + "fetch_one", return_value=host), patch(module + "_verify_row_hashes"), patch(module + "_write_host_states") as write:
+                reserve_host_tool(object(), runtime_run_id="run-1", attempt_id="attempt-1", tool_name=name, args={})
+                orchestration = write.call_args.kwargs["orchestration"]
+                self.assertEqual(orchestration.list_skills_calls, 0)
+                self.assertEqual(orchestration.child_runs_started, 0)
+                self.assertEqual(write.call_args.kwargs["counters"].tool_calls_executed, 1)
+
     def test_composable_local_model_guard_runs_before_write_but_not_on_round_replay(self):
         from app.services.agent_controlled_excerpt_tool_service import AgentControlledExcerptToolError
         frozen = {"composable_qfo_enabled": True}

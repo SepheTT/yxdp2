@@ -15,6 +15,14 @@ class ChatSkillSelectionRecoveryTests(unittest.TestCase):
     def status(self, rows=None):
         return finalizer.capability_status_for_finalization(object(), rows=[self.row] if rows is None else rows, run_id="run-1", attempt_id="attempt-1", capability_executed=False)
 
+    def test_native_opt_out_never_emits_selection_unresolved(self):
+        for result in (self.row["result_json"], {"ok": False, "truncated": True}):
+            row = {**self.row, "result_json": result}
+            self.assertIsNone(finalizer.capability_status_for_finalization(
+                object(), rows=[row], run_id="run-1", attempt_id="attempt-1",
+                capability_executed=False, native_path_user_selected=True,
+            ))
+
     def test_failed_local_selection_has_no_receipt_but_discovery_still_yields_host_candidates(self):
         status = self.status()
         self.assertEqual(status["kind"], "selection_unresolved")

@@ -10,6 +10,7 @@ import {
   createFreshDedicatedSkillTask,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
+  dispatchCapabilityNativeSelection,
   guardCapabilitySelectionSubmit,
   parseCapabilitySelectionOrdinal,
   shouldIgnoreCapabilitySelectionStop,
@@ -646,6 +647,55 @@ async function main() {
     } },
     "only the clicked capability may be bound to the follow-up request",
   );
+
+  let resolveNative!: () => void;
+  const nativeRequest = new Promise<void>((resolve) => { resolveNative = resolve; });
+  const nativeLock = { current: false };
+  const nativeSubmitting: boolean[] = [];
+  const nativeAppends: unknown[] = [];
+  let nativeClears = 0;
+  const nativeOptions = {
+    status: "ready",
+    lock: nativeLock,
+    setSubmitting: (value: boolean) => nativeSubmitting.push(value),
+    clearInput: () => { nativeClears += 1; },
+    append: (message: unknown, options: unknown) => {
+      nativeAppends.push({ message, options });
+      return nativeRequest;
+    },
+  };
+  assert.equal(dispatchCapabilityNativeSelection("chat-turn-host", nativeOptions), true);
+  assert.equal(dispatchCapabilityNativeSelection("chat-turn-host", nativeOptions), false);
+  assert.equal(dispatchCapabilitySelection(childCandidate, "1", {
+    ...nativeOptions, confirmDedicated: () => true, createDedicatedTask: () => Promise.reject(new Error("not used")),
+    persistFirstTurn: () => undefined, navigate: () => undefined,
+  }), false);
+  assert.deepEqual(nativeAppends, [{
+    message: { role: "user", content: "都不用，直接处理" },
+    options: { body: { selection_source_turn_id: "chat-turn-host", capability_selection_decision: "native" } },
+  }]);
+  assert.equal(nativeClears, 1);
+  assert.equal(guardCapabilitySelectionSubmit(nativeLock.current, () => undefined), true);
+  resolveNative();
+  await nativeRequest;
+  await flushPromises();
+  assert.equal(nativeLock.current, false);
+  assert.deepEqual(nativeSubmitting, [true, false]);
+  for (const status of ["submitted", "streaming", "error"]) {
+    assert.equal(dispatchCapabilityNativeSelection("chat-turn-host", { ...nativeOptions, status }), false);
+  }
+  assert.equal(dispatchCapabilityNativeSelection("", nativeOptions), false);
+  assert.equal(nativeAppends.length, 1);
+  let nativeErrors = 0;
+  for (const append of [
+    () => Promise.reject(new Error("aborted")),
+    () => { throw new Error("sync failure"); },
+  ]) {
+    dispatchCapabilityNativeSelection("chat-turn-host", { ...nativeOptions, append, onError: () => { nativeErrors += 1; } });
+    await flushPromises();
+    assert.equal(nativeLock.current, false);
+  }
+  assert.equal(nativeErrors, 2);
 
   let resolveChild!: () => void;
   const childRequest = new Promise<void>((resolve) => {

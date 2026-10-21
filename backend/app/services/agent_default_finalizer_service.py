@@ -568,6 +568,7 @@ def capability_status_for_finalization(
     run_id: str,
     attempt_id: str,
     capability_executed: bool,
+    native_path_user_selected: bool = False,
 ) -> dict[str, Any] | None:
     """Derive display-only control/outcome from this attempt's durable effects.
 
@@ -609,7 +610,7 @@ def capability_status_for_finalization(
     # selection receipt. A durable discovery must not become a source-QA task
     # merely because enhanced QA is enabled for this chat.
     discovery = next((row for row in reversed(rows) if row.get("tool_name") == "list_skills"), None)
-    if discovery and not capability_executed and not any(row.get("tool_name") == "run_skill" for row in rows):
+    if discovery and not capability_executed and not native_path_user_selected and not any(row.get("tool_name") == "run_skill" for row in rows):
         result = discovery.get("result_json") or {}
         candidates = result.get("skills") if isinstance(result.get("skills"), list) else []
         verified_candidates = [
@@ -1019,6 +1020,9 @@ def finalize_default_agent_assistant(
             conn, rows=rows, run_id=run_id, attempt_id=str(body["attempt_id"]),
             capability_executed=bool(
                 (host.get("capability_state_json") or {}).get("capability_executed")
+            ),
+            native_path_user_selected=bool(
+                (host.get("capability_state_json") or {}).get("native_path_user_selected")
             ),
         )
         if capability_status:
