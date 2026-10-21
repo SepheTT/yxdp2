@@ -116,6 +116,24 @@ class ReviewServiceTests(unittest.TestCase):
         self.assertEqual(step, dict(tool='consistency_review', status='done', checked=2, contradictions=0))
         self.assertEqual(warnings, [])
 
+    def test_compact_equal_answers_are_all_reviewed(self):
+        calls = []
+        def compact(messages):
+            calls.append(messages)
+            return dict(content=json.dumps(dict(items=[dict(key=c['key'], rule_conclusion=c['conclusion'])
+                for c in self.CONCLUSIONS])))
+        findings, step, warnings = self.check(compact)
+        self.assertEqual(findings, {})
+        self.assertEqual((step['status'], step['checked'], step.get('unreviewed', 0)), ('done', 2, 0))
+        self.assertEqual(warnings, [])
+        self.assertIn('与已保存结论相同的项，只输出 {"key":"","rule_conclusion":""}', calls[0][0]['content'])
+
+    def test_key_without_conclusion_is_unreviewed_but_unquoted_difference_is_answered(self):
+        answer = dict(items=[dict(key='item0'), dict(key='item1', rule_conclusion='未见可疑')])
+        findings, step, _ = self.check(lambda m: dict(content=json.dumps(answer)))
+        self.assertEqual(findings, {})
+        self.assertEqual((step['checked'], step['unreviewed']), (1, 1))
+
     def test_answers_from_another_chunk_do_not_hide_omissions(self):
         with mock.patch.object(service, 'CHUNK_ITEMS', 1):
             _, step, warnings = self.check(reply([('item0', RULE, '未见可疑')]))
