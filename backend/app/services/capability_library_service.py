@@ -84,6 +84,19 @@ def _is_table_review_entry(version: dict[str, Any] | None) -> bool:
     return bool(user_table_definition(definition))
 
 
+def _table_batch_run_entry(version: dict[str, Any] | None, runtime_map: dict[str, Any]) -> str | None:
+    """The run page of a one-object table skill's published "·表格批量" entry, if the viewer may run it."""
+    meta = loads_json((version or {}).get("authoring_meta_json"), {}) or {}
+    entry = meta.get("table_batch_entry") if isinstance(meta, dict) else None
+    batch_id = str((entry or {}).get("skill_id") or "") if isinstance(entry, dict) else ""
+    batch = runtime_map.get(batch_id) or {}
+    batch_version = batch.get("version") or {}
+    if not batch_id or not batch.get("can_run") or not _is_table_review_entry(batch_version):
+        return None
+    return (f"/skills/{quote(batch_id, safe='')}/run"
+            f"?skill_version_id={quote(str(batch_version.get('skill_version_id') or ''), safe='')}")
+
+
 def _owner_id(skill: dict[str, Any]) -> str:
     return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
 
@@ -525,6 +538,7 @@ def list_capability_library(
         )
         execution_route = resolve_default_agent_execution_route(preferred_entry_shell)
         table_review_entry = _is_table_review_entry(runnable_version)
+        table_batch_run_entry = _table_batch_run_entry(runnable_version, runtime_map)
         listing_tags = _safe_tags(listing.get("tags"))
         display = {
             "name": str(profile.get("display_name") if is_agent else skill.get("skill_name") or "未命名能力"),
@@ -667,6 +681,7 @@ def list_capability_library(
             "entry_shell_policy": entry_shell_policy,
             "preferred_entry_shell": preferred_entry_shell,
             "table_review_entry": table_review_entry,
+            "table_batch_run_entry": table_batch_run_entry,
             "output_object_types": output_types,
             "agent_detail_available": agent_detail_available,
             "_search_terms": [
