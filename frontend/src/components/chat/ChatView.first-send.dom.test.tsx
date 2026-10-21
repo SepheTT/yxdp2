@@ -161,6 +161,23 @@ async function main(){
  await waitFor(()=>assert.ok(blocked.getByText(/首条消息尚未被接收/)));
  assert.equal(requests.length,blockedCount);assert.equal(blockedInput.value,'保留的新合成草稿');assert.ok(blocked.getByText('synthetic.txt'));cleanup();
  console.log('First-send draft DOM: acceptance, rejection, pre-network abort, retry ×2, duplicate guard, newer edit, unaccepted handoff passed');
+ // Accepted Pi retries identify the durable source message and use a fresh run key.
+ sessionType='chat';responseMode='hold';releaseResponse=undefined;
+ const retryView=render(<ChatView sessionId="native-retry" session={{session_id:'native-retry',session_type:'chat',runtime_kind:'pi_v1'} as never}
+  initialMessages={[]} initialRunProgressByToolCall={{}} models={[]} skills={[]} onSessionUpdate={()=>{}}/>);
+ fireEvent.change(screen.getByRole('textbox'),{target:{value:'都不用，直接处理'}});
+ const retryStart=requests.length;
+ fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
+ await waitFor(()=>assert.ok(releaseResponse));
+ await act(async()=>releaseResponse!(new Response('3:"synthetic-generation-error"\nd:{"finishReason":"error"}\n',
+  {status:200,headers:{'x-vercel-ai-data-stream':'v1'}})));
+ await waitFor(()=>assert.ok(retryView.getByRole('button',{name:'重试'})));
+ responseMode='success';fireEvent.click(retryView.getByRole('button',{name:'重试'}));
+ await waitFor(()=>assert.equal(requests.length,retryStart+2));
+ assert.equal(requests[retryStart+1].body.retry_source_message_id,requests[retryStart].body.client_message_id);
+ assert.notEqual(requests[retryStart+1].body.client_message_id,requests[retryStart].body.client_message_id);
+ assert.equal(requests[retryStart+1].body.content,'都不用，直接处理');
+ cleanup();
  responseMode='success';sessionType='chat';
  const {NewTaskComposer}=await import('./NewTaskComposer');
  const {readPendingFirstTurn,writePendingFirstTurn}=await import('./first-turn');

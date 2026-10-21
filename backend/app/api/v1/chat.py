@@ -4502,6 +4502,8 @@ async def api_send_message(
             ).strip()
         if req.capability_selection_decision is not None:
             request_identity["capability_selection_decision"] = req.capability_selection_decision
+        if req.retry_source_message_id:
+            request_identity["retry_source_message_id"] = req.retry_source_message_id
         try:
             with get_conn() as conn:
                 replay = replay_accepted_turn(
@@ -4554,7 +4556,7 @@ async def api_send_message(
     runtime_upload_ids = list(upload_ids)
     runtime_ref_ids = list(ref_ids)
     inherited_runtime_files = False
-    if not runtime_upload_ids and not runtime_ref_ids and not req.selection_source_turn_id and pinned_document_context is None:
+    if not runtime_upload_ids and not runtime_ref_ids and not req.selection_source_turn_id and not req.retry_source_message_id and pinned_document_context is None:
         with get_conn() as conn:
             runtime_upload_ids, runtime_ref_ids = _recent_session_runtime_file_ids(conn, session_id)
             if runtime_upload_ids or runtime_ref_ids:
@@ -4631,7 +4633,7 @@ async def api_send_message(
         )
 
     selected_direct = None
-    if ingress_owner == "pi_ordinary" and not req.selection_source_turn_id:
+    if ingress_owner == "pi_ordinary" and not req.selection_source_turn_id and not req.retry_source_message_id:
         selected_id = str(req.requested_skill_id or session.get("default_skill_id") or "").strip()
         if selected_id:
             with get_conn() as conn:
@@ -4717,7 +4719,7 @@ async def api_send_message(
                             source="requested",
                             version_id=str(req.requested_skill_version_id or "").strip() or None,
                         )
-                    elif default_target_id and req.capability_selection_decision != "native":
+                    elif default_target_id and req.capability_selection_decision != "native" and not req.retry_source_message_id:
                         structured_target = _freeze_default_agent_target(
                             conn,
                             skill_id=default_target_id,
@@ -4801,7 +4803,7 @@ async def api_send_message(
                     qa_mode = resolve_mode(session, req.source_qa_mode,
                         enabled=source_qa_enabled_for_user(get_settings(), user_id),
                         has_skill=bool(structured_target),
-                        has_task=bool(session.get("default_skill_id") or structured_target or runtime_upload_ids or req.selection_source_turn_id
+                        has_task=bool(session.get("default_skill_id") or structured_target or runtime_upload_ids or req.selection_source_turn_id or req.retry_source_message_id
                             or controlled_contract or pinned_document_context))
                     dispatch_context["answer_mode"] = qa_mode
                     if qa_mode == "source_qa":
@@ -4824,6 +4826,7 @@ async def api_send_message(
                             req.requested_skill_version_id or ""
                         ).strip() or None,
                         capability_selection_decision=req.capability_selection_decision,
+                        retry_source_message_id=req.retry_source_message_id,
                     )
                     if req.source_qa_mode is not None and not turn.get("deduplicated"):
                         execute(conn, "UPDATE chat_sessions SET source_qa_preferences=%s::jsonb WHERE session_id=%s",

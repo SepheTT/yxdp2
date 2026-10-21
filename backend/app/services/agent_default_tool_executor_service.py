@@ -347,6 +347,35 @@ def _workspace(run_id: str) -> tuple[str, Path, Path]:
     return f"workspace:{workspace_id}", root, input_dir
 
 
+def _stage_runtime_inputs(conn, invocation: dict[str, Any], input_dir: Path) -> list[dict[str, str]]:
+    """Reuse Skill file authorization/resolution and staging in this run's workspace."""
+    from app.services.general_task_service import _resolve_runtime_files
+    from app.services.general_agent_runtime_service import _stage_file_list
+    import fcntl
+
+    frozen = dict(invocation.get("frozen_target_json") or {})
+    file_ids = list(dict.fromkeys(frozen.get("runtime_file_ids") or []))
+    if not file_ids:
+        return []
+    files = _resolve_runtime_files(conn, file_ids, str(invocation["subject_user_id"]),
+        is_admin=str(frozen.get("caller_role") or "").lower() == "admin")
+    manifest_path = input_dir.parent / "input-files.json"
+    with manifest_path.with_suffix(".lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+        for file in files:
+            file_id = str(file["file_id"])
+            staged_name = manifest.get(file_id)
+            if staged_name and (input_dir / staged_name).is_file():
+                continue
+            _stage_file_list(input_dir, [file])
+            if file.get("_stage_error") or not file.get("_staged_name"):
+                raise ValueError(f"runtime input {file_id}: {file.get('_stage_error') or 'staging_failed'}")
+            manifest[file_id] = file["_staged_name"]
+            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False))
+    return [{"file_id": file_id, "path": "/input/" + manifest[file_id]} for file_id in file_ids]
+
+
 def _kb_search_invocation_ordinal(conn, invocation: dict[str, Any]) -> int | None:
     """Return this persisted search invocation's stable per-attempt position."""
 
@@ -418,6 +447,11 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
             conn.rollback()
             return payload, None
         workspace_ref, workspace_root, input_dir = _workspace(str(invocation["run_id"]))
+        try:
+            input_files = _stage_runtime_inputs(conn, invocation, input_dir)
+        except (ValueError, OSError) as exc:
+            return {"ok": False, "code": "runtime_input_staging_failed",
+                "warning": f"上传文件未能放入 /input，不能执行文件分析：{exc}", "control": "continue"}, None
         manager = LazySandboxSessionManager(
             image=str(DEFAULT_AGENT_POLICY.get("sandbox_image") or "skill-runtime:latest"),
             input_dir=input_dir,
@@ -457,6 +491,7 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
                     else {}
                 ),
                 "runtime_file_ids": list(frozen.get("runtime_file_ids") or []),
+                "sandbox_input_files": input_files,
                 **(
                     {"default_agent_kb_search_ordinal": kb_search_ordinal}
                     if kb_search_ordinal is not None
@@ -492,6 +527,8 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
             result = tool_set.dispatch(str(invocation["tool_name"]), dict(invocation.get("args_json") or {}))
         conn.rollback()
     payload = dict(result.payload)
+    if input_files:
+        payload["sandbox_input_files"] = input_files
     payload.setdefault("sandbox_workspace_ref", workspace_ref)
     return payload, dispatch_ctx
 
