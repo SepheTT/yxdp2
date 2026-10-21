@@ -32,6 +32,12 @@ FAST_CALL_TARGET = '已交付默认材料和绑定资料足够时直接提交报
 CATALOGUE_CALL_TARGET = ('本次首条只交付目录与计数：先按需分页取用药清单、读取所需原文并自建事实，再集中提交报告；'
     '取不到清单或原文的条目写not_checked，不为凑完整反复循环。')
 FAST_INSTRUCTION = '默认材料为完整药表、整理字段、字段证据片段、来源绑定起止计算与目录；不代表整份病历已读。facts引用fact_id、计算引用calc_的fact_id、ledger引用entry_id；时长/间隔/剂量换算只能引用平台计算结果，禁止自行算术。已有起止结果不重复读取或计算；缺新的出处才按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。'
+# Unread first-packet objects: name their exact read arguments, bounded.
+PENDING_READS_LIMIT = 20
+PENDING_READ_KEYS = ('pending_reads', 'pending_reads_more')
+PENDING_READS_INSTRUCTION = ('有对象未随首条交付：材料块 coverage.pending_reads 逐个列出这些对象的原文位置，每项即 patient_record_read_original 的参数，'
+    '原样调用（同一轮可并列多项，有continuation时续读）；pending_reads_more 是未列出的位置数，用目录 read_ref 补读。'
+    '这类补读不受"正常不超过三次模型调用"限制，读完再提交报告。补读后仍未读到原文的对象不得推测内容，写 gaps（code=coverage_incomplete）交人工，宿主会注明原文未交付。')
 CATALOGUE_INSTRUCTION = ('本次病历较大，首条只交付目录第1页、各类别计数与用药总数/分区计数（material_summary）{materials}；'
     '用药清单和用药原文未随本消息交付，没有宿主预备的用药事实（m_开头的fact_id）。按需取用：'
     'patient_record_medication_list 按 cursor 分页读用药清单（page_size 不超过100，has_more=true 时用 next_cursor 继续）；'
@@ -249,6 +255,7 @@ class RecordSkillInput:
                 material['originals'] = unique
                 material['delivery'].update(payload_hash=hashlib.sha256(encoded(material).encode()).hexdigest(),
                     chars=len(encoded(material)))
+        self._attach_pending_reads()
         self.steps.append(dict(step='record_initial_input_composition', input_mode=self.input_mode,
             prompt_chars=len(prompt), user_input_chars=len(user_input),
             tool_schema_chars=len(encoded(tool_set.schemas)),
@@ -314,6 +321,40 @@ class RecordSkillInput:
             large_ledger=self.large_ledger, ledger_entries=len(self.delivery.expected),
             withheld_blocks=[m['block_id'] for m in self.withheld_materials],
             estimate_policy='ceil(serialized_request_chars * 0.5) + 512'))
+
+    def _attach_pending_reads(self):
+        """Name the read_original arguments of objects the first packet leaves
+        unread. Navigation only: the platform reads nothing and delivery rules
+        are unchanged. One entry per (page_no, unit_id); bounded overall."""
+        probe = DeliverySet(self.context)
+        probe.skill_defined_scope = True
+        for material in self.materials:
+            probe.receive('material', material)
+        priority = {'record.procedures': 0, 'record.diagnoses': 1, 'record.basics': 2}
+        seen, listed = set(), 0
+        for material in sorted(self.materials, key=lambda m: priority.get(m['block_id'], 3)):
+            reads, more = [], 0
+            for obj in self.preparation.enumerated_objects.values():
+                if obj['block_id'] != material['block_id'] or self._object_delivered(obj, probe):
+                    continue
+                locations = obj.get('locations', [])
+                for loc in locations if self.DELIVERY_LOCATIONS is None else locations[:self.DELIVERY_LOCATIONS]:
+                    args = {k: loc[k] for k in ('page_no', 'unit_id') if loc.get(k) is not None}
+                    key = encoded(args)
+                    # Same check delivery applies: a unit-less location can never count.
+                    if key in seen or not self._location_readable(loc) or self._location_delivered(loc, probe):
+                        continue
+                    seen.add(key)
+                    if listed < PENDING_READS_LIMIT:
+                        reads.append(args); listed += 1
+                    else:
+                        more += 1
+            if reads or more:
+                material['coverage']['pending_reads'] = reads
+                if more:
+                    material['coverage']['pending_reads_more'] = more
+                material['delivery'].update(payload_hash=hashlib.sha256(encoded(material).encode()).hexdigest(),
+                    chars=len(encoded(material)))
 
     def _withhold(self, predicate):
         kept = []
@@ -510,6 +551,8 @@ class RecordSkillInput:
         else:
             instruction = CATALOGUE_INSTRUCTION.format(materials='', fetch=(
                 '基本信息、诊断、手术、检验等默认材料也未随本消息交付，用 patient_record_list_records 按类别分页取用；'))
+        if any(m['coverage'].get('pending_reads') or m['coverage'].get('pending_reads_more') for m in self.materials):
+            instruction += PENDING_READS_INSTRUCTION
         return dict(role='user', content=encoded(dict(prepared_materials=self.materials,
             **self.navigation(), instruction=instruction)))
 
@@ -759,32 +802,55 @@ class RecordSkillInput:
                     for h in payload.get('results', [])])
                 if name in ('search_skill_kb', 'read_record_reference', 'read_skill_kb_section') else {})))
 
-    def _object_delivered(self, obj):
+    def _object_delivered(self, obj, delivery=None):
+        """`delivery` defaults to the actual model-visible set; a probe set is
+        used only to name what the first packet would leave unread."""
+        allows = (self.delivery if delivery is None else delivery).allows
         refs = obj.get('record_refs') or []
-        if refs and all(self.delivery.allows(r['source_ref'], **r['subrange']) for r in refs): return True
+        if refs and all(allows(r['source_ref'], **r['subrange']) for r in refs): return True
         # Objects omitted before linking still have frozen source coordinates.
         locations = obj.get('locations', [])
         for loc in locations if self.DELIVERY_LOCATIONS is None else locations[:self.DELIVERY_LOCATIONS]:
-            if not loc.get('unit_id') or (type(loc.get('page_no')) is not int and loc.get('locator',{}).get('kind')!='snapshot_detail'):
-                return False
-            sources = [s for s in self.delivered_sources() if all(s.get(k) == loc.get(k)
-                for k in ('page_no','unit_id','version_id','parse_run_id','locator') if loc.get(k) is not None)]
-            end = loc.get('end') if type(loc.get('end')) is int else max((s.get('unit_length', 0) for s in sources), default=0)
-            cursor = loc.get('start') if type(loc.get('start')) is int else 0
-            for source in sorted(sources, key=lambda s:s['start']):
-                if source['start'] <= cursor < source['end']:
-                    cursor = source['end']
-            if not end or cursor < end: return False
+            if not self._location_delivered(loc, delivery): return False
         return bool(obj.get('locations'))
+
+    @staticmethod
+    def _location_readable(loc):
+        return bool(loc.get('unit_id')) and (type(loc.get('page_no')) is int or loc.get('locator',{}).get('kind') == 'snapshot_detail')
+
+    def _location_delivered(self, loc, delivery=None):
+        if not self._location_readable(loc):
+            return False
+        delivered = self.delivered_sources() if delivery is None else [s for payload in self._coordinates(delivery) for s in payload]
+        sources = [s for s in delivered if all(s.get(k) == loc.get(k)
+            for k in ('page_no','unit_id','version_id','parse_run_id','locator') if loc.get(k) is not None)]
+        end = loc.get('end') if type(loc.get('end')) is int else max((s.get('unit_length', 0) for s in sources), default=0)
+        cursor = loc.get('start') if type(loc.get('start')) is int else 0
+        for source in sorted(sources, key=lambda s:s['start']):
+            if source['start'] <= cursor < source['end']:
+                cursor = source['end']
+        return bool(end) and cursor >= end
 
     def delivered_sources(self):
         return [source for payload in self.source_coordinates for source in payload]
 
     @property
     def source_coordinates(self):
+        return self._coordinates(self.delivery)
+
+    def _coordinates(self, delivery):
         return [[o['source'] for m in self.materials for o in m.get('originals', [])
-                 if self.delivery.allows(o['source']['source_ref'], o['source']['start'], o['source']['end'])],
+                 if delivery.allows(o['source']['source_ref'], o['source']['start'], o['source']['end'])],
                 getattr(self, '_supplement_sources', [])]
+
+    def _absence_settled(self, material, coverage):
+        """The search scope of a field is the block's fully paged projection
+        query plus every object it enumerated. Settled only when that query
+        finished with a usable, complete projection and each object is delivered."""
+        objects = [c for c in coverage if c['block_id'] == material['block_id']]
+        return (self.preparation.enumeration_complete.get(material['block_id']) is True
+            and bool(objects) and all(c['delivery_status'] == 'delivered' for c in objects)
+            and not any(g['code'] == 'projection_partial' for g in material['gaps']))
 
     def finish(self, raw, *, bounded=False, failure_reason=None, stop_reason=None):
         raw_text = raw if isinstance(raw, str) else encoded(raw)
@@ -838,22 +904,34 @@ class RecordSkillInput:
         cut_short = bounded and stop_reason != 'tool_call_repeated'
         incomplete = failed or cut_short or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or any(c['delivery_status'] != 'delivered' for c in coverage)
         incomplete |= any(r['verdict'] in ('not_checked', 'partial_checked', 'class_confirmation_required') for r in rows.values())
+        from app.services.material_blocks.registry import BLOCKS
         # Withheld blocks were prepared but not sent; their gaps still count.
         withheld = getattr(self, 'withheld_materials', [])
         prepared = [*self.materials, *withheld]
-        incomplete |= any(g['code'] in ('field_not_found', 'projection_partial', 'classification_unavailable', 'basis_retrieval_failed')
+        # field_not_found is settled as "not recorded" only when its search
+        # scope was fully read and delivered; otherwise it may be a miss.
+        settled = {m['block_id'] for m in self.materials if self._absence_settled(m, coverage)}
+        incomplete |= any((g['code'] == 'field_not_found' and m['block_id'] not in settled)
+            or g['code'] in ('projection_partial', 'classification_unavailable', 'basis_retrieval_failed')
             or g['code'].startswith('prefetch_') for m in prepared for g in m['gaps'])
+        for material in self.materials:
+            if material['block_id'] not in settled: continue
+            label = getattr(BLOCKS.get(material['block_id']), 'label', None) or material['block_id']
+            for field in dict.fromkeys(g.get('field') for g in material['gaps'] if g['code'] == 'field_not_found'):
+                report['gaps'].append(dict(code='record_evidence_missing', fact_ids=[],
+                    detail=f'病历未记录{field or "所需字段"}（{label}已全部查找并交付，未见该字段），依赖该字段的判断需人工'))
         blocks = []
         for material in prepared:
             objects = [o for o in coverage if o['block_id'] == material['block_id']]
-            actual = dict(material['coverage'])
+            # Read arguments are first-packet navigation, not report content.
+            prefetch = {k:v for k,v in material['coverage'].items() if k not in PENDING_READ_KEYS}
+            actual = dict(prefetch)
             if objects:
                 actual.update(expected_count=len(objects), delivered_count=sum(o['delivery_status'] == 'delivered' for o in objects),
                               pending_count=sum(o['delivery_status'] != 'delivered' for o in objects))
             blocks.append(dict(block_id=material['block_id'], coverage=actual,
-                               prefetch_coverage=material['coverage'], gaps=material['gaps'],
+                               prefetch_coverage=prefetch, gaps=material['gaps'],
                                withheld=any(material is m for m in withheld)))
-        from app.services.material_blocks.registry import BLOCKS
         for material in withheld:
             codes = list(dict.fromkeys(g['code'] for g in material['gaps']))
             # Record blocks stay counted per frozen object above; an attachment
