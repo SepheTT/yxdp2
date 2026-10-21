@@ -20,6 +20,8 @@ from app.services.material_blocks.runtime import select_materials, item_names
 from app.services.material_blocks.transaction import material_connection_scope, validate_report
 from app.services.patient_record_output_budget import encoded, paginate, OUTPUT_LIMITS
 from app.services.material_blocks.run_budget import estimate_tokens
+from app.services.structured_table_result_service import INPUT_PRESSURE
+from app.services.tool_loop_budget import _request_shape
 from app.services.tool_runtime.registry import ToolSpec, ToolDispatchResult, Realm, BudgetClass
 
 CONTRACT = 'skill_loop_v1'
@@ -28,10 +30,13 @@ READ_TOOLS = frozenset(('patient_record_overview', 'patient_record_list_records'
 # A first request above this share of the per-call input cap starts from the
 # catalogue instead: navigation and counts first, medication rows on demand.
 CATALOGUE_INPUT_RATIO = 0.5
+ORIGINAL_REREAD_INSTRUCTION = '需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。'
 FAST_CALL_TARGET = '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
 CATALOGUE_CALL_TARGET = ('本次首条只交付目录与计数：先按需分页取用药清单、读取所需原文并自建事实，再集中提交报告；'
     '取不到清单或原文的条目写not_checked，不为凑完整反复循环。')
-FAST_INSTRUCTION = '默认材料为完整药表、整理字段、字段证据片段、来源绑定起止计算与目录；不代表整份病历已读。facts引用fact_id、计算引用calc_的fact_id、ledger引用entry_id；时长/间隔/剂量换算只能引用平台计算结果，禁止自行算术。已有起止结果不重复读取或计算；缺新的出处才按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。'
+FAST_INSTRUCTION = ('默认材料为完整药表、整理字段、字段证据片段、来源绑定起止计算与目录；不代表整份病历已读。facts引用fact_id、计算引用calc_的fact_id、ledger引用entry_id；时长/间隔/剂量换算只能引用平台计算结果，禁止自行算术。已有起止结果不重复计算。'
+    + ORIGINAL_REREAD_INSTRUCTION +
+    '缺新的出处按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。')
 # Unread first-packet objects: name their exact read arguments, bounded.
 PENDING_READS_LIMIT = 20
 PENDING_READ_KEYS = ('pending_reads', 'pending_reads_more')
@@ -109,8 +114,9 @@ def skill_report_prompt(context, *, facts_first=True, ledger=True):
             '字面分类必须保留原文，不得用模型推断改写；冲突并列交人工，不自行裁决。'
             '时长/间隔等算术只用calculate_record_values返回的来源绑定结果；未取得确定性结果不出计算的硬结论。'
             '无事实代次/字段不完整是资料缺口，不是没有该记录。缺口只阻断依赖该字段的项。'
-            + FAST_CALL_TARGET +
-            '不要重读已交付出处或重复检索同一主题；只有明确缺新的出处才补查，不为缺口反复循环。'
+            + FAST_CALL_TARGET
+            + ORIGINAL_REREAD_INSTRUCTION +
+            '不为缺口反复循环。'
             '输出紧凑JSON，不重复原文、出处元数据或无关叙述；已形成的问题和人工缺口必须保留。')
     return report_prompt(context) + (
         '\n[事实优先交付] facts可只写{fact_id}：宿主仅展开本轮实际交付事实的dimension和record_refs；'
@@ -127,8 +133,9 @@ def skill_report_prompt(context, *, facts_first=True, ledger=True):
         '切口等级等字面分类必须保留原文，不得用模型推断改写；冲突并列交人工，不自行裁决。'
         '剂量/时长等算术只用calculate_record_values返回的来源绑定结果；未取得确定性结果不出计算的硬结论。'
         '无事实代次/字段不完整是资料缺口，不是无疾病/无用药。缺口只阻断依赖该字段的项。'
-        + FAST_CALL_TARGET +
-        '不要重读已交付出处或重复检索同一主题；只有明确缺新的出处才补查，不为缺口反复循环。'
+        + FAST_CALL_TARGET
+        + ORIGINAL_REREAD_INSTRUCTION +
+        '不为缺口反复循环。'
         '输出紧凑JSON，不重复原文、出处元数据或无关叙述；已形成的问题和人工缺口必须保留。')
 
 
@@ -391,10 +398,16 @@ class RecordSkillInput:
             max_tokens=max_tokens, usage=response.get('usage'), empty_output=not raw.strip()))
 
     def compact_history(self, messages, tools, kwargs, force=False):
-        before = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
-        if not force and before < self.loop_budget.max_input * .8:
+        budget = self.loop_budget
+        original_payload = budget.payload(messages, tools, kwargs)
+        before = estimate_tokens(original_payload)
+        if not force and before < budget.max_input * INPUT_PRESSURE:
             return
+        previous = budget.last_request
+        shape = _request_shape(original_payload)
         count = 0
+        candidates = deepcopy(messages)
+        compacted_hashes = set()
         def compact(value):
             if isinstance(value, list): return [compact(v) for v in value]
             if not isinstance(value, dict): return value
@@ -404,27 +417,54 @@ class RecordSkillInput:
                     and type(source.get('start')) is int and type(source.get('end')) is int):
                 for key in ('text', 'excerpt', 'content'):
                     text = value.get(key)
-                    if not isinstance(text, str) or len(text) <= 400: continue
-                    result[key] = text[:400]
+                    if not isinstance(text, str): continue
+                    result.pop(key)
                     result['previously_delivered_original'] = dict(source_ref=source['source_ref'],
-                        start=source.get('start'), end=source.get('end'), chars=len(text),
+                        start=source['start'], end=source['end'], page_no=source.get('page_no'),
+                        **({'unit_id':source['unit_id']} if source.get('unit_id') is not None else {}),
+                        chars=len(text),
                         text_hash=hashlib.sha256(text.encode()).hexdigest(),
-                        notice='此前已交付完整原文；此处仅保留原文前400字及定位。关键内容不在片段内时须按source_ref补读，不可猜测。')
+                        notice='此前已交付完整原文，需要原文措辞时按 source_ref 补读，不可凭记忆写原文')
             # Search is navigation, never patient evidence. Preserve locations.
             if isinstance(value.get('snippet'), str):
                 result['snippet'] = value['snippet'][:160]
             return result
-        for message in messages:
+        for index, message in enumerate(candidates):
             if message.get('role') not in ('user','tool'): continue
             try: payload = json.loads(message.get('content') or '')
             except (ValueError, TypeError): continue
             digest = hashlib.sha256(encoded(payload).encode()).hexdigest()
             # Never compress before the observer has seen the original request.
             if digest not in self.sent_hashes: continue
+            # A re-read may return identical JSON under a new tool_call_id.
+            # Content delivery alone does not mean this fresh response was sent.
+            if previous is not None and shape[index+1:index+2] != previous[0][index+1:index+2]:
+                continue
             reduced = compact(payload)
             if reduced != payload:
                 message['content'] = encoded(reduced)
+                compacted_hashes.add(hashlib.sha256(encoded(reduced).encode()).hexdigest())
                 count += 1
+        if count:
+            after = estimate_tokens(budget.payload(candidates, tools, kwargs))
+            ratio = budget.last_cache_hit_ratio
+            if previous is not None:
+                if shape[:len(previous[0])] != previous[0]:
+                    ratio = 0  # The existing prefix was already lost.
+            # Same savings/cache tradeoff as table history; no cache data means
+            # requiring 30% savings. Keep the next round's growth below the cap.
+            profitable = before - after > before * (ratio if ratio is not None else 0.30)
+            necessary = (after < before and before + budget.admission_tokens(original_payload) > budget.max_input
+                         and after <= budget.max_input)
+            if profitable or necessary:
+                for original, candidate in zip(messages, candidates):
+                    if original != candidate:
+                        original['content'] = candidate['content']
+                # Receipts are smaller views of an existing delivery, not new
+                # deliveries. input_sent must never activate them again.
+                self.sent_hashes.update(compacted_hashes)
+            else:
+                count = 0
         # Only after shrinking already delivered patient history may references
         # be reduced. Fit the serialized request (metadata/schemas included),
         # rather than treat a character allowance as transport admission.
@@ -474,7 +514,7 @@ class RecordSkillInput:
             self.steps.append(dict(step='record_context_compaction', messages=count,
                 input_tokens_before=before,
                 input_tokens_after=estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
-                evidence_policy='previously_delivered_only; exact_prefix_and_source_coordinates'))
+                evidence_policy='previously_delivered_only; source_receipts; host_originals_unchanged'))
 
     def dispatch(self, name, args):
         if self.cancelled():
@@ -530,7 +570,8 @@ class RecordSkillInput:
             payload['model_visible_count'] = len(payload['results'])
         if self.delivery.facts_first and getattr(self, 'sent_hashes', None) and payload.get('ok') is True:
             payload['report_instruction'] = ('补充已返回；结合默认事实与已有指南集中完成宿主报告。'
-                '已有出处不重复查，缺少实际给药/资料时保留该项人工缺口。'
+                + ORIGINAL_REREAD_INSTRUCTION +
+                '缺少实际给药/资料时保留该项人工缺口。'
                 'facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。')
         return result
 
