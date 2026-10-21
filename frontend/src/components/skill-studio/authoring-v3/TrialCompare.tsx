@@ -103,6 +103,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const current = useRef({ obsolete, disabled, form }); current.current = { obsolete, disabled, form };
   const runEpoch = useRef(0);
   const inputText = useRef<HTMLTextAreaElement>(null);
+  const [needInput, setNeedInput] = useState(false);
   const hasRun = useRef(false);
   const seenRun = useRef<string | null>(null);
   const record = useRef(recordPreview); record.current = recordPreview;
@@ -113,10 +114,10 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   // A trial with nothing to read only asks for material; its "success" must not become the publish evidence.
   const startTrial = () => {
     if (form.processing !== "encounter" && form.processing !== "document" && !input.trim() && !inputFile) {
-      // The alert sits above this field; focusing it brings both into view from the buttons below.
-      setError("还没有试跑材料：请填写本次输入文字，或选择、上传输入文件后再试跑。"); inputText.current?.focus(); return;
+      // Shown beside the buttons: the card's error slot is scrolled out of view when they are clicked.
+      setNeedInput(true); inputText.current?.focus({ preventScroll: true }); return;
     }
-    hasRun.current = true; setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
+    setNeedInput(false); hasRun.current = true; setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
   };
 
   useEffect(() => {
@@ -153,7 +154,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   }, [running, detail, version]);
   function changeInput(action: () => void) {
     if (active || publishing) return;
-    action(); if (detail || hasRun.current) setInputStale(true);
+    action(); setNeedInput(false); if (detail || hasRun.current) setInputStale(true);
   }
   const onRunChange = useCallback((snapshot: { runId: string | null; running: boolean; detail: SavedVersionPreviewDetail | null; error?: string | null }) => {
     setRunning(snapshot.running);
@@ -213,6 +214,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
             if (current.current.obsolete) { setError("草稿已过期，试跑没有开始。请先重新生成。"); return false; }
             return !current.current.disabled;
           }} onSavedVersionRunChange={onRunChange} />
+        {needInput && <p role="alert" className="text-sm text-danger-fg">还没有试跑材料：请填写本次输入文字，或选择、上传输入文件后再试跑。</p>}
         <div className="flex flex-wrap gap-2">
           {active ? <Button variant="outline" disabled={!detail?.run_id} onClick={() => {
             if (detail) void cancelSavedVersionPreview(detail.run_id).then(() => getSavedVersionPreview(detail.run_id)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
