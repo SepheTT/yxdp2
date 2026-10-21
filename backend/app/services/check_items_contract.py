@@ -68,8 +68,9 @@ def item_prompt(contract):
     from app.services.result_display import display_instruction, display_for
     return (display_instruction(display_for(contract)) + '\n[逐项检查合同] 每个对象ID×检查项ID必须交代。使用append_table_rows分批提交，columns固定为'
         + json.dumps(COLUMNS, ensure_ascii=False) + '（可省略）；单对象cells可省object_id，basis与cells并列。'
-        '有cell_refs时对象原文可用{cell_ref:列名或c编号}；仍可source_ref+quote，资料用返回编号+逐字quote。'
-        'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
+        + ('有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。资料原文仍用返回编号+逐字quote。' if contract['object_collection'] == 'table_objects' else
+           '有cell_refs时对象原文可用{cell_ref:列名或c编号}；仍可source_ref+quote，资料用返回编号+逐字quote。')
+        + 'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
         '判定标准可引用read_skill_rules返回的技能规则原文（作资料原文依据）；规则只说明标准，不证明对象事实。'
         'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
         'reason必须以对应conclusion_code的中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)+'。缺标签或标签不一致降为需人工；回执correction_rows给出的项仅可纠正一次。'
