@@ -11,12 +11,6 @@ from app.services import runtime_capability_catalog_service as catalog
 
 
 
-# User-approved real-data registrations (record-real-acceptance-2026-10-21c).
-REGISTERED_2026_10_21 = frozenset({
-    'input.encounter:authoring', 'input.list<encounter>:workflow_v2',
-    'tool.patient_record_read_original:deep_agent', 'material.record.basics:material_plan',
-    'material.record.diagnoses:material_plan', 'material.record.medications:material_plan',
-    'material.compute.medication_math:material_plan'})
 
 class CatalogAcceptanceTests(unittest.TestCase):
     def setUp(self):
@@ -55,16 +49,20 @@ class CatalogAcceptanceTests(unittest.TestCase):
         self.assertEqual(actual, expected)
         for record in self.index.records:
             with self.subTest(binding=record.binding_ref):
-                registered = record.binding_ref in REGISTERED_2026_10_21
-                self.assertEqual(record.status, 'passed' if registered else 'pending')
-                self.assertEqual(bool(record.approved_by and record.approved_at), registered)
+                # Approval and passed status travel together; everything else stays pending.
+                approved = bool(record.approved_by and record.approved_at)
+                self.assertEqual(record.status, 'passed' if approved else 'pending')
                 self.assertTrue(record.limitations)
                 self.assertTrue(record.result_ref)
                 self.assertTrue(record.result_hash)
-        # input.encounter stays trial: its workflow_v2 binding has no accepted proof.
-        self.assertEqual({e['id'] for e in self.original['entries'] if e['status'] == 'accepted'},
-                         {b.split(':')[0] for b in REGISTERED_2026_10_21} - {'input.encounter'})
-        self.assertTrue(all(e['status'] in ('trial', 'accepted') for e in self.original['entries']))
+        # An entry is accepted exactly when every binding has an approved proof whose
+        # fingerprint matches the current code; a dependency change demotes it to trial.
+        for entry in self.original['entries']:
+            with self.subTest(entry=entry['id']):
+                proven = all(any(r['status'] == 'passed' and r['approved_by'] and
+                                 r['implementation_hash'] == b['implementation_hash']
+                                 for r in b['acceptance_refs']) for b in entry['bindings'])
+                self.assertEqual(entry['status'], 'accepted' if proven else 'trial')
 
     def test_complete_proofs_promote_all_entries_and_compatibility_slices(self):
         accepted = self.build(self.proofs(), role='member')

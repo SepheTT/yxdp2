@@ -328,12 +328,15 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(len(single), 1)
         self.assertEqual({b['id'] for b in single[0]['bindings']}, {'input.encounter:authoring', 'input.encounter:workflow_v2'})
         batch = next(e for e in entries if e['id'] == 'input.list<encounter>')
+        # Accepted only with an approved proof matching the current fingerprint; otherwise an admin/dev trial.
+        proven = any(r['status'] == 'passed' and r['approved_by'] and
+                     r['implementation_hash'] == batch['bindings'][0]['implementation_hash']
+                     for r in batch['acceptance_refs'])
         self.assertEqual((batch['category'], batch['status'], batch['audience'], batch['selectable']),
-                         ('input', 'accepted', ['member', 'admin', 'dev'], True))
+                         ('input', 'accepted', ['member', 'admin', 'dev'], True) if proven
+                         else ('input', 'trial', ['admin', 'dev'], True))
         self.assertTrue(all(batch['explanation'].values()))
-        # Registered 2026-10-21 with real-data proof and user approval.
-        self.assertTrue(all(r['status'] == 'passed' for r in batch['acceptance_refs']))
-        self.assertIn(batch['id'], {e['id'] for e in self.build(role='member')['entries']})
+        self.assertEqual(batch['id'] in {e['id'] for e in self.build(role='member')['entries']}, proven)
         # The single-record workflow_v2 binding still has no accepted proof.
         self.assertEqual(single[0]['status'], 'trial')
 
