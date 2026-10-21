@@ -789,7 +789,7 @@ class RecordSkillInput:
                  if self.delivery.allows(o['source']['source_ref'], o['source']['start'], o['source']['end'])],
                 getattr(self, '_supplement_sources', [])]
 
-    def finish(self, raw, *, bounded=False, failure_reason=None):
+    def finish(self, raw, *, bounded=False, failure_reason=None, stop_reason=None):
         raw_text = raw if isinstance(raw, str) else encoded(raw)
         if hashlib.sha256(raw_text.encode()).hexdigest() != self.last_output_hash and not failure_reason:
             self.observe_output(dict(content=raw_text))
@@ -804,11 +804,16 @@ class RecordSkillInput:
         degraded = failed and checked['audit'].get('report_exception_type') != 'HTTPException' and bool(rejections) and all(r['path'] == 'report' and
             r['reason'] not in ('encounter_ref_mismatch', 'PATIENT_RECORD_SCOPE_INVALID',
                                'PATIENT_RECORD_RUN_CANCELLED') for r in rejections)
+        # Name why a bounded run stopped, so unfinished items say why they need manual review.
+        from app.services.runtime_limits import stop_label
+        stopped = f'（停止原因：{stop_label(stop_reason)}）' if stop_reason else ''
+        # A failed closing call produced no draft at all; that is not a format fault.
+        manual = ('收尾未形成可用报告' if failure_reason else '报告格式不合格') + '，未完成检查，需人工复核'
         if degraded:
             checked.update(status='success', error=None)
             checked['warnings'].append('patient_record_report_degraded_needs_manual')
             checked['audit']['degraded_to_manual'] = True
-            detail = '报告格式不合格，未完成检查，需人工复核' + ('（' + failure_reason + '）' if failure_reason else '')
+            detail = manual + ('（' + failure_reason + '）' if failure_reason else '') + stopped
             report['facts'], report['issues'], report['summary_notes'] = [], [], []
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], detail=detail))
             report['report_degradation'] = dict(reason=failure_reason or 'report_format_invalid', detail=detail)
@@ -816,10 +821,10 @@ class RecordSkillInput:
         rows = {r['entry_id']:r for r in report['ledger']}
         for key, entry in self.delivery.expected.items():
             row = rows.setdefault(key, dict(entry_id=key, name=entry.get('name') or key,
-                source_role=entry.get('source_role'), verdict='not_checked', reason='未完成判断'))
+                source_role=entry.get('source_role'), verdict='not_checked', reason='未完成判断' + stopped))
             objects = [o for o in self.preparation.enumerated_objects.values() if o.get('entry_id') == key]
             if failed or not objects or not any(self._object_delivered(o) for o in objects):
-                row.update(verdict='not_checked', reason=('报告格式不合格，未完成检查，需人工复核' if degraded
+                row.update(verdict='not_checked', reason=(manual + stopped if degraded
                     else '报告未通过依据核验，需人工复核' if failed else '病历原文未交付，需补查'))
                 row.pop('dimensions', None)
         report['ledger'] = list(rows.values())
@@ -871,7 +876,7 @@ class RecordSkillInput:
         if failed:
             report['analysis_completion'] = 'not_completed'
         if incomplete:
-            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], detail='存在未交付原文、未完成检查或预算收尾，需人工复核'))
+            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], detail='存在未交付原文、未完成检查或预算收尾，需人工复核' + stopped))
         from app.services.patient_record_result_contract import render_report
         from app.services.material_blocks import supplements
         if supplements.frozen_inputs(self.conn, self.run_id):

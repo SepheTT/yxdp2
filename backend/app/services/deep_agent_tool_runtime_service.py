@@ -7,6 +7,7 @@ from __future__ import annotations
 from app.llm.provider_quota import find_quota_error
 from app.services.check_runner import TrialOptions
 
+import httpx
 import json
 from copy import deepcopy
 import logging
@@ -4837,6 +4838,18 @@ def run_tool_runtime_agent(
                 except ToolLoopBudgetExceeded as exc:
                     budget_stop_reason = exc.reason
                     break
+                except httpx.HTTPStatusError as exc:
+                    # The provider wrapper already retried 5xx and never retries
+                    # 4xx. Once earlier rounds were delivered, close through the
+                    # same bounded finalize as a budget stop instead of
+                    # discarding them; a first-round rejection stays fatal.
+                    if not record_skill_loop or round_idx == 0 or find_quota_error(exc):
+                        raise
+                    from app.llm.provider_quota import audit_error_text
+                    budget_stop_reason = 'provider_error'
+                    trace_steps.append(dict(tool='model_provider_error', round=round_idx + 1,
+                        error=audit_error_text(exc), disposition='bounded_finalize', timestamp=utc_now_iso()))
+                    break
                 except ToolCallProtocolError as exc:
                     if section_active:
                         from app.services.document_section_organize import call_trace
@@ -5976,7 +5989,7 @@ def run_tool_runtime_agent(
                 if record_input is not None and items_contract is None:
                     patient_report = record_input.finish(
                         '' if closing.get('status') == 'failed' else output_text, bounded=True,
-                        failure_reason=closing['audit'].get('failure'))
+                        failure_reason=closing['audit'].get('failure'), stop_reason=budget_stop_reason)
 
             table_execution_active = False
             if patient_report_bound and items_contract is None:
