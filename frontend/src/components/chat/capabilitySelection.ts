@@ -233,9 +233,40 @@ export function dispatchCapabilitySelection(
     options.setSubmitting(false);
   };
 
+  const handoff = candidate.handoffContext;
+  if (candidate.action === "dedicated" && candidate.validatedTarget.kind === "pinned_skill_chat" && handoff) {
+    // The capability's own chat would reopen its latest session without this
+    // turn's request and files; after the user confirms, hand both to a fresh task.
+    const warning = candidate.warning || "将新建该能力的任务并带上本次问题和附件；该能力原有进行中的任务会归档，记录保留。";
+    if (!options.confirmDedicated(`${warning}\n\n是否继续？`)) {
+      release();
+      return false;
+    }
+    void options.createDedicatedTask({
+      skill_id: candidate.skillId,
+      skill_version_id: candidate.skillVersionId,
+      client_request_id: dedicatedCapabilityClientRequestId(candidate),
+      original_request: handoff.originalRequest,
+      file_ids: handoff.fileIds,
+      referenced_file_ids: handoff.referencedFileIds,
+      selected_document_ids: handoff.selectedDocumentIds,
+      selected_collection_ids: handoff.selectedCollectionIds,
+      parent_run_id: handoff.parentRunId,
+      parent_session_id: handoff.parentSessionId,
+      validated_target: candidate.validatedTarget,
+      archive_existing_active: true,
+    }).then((created) => {
+      options.persistFirstTurn(created.session_id, created.first_turn);
+      options.navigate(created.navigation_href);
+    }).catch((error) => {
+      release();
+      options.onError?.(error);
+    });
+    return true;
+  }
+
   if (candidate.action === "dedicated") {
-    // Ordinary Chat never creates a task on the user's behalf: a dedicated
-    // candidate opens the capability's own host-derived entry instead.
+    // Other dedicated targets (run page, case workspace) open their own entry.
     release();
     const href = dedicatedCapabilityEntryHref(candidate);
     if (!href) {

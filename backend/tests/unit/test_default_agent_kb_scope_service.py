@@ -204,6 +204,18 @@ class TestExplicitScope(_ResolverTestBase):
         self.assertEqual(summary["mode"], svc.MODE_EXPLICIT_DOCS)
         self.assertEqual(doc_ids, ["chat-1"])
 
+    def test_referenced_file_ids_in_scope_narrow_the_search(self):
+        doc_ids, summary = self._resolve(["lib-1", "chat-1"], kb_scope={"file_ids": ["f-chat-1"]})
+        self.assertEqual(summary["mode"], svc.MODE_EXPLICIT_DOCS)
+        self.assertEqual(doc_ids, ["chat-1"])
+
+    def test_referenced_file_without_library_document_never_falls_back_to_all(self):
+        # A referenced chat attachment has no library document; the turn must not search everything.
+        doc_ids, summary = self._resolve(["lib-1"], kb_scope={"file_ids": ["f-temporary"]})
+        self.assertEqual(doc_ids, [])
+        self.assertEqual(summary["mode"], svc.MODE_NO_READABLE_KB)
+        self.assertEqual(summary["excluded_reason_counts"].get("explicit_scope_unreadable"), 1)
+
     def test_collection_ids_narrow_to_folder_docs(self):
         doc_ids, summary = self._resolve(["lib-1", "api-1", "distill-1"], kb_scope={"collection_ids": ["col-A"]})
         self.assertEqual(summary["mode"], svc.MODE_EXPLICIT_DOCS)
