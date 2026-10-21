@@ -108,11 +108,12 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const record = useRef(recordPreview); record.current = recordPreview;
   const valid = !obsolete && !disabled && !active && !linking && trialCanPublish(detail, version);
   const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : form.processing === "document" ? { notes: input } : { input };
-  const inputFiles = (form.processing === "encounter" || form.processing === "document") || !inputFile ? [] : [inputFile];
+  // Only a material run reads a file; a table skill reads one object's text, so a file would be silently ignored.
+  const inputFiles = form.processing === "material" && inputFile ? [inputFile] : [];
   const outputSamples = form.assets.filter(a => a.role === "output_sample");
   // A trial with nothing to read only asks for material; its "success" must not become the publish evidence.
   const startTrial = () => {
-    if (form.processing !== "encounter" && form.processing !== "document" && !input.trim() && !inputFile) {
+    if (form.processing !== "encounter" && form.processing !== "document" && !input.trim() && !inputFiles.length) {
       // The alert sits above this field; focusing it brings both into view from the buttons below.
       setError("还没有试跑材料：请填写本次输入文字，或选择、上传输入文件后再试跑。"); inputText.current?.focus(); return;
     }
@@ -185,7 +186,8 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
         {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onChange={value => changeInput(() => setEncounter(value))} />}
         <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
           <Textarea ref={inputText} value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
-        {form.processing !== "encounter" && form.processing !== "document" && <label className="block space-y-2 text-sm">输入样例文件
+        {form.processing === "table" && <p className="text-sm text-muted-foreground">这里只试跑一个对象：粘贴表格中的一行，或同一编号的几行。整张 Excel/CSV 请发布后用自动生成的“·表格批量”入口运行。</p>}
+        {form.processing === "material" && <label className="block space-y-2 text-sm">输入样例文件
           <select aria-label="输入样例文件" className="h-10 w-full min-w-0 rounded-md border bg-background px-3" value={inputFile}
             disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInputFile(event.target.value))}>
             <option value="">不使用文件</option>{uploadedInput && <option value={uploadedInput.file_id}>{uploadedInput.original_name}</option>}{form.assets.filter(a => a.role === "input_sample").map(a => <option key={a.file_id} value={a.file_id}>{files[a.file_id]?.original_name || "文件信息暂不可用"}</option>)}

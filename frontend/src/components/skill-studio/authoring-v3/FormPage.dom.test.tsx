@@ -636,6 +636,13 @@ test("table trial uses the current ordinary text result when no checker report i
   preview = trial({ output: "表格检查文字结果", output_object: null });
   await startTrial(); assert.ok(screen.getByText("表格检查文字结果"));
 });
+test("table trial reads one object's text and never sends a file it would ignore", async () => {
+  await generate({ processing: "table", assets: [{ file_id: "sample", role: "input_sample" }] });
+  assert.equal(screen.queryByLabelText("输入样例文件"), null);
+  assert.ok(screen.getByText(/整张 Excel\/CSV 请发布后用自动生成的“·表格批量”入口运行/));
+  await click("开始试跑"); assert.ok(screen.getByText(/还没有试跑材料/));
+  await startTrial(); assert.deepEqual(runnerProps.inputFiles, []);
+});
 test("every raw field, processing choice, assets and basis changes expire prior trial even after save", async () => {
   for (const key of ["name", ...sections.map(s => s.key), "processing", "assets", "basis_files"]) {
     cleanup(); await generate(); await startTrial();

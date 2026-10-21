@@ -3760,6 +3760,7 @@ def _build_uploaded_file_tools(conn: Any, runtime_files: list[dict] | None):
                         "默认返回前 16000 字符。如果文件较大（truncated=true），"
                         "请使用 chunk_start/chunk_end 分批读取不同段落范围。\n"
                         "注意：一次调用即可获得足够信息，不要重复读取同一文件。\n"
+                        "PDF 内容带【第N页】标记，是原件的物理页码；写页码时以此为准，没有标记就不要写页码。\n"
                         f"可用文件：\n{file_list_desc}"
                     ),
                     "parameters": {
@@ -3836,7 +3837,7 @@ def _build_uploaded_file_tools(conn: Any, runtime_files: list[dict] | None):
                 total_chunks = (total_row or {}).get("cnt", 0)
 
                 query = (
-                    f"SELECT kc.chunk_order, kc.chunk_text FROM kb_chunks kc "
+                    f"SELECT kc.chunk_order, kc.page_no, kc.chunk_text FROM kb_chunks kc "
                     f"WHERE kc.doc_id = %s AND {_active}"
                 )
                 params: list = [doc_row["doc_id"]]
@@ -3852,7 +3853,16 @@ def _build_uploaded_file_tools(conn: Any, runtime_files: list[dict] | None):
                 query += " ORDER BY chunk_order"
                 chunks = fetch_all(conn, query, tuple(params))
                 if chunks:
-                    text = "\n\n".join(_clean_ocr_html(c["chunk_text"]) for c in chunks)
+                    # Mark each physical page where it starts so cited pages match the PDF.
+                    parts, last_page = [], None
+                    for c in chunks:
+                        page = c.get("page_no")
+                        body = _clean_ocr_html(c["chunk_text"])
+                        if page and page != last_page:
+                            body = f"【第{page}页】\n{body}"
+                            last_page = page
+                        parts.append(body)
+                    text = "\n\n".join(parts)
                     truncated = len(text) > _CONTENT_LIMIT
                     result_obj: dict = {
                         "ok": True,

@@ -1107,7 +1107,7 @@ def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str, *, is_admin:
     rows = fetch_all(
         conn,
         f"""SELECT f.file_id, f.original_name, f.storage_backend, f.storage_key, f.stored_path, f.inline_context,
-                   f.visibility_scope, f.owner_user_id,
+                   f.visibility_scope, f.owner_user_id, f.source_channel,
                    EXISTS(
                        SELECT 1 FROM kb_documents kd
                        WHERE kd.source_file_id = f.file_id AND kd.is_searchable = TRUE
@@ -4730,6 +4730,10 @@ async def api_send_message(
                     }
                     if req.include_label_library is not None:
                         kb_scope['include_label_library'] = req.include_label_library
+                    if ref_ids:
+                        # Files the user explicitly referenced this turn bound the search;
+                        # one with no library document (a chat attachment) must not fall back to all.
+                        kb_scope['file_ids'] = list(ref_ids)
                     dispatch_context = {
                         "caller_role": _user_role,
                         "runtime_file_ids": list(runtime_upload_ids) + list(runtime_ref_ids),

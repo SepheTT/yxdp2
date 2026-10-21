@@ -4293,6 +4293,13 @@ def run_tool_runtime_agent(
             table_original_message = None
             if table_items:
                 from app.services.check_items_contract import table_host_input, bind_table_input, item_prompt
+                if table_object_binding is None and runtime_files:
+                    # A direct table run reads only the entered text as one object;
+                    # refuse rather than silently ignore an attached file.
+                    names = '、'.join(str(f.get('original_name') or f.get('file_id') or '') for f in runtime_files)
+                    raise DeepAgentError(f'这个能力每次只核对输入文字中的一个对象，不读取附件「{names}」。'
+                        '整张表格请用发布时自动生成的“·表格批量”入口上传运行；'
+                        '只核对一个对象时，请把它的内容粘贴为文字，不带附件再发送。')
                 obj = table_host_input(host_conn,run_id,user_input,table_object_binding)
                 table_rows.registry = dispatch_ctx.knowledge_receipt_registry
                 table_original_message = bind_table_input(table_rows,obj,conn=host_conn,

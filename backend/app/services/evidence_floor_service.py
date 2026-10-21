@@ -255,6 +255,10 @@ def _judgement(text, config):
         # Explicitly negated judgements do not become negative findings merely
         # because they contain a default keyword. No domain inference here.
         candidate = re.sub(r'(?:未发现|未见|不存在|并非|不是)\s*' + re.escape(term), '', clean)
+        # A tally such as "不合理数量：0" or "不合理 3 张" counts judgements made
+        # elsewhere; it is not a judgement itself. "不合理：40mg" still is.
+        candidate = re.sub(re.escape(term) + r'\s*(?:数量|数|合计|共计|共|计)?\s*[:：=]?\s*\d+\s*'
+                           r'(?:张|项|例|份|条|个|处|人次|次)?(?!\s*[\d.a-zA-Zμ%/])', '', candidate)
         if term in candidate:
             return True
     return False

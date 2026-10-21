@@ -90,6 +90,20 @@ class TestLoadReferencedFileContents(unittest.TestCase):
         self.assertIn("department_id IS NULL", sql)
         self.assertIn("lifecycle_status = 'active'", sql)
 
+    @patch("app.services.object_access_policy._lookup_user_department", return_value=None)
+    @patch("app.api.v1.chat.fetch_all")
+    def test_referenced_chat_attachment_pdf_reads_its_fast_text(self, mock_fetch, _mock_dept):
+        # Referencing a temporary chat PDF must give its text, not "still parsing in the background".
+        from app.api.v1.chat import _load_referenced_file_contents
+        mock_fetch.return_value = [{
+            "file_id": "f1", "original_name": "共识.pdf", "storage_backend": "local", "storage_key": "u/f1.pdf",
+            "stored_path": None, "inline_context": "【第1页】\n共识正文", "visibility_scope": "user",
+            "owner_user_id": "user1", "source_channel": "chat_upload", "is_searchable": False,
+        }]
+        result = _load_referenced_file_contents(MagicMock(), ["f1"], "user1")
+        self.assertIn("f.source_channel", mock_fetch.call_args[0][1])
+        self.assertEqual(result[0]["content_truncated"], "【第1页】\n共识正文")
+
     @patch("app.api.v1.chat.fetch_all")
     def test_files_remaining_limits_ids(self, mock_fetch):
         from app.api.v1.chat import _load_referenced_file_contents

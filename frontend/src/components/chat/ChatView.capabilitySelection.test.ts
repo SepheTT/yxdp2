@@ -788,6 +788,7 @@ async function main() {
   const dedicatedLock = { current: false };
   const dedicatedRequests: unknown[] = [];
   const dedicatedNavigations: string[] = [];
+  const persisted: string[] = [];
   let dedicatedErrors = 0;
   const dedicatedOptions = {
     status: "ready",
@@ -798,21 +799,33 @@ async function main() {
     confirmDedicated: () => true,
     createDedicatedTask: (request: unknown) => {
       dedicatedRequests.push(request);
-      return Promise.reject(new Error("must not create from ordinary Chat"));
+      return Promise.resolve({ session_id: "fresh-session", navigation_href: "/chat/fresh-session",
+        first_turn: { id: "first" } } as any);
     },
-    persistFirstTurn: () => undefined,
+    persistFirstTurn: (sessionId: string) => { persisted.push(sessionId); },
     navigate: (href: string) => dedicatedNavigations.push(href),
     onError: () => { dedicatedErrors += 1; },
   };
-  assert.equal(
-    dispatchCapabilitySelection(pinnedCandidate, "1", dedicatedOptions as any),
-    true,
-    "a dedicated candidate opens its own entry; ordinary Chat never creates a task for it",
-  );
+  // Cancelling the confirmation creates nothing and releases the selection.
+  assert.equal(dispatchCapabilitySelection(pinnedCandidate, "1",
+    { ...dedicatedOptions, confirmDedicated: () => false } as any), false);
   assert.equal(dedicatedRequests.length, 0);
-  assert.deepEqual(dedicatedNavigations, ["/skills/skill-pinned/chat"]);
-  assert.equal(dedicatedErrors, 0);
   assert.equal(dedicatedLock.current, false);
+  // A confirmed skill-chat candidate takes this turn's request and files into a fresh task
+  // instead of reopening the capability's previous session.
+  assert.equal(dispatchCapabilitySelection(pinnedCandidate, "1", dedicatedOptions as any), true);
+  await flushPromises();
+  assert.deepEqual(dedicatedRequests, [{
+    skill_id: "skill-pinned", skill_version_id: "version-skill-pinned",
+    client_request_id: "capability-parent-run:skill-pinned", original_request: "帮我完成演示文稿",
+    file_ids: ["file-1"], referenced_file_ids: ["file-2"], selected_document_ids: ["doc-1"],
+    selected_collection_ids: ["collection-1"], parent_run_id: "parent-run", parent_session_id: "parent-session",
+    validated_target: pinnedCandidate.validatedTarget, archive_existing_active: true,
+  }]);
+  assert.deepEqual(persisted, ["fresh-session"]);
+  assert.deepEqual(dedicatedNavigations, ["/chat/fresh-session"]);
+  assert.equal(dedicatedErrors, 0);
+  dedicatedLock.current = false;
 
   const shellLock = { current: false };
   assert.equal(dispatchCapabilitySelection(entryShellCandidate, "1", {
@@ -820,7 +833,7 @@ async function main() {
     lock: shellLock,
   } as any), true);
   assert.equal(shellLock.current, false);
-  assert.deepEqual(dedicatedNavigations, ["/skills/skill-pinned/chat", "/skills/skill-shell/run?skill_version_id=version-skill-shell"]);
+  assert.deepEqual(dedicatedNavigations, ["/chat/fresh-session", "/skills/skill-shell/run?skill_version_id=version-skill-shell"]);
 
   // Only same-origin host paths are followed; anything else is a visible failure.
   for (const product_entry of [undefined, "https://example.invalid/x", "//example.invalid/x"]) {
@@ -840,8 +853,9 @@ async function main() {
     handoffContext: { ...entryShellCandidate.handoffContext!, fileIds: ["file a", "file-b"] } };
   assert.equal(dispatchCapabilitySelection(runPageCandidate, "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
   assert.equal(dedicatedNavigations.at(-1), "/skills/skill-shell/run?skill_version_id=v1&file_id=file%20a");
-  assert.equal(dispatchCapabilitySelection({ ...pinnedCandidate,
-    handoffContext: { ...pinnedCandidate.handoffContext!, fileIds: ["file-1"] } }, "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
+  // Without a handoff a skill-chat candidate can only open its own entry.
+  assert.equal(dispatchCapabilitySelection({ ...pinnedCandidate, handoffContext: undefined },
+    "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
   assert.equal(dedicatedNavigations.at(-1), "/skills/skill-pinned/chat");
 
   console.log("ChatView capability selection request tests passed");

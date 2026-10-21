@@ -51,6 +51,14 @@ class SharedFloorTests(TestCase):
                 self.assertEqual(len(result['findings']), 1)
                 self.assertEqual('【需人工】' in result['output'], manual)
 
+    def test_tally_lines_are_not_judgements(self):
+        # A summary that only counts earlier results has nothing to cite and must not be marked manual.
+        result = audit_evidence_floor('【科室汇总】\n合理数量：1\n不合理数量：0\n不合理 3 张\n需人工数量：0')
+        self.assertFalse(result['needs_manual'])
+        self.assertNotIn('【需人工】', result['output'])
+        # A value with a unit is still a judgement that needs a basis.
+        self.assertTrue(audit_evidence_floor('剂量不合理：40 mg')['needs_manual'])
+
     def test_findings_do_not_borrow_sibling_citations(self):
         text = '1. 剂量：不合理。\n2. 用法：不合理。\n依据：《通用标准》第3页\n原文：' + SOURCE
         result = audit_evidence_floor(text, sources=delivered_sources(registry()))
