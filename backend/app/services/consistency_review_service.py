@@ -16,10 +16,10 @@ PROMPT = ('你是复核员，只核对一致性，不重新做检查。下面是
           '再写出按这句规则、结合理由里已查明的事实，这一项应得的结论（从可选结论中选）。'
           '规则写有例外时，只有理由指出了对象原文或所引原文中符合例外的具体内容，才算适用例外；泛泛的"可能""无法排除"不算。'
           '只用规则和理由里已查明的事实，不重新检查，不补充推测。'
-          '只输出 JSON：{"items":[{"key":"","deciding_rule":"","rule_conclusion":"","why":"一句话"}]}')
+          '每一项都必须先按规则推出结论 rule_conclusion。与已保存结论相同的项，只输出 {"key":"","rule_conclusion":""}；不同的项输出 {"key":"","deciding_rule":"","rule_conclusion":"","why":"一句话"}。只输出 JSON：{"items":[...]}')
 INCOMPLETE_WARNING = 'consistency_review_incomplete'
 # One call sees a bounded slice, so thousands of conclusions cost proportionally, not one huge prompt.
-CHUNK_CHARS, CHUNK_ITEMS = 16000, 12  # each answer quotes a rule; keeps a slice within 3000 output tokens
+CHUNK_CHARS, CHUNK_ITEMS = 16000, 12  # only differing answers quote rules; bounded within 3000 output tokens
 
 
 def _plain(text):
@@ -61,8 +61,8 @@ def _chunks(conclusions):
 def review(call, *, rules, conclusions, allowed, unreviewed=None):
     """conclusions: [{key, label, conclusion, reason, quotes}] -> {key: finding} for contradictions only.
 
-    The reviewer names the rule sentence that decides each item and the conclusion
-    it implies; the host compares. Missing answers are appended to `unreviewed` when supplied. A contradiction counts only when that sentence is
+    The reviewer derives every conclusion and quotes the deciding rule for
+    differences; the host compares. Missing answers are appended to `unreviewed` when supplied. A contradiction counts only when that sentence is
     verbatim in the skill rules or the item's cited originals, so the reviewer cannot
     invent a standard, and its conclusion is one of `allowed` and differs.
     """
@@ -78,7 +78,8 @@ def review(call, *, rules, conclusions, allowed, unreviewed=None):
         items = response.get('items') if isinstance(response, dict) else None
         chunk_keys = {c['key'] for c in chunk}
         for item in items if isinstance(items, list) else []:
-            if not isinstance(item, dict) or not isinstance(item.get('key'), str) or item['key'] not in chunk_keys:
+            if (not isinstance(item, dict) or not isinstance(item.get('key'), str)
+                    or item['key'] not in chunk_keys or not isinstance(item.get('rule_conclusion'), str)):
                 continue
             answered.add(item['key'])
             entry, quotes, expected = by_key[item['key']], _quote_forms(item.get('deciding_rule')), item.get('rule_conclusion')
