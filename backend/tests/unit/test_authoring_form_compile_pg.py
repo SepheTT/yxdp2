@@ -131,6 +131,68 @@ class FormCompilePGTests(unittest.TestCase):
             self.assertEqual(batch['runtime_mode'], 'workflow')
             self.assertFalse(batch['is_published'])
 
+    def test_reorganize_keeps_final_choices_by_exact_quote_across_revisions(self):
+        suggestion = dict(label='年龄', instruction='核对年龄', source_quote='核对年龄',
+            no_concern_requires_tools=['read_drug_label'],
+            no_concern_basis_roles=['object_original', 'reference_original'])
+        self.model.call_structured_exact.return_value = ({'turn_type': 'checks', 'checks': [suggestion]}, {})
+        draft = self.create('table')
+        prepared = self.prepare(draft)
+        check_id = prepared['checks'][0]['check_id']
+        canceled = self.prepare(draft, no_concern_requires_tools={check_id: []}, no_concern_reference_check_ids=[])
+        retried = self.prepare(draft, retry_checks=True)
+        self.assertNotIn('no_concern_requires_tools', retried['checks'][0])
+        self.assertEqual(retried['checks'][0]['no_concern_basis_roles'], ['object_original'])
+        self.assertEqual(retried['checks_review_hash'], canceled['checks_review_hash'])
+        # Editing another item creates a new source revision. IDs/order may change;
+        # only exact source text is a match, including whitespace.
+        changed = dict(suggestion, label='新增项', source_quote='核对年龄 ', instruction='新的核对要求')
+        form = AuthoringFormInput(**draft['form'])
+        form.checks = '核对年龄\n核对年龄 '
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0,
+                form=form, user_id=self.user)
+        self.model.call_structured_exact.return_value = ({'turn_type': 'checks', 'checks': [changed, suggestion]}, {})
+        retried = self.prepare(updated, retry_checks=True)
+        self.assertEqual(retried['checks'][0]['no_concern_requires_tools'], ['read_drug_label'])
+        self.assertEqual(retried['checks'][0]['no_concern_basis_roles'], ['object_original', 'reference_original'])
+        self.assertNotIn('no_concern_requires_tools', retried['checks'][1])
+        self.assertEqual(retried['checks'][1]['no_concern_basis_roles'], ['object_original'])
+
+    def test_table_revision_follows_through_formal_publish_and_retires_old_batch(self):
+        from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
+        from app.services.skill_service import publish_version
+        draft = self.create('table')
+        first = self.generate(draft, self.prepare(draft))
+        with self.connection() as conn:
+            warnings = publish_version(conn, first['skill_id'], first['version_id'], None, user_id=self.user, is_admin=True)
+            self.assertIn('批量入口新版本需测试后发布', warnings)
+            entry = materialize_table_batch_after_publish(conn, skill_id=first['skill_id'], version_id=first['version_id'])
+            # Establish the already tested/published baseline through the formal
+            # publisher. The subsequent follow uses the real, unmocked proof gate.
+            with patch('app.services.general_workflow_v2_service.match_workflow_v2_proof_runs', return_value=dict(
+                    matched_runs=['baseline-test'], covered_write_nodes=set(), covered_write_skills=set())):
+                publish_version(conn, entry['skill_id'], entry['skill_version_id'], 'baseline', user_id=self.user, is_admin=True)
+        form = AuthoringFormInput(**draft['form'])
+        form.notes = '更新单张说明'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0,
+                form=form, user_id=self.user)
+        revised = self.generate(updated, self.prepare(updated))
+        with self.connection() as conn:
+            warnings = publish_version(conn, revised['skill_id'], revised['version_id'], None, user_id=self.user, is_admin=True)
+            self.assertNotIn('批量入口新版本需测试后发布', warnings)
+            follow = materialize_table_batch_after_publish(conn, skill_id=revised['skill_id'], version_id=revised['version_id'])
+            self.assertEqual(follow['skill_id'], entry['skill_id'])
+            batch = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (follow['skill_version_id'],)).fetchone()
+            old = conn.execute('SELECT is_published FROM skill_versions WHERE skill_version_id=%s', (entry['skill_version_id'],)).fetchone()
+        self.assertTrue(batch['is_published'])
+        self.assertFalse(old['is_published'])
+        self.assertEqual(batch['release_note'], f"跟随单张版本 {revised['version_id']} 自动发布（替换批量版本 {entry['skill_version_id']}）")
+        self.assertNotIn('needs_test_publish', json.loads(self.row(revised)['authoring_meta_json'])['table_batch_entry'])
+        judge = json.loads(batch['compiled_dsl_json'])['nodes'][2]['config']['body']['nodes'][1]
+        self.assertEqual(judge['config']['skill_version_id'], revised['version_id'])
+
     @patch.dict(os.environ, {'CHECK_RUNNER_AUTHORING': '1'})
     def test_scoped_table_contract_and_publish_materializes_existing_batch_owner(self):
         draft = self.create('table')

@@ -26,7 +26,7 @@ def _baseline_batch_entry(conn, *, skill_id, intent):
     return None
 
 
-def materialize_table_batch_after_publish(conn, *, skill_id, version_id, content_release=None):
+def materialize_table_batch_after_publish(conn, *, skill_id, version_id, content_release=None, publish_warnings=None):
     from app.services.general_authoring_service import (
         apply_general_workflow_v2_draft, revise_general_workflow_v2_version,
         _find_existing_apply, _find_existing_revise_apply, _editor_contract,
@@ -52,6 +52,10 @@ def materialize_table_batch_after_publish(conn, *, skill_id, version_id, content
         raise ValueError('table_reviewer_not_published')
     entry = meta.get('table_batch_entry') or {}
     if entry.get('single_version_id') == version_id:
+        needs_test_publish = _batch_needs_test_publish(conn, entry=entry,
+            single_version_id=version_id, owner=row.get('owner_user_id'))
+        if needs_test_publish and publish_warnings is not None:
+            publish_warnings.append('批量入口新版本需测试后发布')
         return entry
     owner = row.get('owner_user_id')
     if not owner:
@@ -85,9 +89,39 @@ def materialize_table_batch_after_publish(conn, *, skill_id, version_id, content
     meta['table_batch_entry'] = dict(skill_id=result['skill_id'], skill_version_id=result['version_id'],
         single_version_id=version_id,
         **_editor_contract('workflow', result['skill_id'], result['version_id'], 'general_workflow_v2', is_admin=is_admin))
+    needs_test_publish = _batch_needs_test_publish(conn,
+        entry=meta['table_batch_entry'], single_version_id=version_id, owner=owner)
     execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
         (dumps_json(meta), version_id))
+    if needs_test_publish and publish_warnings is not None:
+        publish_warnings.append('批量入口新版本需测试后发布')
     return meta['table_batch_entry']
+
+
+def _batch_needs_test_publish(conn, *, entry, single_version_id, owner):
+    from app.services.general_workflow_v2_service import table_batch_follow_publish_source
+    from app.services.skill_service import publish_version
+    row = fetch_one(conn, '''SELECT compiled_dsl_json, is_published FROM skill_versions
+        WHERE skill_id=%s AND skill_version_id=%s''', (entry['skill_id'], entry['skill_version_id']))
+    if row and row.get('is_published'):
+        return False
+    if not owner or not row or not table_batch_follow_publish_source(conn,
+            skill_id=entry['skill_id'], version_id=entry['skill_version_id'],
+            workflow_definition=loads_json(row.get('compiled_dsl_json'), {}), single_version_id=single_version_id):
+        return True
+    actor = fetch_one(conn, 'SELECT role FROM users WHERE user_id=%s', (owner,)) or {}
+    # Keep the single publication and generated draft if another formal gate refuses.
+    execute(conn, 'SAVEPOINT table_batch_follow_publish')
+    try:
+        publish_version(conn, entry['skill_id'], entry['skill_version_id'],
+            f'跟随单张版本 {single_version_id} 自动发布', user_id=owner, is_admin=actor.get('role') == 'admin',
+            table_batch_follow_single_version_id=single_version_id)
+    except ValueError:
+        execute(conn, 'ROLLBACK TO SAVEPOINT table_batch_follow_publish')
+        return True
+    finally:
+        execute(conn, 'RELEASE SAVEPOINT table_batch_follow_publish')
+    return False
 
 
 def _materialize_content_release_batch(conn, *, meta, deployment, single, single_refs, batch, asset):

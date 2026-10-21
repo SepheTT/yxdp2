@@ -14,6 +14,7 @@ seeding) may bypass this.
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -140,6 +141,76 @@ def _assert_publish(definition_dict, rows, *, write_nodes=None, owner="owner"):
             workflow_definition=definition_dict,
             owner_user_id=owner,
         )
+
+
+class TestTableBatchFollowProof(unittest.TestCase):
+    def setUp(self):
+        from app.services.user_table_review import definition
+        self.old = definition('核对对象', reviewer=dict(skill_id='single', skill_version_id='single-old'), max_concurrency=2)
+        self.new = deepcopy(self.old)
+        self.judge(self.new)['config']['skill_version_id'] = 'single-new'
+        self.new['frozen_dependencies'] = {}
+        self.published = dict(skill_version_id='batch-old', compiled_dsl_json=json.dumps(self.old))
+
+    @staticmethod
+    def judge(graph):
+        return graph['nodes'][2]['config']['body']['nodes'][1]
+
+    def source(self, *, published=True, single_published=True, single_version_id='single-new'):
+        from app.services.general_workflow_v2_service import table_batch_follow_publish_source
+        with patch(f'{_SERVICE}.fetch_one', side_effect=[self.published if published else None,
+                dict(is_published=single_published)]):
+            return table_batch_follow_publish_source(MagicMock(), skill_id='batch', version_id='batch-new',
+                workflow_definition=self.new, single_version_id=single_version_id)
+
+    def test_only_judge_version_changes_and_source_is_audited(self):
+        from app.services.general_workflow_v2_service import assert_workflow_v2_publish_proof
+        expected = dict(single_version_id='single-new', replaced_batch_version_id='batch-old')
+        self.assertEqual(self.source(), expected)
+        with patch(f'{_SERVICE}.fetch_one', side_effect=[self.published, dict(is_published=True)]), \
+             patch(f'{_SERVICE}.execute') as save, \
+             patch(f'{_SERVICE}.match_workflow_v2_proof_runs') as runs:
+            source = assert_workflow_v2_publish_proof(MagicMock(), skill_id='batch', version_id='batch-new',
+                workflow_definition=self.new, owner_user_id='default',
+                table_batch_follow_single_version_id='single-new')
+        runs.assert_not_called()
+        self.assertEqual(source, expected)
+        save.assert_not_called()
+        self.assertEqual(self.judge(self.new)['config']['skill_version_id'], 'single-new')
+
+    def test_first_batch_unpublished_single_and_wrong_single_cannot_follow(self):
+        self.assertIsNone(self.source(published=False))
+        self.assertIsNone(self.source(single_published=False))
+        self.assertIsNone(self.source(single_version_id='another-single'))
+
+    def test_other_execution_changes_cannot_follow(self):
+        original = deepcopy(self.new)
+        for change in ('prompt', 'concurrency', 'skill', 'unqualified'):
+            with self.subTest(change=change):
+                self.new = deepcopy(original)
+                if change == 'prompt':
+                    self.new['nodes'][2]['config']['body']['nodes'][0]['config']['template'] += '新增要求'
+                elif change == 'concurrency':
+                    self.new['nodes'][2]['config']['max_concurrency'] = 3
+                elif change == 'skill':
+                    self.judge(self.new)['config']['skill_id'] = 'other'
+                else:
+                    self.new['edges'] = []
+                self.assertIsNone(self.source())
+
+    def test_unqualified_published_baseline_cannot_follow(self):
+        self.old['edges'] = []
+        self.published['compiled_dsl_json'] = json.dumps(self.old)
+        self.assertIsNone(self.source())
+
+    def test_follow_request_is_rechecked_in_the_formal_gate(self):
+        from app.services.general_workflow_v2_service import assert_workflow_v2_publish_proof
+        with patch(f'{_SERVICE}.fetch_one', return_value=None), \
+             patch(f'{_SERVICE}.execute') as save, self.assertRaisesRegex(ValueError, 'workflow_v2_proof_required'):
+            assert_workflow_v2_publish_proof(MagicMock(), skill_id='batch', version_id='batch-new',
+                workflow_definition=self.new, owner_user_id='default',
+                table_batch_follow_single_version_id='single-new')
+        save.assert_not_called()
 
 
 class TestProofMatching(unittest.TestCase):
