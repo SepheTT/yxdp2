@@ -336,6 +336,9 @@ class TestFileRowResolver(unittest.TestCase):
         from app.core.config import get_settings
         from app.core.storage import get_storage
 
+        # The settings cached under the patched environment (fake repo root,
+        # temporary storage) must not outlive this test.
+        self.addCleanup(get_settings.cache_clear)
         with tempfile.TemporaryDirectory() as tmpdir:
             root_a = Path(tmpdir) / "storage-a"
             root_b = Path(tmpdir) / "storage-b"

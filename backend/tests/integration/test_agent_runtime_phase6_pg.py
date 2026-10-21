@@ -261,8 +261,125 @@ class _DispatchNode:
         return {"run_id": run_id, "engine_state": "running"}
 
 
+_FIXTURE_TABLES = ("agent_entries", "agent_registers", "agent_operation_index")
+# Everything that defines the platform schema; a test that changes any of it
+# (DDL on a platform table) forces a full rebuild instead of a data reset.
+_SCHEMA_SIGNATURE_SQL = """
+SELECT md5(coalesce(string_agg(item, '|' ORDER BY item), '')) FROM (
+  SELECT 'r:' || c.relname || ':' || c.relkind::text AS item
+    FROM pg_class c WHERE c.relnamespace = %(s)s::text::regnamespace
+  UNION ALL
+  SELECT 'c:' || table_name || '.' || column_name || ':' || data_type || ':'
+         || coalesce(column_default, '') || ':' || is_nullable
+    FROM information_schema.columns WHERE table_schema = %(s)s::text
+  UNION ALL
+  SELECT 'i:' || indexname || ':' || indexdef FROM pg_indexes WHERE schemaname = %(s)s::text
+  UNION ALL
+  SELECT 'k:' || conname || ':' || pg_get_constraintdef(oid)
+    FROM pg_constraint WHERE connamespace = %(s)s::text::regnamespace
+  UNION ALL
+  SELECT 't:' || t.tgname || ':' || t.tgenabled::text || ':' || pg_get_triggerdef(t.oid)
+    FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+   WHERE NOT t.tgisinternal AND c.relnamespace = %(s)s::text::regnamespace
+  UNION ALL
+  SELECT 'p:' || p.proname || ':' || md5(p.prosrc)
+    FROM pg_proc p WHERE p.pronamespace = %(s)s::text::regnamespace
+) items
+"""
+
+
 @unittest.skipUnless(_available(), "PostgreSQL is required")
 class AgentRuntimePhase6PostgresTests(unittest.TestCase):
+    """The platform tables are built once per class; every test starts from the
+    same post-``init_pg_tables`` state: all rows deleted, the rows that
+    initialisation seeds restored, sequences rewound and the test-owned
+    runtime tables recreated."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.schema = f"agent_phase6_{uuid.uuid4().hex[:10]}"
+        cls.seed_schema = f"{cls.schema}_seed"
+        cls._build_schema()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        _clear_caches()
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            cls._drop_schema(conn)
+
+    @classmethod
+    def _drop_schema(cls, conn) -> None:
+        for name in (cls.schema, cls.seed_schema):
+            conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(name)))
+
+    @classmethod
+    def _build_schema(cls) -> None:
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            cls._drop_schema(conn)
+            conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(cls.schema)))
+        original = {key: os.environ.get(key) for key in ("PG_DSN", "AGENT_RUNTIME_PG_SCHEMA")}
+        os.environ["PG_DSN"] = _schema_dsn(cls.schema)
+        os.environ["AGENT_RUNTIME_PG_SCHEMA"] = cls.schema
+        try:
+            _clear_caches()
+            from app.core.database_pg import init_pg_tables
+            init_pg_tables()
+        finally:
+            for key, value in original.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+            _clear_caches()
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            schema = sql.Identifier(cls.schema)
+            seed = sql.Identifier(cls.seed_schema)
+            conn.execute(sql.SQL("CREATE SCHEMA {}").format(seed))
+            cls.tables = [row[0] for row in conn.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname=%s ORDER BY tablename", (cls.schema,))]
+            cls.seeded_tables = []
+            for table in cls.tables:
+                name = sql.Identifier(table)
+                if conn.execute(sql.SQL("SELECT EXISTS (SELECT 1 FROM {}.{})").format(schema, name)).fetchone()[0]:
+                    conn.execute(sql.SQL("CREATE TABLE {}.{} AS TABLE {}.{}").format(seed, name, schema, name))
+                    cls.seeded_tables.append(table)
+            cls.sequences = conn.execute(
+                "SELECT sequencename, start_value, last_value FROM pg_sequences WHERE schemaname=%s",
+                (cls.schema,),
+            ).fetchall()
+            cls.signature = conn.execute(_SCHEMA_SIGNATURE_SQL, {"s": cls.schema}).fetchone()[0]
+
+    @classmethod
+    def _reset_schema(cls) -> None:
+        """Bring the class schema back to its freshly initialised state.
+
+        TRUNCATE is refused by the terminology release trigger, and the rows a
+        test leaves behind may reference each other in any order, so rows are
+        deleted with triggers (and the foreign-key triggers) disabled for this
+        transaction only, then the initialisation seed is copied back."""
+        schema = sql.Identifier(cls.schema)
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            for table in _FIXTURE_TABLES:
+                conn.execute(sql.SQL("DROP TABLE IF EXISTS {}.{} CASCADE").format(schema, sql.Identifier(table)))
+            drifted = conn.execute(_SCHEMA_SIGNATURE_SQL, {"s": cls.schema}).fetchone()[0] != cls.signature
+        if drifted:
+            cls._build_schema()
+            return
+        with psycopg.connect(PG_DSN) as conn:
+            conn.execute("SET LOCAL session_replication_role = replica")
+            for table in cls.tables:
+                conn.execute(sql.SQL("DELETE FROM {}.{}").format(schema, sql.Identifier(table)))
+            for table in cls.seeded_tables:
+                name = sql.Identifier(table)
+                conn.execute(sql.SQL("INSERT INTO {}.{} SELECT * FROM {}.{}").format(
+                    schema, name, sql.Identifier(cls.seed_schema), name))
+            for sequence, start_value, last_value in cls.sequences:
+                conn.execute(
+                    "SELECT setval(%s::regclass, %s, %s)",
+                    (f'"{cls.schema}"."{sequence}"', start_value if last_value is None else last_value,
+                     last_value is not None),
+                )
+
     def setUp(self) -> None:
         self.original_agent_runtime_env = {
             key: os.environ.get(key) for key in (
@@ -276,16 +393,12 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             "AGENT_RUNTIME_PYTHON_SERVICE_TOKEN": "phase6-test-python-token-32-characters-minimum",
             "AGENT_RUNTIME_GRANT_DERIVATION_KEY": "phase6-test-grant-key-32-characters-minimum",
         })
-        self.schema = f"agent_phase6_{uuid.uuid4().hex[:10]}"
-        with psycopg.connect(PG_DSN, autocommit=True) as conn:
-            conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
+        self._reset_schema()
         self.original_dsn = os.environ.get("PG_DSN")
         self.original_runtime_schema = os.environ.get("AGENT_RUNTIME_PG_SCHEMA")
         os.environ["PG_DSN"] = _schema_dsn(self.schema)
         os.environ["AGENT_RUNTIME_PG_SCHEMA"] = self.schema
         _clear_caches()
-        from app.core.database_pg import init_pg_tables
-        init_pg_tables()
         self.conn = psycopg.connect(_schema_dsn(self.schema), row_factory=dict_row)
         self.conn.execute(
             sql.SQL("""CREATE TABLE {}.agent_entries (
@@ -377,8 +490,6 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         else:
             os.environ["AGENT_RUNTIME_PG_SCHEMA"] = self.original_runtime_schema
         _clear_caches()
-        with psycopg.connect(PG_DSN, autocommit=True) as conn:
-            conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(self.schema)))
 
     def _start_host(self, *, tool_specs: list[dict] | None = None) -> None:
         create_host_run(

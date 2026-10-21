@@ -3,14 +3,14 @@ The reviewer decisions are test inputs, never claims of semantic model success.
 """
 import json
 import unittest
-from backend.tests.unit.test_host_owned_notice import HostNoticeTests
+from backend.tests.unit import test_host_owned_notice as host_notice
 from backend.tests.unit.test_chat_review_recovery import bind_dispatch
 from app.services.document_source_limited_explanation_service import validate_limited_explanation_publication
 
 class RevisionFailureDisplayTests(unittest.TestCase):
     def test_v24_changed_candidate_requires_new_review_and_publication(self):
-        f, original, raw = HostNoticeTests().fixture()
-        rejected = f.step({'action':'review','review_json':json.dumps(HostNoticeTests().response(verdict='unsupported',support='partial'))})
+        f, original, raw = host_notice.HostNoticeTests().fixture()
+        rejected = f.step({'action':'review','review_json':json.dumps(host_notice.HostNoticeTests().response(verdict='unsupported',support='partial'))})
         self.assertEqual('review_rejected', rejected['phase'])
         args={'action':'revise','base_candidate_hash':original['candidate']['candidate_hash'],'explanation_segments':raw}
         invalid=f.step(args)
@@ -21,15 +21,15 @@ class RevisionFailureDisplayTests(unittest.TestCase):
         self.assertNotIn('publication_result',revised)
         self.assertNotEqual(original['candidate']['candidate_hash'],revised['candidate']['candidate_hash'])
         bind_dispatch(f,revised['reviewer_context'])
-        approved=f.step({'action':'review','review_json':json.dumps(HostNoticeTests().response())})
+        approved=f.step({'action':'review','review_json':json.dumps(host_notice.HostNoticeTests().response())})
         pub=approved['publication_result']['publication']
         self.assertEqual('published',pub['status'])
         self.assertEqual(revised['candidate']['candidate_hash'],pub['review']['candidate_hash'])
         validate_limited_explanation_publication(pub,context=f.contract['document_context'])
 
     def test_v24_repeated_full_replacement_stops_without_new_review(self):
-        f, original, raw=HostNoticeTests().fixture()
-        f.step({'action':'review','review_json':json.dumps(HostNoticeTests().response(verdict='unsupported',support='partial'))})
+        f, original, raw=host_notice.HostNoticeTests().fixture()
+        f.step({'action':'review','review_json':json.dumps(host_notice.HostNoticeTests().response(verdict='unsupported',support='partial'))})
         args={'action':'revise','base_candidate_hash':original['candidate']['candidate_hash'],'explanation_segments':raw}
         first=f.step(args);second=f.step(args)
         self.assertNotIn('reviewer_context',first)

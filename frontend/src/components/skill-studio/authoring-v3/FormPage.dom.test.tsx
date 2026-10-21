@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { afterEach, mock as nodeMock, test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
 import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest, LibraryFile } from "@/lib/api";
@@ -192,6 +192,16 @@ const { render, cleanup, fireEvent, screen, within } = require("@testing-library
 const { FormPage } = require("./FormPage") as typeof import("./FormPage");
 const { AssetRoleDialog } = require("./AssetRoleDialog") as typeof import("./AssetRoleDialog");
 async function settle() { await React.act(async () => { await Promise.resolve(); await Promise.resolve(); }); }
+// Autosave waits on a 1500ms setTimeout. Tests that exercise it fake only that
+// timer API from the start of the test and advance the clock in small steps,
+// flushing promises between steps, so the same timing contract is checked
+// without real waiting.
+function fakeTimers() { nodeMock.timers.enable({ apis: ["setTimeout"] }); }
+async function advance(ms: number) {
+  for (let elapsed = 0; elapsed < ms; elapsed += 50) {
+    await React.act(async () => { nodeMock.timers.tick(Math.min(50, ms - elapsed)); await new Promise(resolve => setImmediate(resolve)); });
+  }
+}
 async function mount(saved = false) {
   window.history.replaceState(null, "", `/skill-studio/create${saved ? "?draft_id=draft-one" : ""}`);
   render(<FormPage />); await settle();
@@ -206,6 +216,7 @@ afterEach(() => {
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; encounterApproved = false; batchMissing = false;
   cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
+  nodeMock.timers.reset();
 });
 
 test("workflow draft opens cards and cannot enter ability trial or publication", async () => {
@@ -315,13 +326,14 @@ test("existing scenarios keep substantial writing examples and document has all 
   }
 });
 test("copy into an empty field closes examples and uses existing autosave", async () => {
+  fakeTimers();
   stored = draft({ ...emptyForm }); await mount(true);
   await click("用途 · 什么时候用看例子"); await click("复制到这一栏");
   assert.equal(screen.queryByRole("dialog"), null);
   assert.equal(input("purpose").value, examples[0].fields.purpose);
   assert.ok(screen.getByText("已填入这一栏，请按本院情况修改"));
   edit("purpose", input("purpose").value + "\n本院补充");
-  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1700)); });
+  await advance(1700);
   assert.equal(calls.find(call => call.name === "update")!.args[1].form.purpose, examples[0].fields.purpose + "\n本院补充");
 });
 test("copy appends after exact original text and uses the currently selected type and scenario", async () => {
@@ -470,21 +482,23 @@ test("basis picker is restricted to reference documents and selected IDs persist
   await click("移除依据 指南.pdf"); await click("保存草稿"); assert.deepEqual(stored.form.basis_file_ids, []);
 });
 test("partial form autosaves with stable draft ID and manual save uses the latest revision", async () => {
+  fakeTimers();
   await mount(); edit("purpose", "暂时只填用途");
-  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1650)); });
+  await advance(1650);
   assert.equal(calls.filter(call => call.name === "create").length, 1);
   assert.equal(new URL(window.location.href).searchParams.get("draft_id"), "draft-one");
   edit("notes", "补充"); await click("保存草稿");
   assert.equal(calls.find(call => call.name === "update")!.args[1].expected_revision, 0); assert.equal(stored.form.input, "");
 });
 test("server-normalized form (mode added, other key order) is not a change and does not autosave in a loop", async () => {
+  fakeTimers();
   normalizeServer = true;
   stored = draft(serverForm({ ...emptyForm, purpose: "已有用途" }) as any);
   await mount(true);
   assert.equal(screen.queryByText("有未保存的修改"), null);
   edit("input", "新写的输入");
-  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1650)); });
-  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 3400)); });
+  await advance(1650);
+  await advance(3400);
   assert.equal(calls.filter(call => call.name === "update").length, 1);
   assert.ok(screen.getByText("已保存"));
 });
@@ -1171,6 +1185,7 @@ test("fill the form directly opens the existing seven fields unchanged", async (
   assert.equal(calls.some(c => c.name === "describe" || c.name === "create"), false);
 });
 test("organizing fills sections, type and name, lists empty sections and autosaves as usual", async () => {
+  fakeTimers();
   describeResult = described();
   await openNew();
   fireEvent.change(describeBox(), { target: { value: "每天处理一份材料。逐条看是否对得上，结果给负责人看" } });
@@ -1182,7 +1197,7 @@ test("organizing fills sections, type and name, lists empty sections and autosav
   const note = screen.getByRole("note", { name: "整理结果" });
   assert.match(note.textContent || "", /已按你的原话分到各栏，没有替你补写内容。还没写到的栏目：输入说明、处理步骤、依据资料说明、注意事项和举例。/);
   assert.equal(within(note).queryByRole("link"), null);
-  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)); });
+  await advance(1600);
   const sent = calls.find(c => c.name === "create")!.args[0].form;
   assert.equal(sent.checks, "逐条看是否对得上"); assert.equal(sent.processing, "table");
 });
@@ -1220,13 +1235,14 @@ test("organizing failure stays on the first screen with the reason and the origi
   assert.equal(calls.some(c => c.name === "create"), false);
 });
 test("fill the form directly keeps text already typed in purpose and saves it as usual", async () => {
+  fakeTimers();
   await openNew();
   fireEvent.change(describeBox(), { target: { value: "  已经写下的原话\n第二行 " } });
   await click("直接填表");
   assert.equal(input("purpose").value, "  已经写下的原话\n第二行 ");
   for (const section of sections) if (section.key !== "purpose") assert.equal(input(section.key).value, "");
   assert.equal(calls.some(c => c.name === "describe"), false);
-  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)); });
+  await advance(1600);
   assert.equal(calls.find(c => c.name === "create")!.args[0].form.purpose, "  已经写下的原话\n第二行 ");
 });
 test("editing a saved draft or an existing version never shows describe first", async () => {
@@ -1237,6 +1253,7 @@ test("editing a saved draft or an existing version never shows describe first", 
   assert.equal(describeBox(), null); assert.ok(input("purpose"));
 });
 test("a late organizing result is dropped once another draft is loaded and never saved into it", async () => {
+  fakeTimers();
   let release!: () => void;
   describeDelay = new Promise<void>(resolve => { release = resolve; });
   describeResult = described();
@@ -1253,10 +1270,11 @@ test("a late organizing result is dropped once another draft is loaded and never
   assert.equal(input("purpose").value, "草稿乙的用途");
   assert.equal(input("checks").value, "草稿乙的检查");
   assert.equal(screen.queryByRole("note", { name: "整理结果" }), null);
-  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)); });
+  await advance(1600);
   assert.equal(calls.some(c => c.name === "update" || c.name === "create"), false);
 });
 test("a late organizing result is dropped after the page is left", async () => {
+  fakeTimers();
   let release!: () => void;
   describeDelay = new Promise<void>(resolve => { release = resolve; });
   describeResult = described();
@@ -1265,7 +1283,7 @@ test("a late organizing result is dropped after the page is left", async () => {
   fireEvent.click(button("帮我整理成表单")); await settle();
   cleanup();
   await React.act(async () => { release(); await describeDelay; await Promise.resolve(); });
-  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)); });
+  await advance(1600);
   assert.equal(calls.some(c => c.name === "update" || c.name === "create"), false);
 });
 

@@ -24,8 +24,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-# canonical bundle (real KB lives here; gitignored but present on disk)
-_BUNDLE = Path(__file__).resolve().parents[3] / "storage" / "skill-templates" / "ppi-single-agentic-v2"
+# canonical bundle (real distilled KB, tracked in git)
+_BUNDLE = Path(__file__).resolve().parents[3] / "storage" / "skill-templates" / "ppi-single-agentic"
 _KB = _BUNDLE / "references" / "ppi_distilled_kb.sqlite"
 
 
@@ -61,7 +61,6 @@ class TestFlagOffSeam(unittest.TestCase):
         self.assertIs(ec.get("enabled"), True)
 
 
-@unittest.skipUnless(_KB.is_file(), "real distilled KB not present")
 class TestCanonicalRealKbGate(unittest.TestCase):
     """Gate against the REAL KB via the CANONICAL bundle root (safe-join).
 
@@ -79,7 +78,7 @@ class TestCanonicalRealKbGate(unittest.TestCase):
         ).fetchone()
         conn.close()
         if not row:
-            raise unittest.SkipTest("no usable ddi_interaction ref in real KB")
+            raise AssertionError("no usable ddi_interaction ref in real KB")
         cls.ref_id = row["ref_id"]
         cls.doc_title = row["doc_title"]
         cls.quote = row["quote_text"]
@@ -108,7 +107,6 @@ class TestCanonicalRealKbGate(unittest.TestCase):
         self.assertEqual(f["gate_reason"], "invalid_citation")
 
 
-@unittest.skipUnless(_KB.is_file(), "real distilled KB not present")
 class TestSnapshotDirGate(unittest.TestCase):
     """Gate against a PUBLISH-SNAPSHOT-shaped bundle root (Codex P2).
 
@@ -133,8 +131,7 @@ class TestSnapshotDirGate(unittest.TestCase):
             "AND length(quote_text) > 6 LIMIT 1"
         ).fetchone()
         conn.close()
-        if not self.row:
-            self.skipTest("no usable ddi_interaction ref in real KB")
+        self.assertIsNotNone(self.row, "no usable ddi_interaction ref in real KB")
 
     def tearDown(self):
         import shutil

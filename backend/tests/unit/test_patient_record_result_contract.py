@@ -536,3 +536,19 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertIn('用药清单未成功交付', failed['output'])
         empty = self.deliveries(); empty[0]['items'] = []
         self.assertEqual(self.validate(self.id_only(), deliveries=empty)['output_object']['ledger_status'], 'complete')
+
+
+class DrugMatcherUnionTests(unittest.TestCase):
+    """The cached vocabulary trie plus per-report names behaves as one trie."""
+
+    def test_report_names_extend_vocabulary_with_longest_match(self):
+        from app.retrieval.linearrag.medical_ner import _DictionaryMatcher
+        base = next(name for name in gate._drug_vocabulary() if len(name) >= 3)
+        longer, prefix = base + '缓释剂型', base[:2]
+        facts = [{'dimension': 'medication', 'raw_fields': {'name': value}} for value in (longer, prefix)]
+        matcher, names = gate._drug_matcher(facts)
+        reference = _DictionaryMatcher(list(names))
+        for text in (f'口服{longer}每日', f'{prefix}与{base}', f'{base}缓释', f'{prefix}{longer}{base}'):
+            with self.subTest(text=text):
+                self.assertEqual(list(matcher.finditer(text)), list(reference.finditer(text)))
+        self.assertIn((2, 2 + len(longer), longer), list(matcher.finditer(f'口服{longer}每日')))

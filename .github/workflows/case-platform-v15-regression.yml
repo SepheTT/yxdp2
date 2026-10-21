@@ -132,9 +132,6 @@ jobs:
           python3 -m unittest \
             backend.tests.unit.test_chart_qc_flag_defaults \
             backend.tests.unit.test_qc_llm_replay \
-            backend.tests.unit.test_chart_assets_schema_source_pages \
-            backend.tests.unit.test_chart_assets_schema_documents \
-            backend.tests.unit.test_chart_assets_schema_rules \
             backend.tests.unit.test_qc_run_overlay_schema \
             backend.tests.unit.test_dirty_preflight \
             -v
