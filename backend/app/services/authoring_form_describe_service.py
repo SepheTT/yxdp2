@@ -41,9 +41,9 @@ _SECTION_GUIDE = [
     dict(key='notes', title='注意事项和举例', hint='容易误解的情况、例外，以及交给人工处理的情况。'),
 ]
 _PROCESSING_OPTIONS = [
-    dict(key='material', title='一份材料', hint='读一份文件或一段文字，按要求整理结果。'),
+    dict(key='material', title='一份材料', hint='读一份 PDF、Word 或文本文件，或一段文字，按要求整理结果；不能读 Excel/CSV 表格。'),
     dict(key='document', title='按文档逐段整理', hint='整理依据资料中绑定的文档，自动切段、逐段整理，再按输出栏目汇总导出。'),
-    dict(key='table', title='表格逐行或分组', hint='逐行检查，或把同一编号等多行合在一起检查，再汇总。'),
+    dict(key='table', title='表格逐行或分组', hint='上传 Excel/CSV 表格，逐行检查，或把同一编号等多行合在一起检查，再汇总。'),
     dict(key='encounter', title='一次住院病历', hint='围绕一次住院的病历，逐项检查并整理报告。'),
 ]
 _INSTRUCTION = (
