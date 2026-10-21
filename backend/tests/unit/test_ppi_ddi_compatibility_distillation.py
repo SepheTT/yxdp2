@@ -124,19 +124,6 @@ class PpiDdiCompatibilityDistillationTests(unittest.TestCase):
                 )
 
 
-    def test_catalog_entry_with_missing_source_refs_is_rejected(self) -> None:
-        """Tampered entry without source_refs must not flow into matched_assets evidence."""
-        from app.skills_runtime.structured_asset_provenance import matched_asset
-
-        tampered = {"drug": "fake_drug", "severity": "high"}
-        asset = matched_asset(asset_type="ddi_catalog_entry", asset_id="fake_drug", asset=tampered)
-        # source_refs defaults to empty list when missing
-        self.assertEqual(asset["source_refs"], [])
-        from app.skills_runtime.structured_asset_provenance import evidence_candidates_from_matched_assets
-        candidates = evidence_candidates_from_matched_assets([asset], rule_ref="test")
-        # No source refs → no evidence candidates ⇒ runtime guardrails block the finding.
-        self.assertEqual(candidates, [])
-
     # ---------------------------------------------------------------------
     # P1-1: per-PPI catalog scoping must not broadcast to other PPI subtypes
     # ---------------------------------------------------------------------

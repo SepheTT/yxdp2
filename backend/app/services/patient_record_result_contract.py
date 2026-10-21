@@ -368,17 +368,47 @@ def _drug_vocabulary():
     return names
 
 
+@lru_cache(maxsize=1)
+def _vocabulary_matcher():
+    # The packaged vocabulary is static; build its trie once, not per report.
+    from app.retrieval.linearrag.medical_ner import _DictionaryMatcher
+    return _DictionaryMatcher(list(_drug_vocabulary()))
+
+
+class _UnionMatcher:
+    """Longest match over the union of several matchers' entries.
+
+    A string is in the union iff some matcher holds it, so at every start the
+    union's longest match is the longest of the per-matcher longest matches.
+    """
+
+    def __init__(self, *matchers):
+        self._matchers = matchers
+
+    def finditer(self, text):
+        longest = {}
+        for matcher in self._matchers:
+            for start, end, _ in matcher.finditer(text):
+                if end > longest.get(start, start):
+                    longest[start] = end
+        for start in sorted(longest):
+            yield start, longest[start], text[start:longest[start]]
+
+
 def _drug_matcher(facts):
     from app.retrieval.linearrag.medical_ner import _DictionaryMatcher
     names = dict(_drug_vocabulary())
+    added = []
     for fact in facts:
         # The schema has free raw-field keys; only explicit medication name fields
         # extend the vocabulary, never a whole assertion or an arbitrary dose field.
         for key, value in fact['raw_fields'].items():
             if key in _DRUG_NAME_FIELDS and (key != 'name' or fact['dimension'] == 'medication'):
                 name = _compact(value)[0]
-                names.setdefault(name, name)
-    return _DictionaryMatcher(list(names)), names
+                if name not in names:
+                    names[name] = name
+                    added.append(name)
+    return _UnionMatcher(_vocabulary_matcher(), _DictionaryMatcher(added)), names
 
 
 def _mentions(text, matcher, names, *, placeholders=False):

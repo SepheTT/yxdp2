@@ -15,9 +15,9 @@ class EntryAuditLibraryAdminFrontendTests(unittest.TestCase):
             'tests/entry-audit/scheduler-failures.dom.test.tsx',
             'tests/entry-audit/home-scheduler.dom.test.tsx',
             'tests/entry-audit/admin-entry.test.ts',
-            'src/components/library/FileDetailPanel.documentKnowledge.dom.test.tsx',
             'src/components/document-distillation/DocumentSourceWorkspace.dom.test.tsx',
-            'src/components/content-release/ContentReleasePage.dom.test.tsx',
+            # FileDetailPanel.documentKnowledge runs in test_ocr_progress_frontend and
+            # ContentReleasePage (stricter fail check) in test_content_release_general_pr5.
         ):
             with self.subTest(component=name):
                 result = subprocess.run(['node', '--import', 'tsx', name], cwd=frontend, capture_output=True, text=True, timeout=120)

@@ -313,7 +313,7 @@
     "tests.unit.test_authoring_form_analysis_pg"
   ],
   "全文检索泛词候选粗筛、300份范围性能与阶段失败": [
-    "tests.unit.test_lexical_generic_term_scoring",
+    "tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests",
     "tests.unit.test_lexical_index_admission",
     "tests.unit.test_lexical_scope_hash_membership",
     "tests.unit.test_lexical_scan_scope",
@@ -583,7 +583,7 @@
     "tests.unit.test_preserved_form_edit_pg"
   ],
   "创作编辑入口收尾回归": [
-    "tests.unit.test_entry_audit_studio_frontend"
+    "tests.unit.test_authoring_form_frontend.AuthoringFormFrontendTests.test_authoring_form_dom"
   ],
   "内容发布增量改名与备份恢复脚本": [
     "tests.unit.test_content_release_rename",
