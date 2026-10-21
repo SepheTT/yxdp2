@@ -16,6 +16,7 @@ STOP_LABELS = dict(input_cap='单次输入已达到模型的有效容量',
     model_attempt_cap='本次模型调用次数已用完', cancelled='用户已停止本次检查',
     finalize_output_truncated='收尾答复过长，未能完整保存',
     finalize_empty_output='模型未返回可保存的答复',
+    provider_error='模型服务中途报错，未能继续检查',
     object_timeout='该对象的检查时间已用完',object_cancelled='该对象检查已停止',
     record_object_parent_budget_exhausted='本次检查时间已用完')
 
