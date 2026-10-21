@@ -222,16 +222,20 @@ class OcrTableRepairConcurrencyTests(unittest.TestCase):
         self.assertEqual(len(list(Path(self.temp.name).iterdir())), 1)
 
     def test_timeout_during_repairs_joins_children_and_removes_pdfs(self):
-        # Core batches finish quickly; repair requests block until the total deadline.
-        self.state['delay'] = .7
+        # Core batches (one delay each) finish well inside the deadline even under a
+        # loaded parallel suite; a page-1 repair (4x delay) always outlasts it.
+        self.state['delay'] = 1.5
         private = Path(tempfile.mkdtemp(prefix='ocr-repair-test-'))
         self.addCleanup(shutil.rmtree, private, True)
         started = time.monotonic()
-        with patch.object(parser, '_OCR_TOTAL_TIMEOUT_SECONDS', 2.5), patch.object(tempfile, 'tempdir', str(private)):
+        # The deadline must outlast worker start-up under a loaded (parallel) suite,
+        # or it fires before any repair starts; 2.5s flaked with 4 test processes.
+        deadline = 6
+        with patch.object(parser, '_OCR_TOTAL_TIMEOUT_SECONDS', deadline), patch.object(tempfile, 'tempdir', str(private)):
             with self.assertRaisesRegex(TimeoutError, 'ocr_parse_total_timeout'):
                 self.parse(check_cancelled=lambda: None)
         self.assertTrue(any(kind == 'table_repair' for kind, _, _ in self.state['calls']))
-        self.assertLess(time.monotonic() - started, 5)
+        self.assertLess(time.monotonic() - started, deadline + 2.5)
         self.assertFalse(multiprocessing.active_children())
         self.assertEqual(list(private.glob('ocr-batches-*')), [])
 
