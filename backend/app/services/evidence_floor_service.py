@@ -234,11 +234,39 @@ def _terms(config):
     return tuple(dict.fromkeys((*DEFAULT_CONCLUSION_TERMS, *config.get('conclusion_terms', []), *fmt.get('values', []))))
 
 
+def _table_row(line):
+    return line.lstrip().startswith('|') and line.count('|') >= 2
+
+
+def _table_structure_lines(lines):
+    structure = set()
+    for i, line in enumerate(lines):
+        if re.fullmatch(r'\s*\|(?:\s*:?-+:?\s*\|)+\s*', line):
+            structure.add(i)
+            if i and _table_row(lines[i - 1]):
+                structure.add(i - 1)
+    return structure
+
+
+def _without_table_structure(text):
+    lines = text.splitlines(keepends=True)
+    structure = _table_structure_lines(lines)
+    return ''.join(line for i, line in enumerate(lines) if i not in structure)
+
+
+def _without_tallies(text, terms):
+    for term in terms:
+        text = re.sub(re.escape(term) + r'\s*(?:数量|数|合计|共计|共|计)?\s*[:：=]?\s*\d+\s*'
+                      r'(?:张|项|例|份|条|个|处|人次|次)?(?!\s*[\d.a-zA-Zμ%/])', '', text)
+    return text
+
+
 def business_verdict(text):
-    clean = re.sub(r'\*\*|__|`', '', str(text or ''))
+    clean = re.sub(r'\*\*|__|`', '', _without_table_structure(str(text or '')))
     clean = re.sub(r'《[^》]*》', '', clean)
     clean = re.sub(r'(?:未发现|未见|不存在|并非|不是|不据此判|不判)\s*不合理', '', clean)
     clean = re.sub(r'(?:无|不)需人工(?:核实|核对|复核)?', '', clean)
+    clean = _without_tallies(clean, (*DEFAULT_CONCLUSION_TERMS, '需人工'))
     if '需人工' in clean:
         return '需人工'
     if re.search(r'(?:^|[:：]|结论为|判定为|判为|故判)\s*不合理', clean):
@@ -247,7 +275,7 @@ def business_verdict(text):
 
 
 def _judgement(text, config):
-    clean = re.sub(r'\*\*|__|`', '', text)
+    clean = re.sub(r'\*\*|__|`', '', _without_table_structure(text))
     clean = re.sub(r'《[^》]*》', '', clean)
     if SUMMARY_LINE.match(clean) or re.search(r'结论\s*[:：]\s*合理', clean):
         return True
@@ -257,8 +285,7 @@ def _judgement(text, config):
         candidate = re.sub(r'(?:未发现|未见|不存在|并非|不是)\s*' + re.escape(term), '', clean)
         # A tally such as "不合理数量：0" or "不合理 3 张" counts judgements made
         # elsewhere; it is not a judgement itself. "不合理：40mg" still is.
-        candidate = re.sub(re.escape(term) + r'\s*(?:数量|数|合计|共计|共|计)?\s*[:：=]?\s*\d+\s*'
-                           r'(?:张|项|例|份|条|个|处|人次|次)?(?!\s*[\d.a-zA-Zμ%/])', '', candidate)
+        candidate = _without_tallies(candidate, (term,))
         if term in candidate:
             return True
     return False
@@ -268,12 +295,20 @@ def _sections(text, config):
     # A numbered heading always starts a new check, including a neutral one:
     # its citations may never support the previous negative check.
     lines = text.splitlines(keepends=True)
+    structure = _table_structure_lines(lines)
     has_summary = any(SUMMARY_LINE.match(re.sub(r'\*\*|__|`', '', line)) for line in lines)
     def judgement(value):
         return _judgement(value, config) or (has_summary and business_verdict(value) == '需人工')
     starts = []
+    table_boundaries = []
     offset = 0
-    for line in lines:
+    for index, line in enumerate(lines):
+        if _table_row(line):
+            table_boundaries.extend((offset, offset + len(line)))
+            if index not in structure and judgement(line):
+                starts.append(offset)
+            offset += len(line)
+            continue
         clean = re.sub(r'\*\*|__|`', '', line)
         is_heading = bool(re.match(r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]|[-*]\s)\s*', clean))
         # Bullet fields belong to the same item; its reason and citation must
@@ -297,8 +332,13 @@ def _sections(text, config):
     check_start = None
     for index, start in enumerate(starts):
         end = starts[index+1] if index+1 < len(starts) else len(text)
+        # Each data row is an independent check. Neither table headings nor
+        # adjacent neutral rows may supply its verdict or evidence.
+        end = min((p for p in table_boundaries if start < p < end), default=end)
         end = start + len(text[start:end].rstrip())
         section = text[start:end].strip()
+        if _table_row(section.splitlines()[0]):
+            check_start = None
         numbered = bool(re.match(r'^\s*(?:#{1,6}\s*)?\d+[.、)）]\s*', section))
         if numbered:
             check_start = start
@@ -403,7 +443,17 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
         finding = _check(section, config=config, records=records or {'rows': []}, sources=list(sources), run_id=run_id, rejected_claims=rejected_claims)
         findings.append(finding)
         if finding['gap_reasons']:
-            patches.append((start, end, '【需人工】' + section + '\n原因：' + ' '.join(finding['review_reasons']) + '\n'))
+            reason = '\n原因：' + ' '.join(finding['review_reasons']) + '\n'
+            if _table_row(section.splitlines()[0]):
+                patches.append((start, end, re.sub(r'^(\s*\|\s*)', r'\1【需人工】', section)))
+                table_end = start
+                for line in raw[start:].splitlines(keepends=True):
+                    if not _table_row(line):
+                        break
+                    table_end += len(line)
+                patches.append((table_end, table_end, '\n' + reason))
+            else:
+                patches.append((start, end, '【需人工】' + section + reason))
     # A material extraction may have no numbering or judgement keywords. Its
     # explicit original-text claims still need the same two-origin check. An
     # existing source-only QA requirement retains its stricter answer floor.

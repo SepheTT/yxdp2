@@ -23,6 +23,19 @@ def version(k=2):
 
 
 class CheckItemsTests(unittest.TestCase):
+    def test_render_describes_literal_citation_check_only(self):
+        from app.services.check_items_contract import render
+        report = dict(completion=dict(status='complete', addressed_pairs=1, expected_pairs=1,
+            resolved_pairs=1, host_missing_pairs=0), coverage_snapshot={}, items=[dict(
+            object_name='合成对象', check_label='合成检查', conclusion_code='issue', conclusion='问题提示',
+            reason='合成理由', recommendation='核对', evidence_floor_verdict='已核对依据', basis=[])])
+        with patch('app.services.runtime_limits.completion_summary', return_value='完成 1/1 项'):
+            text = render(report)
+        self.assertIn('引文核对：引文已核对', text)
+        self.assertIn('仅表示引文与原文一致，不代表数值计算和推理已核对。', text)
+        self.assertNotIn('已核实', text)
+        self.assertNotIn('已核对依据', text)
+
     def setUp(self):
         self.version=version();self.frozen_version=deepcopy(self.version);self.context=dict(general_run_id='run',encounter_id='e',version_id='v',parse_run_id='p',user_id='actor')
         self.registry=HostReceiptRegistry(request_id='run',run_id='run',scope=SCOPE_SKILL_KB);self.registry.windowed_delivery=True

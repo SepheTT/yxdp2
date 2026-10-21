@@ -173,7 +173,7 @@ let professionalReadFailure = false;
 let trialRole = "admin";
 let encounterApproved = false;
 mock("@/lib/auth-context", { useAuth: () => ({ user: { role: trialRole, access_profile: "standard" } }) });
-mock("next/navigation", { useRouter: () => ({ push: (href: string) => calls.push({ name: 'navigate', args: [href] }) }) });
+mock("next/navigation", { useSearchParams: () => new URL(window.location.href).searchParams, useRouter: () => ({ push: (href: string) => calls.push({ name: 'navigate', args: [href] }) }) });
 mock("@/components/layout/header", { Header: () => <header>现有页头</header> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: (props: any) => {
   pickerProps = props;

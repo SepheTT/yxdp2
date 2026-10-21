@@ -414,6 +414,7 @@ def render(report):
     table = report.get('table_review_contract') == TABLE_MARKER
     from app.services.runtime_limits import completion_summary
     lines = [completion_summary(report), '表格逐项检查报告' if table else '病历逐项检查报告', '临床状态：待药师审核',
+        '仅表示引文与原文一致，不代表数值计算和推理已核对。',
         f"检查完成：{c['status']}；已交代 {c['addressed_pairs']}/{c['expected_pairs']}；已核对 {c['resolved_pairs']}；宿主补缺 {c['host_missing_pairs']}"]
     if report.get('object_scope'):
         lines.append(report.get('overall_verdict') or f"范围已核对 {c.get('scope_checked_pairs',0)}；检查已执行 {c.get('assessed_pairs',0)}")
@@ -432,6 +433,8 @@ def render(report):
     for item in shown:
         lines.extend([f"{item['object_name']} · {item['check_label']} · {LABELS[item['conclusion_code']]}",
             item['conclusion'], '原因：'+item['reason'], '建议：'+item['recommendation']])
+        if item.get('evidence_floor_verdict'):
+            lines.append('引文核对：' + ('引文已核对' if item['evidence_floor_verdict'] == '已核对依据' else item['evidence_floor_verdict']))
         if item.get('proposed_conclusion'):
             lines.append('待核原判断：'+item['proposed_conclusion'])
         for b in item['basis']:

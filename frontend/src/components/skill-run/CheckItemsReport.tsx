@@ -32,7 +32,7 @@ export type CheckItemsReportValue = {
   clinical_review_status: string;
 };
 const labels = { issue: '问题提示', no_concern: '未见可疑', manual_required: '需人工', not_checked: '没查成', not_applicable: '不适用', out_of_scope: '范围外' };
-const basisLabel = (v: string) => ({ verified: '已核实', partial: '部分核实', unverified: '未核实', not_found: '未找到', not_required: '本项不要求' }[v] || v);
+const basisLabel = (v: string) => ({ verified: '引文已核对', '已核对依据': '引文已核对', partial: '部分核实', unverified: '未核实', not_found: '未找到', not_required: '本项不要求' }[v] || v);
 function Supplement({ source }: { source: CheckItem['basis'][number] }) {
   const [error,setError]=useState('');
   const [text,setText]=useState('');
@@ -68,6 +68,7 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
     <p className="font-medium">{table ? `表格对象 · ${report.table_ref?.sheet} · 原行 ${report.table_ref?.row_indices.join('、')}` : report.record_identity?.label || '病案号未确认'}</p>
     {table && <p>总体结论：{report.overall_verdict}</p>}
     <p>临床：待药师审核</p>
+    <p>仅表示引文与原文一致，不代表数值计算和推理已核对。</p>
     {showDiagnostics && <p>检查{({ complete:'已完成',partial:'部分完成',not_completed:'未完成' }[c.status] || c.status)} · 已交代 {c.addressed_pairs}/{c.expected_pairs} 组合 · 已核对 {c.resolved_pairs} 组合 · 模型提交 {c.model_submitted_pairs} · 宿主补缺 {c.host_missing_pairs}</p>}
     <p>{Object.entries(labels).map(([code,label])=>`${label} ${counts[code] || 0} 项`).join(' · ')}</p>
     <ReportNotes notes={c.stop_reason ? [`停止原因：${({input_cap:'单次输入已达到模型的有效容量',cumulative_input_cap:'本次累计输入额度已用完',time_cap:'本次检查时间已用完'} as Record<string,string>)[c.stop_reason] || '本次已停止，请查看逐项未完成原因'}`] : []} />
@@ -77,11 +78,11 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
       {visibleItems.map(item=><article key={`${item.object_id}:${item.check_id}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
         <h3 className="font-medium">{item.object_name} · {item.check_label} · {labels[item.conclusion_code]}</h3>
         {item.completion_state && <p>完成状态：{{done:'已完成',manual_required:'需人工',not_checked:'未检查'}[item.completion_state]}</p>}
-        <p>依据核对：{item.evidence_floor_verdict} · 待药师审核</p>
+        <p>引文核对：{basisLabel(item.evidence_floor_verdict)} · 待药师审核</p>
         <p className="whitespace-pre-wrap">结论：{item.conclusion}</p>
         {item.proposed_conclusion && <p className="whitespace-pre-wrap">待核原判断：{item.proposed_conclusion}</p>}
         <p className="whitespace-pre-wrap">原因：{item.reason}</p><p className="whitespace-pre-wrap">建议动作：{item.recommendation}</p>
-        <p>{table ? '表格对象依据' : '病历对象依据'}：{basisLabel(item.basis_status.object_original)} · 规范资料依据：{basisLabel(item.basis_status.reference_original)}{local && <> · 本院规则依据：{basisLabel(item.basis_status.local_rule_original || 'not_required')}</>}</p>
+        <p>{table ? '表格对象引文' : '病历对象引文'}：{basisLabel(item.basis_status.object_original)} · 规范资料引文：{basisLabel(item.basis_status.reference_original)}{local && <> · 本院规则引文：{basisLabel(item.basis_status.local_rule_original || 'not_required')}</>}</p>
         {item.gap_reasons.length>0 && <p>缺口：{(item.review_reasons || item.gap_reasons).join('；')}</p>}
         {item.rejected_citations?.map((r,i)=><p key={i}>引用未接受：{r.code}</p>)}
          <details><summary>查看出处</summary>{item.basis.map((b,i)=><div key={`${b.source_ref}:${i}`}>

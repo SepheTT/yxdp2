@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FileText, Upload, X } from "lucide-react";
 import { Header } from "@/components/layout/header";
@@ -37,7 +37,8 @@ import { ExternalOperationSource } from "./ExternalOperationSource";
 import { WorkflowSavedCardPage } from "./workflow-cards/WorkflowSavedCardPage";
 
 export function FormPage({ savedVersion }: { savedVersion?: { skillId: string; versionId: string } }) {
-  return savedVersion ? <WorkflowSavedCardPage key={`${savedVersion.skillId}:${savedVersion.versionId}`} {...savedVersion} /> : <FormEntryPage />;
+  const params = useSearchParams();
+  return savedVersion ? <WorkflowSavedCardPage key={`${savedVersion.skillId}:${savedVersion.versionId}`} {...savedVersion} /> : <FormEntryPage key={params.get('workflow_context') || 'root'} />;
 }
 function FormEntryPage() {
   const router = useRouter();

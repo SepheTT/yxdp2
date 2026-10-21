@@ -182,6 +182,7 @@ def budget_seconds(count, marker):
 
 def prepare(ctx, inputs):
     from app.services.table_review_service import digest
+    from app.services.patient_record_publish_service import version_fingerprint
     from app.services import workflow_v2_iteration_store as store
     with ctx.conn_factory() as conn:
         material = read_material(conn, inputs, ctx.user_id)
@@ -191,6 +192,7 @@ def prepare(ctx, inputs):
         if expected and expected != digest(material):
             raise NodeFailure('workflow_table_freeze_drift','表格已变化，请重新预览确认')
         marker = {'kind':PROFILE,'inputs':inputs,'material_hash':digest(material),
+                  'version_fingerprint': version_fingerprint(ctx.evidence_version),
                   'started_at': utc_now_iso(),
                   'item_count':len(material['objects']), 'budget_seconds':budget_seconds(len(material['objects']), {}),
                   'sources':[{'doc_id':d} for d in sorted({d for s in ctx.manifest.get('knowledge_scopes',{}).values() for d in s.get('resolved_doc_ids',[])})]}
@@ -515,7 +517,7 @@ def _extract_child_floor(obj, text, child, fmt):
     if not re.search(re.escape(fmt['conclusion_label']) + r'\s*[:：]', original):
         original = floor.get('original_output') or original
     clean = re.sub(r'\*\*|__|`', '', original)
-    clean = re.sub(r'(?m)^(\s*)【需人工】', r'\1', clean)
+    clean = re.sub(r'(?m)^(\s*(?:\|\s*)?)【需人工】', r'\1', clean)
     values = re.findall(r'^\s*(?:#{1,6}\s*)?' + re.escape(fmt['conclusion_label'])
                        + r'\s*[:：]\s*(.*?)\s*$', clean, re.M)
     mapped = [_map_child_verdict(value, fmt) for value in values]

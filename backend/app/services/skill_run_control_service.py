@@ -55,7 +55,9 @@ def prepare_rerun(conn, scope, row, *, user_id, role):
         general_input = deepcopy(marker['inputs'])
         from app.services.patient_record_publish_service import version_fingerprint
         expected = marker.get('version_fingerprint') if table else marker.get('wrapper_content_hash')
-        if not expected or version_fingerprint(target['version']) != expected:
+        if not expected:
+            raise ValueError('这次运行没有记录流程版本，无法按原版本重跑。')
+        if version_fingerprint(target['version']) != expected:
             raise ValueError('原流程版本已变化，无法按原版本重跑。')
         if table:
             from app.services.table_review_service import digest

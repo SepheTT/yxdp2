@@ -192,7 +192,7 @@ mock("@/lib/api", { ...api,
   }; },
 });
 mock("@/lib/auth-context", { useAuth: () => ({ user: { role: "admin", access_profile: "standard" } }) });
-mock("next/navigation", { useRouter: () => ({ push: (href: string) => { navigations.push(href); } }) });
+mock("next/navigation", { useSearchParams: () => new URL(window.location.href).searchParams, useRouter: () => ({ push: (href: string) => { navigations.push(href); } }) });
 mock("@/components/layout/header", { Header: ({ breadcrumbs }: any) => <header>{breadcrumbs.map((b: any) => b.href ? <a key={b.label} href={b.href}>{b.label}</a> : b.label)}</header> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: (props: any) => {
   pickerProps = props;
@@ -330,6 +330,27 @@ async function generatedChild(published = false) {
   versionPublished = published;
   await mount('child', '&workflow_parent=parent&workflow_context=context'); return parent;
 }
+
+test('same-route query navigation opens the child and restores the parent without cleanup', async () => {
+  const parent = install();
+  window.history.replaceState(null, '', '/skill-studio/create?draft_id=parent');
+  const view = render(<FormPage />); await settle();
+  await click('为步骤 1 新建一个能力');
+  const href = navigations.at(-1)!;
+  assert.ok(new URL(href, window.location.href).searchParams.get('workflow_context'));
+  window.history.pushState(null, '', href);
+  view.rerender(<FormPage />); await settle();
+  assert.equal(input('purpose').value, (forms.get('child')!.form as AbilityAuthoringFormInput).purpose);
+  assert.equal(screen.queryByLabelText('步骤 1 做什么'), null);
+  assert.ok(screen.getByRole('button', { name: '取消新建并返回流程' }));
+  await click('取消新建并返回流程');
+  const returnHref = navigations.at(-1)!;
+  assert.equal(new URL(returnHref, window.location.href).searchParams.has('workflow_context'), false);
+  window.history.pushState(null, '', returnHref);
+  view.rerender(<FormPage />); await settle();
+  assert.ok(screen.getByLabelText('步骤 1 做什么'));
+  assert.equal(input('purpose').value, parent.form.purpose);
+});
 
 test('workflow cards restore exact raw design after refresh without an authoring session', async () => {
   const f = workflow(); f.cards.steps[0].description = '  原文\n保留  '; install(f); await mount();
