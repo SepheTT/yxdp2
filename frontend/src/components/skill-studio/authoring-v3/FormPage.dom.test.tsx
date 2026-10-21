@@ -791,6 +791,15 @@ test("changing trial input expires review and a fresh trial restores eligibility
   assert.equal(screen.queryByText("草稿已过期，需重新生成后再试跑") === null, true);
   await startTrial(); assert.ok(button("发布能力"));
 });
+test("single publication displays the pending table batch warning", async () => {
+  await generate(); await startTrial();
+  publishDelay = async () => ({ status: "published", warnings: ["批量入口新版本需测试后发布"] });
+  await click("发布能力");
+  fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle();
+  await click("确认发布");
+  assert.ok(screen.getByText("已发布。可在能力页查看和使用。"));
+  assert.ok(screen.getByText("批量入口新版本需测试后发布"));
+});
 test("publication freezes editing and restored published versions do not offer another publish", async () => {
   await generate(); await startTrial(); await click("发布能力"); fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle();
   let resolve!: (value: any) => void; publishDelay = () => new Promise(done => { resolve = done; });
