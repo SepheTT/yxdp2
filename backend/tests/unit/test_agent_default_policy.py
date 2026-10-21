@@ -224,7 +224,7 @@ class AgentDefaultPolicyTests(unittest.TestCase):
             "app.services.agent_default_tool_executor_service._workspace",
             return_value=("workspace:fixture", Path("/tmp/workspace"), Path("/tmp/input")),
         ), patch(
-            "app.services.agent_default_tool_executor_service._stage_runtime_inputs", return_value=[],
+            "app.services.agent_default_tool_executor_service._stage_runtime_inputs", return_value=([], []),
         ), patch(
             "app.services.agent_default_tool_executor_service.LazySandboxSessionManager",
             return_value=manager,

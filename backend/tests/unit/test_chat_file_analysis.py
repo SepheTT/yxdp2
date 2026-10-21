@@ -1,11 +1,10 @@
-from contextlib import nullcontext
 import hashlib
 import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from app.services import agent_default_tool_executor_service as executor
 from app.services import agent_runtime_chat_adapter as adapter
@@ -29,7 +28,7 @@ class ChatFileAnalysisTests(unittest.TestCase):
                     "app.services.general_agent_runtime_service.shutil.copy2", wraps=__import__("shutil").copy2) as copy:
                     first = executor._stage_runtime_inputs(object(), invocation, input_dir)
                     second = executor._stage_runtime_inputs(object(), invocation, input_dir)
-                    self.assertEqual(first, [{"file_id": "file", "path": "/input/统计.csv"}])
+                    self.assertEqual(first, ([{"file_id": "file", "path": "/input/统计.csv"}], []))
                     self.assertEqual(first, second)
                     self.assertEqual(copy.call_count, 1)
                     self.assertEqual((input_dir / "统计.csv").read_text(), source.read_text())
@@ -37,37 +36,28 @@ class ChatFileAnalysisTests(unittest.TestCase):
                     self.assertEqual(resolve.call_args.args[1:], (["file"], "user"))
                     self.assertFalse(resolve.call_args.kwargs["is_admin"])
 
-    def test_unreadable_attachment_returns_warning_before_dispatch(self):
-        from app.services.agent_default_policy import synthetic_default_agent_version_metadata
-        from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
-        from app.services.agent_runtime_phase6_host_service import (
-            default_capability_state, default_orchestration_state, default_runtime_counters)
-        specs = get_default_agent_tool_specs(include_web_search=False)
-        invocation = {"run_id": "run", "subject_user_id": "user", "tool_name": "execute_command",
-            "frozen_target_json": {"runtime_file_ids": ["missing"], "tool_specs": specs,
-                "default_agent_version_metadata": synthetic_default_agent_version_metadata(tool_specs=specs)},
-            "capability_state_json": default_capability_state(),
-            "orchestration_state_json": default_orchestration_state(),
-            "runtime_counters_json": default_runtime_counters()}
-        with tempfile.TemporaryDirectory() as tmp, patch.object(executor, "get_conn", return_value=nullcontext(MagicMock())), patch(
-            "app.services.agent_composable_parent_boundary_service.enforce"), patch.object(executor, "_workspace",
-            return_value=("workspace:test", Path(tmp), Path(tmp))), patch(
-            "app.services.general_task_service._resolve_runtime_files", side_effect=ValueError("file not visible")), patch.object(
-            executor, "build_tool_runtime_tool_set") as build:
-            payload, context = executor._dispatch(invocation)
-        self.assertFalse(payload["ok"])
-        self.assertIn("/input", payload["warning"])
-        self.assertIn("file not visible", payload["warning"])
-        self.assertIsNone(context)
-        build.assert_not_called()
+    def test_unreadable_attachment_is_reported_without_blocking_tools(self):
+        with patch("app.services.general_task_service._resolve_runtime_files",
+                   side_effect=ValueError("file not visible")):
+            staged, warnings = executor._stage_runtime_inputs(object(), {"subject_user_id": "u", "frozen_target_json": {
+                "runtime_file_ids": ["file"]}}, Path("/nonexistent"))
+        self.assertEqual(staged, [])
+        self.assertIn("file not visible", warnings[0])
 
-    def test_missing_disk_file_does_not_silently_stage_empty_directory(self):
-        with tempfile.TemporaryDirectory() as tmp, patch(
-            "app.services.general_task_service._resolve_runtime_files", return_value=[{
-                "file_id": "file", "stored_path": str(Path(tmp) / "missing"), "original_name": "missing.csv"}]):
-            with self.assertRaisesRegex(ValueError, "required_runtime_input_missing"):
-                executor._stage_runtime_inputs(object(), {"subject_user_id": "u", "frozen_target_json": {
-                    "runtime_file_ids": ["file"]}}, Path(tmp))
+    def test_missing_disk_file_is_reported_and_other_files_still_staged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "good.csv"
+            good.write_text("a\n1\n")
+            input_dir = Path(tmp) / "input"
+            input_dir.mkdir()
+            with patch("app.services.general_task_service._resolve_runtime_files", return_value=[
+                    {"file_id": "missing", "stored_path": str(Path(tmp) / "missing"), "original_name": "missing.csv"},
+                    {"file_id": "good", "stored_path": str(good), "original_name": "good.csv"}]):
+                staged, warnings = executor._stage_runtime_inputs(object(), {"subject_user_id": "u", "frozen_target_json": {
+                    "runtime_file_ids": ["missing", "good"]}}, input_dir)
+        self.assertEqual(staged, [{"file_id": "good", "path": "/input/good.csv"}])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("missing", warnings[0])
 
     def test_retry_restores_persisted_native_context_without_consuming_selection(self):
         original = {"capability_native_opt_out": True, "selection_source_turn_id": "selection",
