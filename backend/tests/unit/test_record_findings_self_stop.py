@@ -1,0 +1,199 @@
+"""Synthetic working findings and rotating-call closeout; no model or DB."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+import json
+import unittest
+
+from app.services.material_blocks.skill_input import FINDING_INSTRUCTION, skill_report_prompt
+from app.services.patient_record_output_budget import encoded
+from tests.unit import test_record_skill_input as fixtures
+from tests.unit import test_record_history_compaction as history
+from tests.unit import test_record_calc_missing_loop as loop
+from tests.unit import test_tool_loop_repeat_finalize as table_loop
+from tests.unit import test_empty_tool_repeat as empty_loop
+
+
+class RecordFindingTests(unittest.TestCase):
+    setUp = fixtures.RecordSkillInputTests.setUp
+    make = fixtures.RecordSkillInputTests.make
+    dispatch = fixtures.RecordSkillInputTests.dispatch
+    sent_tool = fixtures.RecordSkillInputTests.sent_tool
+    original = history.RecordHistoryCompactionTests.original
+    pressure = history.RecordHistoryCompactionTests.pressure
+
+    def ready(self):
+        reader = self.make()
+        message = self.original(reader)
+        reader.input_sent([message])
+        return reader, message
+
+    def finding(self, reader, **changes):
+        args = dict(label='用药线索', status='supported', source_ref='record', quote='未使用阿司匹林')
+        args.update(changes)
+        return reader.tool_set.executors['record_finding'](args).payload
+
+    def test_success_returns_full_list_overwrites_label_and_redacts_trace(self):
+        reader, _ = self.ready()
+        first = self.finding(reader)
+        self.assertTrue(first['ok'], first)
+        self.assertEqual(first['findings'], [dict(label='用药线索', status='supported',
+            source_ref='record', page_no=1, quote='未使用阿司匹林')])
+        second = self.finding(reader, label='第二线索', status='contradicted')
+        self.assertEqual(len(second['findings']), 2)
+        overwritten = self.finding(reader, status='not_found', source_ref=None, quote=None)
+        # Optional fields are omitted, not null: the model gets a repairable error.
+        self.assertFalse(overwritten['ok'])
+        overwritten = reader.dispatch('record_finding', dict(label='用药线索', status='out_of_record', note='范围外')).payload
+        self.assertTrue(overwritten['ok'])
+        self.assertEqual(len(overwritten['findings']), 2)
+        self.assertEqual(overwritten['findings'][0]['status'], 'out_of_record')
+        self.assertEqual(first['findings'][0]['status'], 'supported')
+        self.assertIn('已记录2条', overwritten['notice'])
+        self.assertIn('报告中的病历引用可直接使用这些 source_ref', overwritten['notice'])
+        trace = [s for s in reader.steps if s.get('step') == 'record_finding']
+        self.assertEqual(len(trace), 4)
+        self.assertEqual(trace[0]['source_ref'], 'record')
+        self.assertFalse(trace[2]['ok'])
+        observed = reader.tool_set.observability_args('record_finding', dict(label='用药线索',
+            status='supported', source_ref='record', quote='未使用阿司匹林', note='内部笔记'))
+        self.assertEqual(observed, dict(label='用药线索', status='supported', source_ref='record'))
+        self.assertNotIn('未使用阿司匹林', encoded(trace))
+        self.assertNotIn('findings', reader.tool_set.result_trace_preview('record_finding', first))
+
+    def test_returned_but_unsent_source_is_rejected(self):
+        reader = self.make()
+        _, message = self.sent_tool(reader, 'patient_record_read_original', dict(page_no=1))
+        denied = self.finding(reader)
+        self.assertFalse(denied['ok'])
+        self.assertIn('未在本次运行实际交付', denied['error'])
+        self.assertFalse(reader.findings)
+        reader.input_sent([message])
+        self.assertTrue(self.finding(reader, quote=self.source['excerpt'][:5])['ok'])
+
+    def test_quote_must_be_verbatim_and_inside_delivered_range(self):
+        reader, _ = self.ready()
+        for changes in (dict(source_ref='foreign'), dict(quote='使用阿司匹林100mg')):
+            with self.subTest(changes=changes):
+                denied = self.finding(reader, **changes)
+                self.assertFalse(denied['ok'])
+                self.assertIn('请修正后重试', denied['error'])
+        reader.delivery.ranges['record'] = [(0, 2)]
+        denied = self.finding(reader)
+        self.assertFalse(denied['ok'])
+        self.assertIn('逐字片段', denied['error'])
+        # A later occurrence in a delivered interval is valid even if an earlier
+        # identical occurrence was not delivered.
+        reader.delivery.ranges['record'] = [(15, self.source['end'])]
+        self.assertTrue(self.finding(reader)['ok'])
+
+    def test_required_quote_and_schema_errors_are_repairable(self):
+        reader, _ = self.ready()
+        for args in (dict(label='线索', status='supported', source_ref='record'),
+                     dict(label='线索', status='contradicted', source_ref='record'),
+                     dict(label='线索', status='supported', quote='原文'),
+                     dict(label='线索', status='not_found', quote='原文'),
+                     dict(label='线索', status='invalid'),
+                     dict(label='线' * 61, status='not_found'),
+                     dict(label='线索', status='not_found', note='注' * 121),
+                     dict(label='线索', status='supported', source_ref='record', quote='原' * 121),
+                     dict(label=' ', status='not_found')):
+            with self.subTest(args=args):
+                result = reader.dispatch('record_finding', args).payload
+                self.assertFalse(result['ok'])
+                self.assertIn('请修正后重试', result['error'])
+        self.assertFalse(reader.findings)
+        for status in ('not_found', 'out_of_record'):
+            self.assertTrue(reader.dispatch('record_finding', dict(label=status, status=status)).payload['ok'])
+
+    def test_compaction_preserves_latest_list_and_registered_original(self):
+        reader, original = self.ready()
+        messages = [original]
+        for n in range(5):
+            payload = self.finding(reader, label=f'条件{n}')
+            reader.returned('record_finding', payload)
+            messages.append(dict(role='tool', tool_call_id=f'finding{n}', content=encoded(payload)))
+        reader.input_sent(messages)
+        latest, ranges, source = deepcopy(messages[-1]), deepcopy(reader.delivery.ranges), deepcopy(self.source)
+        self.pressure(reader, messages)
+        reader.compact_history(messages, [], {})
+        self.assertEqual(json.loads(messages[0]['content'])['compacted'], 'previously_delivered_original')
+        self.assertEqual(messages[-2], latest)
+        self.assertEqual(len(json.loads(latest['content'])['findings']), 5)
+        for message in messages[1:-2]:
+            self.assertEqual(json.loads(message['content']), dict(ok=True, tool='record_finding', notice='见最新发现清单'))
+        reader.input_sent(messages)
+        self.assertEqual(reader.delivery.ranges, ranges)
+        self.assertEqual(self.source, source)
+        # A quote can still be checked after the history only contains receipts.
+        self.assertTrue(self.finding(reader, label='补充条件')['ok'])
+
+    def test_prompt_and_bound_document_tool_boundary(self):
+        reader = self.make()
+        self.assertIn(FINDING_INSTRUCTION, json.loads(reader.message()['content'])['instruction'])
+        self.assertIn(FINDING_INSTRUCTION, skill_report_prompt(self.context, ledger=False))
+        self.assertNotIn('record_finding', skill_report_prompt(self.context, facts_first=False))
+        from app.services.tool_runtime.bound_document_input import BoundDocumentInput
+        from app.services.tool_runtime.registry import RuntimeToolSet
+        bound = BoundDocumentInput.__new__(BoundDocumentInput)
+        bound.tool_set = RuntimeToolSet(schemas=[], executors={})
+        bound._install_tools()
+        self.assertIn('calculate_record_values', bound.tool_set.executors)
+        self.assertNotIn('record_finding', bound.tool_set.executors)
+
+
+class NonConsecutiveRepeatTests(unittest.TestCase):
+    setUp = loop.RecordRepeatTests.setUp
+    dispatch = loop.RecordRepeatTests.dispatch
+    empty_report = loop.RecordRepeatTests.empty_report
+    exercise = loop.RecordRepeatTests.exercise
+
+    def run_sequence(self, sequence, **kwargs):
+        return self.exercise(ledger=False, success=True, call_sequence=sequence, **kwargs)
+
+    def test_rotating_third_success_warns_fourth_stops_and_finalizes(self):
+        result, requests, dispatched, state = self.run_sequence([1, 2, 1, 2, 1, 1])
+        steps = result['trace']['steps']
+        warning = [s for s in steps if s.get('tool') == 'tool_call_repeat_warning'
+                   and s.get('repeat_kind') == 'non_consecutive']
+        self.assertEqual([s['repeat_count'] for s in warning], [3])
+        stops = [s for s in steps if s.get('tool') == 'tool_call_repeat_stop']
+        self.assertEqual(len(stops), 1)
+        self.assertEqual(stops[0]['repeat_kind'], 'non_consecutive')
+        self.assertEqual(stops[0]['repeat_count'], 4)
+        self.assertEqual(stops[0]['disposition'], 'submit_only_finalize')
+        self.assertEqual(len(dispatched), 6)
+        self.assertEqual(state['closing'], 1)
+        self.assertEqual(requests[-1][1], [])
+        self.assertIn('已成功完成3次', str(requests[5][0]))
+
+    def test_two_occurrences_do_not_warn_or_stop(self):
+        result, requests, _, state = self.run_sequence([1, 2, 1])
+        self.assertFalse(any(s.get('tool') in ('tool_call_repeat_stop', 'tool_call_repeat_warning')
+                             for s in result['trace']['steps']))
+        self.assertEqual(state['closing'], 0)
+        self.assertNotIn('[宿主重复检索提醒]', str(requests))
+
+    def test_parallel_duplicates_count_once_and_failed_calls_do_not_count(self):
+        result, _, _, state = self.run_sequence([1, 2, 1], duplicates=3)
+        self.assertEqual(state['closing'], 0)
+        self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive' for s in result['trace']['steps']))
+        result, _, _, _ = self.exercise(ledger=False, failure=True)
+        self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive' for s in result['trace']['steps']))
+
+    def test_table_continuous_repeat_guard_is_unchanged(self):
+        result, _, _ = table_loop.RepeatRuntimeTests.exercise(self)
+        self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive' for s in result['trace']['steps']))
+        self.assertEqual(result['output_object']['completion']['stop_reason'], 'tool_call_repeated')
+
+    def test_non_record_successful_rotating_calls_are_not_stopped(self):
+        args = [dict(name=name) for name in ('A', 'B') * 4]
+        payloads = [dict(ok=True, result_count=1, results=[dict(content='合成资料')]) for _ in args]
+        result, requests, dispatched, _ = empty_loop.EmptyRepeatRuntimeTests.exercise(
+            self, args, table=None, payloads=payloads)
+        self.assertEqual(len(dispatched), 8)
+        self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive' for s in result['trace']['steps']))
+        self.assertNotIn('[宿主重复检索提醒]', str(requests))
+
+
+if __name__ == '__main__':
+    unittest.main()

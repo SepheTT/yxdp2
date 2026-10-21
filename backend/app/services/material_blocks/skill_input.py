@@ -10,7 +10,7 @@ import math
 import re
 from datetime import datetime
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 from fastapi import HTTPException
 
 from app.core.database import loads_json
@@ -33,12 +33,15 @@ CATALOGUE_INPUT_RATIO = 0.5
 # Free capacity rather than compute: reclaim enough at once to avoid frequent prefix rewrites.
 HISTORY_MIN_SAVINGS_RATIO = 0.20
 ORIGINAL_REREAD_INSTRUCTION = '需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。'
+FINDING_INSTRUCTION = ('每核实一个条件或线索就调用 record_finding 记录；全部条件都有记录后立即提交报告，'
+    '不为追加佐证反复读取；读过的原文可能被压缩成回执，以发现清单为准。')
 FAST_CALL_TARGET = '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
 CATALOGUE_CALL_TARGET = ('本次首条只交付目录与计数：先按需分页取用药清单、读取所需原文并自建事实，再集中提交报告；'
     '取不到清单或原文的条目写not_checked，不为凑完整反复循环。')
 FAST_INSTRUCTION = ('默认材料为完整药表、整理字段、字段证据片段、来源绑定起止计算与目录；不代表整份病历已读。facts引用fact_id、计算引用calc_的fact_id、ledger引用entry_id；时长/间隔/剂量换算只能引用平台计算结果，禁止自行算术。已有起止结果不重复计算。'
     + ORIGINAL_REREAD_INSTRUCTION +
-    '缺新的出处按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。')
+    '缺新的出处按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。'
+    + FINDING_INSTRUCTION)
 # Unread first-packet objects: name their exact read arguments, bounded.
 PENDING_READS_LIMIT = 20
 PENDING_READ_KEYS = ('pending_reads', 'pending_reads_more')
@@ -108,8 +111,9 @@ def skill_report_prompt(context, *, facts_first=True, ledger=True):
     from app.services.patient_record_result_contract import report_prompt
     if not facts_first:
         return report_prompt(context, ledger=ledger)
+    base = report_prompt(context, ledger=ledger) + '\n' + FINDING_INSTRUCTION
     if not ledger:
-        return report_prompt(context, ledger=False) + (
+        return base + (
             '\n[事实优先交付] facts可只写{fact_id}：宿主仅展开本轮实际交付事实的dimension和record_refs；'
             '显式填写的来源/区间仍严格校验，错误不自动修复。issues全部正文用到的事实均须在fact_ids里。'
             'fields是整理候选，只有已交付原文出处经核对才是病历事实；quality、否认与时序不得忽略。'
@@ -120,7 +124,7 @@ def skill_report_prompt(context, *, facts_first=True, ledger=True):
             + ORIGINAL_REREAD_INSTRUCTION +
             '不为缺口反复循环。'
             '输出紧凑JSON，不重复原文、出处元数据或无关叙述；已形成的问题和人工缺口必须保留。')
-    return report_prompt(context) + (
+    return base + (
         '\n[事实优先交付] facts可只写{fact_id}：宿主仅展开本轮实际交付事实的dimension和record_refs；'
         '显式填写的来源/区间仍严格校验，错误不自动修复。ledger使用entry_id，m_是fact_id，不是entry_id，禁止互换。'
         'ledger每行（包括整药不适用）都须填fact_ids/basis_refs，fact_ids列出该entry的已交付事实；有问题时还引用issue相关事实与指南。'
@@ -153,6 +157,7 @@ class RecordSkillInput:
         self.version = version
         self.registry, self.loop_budget = registry, loop_budget
         self.cancelled, self.steps = cancelled, []
+        self.findings = {}
         self.delivery = DeliverySet(self.context)
         self.delivery.skill_defined_scope = True
         self.delivery.facts_first = config(version).get('record_reading_contract') == CONTRACT
@@ -410,6 +415,15 @@ class RecordSkillInput:
         count = 0
         candidates = deepcopy(messages)
         compacted_hashes = set()
+        # Findings are working memory, not original-text deliveries. Keep the
+        # latest successful snapshot intact, including its verified quotes.
+        finding_indexes = []
+        for index, message in enumerate(candidates):
+            if message.get('role') != 'tool': continue
+            try: payload = json.loads(message.get('content') or '')
+            except (ValueError, TypeError): continue
+            if isinstance(payload, dict) and payload.get('tool') == 'record_finding' and payload.get('ok') is True:
+                finding_indexes.append(index)
         def original_source(value):
             return (isinstance(value, dict) and value.get('source_ref')
                     and type(value.get('start')) is int and type(value.get('end')) is int)
@@ -460,7 +474,11 @@ class RecordSkillInput:
                     self.pending.get(digest) != 'patient_record_search'
                     and any(isinstance(item, dict) and original_source(item.get('source'))
                             for item in payload.get('items', [])))))
-            if record_original:
+            if isinstance(payload, dict) and payload.get('tool') == 'record_finding':
+                if not finding_indexes or index == finding_indexes[-1] or payload.get('ok') is not True:
+                    continue
+                reduced = dict(ok=True, tool='record_finding', notice='见最新发现清单')
+            elif record_original:
                 reduced = dict(ok=True, compacted='previously_delivered_original',
                     notice='此前已交付原文，需要原文措辞时按 source_ref 补读。',
                     refs=collect_refs(payload))
@@ -615,6 +633,8 @@ class RecordSkillInput:
         else:
             instruction = CATALOGUE_INSTRUCTION.format(materials='', fetch=(
                 '基本信息、诊断、手术、检验等默认材料也未随本消息交付，用 patient_record_list_records 按类别分页取用；'))
+        if self.input_mode != 'fast':
+            instruction += FINDING_INSTRUCTION
         if any(m['coverage'].get('pending_reads') or m['coverage'].get('pending_reads_more') for m in self.materials):
             instruction += PENDING_READS_INSTRUCTION
         return dict(role='user', content=encoded(dict(prepared_materials=self.materials,
@@ -650,11 +670,31 @@ class RecordSkillInput:
                       required=['source_ref','subrange','value','unit'])),
                   output_unit=dict(type='string')), ['operation','inputs','output_unit'], self.calculate),
         ]
+        # BoundDocumentInput inherits this installer but has its own runtime and
+        # delivery contract; it must not acquire this record-loop tool.
+        if hasattr(self, 'findings'):
+            tools.append(('record_finding', '记录已核实的条件或线索；同一label覆盖。supported/contradicted必须提供已交付来源及逐字quote。'
+                '它是工作记录，不替代报告和报告引用核对。',
+                dict(label=dict(type='string', minLength=1, maxLength=60, description='要核对的条件或线索'),
+                     status=dict(type='string', enum=['supported','contradicted','not_found','out_of_record'],
+                         description='supported有原文支持；contradicted原文明确相反；not_found已查未见；out_of_record病历外不核'),
+                     source_ref=dict(type='string', minLength=1),
+                     quote=dict(type='string', minLength=1, maxLength=120, description='该source_ref已交付原文中的逐字片段'),
+                     note=dict(type='string', maxLength=120)), ['label','status'], self.record_finding))
         for name, description, properties, required, execute in tools:
             schema = dict(type='object', properties=properties, required=required, additionalProperties=False)
-            def dispatch(args, execute=execute, schema=schema):
-                Draft202012Validator(schema).validate(args)
-                return ToolDispatchResult(execute(args))
+            def dispatch(args, execute=execute, schema=schema, tool_name=name):
+                try:
+                    Draft202012Validator(schema).validate(args)
+                except ValidationError:
+                    if tool_name != 'record_finding': raise
+                    result = dict(ok=False, tool=tool_name, error='发现参数不正确：label须为1–60字，status须为规定枚举；quote最多120字，note最多120字，请修正后重试。')
+                else:
+                    result = execute(args)
+                if tool_name == 'record_finding':
+                    self.steps.append(dict(step='record_finding', ok=result['ok'],
+                        **{k:args.get(k) for k in ('label','status','source_ref')}))
+                return ToolDispatchResult(result)
             self.tool_set.schemas.append(dict(type='function', function=dict(name=name, description=description, parameters=schema)))
             self.tool_set.executors[name] = dispatch
             self.tool_set.spec_table[name] = ToolSpec(name, Realm.HOST_CONTEXT, 'read', False, False, required_context=('encounter_context',))
@@ -665,6 +705,44 @@ class RecordSkillInput:
         self.tool_set.redact_args_table['calculate_record_values'] = lambda args: dict(parameter_names=sorted(args),
             operation=args.get('operation'), output_unit=args.get('output_unit'),
             input_units=[i.get('unit') for i in args.get('inputs') or [] if isinstance(i, dict)])
+        if hasattr(self, 'findings'):
+            self.tool_set.redact_args_table['record_finding'] = lambda args: {
+                k:args[k] for k in ('label','status','source_ref') if k in args}
+
+    def record_finding(self, args):
+        from app.services.patient_record_result_contract import _record_ref
+        def rejected(error):
+            return dict(ok=False, tool='record_finding', error=error + '，请修正后重试。')
+        label, status = args['label'].strip(), args['status']
+        ref, quote = args.get('source_ref'), args.get('quote')
+        if not label:
+            return rejected('label不能为空白')
+        if status in ('supported','contradicted') and (not ref or not quote):
+            return rejected('supported/contradicted必须同时提供source_ref和quote')
+        if quote and not ref:
+            return rejected('quote必须同时提供source_ref')
+        page_no = None
+        if ref:
+            if not self.delivery.ranges.get(ref):
+                return rejected('source_ref未在本次运行实际交付')
+            # Resolve the server-registered original, never the message history
+            # or the model's note. Check the quote's exact absolute interval.
+            source, _ = _record_ref(self.conn, self.run_id, dict(source_ref=ref))
+            if source is None:
+                return rejected('source_ref无法核验为本次病历原文')
+            page_no = source.get('page_no')
+            if quote:
+                text, offset = source['excerpt'], source['start']
+                position = text.find(quote)
+                while position >= 0 and not self.delivery.allows(ref, offset + position, offset + position + len(quote)):
+                    position = text.find(quote, position + 1)
+                if position < 0:
+                    return rejected('quote不是该source_ref已交付原文中的逐字片段')
+        self.findings[label] = dict(label=label, status=status, source_ref=ref,
+            page_no=page_no, quote=quote, **({'note':args['note']} if 'note' in args else {}))
+        return dict(ok=True, tool='record_finding', findings=[
+            {k:v for k,v in finding.items() if k != 'note'} for finding in self.findings.values()],
+            notice=f'已记录{len(self.findings)}条。所有需要核对的条件或线索都有记录后，不要再找额外佐证，直接提交报告；报告中的病历引用可直接使用这些 source_ref。')
 
     def objects(self, args):
         from app.services.material_blocks.record_index import catalogue, INDEX_PAGE_SIZE

@@ -168,7 +168,8 @@ class RecordRepeatTests(unittest.TestCase):
     dispatch = record_fixture.RecordSkillInputTests.dispatch
     empty_report = record_fixture.RecordSkillInputTests.empty_report
 
-    def exercise(self, *, ledger=True, batched=False, failure=False, finalizer_fails=False, success=False, kb_absent=False):
+    def exercise(self, *, ledger=True, batched=False, failure=False, finalizer_fails=False, success=False, kb_absent=False,
+                 call_sequence=None, duplicates=1):
         self.medications = [dict(entry_id='o0', name='合成对象', source_role='order',
                                  classification='drug', sources=[])]
         version = items_version(3) if ledger else dict(skill_version_id='sv',
@@ -201,10 +202,17 @@ class RecordRepeatTests(unittest.TestCase):
                 return dict(tool_calls=[call('append_table_rows', dict(start_row=0, columns=COLUMNS,
                     rows=[row('c0')]), 'first')])
             state['repeats'] += 1
-            calls = [call('calculate_record_values', args, f'calc{state["repeats"]}')]
+            if call_sequence is not None and state['repeats'] > len(call_sequence):
+                return dict(content=json.dumps(self.empty_report()))
+            current_args = deepcopy(args)
+            if call_sequence is not None:
+                current_args['inputs'][0]['value'] = call_sequence[state['repeats'] - 1]
+            calls = [call('calculate_record_values', current_args, f'calc{state["repeats"]}')]
             # Same semantic arguments despite JSON whitespace/key order changes.
             if state['repeats'] % 2 == 0:
-                calls[0]['function']['arguments'] = json.dumps(dict(reversed(list(args.items()))), indent=2)
+                calls[0]['function']['arguments'] = json.dumps(dict(reversed(list(current_args.items()))), indent=2)
+            calls.extend(call('calculate_record_values', current_args, f'dup{state["repeats"]}-{n}')
+                         for n in range(1, duplicates))
             if batched:
                 calls.append(call('search_skill_kb', dict(query=str(state['repeats'])), f'other{state["repeats"]}'))
             return dict(tool_calls=calls)

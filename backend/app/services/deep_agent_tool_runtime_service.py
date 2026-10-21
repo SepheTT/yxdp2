@@ -3877,6 +3877,7 @@ def run_tool_runtime_agent(
     if items_contract is not None and not table_items and not patient_report_bound:
         raise ValueError('check_items_record_binding_required')
     record_input = None
+    record_findings_active = False
     report_review = None
     evidence_token_summary: dict[str, Any] | None = None
     required_coverage_summary: dict[str, Any] | None = None
@@ -4260,6 +4261,7 @@ def run_tool_runtime_agent(
                     tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
                     loop_budget=loop_budget, prompt=prompt + ('' if items_contract is not None else evidence_prompt(version_meta)), user_input=user_input,
                     cancelled=lambda: _general_run_cancel_requested(host_conn, run_id))
+                record_findings_active = not isinstance(record_input, BoundDocumentInput)
                 if items_contract is not None:
                     table_rows.bind_items(record_input,version_meta.get('skill_version_id'))
                     table_rows.bind_budget(loop_budget, trace_steps)
@@ -4433,6 +4435,7 @@ def run_tool_runtime_agent(
             # identical call that already succeeded returns the same payload,
             # so the repeat is named to the model before the repeat guard stops.
             completed_tool_calls = set()
+            completed_record_call_counts = {}
             table_output_stop_reason = None
             capability_decision_retries = 0
             final_gate_retries = 0
@@ -5701,6 +5704,25 @@ def run_tool_runtime_agent(
                                     ' 本调用与本次运行此前的一次调用完全相同，结果没有变化；直接使用已返回的结果继续或提交报告，'
                                     '不要重复同一调用。').strip())
                             completed_tool_calls.add(call_signature)
+                            if record_findings_active and not empty_payload:
+                                completed_count = completed_record_call_counts.get(call_signature, 0) + 1
+                                completed_record_call_counts[call_signature] = completed_count
+                                if completed_count == 3:
+                                    # Preserve the existing consecutive warning when
+                                    # it already covers this call; rotating reads
+                                    # need the same system-level signal.
+                                    if repeat_notice is None:
+                                        repeat_notice = dict(role='system', content=(
+                                            '[宿主重复检索提醒] 相同工具和参数已成功完成3次，请复用已交付原文和发现清单，'
+                                            '用record_finding记录已核实的条件，按报告格式提交能判断的结论；'
+                                            '依据不足明确说明缺口，禁止编造。继续重复将停止读取并进入仅提交收尾。'))
+                                        trace_steps.append(dict(tool='tool_call_repeat_warning', repeated_tool=tool_name,
+                                            repeat_count=completed_count, repeat_kind='non_consecutive'))
+                                elif completed_count == 4:
+                                    budget_stop_reason = 'tool_call_repeated'
+                                    trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
+                                        repeat_count=completed_count, repeat_kind='non_consecutive',
+                                        disposition='submit_only_finalize'))
 
                     duration_ms = int((time.monotonic() - step_start) * 1000)
                     result_preview = _tool_result_preview_json(
