@@ -34,7 +34,7 @@ SPEC = ToolSpec(NAME, Realm.HOST_DB, 'read', False, True, required_context=('use
 SCHEMA = {'type': 'function', 'function': {'name': NAME,
     'description': ('读取绑定资料的原文。用检索返回的source_chunk_id定位：命中表格的某一行时交付整张表（表题与全部行），命中图中文字时交付该图全部文字；'
                     '命中正文时交付所在小节（一次读得完时）或所在段落组。需要整表或整段时直接读取，不要换词重复检索同一内容。'
-                    '也可指定document_name与section_path读整节，或与page_no从该页读起。'
+                    '也可指定document_name与section_path读整节，或与page_no从该页读起；document_name须与绑定资料标题完全一致。'
                     '按原文顺序交付，continuation非空时续读；只有本次交付内容可引用，不能声称已读完整文档。'),
     'parameters': {'type': 'object', 'properties': {
         'source_chunk_id': {'type': 'string'}, 'document_name': {'type': 'string'},
@@ -397,6 +397,13 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     item_key=section_item['item_key'],primary=False,complete=False,reason='boundary_pending',
                     notice='边界补读未完成：'+str(exc)+'；本段须继续或人工对照。')
             payload=dict(ok=False,error=str(exc))
+            if (str(exc)=='section_document_ambiguous_or_unavailable' and not locals().get('section_item')
+                    and locals().get('scope') is not None):
+                # Name the readable documents; otherwise a guessed name (often the checked object itself) is retried blindly.
+                titles=[(fetch_one(conn,'SELECT doc_title FROM kb_documents WHERE doc_id=%s',(e.doc_id,)) or {}).get('doc_title')
+                        for e in scope.canonical_scopes]
+                payload.update(available_documents=[t for t in titles if t],
+                    notice='document_name须为available_documents中的标题之一；检查对象本身不是绑定资料，其原文已随输入交付。')
             if 'section_item' in locals() and section_item:
                 fixes=dict(section_cursor_unknown='continuation须复制工具实际返回的非空编号；主范围已全部给出，没有续读编号请直接提交整理行。',
                     section_anchor_not_bound='source_chunk_id须复制工具返回的source_chunk_id，不能填source_ref；补读相邻范围可仅传supplemental=true。')
