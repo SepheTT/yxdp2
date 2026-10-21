@@ -18,6 +18,10 @@ assert.equal(moveWorkflowCard(draft,'a',-1),draft);
 assert.equal(moveWorkflowCard(draft,'a',0.5),draft);
 const dom = new JSDOM('<!doctype html><body><div role="alert"></div></body>');
 const element=dom.window.document.querySelector('[role=alert]')!;
+assert.equal(workflowCardIssueMessage({code:'cards_items_source_required',source:'platform',params:{}}),
+  '逐个处理需要一个对象列表，请选择列表来源。');
+assert.equal(workflowCardIssueMessage({code:'workflow_iteration_input_invalid',source:'platform',params:{}}),
+  '所选来源不是对象列表（例如单个文件）。整张表格请建成表格技能，发布后用自动生成的“·表格批量”入口逐张运行。');
 for (const [code, text] of Object.entries({cards_skill_missing:'已发布能力', cards_handling_missing:'逐个处理',
   cards_items_source_required:'对象列表', cards_source_not_upstream:'本步之前', cards_encoding_required:'JSON 文本',
   cards_collect_invalid:'不同上游', cards_path_requires_trial:'试跑确认', workflow_skill_input_invalid:'兼容来源',

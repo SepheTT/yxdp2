@@ -12,6 +12,9 @@ const source={source_ref:'s',excerpt:'甲😀\n乙',page_no:null,unit_id:'intern
 const targets=citationTargets({...source,start:5,end:9});assert.equal(targets.length,1);assert.equal(targets[0].detail,'two');assert.equal(targets[0].start,30);
 const report:CheckItemsReportValue={schema_version:'check_items/v1',encounter_ref:{encounter_id:'e',version_id:'latest'},clinical_review_status:'pending',completion:{status:'partial',expected_pairs:1,addressed_pairs:1,resolved_pairs:0,model_submitted_pairs:1,host_missing_pairs:0,stop_reason:null,counts:{}},items:[{object_id:'o',check_id:'c',object_name:'合成药物',check_label:'合成检查',conclusion_code:'manual_required',conclusion:'需复核',reason:'缺规范',recommendation:'补资料',basis:[{...source,quote:source.excerpt,role:'object_original'}],basis_status:{object_original:'verified',reference_original:'not_found'},evidence_floor_verdict:'blocked',gap_reasons:['缺规范'],clinical_review_status:'pending'}]};
 const html=renderToStaticMarkup(<CheckItemsReport report={report}/>);
+assert.match(html,/仅表示引文与原文一致，不代表数值计算和推理已核对。/);
+assert.match(html,/病历对象引文：引文已核对/);
+assert.doesNotMatch(html,/已核实|已核对依据/);
 assert.match(html,/完成 0\/1 项/);assert.match(html,/未完成原因：缺规范/);assert.match(html,/院内明细/);assert.match(html,/version=frozen-v/);assert.match(html,/detail=one/);assert.match(html,/detail=two/);assert.doesNotMatch(html,/page=null|第.*null.*页|version=latest/);
 const old=renderToStaticMarkup(<CheckItemsReport report={{...report,items:[{...report.items[0],basis:[{source_ref:'pdf',excerpt:'旧PDF',quote:'旧PDF',role:'object_original',page_no:22,unit_id:'pdf-u'}]}]}}/>);
 assert.match(old,/page=22/);assert.match(old,/第 22 页/);
@@ -33,7 +36,7 @@ console.log('Scope-first exclusion list, separate counters and all-excluded labe
 const ruleReport:CheckItemsReportValue={...report,coverage_snapshot:{local_rule_snapshot:{}},items:[{...report.items[0],basis_status:{object_original:'verified',reference_original:'not_found',local_rule_original:'verified'},basis:[...report.items[0].basis,{source_ref:'rule-r',excerpt:'测试用本院规定',quote:'测试用本院规定',role:'local_rule_original',rule_id:'TEST-R1',skill_version_id:'rule-version'},{source_ref:'guide-r',excerpt:'合成指南',quote:'合成指南',role:'reference_original',page_no:4}]}]};
 const ruleHtml=renderToStaticMarkup(<CheckItemsReport report={ruleReport}/>);
 assert.match(ruleHtml,/本院规则原文/);assert.match(ruleHtml,/指南·说明书原文/);assert.match(ruleHtml,/对象原文/);
-assert.match(ruleHtml,/TEST-R1 · 技能版本 rule-version/);assert.match(ruleHtml,/本院规则依据：已核实/);
+assert.match(ruleHtml,/TEST-R1 · 技能版本 rule-version/);assert.match(ruleHtml,/本院规则引文：引文已核对/);
 const ruleBlock=ruleHtml.slice(ruleHtml.indexOf('本院规则原文'),ruleHtml.indexOf('</div>',ruleHtml.indexOf('本院规则原文')));
 assert.doesNotMatch(ruleBlock,/第.*页|page=|查看补充原文|下载原文件/);
 console.log('Local rule roles, version, rule id and no fabricated PDF location passed');

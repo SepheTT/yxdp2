@@ -45,6 +45,16 @@ class SemanticTests(unittest.TestCase):
         self.assertEqual(project_per_day(r,allow_cross_day_average=True),dict(status='computed',doses_per_day='0.5',basis='cross_day_average'))
         self.assertEqual([self.match(raw)['timing']['event'] for raw in ['qm','qn','Hs']],['morning','night','bedtime'])
         self.assertEqual(project_per_day(self.match('q48h'))['status'],'unsupported')
+    def test_cross_day_aliases(self):
+        self.assertEqual(self.match('q2d')['concept_id'], 'qod')
+        for n in range(3, 7):
+            for text in (f'q{n}d', f'每{n}天一次', f'每{n}天1次'):
+                with self.subTest(text=text):
+                    matched = self.match(text)
+                    self.assertEqual(matched['concept_id'], f'q{n}d')
+                    self.assertEqual(matched['timing'], dict(kind='cross_day', count='1', period_days=str(n)))
+                    self.assertEqual(project_per_day(matched)['status'], 'unsupported')
+                    self.assertEqual(project_per_day(matched, allow_cross_day_average=True)['status'], 'computed')
     def test_registered_parameter_grammars(self):
         for raw,kind,number in [('q1.5h','interval_hours','1.5'),('每 12 小时','interval_hours','12'),('每日 5 次','count_per_day','5'),('5次/天','count_per_day','5'),('2次/d','count_per_day','2'),('2/day','count_per_day','2')]:
             r=self.match(raw);self.assertEqual(r['status'],'matched',raw);self.assertEqual(r['timing'],dict(kind=kind,**({'hours':number} if kind=='interval_hours' else {'count':number})));self.assertEqual(r['raw_text'],raw)
@@ -70,6 +80,11 @@ class SemanticTests(unittest.TestCase):
         self.assertEqual(self.match('阴道用药','route')['concept_id'],'vaginal');self.assertEqual(self.match('气管内用药','route')['concept_id'],'intratracheal')
 
 class SupplyTests(unittest.TestCase):
+    def test_q3d_pack_supply_days(self):
+        result = self.compute(specification='15mg*14粒', quantity='1', packaging='盒', dose='15mg', frequency='q3d')
+        self.assertEqual(result['status'], 'computed')
+        self.assertEqual(result['days'], '42')
+        self.assertEqual(result['frequency_projection']['basis'], 'cross_day_average')
     def compute(self,**changes):
         fields=dict(specification='20mg',quantity='28粒',dose='20mg',frequency='qd',route='口服');fields.update(changes);return compute_supply_days(fields)
     def test_rates_averages_and_events(self):

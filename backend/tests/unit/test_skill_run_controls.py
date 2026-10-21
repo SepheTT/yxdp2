@@ -1,14 +1,19 @@
 from tests.support import test_env  # noqa: F401
 import unittest
-from unittest.mock import patch
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 from app.services import skill_run_control_service as controls
+from app.services.patient_record_publish_service import version_fingerprint
 
 
 class FrozenRerunTests(unittest.TestCase):
     def setUp(self):
         self.row={'run_id':'old','skill_id':'skill','skill_version_id':'exact',
             'inputs_json':{'input_text':'synthetic','input_files':[],'options':{'kb_scope':{'doc_ids':['frozen-doc']}}}}
-        self.target=self.enterContext(patch('app.services.skill_run_service.resolve_public_run_target',return_value={'can_run':True,'version':{'skill_version_id':'exact'}}))
+        self.target=self.enterContext(patch('app.services.skill_run_service.resolve_public_run_target',return_value={'can_run':True,'version':{
+            'skill_version_id':'exact', 'runtime_mode':'workflow', 'logic_notes':'合成流程原文',
+            'input_schema_json':'{"fields":[]}', 'output_schema_json':'{}', 'skill_config_json':'{}'}}))
         self.files=self.enterContext(patch('app.services.general_task_service._resolve_runtime_files',return_value=[]))
 
     def prepare(self):
@@ -37,11 +42,53 @@ class FrozenRerunTests(unittest.TestCase):
         self.target.assert_not_called()
 
     def marker(self,kind):
-        marker={'kind':kind,'inputs':{'file':'synthetic-file','mapping':'fixed'},'version_fingerprint':'frozen','wrapper_content_hash':'frozen','material_hash':'material'}
+        if kind == 'user_table_review/v1':
+            marker = self.table_marker()
+        else:
+            fingerprint = version_fingerprint(self.target.return_value['version'])
+            marker={'kind':kind,'inputs':{'file':'synthetic-file','mapping':'fixed'},'version_fingerprint':fingerprint,'wrapper_content_hash':fingerprint,'material_hash':'material'}
         key='_batch_check' if kind=='encounter_batch_v1' else '_table_review'
         self.row['inputs_json'][key]=marker
-        self.enterContext(patch('app.services.patient_record_publish_service.version_fingerprint',return_value='frozen'))
         return marker
+
+    def table_marker(self, resume=False):
+        from app.services import user_table_review as table
+        obj = dict(item_key='one', rows=[dict(row=2, fields={'项目':'合成'})])
+        material = dict(objects=[obj], structure_preview={})
+        old = dict(material_hash='material', skills={})  # Historical marker without a fingerprint.
+        original = dict(inputs_json={'_table_review':old}, skill_version_snapshot_json={})
+        ctx = SimpleNamespace(conn_factory=lambda: nullcontext(MagicMock()), user_id='owner',
+            parent_run_id='old', runtime_options={'_user_table_resume':resume}, manifest={},
+            evidence_version=self.target.return_value['version'])
+        with patch.object(table, 'read_material', return_value=material), \
+             patch.object(table, 'fetch_one', return_value=original), \
+             patch.object(table, 'execute') as write, \
+             patch('app.services.table_review_service.digest', return_value='material'), \
+             patch('app.services.workflow_v2_iteration_store.items', return_value=[dict(frozen_input_json=obj,status='success')] if resume else []), \
+             patch('app.services.workflow_v2_iteration_store.insert_table'):
+            table.prepare(ctx, {'file':'synthetic-file','mapping':'fixed'})
+        from app.core.database import loads_json
+        return loads_json(write.call_args.args[2][0], {})['_table_review']
+
+    def test_formal_table_marker_freezes_the_same_version_as_rerun(self):
+        for resume in (False, True):
+            with self.subTest(resume=resume):
+                marker = self.table_marker(resume)
+                self.assertEqual(marker['version_fingerprint'], version_fingerprint(self.target.return_value['version']))
+
+    def test_missing_fingerprint_has_specific_rerun_reason(self):
+        self.marker('user_table_review/v1').pop('version_fingerprint')
+        self.row.update(user_id='owner', status='success')
+        with patch.object(controls, 'read_run', return_value=('general',self.row)), \
+             patch.object(controls, 'get_settings', return_value=SimpleNamespace(skill_runs_create_accept=True)):
+            result = controls.controls(None, 'old', user_id='owner', role='member')
+        self.assertFalse(result['can_rerun'])
+        self.assertEqual(result['rerun_reason'], '这次运行没有记录流程版本，无法按原版本重跑。')
+
+    def test_changed_fingerprint_still_blocks_rerun(self):
+        self.marker('user_table_review/v1')['version_fingerprint'] = 'changed'
+        with self.assertRaisesRegex(ValueError, '原流程版本已变化'):
+            self.prepare()
 
     def test_table_material_changes_fail_before_creation(self):
         self.marker('user_table_review/v1')
