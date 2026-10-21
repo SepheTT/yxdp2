@@ -858,6 +858,20 @@ async function main() {
     "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
   assert.equal(dedicatedNavigations.at(-1), "/skills/skill-pinned/chat");
 
+  // A one-object table skill with a batch entry: an attached file opens the batch entry with that file,
+  // and no fresh task is created for a run that would refuse the file.
+  const tableSkill = { ...pinnedCandidate, validatedTarget: { ...pinnedCandidate.validatedTarget,
+    table_batch_entry: "/skills/batch-1/run?skill_version_id=bv1" } };
+  const requestsBefore = dedicatedRequests.length;
+  assert.equal(dispatchCapabilitySelection(tableSkill, "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
+  assert.equal(dedicatedNavigations.at(-1), "/skills/batch-1/run?skill_version_id=bv1&file_id=file-1");
+  assert.equal(dedicatedRequests.length, requestsBefore);
+  // Without files the same skill still hands the text request to its own fresh task.
+  assert.equal(dispatchCapabilitySelection({ ...tableSkill, handoffContext: { ...tableSkill.handoffContext!, fileIds: [] } },
+    "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
+  await flushPromises();
+  assert.equal(dedicatedRequests.length, requestsBefore + 1);
+
   console.log("ChatView capability selection request tests passed");
 }
 

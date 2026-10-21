@@ -208,12 +208,19 @@ export type CapabilitySelectionDispatcherOptions = {
   onError?: (error: unknown) => void;
 };
 
+/** A one-object table skill reads entered text only; files the user attached go to its "·表格批量" entry. */
+function tableBatchEntryForFiles(candidate: AgentActivitySelectionCandidate): string | null {
+  const entry = candidate.validatedTarget.table_batch_entry;
+  return typeof entry === "string" && candidate.handoffContext?.fileIds.length ? entry : null;
+}
+
 /** The host-owned product entry of a dedicated candidate; only same-origin paths. */
 export function dedicatedCapabilityEntryHref(candidate: AgentActivitySelectionCandidate): string | null {
-  const entry = candidate.validatedTarget.product_entry;
+  const batchEntry = tableBatchEntryForFiles(candidate);
+  const entry = batchEntry ?? candidate.validatedTarget.product_entry;
   if (typeof entry !== "string" || !entry.startsWith("/") || entry.startsWith("//")) return null;
   // A run page takes one input file; carry the file the user attached in Chat.
-  const fileId = candidate.validatedTarget.kind === "run_page" ? candidate.handoffContext?.fileIds[0] : undefined;
+  const fileId = batchEntry || candidate.validatedTarget.kind === "run_page" ? candidate.handoffContext?.fileIds[0] : undefined;
   return fileId ? `${entry}${entry.includes("?") ? "&" : "?"}file_id=${encodeURIComponent(fileId)}` : entry;
 }
 
@@ -234,7 +241,8 @@ export function dispatchCapabilitySelection(
   };
 
   const handoff = candidate.handoffContext;
-  if (candidate.action === "dedicated" && candidate.validatedTarget.kind === "pinned_skill_chat" && handoff) {
+  if (candidate.action === "dedicated" && candidate.validatedTarget.kind === "pinned_skill_chat" && handoff
+    && !tableBatchEntryForFiles(candidate)) {
     // The capability's own chat would reopen its latest session without this
     // turn's request and files; after the user confirms, hand both to a fresh task.
     const warning = candidate.warning || "将新建该能力的任务并带上本次问题和附件；该能力原有进行中的任务会归档，记录保留。";
@@ -266,7 +274,7 @@ export function dispatchCapabilitySelection(
   }
 
   if (candidate.action === "dedicated") {
-    // Other dedicated targets (run page, case workspace) open their own entry.
+    // Other dedicated targets (run page, case workspace, a table batch for files) open their own entry.
     release();
     const href = dedicatedCapabilityEntryHref(candidate);
     if (!href) {

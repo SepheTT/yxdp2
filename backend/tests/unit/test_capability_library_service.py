@@ -503,3 +503,19 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TableBatchRunEntryTests(unittest.TestCase):
+    def test_one_object_table_skill_points_at_its_runnable_batch_entry(self):
+        from app.services import capability_library_service as svc
+        single = {"authoring_meta_json": '{"table_batch_entry": {"skill_id": "batch-1"}}'}
+        batch = {"can_run": True, "version": {"skill_version_id": "bv1"}}
+        with patch.object(svc, "_is_table_review_entry", return_value=True):
+            self.assertEqual(svc._table_batch_run_entry(single, {"batch-1": batch}),
+                             "/skills/batch-1/run?skill_version_id=bv1")
+            # A batch entry the viewer cannot run, or one not listed, is not offered.
+            self.assertIsNone(svc._table_batch_run_entry(single, {"batch-1": {**batch, "can_run": False}}))
+            self.assertIsNone(svc._table_batch_run_entry(single, {}))
+        with patch.object(svc, "_is_table_review_entry", return_value=False):
+            self.assertIsNone(svc._table_batch_run_entry(single, {"batch-1": batch}))
+        self.assertIsNone(svc._table_batch_run_entry({"authoring_meta_json": "{}"}, {"batch-1": batch}))

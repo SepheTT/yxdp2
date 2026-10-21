@@ -154,6 +154,9 @@ def derive_default_agent_capability_action(
     )
     if target is not None:
         pinned = target.get("kind") == "pinned_skill_chat"
+        if pinned and row.get("table_batch_run_entry"):
+            # A one-object table skill reads entered text only; a file goes to its batch entry.
+            target["table_batch_entry"] = str(row["table_batch_run_entry"])
         return {
             "action": "dedicated",
             "reason": None,

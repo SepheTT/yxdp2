@@ -47,6 +47,7 @@ import {
   shouldIgnoreCapabilitySelectionStop,
   terminalRunIdNeedingHydration,
 } from "@/components/chat/capabilitySelection";
+import { streamErrorBanner } from "@/components/chat/streamFinish";
 import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
 import { GroundedCitationMarkdown } from "@/components/chat/GroundedCitationMarkdown";
 import { PiChatExecutionRail } from "@/components/chat/PiChatExecutionRail";
@@ -1102,9 +1103,9 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       }
       return body;
     },
-    onFinish: (_message, options) => {
+    onFinish: (message, options) => {
       if (options.finishReason === "error") {
-        setStreamError("生成回复时出错，请重试");
+        setStreamError(streamErrorBanner(message));
       }
       finishActiveRequest(options.finishReason === "error" ? "error" : "success");
     },
