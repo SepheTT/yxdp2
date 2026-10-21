@@ -1005,7 +1005,7 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertEqual(int(counts["users"]), 1)
         self.assertEqual(int(counts["parents"]), 1)
 
-    def test_selection_origin_is_consumed_once_and_replays_across_client_ids(self) -> None:
+    def _create_inline_selection_origin(self) -> dict:
         origin = accept_turn(
             self.conn,
             chat_session_id="chat-1",
@@ -1014,6 +1014,8 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             content="把刚才的答案做成两页 PPT",
             dispatch_context={
                 "caller_role": "member",
+                "runtime_file_ids": ["file-original"],
+                "kb_scope": {"doc_ids": ["doc-original"]},
                 "execution_request": "把刚才的答案做成两页 PPT",
                 "content_work_context": {
                     "schema_version": 1,
@@ -1063,6 +1065,10 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 },
             },
         )
+        return origin
+
+    def test_selection_origin_is_consumed_once_and_replays_across_client_ids(self) -> None:
+        origin = self._create_inline_selection_origin()
         continuation = accept_turn(
             self.conn,
             chat_session_id="chat-1",
@@ -1133,6 +1139,88 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 selection_skill_id="skill-b",
                 selection_skill_version_id="version-b",
             )
+
+    def _decline_selection(self, origin: dict, *, client_id: str = "native-continuation") -> dict:
+        return accept_turn(
+            self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id=client_id, content="都不用，直接处理",
+            dispatch_context={"caller_role": "member", "runtime_file_ids": [], "kb_scope": {},
+                "structured_skill_target": {"source": "default", "skill_id": "default", "skill_version_id": "v1"}},
+            request_identity={"selection_source_turn_id": origin["turn_id"], "capability_selection_decision": "native"},
+            selection_source_turn_id=origin["turn_id"], capability_selection_decision="native",
+        )
+
+    def test_native_selection_restores_material_and_replays_without_new_messages(self) -> None:
+        origin = self._create_inline_selection_origin()
+        continuation = self._decline_selection(origin)
+        context = continuation["dispatch_context_json"]
+        self.assertTrue(context["capability_native_opt_out"])
+        self.assertEqual(context["execution_request"], "把刚才的答案做成两页 PPT")
+        self.assertEqual(context["content_work_context"]["previous_answer"]["source_text"], "冻结正文")
+        self.assertEqual(context["runtime_file_ids"], ["file-original"])
+        self.assertEqual(context["kb_scope"], {"doc_ids": ["doc-original"]})
+        self.assertNotIn("structured_skill_target", context)
+        self.assertNotIn("selected_content_source", context)
+        count_users = "SELECT COUNT(*) AS n FROM chat_messages WHERE role='user' AND session_id='chat-1'"
+        users_before = self.conn.execute(count_users).fetchone()["n"]
+        for client_id in ("native-continuation", "native-replay-new-id"):
+            replay = self._decline_selection(origin, client_id=client_id)
+            self.assertTrue(replay["deduplicated"])
+            self.assertEqual(replay["turn_id"], continuation["turn_id"])
+        resolution = self.conn.execute("SELECT dispatch_context_json FROM chat_agent_turns WHERE turn_id=%s", (origin["turn_id"],)).fetchone()["dispatch_context_json"]["selection_resolution"]
+        self.assertEqual(resolution["decision"], "native")
+        self.assertEqual(resolution["continuation_turn_id"], continuation["turn_id"])
+        # Replays (same or new client id) reuse the continuation and write no user message.
+        self.assertEqual(self.conn.execute(count_users).fetchone()["n"], users_before)
+        with self.assertRaisesRegex(AgentChatAdapterError, "client_message_id_conflict"):
+            accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+                client_message_id="native-continuation", content="都不用，直接处理", dispatch_context={},
+                request_identity={"selection_source_turn_id": origin["turn_id"]})
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_already_resolved"):
+            accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+                client_message_id="skill-after-native", content="使用能力：PPT", dispatch_context={},
+                selection_source_turn_id=origin["turn_id"], selection_skill_id="skill-a", selection_skill_version_id="version-a")
+        next_turn = accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id="native-next-turn", content="下一个问题",
+            dispatch_context={"capability_native_opt_out": True}, request_identity={})
+        self.assertNotIn("capability_native_opt_out", next_turn["dispatch_context_json"])
+
+    def test_native_selection_requires_latest_terminal_same_session_unique_card(self) -> None:
+        origin = self._create_inline_selection_origin()
+        for state in ("accepted", "running"):
+            self.conn.execute("UPDATE chat_agent_turns SET state=%s WHERE turn_id=%s", (state, origin["turn_id"]))
+            with self.assertRaisesRegex(AgentChatAdapterError, "selection_source_stale"):
+                self._decline_selection(origin)
+        self.conn.execute("UPDATE chat_agent_turns SET state='terminal' WHERE turn_id=%s", (origin["turn_id"],))
+        from app.services.agent_runtime_chat_adapter import _resolve_selection_origin
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_source_stale"):
+            _resolve_selection_origin(self.conn, chat_session_id="another-session",
+                selection_source_turn_id=origin["turn_id"], skill_id="", skill_version_id="", decision="native")
+        accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id="later-user-turn", content="新问题", dispatch_context={}, request_identity={})
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_source_stale"):
+            self._decline_selection(origin)
+
+    def test_native_selection_rejects_missing_or_multiple_selection_cards(self) -> None:
+        origin = self._create_inline_selection_origin()
+        result = self.conn.execute("SELECT result_json FROM domain_tool_receipts WHERE receipt_id='selection-inline-receipt'").fetchone()["result_json"]
+        self.conn.execute("UPDATE domain_tool_receipts SET effect_committed=false WHERE receipt_id='selection-inline-receipt'")
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_source_stale"):
+            self._decline_selection(origin)
+        self.conn.execute("UPDATE domain_tool_receipts SET effect_committed=true WHERE receipt_id='selection-inline-receipt'")
+        self._insert_tool_receipt(invocation_id="018f3d2e-8f00-7abc-8def-0123456789ab",
+            receipt_id="selection-second-receipt", tool_name="request_skill_selection", result=result)
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_source_stale"):
+            self._decline_selection(origin)
+
+    def test_native_selection_cannot_consume_a_card_already_used_for_a_skill(self) -> None:
+        origin = self._create_inline_selection_origin()
+        accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id="selected-skill-first", content="使用能力：PPT", dispatch_context={},
+            request_identity={"requested_skill_id": "skill-a"}, selection_source_turn_id=origin["turn_id"],
+            selection_skill_id="skill-a", selection_skill_version_id="version-a")
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_already_resolved"):
+            self._decline_selection(origin)
 
     def test_accept_turn_freezes_prepare_timestamp_from_persisted_user_message(self) -> None:
         from app.services.agent_runtime_chat_adapter import _utc_epoch_milliseconds
@@ -1508,6 +1596,8 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         tool_specs = get_default_agent_tool_specs()
         expected = synthetic_default_agent_version_metadata(tool_specs=tool_specs)
         self.assertEqual(frozen["default_agent_version_metadata"], expected)
+        self.assertFalse(frozen["capability_native_opt_out"])
+        self.assertFalse(host["capability_state_json"]["native_path_user_selected"])
         self.assertEqual(frozen["structured_skill_target"], structured_target)
         self.assertEqual(
             dict(host["capability_state_json"])["frozen_target"],
@@ -1520,6 +1610,25 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             ),
             expected,
         )
+
+    def test_default_host_freezes_native_opt_out_from_persisted_dispatch_context(self) -> None:
+        turn = accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id="native-host-snapshot", content="都不用，直接处理", dispatch_context={}, request_identity={})
+        # The binding fixture uses a fixed run id. Install the persisted context
+        # produced by validated selection acceptance for that binding.
+        context = {**turn["dispatch_context_json"], "runtime_run_id": "runtime-run-1", "capability_native_opt_out": True}
+        self.conn.execute("UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb WHERE turn_id=%s", (json.dumps(context), turn["turn_id"]))
+        host = create_default_host_run_from_binding(self.conn, runtime_run_id="runtime-run-1",
+            attempt_id="attempt-1", now=self.now, allow_default_agent=True)
+        self.assertTrue(host["frozen_target_json"]["capability_native_opt_out"])
+        state = capability_state_from_json(dict(host["capability_state_json"]))
+        self.assertTrue(state.native_path_user_selected)
+        from app.services.agent_runtime_phase6_host_service import capability_state_to_json
+        self.assertEqual(capability_state_to_json(state), host["capability_state_json"])
+        self.conn.execute("UPDATE chat_agent_turns SET dispatch_context_json=dispatch_context_json - 'capability_native_opt_out' WHERE turn_id=%s", (turn["turn_id"],))
+        replay = create_default_host_run_from_binding(self.conn, runtime_run_id="runtime-run-1",
+            attempt_id="attempt-1", now=self.now, allow_default_agent=True)
+        self.assertTrue(replay["capability_state_json"]["native_path_user_selected"])
 
     def test_default_host_start_replays_after_mutable_state_advances_between_rounds(self) -> None:
         turn = accept_turn(

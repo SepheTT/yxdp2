@@ -208,6 +208,36 @@ export type CapabilitySelectionDispatcherOptions = {
   onError?: (error: unknown) => void;
 };
 
+export function dispatchCapabilityNativeSelection(
+  selectionSourceTurnId: string,
+  options: Pick<CapabilitySelectionDispatcherOptions, "status" | "lock" | "setSubmitting" | "clearInput" | "onError"> & {
+    append: (message: CapabilitySelectionUserMessage, options: { body: {
+      selection_source_turn_id: string;
+      capability_selection_decision: "native";
+    } }) => Promise<unknown>;
+  },
+): boolean {
+  if (!selectionSourceTurnId || options.status !== "ready" || options.lock.current) return false;
+  options.lock.current = true;
+  options.setSubmitting(true);
+  options.clearInput();
+  const release = () => {
+    options.lock.current = false;
+    options.setSubmitting(false);
+  };
+  try {
+    void options.append(
+      { role: "user", content: "都不用，直接处理" },
+      { body: { selection_source_turn_id: selectionSourceTurnId, capability_selection_decision: "native" } },
+    ).catch((error) => options.onError?.(error)).finally(release);
+    return true;
+  } catch (error) {
+    release();
+    options.onError?.(error);
+    return false;
+  }
+}
+
 /** A one-object table skill reads entered text only; files the user attached go to its "·表格批量" entry. */
 function tableBatchEntryForFiles(candidate: AgentActivitySelectionCandidate): string | null {
   const entry = candidate.validatedTarget.table_batch_entry;

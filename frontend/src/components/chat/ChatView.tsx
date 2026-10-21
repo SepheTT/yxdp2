@@ -43,6 +43,7 @@ import {
   createFreshDedicatedSkillTask,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
+  dispatchCapabilityNativeSelection,
   guardCapabilitySelectionSubmit,
   shouldIgnoreCapabilitySelectionStop,
   terminalRunIdNeedingHydration,
@@ -1076,12 +1077,17 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       if (pinnedInputs && Object.keys(pinnedInputs).length > 0) {
         body.pinned_inputs = pinnedInputs;
       }
+      const selectionBody = requestBody && typeof requestBody === "object"
+        ? requestBody as Record<string, unknown>
+        : {};
+      if (selectionBody.capability_selection_decision === "native"
+        && typeof selectionBody.selection_source_turn_id === "string") {
+        body.selection_source_turn_id = selectionBody.selection_source_turn_id;
+        body.capability_selection_decision = "native";
+      }
       const requestedSkillId = requestedSkillIdForCurrentRequest(requestBody);
       if (requestedSkillId) {
         body.requested_skill_id = requestedSkillId;
-        const selectionBody = requestBody && typeof requestBody === "object"
-          ? requestBody as Record<string, unknown>
-          : {};
         if (typeof selectionBody.requested_skill_version_id === "string") {
           body.requested_skill_version_id = selectionBody.requested_skill_version_id;
         }
@@ -1093,7 +1099,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       if (requestedDocumentMode) {
         body.document_answer_mode = requestedDocumentMode;
       }
-      if (requestedSkillId || uploadedIds.length || session.default_skill_id || controlledEvidence) {
+      if (requestedSkillId || body.capability_selection_decision === "native" || uploadedIds.length || session.default_skill_id || controlledEvidence) {
         if (body.source_qa_mode !== undefined) body.source_qa_mode = "enhanced";
       }
       if (body.source_qa_mode === "source_qa") {
@@ -1232,6 +1238,20 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       },
     });
   }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode, router, setInput]);
+
+  const declineCapability = useCallback((selectionSourceTurnId: string) => {
+    return dispatchCapabilityNativeSelection(selectionSourceTurnId, {
+      status: statusRef.current,
+      lock: capabilitySelectionSubmittingRef,
+      setSubmitting: setCapabilitySelectionSubmitting,
+      clearInput: () => setInput(""),
+      append: (message, options) => {
+        beginActiveRequest(configuredRequestTransport, kbAnswerMode, true);
+        return append(message, options);
+      },
+      onError: () => setStreamError("无法继续直接处理，请重试"),
+    });
+  }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode, setInput]);
 
   const requestModelGeneral = useCallback((question: string) => {
     const normalized = question.trim();
@@ -2542,6 +2562,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                         documentFeedbackHrefBase={documentFeedbackHrefBase}
                         sessionId={sessionId}
                         onSelectCapability={selectCapability}
+                        onDeclineCapability={declineCapability}
                         capabilitySelectionSubmitting={capabilitySelectionSubmitting}
                         modelGeneralQuestion={assistantQuestion}
                         onRequestModelGeneral={requestModelGeneral}
@@ -3072,18 +3093,20 @@ function CapabilitySelectionActions({
   chatStatus,
   submitting,
   onSelectCapability,
+  onDeclineCapability,
 }: {
   selection: AgentActivitySelection;
   chatStatus: string;
   submitting: boolean;
   onSelectCapability?: CapabilitySelectionHandler;
+  onDeclineCapability?: (selectionSourceTurnId: string) => void;
 }) {
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium text-foreground">
         {selection.reason === "ambiguous" ? "请选择最合适的能力" : "请确认是否使用此能力"}
       </div>
-      <div className="text-xs text-muted-foreground">点击候选，或回复编号</div>
+      <div className="text-xs text-muted-foreground">点击候选、回复编号，或选择‘都不用，直接处理’</div>
       <div className="grid gap-2">
         {selection.candidates.map((candidate, index) => (
           <div key={`${candidate.skillId}:${candidate.action}`} className="space-y-1">
@@ -3104,6 +3127,15 @@ function CapabilitySelectionActions({
             </Button>
           </div>
         ))}
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={chatStatus !== "ready" || submitting || !onDeclineCapability || !selection.candidates[0]?.selectionSourceTurnId}
+          onClick={() => onDeclineCapability?.(selection.candidates[0].selectionSourceTurnId!)}
+        >
+          都不用，直接处理
+        </Button>
       </div>
     </div>
   );
@@ -3139,6 +3171,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   documentFeedbackHrefBase,
   sessionId,
   onSelectCapability,
+  onDeclineCapability,
   capabilitySelectionSubmitting = false,
   modelGeneralQuestion = "",
   onRequestModelGeneral,
@@ -3178,6 +3211,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   documentFeedbackHrefBase?: string;
   sessionId: string;
   onSelectCapability?: CapabilitySelectionHandler;
+  onDeclineCapability?: (selectionSourceTurnId: string) => void;
   capabilitySelectionSubmitting?: boolean;
   modelGeneralQuestion?: string;
   onRequestModelGeneral?: (question: string) => void;
@@ -3325,12 +3359,13 @@ export const MessageBubble = React.memo(function MessageBubble({
         defaultAgentResultPromoted={false}
         defaultAgentActivityCompact={false}
         onSelectCapability={onSelectCapability}
+        onDeclineCapability={onDeclineCapability}
         chatStatus={chatStatus}
         capabilitySelectionSubmitting={capabilitySelectionSubmitting}
         sessionId={sessionId}
       />
     );
-  }, [autoOpenedRef, capabilitySelectionSubmitting, chatStatus, hydratedRef, onOpenArtifact, onSelectCapability, sessionId]);
+  }, [autoOpenedRef, capabilitySelectionSubmitting, chatStatus, hydratedRef, onOpenArtifact, onSelectCapability, onDeclineCapability, sessionId]);
   const renderBlockNode = (block: (typeof messageBlocks)[number]) => (
     <MessageBlockRenderer
       key={block.id}
@@ -3375,6 +3410,7 @@ export const MessageBubble = React.memo(function MessageBubble({
       chatStatus={chatStatus}
       selectionSubmitting={capabilitySelectionSubmitting}
       onSelectCapability={onSelectCapability}
+      onDeclineCapability={onDeclineCapability}
       chatArtifactsEnabled={chatArtifactsEnabled}
       piExperience={isPiDefaultAgentTurn}
       knowledgeGrounding={isPiDefaultAgentTurn ? knowledgeGrounding : null}
@@ -3628,6 +3664,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   if (prev.documentFeedbackEnabled !== next.documentFeedbackEnabled) return false;
   if (prev.sessionId !== next.sessionId) return false;
   if (prev.onSelectCapability !== next.onSelectCapability) return false;
+  if (prev.onDeclineCapability !== next.onDeclineCapability) return false;
   if (prev.capabilitySelectionSubmitting !== next.capabilitySelectionSubmitting) return false;
   if (prev.modelGeneralQuestion !== next.modelGeneralQuestion) return false;
   if (prev.onRequestModelGeneral !== next.onRequestModelGeneral) return false;
@@ -3745,6 +3782,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   defaultAgentResultPromoted = false,
   defaultAgentActivityCompact = false,
   onSelectCapability,
+  onDeclineCapability,
   chatStatus = "ready",
   capabilitySelectionSubmitting = false,
   sessionId,
@@ -3766,6 +3804,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   defaultAgentResultPromoted?: boolean;
   defaultAgentActivityCompact?: boolean;
   onSelectCapability?: CapabilitySelectionHandler;
+  onDeclineCapability?: (selectionSourceTurnId: string) => void;
   chatStatus?: string;
   capabilitySelectionSubmitting?: boolean;
   sessionId: string;
@@ -3934,6 +3973,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
       chatStatus={chatStatus}
       submitting={capabilitySelectionSubmitting}
       onSelectCapability={onSelectCapability}
+      onDeclineCapability={onDeclineCapability}
     />
   ) : null;
 
