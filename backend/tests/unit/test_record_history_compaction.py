@@ -1,4 +1,4 @@
-"""Record read-then-free: actual delivery, cache admission and citation parity."""
+"""Record read-then-free: actual delivery, capacity recovery and citation parity."""
 from tests.support import test_env  # noqa: F401
 import copy
 import hashlib
@@ -141,57 +141,46 @@ class RecordHistoryCompactionTests(unittest.TestCase):
         self.assertEqual(self.receipt(first)['source_ref'], 'record')
         self.assertEqual(latest, latest_before)
 
-    def test_unprofitable_candidate_keeps_exact_messages_hashes_and_audit(self):
+    def test_high_cache_hit_ratio_still_writes_at_least_20_percent_savings(self):
         reader = self.make()
-        messages = [self.original(reader, text='原文。' * 200)]
+        messages = [self.original(reader),
+                    dict(role='system', content='不可压缩的任务要求' * 1000)]
         reader.input_sent(messages)
-        self.pressure(reader, messages, ratio=.99)
-        before, hashes, steps = copy.deepcopy(messages), set(reader.sent_hashes), copy.deepcopy(reader.steps)
+        before = self.pressure(reader, messages, ratio=.95)
         reader.compact_history(messages, [], {})
-        self.assertEqual(messages, before)
-        self.assertEqual(reader.sent_hashes, hashes)
-        self.assertEqual(reader.steps, steps)
+        self.assertEqual(self.receipt(messages[0])['source_ref'], 'record')
+        after = estimate_tokens(reader.loop_budget.payload(messages, [], {}))
+        self.assertGreaterEqual(before - after, before * .20)
+        self.assertLess(before - after, before * .95)  # The old cache gate would reject this.
 
-    def test_exceeding_input_cap_writes_even_with_high_cache_cost(self):
+    def test_exceeding_input_cap_writes_even_below_20_percent_savings(self):
         reader = self.make()
-        messages = [self.original(reader)]
+        messages = [self.original(reader, text='原文。' * 200),
+                    dict(role='system', content='不可压缩的任务要求' * 3000)]
         reader.input_sent(messages)
-        before = self.pressure(reader, messages, ratio=.99)
+        before = self.pressure(reader, messages, ratio=.95)
         reader.loop_budget.max_input = before - 1
         reader.compact_history(messages, [], {})
         self.assertEqual(self.receipt(messages[0])['source_ref'], 'record')
-        self.assertLessEqual(estimate_tokens(reader.loop_budget.payload(messages, [], {})), reader.loop_budget.max_input)
+        after = estimate_tokens(reader.loop_budget.payload(messages, [], {}))
+        self.assertGreater(before - after, 0)
+        self.assertLess(before - after, before * .20)
+        self.assertLessEqual(after, reader.loop_budget.max_input)
 
-    def test_force_does_not_override_profitability_unless_required(self):
-        reader = self.make()
-        messages = [self.original(reader, text='原文。' * 200)]
-        reader.input_sent(messages)
-        self.pressure(reader, messages, share=.20, ratio=.99)
-        before = copy.deepcopy(messages)
-        reader.compact_history(messages, [], {}, force=True)
-        self.assertEqual(messages, before)
-
-    def test_changed_tools_already_lose_prefix_so_small_savings_are_profitable(self):
-        reader = self.make()
-        messages = [self.original(reader, text='原文。' * 200)]
-        reader.input_sent(messages)
-        self.pressure(reader, messages, share=.20, ratio=.99)
-        reader.compact_history(messages, [dict(type='function', function=dict(name='new_tool'))], {}, force=True)
-        self.assertEqual(self.receipt(messages[0])['source_ref'], 'record')
-
-    def test_unknown_cache_statistics_require_30_percent_savings(self):
-        reader = self.make()
-        message = self.original(reader, text='原文。' * 200)
-        payload = json.loads(message['content'])
-        payload['navigation'] = '目录信息' * 2000
-        message['content'] = encoded(payload)
-        reader.returned('patient_record_read_original', payload)
-        reader.input_sent([message])
-        messages = [message]
-        self.pressure(reader, messages, share=.20)
-        before = copy.deepcopy(messages)
-        reader.compact_history(messages, [], {}, force=True)
-        self.assertEqual(messages, before)
+    def test_below_20_percent_keeps_messages_hashes_and_audit_unless_required(self):
+        for ratio in (None, 0, .95):
+            for force in (False, True):
+                with self.subTest(ratio=ratio, force=force):
+                    reader = self.make()
+                    messages = [self.original(reader, text='原文。' * 200),
+                                dict(role='system', content='不可压缩的任务要求' * 3000)]
+                    reader.input_sent(messages)
+                    self.pressure(reader, messages, ratio=ratio)
+                    before, hashes, steps = copy.deepcopy(messages), set(reader.sent_hashes), copy.deepcopy(reader.steps)
+                    reader.compact_history(messages, [], {}, force=force)
+                    self.assertEqual(messages, before)
+                    self.assertEqual(reader.sent_hashes, hashes)
+                    self.assertEqual(reader.steps, steps)
 
     def test_no_write_when_receipts_cannot_relieve_request_ceiling(self):
         reader = self.make()
@@ -213,7 +202,7 @@ class RecordHistoryCompactionTests(unittest.TestCase):
                     item = dict(source=source) if nested else dict(source)
                     item[key] = '短原文'
                     # The short original must also disappear when the whole
-                    # candidate is profitable, without a 400-character floor.
+                    # candidate frees enough capacity, without a 400-character floor.
                     payload = dict(items=[item], snippet='导航' * 5000)
                     reader.returned('patient_record_search', payload)
                     message = dict(role='tool', content=encoded(payload))

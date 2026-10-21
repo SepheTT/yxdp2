@@ -30,6 +30,8 @@ READ_TOOLS = frozenset(('patient_record_overview', 'patient_record_list_records'
 # A first request above this share of the per-call input cap starts from the
 # catalogue instead: navigation and counts first, medication rows on demand.
 CATALOGUE_INPUT_RATIO = 0.5
+# Free capacity rather than compute: reclaim enough at once to avoid frequent prefix rewrites.
+HISTORY_MIN_SAVINGS_RATIO = 0.20
 ORIGINAL_REREAD_INSTRUCTION = '需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。'
 FAST_CALL_TARGET = '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
 CATALOGUE_CALL_TARGET = ('本次首条只交付目录与计数：先按需分页取用药清单、读取所需原文并自建事实，再集中提交报告；'
@@ -447,16 +449,10 @@ class RecordSkillInput:
                 count += 1
         if count:
             after = estimate_tokens(budget.payload(candidates, tools, kwargs))
-            ratio = budget.last_cache_hit_ratio
-            if previous is not None:
-                if shape[:len(previous[0])] != previous[0]:
-                    ratio = 0  # The existing prefix was already lost.
-            # Same savings/cache tradeoff as table history; no cache data means
-            # requiring 30% savings. Keep the next round's growth below the cap.
-            profitable = before - after > before * (ratio if ratio is not None else 0.30)
+            frees_capacity = before - after >= before * HISTORY_MIN_SAVINGS_RATIO
             necessary = (after < before and before + budget.admission_tokens(original_payload) > budget.max_input
                          and after <= budget.max_input)
-            if profitable or necessary:
+            if frees_capacity or necessary:
                 for original, candidate in zip(messages, candidates):
                     if original != candidate:
                         original['content'] = candidate['content']

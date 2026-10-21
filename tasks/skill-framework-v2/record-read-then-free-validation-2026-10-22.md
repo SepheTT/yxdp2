@@ -3,6 +3,146 @@
 日期：2026-10-22。工作区：`yxdp2-wt-readfree`，分支：`feat/record-read-then-free`。
 基线：`origin/main` = `4291e7c0b30fb8effd146f652a10142fc928900d`。
 
+## 本次已批准修正（基于 a57bf9039）
+
+用户提供的真实复测：本机 qwen3.8-27b，5 次长病历运行的 llm_call_audit 显示单次 prompt_tokens 单调上涨（例：24k → 86k → 100k 上限），压缩从未写回；缓存命中率约 0.95，使沿用表格的缓存收益判断几乎永远不成立。另有 3/5 次被 30 次调用上限截停。这些是用户提供的复测证据，本轮未重新运行模型。
+
+- `RecordSkillInput.compact_history` 保持输入压力 0.65 触发候选，写回条件改为节省量 ≥ before × `HISTORY_MIN_SAVINGS_RATIO`（0.20），不再读取缓存命中率。目的是腾容量，一次回收足够空间以避免频繁重写前缀。已有 force 候选入口、必须分支、未实际交付保护、新 tool_call_id 保护、回执不再激活 input_sent 保持不变。
+- `UNLEDGERED_MODEL_ATTEMPTS` 30 → 60，更新紧邻注释与 `test_budget_actual_compute.py` 的两处断言。逐项台账和显式降低次数的保护通过回归；输入、累计与时间预算不变。只改这两处生产逻辑，表格 `StructuredTableResult` 不改。
+- 更新 `test_record_history_compaction.py`：删除缓存成本/未知缓存 30%/工具变化免缓存门槛等旧预期；验证 0.95 命中率下节省在 20% 与 95% 之间也写回（旧规则会拒绝）、节省 <20% 且非必须时消息/摘要/审计不变（含 force 与不同缓存统计）、必须分支可在节省 <20% 时写回。原交付、引用核对及回执断言保留。
+- 方案第 3 节第 3 条同步新规则与原因；将调用次数放到 60 写入已批准范围，并从“不在本次范围”移除。
+
+### 本轮验证结果
+
+沿用下方首轮记录的离线隔离 harness，已重新检查其代码：禁止敏感配置文件读取，保留测试配置/网络/数据库目标保护，跳过 Redis 创建、测试数据库创建和 schema 初始化。不启动或重启服务，不访问外部机器；未改仓库测试初始化。所有测试均在本机运行。
+
+| 验证 | 结果 |
+| --- | --- |
+| `test_record_history_compaction.py` | 14 项全部通过（并纳入最终聚焦回归） |
+| 上次聚焦选择器 + `test_budget_actual_compute.RecordAttemptCapTests` | 96 项全部通过 |
+| 相关文件回归 | 84 文件，1277 tests；1 failure、49 errors、1 skipped |
+| `origin/main` 同条件基线 | 83 文件，1263 tests；1 failure、49 errors、1 skipped |
+| 失败/错误项逐项比较 | 名称集合完全一致；新增失败/错误 0 |
+| `git diff --check` | 通过 |
+
+基线仍为 `4291e7c0b30fb8effd146f652a10142fc928900d`，已核对独立检出 HEAD 与当前 `origin/main`；未 fetch。当前比基线多本分支的病历压缩测试文件。46 个错误为 PostgreSQL 连接 `Operation not permitted`，3 个为连接池超时。唯一失败是 `test_table_check_items.TableItemsFrontend.test_table_projection_checklist_edit_and_record_regression_dom`，Node 缺少 `tsx`；这些失败/错误全部在本轮基线重现。数据库相关文件若同时含纯计算用例，其“数据库受限”状态不表示文件内所有用例失败。
+
+最终聚焦命令：
+
+```sh
+PYTHONPATH=/tmp/readfree-offline READFREE_TEST_ROOT="$PWD" PYTHONPYCACHEPREFIX=/tmp/pycache \
+  backend/.venv/bin/python -m unittest \
+  backend.tests.unit.test_record_history_compaction \
+  backend.tests.unit.test_record_skill_input.RecordSkillInputTests \
+  backend.tests.unit.test_patient_record_result_contract \
+  backend.tests.unit.test_table_read_submit_interleave.TableHistoryTests \
+  backend.tests.unit.test_llm_prefix_cache_stability \
+  backend.tests.unit.test_budget_actual_compute.RecordAttemptCapTests -v
+```
+
+相关文件选择：`backend/tests` 下引用 `compact_history|skill_input|RecordSkillInput|structured_table_result|run_budget|UNLEDGERED` 的 82 个 `test_*.py`，加上上次聚焦中的 `test_patient_record_result_contract.py` 与上次相关清单中的 `test_skill_input_binds_original_request.py`，共 84 文件。按文件名排序后一次 unittest 运行；基线用同一清单，排除基线不存在的 `test_record_history_compaction.py`。日志与清单：
+
+- `/tmp/readfree-capacity-compaction.log`、`/tmp/readfree-capacity-focused.log`
+- `/tmp/readfree-capacity-related.log`、`/tmp/readfree-capacity-baseline.log`
+- `/tmp/readfree-capacity-test-files.txt`、`/tmp/readfree-capacity-test-modules.txt`、`/tmp/readfree-capacity-baseline-modules.txt`
+
+本轮未做真实长病历模型复测，未宣称真实输入峰值、耗时或病例正确率已改善。离线聚焦验收 READY；真实运行指标与数据库集成仍待复测。
+
+提交状态：已尝试按批准的六个文件执行 `git add` 后提交，但 Git 元数据在主仓库 `/Users/ryan/Documents/dev/vscodeprjs/yxdp2/.git/worktrees/yxdp2-wt-readfree/`，沙箱拒绝创建 `index.lock`（`Operation not permitted`）。暂存未成功，无新提交 SHA；修改保留在本工作区，HEAD 仍为 `a57bf9039b6c16fb327054fb451668ef6ba1db18`。
+
+### 本轮相关文件结果
+
+| 测试文件 | 结果 |
+| --- | --- |
+| `test_batch_auto_resume_pg.py` | 数据库受限（同基线） |
+| `test_batch_check_pg.py` | 数据库受限（同基线） |
+| `test_batch_check_s3s4_contract.py` | 通过 |
+| `test_bound_document_delivery.py` | 数据库受限（同基线） |
+| `test_bound_record_reader.py` | 数据库受限（同基线） |
+| `test_budget_actual_compute.py` | 数据库受限（同基线） |
+| `test_chat.py` | 通过 |
+| `test_check_items_contract.py` | 数据库受限（同基线） |
+| `test_consistency_review.py` | 通过 |
+| `test_default_agent_capability_decision_protocol.py` | 通过 |
+| `test_document_organize_route.py` | 数据库受限（同基线） |
+| `test_document_sections.py` | 数据库受限（同基线） |
+| `test_empty_tool_repeat.py` | 通过 |
+| `test_general_workflow_v2_node_contract_snapshots.py` | 通过 |
+| `test_general_workflow_v2_runtime.py` | 通过 |
+| `test_general_workflow_v2_service.py` | 通过 |
+| `test_his_narrative_medication_sources_pg.py` | 数据库受限（同基线） |
+| `test_his_prerun_refresh.py` | 通过 |
+| `test_his_snapshot_runtime_pg.py` | 数据库受限（同基线） |
+| `test_issue_notes_split_replay.py` | 通过 |
+| `test_items_gate_submit_finalize.py` | 数据库受限（同基线） |
+| `test_l7_dimension_followup.py` | 通过 |
+| `test_l7_kb_relaxed_limits.py` | 通过 |
+| `test_l7_label_priority.py` | 通过 |
+| `test_l7_label_sections.py` | 通过 |
+| `test_label_catalog.py` | 通过 |
+| `test_llm_prefix_cache_stability.py` | 通过 |
+| `test_material_batch_lock_pg.py` | 数据库受限（同基线） |
+| `test_material_block_sent_size_budget.py` | 通过 |
+| `test_material_consistency_readability.py` | 通过 |
+| `test_material_host_normalize.py` | 通过 |
+| `test_material_large_record_batches.py` | 通过 |
+| `test_material_scope_ledger.py` | 通过 |
+| `test_organize_rows_rejected.py` | 数据库受限（同基线） |
+| `test_organize_section_cost_columns.py` | 数据库受限（同基线） |
+| `test_patient_record_compact_not_facts.py` | 通过 |
+| `test_patient_record_ledger_coverage.py` | 含跳过（同基线） |
+| `test_patient_record_material_blocks.py` | 通过 |
+| `test_patient_record_result_contract.py` | 通过 |
+| `test_patient_record_supplements.py` | 数据库受限（同基线） |
+| `test_patient_record_templates.py` | 通过 |
+| `test_per_check_packet_input.py` | 通过 |
+| `test_per_check_packet_issue_gate.py` | 通过 |
+| `test_per_check_packet_reference_tools.py` | 通过 |
+| `test_per_check_packet_retrieval.py` | 通过 |
+| `test_per_check_packet_shape_object_basis.py` | 通过 |
+| `test_per_object_context_txn.py` | 数据库受限（同基线） |
+| `test_per_object_fanout_budget_context.py` | 数据库受限（同基线） |
+| `test_platform_live_check.py` | 通过 |
+| `test_quote_budget_correction.py` | 通过 |
+| `test_record_calc_missing_loop.py` | 通过 |
+| `test_record_facts_first_check.py` | 通过 |
+| `test_record_facts_first_stage3.py` | 通过 |
+| `test_record_facts_first_stage4.py` | 通过 |
+| `test_record_history_compaction.py` | 通过 |
+| `test_record_kb_cited_refs.py` | 数据库受限（同基线） |
+| `test_record_repeat_stop_completion.py` | 通过 |
+| `test_record_run_fact_requirements.py` | 通过 |
+| `test_record_skill_input.py` | 数据库受限（同基线） |
+| `test_record_skill_kb_delivery.py` | 数据库受限（同基线） |
+| `test_reference_data_tools.py` | 通过 |
+| `test_retry_input_accounting.py` | 通过 |
+| `test_runtime_limits_derived.py` | 数据库受限（同基线） |
+| `test_s3_record_budget_report.py` | 通过 |
+| `test_s3_record_catalogue_mode.py` | 通过 |
+| `test_s3_record_index_partial.py` | 通过 |
+| `test_s3_record_trial_json.py` | 数据库受限（同基线） |
+| `test_skill_input_binds_original_request.py` | 通过 |
+| `test_skill_run_encounter_contract.py` | 数据库受限（同基线） |
+| `test_skill_tool_loop_budget.py` | 通过 |
+| `test_small_batch3.py` | 数据库受限（同基线） |
+| `test_source_qa_deadline_failure.py` | 通过 |
+| `test_table_append_stall.py` | 数据库受限（同基线） |
+| `test_table_check_items.py` | 数据库受限（同基线）；缺少 tsx（同基线） |
+| `test_table_item_efficiency.py` | 通过 |
+| `test_table_items_host_finish.py` | 通过 |
+| `test_table_output_truncation.py` | 数据库受限（同基线） |
+| `test_table_read_submit_interleave.py` | 数据库受限（同基线） |
+| `test_table_submission_compact.py` | 通过 |
+| `test_tool_loop_repeat_finalize.py` | 通过 |
+| `test_tool_runtime_orchestration_tools.py` | 通过 |
+| `test_workflow_cards.py` | 通过 |
+| `test_workflow_cards_pg.py` | 数据库受限（同基线） |
+| `test_workflow_v2_call_contract.py` | 通过 |
+
+## 首轮 a57bf9039 的历史记录
+
+以下保留首轮实现和验证事实；缓存收益判断、次数不变等描述只对应首轮，现行规则以本次已批准修正为准。
+
 ## 改动边界与决定
 
 - 生产变更仅在 `backend/app/services/material_blocks/skill_input.py`：`compact_history` 与对应原文补读提示。

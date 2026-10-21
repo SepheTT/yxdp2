@@ -283,9 +283,9 @@ class RecordAttemptCapTests(unittest.TestCase):
     def test_record_run_without_entry_ledger_gets_the_generic_attempt_cap(self):
         reader = self.make()
         self.assertEqual(reader.plan['ledger_mode'], 'not_applicable')
-        self.assertEqual(reader.loop_budget.max_attempts, 30)
+        self.assertEqual(reader.loop_budget.max_attempts, 60)
         self.assertEqual((reader.budget.limits['max_outer_model_attempts'],
-                          reader.budget.limits['max_model_attempts_total']), (30, 30))
+                          reader.budget.limits['max_model_attempts_total']), (60, 60))
 
     def test_per_entry_record_run_keeps_its_calibrated_cap(self):
         from tests.unit.test_patient_record_material_blocks import plan
