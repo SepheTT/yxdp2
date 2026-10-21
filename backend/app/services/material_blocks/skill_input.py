@@ -410,6 +410,16 @@ class RecordSkillInput:
         count = 0
         candidates = deepcopy(messages)
         compacted_hashes = set()
+        def original_source(value):
+            return (isinstance(value, dict) and value.get('source_ref')
+                    and type(value.get('start')) is int and type(value.get('end')) is int)
+        def collect_refs(value):
+            if original_source(value):
+                return [dict(source_ref=value['source_ref'], page_no=value.get('page_no'),
+                    **({'unit_id':value['unit_id']} if value.get('unit_id') is not None else {}),
+                    start=value['start'], end=value['end'])]
+            children = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+            return [ref for child in children for ref in collect_refs(child)]
         def compact(value):
             if isinstance(value, list): return [compact(v) for v in value]
             if not isinstance(value, dict): return value
@@ -442,10 +452,27 @@ class RecordSkillInput:
             # Content delivery alone does not mean this fresh response was sent.
             if previous is not None and shape[index+1:index+2] != previous[0][index+1:index+2]:
                 continue
-            reduced = compact(payload)
-            if reduced != payload:
-                message['content'] = encoded(reduced)
-                compacted_hashes.add(hashlib.sha256(encoded(reduced).encode()).hexdigest())
+            # Short physical units carry large evidence metadata. Replacing
+            # each item AND its source recursively can grow a page read.
+            # Search remains navigation and retains its snippet handling.
+            record_original = (message.get('role') == 'tool' and isinstance(payload, dict)
+                and (payload.get('source_kind') == 'record' or (
+                    self.pending.get(digest) != 'patient_record_search'
+                    and any(isinstance(item, dict) and original_source(item.get('source'))
+                            for item in payload.get('items', [])))))
+            if record_original:
+                reduced = dict(ok=True, compacted='previously_delivered_original',
+                    notice='此前已交付原文，需要原文措辞时按 source_ref 补读。',
+                    refs=collect_refs(payload))
+                if payload.get('continuation') is not None:
+                    reduced['continuation'] = payload['continuation']
+            else:
+                reduced = compact(payload)
+            reduced_content = encoded(reduced)
+            # A large saving elsewhere must not hide growth in this message.
+            if reduced != payload and len(reduced_content) < len(message['content']):
+                message['content'] = reduced_content
+                compacted_hashes.add(hashlib.sha256(reduced_content.encode()).hexdigest())
                 count += 1
         if count:
             after = estimate_tokens(budget.payload(candidates, tools, kwargs))

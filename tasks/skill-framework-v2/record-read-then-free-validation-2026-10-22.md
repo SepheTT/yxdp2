@@ -365,3 +365,47 @@ backend.tests.unit.test_llm_prefix_cache_stability
 ## 残留风险与未验证项
 
 未进行方案中的真实长病历模型复测，因此尚未证明真实病例结论正确率、单次输入峰值或耗时改善；数据库集成和实际服务路径也未在此沙箱验收。压缩后的逐字引用依赖按回执定点补读，可能增加工具调用；本次不改变次数、输入上限或其他预算。
+
+## 第二次修正（基于 e4f02df0e）
+
+用户提供的本机真实运行日志：一次 finalize 的 compact_history 候选从 **48,244 → 53,225 tokens**，压缩反而变大；33 条消息中有 16 条工具消息，已发送且可压缩的 7 条被改写，另外 9 条未变。本轮未读取真实运行数据或重新运行模型。
+
+根因：`patient_record_read_original` 返回许多短段，每段的 `source` 是 `patient_record_qa_evidence.register` 生成的完整证据字典，内含 excerpt、标识、哈希和交付元数据。旧递归算法给 item 和嵌套 source 各生成一次带长提示与文本哈希的回执，短段原文被更长的回执替代。原测试只用人造长文本，没有覆盖这种真实形状。
+
+本轮生产改动仅限 `RecordSkillInput.compact_history`：
+
+- 已实际交付的原文工具结果按整条消息生成一个 `{ok, compacted, notice, refs}` 回执。refs 只含 source_ref、page_no、可选 unit_id、start、end；只保留一份 continuation（存在时），删除所有原文、哈希、质量、坐标和其他元数据。`source_kind='record'` 的工具返回同样适用；病历搜索仍走原来的 snippet 截断路径。
+- 每条候选都与原消息实际序列化长度比较；不更短（含等长）则保留原样，避免别的消息的节省掩盖该消息变大。prepared_materials 与其他含 source 的消息继续使用原有递归行为并受此保护。
+- 0.65 输入压力、20% 节省或必须分支、新 tool_call_id 和未交付保护保持不变；回执哈希写入 sent_hashes，重发回执不再次激活 DeliverySet。知识库命中裁剪保持不变。
+
+测试增加真实返回夹具：每条 18 段、每段 30–200 字，source 按 register 的真实字段构造。覆盖 refs 数量和坐标、全文与哈希移除、单条 notice、continuation、未交付消息不变、变大及等长候选不替换、record 来源工具、四条消息触发整体写回、回执不重复激活、已交付范围与原始证据不变。原有报告引用核对前后结果一致测试继续通过。
+
+| 验证 | 结果 |
+| --- | --- |
+| `test_record_history_compaction.py` | 20 tests 全部通过 |
+| 上次聚焦回归（含本文件与 RecordAttemptCapTests） | 102 tests 全部通过，无失败、错误或跳过 |
+| `git diff --check` | 通过 |
+
+沿用已核对的 `/tmp/readfree-offline/sitecustomize.py`：阻止敏感配置文件读取，保留隔离配置和网络/数据库目标保护，跳过 Redis 创建、数据库创建与 schema 初始化。本轮未启动或重启服务。聚焦回归命令仍从仓库根目录执行：
+
+```sh
+PYTHONPATH=/tmp/readfree-offline READFREE_TEST_ROOT="$PWD" PYTHONPYCACHEPREFIX=/tmp/pycache \
+  backend/.venv/bin/python -m unittest \
+  backend.tests.unit.test_record_history_compaction \
+  backend.tests.unit.test_record_skill_input.RecordSkillInputTests \
+  backend.tests.unit.test_patient_record_result_contract \
+  backend.tests.unit.test_table_read_submit_interleave.TableHistoryTests \
+  backend.tests.unit.test_llm_prefix_cache_stability \
+  backend.tests.unit.test_budget_actual_compute.RecordAttemptCapTests -v
+```
+
+聚焦日志：`/tmp/readfree-second-focused.log`。本轮全部通过，无需失败项与 origin/main 对比；未重跑前轮 84 文件回归或数据库集成。
+
+同一夹具的离线量化（tokens 为完整请求的现有估算器值，非真实模型用量）：
+
+| 场景 | 原文工具消息序列化字符数 | 完整请求估算 tokens | 实际写回 | DeliverySet 范围 |
+| --- | --- | --- | --- | --- |
+| 1 条消息、18 段 | 22,901 → 2,291（剩余约 10.0%） | 13,138 → 1,891 | 是 | 不变 |
+| 4 条消息、72 段 | 91,604 → 9,164（剩余约 10.0%） | 50,851 → 5,863 | 是 | 不变 |
+
+本轮离线验收 **READY**；真实长病历运行的压缩后输入与耗时仍待用户复测。仅修改本工作区上述生产方法、对应测试和本记录，保持未暂存；未执行提交、push、PR、合并或连接中间机。HEAD 保持 `e4f02df0e`。

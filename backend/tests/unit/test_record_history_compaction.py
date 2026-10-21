@@ -5,6 +5,8 @@ import hashlib
 import json
 import math
 import unittest
+import uuid
+from unittest.mock import patch
 
 from app.services.material_blocks.skill_input import (
     FAST_INSTRUCTION, ORIGINAL_REREAD_INSTRUCTION, skill_report_prompt,
@@ -29,6 +31,34 @@ class RecordHistoryCompactionTests(unittest.TestCase):
                            content_hash=hashlib.sha256(text.encode()).hexdigest())
         return self.sent_tool(reader, 'patient_record_read_original', {'page_no':page_no})[1]
 
+    def short_originals(self, reader, *, page_no=1):
+        """Physical page read: short units with register()'s full receipt shape."""
+        call_id = str(uuid.UUID(int=page_no))
+        items = []
+        for n in range(18):
+            text = ('病程记录：患者诉症状减轻，继续观察用药与检查结果。' * 10)[:30 + n * 10]
+            start = n * 3
+            source = dict(source_ref=str(uuid.UUID(int=page_no * 100 + n)),
+                qa_run_id=self.context['qa_run_id'], general_run_id=self.context['general_run_id'],
+                tool_call_id=call_id, encounter_id=self.context['encounter_id'],
+                version_id=self.context['version_id'], parse_run_id=self.context['parse_run_id'],
+                upload_document_id=self.context['document_id'], page_no=page_no, unit_id=f'unit-{page_no}-{n}',
+                representation='full_text', start=start, end=start + len(text), excerpt=text,
+                quality={'page_grade':'needs_review'},
+                original_page_url=f'/api/v1/patient-records/versions/v/pages/{page_no}.png',
+                returned_to=self.context['user_id'], content_hash=hashlib.sha256(text.encode()).hexdigest(),
+                citation_eligible=True, returned=True, returned_at='2026-10-22T00:00:00+00:00',
+                next_location=[page_no, f'unit-{page_no}-{n+1}', 'full_text', 0, True])
+            self.sources[source['source_ref']] = source
+            items.append(dict(text=text, source=copy.deepcopy(source), coordinates=[10, 20, 300, 40],
+                structure_defect=None, quality='needs_review', table_header='', header_source=None,
+                table_rows=[], adjacent_units=dict(previous_unit_id=None, next_unit_id=f'unit-{page_no}-{n+1}'),
+                usage_restrictions=[], notice='请核对原页；表格结构存在风险时不推测错位格子的含义。'))
+        payload = dict(ok=True, status='complete', items=items, continuation=items[-1]['source']['source_ref'],
+            **{k:self.context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')})
+        reader.returned('patient_record_read_original', payload)
+        return dict(role='tool', tool_call_id=call_id, content=encoded(payload))
+
     def pressure(self, reader, messages, *, share=.70, ratio=None):
         budget = reader.loop_budget
         budget.last_request = request_growth(None, budget.payload(messages, [], {}))[1]
@@ -40,7 +70,7 @@ class RecordHistoryCompactionTests(unittest.TestCase):
         return before
 
     def receipt(self, message):
-        return json.loads(message['content'])['items'][0]['previously_delivered_original']
+        return json.loads(message['content'])['refs'][0]
 
     def test_below_65_percent_leaves_messages_and_delivery_unchanged(self):
         reader = self.make()
@@ -54,7 +84,7 @@ class RecordHistoryCompactionTests(unittest.TestCase):
         self.assertEqual(reader.sent_hashes, hashes)
         self.assertFalse(any(s.get('step') == 'record_context_compaction' for s in reader.steps))
 
-    def test_at_65_percent_replaces_full_original_with_complete_receipt(self):
+    def test_at_65_percent_replaces_full_original_with_one_message_receipt(self):
         reader = self.make()
         messages = [self.original(reader)]
         reader.input_sent(messages)
@@ -62,14 +92,13 @@ class RecordHistoryCompactionTests(unittest.TestCase):
         reader.loop_budget.max_input = before / .65  # Exercise the boundary itself.
         text = self.source['excerpt']
         reader.compact_history(messages, [], {})
-        item = json.loads(messages[0]['content'])['items'][0]
-        self.assertNotIn('text', item)
-        self.assertNotIn('excerpt', item['source'])
+        reduced = json.loads(messages[0]['content'])
+        self.assertEqual(set(reduced), {'ok', 'compacted', 'notice', 'refs'})
+        self.assertTrue(reduced['ok'])
+        self.assertEqual(reduced['compacted'], 'previously_delivered_original')
         receipt = self.receipt(messages[0])
         self.assertEqual(receipt, dict(source_ref='record', start=0, end=len(text),
-            page_no=1, unit_id='unit', chars=len(text),
-            text_hash=hashlib.sha256(text.encode()).hexdigest(),
-            notice='此前已交付完整原文，需要原文措辞时按 source_ref 补读，不可凭记忆写原文'))
+            page_no=1, unit_id='unit'))
         self.assertNotIn(text[:400], messages[0]['content'])
         self.assertLess(estimate_tokens(reader.loop_budget.payload(messages, [], {})), before)
 
@@ -81,6 +110,112 @@ class RecordHistoryCompactionTests(unittest.TestCase):
         reader.compact_history(messages, [], {}, force=True)
         self.assertEqual(messages, before)
         self.assertEqual(reader.delivery.ranges, {})
+
+    def test_real_short_units_shrink_below_40_percent_with_exact_refs_and_one_notice(self):
+        reader = self.make()
+        message = self.short_originals(reader)
+        original = json.loads(message['content'])
+        original_size = len(message['content'])
+        expected_refs = [{k:item['source'][k] for k in ('source_ref', 'page_no', 'unit_id', 'start', 'end')}
+                         for item in original['items']]
+        self.assertTrue(all(30 <= len(item['text']) <= 200 for item in original['items']))
+        messages = [message]
+        reader.input_sent(messages)
+        ranges, sources = copy.deepcopy(reader.delivery.ranges), copy.deepcopy(self.sources)
+        self.pressure(reader, messages)
+        reader.compact_history(messages, [], {})
+        reduced = json.loads(message['content'])
+        self.assertLess(len(message['content']), original_size * .40)
+        self.assertEqual(reduced['refs'], expected_refs)
+        self.assertEqual(len(reduced['refs']), 18)
+        self.assertEqual(set(reduced), {'ok', 'compacted', 'notice', 'refs', 'continuation'})
+        self.assertEqual(reduced['continuation'], original['continuation'])
+        self.assertEqual(message['content'].count('"notice"'), 1)
+        for key in ('text', 'excerpt', 'content', 'text_hash', 'content_hash', 'coordinates',
+                    'quality', 'structure_defect', 'qa_run_id'):
+            self.assertNotIn('"' + key + '"', message['content'])
+        self.assertIn(hashlib.sha256(encoded(reduced).encode()).hexdigest(), reader.sent_hashes)
+        once, steps = copy.deepcopy(messages), copy.deepcopy(reader.steps)
+        # Even if the callback is invoked again, no new evidence is activated.
+        with patch.object(reader.delivery, 'receive', side_effect=AssertionError('reactivation')):
+            reader.input_sent(messages)
+        reader.compact_history(messages, [], {}, force=True)
+        self.assertEqual(messages, once)
+        self.assertEqual(reader.steps, steps)
+        self.assertEqual(reader.delivery.ranges, ranges)
+        self.assertEqual(self.sources, sources)
+
+    def test_unsent_real_short_units_are_not_compacted(self):
+        reader = self.make()
+        messages = [self.short_originals(reader)]
+        self.pressure(reader, messages)
+        before = copy.deepcopy(messages)
+        reader.compact_history(messages, [], {}, force=True)
+        self.assertEqual(messages, before)
+        self.assertEqual(reader.delivery.ranges, {})
+        self.assertFalse(reader.sent_hashes)
+
+    def test_messages_that_would_grow_stay_intact_even_when_other_messages_shrink(self):
+        reader = self.make()
+        source = dict(source_ref='tiny', page_no=1, start=0, end=1)
+        reader.materials = [dict(block_id='record.diagnoses', coverage={}, items=[],
+            originals=[dict(source=source, text='短')])]
+        messages = [self.short_originals(reader), reader.message()]
+        payloads = [dict(items=[dict(source=source, text='短')]), dict(source=source, content='短')]
+        for n, payload in enumerate(payloads):
+            reader.returned('patient_record_read_original', payload)
+            messages.append(dict(role='tool', content=encoded(payload), tool_call_id=f'tiny-{n}'))
+        reader.input_sent(messages)
+        unchanged = copy.deepcopy(messages[1:])
+        self.pressure(reader, messages)
+        reader.compact_history(messages, [], {})
+        self.assertEqual(json.loads(messages[0]['content'])['compacted'], 'previously_delivered_original')
+        self.assertEqual(messages[1:4], unchanged)
+
+    def test_equal_length_message_is_not_replaced(self):
+        reader = self.make()
+        payload = dict(source_kind='record')
+        receipt = dict(ok=True, compacted='previously_delivered_original',
+            notice='此前已交付原文，需要原文措辞时按 source_ref 补读。', refs=[])
+        payload['padding'] = ''
+        payload['padding'] = '填' * (len(encoded(receipt)) - len(encoded(payload)))
+        message = dict(role='tool', content=encoded(payload))
+        self.assertEqual(len(message['content']), len(encoded(receipt)))
+        reader.returned('read_skill_kb_section', payload)
+        messages = [self.short_originals(reader), message]
+        reader.input_sent(messages)
+        unchanged = copy.deepcopy(message)
+        self.pressure(reader, messages)
+        reader.compact_history(messages, [], {})
+        self.assertEqual(message, unchanged)
+        self.assertIn('refs', json.loads(messages[0]['content']))
+
+    def test_record_source_kind_compacts_reference_tool_without_page_or_unit(self):
+        reader = self.make()
+        source = dict(source_ref='snapshot', page_no=None, start=2, end=1002, content='快照原文。' * 200)
+        payload = dict(source_kind='record', results=[source])
+        reader.returned('read_record_reference', payload)
+        messages = [dict(role='tool', content=encoded(payload))]
+        reader.input_sent(messages)
+        self.pressure(reader, messages)
+        reader.compact_history(messages, [], {})
+        self.assertEqual(self.receipt(messages[0]), dict(source_ref='snapshot', page_no=None, start=2, end=1002))
+
+    def test_multiple_real_page_reads_cross_pressure_threshold_and_write_back(self):
+        reader = self.make()
+        messages = [self.short_originals(reader, page_no=page) for page in range(1, 5)]
+        reader.input_sent(messages)
+        ranges = copy.deepcopy(reader.delivery.ranges)
+        before = self.pressure(reader, messages)
+        self.assertGreaterEqual(before, reader.loop_budget.max_input * .65)
+        reader.compact_history(messages, [], {})
+        after = estimate_tokens(reader.loop_budget.payload(messages, [], {}))
+        self.assertLess(after, before * .40)
+        self.assertTrue(all(len(json.loads(message['content'])['refs']) == 18 for message in messages[:4]))
+        step = next(step for step in reader.steps if step['step'] == 'record_context_compaction')
+        self.assertEqual((step['messages'], step['input_tokens_before'], step['input_tokens_after']), (4, before, after))
+        reader.input_sent(messages)
+        self.assertEqual(reader.delivery.ranges, ranges)
 
     def test_prepared_user_material_becomes_receipt_without_changing_host_material(self):
         record_fixtures.RecordSkillInputTests.add_rows(self, 'diagnosis', 1)
@@ -124,7 +259,7 @@ class RecordHistoryCompactionTests(unittest.TestCase):
         self.assertEqual(self.receipt(first)['source_ref'], 'record')
         self.assertEqual(self.receipt(second)['source_ref'], 'record')
         self.assertEqual(latest, latest_before)
-        self.assertEqual(sum('text' in json.loads(m['content'])['items'][0]
+        self.assertEqual(sum(bool(json.loads(m['content']).get('items'))
                              for m in messages if m['role'] == 'tool'), 1)
 
     def test_identical_reread_payload_with_new_call_id_is_not_yet_delivered(self):
@@ -212,7 +347,7 @@ class RecordHistoryCompactionTests(unittest.TestCase):
                     reader.compact_history(messages, [], {})
                     reduced = json.loads(message['content'])
                     self.assertNotIn(key, reduced['items'][0])
-                    receipt = self.receipt(message)
+                    receipt = reduced['items'][0]['previously_delivered_original']
                     self.assertEqual((receipt['start'], receipt['end'], receipt['chars']), (0, 3, 3))
                     self.assertNotIn('unit_id', receipt)
                     self.assertEqual(reduced['snippet'], payload['snippet'][:160])
