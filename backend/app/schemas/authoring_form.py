@@ -167,6 +167,8 @@ class PrepareAuthoringFormRequest(BaseModel):
     retry_checks: bool = False
     scope_overrides: dict[str, CheckScopeOverride] | None = None
     no_concern_reference_check_ids: list[str] | None = Field(default=None, max_length=100)
+    # An empty selection removes the optional requirement for that check.
+    no_concern_requires_tools: dict[str, list[Literal['check_drug_interactions', 'read_drug_label']]] | None = None
 
 
 class GenerateAuthoringFormRequest(BaseModel):

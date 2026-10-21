@@ -631,6 +631,9 @@ def persisted_deliveries(child):
 
 
 ITEM_REASONS = {
+    'reference_tool_not_called': '本项要求的参考资料工具未调用，未能核对',
+    'reference_tool_unverified': '参考资料未能核对',
+    'reference_tool_basis_missing': '本项缺少所需参考资料工具回执的引用',
     'rule_inconsistent': '独立复核发现结论与技能规则或所引原文矛盾，需按规则重判或改判需人工。',
     'object_original_not_for_object': '所引病历原文未定位到本药品对象，需人工核实。',
     'object_original_basis_missing':'缺少本项病历对象原文依据',
@@ -648,11 +651,56 @@ ITEM_REASONS = {
 }
 
 
+REFERENCE_TOOL_GAPS = frozenset({'reference_tool_not_called', 'reference_tool_unverified', 'reference_tool_basis_missing'})
+
+
+def reference_tool_gaps(item, check, basis):
+    if item.get('proposed_conclusion_code', item['conclusion_code']) != 'no_concern':
+        return []
+    gaps = []
+    for tool in check.get('no_concern_requires_tools', []):
+        state = item.get('host_reference_checks', {}).get(tool)
+        # Before finalization the run-local observations have not been attached yet.
+        if state is None:
+            continue
+        if not state['called']:
+            gaps.append('reference_tool_not_called')
+        elif state['unverified']:
+            gaps.append('reference_tool_unverified')
+        if not any(b.get('channel') == tool for b in basis):
+            gaps.append('reference_tool_basis_missing')
+    return list(dict.fromkeys(gaps))
+
+
+def reference_review_reason(gap, item):
+    if gap != 'reference_tool_unverified':
+        return ITEM_REASONS[gap]
+    from app.services.ddi_library import STATUS_NOTES
+    labels = {'ddi_package_not_installed': '相互作用库不可用',
+        'ddi_package_unavailable': '相互作用库不可用', 'ddi_package_hash_mismatch': '相互作用库哈希不符',
+        'label_package_unavailable': '说明书库不可用', 'label_package_hash_mismatch': '说明书库哈希不符',
+        'no_drug_label': '未找到说明书', 'section_heading_missing': '未找到说明书章节'}
+    details = []
+    for state in item.get('host_reference_checks', {}).values():
+        for entry in state['unverified']:
+            if 'a' in entry:
+                text = f"{entry['a']}+{entry['b']}：" + STATUS_NOTES.get(entry['status'], entry.get('note') or '未能核对')
+            else:
+                text = (entry.get('name') or '参考资料') + '：' + '、'.join(
+                    labels.get(r, '资料未能核对（'+r+'）') for r in entry.get('reason_codes', []))
+            if text not in details:
+                details.append(text)
+    return ITEM_REASONS[gap] + '：' + '；'.join(details[:10]) + (f'；等 {len(details)-10} 对' if len(details) > 10 else '')
+
+
 def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=()):
     """The sole explicit-item floor. No judgement words or report-wide matching."""
     from copy import deepcopy
     from app.services.check_items_contract import ROLES, LABELS
     item = deepcopy(draft)
+    if item.get('host_reference_checks') and item.get('proposed_conclusion_code') == 'no_concern':
+        item['conclusion_code'] = item['proposed_conclusion_code']
+        item['conclusion'] = item['proposed_conclusion']
     code = item['conclusion_code']
     required = (check['no_concern_basis_roles'] if code == 'no_concern' and 'no_concern_basis_roles' in check else
                 check['scope_basis_roles'] if code in ('not_applicable','out_of_scope') else
@@ -666,6 +714,7 @@ def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=(
     roles = (*ROLES, 'local_rule_original') if local_policy else ROLES
     statuses = {}
     gaps = list(extra_gaps)
+    gaps.extend(reference_tool_gaps(item, check, basis))
     if not item['reason'].startswith('【'+LABELS[code]+'】'):
         gaps.append('conclusion_reason_inconsistent')
     for role in roles:
@@ -697,14 +746,16 @@ def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=(
                  code == 'not_checked' and 'conclusion_reason_inconsistent' in gaps):
         item.update(proposed_conclusion_code=code, proposed_conclusion=item['conclusion'],
             conclusion_code='manual_required', conclusion='需人工核查：'+item['conclusion'])
+    review_reasons = [reference_review_reason(g, item) if g in REFERENCE_TOOL_GAPS
+        else ITEM_REASONS.get(g, REASONS.get(g, g)) for g in gaps]
     item.update(basis=deepcopy(basis), basis_status=statuses, gap_reasons=gaps,
         rejected_citations=deepcopy(list(rejected)), unverified_mentions=deepcopy(list(literal_gaps)),
         evidence_floor_verdict='需人工' if gaps else '已核对依据', origin='model',
-        clinical_review_status='pending_pharmacist_review',review_reasons=[ITEM_REASONS.get(g,REASONS.get(g,g)) for g in gaps])
+        clinical_review_status='pending_pharmacist_review',review_reasons=list(review_reasons))
     finding = dict(object_id=item['object_id'], check_id=item['check_id'], conclusion=item['conclusion'],
         reason=item['reason'], verdict=item['evidence_floor_verdict'],
         require='source_text' if 'reference_original' in required or alternatives else 'record', require_roles=list(required),
-        basis=deepcopy(basis), gap_reasons=gaps, review_reasons=[ITEM_REASONS.get(g,REASONS.get(g,g)) for g in gaps],
+        basis=deepcopy(basis), gap_reasons=gaps, review_reasons=list(review_reasons),
         rejected_citations=deepcopy(list(rejected)))
     if local_policy:
         finding['basis_policy'] = dict(all_of=list(required), any_of=alternatives)

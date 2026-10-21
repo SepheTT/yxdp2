@@ -44,6 +44,22 @@ class FormAssemblerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.table_candidate([])
 
+    def test_organizer_and_schema_preserve_required_reference_tools(self):
+        from app.schemas.general_authoring import TableChecksOrganizeOutput, OrganizedTableCheck
+        model = MagicMock()
+        raw = dict(label='核对', instruction='核对相互作用', source_quote='核对相互作用',
+            no_concern_requires_tools=['check_drug_interactions'])
+        output = TableChecksOrganizeOutput(turn_type='checks', checks=[raw]).model_dump()
+        model.call_structured_exact.return_value = (output, {})
+        with patch.object(sessions, '_assert_route_stable', return_value=SimpleNamespace()):
+            checks = sessions.organize_checks(None, dict(session_id='gas_quote'), raw='核对相互作用', user_id='u', llm_client=model)
+        self.assertEqual(checks[0]['no_concern_requires_tools'], ['check_drug_interactions'])
+        self.assertEqual(OrganizedTableCheck.model_validate(raw).model_dump()['no_concern_requires_tools'], ['check_drug_interactions'])
+        context = model.call_structured_exact.call_args.kwargs['context']
+        self.assertIn('no_concern_requires_tools', context['instruction'])
+        spec = self.table_candidate(checks)['skill_spec']
+        self.assertEqual(spec['output_schema']['result_contract']['checks'][0]['no_concern_requires_tools'], ['check_drug_interactions'])
+
     def test_checker_only_when_explicitly_enabled(self):
         checks = [dict(c, scope_text='每组', scope_mode='group', tools=[]) for c in self.TABLE_CHECKS]
         with patch.dict('os.environ', {'CHECK_RUNNER_AUTHORING': '1'}):
