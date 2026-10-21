@@ -102,6 +102,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const active = uploadingInput || running || detail?.status === "running" || detail?.status === "queued";
   const current = useRef({ obsolete, disabled, form }); current.current = { obsolete, disabled, form };
   const runEpoch = useRef(0);
+  const inputText = useRef<HTMLTextAreaElement>(null);
   const hasRun = useRef(false);
   const seenRun = useRef<string | null>(null);
   const record = useRef(recordPreview); record.current = recordPreview;
@@ -112,7 +113,8 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   // A trial with nothing to read only asks for material; its "success" must not become the publish evidence.
   const startTrial = () => {
     if (form.processing !== "encounter" && form.processing !== "document" && !input.trim() && !inputFile) {
-      setError("还没有试跑材料：请填写本次输入文字，或选择、上传输入文件后再试跑。"); return;
+      // The alert sits above this field; focusing it brings both into view from the buttons below.
+      setError("还没有试跑材料：请填写本次输入文字，或选择、上传输入文件后再试跑。"); inputText.current?.focus(); return;
     }
     hasRun.current = true; setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
   };
@@ -182,7 +184,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
         {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onChange={value => changeInput(() => setEncounter(value))} />}
         <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
-          <Textarea value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
+          <Textarea ref={inputText} value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
         {form.processing !== "encounter" && form.processing !== "document" && <label className="block space-y-2 text-sm">输入样例文件
           <select aria-label="输入样例文件" className="h-10 w-full min-w-0 rounded-md border bg-background px-3" value={inputFile}
             disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInputFile(event.target.value))}>
