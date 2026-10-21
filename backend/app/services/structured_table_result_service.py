@@ -167,6 +167,7 @@ class TableRowAccumulator:
         self.item_rows, self.item_findings, self.item_digests = {}, {}, {}
         self.item_rejections = []
         self.reference_tools_called = set()
+        self.reference_tools_hit = set()
         self.reference_tools_unverified = {}
         self.item_correction_pending = set()
         # Bound by the runtime for item ledgers: one fresh-context consistency review.
@@ -221,16 +222,21 @@ class TableRowAccumulator:
                                 if m.get('role') == 'tool')
 
     def returned(self, name, payload, args=None):
-        from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS, DRUG_INTERACTION_TOOL
+        from app.services.tool_runtime.reference_data_tools import (
+            REFERENCE_DATA_TOOLS, DRUG_INTERACTION_TOOL, REFERENCE_PACKAGE_UNAVAILABLE)
         if self.item_contract is not None and name in REFERENCE_DATA_TOOLS:
             self.reference_tools_called.add(name)
             unverified = self.reference_tools_unverified.setdefault(name, [])
+            # A reference library only adds evidence. Only an unusable library blocks a
+            # no-concern item; a drug the library does not cover is left to the skill rules.
             if name == DRUG_INTERACTION_TOOL:
                 unverified.extend({k: deepcopy(pair.get(k)) for k in ('a', 'b', 'status', 'note')}
-                    for pair in payload.get('results', [])
-                    if pair.get('status') not in ('hit', 'not_listed', 'same_ingredient'))
-            if payload.get('reason_codes') and (name == DRUG_INTERACTION_TOOL or not payload.get('results')):
-                unverified.append(dict(reason_codes=deepcopy(payload['reason_codes']),
+                    for pair in payload.get('results', []) if pair.get('status') == 'db_unavailable')
+                if any(pair.get('status') == 'hit' for pair in payload.get('results', [])):
+                    self.reference_tools_hit.add(name)
+            codes = [c for c in payload.get('reason_codes') or [] if c in REFERENCE_PACKAGE_UNAVAILABLE]
+            if codes:
+                unverified.append(dict(reason_codes=codes,
                     **(dict(name=(args or {}).get('name')) if name != DRUG_INTERACTION_TOOL else {})))
         if self.item_contract is not None and self.item_contract['object_collection'] == 'table_objects':
             self.item_input.delivery.returned(name, payload)
@@ -901,7 +907,8 @@ class TableRowAccumulator:
         authorize_saved_sources(self)
         qualify_no_concern_reference_checks(self.item_snapshot, self.item_rows, self.item_findings,
             reference_tools_called=self.reference_tools_called,
-            reference_tools_unverified=self.reference_tools_unverified)
+            reference_tools_unverified=self.reference_tools_unverified,
+            reference_tools_hit=self.reference_tools_hit)
         if not reason:
             try:
                 ack = json.loads(output)
