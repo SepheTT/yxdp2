@@ -94,6 +94,20 @@ class FormCompilePGTests(unittest.TestCase):
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s', (result['skill_id'],)).fetchone()['n'], 1)
 
+    def test_reference_tool_selection_survives_prepare_edit_generate_and_save(self):
+        draft = self.create('table')
+        prepared = self.prepare(draft, no_concern_requires_tools={'check_1': ['check_drug_interactions', 'check_drug_interactions']})
+        self.assertEqual(prepared['checks'][0]['no_concern_requires_tools'], ['check_drug_interactions'])
+        prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])
+        self.assertEqual(prepared['checks'][0]['no_concern_requires_tools'], ['check_drug_interactions'])
+        prepared = self.prepare(draft, no_concern_requires_tools={'check_1': []})
+        self.assertNotIn('no_concern_requires_tools', prepared['checks'][0])
+        prepared = self.prepare(draft, no_concern_requires_tools={'check_1': ['read_drug_label']})
+        self.assertFalse(prepared['issues'], prepared)
+        result = self.generate(draft, prepared)
+        contract = json.loads(self.row(result)['output_schema_json'])['result_contract']
+        self.assertEqual(contract['checks'][0]['no_concern_requires_tools'], ['read_drug_label'])
+
     def test_table_contract_and_publish_materializes_existing_batch_owner(self):
         draft = self.create('table')
         prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])

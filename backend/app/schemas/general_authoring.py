@@ -12,6 +12,11 @@ from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS, valid
 from app.services.per_check_packet_contract import PacketCheckFields, PacketExecution, LocalRule, ObjectScope, CHECK_FIELDS
 from app.services.check_runner.contract import CheckDeclaration as RunnerCheckDeclaration, ScopeDeclaration, CheckRunnerMarker
 
+from app.services.check_items_contract import normalize_required_reference_tools
+
+RequiredReferenceTools = Annotated[list[Literal['check_drug_interactions', 'read_drug_label']],
+    Field(min_length=1), AfterValidator(normalize_required_reference_tools)]
+
 AuthoringMessage = Annotated[str, AfterValidator(validate_authoring_message), Field(max_length=AUTHORING_MAX_MESSAGE_CHARS)]
 
 
@@ -59,12 +64,13 @@ class OrganizedTableCheck(PacketCheckFields):
     scope_text: str = Field(default='每组', min_length=1)
     scope_mode: Literal['each', 'group'] = 'group'
     tools: list[str] = Field(default_factory=list)
+    no_concern_requires_tools: RequiredReferenceTools | None = None
     no_concern_basis_roles: list[Literal['object_original','reference_original']] = Field(default_factory=lambda: ['object_original'])
 
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
-        for key in (*CHECK_FIELDS, 'scope_text', 'scope_mode', 'tools'):
+        for key in (*CHECK_FIELDS, 'no_concern_requires_tools', 'scope_text', 'scope_mode', 'tools'):
             if value.get(key) is None or (key in ('scope_text', 'scope_mode', 'tools') and key not in self.model_fields_set):
                 value.pop(key, None)
         return value
@@ -85,13 +91,14 @@ class TableCheckOrganizeItem(BaseModel):
     scope_text: str = Field(default='每组', min_length=1)
     scope_mode: Literal['each', 'group'] = 'group'
     tools: list[str] = Field(default_factory=list)
+    no_concern_requires_tools: RequiredReferenceTools | None = None
     no_concern_basis_roles: list[Literal['object_original','reference_original']] = Field(default_factory=lambda: ['object_original'])
 
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
-        for key in ('scope_text', 'scope_mode', 'tools'):
-            if key not in self.model_fields_set:
+        for key in ('scope_text', 'scope_mode', 'tools', 'no_concern_requires_tools'):
+            if key not in self.model_fields_set or value.get(key) is None:
                 value.pop(key, None)
         return value
 
@@ -118,12 +125,13 @@ class CheckDeclaration(PacketCheckFields):
     source_quote: str | None = None
     assessed_basis_roles: list[Literal['object_original','reference_original']]
     scope_basis_roles: list[Literal['object_original','reference_original']]
+    no_concern_requires_tools: RequiredReferenceTools | None = None
     no_concern_basis_roles: list[Literal['object_original','reference_original']] | None = None
 
     @model_serializer(mode='wrap')
     def serialize(self,handler):
         value=handler(self)
-        for key in ('source_quote','no_concern_basis_roles', *CHECK_FIELDS):
+        for key in ('source_quote','no_concern_basis_roles', 'no_concern_requires_tools', *CHECK_FIELDS):
             if value.get(key) is None: value.pop(key,None)
         return value
 

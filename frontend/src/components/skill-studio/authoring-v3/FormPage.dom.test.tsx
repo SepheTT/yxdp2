@@ -430,6 +430,28 @@ test("table checklist uses server quotes, per-item basis setting and resets conf
   assert.equal(screen.getByRole("checkbox", { name: "重复用药未见问题须引资料" }).getAttribute("data-state"), "checked");
   edit("checks", "新的原文"); assert.equal(screen.queryByText("1. 重复用药"), null);
 });
+test("reference tool checklist selections are sent by check id and clear confirmation", async () => {
+  stored = draft({ ...emptyForm, processing: "table", checks: "核对重复用药" }); await mount(true);
+  await click("整理检查项");
+  fireEvent.click(screen.getByRole("checkbox", { name: "我已核对检查项" })); await settle();
+  fireEvent.click(screen.getByRole("checkbox", { name: "重复用药未见问题需先查过相互作用库" })); await settle();
+  assert.deepEqual(calls.filter(call => call.name === "prepare").at(-1)!.args[1], {
+    expected_revision: 0, no_concern_requires_tools: { duplicate: ["check_drug_interactions"] },
+  });
+  assert.equal(screen.getByRole("checkbox", { name: "我已核对检查项" }).getAttribute("data-state"), "unchecked");
+});
+test("reference tool multi-select preserves other selections and supports clearing", () => {
+  const prepared: AuthoringFormPrepared = { source_revision: 0, checks_status: "organized", issues: [], checks: [{
+    check_id: "c", label: "检查", instruction: "核对", source_quote: "核对", no_concern_requires_tools: ["check_drug_interactions"],
+  }] };
+  const requests: any[] = [];
+  render(<ChecksReview prepared={prepared} raw="核对" table busy={false} disabled={false} reviewed
+    onReview={() => {}} onPrepare={request => requests.push(request)} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "检查未见问题需先查过说明书库" }));
+  assert.deepEqual(requests.at(-1), { no_concern_requires_tools: { c: ["check_drug_interactions", "read_drug_label"] } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "检查未见问题需先查过相互作用库" }));
+  assert.deepEqual(requests.at(-1), { no_concern_requires_tools: { c: [] } });
+});
 test("organizing failure keeps raw text; table cannot confirm a fabricated list", async () => {
   stored = draft({ ...emptyForm, processing: "table", checks: "原文" }); prepareResult = { source_revision: 0, checks_status: "failed", checks: [], issues: [] };
   await mount(true); await click("整理检查项");

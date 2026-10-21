@@ -58,6 +58,35 @@ class TableItems(unittest.TestCase):
         return submit_result(dict(status='success',output='{"complete":true}'),version=self.version,
             original_input={'input':'host'},run_id='run',item_accumulator=self.acc,item_stop_reason=reason)
 
+    def test_missing_reference_library_qualifies_table_and_batch_counts(self):
+        from app.services.tool_runtime.reference_data_tools import interactions
+        from app.services.runtime_limits import table_completion
+        from app.services.check_items_contract import bind_table_input
+        check = self.version['output_schema']['result_contract']['checks'][0]
+        check['no_concern_requires_tools'] = ['check_drug_interactions']
+        self.acc = TableRowAccumulator(run_id='run', item_contract=declaration(self.version))
+        message = bind_table_input(self.acc, self.obj, conn=None, user_id='actor', budget=self.budget,
+            steps=self.steps, version_id='sv', revalidate=lambda: self.obj)
+        self.registry = self.acc.registry
+        self.refs = list(self.registry.delivery_windows)
+        self.budget.input_sent([message])
+        with patch.dict(os.environ, {'CHECK_RUNNER_DDI_PACKAGE': ''}):
+            payload = interactions(dict(drugs=['泮托拉唑', '利匹韦林']), self.registry)
+        self.acc.returned('check_drug_interactions', payload)
+        self.append([self.row(), self.row('c1'), self.row('c2')])
+        sealed = self.finish()
+        report = sealed['output_object']
+        validate_saved(report)
+        self.assertEqual(report['overall_verdict'], '需人工')
+        self.assertEqual(report['completion']['counts']['manual_required'], 1)
+        self.assertEqual(report['completion']['resolved_pairs'], 2)
+        summary = table_completion(dict(items=[dict(result=dict(check_items_report=report))]), {})
+        self.assertEqual((summary['expected'], summary['submitted'], summary['resolved']), (3, 3, 2))
+        self.assertEqual([i['status'] for i in summary['items']], ['manual_required', 'done', 'done'])
+        value = table.extract_child_result(self.obj, '', dict(run_id='run', status='success',
+            check_items_report=report, evidence_floor=sealed['trace']['evidence_floor']), table.DEFAULT_RESULT_FORMAT)
+        self.assertEqual(value['verdict'], '需人工')
+
     def test_enum_no_concern_and_scope_object_only_issue_needs_reference(self):
         self.append([self.row(),self.row('c1','not_applicable'),self.row('c2','issue')])
         report=self.finish()['output_object'];items=report['items']
