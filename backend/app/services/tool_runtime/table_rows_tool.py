@@ -50,12 +50,14 @@ def builder(item_contract=None, *, section=False):
                 'reason须以对应中文标签开头；仅correction_rows可纠正一次。'
                 'remaining_pairs=0且无待纠正项时自动结束。')
             properties['rows']['items']['properties']['basis']['description'] = (
-                '对象用cell_ref（列名、c编号或{row,column}），平台回填全文核对；仍可source_ref+quote。'
-                '资料用返回的短source_ref+逐字quote。issue须规范原文；no_concern按no_concern_basis_roles；不适用/范围外只需对象原文。')
+                '有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。'
+                '资料原文仍用返回编号+逐字quote。issue须规范原文；no_concern按no_concern_basis_roles；不适用/范围外只需对象原文。')
     if item_contract is not None and item_contract.get('local_rules'):
         properties['rows']['items']['properties']['basis']['description'] = (
-            '有cell_refs时对象可用cell_ref，否则source_ref+quote；columns和单对象object_id可省略。issue须规范或本项关联规则原文。'
-            'no_concern按原角色要求，只有该项no_concern_allows_local_rule=true才可用本院规则替代规范。'
+            ('有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。资料原文仍用返回编号+逐字quote。'
+             'columns和单对象object_id可省略。issue须规范或本项关联规则原文。' if item_contract['object_collection'] == 'table_objects' else
+             '有cell_refs时对象可用cell_ref，否则source_ref+quote；columns和单对象object_id可省略。issue须规范或本项关联规则原文。')
+            + 'no_concern按原角色要求，只有该项no_concern_allows_local_rule=true才可用本院规则替代规范。'
             '规则编号复制首轮local_rule_originals的source_ref，quote逐字复制实际交付原文；规则不传page_no，不能证明患者事实。'
             '不适用/范围外按原scope_basis_roles。reason中的引用不能替代basis。')
     def build(run_ctx, dispatch_ctx):

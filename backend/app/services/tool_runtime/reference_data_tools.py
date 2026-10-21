@@ -50,6 +50,11 @@ SCHEMAS = {
 }
 
 
+# The library itself could not be read; per-drug coverage gaps are not listed here.
+REFERENCE_PACKAGE_UNAVAILABLE = frozenset({'ddi_package_not_installed', 'ddi_package_unavailable', 'ddi_package_hash_mismatch',
+    'label_package_unavailable', 'label_package_hash_mismatch'})
+
+
 def _mint(registry, *, document_id, document_name, chunk_id, text, channel):
     receipt = registry.mint(document_id=document_id, document_name=document_name, usage='citation',
         runtime_owner='tool_runtime', locator_kind='chunk', chunk_id=chunk_id, excerpt=text,

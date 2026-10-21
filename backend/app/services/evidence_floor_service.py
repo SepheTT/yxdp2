@@ -663,11 +663,11 @@ def reference_tool_gaps(item, check, basis):
         # Before finalization the run-local observations have not been attached yet.
         if state is None:
             continue
-        if not state['called']:
-            gaps.append('reference_tool_not_called')
-        elif state['unverified']:
+        # Enhancement only: an unusable library blocks; an uncalled tool (e.g. one drug,
+        # no pair) or uncovered drug keeps the original judgement; a found interaction must be cited.
+        if state['unverified']:
             gaps.append('reference_tool_unverified')
-        if not any(b.get('channel') == tool for b in basis):
+        if state.get('hit') and not any(b.get('channel') == tool for b in basis):
             gaps.append('reference_tool_basis_missing')
     return list(dict.fromkeys(gaps))
 

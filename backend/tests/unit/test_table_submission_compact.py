@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from app.services.table_submission_codec import source_refs, expand_submission
-from app.services.check_items_contract import COLUMNS, digest
+from app.services.table_submission_codec import source_refs, expand_submission, cell_locators
+from app.services.check_items_contract import COLUMNS, digest, item_prompt
 from app.services.tool_runtime.table_rows_tool import builder
 from app.services import per_check_packet_service as packets
 from tests.unit import test_table_check_items as fixtures
@@ -50,9 +50,110 @@ class CompactTableTests(unittest.TestCase):
 
     def test_unknown_ambiguous_or_conflicting_cell_is_rejected(self):
         for claim in (dict(cell_ref='不存在'), dict(cell_ref='药品'), dict(cell_ref='c1', quote='篡改'),
-                      dict(cell_ref='c1', source_ref='foreign')):
-            self.assertFalse(self.fx.acc.append(self.compact([claim]))['ok'])
-            self.assertEqual(len(self.fx.acc.item_rows), 0)
+                      dict(cell_ref='c1', source_ref='foreign'), dict(cell_ref='c1', page_no=1),
+                      dict(cell_ref=None), dict(cell_ref={'row': 2}), dict(cell_ref='c999')):
+            with self.subTest(claim=claim):
+                self.fx.setUp()
+                rows = [self.fx.row(basis=[deepcopy(claim), dict(cell_ref='c2')]),
+                        self.fx.row('c1', basis=[dict(cell_ref='c3')]), self.fx.row('c2')]
+                original_rows = deepcopy(rows)
+                receipt = self.fx.append(rows)
+                self.assertTrue(receipt['ok'])
+                self.assertEqual(receipt['saved_rows'], 3)
+                self.assertEqual(len(receipt['accepted_pairs']), 3)
+                self.assertEqual(receipt['rejected_rows'], [])
+                self.assertEqual(rows, original_rows)
+                item = self.fx.acc.item_rows['one', 'c0']
+                self.assertEqual(item['conclusion_code'], 'manual_required')
+                self.assertEqual(item['gap_reasons'], ['citation_rejected'])
+                self.assertEqual([b['quote'] for b in item['basis']], ['10mg'])
+                self.assertEqual(item['rejected_citations'], [dict(
+                    index=0, code='invalid_basis_claim', claim=claim, role=None)])
+                corrections = receipt['correction_rows']
+                self.assertEqual([c['check_id'] for c in corrections], ['c0'])
+                self.assertEqual(corrections[0]['gaps'][0]['rejected_citations'][0]['claim'], claim)
+                report = self.fx.finish()['output_object']
+                self.assertEqual([i['conclusion_code'] for i in report['items']],
+                                 ['manual_required', 'no_concern', 'no_concern'])
+                self.assertEqual(report['completion']['resolved_pairs'], 2)
+
+    def test_bad_cell_without_other_basis_uses_existing_floor_and_correction(self):
+        receipt = self.fx.append([self.fx.row(basis=[dict(cell_ref='c999')]), self.fx.row('c1')])
+        self.assertTrue(receipt['ok'])
+        item = self.fx.acc.item_rows['one', 'c0']
+        self.assertEqual(item['basis'], [])
+        self.assertEqual(set(item['gap_reasons']), {'object_original_basis_missing', 'citation_rejected'})
+        correction = self.fx.append([self.fx.row(basis=[dict(cell_ref='c1')])])
+        self.assertTrue(correction['ok'])
+        self.assertEqual(correction['saved_rows'], 2)
+        self.assertEqual(correction['correction_rows'], [])
+        item = self.fx.acc.item_rows['one', 'c0']
+        self.assertEqual(item['conclusion_code'], 'no_concern')
+        self.assertEqual(item['rejected_citations'], [])
+        self.assertEqual(item['submission_correction']['attempts'], 1)
+        self.assertEqual(self.fx.acc.item_rows['one', 'c1']['conclusion_code'], 'no_concern')
+
+    def test_unavailable_or_ambiguous_original_only_rejects_that_basis(self):
+        for kind in ('missing', 'duplicate', 'empty_cell'):
+            with self.subTest(kind=kind):
+                obj = fixtures.obj()
+                if kind == 'empty_cell':
+                    obj['rows'][0]['fields']['药品'] = None
+                with patch.object(fixtures, 'obj', return_value=obj):
+                    self.fx.setUp()
+                if kind == 'missing':
+                    self.fx.registry.delivery_windows.pop(self.fx.refs[0])
+                elif kind == 'duplicate':
+                    registry = self.fx.registry
+                    window = registry.delivery_windows[self.fx.refs[0]]
+                    ref = 'duplicate'
+                    registry.prepare_window(ref, start=0, end=window['end'], text=window['text'],
+                        source=dict(window['source'], source_ref=ref, unit_id=ref))
+                result = self.fx.append([self.fx.row(basis=[dict(cell_ref='c1')]),
+                                         self.fx.row('c1', basis=[dict(cell_ref='c3')])])
+                self.assertTrue(result['ok'])
+                self.assertEqual(result['saved_rows'], 2)
+                self.assertEqual(len(self.fx.acc.item_rows['one', 'c0']['rejected_citations']), 1)
+                self.assertEqual(self.fx.acc.item_rows['one', 'c1']['conclusion_code'], 'no_concern')
+
+    def test_model_cell_values_preserve_locators_and_original_delivery(self):
+        body = json.loads(self.fx.message['content'])
+        self.assertEqual(body['cell_refs'], [
+            dict(cell_ref='c1', row=2, column='药品', value='合成药A'),
+            dict(cell_ref='c2', row=2, column='剂量', value='10mg'),
+            dict(cell_ref='c3', row=3, column='药品', value='合成药B'),
+            dict(cell_ref='c4', row=3, column='剂量', value='20mg')])
+        for original, window in zip(body['table_originals'], self.fx.registry.delivery_windows.values()):
+            self.assertEqual(original, dict(source=window['source'], text=window['text']))
+            self.assertEqual(window['sent_ranges'], [[0, len(original['text'])]])
+        self.fx.obj['rows'][0]['fields'] = {'数值': 0, '空值': None}
+        self.assertEqual([c['value'] for c in cell_locators(self.fx.obj)][:2], ['0', ''])
+
+    def test_table_prompt_and_tool_default_to_cell_refs_including_local_rules(self):
+        for local_rules in (False, True):
+            with self.subTest(local_rules=local_rules):
+                contract = deepcopy(self.fx.acc.item_contract)
+                if local_rules:
+                    contract['local_rules'] = [dict(rule_id='synthetic')]
+                description = builder(contract).schema['function']['parameters']['properties']['rows']['items']['properties']['basis']['description']
+                for text in (item_prompt(contract), description):
+                    self.assertIn('对象原文一律用 cell_ref：{"cell_ref":"c编号"}', text)
+                    self.assertIn('不手抄原文，不拼接多个单元格；一个单元格一条basis', text)
+                    self.assertIn('资料原文仍用返回编号+逐字quote', text)
+                    self.assertNotIn('仍可source_ref+quote', text)
+
+    def test_record_prompt_and_tool_keep_source_ref_quote_contract(self):
+        from app.services.check_items_contract import declaration
+        from tests.unit.test_check_items_contract import version
+        for local_rules in (False, True):
+            with self.subTest(local_rules=local_rules):
+                contract = declaration(version())
+                if local_rules:
+                    contract['local_rules'] = [dict(rule_id='synthetic')]
+                self.assertIn('仍可source_ref+quote', item_prompt(contract))
+                description = builder(contract).schema['function']['parameters']['properties']['rows']['items']['properties']['basis']['description']
+                self.assertIn('source_ref+', description)
+                self.assertNotIn('对象原文一律用 cell_ref', description)
 
     def test_cell_cannot_authorize_unsent_or_changed_input(self):
         w = self.fx.registry.delivery_windows[self.fx.refs[0]]
