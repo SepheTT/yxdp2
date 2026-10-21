@@ -70,5 +70,60 @@ class PairStatusTest(unittest.TestCase):
         self.assertEqual([(p['a'], p['b']) for p in out['pairs']], [('合成甲', '合成乙')])
 
 
+class NameMatchingTest(unittest.TestCase):
+    """Order names vary in salt, form and vendor; the ingredient is what decides a match."""
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        data = {'drugs': [dict(id=i, name=name, atc=[]) for i, name in enumerate(('X', 'Y', 'Z', 'W'), 1)],
+                'interactions': [[1, 2, 'Major', 'm1']], 'mechanisms': {'m1': dict(text='说明一')}}
+        (root / 'source.json').write_text(json.dumps(data), encoding='utf-8')
+        with (root / 'map.csv').open('w', encoding='utf-8', newline='') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(['zh_name', 'ingredients_en', 'confirmed_by', 'note'])
+            for name, ingredients in (('(集采)泮托拉唑钠肠溶片(40mg)', ['X']), ('氯吡格雷', ['Y']),
+                                      ('阿托伐他汀', ['Z']), ('甲药片', ['X']), ('甲药胶囊', ['Y']),
+                                      ('氯化钠', ['W']), ('乙药（外用）', ['X'])):
+                writer.writerow([name, json.dumps(ingredients), '确认者', ''])
+        build(root / 'source.json', root / 'map.csv', root / 'package')
+        with patch.dict(os.environ, {'CHECK_RUNNER_DDI_PACKAGE': str(root / 'package')}):
+            self.package = ddi_library.load()
+        self.addCleanup(self.package.close)
+
+    def test_salt_form_and_vendor_variants_reach_the_ingredient(self):
+        for name in ('注射用泮托拉唑钠', '泮托拉唑', '泮托拉唑钠肠溶胶囊(某厂)', '硫酸氢氯吡格雷片',
+                     '阿托伐他汀钙缓释胶囊'):
+            self.assertIsNotNone(self.package.ingredients(name), name)
+        self.assertEqual(self.package.ingredients('注射用泮托拉唑钠'), ['X'])
+
+    def test_strength_ester_and_salt_parts_are_not_the_ingredient(self):
+        self.assertEqual(self.package.ingredients('0.9%氯化钠注射液'), ['W'])
+        self.assertEqual(self.package.ingredients('10%浓氯化钠注射液'), ['W'])
+        self.assertEqual(self.package.ingredients('注射用阿托伐他汀琥珀酸钠'), ['Z'])
+        self.assertEqual(self.package.ingredients('阿托伐他汀氨丁三醇注射液'), ['Z'])
+
+    def test_route_limited_entry_never_answers_for_the_bare_drug(self):
+        self.assertEqual(self.package.ingredients('乙药（外用）'), ['X'])
+        self.assertIsNone(self.package.ingredients('乙药片'))
+
+    def test_combination_maps_only_when_the_whole_name_splits_into_known_ingredients(self):
+        self.assertEqual(sorted(self.package.ingredients('氯吡格雷阿托伐他汀钙片')), ['Y', 'Z'])
+        self.assertEqual(sorted(self.package.ingredients('氯吡格雷氯化钠注射液')), ['W', 'Y'])
+        self.assertIsNone(self.package.ingredients('氯吡格雷未知成分片'))
+
+    def test_products_that_disagree_never_answer_for_their_bare_name(self):
+        self.assertEqual(self.package.ingredients('甲药片'), ['X'])
+        self.assertIsNone(self.package.ingredients('甲药'))
+
+    def test_pair_shows_what_each_name_matched(self):
+        with patch.dict(os.environ, {'CHECK_RUNNER_DDI_PACKAGE': self.package.conn.execute(
+                'PRAGMA database_list').fetchone()[2].rsplit('/', 1)[0]}):
+            pair = ddi_library.pair_status(['注射用泮托拉唑钠', '氯吡格雷片'])['pairs'][0]
+        self.assertEqual((pair['status'], pair['a_ingredients'], pair['b_ingredients']), ('hit', ['X'], ['Y']))
+        from app.services.tool_runtime.reference_data_tools import pair_text
+        self.assertTrue(pair_text(pair).startswith('注射用泮托拉唑钠（X） 与 氯吡格雷片（Y）'))
+
+
 if __name__ == '__main__':
     unittest.main()

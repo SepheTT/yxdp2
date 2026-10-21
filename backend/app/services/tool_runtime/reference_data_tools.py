@@ -59,7 +59,10 @@ def _mint(registry, *, document_id, document_name, chunk_id, text, channel):
 
 
 def pair_text(pair):
-    head = f"{pair['a']} 与 {pair['b']}：{pair['note']}"
+    def name(key):
+        found = pair.get(key + '_ingredients')
+        return f"{pair[key]}（{'+'.join(found)}）" if found else pair[key]
+    head = f"{name('a')} 与 {name('b')}：{pair['note']}"
     if pair['status'] == 'hit':
         head += f"（{LEVEL_TEXT.get(pair['level'], pair['level'])}）"
         if pair.get('mechanism'):

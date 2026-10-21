@@ -13,7 +13,7 @@ SOURCE = 'DDInter 2.0（OpenMRS 整理版 pbiondich/openmrs-ddi-knowledge-base@7
 PACKAGE_VERSION = 'ddinter2-openmrs-20261015+map1'
 
 
-def build(kb_json, zh_map, out):
+def build(kb_json, zh_map, out, package_version=PACKAGE_VERSION):
     """ingredients_en is a JSON string array; [] explicitly confirms no coverage."""
     kb_json, zh_map, out = Path(kb_json), Path(zh_map), Path(out)
     source_bytes, map_bytes = kb_json.read_bytes(), zh_map.read_bytes()
@@ -74,7 +74,7 @@ def build(kb_json, zh_map, out):
     (out / 'zh-map.csv').write_bytes(map_bytes)
     manifest = dict(source=SOURCE, data_license='CC BY-NC-SA 4.0', packaging_license='MPL 2.0',
                     citation='Xiong G, et al. NAR 2025;53(D1):D1356-D1364',
-                    package_version=PACKAGE_VERSION, skipped_self_pairs=skipped_self_pairs,
+                    package_version=package_version, skipped_self_pairs=skipped_self_pairs,
                     source_sha256=hashlib.sha256(source_bytes).hexdigest(),
                     sqlite_sha256=hashlib.sha256((out / 'ddi.sqlite').read_bytes()).hexdigest(),
                     zh_map_sha256=hashlib.sha256(map_bytes).hexdigest(),
@@ -88,8 +88,9 @@ def main():
     parser.add_argument('--kb-json', required=True, type=Path)
     parser.add_argument('--zh-map', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--package-version', default=PACKAGE_VERSION)
     args = parser.parse_args()
-    build(args.kb_json, args.zh_map, args.out)
+    build(args.kb_json, args.zh_map, args.out, args.package_version)
 
 
 if __name__ == '__main__':
