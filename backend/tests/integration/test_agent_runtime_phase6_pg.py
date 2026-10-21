@@ -1161,6 +1161,8 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertEqual(context["kb_scope"], {"doc_ids": ["doc-original"]})
         self.assertNotIn("structured_skill_target", context)
         self.assertNotIn("selected_content_source", context)
+        count_users = "SELECT COUNT(*) AS n FROM chat_messages WHERE role='user' AND session_id='chat-1'"
+        users_before = self.conn.execute(count_users).fetchone()["n"]
         for client_id in ("native-continuation", "native-replay-new-id"):
             replay = self._decline_selection(origin, client_id=client_id)
             self.assertTrue(replay["deduplicated"])
@@ -1168,7 +1170,8 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         resolution = self.conn.execute("SELECT dispatch_context_json FROM chat_agent_turns WHERE turn_id=%s", (origin["turn_id"],)).fetchone()["dispatch_context_json"]["selection_resolution"]
         self.assertEqual(resolution["decision"], "native")
         self.assertEqual(resolution["continuation_turn_id"], continuation["turn_id"])
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) AS n FROM chat_messages WHERE role='user' AND session_id='chat-1'").fetchone()["n"], 2)
+        # Replays (same or new client id) reuse the continuation and write no user message.
+        self.assertEqual(self.conn.execute(count_users).fetchone()["n"], users_before)
         with self.assertRaisesRegex(AgentChatAdapterError, "client_message_id_conflict"):
             accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
                 client_message_id="native-continuation", content="都不用，直接处理", dispatch_context={},
