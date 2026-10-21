@@ -83,7 +83,8 @@ def table_cells(obj):
 
 
 def cell_locators(obj):
-    return [{k: v for k, v in cell.items() if k != 'quote'} for cell in table_cells(obj)]
+    return [dict(cell_ref=cell['cell_ref'], row=cell['row'], column=cell['column'],
+                 value=cell['quote']) for cell in table_cells(obj)]
 
 
 def expand_submission(args, *, registry, object_ids=(), frozen_object=None, columns=None):
@@ -101,9 +102,12 @@ def expand_submission(args, *, registry, object_ids=(), frozen_object=None, colu
         for claim in row.get('basis', []) if isinstance(row.get('basis'), list) else []:
             if not isinstance(claim, dict) or 'cell_ref' not in claim:
                 continue
-            # Reject contradictory or surplus fields, never silently drop them.
-            if set(claim) - {'cell_ref', 'source_ref'} or not frozen_object or cells.get('object_id') != frozen_object.get('item_key'):
+            if not frozen_object:
                 raise ValueError('table_cell_ref_invalid')
+            # Leave invalid table claims intact for resolve_item_basis to reject
+            # individually; never discard conflicting fields or the whole batch.
+            if set(claim) - {'cell_ref', 'source_ref'} or cells.get('object_id') != frozen_object.get('item_key'):
+                continue
             locator = claim['cell_ref']
             candidates = []
             for cell in table_cells(frozen_object):
@@ -111,7 +115,7 @@ def expand_submission(args, *, registry, object_ids=(), frozen_object=None, colu
                         or (isinstance(locator, dict) and locator == dict(row=cell['row'], column=cell['column']))):
                     candidates.append(cell)
             if len(candidates) != 1 or not candidates[0]['quote']:
-                raise ValueError('table_cell_ref_unknown_or_ambiguous')
+                continue
             cell = candidates[0]
             windows = [w for w in registry.delivery_windows.values()
                        if w['source'].get('source_kind') == 'table_object'
@@ -122,7 +126,7 @@ def expand_submission(args, *, registry, object_ids=(), frozen_object=None, colu
                        and cell['quote'] in w['text']
                        and ('source_ref' not in claim or claim['source_ref'] == w['source_ref'])]
             if len(windows) != 1:
-                raise ValueError('table_cell_original_unavailable')
+                continue
             claim.clear()
             claim.update(source_ref=windows[0]['source_ref'], quote=cell['quote'])
     return value
