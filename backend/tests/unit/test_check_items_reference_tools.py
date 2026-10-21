@@ -1,4 +1,5 @@
-"""Reference failures qualify only explicitly dependent no-concern items."""
+"""Reference libraries only enhance: an unusable library or an uncited found interaction
+qualifies a dependent no-concern item; uncovered drugs and uncalled tools keep it."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import unittest
@@ -24,7 +25,7 @@ class ReferenceToolItems(unittest.TestCase):
         self.frozen_version = deepcopy(self.version)
         self.acc = self.make()
 
-    def failed_pair(self, status='unmapped', reasons=()):
+    def failed_pair(self, status='db_unavailable', reasons=('ddi_package_not_installed',)):
         payload = dict(ok=True, results=[dict(a='泮托拉唑', b='利匹韦林', status=status, note='未能核对')],
             reason_codes=list(reasons))
         before = deepcopy(payload)
@@ -34,10 +35,18 @@ class ReferenceToolItems(unittest.TestCase):
     def item(self):
         return self.finish()['output_object']['items'][0]
 
-    def test_unavailable_and_unmapped_pairs_are_manual_with_chinese_details(self):
-        for status, reasons, text in [('db_unavailable', ['ddi_package_not_installed'], '相互作用库不可用'),
-                                     ('unmapped', [], '药名未映射到库'),
-                                     ('out_of_library', [], '库中没有该药成分')]:
+    def test_uncovered_drugs_keep_the_original_judgement(self):
+        for status in ('unmapped', 'out_of_library', 'insufficient'):
+            with self.subTest(status=status):
+                self.setUp()
+                self.failed_pair(status, ())
+                self.append([self.row(code='no_concern')])
+                item = self.item()
+                self.assertEqual(item['conclusion_code'], 'no_concern')
+                self.assertFalse(any(g.startswith('reference_tool_') for g in item['gap_reasons']))
+
+    def test_unavailable_library_is_manual_with_chinese_details(self):
+        for status, reasons, text in [('db_unavailable', ['ddi_package_not_installed'], '相互作用库不可用')]:
             with self.subTest(status=status):
                 self.setUp()
                 self.failed_pair(status, reasons)
@@ -62,9 +71,13 @@ class ReferenceToolItems(unittest.TestCase):
                 self.append([self.row(code='no_concern')])
                 self.assertEqual(self.item()['conclusion_code'], 'no_concern')
 
-    def test_not_called_and_missing_tool_basis_are_separate_gaps(self):
+    def test_uncalled_tool_keeps_judgement_but_found_interaction_must_be_cited(self):
         self.append([self.row(code='no_concern')])
-        self.assertIn('reference_tool_not_called', self.item()['gap_reasons'])
+        self.assertEqual(self.item()['conclusion_code'], 'no_concern')
+        self.setUp()
+        self.acc.returned('check_drug_interactions', dict(ok=True, results=[dict(status='not_listed')]))
+        self.append([self.row(code='no_concern')])
+        self.assertEqual(self.item()['conclusion_code'], 'no_concern')
         self.setUp()
         self.acc.returned('check_drug_interactions', dict(ok=True, results=[dict(status='hit')]))
         self.append([self.row(code='no_concern')])
@@ -101,15 +114,21 @@ class ReferenceToolItems(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'saved_reference_gaps_invalid'):
             validate_saved(report)
 
-    def test_label_failure_records_queried_name_and_reason(self):
+    def test_label_not_found_keeps_judgement_and_unusable_label_package_is_manual(self):
         self.version['output_schema']['result_contract']['checks'][0]['no_concern_requires_tools'] = ['read_drug_label']
         self.frozen_version = deepcopy(self.version)
         self.acc = self.make()
         self.acc.returned('read_drug_label', dict(ok=True, results=[], reason_codes=['no_drug_label']),
             dict(name='泮托拉唑'))
         self.append([self.row(code='no_concern')])
+        self.assertEqual(self.item()['conclusion_code'], 'no_concern')
+        self.acc = self.make()
+        self.acc.returned('read_drug_label', dict(ok=True, results=[], reason_codes=['label_package_unavailable']),
+            dict(name='泮托拉唑'))
+        self.append([self.row(code='no_concern')])
         item = self.item()
-        self.assertTrue(any('泮托拉唑：未找到说明书' in r for r in item['review_reasons']))
+        self.assertEqual(item['conclusion_code'], 'manual_required')
+        self.assertTrue(any('泮托拉唑：说明书库不可用' in r for r in item['review_reasons']))
 
     def test_partial_tool_success_cannot_hide_an_unverified_pair(self):
         self.checked_receipt()
@@ -132,7 +151,7 @@ class ReferenceToolItems(unittest.TestCase):
         self.acc.returned('check_drug_interactions', dict(ok=True, results=[], reason_codes=['ddi_package_hash_mismatch']))
         for i in range(12):
             self.acc.returned('check_drug_interactions', dict(ok=True,
-                results=[dict(a=f'药{i}', b='药乙', status='unmapped', note='未能核对')]))
+                results=[dict(a=f'药{i}', b='药乙', status='db_unavailable', note='未能核对')]))
         self.append([self.row(code='no_concern')])
         reason = next(r for r in self.item()['review_reasons'] if '药0+' in r)
         self.assertIn('相互作用库哈希不符', reason)

@@ -814,7 +814,7 @@ def table_item_verdict(items):
 
 
 def qualify_no_concern_reference_checks(snapshot, qualified_items, qualified_findings, *,
-                                       reference_tools_called, reference_tools_unverified):
+                                       reference_tools_called, reference_tools_unverified, reference_tools_hit=frozenset()):
     """Attach host tool observations and update both pair-keyed item/finding maps."""
     from app.services.evidence_floor_service import qualify_item, reference_tool_gaps
     checks = {c['check_id']: c for c in snapshot['checks']}
@@ -827,7 +827,7 @@ def qualify_no_concern_reference_checks(snapshot, qualified_items, qualified_fin
         draft['conclusion_code'] = item.get('proposed_conclusion_code', item['conclusion_code'])
         draft['conclusion'] = item.get('proposed_conclusion', item['conclusion'])
         draft['host_reference_checks'] = {tool: dict(called=tool in reference_tools_called,
-            unverified=deepcopy(reference_tools_unverified.get(tool, [])))
+            unverified=deepcopy(reference_tools_unverified.get(tool, [])), hit=tool in reference_tools_hit)
             for tool in check['no_concern_requires_tools']}
         updated, finding = qualify_item(draft, check, item['basis'], item['rejected_citations'],
             item['unverified_mentions'], extra_gaps=[*item['gap_reasons'], *reference_tool_gaps(draft, check, item['basis'])])

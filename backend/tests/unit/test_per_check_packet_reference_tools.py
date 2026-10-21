@@ -13,7 +13,7 @@ from tests.unit.test_table_check_items import obj, version
 
 
 class PacketReferenceFinalizationTests(unittest.TestCase):
-    def test_no_concern_without_required_reference_tools_becomes_manual(self):
+    def test_packet_without_reference_tools_keeps_original_judgement(self):
         for tools in (['check_drug_interactions'], ['read_drug_label'],
                       ['check_drug_interactions', 'read_drug_label']):
             with self.subTest(tools=tools):
@@ -42,21 +42,15 @@ class PacketReferenceFinalizationTests(unittest.TestCase):
                 item, unchanged = report['items']
                 finding = report['evidence_floor']['findings'][0]
                 self.assertEqual(result['status'], 'success')
-                self.assertEqual(result['verification_status'], 'needs_manual')
-                self.assertEqual(item['conclusion_code'], 'manual_required')
-                self.assertEqual(item['proposed_conclusion_code'], 'no_concern')
+                # Packets do not deliver reference tools: no enhancement, the original judgement stands.
+                self.assertEqual(result['verification_status'], 'verified')
+                self.assertEqual(item['conclusion_code'], 'no_concern')
                 self.assertEqual(item['host_reference_checks'],
-                    {tool: dict(called=False, unverified=[]) for tool in tools})
-                self.assertIn('本项要求的参考资料工具未调用，未能核对', item['review_reasons'])
-                self.assertEqual(finding['verdict'], '需人工')
+                    {tool: dict(called=False, unverified=[], hit=False) for tool in tools})
+                self.assertFalse(any(g.startswith('reference_tool_') for g in item['gap_reasons']))
                 self.assertEqual(finding['gap_reasons'], item['gap_reasons'])
-                self.assertEqual(finding['review_reasons'], item['review_reasons'])
                 self.assertEqual(unchanged['conclusion_code'], 'no_concern')
-                self.assertNotIn('host_reference_checks', unchanged)
-                self.assertEqual(report['overall_verdict'], '需人工')
-                self.assertEqual(report['completion']['counts']['manual_required'], 1)
-                self.assertEqual(report['completion']['counts']['no_concern'], 1)
-                self.assertEqual(report['completion']['resolved_pairs'], 1)
+                self.assertEqual(report['completion']['counts']['no_concern'], 2)
                 self.assertEqual(result['trace']['evidence_floor'], report['evidence_floor'])
                 self.assertTrue(verify_submission(result, run_id='r', version_id='sv',
                     original_input={}, check_input=True))
