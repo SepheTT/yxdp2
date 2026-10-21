@@ -10,19 +10,88 @@
         "variant": "general_record_check"
       },
       "binding_ref": "template.check_one_record:v1:general_record_check",
-      "status": "pending",
+      "status": "passed",
+      "code_revision": "94f4a3ef693ba2afee889f6dc6a0ab1626452c56",
+      "implementation_hash": "b89d2ecab97f20cc2efeb76aa11c9d6a6bc2b02cebf742094f01766e792ac0f0",
+      "dependencies": {
+        "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
+        "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
+        "tool_runtime/search_skill_kb_tool.py": "f7f4fc3b34465b80e51ffad00c42a5998c214efe5d6306b7caea983bd6ee7f6e",
+        "tool_runtime/registry.py": "b1a962573177a9293d4f32da16452e863e832f0bfa4eacd84eacd0d25c720293",
+        "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+        "tool_runtime/read_skill_kb_section_tool.py": "81b18f82aece521294855c32fa3271343f9d330088af0273cd62ce74b096c6eb",
+        "structured_table_result_service.py": "e12d9f8eb091a780c3b2348ffefdb3c5fe9847094c9d2a7c6df2af98408981ad",
+        "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+        "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
+        "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+        "patient_record_result_contract.py": "d5449af9619b2e2730fef7c931135997c8bfdeae11784210306ffb6856319250",
+        "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+        "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
+        "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
+        "material_blocks/templates.py": "46f78549b70932bcdd21f0a02063fdb17ee85de5a1ed89476fbfe9e714f5b892",
+        "material_blocks/assembly.py": "8d5c60a5ec9202d0191ac0a3745a99205b885c4d5e53efacc399c0efd8a9b957",
+        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/run_budget.py": "c35b03078f64859715deaa187710cf0ab81b84139ea037a46a37892c47ed314f",
+        "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+        "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+        "general_workflow_v2_executors.py": "68e9ecc257e0ab037bd6697f5a665011526cf2b44b0db0f9e4e1535bfba80864",
+        "general_workflow_v2_service.py": "496efc04ec9a75e9bbdc20b1dd093262c82493766883b751fdb2a13469b04c2e",
+        "general_workflow_v2_runtime.py": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+        "agent_controlled_excerpt_contract_service.py": "41bdc2666f6bc9d6cbac3d0e8c2e62801ed22c2706b165514cb34381c32de3d4",
+        "document_section_organize.py": "0ed3356224da12a660c0064e74c8978891c128f4c418febf6ac2e5998ec18b4a",
+        "user_table_review.py": "e5f1ab27a1ecc6af201ffee012f5f11144e2bb83a9c908e4a07f0ed8e4798db0",
+        "table_prescription_material.py": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+        "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+        "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
+      },
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "limitations": [
-        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
-        "需要此 variant 的完整真实业务核对及审批；不能用另一 variant 或成功父运行替代。",
-        "目录转正后旧 assert_template_selection 仍读全局 CHECK_ONE_RECORD_STATUS，普通用户保存仍可能被拒绝；本轮保留该 gate。"
-      ],
-      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
-      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21f.md",
+      "result_hash": "9cc9e2f5ccfbcced4ed45c87471cde7ef288251077121048df378338f3a3fd0a",
       "metrics": {
-        "evidence_kind": "read_only_observation_not_acceptance",
-        "observations": []
-      }
+        "skill_versions": {
+          "single": "ff216cd0/d204445a",
+          "batch_child": "e6464651/75bc91c5",
+          "wrapper": "7d1d2e66/edaf11c9"
+        },
+        "runs": 7,
+        "completed": 4,
+        "completed_run_ids": [
+          "ad84695b-c1f0-4914-99ba-88c7e082ea97",
+          "6a314b94-5dda-4a22-86c3-f91bc97d4ca7",
+          "d61502f4-d7ec-405e-bc20-65a01a78545f",
+          "a76c3e78-2d63-4203-8d1b-0de75178f023"
+        ],
+        "partial_run_ids": [
+          "34fb0c0b-2393-4e3d-ae59-06a15c28ed0e",
+          "009a5771-b98c-4110-acb1-4d892cd00173",
+          "5207758f-03a5-48a6-9f04-35ca7d431442"
+        ],
+        "citations": "65/65 same record, verbatim, delivered range",
+        "basis_claimed": 31,
+        "basis_kept": 27,
+        "basis_rejected": 0,
+        "search_skill_kb_calls": [
+          15,
+          19,
+          12,
+          18,
+          12,
+          11,
+          19
+        ],
+        "repeat_stop_runs": 6,
+        "read_original_continuations": 3
+      },
+      "limitations": [
+        "测试技能内容由 Claude 代确认补写，发布前试跑由 Claude 代核（只核病历事实与出处，临床判断待药师）。",
+        "重复检索停止仍出现在 6/7 次运行，检索次数偏多（11–19 次）。",
+        "首包都已全部交付，pending_reads 未被触发，模型按补读参数补读未经真实验证。",
+        "问题或事实写法不合格仍会导致问题被移除（3/7 次中的 2 次 partial）。",
+        "仅 4 份本机病历；说明书只有样例包；临床合理性未核对。"
+      ],
+      "approved_by": "Ryan",
+      "approved_at": "2026-10-21T08:15:48Z"
     },
     {
       "record_id": "acceptance:template.check_one_record:v1:medication_review",
