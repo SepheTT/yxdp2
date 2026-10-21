@@ -14,7 +14,7 @@ from jsonschema import Draft202012Validator
 from fastapi import HTTPException
 
 from app.core.database import loads_json
-from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials
+from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, sent_original
 from app.services.material_blocks.run_budget import RunBudget, LIMITS, UNLEDGERED_MODEL_ATTEMPTS
 from app.services.material_blocks.runtime import select_materials, item_names
 from app.services.material_blocks.transaction import material_connection_scope, validate_report
@@ -170,6 +170,7 @@ class RecordSkillInput:
             max(8, self.budget.limits['max_outer_model_attempts']))
         self.preparation = Preparation(self.dispatch, self.budget, self.delivery,
             profiles=self.plan.get('profiles'), available_tools=set(tool_set.executors), cancelled=cancelled)
+        self.preparation.sent_originals = self.delivery.facts_first
         self.tool_set = tool_set
         inputs = version.get('material_inputs') or {}
         self.input_mode, self.large_ledger, self.withheld_materials = 'fast', False, []
@@ -218,11 +219,7 @@ class RecordSkillInput:
                 if isinstance(original.get('source'), dict) and isinstance(original.get('text'), str):
                     original['source'].pop('excerpt', None)
                     if self.delivery.facts_first:
-                        original['source'] = {k:v for k,v in original['source'].items() if k in
-                            ('source_ref','start','end','page_no','unit_id','unit_length','version_id','parse_run_id','locator','citation_eligible')}
-                        for key in ('quality','usage_restrictions','structure_defect'):
-                            if original.get(key) is None or original.get(key) == []:
-                                original.pop(key, None)
+                        sent_original(original)
         self._choose_input_mode(prompt, user_input)
         self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget,
             reserve_tokens=min(12000, loop_budget.max_input // 4),
