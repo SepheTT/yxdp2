@@ -82,8 +82,8 @@
       },
       "binding_ref": "material.compute.medication_math:material_plan",
       "status": "passed",
-      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
-      "implementation_hash": "20ea33ada18d30c10ff36adc0ac8dc13f1370124ee262ead91e38db927cbbfd4",
+      "code_revision": "982633a033a4c75cea9b5392ec90386232fd9351",
+      "implementation_hash": "44834cd7b934405da337150f114a6e763f427a962608cfd2a4f94cb535ce46eb",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
         "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
@@ -95,7 +95,7 @@
         "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
         "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
         "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
-        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_result_contract.py": "8854bee61b71c8fff3c902dc6e790d66605ee22239e55d61a802bd5c9d2653ab",
         "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
         "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
         "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
@@ -117,8 +117,8 @@
       },
       "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
-      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21d.md",
+      "result_hash": "649c4b635859bedea1e3c7d7db0d07c398df79bd632b31e4b31daae5467a09a6",
       "metrics": {
         "evidence_kind": "real_data_acceptance_draft",
         "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
@@ -140,7 +140,13 @@
           "ead1e1f2-5f3d-46ba-bf61-6bc20ca1064f"
         ],
         "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
-        "fingerprint_unchanged_since": "234d79f21"
+        "fingerprint_rederived_on": "982633a03",
+        "run_ids_982633a03": [
+          "05c012bb-17ca-4f25-ba31-320e30000887",
+          "cbae9482-17fa-4b7d-9822-6867ad9585b1"
+        ],
+        "citations_982633a03": "50/50 same record, verbatim, delivered range",
+        "reverified_reason": "#1082 changed patient_record_result_contract.py (dependency); fingerprints re-derived on 982633a03"
       },
       "limitations": [
         "只做算术；单次 1206.90 mg/kg 一条算术正确但是否适合按公斤计算待临床方。",
@@ -800,8 +806,8 @@
       },
       "binding_ref": "input.encounter:authoring",
       "status": "passed",
-      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
-      "implementation_hash": "435cab56c2b7aee83c9b98f8e52940bed536b6a408ad31703ce8dbbf86b630cf",
+      "code_revision": "982633a033a4c75cea9b5392ec90386232fd9351",
+      "implementation_hash": "f70ed039357d45441f0689b966fe358f5f25b9d78ee46b7e1ddb237b93745acd",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
         "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
@@ -813,7 +819,7 @@
         "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
         "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
         "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
-        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_result_contract.py": "8854bee61b71c8fff3c902dc6e790d66605ee22239e55d61a802bd5c9d2653ab",
         "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
         "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
         "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
@@ -835,8 +841,8 @@
       },
       "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
-      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21d.md",
+      "result_hash": "649c4b635859bedea1e3c7d7db0d07c398df79bd632b31e4b31daae5467a09a6",
       "metrics": {
         "evidence_kind": "real_data_acceptance_draft",
         "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
@@ -872,7 +878,18 @@
           "410ac4f0-1092-443b-8d48-55848ea9d7c2"
         ],
         "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
-        "fingerprint_unchanged_since": "234d79f21"
+        "fingerprint_rederived_on": "982633a03",
+        "run_ids_982633a03": [
+          "b326ff64-1ce9-445f-abf7-e372fdd1b64b",
+          "71c86c2b-fae4-4642-9931-b3e247daae94",
+          "883266b7-5584-49e2-8bbd-b142cd3bf5ea",
+          "1a229e38-3a0e-4c27-bdf2-065ed41c10ca",
+          "ac01cb30-77ec-45cd-aa93-b81d24d37340",
+          "05c012bb-17ca-4f25-ba31-320e30000887",
+          "cbae9482-17fa-4b7d-9822-6867ad9585b1"
+        ],
+        "citations_982633a03": "50/50 same record, verbatim, delivered range",
+        "reverified_reason": "#1082 changed patient_record_result_contract.py (dependency); fingerprints re-derived on 982633a03"
       },
       "limitations": [
         "成员越权负例仅在病历 API 验证（404），未经技能运行路径：本机无成员安装病历技能。",
@@ -1376,8 +1393,8 @@
       },
       "binding_ref": "tool.patient_record_read_original:deep_agent",
       "status": "passed",
-      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
-      "implementation_hash": "c95e1f465b9648ab9813a1d90f23a81fcdbd48cf45bad45aeac128eae8085799",
+      "code_revision": "982633a033a4c75cea9b5392ec90386232fd9351",
+      "implementation_hash": "c809c7814a8d78c9366f1928930c21063f13a9583eae05c0e7e2f214c0372214",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
         "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
@@ -1389,7 +1406,7 @@
         "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
         "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
         "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
-        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_result_contract.py": "8854bee61b71c8fff3c902dc6e790d66605ee22239e55d61a802bd5c9d2653ab",
         "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
         "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
         "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
@@ -1411,8 +1428,8 @@
       },
       "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
-      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21d.md",
+      "result_hash": "649c4b635859bedea1e3c7d7db0d07c398df79bd632b31e4b31daae5467a09a6",
       "metrics": {
         "evidence_kind": "real_data_acceptance_draft",
         "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
@@ -1442,7 +1459,16 @@
           "9894f79d-eb4e-4c13-b652-bb23355d158a"
         ],
         "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
-        "fingerprint_unchanged_since": "234d79f21"
+        "fingerprint_rederived_on": "982633a03",
+        "run_ids_982633a03": [
+          "b326ff64-1ce9-445f-abf7-e372fdd1b64b",
+          "71c86c2b-fae4-4642-9931-b3e247daae94",
+          "883266b7-5584-49e2-8bbd-b142cd3bf5ea",
+          "1a229e38-3a0e-4c27-bdf2-065ed41c10ca",
+          "ac01cb30-77ec-45cd-aa93-b81d24d37340"
+        ],
+        "citations_982633a03": "50/50 same record, verbatim, delivered range",
+        "reverified_reason": "#1082 changed patient_record_result_contract.py (dependency); fingerprints re-derived on 982633a03"
       },
       "limitations": [
         "续读（has_more/continuation）未触发。",
@@ -1485,8 +1511,8 @@
       },
       "binding_ref": "material.record.basics:material_plan",
       "status": "passed",
-      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
-      "implementation_hash": "f1a459e5f9fae8e3da22de0356f226d11b034efdcfc9b501ebc45af715cf8bd7",
+      "code_revision": "982633a033a4c75cea9b5392ec90386232fd9351",
+      "implementation_hash": "d396e7161a5dd8520e2a9ec239e9c677f419dbf1b784b7466237ab28850ea2e0",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
         "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
@@ -1498,7 +1524,7 @@
         "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
         "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
         "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
-        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_result_contract.py": "8854bee61b71c8fff3c902dc6e790d66605ee22239e55d61a802bd5c9d2653ab",
         "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
         "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
         "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
@@ -1520,8 +1546,8 @@
       },
       "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
-      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21d.md",
+      "result_hash": "649c4b635859bedea1e3c7d7db0d07c398df79bd632b31e4b31daae5467a09a6",
       "metrics": {
         "evidence_kind": "real_data_acceptance_draft",
         "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
@@ -1553,7 +1579,18 @@
           "9894f79d-eb4e-4c13-b652-bb23355d158a"
         ],
         "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
-        "fingerprint_unchanged_since": "234d79f21"
+        "fingerprint_rederived_on": "982633a03",
+        "run_ids_982633a03": [
+          "b326ff64-1ce9-445f-abf7-e372fdd1b64b",
+          "71c86c2b-fae4-4642-9931-b3e247daae94",
+          "883266b7-5584-49e2-8bbd-b142cd3bf5ea",
+          "1a229e38-3a0e-4c27-bdf2-065ed41c10ca",
+          "ac01cb30-77ec-45cd-aa93-b81d24d37340",
+          "05c012bb-17ca-4f25-ba31-320e30000887",
+          "cbae9482-17fa-4b7d-9822-6867ad9585b1"
+        ],
+        "citations_982633a03": "50/50 same record, verbatim, delivered range",
+        "reverified_reason": "#1082 changed patient_record_result_contract.py (dependency); fingerprints re-derived on 982633a03"
       },
       "limitations": [
         "过敏史在部分病历上为 required_fact_not_delivered，需补读。",
@@ -1572,8 +1609,8 @@
       },
       "binding_ref": "material.record.diagnoses:material_plan",
       "status": "passed",
-      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
-      "implementation_hash": "b28383874ae9ec02d71822ef8114657dcec17ca441c58f9ebba84768c8a4167e",
+      "code_revision": "982633a033a4c75cea9b5392ec90386232fd9351",
+      "implementation_hash": "e402b56f802b79cf58f0b2e9709dcf5e808866c3cecc486b081309e48983aebe",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
         "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
@@ -1585,7 +1622,7 @@
         "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
         "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
         "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
-        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_result_contract.py": "8854bee61b71c8fff3c902dc6e790d66605ee22239e55d61a802bd5c9d2653ab",
         "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
         "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
         "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
@@ -1607,8 +1644,8 @@
       },
       "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
-      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21d.md",
+      "result_hash": "649c4b635859bedea1e3c7d7db0d07c398df79bd632b31e4b31daae5467a09a6",
       "metrics": {
         "evidence_kind": "real_data_acceptance_draft",
         "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
@@ -1640,7 +1677,18 @@
           "9894f79d-eb4e-4c13-b652-bb23355d158a"
         ],
         "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
-        "fingerprint_unchanged_since": "234d79f21"
+        "fingerprint_rederived_on": "982633a03",
+        "run_ids_982633a03": [
+          "b326ff64-1ce9-445f-abf7-e372fdd1b64b",
+          "71c86c2b-fae4-4642-9931-b3e247daae94",
+          "883266b7-5584-49e2-8bbd-b142cd3bf5ea",
+          "1a229e38-3a0e-4c27-bdf2-065ed41c10ca",
+          "ac01cb30-77ec-45cd-aa93-b81d24d37340",
+          "05c012bb-17ca-4f25-ba31-320e30000887",
+          "cbae9482-17fa-4b7d-9822-6867ad9585b1"
+        ],
+        "citations_982633a03": "50/50 same record, verbatim, delivered range",
+        "reverified_reason": "#1082 changed patient_record_result_contract.py (dependency); fingerprints re-derived on 982633a03"
       },
       "limitations": [
         "预取路径在大病历上只交付少部分，其余为明确待交付，需补读。",
@@ -1700,8 +1748,8 @@
       },
       "binding_ref": "material.record.medications:material_plan",
       "status": "passed",
-      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
-      "implementation_hash": "9250415ba5e018e29d9c526948f5dfe4fa6e5df8480f3f3024500b3743b9579b",
+      "code_revision": "982633a033a4c75cea9b5392ec90386232fd9351",
+      "implementation_hash": "801ca13fc72537c7cb39f738f2d0670f22b8a76bbd2b5d6817317a60973fe165",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
         "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
@@ -1713,7 +1761,7 @@
         "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
         "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
         "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
-        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_result_contract.py": "8854bee61b71c8fff3c902dc6e790d66605ee22239e55d61a802bd5c9d2653ab",
         "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
         "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
         "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
@@ -1735,8 +1783,8 @@
       },
       "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
-      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21d.md",
+      "result_hash": "649c4b635859bedea1e3c7d7db0d07c398df79bd632b31e4b31daae5467a09a6",
       "metrics": {
         "evidence_kind": "real_data_acceptance_draft",
         "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
@@ -1761,7 +1809,13 @@
           "ead1e1f2-5f3d-46ba-bf61-6bc20ca1064f"
         ],
         "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
-        "fingerprint_unchanged_since": "234d79f21"
+        "fingerprint_rederived_on": "982633a03",
+        "run_ids_982633a03": [
+          "05c012bb-17ca-4f25-ba31-320e30000887",
+          "cbae9482-17fa-4b7d-9822-6867ad9585b1"
+        ],
+        "citations_982633a03": "50/50 same record, verbatim, delivered range",
+        "reverified_reason": "#1082 changed patient_record_result_contract.py (dependency); fingerprints re-derived on 982633a03"
       },
       "limitations": [
         "只在旧预取读取路径（record_reading_contract 为空的已发布版本）验证；技能循环里的用药台账未验证。",
@@ -2036,8 +2090,8 @@
       },
       "binding_ref": "input.list<encounter>:workflow_v2",
       "status": "passed",
-      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
-      "implementation_hash": "7eb97977513597ff8f89d7de6cdc1c99f6b604c465325256d55e51eac64c840f",
+      "code_revision": "982633a033a4c75cea9b5392ec90386232fd9351",
+      "implementation_hash": "2c8d9165a37906155e6def60ba810c371840122c624a7d0f92a7eb558cf32f52",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
         "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
@@ -2049,7 +2103,7 @@
         "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
         "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
         "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
-        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_result_contract.py": "8854bee61b71c8fff3c902dc6e790d66605ee22239e55d61a802bd5c9d2653ab",
         "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
         "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
         "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
@@ -2071,8 +2125,8 @@
       },
       "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
-      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21d.md",
+      "result_hash": "649c4b635859bedea1e3c7d7db0d07c398df79bd632b31e4b31daae5467a09a6",
       "metrics": {
         "evidence_kind": "real_data_acceptance_draft",
         "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
@@ -2101,13 +2155,20 @@
         "negatives_and_prior_runs_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md",
         "prior_run_ids_5ff8109cc": null,
         "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
-        "fingerprint_unchanged_since": "234d79f21",
+        "fingerprint_rederived_on": "982633a03",
         "batch_runs_a9b8affdd": [
           "9715e509-6a70-4496-a2d4-d97ab1465034"
         ],
         "prior_batch_runs_5ff8109cc": [
           "08db796c-a96a-42fd-b993-cd08a43b514a"
-        ]
+        ],
+        "run_ids_982633a03": [
+          "f84db110-8e87-45e1-9eb8-5e34511b463d",
+          "1a229e38-3a0e-4c27-bdf2-065ed41c10ca",
+          "ac01cb30-77ec-45cd-aa93-b81d24d37340"
+        ],
+        "citations_982633a03": "50/50 same record, verbatim, delivered range",
+        "reverified_reason": "#1082 changed patient_record_result_contract.py (dependency); fingerprints re-derived on 982633a03"
       },
       "limitations": [
         "普通工作流 50 上限没有已发布资产，未真实验证。",
