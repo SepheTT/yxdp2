@@ -742,11 +742,17 @@ class RecordSkillInput:
                     position = text.find(quote, position + 1)
                 if position < 0:
                     return rejected('quote不是该source_ref已交付原文中的逐字片段')
-        self.findings[label] = dict(label=label, status=status, source_ref=ref,
-            page_no=page_no, quote=quote, **({'note':args['note']} if 'note' in args else {}))
+        previous = self.findings.get(label)
+        unchanged = previous is not None and all(previous.get(key) == args.get(key)
+            for key in ('status', 'source_ref', 'quote', 'note'))
+        if not unchanged:
+            self.findings[label] = dict(label=label, status=status, source_ref=ref,
+                page_no=page_no, quote=quote, **({'note':args['note']} if 'note' in args else {}))
         return dict(ok=True, tool='record_finding', findings=[
             {k:v for k,v in finding.items() if k != 'note'} for finding in self.findings.values()],
-            notice=f'已记录{len(self.findings)}条。所有需要核对的条件或线索都有记录后，不要再找额外佐证，直接提交报告；报告中的病历引用可直接使用这些 source_ref。')
+            **({'unchanged': True} if unchanged else {}),
+            notice=('该条已记录且内容未变；所有条件或线索都已记录后请直接提交报告，不要再调用工具。' if unchanged else
+                f'已记录{len(self.findings)}条。所有需要核对的条件或线索都有记录后，不要再找额外佐证，直接提交报告；报告中的病历引用可直接使用这些 source_ref。'))
 
     def objects(self, args):
         from app.services.material_blocks.record_index import catalogue, INDEX_PAGE_SIZE

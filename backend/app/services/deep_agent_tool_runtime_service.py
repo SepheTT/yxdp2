@@ -4438,6 +4438,8 @@ def run_tool_runtime_agent(
             # so the repeat is named to the model before the repeat guard stops.
             completed_tool_calls = set()
             completed_record_call_counts = {}
+            original_reads_since_finding = 0
+            unchanged_findings_count = 0
             table_output_stop_reason = None
             capability_decision_retries = 0
             final_gate_retries = 0
@@ -5485,7 +5487,9 @@ def run_tool_runtime_agent(
                 # Stop work early and drain existing record/table results.
                 _MAX_REPEATED_CALLS = 5
                 repeat_notice = None
-                if len(tool_calls) == 1:
+                finding_notices = []
+                if len(tool_calls) == 1 and not (record_findings_active
+                        and tool_calls[0].get('function', {}).get('name') == 'record_finding'):
                     _tc_sig = json.dumps(
                         {"n": tool_calls[0].get("function", {}).get("name"),
                          "a": (response.get("parsed_tool_args") or
@@ -5587,7 +5591,7 @@ def run_tool_runtime_agent(
                         budget_stop_reason = batch_stop
                         messages.append({"role": "tool", "tool_call_id": tool_call.get("id"),
                                          "content": json.dumps({"ok": False, "error": f"tool_loop_stopped:{batch_stop}",
-                                                                "needs_manual": True})})
+                                                                "needs_manual": batch_stop != 'findings_complete'})})
                         continue
                     counters.tool_calls_executed += 1
 
@@ -5675,6 +5679,27 @@ def run_tool_runtime_agent(
                         empty_tool_versions[tool_name] = tool_payload['package_version']
                     empty_payload = (not failed_payload and (tool_payload.get('result_count') == 0
                         or tool_payload.get('results') == [] and 'reason_codes' in tool_payload))
+                    if record_findings_active and not failed_payload:
+                        if tool_name == 'record_finding' and tool_payload.get('ok') is True:
+                            original_reads_since_finding = 0
+                            unchanged_findings_count = (unchanged_findings_count + 1
+                                if tool_payload.get('unchanged') is True else 0)
+                            if unchanged_findings_count == 3 and not budget_stop_reason:
+                                budget_stop_reason = 'findings_complete'
+                                trace_steps.append(dict(step='findings_complete_submit',
+                                    unchanged_count=unchanged_findings_count,
+                                    stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
+                        else:
+                            # Failed tools do not break a streak of unchanged findings.
+                            unchanged_findings_count = 0
+                            if tool_name == 'patient_record_read_original':
+                                original_reads_since_finding += 1
+                                if original_reads_since_finding % 6 == 0:
+                                    finding_notices.append(dict(role='system', content=(
+                                        '[宿主边查边存提醒] 已连续读取原文6次未记录发现；请先用 record_finding '
+                                        '记下已核实的条件或线索（含 not_found），全部条件都有记录后直接提交报告。')))
+                                    trace_steps.append(dict(step='record_finding_reminder',
+                                        reads_since_finding=original_reads_since_finding))
                     if empty_payload:
                         empty_signature = (call_signature, empty_tool_versions.get(tool_name))
                         if empty_signature in empty_tool_calls:
@@ -5699,7 +5724,7 @@ def run_tool_runtime_agent(
                                 ' 已返回相同结果，请改用其它依据或把该项标为需人工后继续；不要重复同一调用。').strip())
                     elif not repeated_in_round:
                         incomplete_tool_calls.pop(call_signature, None)
-                        if record_input is not None:
+                        if record_input is not None and not (record_findings_active and tool_name == 'record_finding'):
                             if call_signature in completed_tool_calls and not empty_payload:
                                 tool_payload = dict(tool_payload, notice=(
                                     str(tool_payload.get('notice') or '') +
@@ -5895,6 +5920,7 @@ def run_tool_runtime_agent(
                         )
                 if repeat_notice is not None:
                     messages.append(repeat_notice)
+                messages.extend(finding_notices)
                 if budget_stop_reason:
                     break
                 if capability_discovery_diverted_this_round:
@@ -6053,11 +6079,15 @@ def run_tool_runtime_agent(
                 if closing.get("status") == "failed" and record_input is None and table_rows is None:
                     terminal_status = "failed"
                     terminal_error = closing["error"]
-                warnings.append(f"tool_loop_{budget_stop_reason}_reached")
+                if budget_stop_reason != 'findings_complete':
+                    warnings.append(f"tool_loop_{budget_stop_reason}_reached")
                 trace_steps.append({"tool": "tool_loop_finalize", **closing["audit"]})
                 if record_input is not None and items_contract is None:
+                    # Reuse the final call without declaring a budget interruption;
+                    # finish still enforces real evidence and material coverage.
                     patient_report = record_input.finish(
-                        '' if closing.get('status') == 'failed' else output_text, bounded=True,
+                        '' if closing.get('status') == 'failed' else output_text,
+                        bounded=budget_stop_reason != 'findings_complete',
                         failure_reason=closing['audit'].get('failure'), stop_reason=budget_stop_reason)
 
             table_execution_active = False

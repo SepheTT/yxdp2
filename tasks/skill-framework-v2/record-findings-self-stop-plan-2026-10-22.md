@@ -224,3 +224,83 @@ PG_TIMEOUT_SECONDS=1 PYTHONPATH=/tmp/readfree-offline READFREE_TEST_ROOT="$PWD" 
 | `unit/test_workflow_v2_call_contract.py` | 通过 | 相同 |
 
 离线实现验收 **READY**；三份真实病例的模型自行收尾、结论与读取次数验收 **NOT READY（待本机复测）**。
+
+## 复测一与修正二
+
+### 复测一：用户提供的5次真实运行证据
+
+本节为用户本次提供的真实复测结果，本次未读取患者日志、敏感配置或密钥，也未启动新的真实运行：
+
+- 调用 `record_finding` 的3次运行，均在7–10次调用内自行提交报告。
+- 运行X从头到尾未调用 `record_finding`，读原文26次后在几段之间轮换重读，被同签名第4次的非连续重复兜底截停。
+- PPI运行对同一条发现（label“出院带药PPI疗程…”、参数完全相同）连续调用 `record_finding` 4次，被非连续重复兜底截停，报告被标为“未能形成完整结果”。
+
+因果链：边查边存提示不足以保证模型实际记录；且发现工具被当成检索工具计入重复兜底，使重复保存已有发现被误判为检索循环。目标是在原有预算和证据校验不变的前提下补充记录提醒，并把连续不变的发现转为正常提交报告。本节两项修正已由用户明确批准，不创建或修改skill/package/template/知识规则资产；实时业务资产库存仍为 `inventory_unavailable`，不查询业务实例或额外服务。
+
+### 修正二：已实施范围
+
+仅 `record_findings_active`（无 `check_items` 的 `RecordSkillInput`）启用，`check_items`、表格、`BoundDocumentInput` 不变：
+
+1. **读而不记提醒**：从开局或最近一次成功 `record_finding` 起，每次成功完成的 `patient_record_read_original` 均计数，同轮多次读取各计一次。每满6次注入一条系统消息，未记录时第12、18次继续提醒；成功记录（含 `unchanged`）清零，失败读取不计、失败记录不清零。沿用 `repeat_notice` 的轮末系统消息注入位置，独立保留提醒以免被重复检索提醒覆盖。文字为：
+
+   > [宿主边查边存提醒] 已连续读取原文6次未记录发现；请先用 record_finding 记下已核实的条件或线索（含 not_found），全部条件都有记录后直接提交报告。
+
+   trace：`step=record_finding_reminder`，记录 `reads_since_finding`，不包含患者原文。
+
+2. **重复记录引导提交**：同label的 `status/source_ref/quote/note` 完全相同时返回 `ok=True, unchanged=True`、原发现清单和短提示“该条已记录且内容未变；所有条件或线索都已记录后请直接提交报告，不要再调用工具。”，不替换或修改原记录；参数变化仍覆盖，原有交付/逐字引文核验保留。`record_finding` 不再计入 `completed_record_call_counts`，也豁免连续重复检测及其检索提醒。连续3次 `unchanged=True`（同轮各计一次；其他成功工具或有变化的记录清零；失败工具不打断）设置正常停止原因 `findings_complete`，停止执行后续工具并进入仅提交轮。trace：`step=findings_complete_submit`、`stop_reason=findings_complete`、`disposition=submit_only_finalize`。
+
+### 复用的最终轮与降级豁免
+
+现场核对并复用 `deep_agent_tool_runtime_service.py` 原有的 `budget_stop_reason → loop_budget.finalize` 路径，病历分支不传 `submission_tools`，因此下一次模型调用为 `call_model(final_messages, [], ...)`，不提供工具；保留原有收尾预算、历史压缩、一次违规工具回复重试、格式/引用/覆盖校验。
+
+- `tool_loop_budget.py:ToolLoopBudget.finalize`：仅当原因是 `findings_complete`，使用按原报告格式直接提交的系统指令；不使用“工具预算已耗尽”和强制人工标记的预算收尾指令。
+- `deep_agent_tool_runtime_service.py`：仅此原因调用 `record_input.finish(..., bounded=False, stop_reason='findings_complete')`，避免 `finish` 将预算中断计入 `cut_short`；不追加 `tool_loop_findings_complete_reached` 预算警告。其余原因保持 `bounded=True` 与原警告语义。
+- `runtime_limits.py:STOP_LABELS`：新增正常原因中文“发现记录未变，已转为提交报告”，避免未知原因回退为“未能形成完整结果”。
+- 正常原因不等于报告自动合格：真实未交付材料、未完成判断、坏引文或失败收尾仍由原验证器降级/标缺；新增负向用例证明这些问题不会被隐藏。
+
+### 修正二验证结果
+
+当前基于 HEAD `7c9adc5dac378115b665a7c2bcc82d42a574cec9` 修改，仍未暂存。基线为本次本地 `origin/main` 完整SHA `c4c101328852cd11e9c1e56fc3805efa9179d271`，未fetch；用 `git archive` 导出至 `/tmp/findings-revision-origin-main`，排除 `.env` / `.env.*`。沿用前述已检查的 `/tmp/readfree-offline/sitecustomize.py`，禁止敏感文件读取、不创建服务或数据库、不初始化schema；当前/基线均使用同一venv、`PG_TIMEOUT_SECONDS=1` 和隔离条件。
+
+| 测试文件（backend/tests/unit/） | 当前结果 | origin/main同条件结果 |
+| --- | --- | --- |
+| `test_record_findings_self_stop` | **24通过（较HEAD新增9项）** | 基线无此文件 |
+| `test_record_calc_missing_loop` | 21通过 | 相同 |
+| `test_record_history_compaction` | 20通过 | 相同 |
+| `test_empty_tool_repeat` | 8通过 | 相同 |
+| `test_tool_loop_repeat_finalize` | 7通过 | 相同 |
+| `test_table_append_stall` | 6通过，另1个setUpClass错误 | 相同 |
+| `test_table_check_items` | 18通过、1失败，另2个setUpClass错误 | 相同 |
+| `test_record_skill_input` | 29通过，另1个setUpClass错误 | 相同 |
+| `test_items_gate_submit_finalize` | 11通过，另2个setUpClass错误 | 相同 |
+| `test_record_repeat_stop_completion` | 7通过 | 相同 |
+| `test_skill_tool_loop_budget` | 26通过 | 相同 |
+| 追加 `test_runtime_limits_derived` | 22通过、2错误 | 相同 |
+
+grep `submit_only_finalize|budget_stop_reason` 命中 `test_record_findings_self_stop`、`test_empty_tool_repeat`、`test_items_gate_submit_finalize`，均已整文件执行。
+
+主回归集 unittest 显示当前 **178 tests：177通过、1失败，另6个类初始化错误**；基线 **154 tests：153通过、1失败，另6个类初始化错误**。失败与错误身份多重集合完全相同，新增0项。6个类初始化错误均为数据库socket `Operation not permitted`；1失败为 `TableItemsFrontend.test_table_projection_checklist_edit_and_record_regression_dom` 缺少 `tsx`。追加预算测试两侧均为24 tests、22通过、2错误，分别为 `CapacityMigrationTests.test_old_schema_seed_idempotence_and_no_reader_lock_pileup` 数据库连接受限、`SharedInputPoolTests.test_concurrent_children_share_atomic_cumulative_limit_and_usage` 连接池超时。不将上述环境受限项视为通过。
+
+新增9项覆盖不变记录返回与不修改清单、四字段逐一变化、提醒时机/清零/同轮次数/每6次再次提醒、失败调用、三次unchanged无工具收尾和正常报告、不变计数被成功调用打断、同轮不变计数与停止后续工具、缺口/失败收尾不被隐藏、check_items隔离；原非连续重复、连续重复、空结果、压缩和表格回归保留。
+
+可复现主回归：
+
+```sh
+PG_TIMEOUT_SECONDS=1 PYTHONPATH=/tmp/readfree-offline READFREE_TEST_ROOT="$PWD" \
+  PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest \
+  backend.tests.unit.test_record_findings_self_stop \
+  backend.tests.unit.test_record_calc_missing_loop \
+  backend.tests.unit.test_record_history_compaction \
+  backend.tests.unit.test_empty_tool_repeat \
+  backend.tests.unit.test_tool_loop_repeat_finalize \
+  backend.tests.unit.test_table_append_stall \
+  backend.tests.unit.test_table_check_items \
+  backend.tests.unit.test_record_skill_input \
+  backend.tests.unit.test_items_gate_submit_finalize \
+  backend.tests.unit.test_record_repeat_stop_completion \
+  backend.tests.unit.test_skill_tool_loop_budget -v
+```
+
+本次日志/逐项结果：`/tmp/findings-revision-current.log`、`/tmp/findings-revision-current.json`、`/tmp/findings-revision-main.log`、`/tmp/findings-revision-main.json`；追加预算日志：`/tmp/findings-revision-limits.log`、`/tmp/findings-revision-limits-main.log`。6个修改的Python文件AST检查、`git diff --check` 通过，暂存区为空。未commit/push/PR/合并，未启动或重启服务。
+
+本轮离线修正 **READY**；修正后的真实模型及时记录、最终结论与读取次数仍待用户本机复测，不用离线模拟替代真实复测结论。

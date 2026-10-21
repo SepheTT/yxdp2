@@ -27,6 +27,11 @@ _FINAL_INSTRUCTION = (
 )
 # A model may still emit a tool call with every tool withdrawn; one plain retry.
 _FINAL_NO_TOOLS = "[宿主收尾] 上一条回复仍在调用工具，但工具已全部关闭、调用不会执行。现在只输出最终答复本身。"
+_FINDINGS_COMPLETE_INSTRUCTION = (
+    '[宿主仅提交收尾] 发现已记录且连续3次内容未变，工具已关闭。'
+    '请直接基于已交付原文和发现清单，按原任务报告格式提交最终报告，不要再调用工具。'
+    '这不是预算耗尽或执行失败；完成情况仍须如实反映实际检查与证据，禁止编造内容或引用。'
+)
 
 
 class ToolLoopBudgetExceeded(RuntimeError):
@@ -197,7 +202,9 @@ class ToolLoopBudget:
         if self.message_compactor is not None:
             self.message_compactor(messages, [], kwargs, force=True)
         final_messages = copy.deepcopy(messages)
-        final_messages.append({"role": "system", "content": _FINAL_INSTRUCTION.format(reason=reason)})
+        final_messages.append({"role": "system", "content": (
+            _FINDINGS_COMPLETE_INSTRUCTION if reason == 'findings_complete'
+            else _FINAL_INSTRUCTION.format(reason=reason))})
         from app.services.runtime_limits import stop_label
         before = estimate_tokens(self.payload(final_messages, [], kwargs))
         audit = {"reason": reason, "input_tokens_before": before, "compressed_results": 0,

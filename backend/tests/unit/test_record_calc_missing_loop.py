@@ -169,11 +169,15 @@ class RecordRepeatTests(unittest.TestCase):
     empty_report = record_fixture.RecordSkillInputTests.empty_report
 
     def exercise(self, *, ledger=True, batched=False, failure=False, finalizer_fails=False, success=False, kb_absent=False,
-                 call_sequence=None, duplicates=1):
+                 call_sequence=None, duplicates=1, tool_rounds=None, complete_report=False):
         self.medications = [dict(entry_id='o0', name='合成对象', source_role='order',
-                                 classification='drug', sources=[])]
+                                 classification='drug', sources=(
+                                     [dict(page_no=1, unit_id='unit')] if complete_report else []))]
         version = items_version(3) if ledger else dict(skill_version_id='sv',
             skill_config=dict(record_reading_contract=CONTRACT))
+        if complete_report:
+            from tests.unit.test_patient_record_material_blocks import plan
+            version['skill_config']['material_plan'] = plan()
         version['input_schema'] = record_fixture.INPUT
         requests, dispatched = [], []
         state = dict(submitted=False, repeats=0, closing=0)
@@ -196,12 +200,17 @@ class RecordRepeatTests(unittest.TestCase):
                 if ledger and state['closing'] == 1:
                     return dict(tool_calls=[call('append_table_rows', dict(start_row=1, columns=COLUMNS,
                         rows=[row('c1', 'no_concern')]), 'closing')])
-                return dict(content='{"complete":true}' if ledger else json.dumps(self.empty_report()))
+                return dict(content='{"complete":true}' if ledger else final_content())
             if ledger and not state['submitted']:
                 state['submitted'] = True
                 return dict(tool_calls=[call('append_table_rows', dict(start_row=0, columns=COLUMNS,
                     rows=[row('c0')]), 'first')])
             state['repeats'] += 1
+            if tool_rounds is not None:
+                if state['repeats'] > len(tool_rounds):
+                    return dict(content=final_content())
+                return dict(tool_calls=[call(name, values, f'script{state["repeats"]}-{n}')
+                    for n, (name, values) in enumerate(tool_rounds[state['repeats'] - 1])])
             if call_sequence is not None and state['repeats'] > len(call_sequence):
                 return dict(content=json.dumps(self.empty_report()))
             current_args = deepcopy(args)
@@ -216,6 +225,17 @@ class RecordRepeatTests(unittest.TestCase):
             if batched:
                 calls.append(call('search_skill_kb', dict(query=str(state['repeats'])), f'other{state["repeats"]}'))
             return dict(tool_calls=calls)
+
+        def final_content():
+            report = self.empty_report()
+            if complete_report:
+                from app.services.patient_record_result_contract import MEDICATION_CHECKS
+                report['facts'] = [dict(fact_id='observed', dimension='medication',
+                    record_refs=[dict(source_ref='record')])]
+                report['ledger'] = [dict(entry_id='o0', dimensions={
+                    key: dict(verdict='checked', reason='合成核对') for key in MEDICATION_CHECKS},
+                    fact_ids=['observed'])]
+            return json.dumps(report)
 
         with TemporaryDirectory() as tmp, ExitStack() as stack:
             root = Path(tmp)
