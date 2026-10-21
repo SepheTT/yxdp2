@@ -190,6 +190,14 @@ def declaration(version):
     return bind_rule_checks(validate_declaration(contract), cfg.get('local_rules', []))
 
 
+def normalize_required_reference_tools(tools):
+    from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS
+    if (not isinstance(tools, list) or not tools
+            or any(not isinstance(t, str) or t not in REFERENCE_DATA_TOOLS for t in tools)):
+        raise ValueError('no_concern_requires_tools_invalid')
+    return list(dict.fromkeys(tools))
+
+
 def validate_declaration(contract):
     table = contract.get('kind') == 'table_review_report' and contract.get('object_collection') == 'table_objects'
     if not table and (contract.get('kind') != 'patient_record_report' or contract.get('object_collection') != 'medication_entries'):
@@ -205,6 +213,8 @@ def validate_declaration(contract):
                 or any(not isinstance(check.get(k), str) or not check[k].strip() for k in ('label', 'instruction'))):
             raise ValueError('check_items_check_invalid')
         ids.add(check['check_id'])
+        if 'no_concern_requires_tools' in check:
+            normalize_required_reference_tools(check['no_concern_requires_tools'])
         if 'no_concern_allows_local_rule' in check and type(check['no_concern_allows_local_rule']) is not bool:
             raise ValueError('no_concern_allows_local_rule_invalid')
         from app.services.per_check_packet_contract import validate_check_content
@@ -229,6 +239,8 @@ def validate_declaration(contract):
         for key in CHECK_FIELDS:
             check.pop(key, None)
         check.update(content)
+        if 'no_concern_requires_tools' in check:
+            check['no_concern_requires_tools'] = normalize_required_reference_tools(check['no_concern_requires_tools'])
     return normalized
 
 
@@ -239,6 +251,7 @@ def table_declaration(checks, *, description):
     return validate_declaration(dict(kind='table_review_report', schema_version=SCHEMA,
         object_collection='table_objects', description=description, export_formats=['xlsx'],
         checks=[dict({k: c[k] for k in ('check_id', 'label', 'instruction', 'source_quote') if c.get(k)},
+                     **({'no_concern_requires_tools': c['no_concern_requires_tools']} if 'no_concern_requires_tools' in c else {}),
                      assessed_basis_roles=list(ROLES), scope_basis_roles=['object_original'],
                      no_concern_basis_roles=c.get('no_concern_basis_roles') or ['object_original'])
                 for c in checks]))
@@ -468,6 +481,21 @@ def validate_saved(report, *, snapshot=None):
         raise ValueError('check_items_saved_floor_invalid')
     if report.get('clinical_review_status') != 'pending_pharmacist_review' or any(i.get('clinical_review_status') != 'pending_pharmacist_review' for i in items):
         raise ValueError('check_items_saved_review_invalid')
+    from app.services.evidence_floor_service import reference_tool_gaps, reference_review_reason, REFERENCE_TOOL_GAPS
+    checks = {c['check_id']: c for c in coverage['checks']}
+    for item, finding in zip(items, floor['findings']):
+        check = checks[item['check_id']]
+        proposed = item.get('proposed_conclusion_code', item['conclusion_code'])
+        if check.get('no_concern_requires_tools') and proposed == 'no_concern':
+            if set(item.get('host_reference_checks', {})) != set(check['no_concern_requires_tools']):
+                raise ValueError('check_items_saved_reference_checks_missing')
+        gaps = reference_tool_gaps(item, check, item['basis'])
+        reasons = [reference_review_reason(g, item) for g in gaps]
+        if any(set(entry['gap_reasons']) & REFERENCE_TOOL_GAPS != set(gaps)
+               or any(r not in entry['review_reasons'] for r in reasons) for entry in (item, finding)):
+            raise ValueError('check_items_saved_reference_gaps_invalid')
+        if gaps and (item['conclusion_code'] != 'manual_required' or finding['verdict'] != '需人工'):
+            raise ValueError('check_items_saved_reference_verdict_invalid')
     resolved = sum(i['conclusion_code'] in ('issue','no_concern','not_applicable','out_of_scope') and i['evidence_floor_verdict'] == '已核对依据' for i in items)
     completion = report['completion']
     if (completion['expected_pairs'] != len(expected) or completion['addressed_pairs'] != len(items)
@@ -592,6 +620,8 @@ def authorize_saved_sources(accumulator, *, checked=None):
                 accepted.append(b)
         if rejected:
             draft={k:item[k] for k in COLUMNS}
+            if 'host_reference_checks' in item:
+                draft['host_reference_checks'] = deepcopy(item['host_reference_checks'])
             draft['conclusion_code']=item.get('proposed_conclusion_code',item['conclusion_code'])
             draft['conclusion']=item.get('proposed_conclusion',item['conclusion'])
             updated,finding=qualify_item(draft,checks[key[1]],accepted,
@@ -780,6 +810,27 @@ def table_item_verdict(items):
     if not items or any(i['conclusion_code'] in ('manual_required','not_checked') for i in items):
         return '需人工'
     return '合理'
+
+
+def qualify_no_concern_reference_checks(snapshot, qualified_items, qualified_findings, *,
+                                       reference_tools_called, reference_tools_unverified):
+    """Attach host tool observations and update both pair-keyed item/finding maps."""
+    from app.services.evidence_floor_service import qualify_item, reference_tool_gaps
+    checks = {c['check_id']: c for c in snapshot['checks']}
+    for key, item in list(qualified_items.items()):
+        check = checks[key[1]]
+        if (not check.get('no_concern_requires_tools')
+                or item.get('proposed_conclusion_code', item['conclusion_code']) != 'no_concern'):
+            continue
+        draft = deepcopy(item)
+        draft['conclusion_code'] = item.get('proposed_conclusion_code', item['conclusion_code'])
+        draft['conclusion'] = item.get('proposed_conclusion', item['conclusion'])
+        draft['host_reference_checks'] = {tool: dict(called=tool in reference_tools_called,
+            unverified=deepcopy(reference_tools_unverified.get(tool, [])))
+            for tool in check['no_concern_requires_tools']}
+        updated, finding = qualify_item(draft, check, item['basis'], item['rejected_citations'],
+            item['unverified_mentions'], extra_gaps=[*item['gap_reasons'], *reference_tool_gaps(draft, check, item['basis'])])
+        qualified_items[key], qualified_findings[key] = updated, finding
 
 
 def build_check_items_report(snapshot, qualified_items, qualified_findings, missing_reasons=None, completion_metadata=None):

@@ -3833,6 +3833,7 @@ export type AuthoringFormApplyResult = {
   notices?: string[];
   document_batch_entry?: { skill_id: string; version_id: string; editor_kind?: string; editor_url: string };
 };
+export type ReferenceDataTool = "check_drug_interactions" | "read_drug_label";
 export type AuthoringFormPrepared = {
   bundle_assets?: AuthoringBundleAssets;
   source_revision: number;
@@ -3840,7 +3841,7 @@ export type AuthoringFormPrepared = {
   assembler_version?: string;
   catalog_revision?: string;
   prepared_hash?: string;
-  checks: Array<{ check_id: string; label: string; instruction: string; source_quote: string; no_concern_basis_roles?: string[];
+  checks: Array<{ check_id: string; label: string; instruction: string; source_quote: string; no_concern_basis_roles?: string[]; no_concern_requires_tools?: ReferenceDataTool[];
     scope_id?: string; scope_text?: string; scope_mode?: "each" | "group"; requires?: string | null; tools?: string[] }>;
   platform_modules?: Array<{ name: string; label: string }>;
   checks_status?: "empty" | "organized" | "failed";
@@ -3861,6 +3862,7 @@ export type AuthoringFormPrepared = {
 };
 export type PrepareAuthoringFormRequest = {
   expected_revision: number; retry_checks?: boolean; no_concern_reference_check_ids?: string[];
+  no_concern_requires_tools?: Record<string, ReferenceDataTool[]>;
   scope_overrides?: Record<string, { scope_text: string; scope_mode: "each" | "group"; requires: string | null; tools: string[] }>;
 };
 export type GenerateAuthoringFormRequest = {
@@ -3962,7 +3964,7 @@ export type SkillBrief = {
   raw_text_hash: string;
   content_hash: string;
   choices: SkillBriefChoices;
-  table_checks?: Array<{check_id: string; label: string; instruction: string; source_quote?: string; no_concern_basis_roles?: Array<"object_original" | "reference_original">}>;
+  table_checks?: Array<{check_id: string; label: string; instruction: string; source_quote?: string; no_concern_basis_roles?: Array<"object_original" | "reference_original">; no_concern_requires_tools?: ReferenceDataTool[]}>;
   inherited_requirements?: { text: string; skill_id: string; skill_version_id: string; display_name: string; content_hash: string; prompt_hash: string };
   points: Array<{ id: string; text: string; source_spans: Array<{ start: number; end: number; quote: string }>; origin?: "published_child" | "user"; assessment?: "inherited" | "supported" | "unsupported" | "needs_confirmation" | "professional_change"; message?: string; supported_fields?: string[] }>;
   notices: string[];

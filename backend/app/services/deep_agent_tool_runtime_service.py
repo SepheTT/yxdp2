@@ -5734,7 +5734,7 @@ def run_tool_runtime_agent(
                     tool_result = json.dumps(model_payload, ensure_ascii=False)
                     if table_rows is not None:
                         table_rows.registry = dispatch_ctx.knowledge_receipt_registry
-                        table_rows.returned(tool_name, tool_payload)
+                        table_rows.returned(tool_name, tool_payload, tool_args)
                     if record_input is not None:
                         record_input.returned(tool_name, tool_payload, tool_args)
                     messages.append(

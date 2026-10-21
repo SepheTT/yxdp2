@@ -354,7 +354,7 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
 
 
 def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False,
-                 retry_checks=False, no_concern_reference_check_ids=None, scope_overrides=None, llm_client=None):
+                 retry_checks=False, no_concern_reference_check_ids=None, no_concern_requires_tools=None, scope_overrides=None, llm_client=None):
     row = forms._owned(conn, form_draft_id, user_id)
     if parse_form(row['form_json']).mode == 'workflow':
         from app.services.workflow_form_service import prepare_workflow_form
@@ -445,6 +445,21 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             raise forms.AuthoringFormError('form_check_selection_invalid')
         for c in checks:
             c['no_concern_basis_roles'] = ['object_original', 'reference_original'] if c['check_id'] in no_concern_reference_check_ids else ['object_original']
+    if no_concern_requires_tools is not None:
+        from app.services.check_items_contract import normalize_required_reference_tools
+        if not set(no_concern_requires_tools) <= {c['check_id'] for c in checks}:
+            raise forms.AuthoringFormError('form_check_selection_invalid')
+        for c in checks:
+            if c['check_id'] not in no_concern_requires_tools:
+                continue
+            tools = no_concern_requires_tools[c['check_id']]
+            if tools == []:
+                c.pop('no_concern_requires_tools', None)
+            else:
+                try:
+                    c['no_concern_requires_tools'] = normalize_required_reference_tools(tools)
+                except ValueError as exc:
+                    raise forms.AuthoringFormError('form_check_selection_invalid') from exc
     if preserved:
         errors, candidate = preserved_form_checks(conn, form, generation['base'], user_id=user_id, is_admin=is_admin)
         errors, notices, brief = asset_errors + errors, [], dict(route=None)

@@ -2986,6 +2986,7 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None):
                 '返回turn_type=checks及checks列表：每项含简短label、instruction（检查什么、怎么判断，只用用户写的内容）'
                 '和从需求原文逐字复制的source_quote。scope_text保留范围原话及条件，scope_mode填each（逐个）或group（整组）；'
                 '未写范围时scope_text填每组、scope_mode填group。检查项需要用到下列平台能力时，在tools填其名字，未用到填空列表。'
+                '若该项未发现问题必须以参考库已核对结果为依据，填写no_concern_requires_tools工具名数组，仅可check_drug_interactions/read_drug_label；例如相互作用检查依赖check_drug_interactions。不依赖时省略，不填空数组。'
                 'no_concern_basis_roles默认为[object_original]；用户要求该项判未发现问题也必须引用资料原文时，填[object_original,reference_original]，不得省略对象原文。用户没写出任何可检查的要点时返回turn_type=ask并在assistant_text说明需要补写什么。')
     for attempt in range(2):
         try:

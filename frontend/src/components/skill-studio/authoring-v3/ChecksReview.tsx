@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import type { AuthoringFormPrepared, PrepareAuthoringFormRequest } from "@/lib/api";
+import type { AuthoringFormPrepared, PrepareAuthoringFormRequest, ReferenceDataTool } from "@/lib/api";
 
 export function ChecksReview({ prepared, raw, table, busy, disabled, reviewed, onReview, onPrepare }: {
   prepared: AuthoringFormPrepared | null; raw: string; table: boolean; busy: boolean; disabled: boolean;
@@ -70,6 +70,19 @@ export function ChecksReview({ prepared, raw, table, busy, disabled, reviewed, o
             onPrepare({ no_concern_reference_check_ids: ids });
           }} />未见问题也须引用依据资料
       </label>}
+      {table && <div className="space-y-1 text-xs leading-5">
+        <p>未见问题需先查过：</p>
+        {([["check_drug_interactions", "相互作用库"], ["read_drug_label", "说明书库"]] as const).map(([tool, label]) => <label key={tool} className="flex items-start gap-2">
+          <Checkbox aria-label={`${check.label}未见问题需先查过${label}`} disabled={busy || disabled}
+            checked={check.no_concern_requires_tools?.includes(tool) || false}
+            onCheckedChange={value => {
+              const tools: ReferenceDataTool[] = check.no_concern_requires_tools || [];
+              onReview(false);
+              onPrepare({ no_concern_requires_tools: { [check.check_id]: value === true
+                ? [...tools, tool] : tools.filter(name => name !== tool) } });
+            }} />{label}
+        </label>)}
+      </div>}
     </li>)}</ol>}
     {prepared && prepared.checks_status !== "empty" && <label className="flex items-start gap-2 border-t pt-3 text-sm">
       <Checkbox checked={reviewed} disabled={busy || disabled} onCheckedChange={value => onReview(value === true)} aria-label="我已核对检查项" />

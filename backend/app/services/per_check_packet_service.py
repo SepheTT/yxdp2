@@ -7,7 +7,7 @@ import re
 from fastapi import HTTPException
 from app.core.database import get_conn, execute, fetch_one, loads_json, utc_now_iso
 from app.services import workflow_v2_iteration_store as store
-from app.services.check_items_contract import COLUMNS, CODES, ItemIdentityError, digest, render, validate_saved, authorize_saved_sources, build_check_items_report
+from app.services.check_items_contract import COLUMNS, CODES, ItemIdentityError, digest, render, validate_saved, authorize_saved_sources, build_check_items_report, qualify_no_concern_reference_checks
 from app.services.per_check_packet_contract import INTERNAL_KEY, validate_packet_snapshot, require_packet_executor
 from app.services.per_check_packet_input import PacketInput, subset, staged_registry
 from app.services.packet_capacity import CONCURRENCY, PacketBudget, transport_slot
@@ -519,6 +519,9 @@ def finish_packets(conn,host,version,snapshot,qualified,findings,gaps,scope,stop
         for gap,values in counts.items():
             total=correction_counts.setdefault(gap,dict(offered=0,attempts=0,successes=0))
             for key in total:total[key]+=values[key]
+    # Packets expose only submission; no reference-data tool can have been called.
+    qualify_no_concern_reference_checks(snapshot,qualified,findings,
+        reference_tools_called=(),reference_tools_unverified={})
     report,floor=build_check_items_report(snapshot,qualified,findings,gaps,dict(stop_reason=stopped,correction_counts=correction_counts))
     report['execution_mode']=PROFILE
     ledger=store.packet_items(conn,run_id)
