@@ -10,6 +10,8 @@ from app.schemas.runtime_capability_catalog import AcceptanceIndex, AcceptanceRe
 from app.services import runtime_capability_catalog_service as catalog
 
 
+
+
 class CatalogAcceptanceTests(unittest.TestCase):
     def setUp(self):
         self.settings = replace(get_settings(), feature_general_engine=True,
@@ -47,11 +49,20 @@ class CatalogAcceptanceTests(unittest.TestCase):
         self.assertEqual(actual, expected)
         for record in self.index.records:
             with self.subTest(binding=record.binding_ref):
-                self.assertEqual(record.status, 'pending')
+                # Approval and passed status travel together; everything else stays pending.
+                approved = bool(record.approved_by and record.approved_at)
+                self.assertEqual(record.status, 'passed' if approved else 'pending')
                 self.assertTrue(record.limitations)
                 self.assertTrue(record.result_ref)
                 self.assertTrue(record.result_hash)
-        self.assertTrue(all(e['status'] == 'trial' for e in self.original['entries']))
+        # An entry is accepted exactly when every binding has an approved proof whose
+        # fingerprint matches the current code; a dependency change demotes it to trial.
+        for entry in self.original['entries']:
+            with self.subTest(entry=entry['id']):
+                proven = all(any(r['status'] == 'passed' and r['approved_by'] and
+                                 r['implementation_hash'] == b['implementation_hash']
+                                 for r in b['acceptance_refs']) for b in entry['bindings'])
+                self.assertEqual(entry['status'], 'accepted' if proven else 'trial')
 
     def test_complete_proofs_promote_all_entries_and_compatibility_slices(self):
         accepted = self.build(self.proofs(), role='member')

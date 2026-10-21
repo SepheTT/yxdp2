@@ -2578,7 +2578,11 @@ def _build_tool_runtime_tool_set(
             evidence_tokens_enabled = bool(
                 getattr(get_settings(), "tool_runtime_evidence_tokens_enabled", False)
             )
-            if evidence_tokens_enabled and dispatch_ctx.evidence_ledger is None:
+            # A record-report run cites by source_ref and is checked by the
+            # patient-record result contract; token finalization never runs
+            # there, so a second ID scheme would only mislead the model.
+            if (evidence_tokens_enabled and not run_ctx.encounter_context
+                    and dispatch_ctx.evidence_ledger is None):
                 dispatch_ctx.evidence_ledger = EvidenceTokenLedger(run_id=run_ctx.run_id)
             specs.append(
                 SEARCH_SKILL_KB_SPEC

@@ -102,6 +102,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const active = uploadingInput || running || detail?.status === "running" || detail?.status === "queued";
   const current = useRef({ obsolete, disabled, form }); current.current = { obsolete, disabled, form };
   const runEpoch = useRef(0);
+  const inputText = useRef<HTMLTextAreaElement>(null);
   const hasRun = useRef(false);
   const seenRun = useRef<string | null>(null);
   const record = useRef(recordPreview); record.current = recordPreview;
@@ -109,6 +110,14 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : form.processing === "document" ? { notes: input } : { input };
   const inputFiles = (form.processing === "encounter" || form.processing === "document") || !inputFile ? [] : [inputFile];
   const outputSamples = form.assets.filter(a => a.role === "output_sample");
+  // A trial with nothing to read only asks for material; its "success" must not become the publish evidence.
+  const startTrial = () => {
+    if (form.processing !== "encounter" && form.processing !== "document" && !input.trim() && !inputFile) {
+      // The alert sits above this field; focusing it brings both into view from the buttons below.
+      setError("还没有试跑材料：请填写本次输入文字，或选择、上传输入文件后再试跑。"); inputText.current?.focus(); return;
+    }
+    hasRun.current = true; setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
+  };
 
   useEffect(() => {
     let live = true;
@@ -175,13 +184,13 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
         {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onChange={value => changeInput(() => setEncounter(value))} />}
         <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
-          <Textarea value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
+          <Textarea ref={inputText} value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
         {form.processing !== "encounter" && form.processing !== "document" && <label className="block space-y-2 text-sm">输入样例文件
           <select aria-label="输入样例文件" className="h-10 w-full min-w-0 rounded-md border bg-background px-3" value={inputFile}
             disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInputFile(event.target.value))}>
             <option value="">不使用文件</option>{uploadedInput && <option value={uploadedInput.file_id}>{uploadedInput.original_name}</option>}{form.assets.filter(a => a.role === "input_sample").map(a => <option key={a.file_id} value={a.file_id}>{files[a.file_id]?.original_name || "文件信息暂不可用"}</option>)}
           </select></label>}
-        {form.processing === "material" && <label className="block space-y-2 text-sm">上传本次输入文件（可与文字同时使用）
+        {form.processing === "material" && <label className="block space-y-2 text-sm">上传本次输入文件（PDF、Word .docx、文本 .txt/.md，可与文字同时使用）
           <input type="file" accept=".pdf,.docx,.txt,.md" disabled={stale || active || publishing || disabled}
             onChange={async event => {
               const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
@@ -210,12 +219,10 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
           }}>停止试跑</Button> : valid ? <><PublishControls version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking || form.processing === "encounter" && !approval?.approved}
               formatError={publishError} onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
               onPublished={async (id, entry, message) => { setBatchEntry(entry || null); setBatchMessage(message || null); setPublished(true); await onPublished?.(id); }} />
-            <Button variant="outline" disabled={linking} onClick={() => { hasRun.current = true; setDetail(null); setError(null); runEpoch.current += 1; setToken(v => v + 1); }}>重新试跑</Button></>
+            <Button variant="outline" disabled={linking} onClick={startTrial}>重新试跑</Button></>
             : stale ? <Button disabled={regenerate.blocked || publishing || linking} onClick={() => void regenerate.run()}>
               {regenerate.ready ? "重新生成" : "重新核对并准备草稿"}</Button>
-            : <Button disabled={disabled || publishing || linking} onClick={() => {
-              hasRun.current = true; setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
-            }}>开始试跑</Button>}
+            : <Button disabled={disabled || publishing || linking} onClick={startTrial}>开始试跑</Button>}
         </div>
       </>}
       {published && form.processing === 'encounter' && <RecordBatchDraft key={`${version.skill_id}:${version.version_id}`} skillId={version.skill_id}

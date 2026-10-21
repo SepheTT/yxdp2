@@ -290,13 +290,15 @@ class GeneratorTests(unittest.TestCase):
         self.assertNotIn('source_coverage', admin)
         self.assertEqual(admin['catalog_revision'], member['catalog_revision'])
         self.assertFalse(member['templates'])
-        self.assertFalse(member['material_blocks'])
-        self.assertTrue(all(e['kind'] not in ('template', 'block') for e in member['entries']))
+        # Only blocks with an approved real-data proof reach members (2026-10-21 registration).
+        self.assertTrue(all(b['catalog_status'] == 'accepted' for b in member['material_blocks']))
+        self.assertTrue(all(e['status'] == 'accepted' for e in member['entries'] if e['kind'] in ('template', 'block')))
+        self.assertFalse(any(e['kind'] == 'template' for e in member['entries']))
         from app.services.general_workflow_v2_registry import NODE_SPECS
         self.assertEqual(len(member['nodes']), len(NODE_SPECS))
         self.assertEqual({node['type'] for node in member['nodes']}, set(NODE_SPECS))
         self.assertEqual(len(member['input_types']), 7)
-        self.assertTrue(all(e['status']=='trial' for e in member['entries']))
+        self.assertTrue(all(e['status'] in ('trial', 'accepted') for e in member['entries']))
 
     def test_retired_entries_never_leak_to_public_entries(self):
         result = self.build(role='admin',include_source_coverage=True)
@@ -326,12 +328,16 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(len(single), 1)
         self.assertEqual({b['id'] for b in single[0]['bindings']}, {'input.encounter:authoring', 'input.encounter:workflow_v2'})
         batch = next(e for e in entries if e['id'] == 'input.list<encounter>')
+        # Accepted only with an approved proof matching the current fingerprint; otherwise an admin/dev trial.
+        proven = any(r['status'] == 'passed' and r['approved_by'] and
+                     r['implementation_hash'] == batch['bindings'][0]['implementation_hash']
+                     for r in batch['acceptance_refs'])
         self.assertEqual((batch['category'], batch['status'], batch['audience'], batch['selectable']),
-                         ('input', 'trial', ['admin', 'dev'], True))
+                         ('input', 'accepted', ['member', 'admin', 'dev'], True) if proven
+                         else ('input', 'trial', ['admin', 'dev'], True))
         self.assertTrue(all(batch['explanation'].values()))
-        self.assertTrue(all(r['status'] == 'pending' for r in batch['acceptance_refs']))
-        self.assertNotIn(batch['id'], {e['id'] for e in self.build(role='member')['entries']})
-        # The plan and deployed index still have no accepted single-record proof.
+        self.assertEqual(batch['id'] in {e['id'] for e in self.build(role='member')['entries']}, proven)
+        # The single-record workflow_v2 binding still has no accepted proof.
         self.assertEqual(single[0]['status'], 'trial')
 
     def test_controlled_profiles_are_exact_bindings_not_interchangeable(self):

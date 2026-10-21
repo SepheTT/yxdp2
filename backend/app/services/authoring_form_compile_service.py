@@ -19,7 +19,7 @@ from app.services import authoring_form_service as forms
 from app.services import general_authoring_session_service as sessions
 from app.services import general_authoring_service as apply_owner
 from app.services.authoring_form_assembler import (
-    ASSEMBLER_VERSION, SECTIONS, assemble_body, assemble_form_candidate,
+    ASSEMBLER_VERSION, MATERIAL_FILE_TYPES, SECTIONS, assemble_body, assemble_form_candidate,
     form_candidate_hash, form_choices, serialize_form_skill_md,
 )
 from app.services.general_authoring_draft_store import GeneralAuthoringDraftStore, DraftNotFound, DraftConflict
@@ -27,8 +27,9 @@ from app.services.skill_brief import digest, make_brief, choice_errors, options_
 
 logger = logging.getLogger(__name__)
 
-NOTICE = '当前未发现平台硬限制，请核对检查项并试跑。'
 NO_BASIS_NOTICE = '没有提供依据资料，回答只能依靠模型自身知识，同一问题多次回答的结论和格式可能不一致；如需稳定、有出处的回答，请上传指南/说明书等作为依据。'
+# File formats a material upload cannot be (see MATERIAL_FILE_TYPES); plain "表格" also names tables inside a PDF.
+TABLE_FILE_WORDS = re.compile(r'xlsx|xls|csv|excel|电子表格', re.I)
 RULES = {
     'form_operation_unavailable': ('所选取数接口已不可用或不是可用的只读操作，请在“资料从哪来”中重新选择，或联系管理员检查外部系统连接。', 'skill_brief.options_from_catalog'),
     'form_catalog_unavailable': ('暂时无法核对，请稍后重试。', 'runtime_capability_catalog_service.build_runtime_capability_catalog'),
@@ -37,6 +38,7 @@ RULES = {
     'form_document_columns_required': ('请在输出要求中明确写出汇总表栏目，例如：栏目：条目、内容、出处。', 'document_section_organize.columns_from_text'),
     'form_document_basis_required': ('请在依据资料中选择要逐段整理的文档；运行时不上传整理对象。', 'authoring_form_compile_service.deterministic_form_checks'),
     'form_document_operation_unsupported': ('按文档逐段整理使用下方绑定的文档，请取消外部取数选择。', 'authoring_form_assembler.form_choices'),
+    'form_material_table_input': ('“一份材料”运行时只能上传 PDF、Word（.docx）或文本文件，读不了输入说明里写的表格文件。要逐行或按处方号核对表格，请把处理方式改为“表格逐行或分组”；只需要读 PDF 或文字的，请从输入说明里删掉表格。', 'authoring_form_assembler.MATERIAL_FILE_TYPES'),
     'form_table_checks_required': ('请先整理并核对逐项检查清单。', 'skill_brief.scoped_table_checks'),
     'form_required_field': ('请填写用途、输入、输出，并确认能力名称。', 'authoring_form_compile_service.prepare_form'),
     'form_contract_unavailable': ('当前选择不满足现有输入或结果合同，请调整选择后重新核对。', 'skill_brief.make_brief'),
@@ -327,6 +329,8 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
             errors.append(issue('form_document_basis_required', ['basis']))
         if form.operation:
             errors.append(issue('form_document_operation_unsupported', ['input']))
+    if form.processing == 'material' and TABLE_FILE_WORDS.search(form.input):
+        errors.append(issue('form_material_table_input', ['processing', 'input']))
     brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources)
     if brief['platform_gaps']:
         errors.append({**issue('form_contract_unavailable', ['processing']),
@@ -456,7 +460,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     generation['platform_modules'] = ([dict(name=name, label=tool.label) for name, tool in REGISTRY.items()]
                                       if authoring_enabled() else [])
     generation.update(catalog_revision=catalog['catalog_revision'], route=brief['route'], checks=checks,
-        checks_status=status, checks_error=checks_error, issues=errors, notices=notices + [NOTICE],
+        checks_status=status, checks_error=checks_error, issues=errors, notices=notices,
         external_assets=external, candidate=candidate,
         preview=dict(body=form.body, skill_md=_preserved_prompt(candidate) if candidate else form.body, bundle_files=bundle) if preserved
         else dict(body=assemble_body(form), skill_md=serialize_form_skill_md(form.name,
