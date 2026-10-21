@@ -40,8 +40,7 @@ CATALOGUE_CALL_TARGET = ('本次首条只交付目录与计数：先按需分页
     '取不到清单或原文的条目写not_checked，不为凑完整反复循环。')
 FAST_INSTRUCTION = ('默认材料为完整药表、整理字段、字段证据片段、来源绑定起止计算与目录；不代表整份病历已读。facts引用fact_id、计算引用calc_的fact_id、ledger引用entry_id；时长/间隔/剂量换算只能引用平台计算结果，禁止自行算术。已有起止结果不重复计算。'
     + ORIGINAL_REREAD_INSTRUCTION +
-    '缺新的出处按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。'
-    + FINDING_INSTRUCTION)
+    '缺新的出处按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。')
 # Unread first-packet objects: name their exact read arguments, bounded.
 PENDING_READS_LIMIT = 20
 PENDING_READ_KEYS = ('pending_reads', 'pending_reads_more')
@@ -107,11 +106,13 @@ def default_plan():
         declaration('labs', 'record.key_labs')])
 
 
-def skill_report_prompt(context, *, facts_first=True, ledger=True):
+def skill_report_prompt(context, *, facts_first=True, ledger=True, findings_enabled=False):
     from app.services.patient_record_result_contract import report_prompt
     if not facts_first:
         return report_prompt(context, ledger=ledger)
-    base = report_prompt(context, ledger=ledger) + '\n' + FINDING_INSTRUCTION
+    base = report_prompt(context, ledger=ledger)
+    if findings_enabled:
+        base += '\n' + FINDING_INSTRUCTION
     if not ledger:
         return base + (
             '\n[事实优先交付] facts可只写{fact_id}：宿主仅展开本轮实际交付事实的dimension和record_refs；'
@@ -148,15 +149,18 @@ def skill_report_prompt(context, *, facts_first=True, ledger=True):
 class RecordSkillInput:
     # Delivery counts the same leading source locations the fast path cites.
     DELIVERY_LOCATIONS = 2
+    # BoundDocumentInput shares the tool installer without this constructor.
+    findings_enabled = False
 
     def __init__(self, *, conn, run_id, context, version, tool_set, registry, loop_budget,
-                 prompt, user_input, cancelled=lambda: False):
+                 prompt, user_input, cancelled=lambda: False, findings_enabled=False):
         from app.services.material_blocks.contracts import validate_plan
         from app.services.material_blocks import supplements
         self.conn, self.run_id, self.context = conn, run_id, deepcopy(context)
         self.version = version
         self.registry, self.loop_budget = registry, loop_budget
         self.cancelled, self.steps = cancelled, []
+        self.findings_enabled = findings_enabled
         self.findings = {}
         self.delivery = DeliverySet(self.context)
         self.delivery.skill_defined_scope = True
@@ -633,7 +637,7 @@ class RecordSkillInput:
         else:
             instruction = CATALOGUE_INSTRUCTION.format(materials='', fetch=(
                 '基本信息、诊断、手术、检验等默认材料也未随本消息交付，用 patient_record_list_records 按类别分页取用；'))
-        if self.input_mode != 'fast':
+        if self.findings_enabled:
             instruction += FINDING_INSTRUCTION
         if any(m['coverage'].get('pending_reads') or m['coverage'].get('pending_reads_more') for m in self.materials):
             instruction += PENDING_READS_INSTRUCTION
@@ -672,7 +676,7 @@ class RecordSkillInput:
         ]
         # BoundDocumentInput inherits this installer but has its own runtime and
         # delivery contract; it must not acquire this record-loop tool.
-        if hasattr(self, 'findings'):
+        if self.findings_enabled:
             tools.append(('record_finding', '记录已核实的条件或线索；同一label覆盖。supported/contradicted必须提供已交付来源及逐字quote。'
                 '它是工作记录，不替代报告和报告引用核对。',
                 dict(label=dict(type='string', minLength=1, maxLength=60, description='要核对的条件或线索'),
@@ -705,7 +709,7 @@ class RecordSkillInput:
         self.tool_set.redact_args_table['calculate_record_values'] = lambda args: dict(parameter_names=sorted(args),
             operation=args.get('operation'), output_unit=args.get('output_unit'),
             input_units=[i.get('unit') for i in args.get('inputs') or [] if isinstance(i, dict)])
-        if hasattr(self, 'findings'):
+        if self.findings_enabled:
             self.tool_set.redact_args_table['record_finding'] = lambda args: {
                 k:args[k] for k in ('label','status','source_ref') if k in args}
 

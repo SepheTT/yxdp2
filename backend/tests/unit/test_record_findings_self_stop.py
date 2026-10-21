@@ -15,11 +15,13 @@ from tests.unit import test_empty_tool_repeat as empty_loop
 
 class RecordFindingTests(unittest.TestCase):
     setUp = fixtures.RecordSkillInputTests.setUp
-    make = fixtures.RecordSkillInputTests.make
     dispatch = fixtures.RecordSkillInputTests.dispatch
     sent_tool = fixtures.RecordSkillInputTests.sent_tool
     original = history.RecordHistoryCompactionTests.original
     pressure = history.RecordHistoryCompactionTests.pressure
+
+    def make(self):
+        return fixtures.RecordSkillInputTests.make(self, findings_enabled=True)
 
     def ready(self):
         reader = self.make()
@@ -130,15 +132,38 @@ class RecordFindingTests(unittest.TestCase):
     def test_prompt_and_bound_document_tool_boundary(self):
         reader = self.make()
         self.assertIn(FINDING_INSTRUCTION, json.loads(reader.message()['content'])['instruction'])
-        self.assertIn(FINDING_INSTRUCTION, skill_report_prompt(self.context, ledger=False))
+        self.assertIn(FINDING_INSTRUCTION, skill_report_prompt(self.context, ledger=False, findings_enabled=True))
         self.assertNotIn('record_finding', skill_report_prompt(self.context, facts_first=False))
         from app.services.tool_runtime.bound_document_input import BoundDocumentInput
         from app.services.tool_runtime.registry import RuntimeToolSet
         bound = BoundDocumentInput.__new__(BoundDocumentInput)
+        bound.findings = {}  # Attribute presence must not enable the inherited tool.
         bound.tool_set = RuntimeToolSet(schemas=[], executors={})
         bound._install_tools()
         self.assertIn('calculate_record_values', bound.tool_set.executors)
         self.assertNotIn('record_finding', bound.tool_set.executors)
+        self.assertNotIn('record_finding', bound.tool_set.redact_args_table)
+
+    def test_findings_default_off_in_tools_and_all_input_modes(self):
+        reader = fixtures.RecordSkillInputTests.make(self)
+        self.assertFalse(reader.findings_enabled)
+        self.assertNotIn('record_finding', reader.tool_set.executors)
+        self.assertNotIn('record_finding', reader.tool_set.redact_args_table)
+        self.assertNotIn('record_finding', str(reader.tool_set.schemas))
+        for mode in ('fast', 'catalogue', 'minimal'):
+            with self.subTest(mode=mode):
+                reader.input_mode = mode
+                reader.material_summary = {}
+                self.assertNotIn(FINDING_INSTRUCTION, reader.message()['content'])
+        self.assertNotIn(FINDING_INSTRUCTION, skill_report_prompt(self.context))
+
+    def test_findings_enabled_in_all_input_modes(self):
+        reader = self.make()
+        for mode in ('fast', 'catalogue', 'minimal'):
+            with self.subTest(mode=mode):
+                reader.input_mode = mode
+                reader.material_summary = {}
+                self.assertIn(FINDING_INSTRUCTION, reader.message()['content'])
 
 
 class NonConsecutiveRepeatTests(unittest.TestCase):
@@ -184,6 +209,27 @@ class NonConsecutiveRepeatTests(unittest.TestCase):
         result, _, _ = table_loop.RepeatRuntimeTests.exercise(self)
         self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive' for s in result['trace']['steps']))
         self.assertEqual(result['output_object']['completion']['stop_reason'], 'tool_call_repeated')
+
+    def test_record_check_items_excludes_findings_and_rotating_repeat_guard(self):
+        sequence = [1, 2] * 4
+        result, requests, dispatched, _ = self.exercise(ledger=True, success=True, call_sequence=sequence)
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(len(dispatched), len(sequence))
+        for messages, tools in requests:
+            self.assertNotIn('record_finding', [s['function']['name'] for s in tools])
+            self.assertNotIn(FINDING_INSTRUCTION, str(messages))
+            self.assertNotIn('[宿主重复检索提醒]', str(messages))
+        self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive'
+                             or s.get('tool') in ('tool_call_repeat_warning', 'tool_call_repeat_stop')
+                             for s in result['trace']['steps']))
+
+    def test_record_without_check_items_enables_findings_tool_and_prompt(self):
+        _, requests, _, _ = self.run_sequence([1])
+        messages, tools = requests[0]
+        self.assertIn('record_finding', [s['function']['name'] for s in tools])
+        self.assertIn(FINDING_INSTRUCTION, messages[0]['content'])
+        self.assertTrue(any(FINDING_INSTRUCTION in str(m.get('content'))
+                            for m in messages[1:] if m.get('role') == 'user'))
 
     def test_non_record_successful_rotating_calls_are_not_stopped(self):
         args = [dict(name=name) for name in ('A', 'B') * 4]

@@ -4233,11 +4233,14 @@ def run_tool_runtime_agent(
                 from app.services.tool_runtime.bound_document_input import BoundDocumentInput
                 from app.services.tool_runtime.bound_record_reader import enabled as bound_record_enabled
                 from app.services.evidence_floor_service import evidence_prompt
+                input_adapter = BoundDocumentInput if bound_record_enabled(version_meta) else RecordSkillInput
+                record_findings_active = items_contract is None and input_adapter is RecordSkillInput
                 if items_contract is None:
                     from app.services.material_blocks.skill_input import config as record_config, default_plan
                     ledger_mode = (record_config(version_meta).get('material_plan') or default_plan()).get('ledger_mode')
                     prompt += skill_report_prompt(run_tool_context.encounter_context,
-                        facts_first=not bound_record_enabled(version_meta), ledger=ledger_mode != 'not_applicable')
+                        facts_first=not bound_record_enabled(version_meta), ledger=ledger_mode != 'not_applicable',
+                        findings_enabled=record_findings_active)
                 else:
                     from app.services.check_items_contract import item_prompt
                     prompt += item_prompt(items_contract)
@@ -4253,15 +4256,14 @@ def run_tool_runtime_agent(
                     input_tools = input_tools | {'append_table_rows'}
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in input_tools]
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in input_tools}
-                input_adapter = BoundDocumentInput if bound_record_enabled(version_meta) else RecordSkillInput
                 if packet_snapshot is not None:
                     version_meta={**version_meta,"_packet_snapshot":packet_snapshot}
                 record_input = input_adapter(conn=host_conn, run_id=run_id,
                     context=run_tool_context.encounter_context, version=version_meta,
                     tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
                     loop_budget=loop_budget, prompt=prompt + ('' if items_contract is not None else evidence_prompt(version_meta)), user_input=user_input,
-                    cancelled=lambda: _general_run_cancel_requested(host_conn, run_id))
-                record_findings_active = not isinstance(record_input, BoundDocumentInput)
+                    cancelled=lambda: _general_run_cancel_requested(host_conn, run_id),
+                    **(dict(findings_enabled=record_findings_active) if input_adapter is RecordSkillInput else {}))
                 if items_contract is not None:
                     table_rows.bind_items(record_input,version_meta.get('skill_version_id'))
                     table_rows.bind_budget(loop_budget, trace_steps)
