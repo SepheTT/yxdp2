@@ -15,6 +15,7 @@ const { RunWarningContent } = require("./RunWarningContent");
 const { RunResultRenderer } = require("./RunResultRenderer");
 try {
   for (const [warning, expected] of [
+    ["consistency_review_incomplete", "一致性复核未完成（部分或全部条目未复核），结论未经过复核，请药师核对。"],
     ["tool_runtime_file_operations_unavailable", "本次运行无法使用文件操作工具。"],
     ["patient_record_items_repaired_or_omitted", "部分病历报告条目已修正或省略，请结合原文核对。"],
     ["future_unknown_code", "本次运行存在需要核对的提示，请查看技术详情。"],
