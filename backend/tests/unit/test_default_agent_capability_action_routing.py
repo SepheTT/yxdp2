@@ -129,6 +129,15 @@ class CapabilityActionDerivationTests(unittest.TestCase):
         inline = dict(_capability(), table_review_entry=True)
         self.assertEqual(derive_default_agent_capability_action(inline)["action"], "inline")
 
+    def test_one_object_table_skill_carries_its_batch_entry_for_files(self) -> None:
+        row = _capability(can_delegate=False, completion_status="missing")
+        row["table_batch_run_entry"] = "/skills/batch-1/run?skill_version_id=bv1"
+        target = derive_default_agent_capability_action(row)["target"]
+        self.assertEqual(target["kind"], "pinned_skill_chat")
+        self.assertEqual(target["table_batch_entry"], "/skills/batch-1/run?skill_version_id=bv1")
+        plain = derive_default_agent_capability_action(_capability(can_delegate=False, completion_status="missing"))
+        self.assertNotIn("table_batch_entry", plain["target"])
+
     def test_invalid_child_contract_with_valid_case_target_is_dedicated(self) -> None:
         action = derive_default_agent_capability_action(_capability(
             can_delegate=False,
