@@ -38,16 +38,15 @@ If you are authoring a new `tool_runtime_v1` deep-agent skill:
 2. Read `DATA_SOURCES.md`.
 3. Read `SKILL_PKG_REFERENCE.md` before copying `skill.pkg.json` fields from
    an example bundle.
-4. Read `PPI_V2_WALKTHROUGH.md`.
-5. Read `SEARCH_KB_EVIDENCE_TOKEN_WALKTHROUGH.md`.
-6. Read `RUNTIME_FILES.md` if the skill accepts uploaded files; declare the
+4. Read `SEARCH_KB_EVIDENCE_TOKEN_WALKTHROUGH.md`.
+5. Read `RUNTIME_FILES.md` if the skill accepts uploaded files; declare the
    requirement in `skill.pkg.json.launch_contract`, then use its
    `Programmatic input_files smoke` section to verify local `/input` staging.
-7. Read `WEAK_LLM_EXECUTION.md` before claiming a skill is weak-model ready.
-8. Read `PPI_V2_WALKTHROUGH.md` for current generic workflow/checker owners.
-9. Read `ECL_RETIREMENT_MATRIX.md` before claiming Evidence Token or
+6. Read `WEAK_LLM_EXECUTION.md` before claiming a skill is weak-model ready.
+7. Read `PPI_V2_WALKTHROUGH.md` for current generic workflow/checker owners.
+8. Read `ECL_RETIREMENT_MATRIX.md` before claiming Evidence Token or
    required-check coverage replaces ECL.
-10. Use current general_skill and general_workflow_v2 families. Business methods live in user skills.
+9. Use current general_skill and general_workflow_v2 families. Business methods live in user skills.
 11. Verify platform KB access against the current tool owner and selected runtime.
 12. Code execution and file generation use the current execution sandbox.
 13. Do not assume `future_needed` capabilities exist.

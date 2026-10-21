@@ -8,7 +8,8 @@ from app.services import patient_record_run_context as contexts, patient_record_
 from app.services import patient_record_qa_evidence as evidence
 
 
-class CatalogTests(unittest.TestCase):
+class CatalogFixture(unittest.TestCase):
+    """Shared patched catalog context; holds no tests so subclasses do not rerun them."""
     def setUp(self):
         self.ctx=dict(general_run_id='run',qa_run_id='qa',user_id='owner',encounter_id='e',version_id='v',
             parse_run_id='p',document_id='d',generation_id='g',directory={'items':[]})
@@ -29,6 +30,8 @@ class CatalogTests(unittest.TestCase):
         row=self.receipts.get(params[0])
         return {'payload_json':json.dumps(row)} if row and row['qa_run_id']==params[1] else None
 
+
+class CatalogTests(CatalogFixture):
     def test_both_projections_are_identical_and_identity_free(self):
         gateway={s['name']:s for s in catalog.gateway_specs()}
         builders=catalog.tool_catalog()

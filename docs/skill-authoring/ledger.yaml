@@ -4,7 +4,7 @@
     {
       "id": "validator_v0",
       "status": "completed",
-      "reason": "docs/skill-authoring/validator/validate_skill_package.py validates real PPI v2 and search-kb evidence-token demo bundles, including materialize seam field-survival coverage."
+      "reason": "docs/skill-authoring/validator/validate_skill_package.py validates the repo template bundles (PPI, search-kb evidence-token demo and others), including materialize seam field-survival coverage."
     },
     {
       "id": "search_skill_kb_worked_example",
