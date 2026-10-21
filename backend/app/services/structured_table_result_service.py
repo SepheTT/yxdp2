@@ -894,26 +894,13 @@ class TableRowAccumulator:
 
     def _finish_items(self, output, *, reason=None):
         from app.services.check_items_contract import MARKER, SCHEMA, validate_snapshot
-        from app.services.evidence_floor_service import qualify_item, reference_tool_gaps
         validate_snapshot(self.item_snapshot)
         self.item_revalidate()
-        from app.services.check_items_contract import authorize_saved_sources
+        from app.services.check_items_contract import authorize_saved_sources, qualify_no_concern_reference_checks
         authorize_saved_sources(self)
-        checks = {c['check_id']: c for c in self.item_snapshot['checks']}
-        for key, item in list(self.item_rows.items()):
-            check = checks[key[1]]
-            if (not check.get('no_concern_requires_tools')
-                    or item.get('proposed_conclusion_code', item['conclusion_code']) != 'no_concern'):
-                continue
-            draft = deepcopy(item)
-            draft['conclusion_code'] = item.get('proposed_conclusion_code', item['conclusion_code'])
-            draft['conclusion'] = item.get('proposed_conclusion', item['conclusion'])
-            draft['host_reference_checks'] = {tool: dict(called=tool in self.reference_tools_called,
-                unverified=deepcopy(self.reference_tools_unverified.get(tool, [])))
-                for tool in check['no_concern_requires_tools']}
-            updated, finding = qualify_item(draft, check, item['basis'], item['rejected_citations'],
-                item['unverified_mentions'], extra_gaps=[*item['gap_reasons'], *reference_tool_gaps(draft, check, item['basis'])])
-            self.item_rows[key], self.item_findings[key] = updated, finding
+        qualify_no_concern_reference_checks(self.item_snapshot, self.item_rows, self.item_findings,
+            reference_tools_called=self.reference_tools_called,
+            reference_tools_unverified=self.reference_tools_unverified)
         if not reason:
             try:
                 ack = json.loads(output)

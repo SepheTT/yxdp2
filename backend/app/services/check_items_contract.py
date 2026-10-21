@@ -812,6 +812,27 @@ def table_item_verdict(items):
     return '合理'
 
 
+def qualify_no_concern_reference_checks(snapshot, qualified_items, qualified_findings, *,
+                                       reference_tools_called, reference_tools_unverified):
+    """Attach host tool observations and update both pair-keyed item/finding maps."""
+    from app.services.evidence_floor_service import qualify_item, reference_tool_gaps
+    checks = {c['check_id']: c for c in snapshot['checks']}
+    for key, item in list(qualified_items.items()):
+        check = checks[key[1]]
+        if (not check.get('no_concern_requires_tools')
+                or item.get('proposed_conclusion_code', item['conclusion_code']) != 'no_concern'):
+            continue
+        draft = deepcopy(item)
+        draft['conclusion_code'] = item.get('proposed_conclusion_code', item['conclusion_code'])
+        draft['conclusion'] = item.get('proposed_conclusion', item['conclusion'])
+        draft['host_reference_checks'] = {tool: dict(called=tool in reference_tools_called,
+            unverified=deepcopy(reference_tools_unverified.get(tool, [])))
+            for tool in check['no_concern_requires_tools']}
+        updated, finding = qualify_item(draft, check, item['basis'], item['rejected_citations'],
+            item['unverified_mentions'], extra_gaps=[*item['gap_reasons'], *reference_tool_gaps(draft, check, item['basis'])])
+        qualified_items[key], qualified_findings[key] = updated, finding
+
+
 def build_check_items_report(snapshot, qualified_items, qualified_findings, missing_reasons=None, completion_metadata=None):
     """Pure matrix/report assembly; source qualification belongs to the executor."""
     from app.services.evidence_floor_service import qualify_item
