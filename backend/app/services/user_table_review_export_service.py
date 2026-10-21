@@ -1,6 +1,8 @@
 """Human-facing generic table export. Legacy PPI rendering stays separate."""
 import json
+import re
 from openpyxl import Workbook
+from openpyxl.utils import column_index_from_string
 from app.services.batch_export_presentation import append_row, finish_workbook, STATE_LABELS, readable_value
 
 EXECUTION_LABELS = {'success': '已完成', 'completed': '已完成', 'running': '审核中',
@@ -12,6 +14,30 @@ COMPLETION_LABELS = {'done': '已完成', 'manual_required': '需人工', 'not_c
 
 def object_label(item):
     return item.get('group_key') or f"第{item['row_indices'][0]}行"
+
+
+def source_columns(items):
+    """Mapped columns of the uploaded table, in their original left-to-right order."""
+    order = {}
+    for obj in items:
+        for ref in (obj.get('cell_refs') or {}).values():
+            letters = re.match(r'[A-Z]+', str(ref.get('coordinate') or ''))
+            if ref.get('field') and letters:
+                order.setdefault(ref['field'], column_index_from_string(letters[0]))
+        for row in obj.get('rows') or []:
+            for field in row.get('fields') or {}:
+                order.setdefault(field, 10 ** 6)
+    return sorted(order, key=order.get)
+
+
+def source_values(obj, columns):
+    """One cell per column for the whole object; differing row values are all kept, in row order."""
+    values = []
+    for column in columns:
+        seen = [str(v) for v in dict.fromkeys((r.get('fields') or {}).get(column) for r in obj.get('rows') or [])
+                if v not in (None, '')]
+        values.append('；'.join(seen))
+    return values
 
 
 def label(value):
@@ -29,9 +55,15 @@ def render_workbook(projection):
     book = Workbook()
     results = book.active
     results.title = '点评结果'
-    append_row(results, ['序号', '对象', '原行', '检查项', '结论状态', '结论', '原因', '建议动作', '依据核对', '缺口', '药师审核'])
+    # The uploaded table's own columns follow, so results can be grouped by them (科室, 医生…).
+    columns = source_columns(projection['items'])
+    result_head = ['序号', '对象', '原行', '检查项', '结论状态', '结论', '原因', '建议动作', '依据核对', '缺口', '药师审核']
+    overview_head = ['对象', '原行', '总体结论', '问题提示项', '需人工项', '执行状态', '未完成原因']
+    taken = set(result_head) | set(overview_head)
+    source_head = [('原表' + c) if c in taken else c for c in columns]
+    append_row(results, result_head + source_head)
     overview = book.create_sheet('逐对象汇总')
-    append_row(overview, ['对象', '原行', '总体结论', '问题提示项', '需人工项', '执行状态', '未完成原因'])
+    append_row(overview, overview_head + source_head)
     sources = book.create_sheet('原文依据')
     append_row(sources, ['对象', '原行', '条目', '检查项', '依据角色', '文档', '物理页', '原文', '原页'])
     checks = book.create_sheet('检查状态')
@@ -55,6 +87,7 @@ def render_workbook(projection):
         identities[obj.get('item_key', obj['item_index'])] = name
         identities[str(obj['item_index'])] = name
         rows = '、'.join(map(str, obj['row_indices']))
+        source_cells = source_values(obj, columns)
         result = obj.get('result') or {}
         report = result.get('check_items_report') or {}
         items = report.get('items') if report else result.get('findings') or []
@@ -75,7 +108,7 @@ def render_workbook(projection):
             missing = '\n'.join(unresolved)
         issue_count = sum(i.get('conclusion_code') == 'issue' or i.get('verdict') == '不合理' for i in items)
         manual_count = sum(i.get('conclusion_code') in ('manual_required', 'not_checked') or i.get('verdict') == '需人工' for i in items)
-        append_row(overview, [name, rows, result.get('verdict') or report.get('overall_verdict'), issue_count, manual_count, execution, missing])
+        append_row(overview, [name, rows, result.get('verdict') or report.get('overall_verdict'), issue_count, manual_count, execution, missing] + source_cells)
         audit(name, '对象执行与原表', {k: obj.get(k) for k in ('item_index', 'item_key', 'rows', 'execution_status', 'status', 'attempt', 'error_code', 'safe_reason')})
         if result:
             audit(name, '结果元信息（附注不参与总体结论）', {k:v for k,v in result.items() if k not in ('findings','check_items_report')})
@@ -101,7 +134,7 @@ def render_workbook(projection):
             status = LABELS.get(item.get('conclusion_code'), item.get('verdict') or '需人工')
             basis_check = item.get('evidence_floor_verdict') or _basis_check(basis)
             append_row(results, [number, name, rows, check, status, item.get('conclusion') or item.get('verdict'),
-                item.get('reason'), item.get('recommendation') or item.get('建议动作'), label(basis_check), gaps, '待药师审核'])
+                item.get('reason'), item.get('recommendation') or item.get('建议动作'), label(basis_check), gaps, '待药师审核'] + source_cells)
             if report:
                 detailed_ids.add(item.get('object_id'))
                 completed = item.get('completion_state') or ('not_checked' if item.get('conclusion_code') == 'not_checked' else 'manual_required' if item.get('conclusion_code') == 'manual_required' else 'done')
