@@ -30,7 +30,7 @@ class CalculationGapTests(unittest.TestCase):
         args = dict(operation=operation, output_unit=output, inputs=[dict(
             source_ref='synthetic', subrange=dict(start=0, end=len(text)), value=v, unit=u)
             for v, u in zip(values, units)])
-        ref = None if reason else dict(source_ref='synthetic', excerpt=text)
+        ref = None if reason else dict(source_ref='synthetic', excerpt=text, start=0, end=len(text))
         with patch('app.services.patient_record_result_contract._record_ref', return_value=(ref, reason)):
             return RecordSkillInput.calculate(reader, args)
 
@@ -115,6 +115,35 @@ class DateOnlyRecordCalculationTests(unittest.TestCase):
         reader.returned('calculate_record_values', payload)
         reader.input_sent([message])
         self.assertIn(payload['fact_id'], reader.delivery.computations)
+
+    def computed_report(self, fact):
+        reader, inputs = self.deliver()
+        payload, _, _ = self.call(reader, dict(operation='days_between', output_unit='天', inputs=inputs))
+        reader.returned('calculate_record_values', payload)
+        reader.input_sent([dict(role='tool', content=json.dumps(payload, ensure_ascii=False))])
+        draft = record_fixture.RecordSkillInputTests.empty_report(self)
+        draft['facts'] = [fact(payload)]
+        draft['issues'] = [dict(problem='需核对', trigger='需核对', reasoning='需核对',
+            recommendation='人工复核', fact_ids=[payload['fact_id']], basis_refs=[])]
+        return payload, reader.finish(draft)
+
+    def test_empty_record_refs_bind_to_the_actual_inputs(self):
+        # The acceptance failure shape: an empty list names no source, so the
+        # platform fills in the calculation's own delivered inputs.
+        _, result = self.computed_report(lambda p: dict(fact_id=p['fact_id'], dimension='other', record_refs=[]))
+        self.assertEqual(result['status'], 'success', result['audit'])
+        self.assertEqual(result['output_object']['issues'][0]['record_evidence_status'], 'verified')
+        self.assertNotIn('calculation_source_binding_mismatch',
+                         [r['reason'] for r in result['audit']['rejections']])
+
+    def test_wrong_record_refs_still_fail_the_binding(self):
+        def shifted(p):
+            r = p['record_refs'][0]
+            return dict(fact_id=p['fact_id'], dimension='other', record_refs=[
+                dict(source_ref=r['source_ref'], subrange=dict(start=r['start'], end=r['end'] - 1))])
+        _, result = self.computed_report(shifted)
+        self.assertIn('calculation_source_binding_mismatch', [r['reason'] for r in result['audit']['rejections']])
+        self.assertFalse(result['output_object']['issues'])
 
     def test_hours_on_dates_points_to_the_date_operation_and_reason_is_persisted(self):
         reader, inputs = self.deliver()
