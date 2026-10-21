@@ -81,32 +81,74 @@
         "variant": null
       },
       "binding_ref": "material.compute.medication_math:material_plan",
-      "status": "pending",
+      "status": "passed",
+      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
+      "implementation_hash": "20ea33ada18d30c10ff36adc0ac8dc13f1370124ee262ead91e38db927cbbfd4",
+      "dependencies": {
+        "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
+        "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
+        "tool_runtime/search_skill_kb_tool.py": "09b1a8f1281ea36fdaada80e2adf947998d62a248085d4dc2a3c07577c7eeae9",
+        "tool_runtime/registry.py": "b1a962573177a9293d4f32da16452e863e832f0bfa4eacd84eacd0d25c720293",
+        "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+        "tool_runtime/read_skill_kb_section_tool.py": "81b18f82aece521294855c32fa3271343f9d330088af0273cd62ce74b096c6eb",
+        "structured_table_result_service.py": "e12d9f8eb091a780c3b2348ffefdb3c5fe9847094c9d2a7c6df2af98408981ad",
+        "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+        "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
+        "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+        "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
+        "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
+        "material_blocks/templates.py": "46f78549b70932bcdd21f0a02063fdb17ee85de5a1ed89476fbfe9e714f5b892",
+        "material_blocks/assembly.py": "eca17bb83ab081a0a0885f4f5c9d702b6b7be576b83d726061117b452d5d850b",
+        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/run_budget.py": "c35b03078f64859715deaa187710cf0ab81b84139ea037a46a37892c47ed314f",
+        "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+        "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+        "general_workflow_v2_executors.py": "68e9ecc257e0ab037bd6697f5a665011526cf2b44b0db0f9e4e1535bfba80864",
+        "general_workflow_v2_service.py": "496efc04ec9a75e9bbdc20b1dd093262c82493766883b751fdb2a13469b04c2e",
+        "general_workflow_v2_runtime.py": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+        "agent_controlled_excerpt_contract_service.py": "41bdc2666f6bc9d6cbac3d0e8c2e62801ed22c2706b165514cb34381c32de3d4",
+        "document_section_organize.py": "0ed3356224da12a660c0064e74c8978891c128f4c418febf6ac2e5998ec18b4a",
+        "user_table_review.py": "e5f1ab27a1ecc6af201ffee012f5f11144e2bb83a9c908e4a07f0ed8e4798db0",
+        "table_prescription_material.py": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+        "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+        "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
+      },
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "limitations": [
-        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
-        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。",
-        "仅记录声明，缺少逐项计算结果真实核对；日期精度、单位、频次与体重不足不能硬算。"
-      ],
-      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
-      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
+      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
       "metrics": {
-        "evidence_kind": "read_only_observation_not_acceptance",
-        "observations": [
-          {
-            "block": "compute.medication_math",
-            "count": 5,
-            "version": "1",
-            "run_status": "failed"
-          },
-          {
-            "block": "compute.medication_math",
-            "count": 54,
-            "version": "1",
-            "run_status": "success"
-          }
-        ]
-      }
+        "evidence_kind": "real_data_acceptance_draft",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
+        "skill_versions_used": {
+          "general_record_check": "ff216cd0/d204445a-3adb-4a7e-8dcc-882a826b30fb",
+          "batch_child": "e6464651/75bc91c5-601f-4617-86fd-3d385445a6b7",
+          "batch_wrapper": "7d1d2e66/edaf11c9-1117-49da-9128-71334bb555ec",
+          "medication_review": "2b37e769/fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516"
+        },
+        "computed": 8,
+        "computed_matching_original": 8,
+        "run_ids_a9b8affdd": [
+          "3f7fb4fd-98c6-4b72-a66c-4ec8e5f6790d",
+          "31244ff3-9a41-460f-9602-aacb09fda87d"
+        ],
+        "negatives_and_prior_runs_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md",
+        "prior_run_ids_5ff8109cc": [
+          "899ab2c4-aada-461b-80de-430ac566aaf0",
+          "ead1e1f2-5f3d-46ba-bf61-6bc20ca1064f"
+        ],
+        "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
+        "fingerprint_unchanged_since": "234d79f21"
+      },
+      "limitations": [
+        "只做算术；单次 1206.90 mg/kg 一条算术正确但是否适合按公斤计算待临床方。",
+        "手术时间未交付，围手术期计算在样例中全部为缺。",
+        "负例在 5ff8109cc（21b）上取得，a9b8affdd 只改了运行时中的证据令牌接线，未改入参/落库前校验。"
+      ],
+      "approved_by": "Ryan",
+      "approved_at": "2026-10-21T04:33:46Z"
     },
     {
       "record_id": "acceptance:workflow.condition:v1",
@@ -757,32 +799,89 @@
         "variant": null
       },
       "binding_ref": "input.encounter:authoring",
-      "status": "pending",
+      "status": "passed",
+      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
+      "implementation_hash": "435cab56c2b7aee83c9b98f8e52940bed536b6a408ad31703ce8dbbf86b630cf",
+      "dependencies": {
+        "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
+        "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
+        "tool_runtime/search_skill_kb_tool.py": "09b1a8f1281ea36fdaada80e2adf947998d62a248085d4dc2a3c07577c7eeae9",
+        "tool_runtime/registry.py": "b1a962573177a9293d4f32da16452e863e832f0bfa4eacd84eacd0d25c720293",
+        "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+        "tool_runtime/read_skill_kb_section_tool.py": "81b18f82aece521294855c32fa3271343f9d330088af0273cd62ce74b096c6eb",
+        "structured_table_result_service.py": "e12d9f8eb091a780c3b2348ffefdb3c5fe9847094c9d2a7c6df2af98408981ad",
+        "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+        "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
+        "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+        "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
+        "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
+        "material_blocks/templates.py": "46f78549b70932bcdd21f0a02063fdb17ee85de5a1ed89476fbfe9e714f5b892",
+        "material_blocks/assembly.py": "eca17bb83ab081a0a0885f4f5c9d702b6b7be576b83d726061117b452d5d850b",
+        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/run_budget.py": "c35b03078f64859715deaa187710cf0ab81b84139ea037a46a37892c47ed314f",
+        "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+        "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+        "general_workflow_v2_executors.py": "68e9ecc257e0ab037bd6697f5a665011526cf2b44b0db0f9e4e1535bfba80864",
+        "general_workflow_v2_service.py": "496efc04ec9a75e9bbdc20b1dd093262c82493766883b751fdb2a13469b04c2e",
+        "general_workflow_v2_runtime.py": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+        "agent_controlled_excerpt_contract_service.py": "41bdc2666f6bc9d6cbac3d0e8c2e62801ed22c2706b165514cb34381c32de3d4",
+        "document_section_organize.py": "0ed3356224da12a660c0064e74c8978891c128f4c418febf6ac2e5998ec18b4a",
+        "user_table_review.py": "e5f1ab27a1ecc6af201ffee012f5f11144e2bb83a9c908e4a07f0ed8e4798db0",
+        "table_prescription_material.py": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+        "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+        "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
+      },
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "limitations": [
-        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
-        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。",
-        "authoring 与 workflow_v2 两个绑定必须独立验收；就诊由宿主固定版本与授权。"
-      ],
-      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
-      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
+      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
       "metrics": {
-        "evidence_kind": "read_only_observation_not_acceptance",
-        "observations": [
-          {
-            "runs": 20,
-            "type": "encounter",
-            "count": 20,
-            "run_status": "failed"
-          },
-          {
-            "runs": 105,
-            "type": "encounter",
-            "count": 105,
-            "run_status": "success"
-          }
-        ]
-      }
+        "evidence_kind": "real_data_acceptance_draft",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
+        "skill_versions_used": {
+          "general_record_check": "ff216cd0/d204445a-3adb-4a7e-8dcc-882a826b30fb",
+          "batch_child": "e6464651/75bc91c5-601f-4617-86fd-3d385445a6b7",
+          "batch_wrapper": "7d1d2e66/edaf11c9-1117-49da-9128-71334bb555ec",
+          "medication_review": "2b37e769/fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516"
+        },
+        "runs_with_report": 12,
+        "binding_matches_output": "12/12",
+        "cross_record_citations": 0,
+        "cancelled_without_report": 1,
+        "prepersist_rejections": 7,
+        "run_ids_a9b8affdd": [
+          "8d1d5dfe-e511-465c-bae6-ad35e7590571",
+          "274b6ad4-1231-4981-b453-fb552126ea29",
+          "9c847802-bec0-45f1-8b4a-beaa227775f5",
+          "6eca0268-fc84-429c-8561-c2bedb74077f",
+          "c1784d22-d09b-47a0-9819-e7b651e19b6c",
+          "3f7fb4fd-98c6-4b72-a66c-4ec8e5f6790d",
+          "31244ff3-9a41-460f-9602-aacb09fda87d"
+        ],
+        "negatives_and_prior_runs_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md",
+        "prior_run_ids_5ff8109cc": [
+          "34dd12b9-4e47-40fb-81b2-e51ee12ddd52",
+          "cc2bce7c-34a9-43f9-9220-fe8ff7dc0bbf",
+          "58d744d9-ba67-4b11-8ac1-3af0ea187313",
+          "899ab2c4-aada-461b-80de-430ac566aaf0",
+          "ead1e1f2-5f3d-46ba-bf61-6bc20ca1064f",
+          "c6355761-1b79-402c-b30f-c1e91c981357",
+          "9894f79d-eb4e-4c13-b652-bb23355d158a",
+          "410ac4f0-1092-443b-8d48-55848ea9d7c2"
+        ],
+        "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
+        "fingerprint_unchanged_since": "234d79f21"
+      },
+      "limitations": [
+        "成员越权负例仅在病历 API 验证（404），未经技能运行路径：本机无成员安装病历技能。",
+        "院内导入病历的运行前刷新只覆盖非所有者跳过分支。",
+        "钉住未发布版本的拒绝文案为 skill has no published version，语义不够准确。",
+        "负例在 5ff8109cc（21b）上取得，a9b8affdd 只改了运行时中的证据令牌接线，未改入参/落库前校验。"
+      ],
+      "approved_by": "Ryan",
+      "approved_at": "2026-10-21T04:33:46Z"
     },
     {
       "record_id": "acceptance:input.number:authoring",
@@ -1276,18 +1375,83 @@
         "variant": null
       },
       "binding_ref": "tool.patient_record_read_original:deep_agent",
-      "status": "pending",
+      "status": "passed",
+      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
+      "implementation_hash": "c95e1f465b9648ab9813a1d90f23a81fcdbd48cf45bad45aeac128eae8085799",
+      "dependencies": {
+        "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
+        "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
+        "tool_runtime/search_skill_kb_tool.py": "09b1a8f1281ea36fdaada80e2adf947998d62a248085d4dc2a3c07577c7eeae9",
+        "tool_runtime/registry.py": "b1a962573177a9293d4f32da16452e863e832f0bfa4eacd84eacd0d25c720293",
+        "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+        "tool_runtime/read_skill_kb_section_tool.py": "81b18f82aece521294855c32fa3271343f9d330088af0273cd62ce74b096c6eb",
+        "structured_table_result_service.py": "e12d9f8eb091a780c3b2348ffefdb3c5fe9847094c9d2a7c6df2af98408981ad",
+        "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+        "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
+        "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+        "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
+        "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
+        "material_blocks/templates.py": "46f78549b70932bcdd21f0a02063fdb17ee85de5a1ed89476fbfe9e714f5b892",
+        "material_blocks/assembly.py": "eca17bb83ab081a0a0885f4f5c9d702b6b7be576b83d726061117b452d5d850b",
+        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/run_budget.py": "c35b03078f64859715deaa187710cf0ab81b84139ea037a46a37892c47ed314f",
+        "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+        "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+        "general_workflow_v2_executors.py": "68e9ecc257e0ab037bd6697f5a665011526cf2b44b0db0f9e4e1535bfba80864",
+        "general_workflow_v2_service.py": "496efc04ec9a75e9bbdc20b1dd093262c82493766883b751fdb2a13469b04c2e",
+        "general_workflow_v2_runtime.py": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+        "agent_controlled_excerpt_contract_service.py": "41bdc2666f6bc9d6cbac3d0e8c2e62801ed22c2706b165514cb34381c32de3d4",
+        "document_section_organize.py": "0ed3356224da12a660c0064e74c8978891c128f4c418febf6ac2e5998ec18b4a",
+        "user_table_review.py": "e5f1ab27a1ecc6af201ffee012f5f11144e2bb83a9c908e4a07f0ed8e4798db0",
+        "table_prescription_material.py": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+        "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+        "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
+      },
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "limitations": [
-        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
-        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。"
-      ],
-      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
-      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
+      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
       "metrics": {
-        "evidence_kind": "read_only_observation_not_acceptance",
-        "observations": []
-      }
+        "evidence_kind": "real_data_acceptance_draft",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
+        "skill_versions_used": {
+          "general_record_check": "ff216cd0/d204445a-3adb-4a7e-8dcc-882a826b30fb",
+          "batch_child": "e6464651/75bc91c5-601f-4617-86fd-3d385445a6b7",
+          "batch_wrapper": "7d1d2e66/edaf11c9-1117-49da-9128-71334bb555ec",
+          "medication_review": "2b37e769/fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516"
+        },
+        "calls": 21,
+        "citations_from_read_original": 71,
+        "citations_verified": "71/71",
+        "explicit_failure": "record_tool_arguments_invalid",
+        "run_ids_a9b8affdd": [
+          "8d1d5dfe-e511-465c-bae6-ad35e7590571",
+          "274b6ad4-1231-4981-b453-fb552126ea29",
+          "9c847802-bec0-45f1-8b4a-beaa227775f5",
+          "6eca0268-fc84-429c-8561-c2bedb74077f",
+          "c1784d22-d09b-47a0-9819-e7b651e19b6c"
+        ],
+        "negatives_and_prior_runs_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md",
+        "prior_run_ids_5ff8109cc": [
+          "34dd12b9-4e47-40fb-81b2-e51ee12ddd52",
+          "cc2bce7c-34a9-43f9-9220-fe8ff7dc0bbf",
+          "58d744d9-ba67-4b11-8ac1-3af0ea187313",
+          "c6355761-1b79-402c-b30f-c1e91c981357",
+          "9894f79d-eb4e-4c13-b652-bb23355d158a"
+        ],
+        "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
+        "fingerprint_unchanged_since": "234d79f21"
+      },
+      "limitations": [
+        "续读（has_more/continuation）未触发。",
+        "工具参数在运行痕迹中只保留参数名，负例输入无法逐字回查。",
+        "仅 PDF 病历；院内快照按 unit 读取未覆盖。",
+        "负例在 5ff8109cc（21b）上取得，a9b8affdd 只改了运行时中的证据令牌接线，未改入参/落库前校验。"
+      ],
+      "approved_by": "Ryan",
+      "approved_at": "2026-10-21T04:33:46Z"
     },
     {
       "record_id": "acceptance:tool.patient_record_search:deep_agent",
@@ -1320,37 +1484,83 @@
         "variant": null
       },
       "binding_ref": "material.record.basics:material_plan",
-      "status": "pending",
+      "status": "passed",
+      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
+      "implementation_hash": "f1a459e5f9fae8e3da22de0356f226d11b034efdcfc9b501ebc45af715cf8bd7",
+      "dependencies": {
+        "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
+        "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
+        "tool_runtime/search_skill_kb_tool.py": "09b1a8f1281ea36fdaada80e2adf947998d62a248085d4dc2a3c07577c7eeae9",
+        "tool_runtime/registry.py": "b1a962573177a9293d4f32da16452e863e832f0bfa4eacd84eacd0d25c720293",
+        "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+        "tool_runtime/read_skill_kb_section_tool.py": "81b18f82aece521294855c32fa3271343f9d330088af0273cd62ce74b096c6eb",
+        "structured_table_result_service.py": "e12d9f8eb091a780c3b2348ffefdb3c5fe9847094c9d2a7c6df2af98408981ad",
+        "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+        "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
+        "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+        "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
+        "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
+        "material_blocks/templates.py": "46f78549b70932bcdd21f0a02063fdb17ee85de5a1ed89476fbfe9e714f5b892",
+        "material_blocks/assembly.py": "eca17bb83ab081a0a0885f4f5c9d702b6b7be576b83d726061117b452d5d850b",
+        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/run_budget.py": "c35b03078f64859715deaa187710cf0ab81b84139ea037a46a37892c47ed314f",
+        "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+        "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+        "general_workflow_v2_executors.py": "68e9ecc257e0ab037bd6697f5a665011526cf2b44b0db0f9e4e1535bfba80864",
+        "general_workflow_v2_service.py": "496efc04ec9a75e9bbdc20b1dd093262c82493766883b751fdb2a13469b04c2e",
+        "general_workflow_v2_runtime.py": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+        "agent_controlled_excerpt_contract_service.py": "41bdc2666f6bc9d6cbac3d0e8c2e62801ed22c2706b165514cb34381c32de3d4",
+        "document_section_organize.py": "0ed3356224da12a660c0064e74c8978891c128f4c418febf6ac2e5998ec18b4a",
+        "user_table_review.py": "e5f1ab27a1ecc6af201ffee012f5f11144e2bb83a9c908e4a07f0ed8e4798db0",
+        "table_prescription_material.py": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+        "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+        "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
+      },
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "limitations": [
-        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
-        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
-      ],
-      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
-      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
+      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
       "metrics": {
-        "evidence_kind": "read_only_observation_not_acceptance",
-        "observations": [
-          {
-            "runs": 14,
-            "block": "record.basics",
-            "count": 14,
-            "version": "1",
-            "run_status": "failed",
-            "partial_count": 14,
-            "delivered_items": 54
-          },
-          {
-            "runs": 105,
-            "block": "record.basics",
-            "count": 105,
-            "version": "1",
-            "run_status": "success",
-            "partial_count": 105,
-            "delivered_items": 459
-          }
-        ]
-      }
+        "evidence_kind": "real_data_acceptance_draft",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
+        "skill_versions_used": {
+          "general_record_check": "ff216cd0/d204445a-3adb-4a7e-8dcc-882a826b30fb",
+          "batch_child": "e6464651/75bc91c5-601f-4617-86fd-3d385445a6b7",
+          "batch_wrapper": "7d1d2e66/edaf11c9-1117-49da-9128-71334bb555ec",
+          "medication_review": "2b37e769/fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516"
+        },
+        "runs": 12,
+        "coverage_consistent": "12/12",
+        "run_ids_a9b8affdd": [
+          "8d1d5dfe-e511-465c-bae6-ad35e7590571",
+          "274b6ad4-1231-4981-b453-fb552126ea29",
+          "9c847802-bec0-45f1-8b4a-beaa227775f5",
+          "6eca0268-fc84-429c-8561-c2bedb74077f",
+          "c1784d22-d09b-47a0-9819-e7b651e19b6c",
+          "3f7fb4fd-98c6-4b72-a66c-4ec8e5f6790d",
+          "31244ff3-9a41-460f-9602-aacb09fda87d"
+        ],
+        "negatives_and_prior_runs_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md",
+        "prior_run_ids_5ff8109cc": [
+          "34dd12b9-4e47-40fb-81b2-e51ee12ddd52",
+          "cc2bce7c-34a9-43f9-9220-fe8ff7dc0bbf",
+          "58d744d9-ba67-4b11-8ac1-3af0ea187313",
+          "899ab2c4-aada-461b-80de-430ac566aaf0",
+          "ead1e1f2-5f3d-46ba-bf61-6bc20ca1064f",
+          "c6355761-1b79-402c-b30f-c1e91c981357",
+          "9894f79d-eb4e-4c13-b652-bb23355d158a"
+        ],
+        "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
+        "fingerprint_unchanged_since": "234d79f21"
+      },
+      "limitations": [
+        "过敏史在部分病历上为 required_fact_not_delivered，需补读。",
+        "负例在 5ff8109cc（21b）上取得，a9b8affdd 只改了运行时中的证据令牌接线，未改入参/落库前校验。"
+      ],
+      "approved_by": "Ryan",
+      "approved_at": "2026-10-21T04:33:46Z"
     },
     {
       "record_id": "acceptance:material.record.diagnoses:material_plan",
@@ -1361,37 +1571,83 @@
         "variant": null
       },
       "binding_ref": "material.record.diagnoses:material_plan",
-      "status": "pending",
+      "status": "passed",
+      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
+      "implementation_hash": "b28383874ae9ec02d71822ef8114657dcec17ca441c58f9ebba84768c8a4167e",
+      "dependencies": {
+        "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
+        "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
+        "tool_runtime/search_skill_kb_tool.py": "09b1a8f1281ea36fdaada80e2adf947998d62a248085d4dc2a3c07577c7eeae9",
+        "tool_runtime/registry.py": "b1a962573177a9293d4f32da16452e863e832f0bfa4eacd84eacd0d25c720293",
+        "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+        "tool_runtime/read_skill_kb_section_tool.py": "81b18f82aece521294855c32fa3271343f9d330088af0273cd62ce74b096c6eb",
+        "structured_table_result_service.py": "e12d9f8eb091a780c3b2348ffefdb3c5fe9847094c9d2a7c6df2af98408981ad",
+        "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+        "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
+        "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+        "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
+        "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
+        "material_blocks/templates.py": "46f78549b70932bcdd21f0a02063fdb17ee85de5a1ed89476fbfe9e714f5b892",
+        "material_blocks/assembly.py": "eca17bb83ab081a0a0885f4f5c9d702b6b7be576b83d726061117b452d5d850b",
+        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/run_budget.py": "c35b03078f64859715deaa187710cf0ab81b84139ea037a46a37892c47ed314f",
+        "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+        "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+        "general_workflow_v2_executors.py": "68e9ecc257e0ab037bd6697f5a665011526cf2b44b0db0f9e4e1535bfba80864",
+        "general_workflow_v2_service.py": "496efc04ec9a75e9bbdc20b1dd093262c82493766883b751fdb2a13469b04c2e",
+        "general_workflow_v2_runtime.py": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+        "agent_controlled_excerpt_contract_service.py": "41bdc2666f6bc9d6cbac3d0e8c2e62801ed22c2706b165514cb34381c32de3d4",
+        "document_section_organize.py": "0ed3356224da12a660c0064e74c8978891c128f4c418febf6ac2e5998ec18b4a",
+        "user_table_review.py": "e5f1ab27a1ecc6af201ffee012f5f11144e2bb83a9c908e4a07f0ed8e4798db0",
+        "table_prescription_material.py": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+        "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+        "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
+      },
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "limitations": [
-        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
-        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
-      ],
-      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
-      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
+      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
       "metrics": {
-        "evidence_kind": "read_only_observation_not_acceptance",
-        "observations": [
-          {
-            "runs": 14,
-            "block": "record.diagnoses",
-            "count": 14,
-            "version": "1",
-            "run_status": "failed",
-            "partial_count": 14,
-            "delivered_items": 102
-          },
-          {
-            "runs": 105,
-            "block": "record.diagnoses",
-            "count": 105,
-            "version": "1",
-            "run_status": "success",
-            "partial_count": 105,
-            "delivered_items": 783
-          }
-        ]
-      }
+        "evidence_kind": "real_data_acceptance_draft",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
+        "skill_versions_used": {
+          "general_record_check": "ff216cd0/d204445a-3adb-4a7e-8dcc-882a826b30fb",
+          "batch_child": "e6464651/75bc91c5-601f-4617-86fd-3d385445a6b7",
+          "batch_wrapper": "7d1d2e66/edaf11c9-1117-49da-9128-71334bb555ec",
+          "medication_review": "2b37e769/fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516"
+        },
+        "runs": 12,
+        "coverage_consistent": "12/12",
+        "run_ids_a9b8affdd": [
+          "8d1d5dfe-e511-465c-bae6-ad35e7590571",
+          "274b6ad4-1231-4981-b453-fb552126ea29",
+          "9c847802-bec0-45f1-8b4a-beaa227775f5",
+          "6eca0268-fc84-429c-8561-c2bedb74077f",
+          "c1784d22-d09b-47a0-9819-e7b651e19b6c",
+          "3f7fb4fd-98c6-4b72-a66c-4ec8e5f6790d",
+          "31244ff3-9a41-460f-9602-aacb09fda87d"
+        ],
+        "negatives_and_prior_runs_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md",
+        "prior_run_ids_5ff8109cc": [
+          "34dd12b9-4e47-40fb-81b2-e51ee12ddd52",
+          "cc2bce7c-34a9-43f9-9220-fe8ff7dc0bbf",
+          "58d744d9-ba67-4b11-8ac1-3af0ea187313",
+          "899ab2c4-aada-461b-80de-430ac566aaf0",
+          "ead1e1f2-5f3d-46ba-bf61-6bc20ca1064f",
+          "c6355761-1b79-402c-b30f-c1e91c981357",
+          "9894f79d-eb4e-4c13-b652-bb23355d158a"
+        ],
+        "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
+        "fingerprint_unchanged_since": "234d79f21"
+      },
+      "limitations": [
+        "预取路径在大病历上只交付少部分，其余为明确待交付，需补读。",
+        "负例在 5ff8109cc（21b）上取得，a9b8affdd 只改了运行时中的证据令牌接线，未改入参/落库前校验。"
+      ],
+      "approved_by": "Ryan",
+      "approved_at": "2026-10-21T04:33:46Z"
     },
     {
       "record_id": "acceptance:material.record.key_labs:material_plan",
@@ -1443,37 +1699,77 @@
         "variant": null
       },
       "binding_ref": "material.record.medications:material_plan",
-      "status": "pending",
+      "status": "passed",
+      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
+      "implementation_hash": "9250415ba5e018e29d9c526948f5dfe4fa6e5df8480f3f3024500b3743b9579b",
+      "dependencies": {
+        "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
+        "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
+        "tool_runtime/search_skill_kb_tool.py": "09b1a8f1281ea36fdaada80e2adf947998d62a248085d4dc2a3c07577c7eeae9",
+        "tool_runtime/registry.py": "b1a962573177a9293d4f32da16452e863e832f0bfa4eacd84eacd0d25c720293",
+        "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+        "tool_runtime/read_skill_kb_section_tool.py": "81b18f82aece521294855c32fa3271343f9d330088af0273cd62ce74b096c6eb",
+        "structured_table_result_service.py": "e12d9f8eb091a780c3b2348ffefdb3c5fe9847094c9d2a7c6df2af98408981ad",
+        "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+        "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
+        "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+        "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
+        "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
+        "material_blocks/templates.py": "46f78549b70932bcdd21f0a02063fdb17ee85de5a1ed89476fbfe9e714f5b892",
+        "material_blocks/assembly.py": "eca17bb83ab081a0a0885f4f5c9d702b6b7be576b83d726061117b452d5d850b",
+        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/run_budget.py": "c35b03078f64859715deaa187710cf0ab81b84139ea037a46a37892c47ed314f",
+        "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+        "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+        "general_workflow_v2_executors.py": "68e9ecc257e0ab037bd6697f5a665011526cf2b44b0db0f9e4e1535bfba80864",
+        "general_workflow_v2_service.py": "496efc04ec9a75e9bbdc20b1dd093262c82493766883b751fdb2a13469b04c2e",
+        "general_workflow_v2_runtime.py": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+        "agent_controlled_excerpt_contract_service.py": "41bdc2666f6bc9d6cbac3d0e8c2e62801ed22c2706b165514cb34381c32de3d4",
+        "document_section_organize.py": "0ed3356224da12a660c0064e74c8978891c128f4c418febf6ac2e5998ec18b4a",
+        "user_table_review.py": "e5f1ab27a1ecc6af201ffee012f5f11144e2bb83a9c908e4a07f0ed8e4798db0",
+        "table_prescription_material.py": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+        "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+        "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
+      },
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "limitations": [
-        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
-        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
-      ],
-      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
-      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
+      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
       "metrics": {
-        "evidence_kind": "read_only_observation_not_acceptance",
-        "observations": [
-          {
-            "runs": 14,
-            "block": "record.medications",
-            "count": 14,
-            "version": "1",
-            "run_status": "failed",
-            "partial_count": 1,
-            "delivered_items": 140
-          },
-          {
-            "runs": 105,
-            "block": "record.medications",
-            "count": 105,
-            "version": "1",
-            "run_status": "success",
-            "partial_count": 12,
-            "delivered_items": 1306
-          }
-        ]
-      }
+        "evidence_kind": "real_data_acceptance_draft",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
+        "skill_versions_used": {
+          "general_record_check": "ff216cd0/d204445a-3adb-4a7e-8dcc-882a826b30fb",
+          "batch_child": "e6464651/75bc91c5-601f-4617-86fd-3d385445a6b7",
+          "batch_wrapper": "7d1d2e66/edaf11c9-1117-49da-9128-71334bb555ec",
+          "medication_review": "2b37e769/fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516"
+        },
+        "runs": 2,
+        "ledger_expected": 37,
+        "ledger_delivered": 37,
+        "ledger_missing": 0,
+        "ledger_duplicates": 0,
+        "run_ids_a9b8affdd": [
+          "3f7fb4fd-98c6-4b72-a66c-4ec8e5f6790d",
+          "31244ff3-9a41-460f-9602-aacb09fda87d"
+        ],
+        "negatives_and_prior_runs_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md",
+        "prior_run_ids_5ff8109cc": [
+          "899ab2c4-aada-461b-80de-430ac566aaf0",
+          "ead1e1f2-5f3d-46ba-bf61-6bc20ca1064f"
+        ],
+        "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
+        "fingerprint_unchanged_since": "234d79f21"
+      },
+      "limitations": [
+        "只在旧预取读取路径（record_reading_contract 为空的已发布版本）验证；技能循环里的用药台账未验证。",
+        "投影不全/未识别用药以缺口列出，需药师核对。",
+        "负例在 5ff8109cc（21b）上取得，a9b8affdd 只改了运行时中的证据令牌接线，未改入参/落库前校验。"
+      ],
+      "approved_by": "Ryan",
+      "approved_at": "2026-10-21T04:33:46Z"
     },
     {
       "record_id": "acceptance:material.record.original_pages:material_plan",
@@ -1739,19 +2035,89 @@
         "variant": null
       },
       "binding_ref": "input.list<encounter>:workflow_v2",
-      "status": "pending",
+      "status": "passed",
+      "code_revision": "a9b8affddaf6e90cff97d264981f4ffe7a1cf3a3",
+      "implementation_hash": "7eb97977513597ff8f89d7de6cdc1c99f6b604c465325256d55e51eac64c840f",
+      "dependencies": {
+        "runtime_capability_catalog_sources.py": "d77254bdec8c7f4c7aac99fae2e5da8c82fc29996a012303feedf28f0ba2bd38",
+        "tool_runtime/patient_record_tool_catalog.py": "95b71ca3568e14b952e29adcbcccf16b2d3db353a6396e9626b40bf7bbbf25f2",
+        "tool_runtime/search_skill_kb_tool.py": "09b1a8f1281ea36fdaada80e2adf947998d62a248085d4dc2a3c07577c7eeae9",
+        "tool_runtime/registry.py": "b1a962573177a9293d4f32da16452e863e832f0bfa4eacd84eacd0d25c720293",
+        "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+        "tool_runtime/read_skill_kb_section_tool.py": "81b18f82aece521294855c32fa3271343f9d330088af0273cd62ce74b096c6eb",
+        "structured_table_result_service.py": "e12d9f8eb091a780c3b2348ffefdb3c5fe9847094c9d2a7c6df2af98408981ad",
+        "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+        "patient_record_slim_tools.py": "6390e19b34a9268acc23fde086e13bb72753d55a471f564d57c2a5cfe213f44e",
+        "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+        "patient_record_result_contract.py": "5ae2728f904fa779a5689ceb20c779cdb41587125b9fa466d482d70e86a5f504",
+        "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+        "patient_record_run_context.py": "d729660a9d40a0068537564b352703fc719781a709ee257ad095ba2606af044d",
+        "material_blocks/registry.py": "fda4b20164588c01b8174ba9562d70590ffad0bbf574187f0f9161802215856e",
+        "material_blocks/templates.py": "46f78549b70932bcdd21f0a02063fdb17ee85de5a1ed89476fbfe9e714f5b892",
+        "material_blocks/assembly.py": "eca17bb83ab081a0a0885f4f5c9d702b6b7be576b83d726061117b452d5d850b",
+        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/run_budget.py": "c35b03078f64859715deaa187710cf0ab81b84139ea037a46a37892c47ed314f",
+        "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+        "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+        "general_workflow_v2_executors.py": "68e9ecc257e0ab037bd6697f5a665011526cf2b44b0db0f9e4e1535bfba80864",
+        "general_workflow_v2_service.py": "496efc04ec9a75e9bbdc20b1dd093262c82493766883b751fdb2a13469b04c2e",
+        "general_workflow_v2_runtime.py": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+        "agent_controlled_excerpt_contract_service.py": "41bdc2666f6bc9d6cbac3d0e8c2e62801ed22c2706b165514cb34381c32de3d4",
+        "document_section_organize.py": "0ed3356224da12a660c0064e74c8978891c128f4c418febf6ac2e5998ec18b4a",
+        "user_table_review.py": "e5f1ab27a1ecc6af201ffee012f5f11144e2bb83a9c908e4a07f0ed8e4798db0",
+        "table_prescription_material.py": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+        "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+        "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
+      },
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "limitations": [
-        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
-        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。",
-        "批量仍 admin/dev 试用；批量病历检查最多 100 项、普通工作流最多 50 项，按系统并发设置同时检查（默认 6 份），子 skill 发布资格和取消需真实验收。"
-      ],
-      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
-      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21c.md",
+      "result_hash": "023be6adf1ef2fc48fb0b19d08c8878cb94b80e424e9333d82aa8f3d86f6d37f",
       "metrics": {
-        "evidence_kind": "read_only_observation_not_acceptance",
-        "observations": []
-      }
+        "evidence_kind": "real_data_acceptance_draft",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
+        "skill_versions_used": {
+          "general_record_check": "ff216cd0/d204445a-3adb-4a7e-8dcc-882a826b30fb",
+          "batch_child": "e6464651/75bc91c5-601f-4617-86fd-3d385445a6b7",
+          "batch_wrapper": "7d1d2e66/edaf11c9-1117-49da-9128-71334bb555ec",
+          "medication_review": "2b37e769/fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516"
+        },
+        "admin_trial_runs": [
+          "b7c4f59e-b940-41b5-8bb9-79fa9dc58269",
+          "881d61c0-447e-4345-9d7d-eb52790187ea"
+        ],
+        "concurrency_observed": 3,
+        "over_limit_rejected": "101 -> 422",
+        "unavailable_item_visible": "failed/workflow_batch_record_unavailable",
+        "child_failure_visible": "failed/workflow_batch_child_failed",
+        "order_mapping": "3/3",
+        "cross_record_citations": "7/7, 7/7 same record",
+        "superseded_child_readiness": "ready=false",
+        "run_ids_a9b8affdd": [
+          "9715e509-6a70-4496-a2d4-d97ab1465034",
+          "6eca0268-fc84-429c-8561-c2bedb74077f",
+          "c1784d22-d09b-47a0-9819-e7b651e19b6c"
+        ],
+        "negatives_and_prior_runs_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-21b.md",
+        "prior_run_ids_5ff8109cc": null,
+        "citations_a9b8affdd": "51/51 same record, verbatim, delivered range",
+        "fingerprint_unchanged_since": "234d79f21",
+        "batch_runs_a9b8affdd": [
+          "9715e509-6a70-4496-a2d4-d97ab1465034"
+        ],
+        "prior_batch_runs_5ff8109cc": [
+          "08db796c-a96a-42fd-b993-cd08a43b514a"
+        ]
+      },
+      "limitations": [
+        "普通工作流 50 上限没有已发布资产，未真实验证。",
+        "同一病历并发运行时子运行可能 PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT 失败（已逐项可见）。",
+        "子技能完成度问题（general_record_check）不由本绑定覆盖。",
+        "批量仍为 admin/dev 试用。",
+        "负例在 5ff8109cc（21b）上取得，a9b8affdd 只改了运行时中的证据令牌接线，未改入参/落库前校验。"
+      ],
+      "approved_by": "Ryan",
+      "approved_at": "2026-10-21T04:33:46Z"
     },
     {
       "record_id": "acceptance:workflow.table_prepare:v1",
