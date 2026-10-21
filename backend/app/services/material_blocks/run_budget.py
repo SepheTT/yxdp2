@@ -14,9 +14,9 @@ LIMITS = dict(max_supplement_rounds=2, max_supplement_calls=4, max_calls_per_rou
     max_run_seconds=900, stop_supplement_seconds=720,
     max_prefetch_seconds=45, max_prefetch_responses=128, max_prepared_chars=1000000)
 # The attempt counts above fit prepared per-entry ledgers (report within ~3
-# calls). A run without an entry ledger reads documents one by one; it gets this
-# generic count, while time and cumulative input still bound it.
-UNLEDGERED_MODEL_ATTEMPTS = 30
+# calls). Unledgered record runs read page by page: 30 calls stopped 3/5 real runs.
+# Allow 60 alongside capacity recovery; time and cumulative input still bound them.
+UNLEDGERED_MODEL_ATTEMPTS = 60
 ACTIVE = ContextVar('patient_record_material_budget', default=None)
 
 
