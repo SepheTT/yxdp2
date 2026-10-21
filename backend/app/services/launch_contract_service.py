@@ -1206,14 +1206,14 @@ def _enrich_v2_fields(
         enriched["result_surface"] = "review_detail"
 
     from app.core.database import loads_json
-    from app.services.authoring_form_assembler import behavior_meta
+    from app.services.authoring_form_assembler import MATERIAL_FILE_TYPES, behavior_meta
     meta = behavior_meta(loads_json((version or {}).get("authoring_meta_json"), {}) or {})
     meta = meta if isinstance(meta, dict) else {}
     form_source = meta.get("form_source") or {}
     form_source = form_source if isinstance(form_source, dict) else {}
     if (enriched.get("mode") == "chat" and form_source.get("processing") == "material"
             and not enriched.get("accepts_file_types")):
-        enriched["accepts_file_types"] = [".pdf", ".docx", ".txt", ".md"]
+        enriched["accepts_file_types"] = list(MATERIAL_FILE_TYPES)
         enriched["requires_upload"] = False
     accepts = _normalise_accepts(enriched.get("accepts_file_types"))
     if accepts is None:

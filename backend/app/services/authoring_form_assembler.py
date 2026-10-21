@@ -16,6 +16,8 @@ SECTIONS = (
     ('checks', '检查项和判断规则'), ('steps', '处理步骤'),
     ('output', '输出要求'), ('basis', '依据资料说明'), ('notes', '注意事项和举例'),
 )
+# The only uploads a "一份材料" capability reads at run time; tables need the table processing.
+MATERIAL_FILE_TYPES = ('.pdf', '.docx', '.txt', '.md')
 ROLE_PATHS = {'input_sample': 'assets/samples/input', 'output_sample': 'assets/samples/output',
               'template': 'assets/templates', 'reference': 'references', 'script': 'scripts'}
 
