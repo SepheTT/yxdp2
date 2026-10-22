@@ -63,6 +63,18 @@ class StructureStorageTests(api.PatientRecordApiTests):
             store.process_step(sid)
             self.assertEqual(self.client().get(base+'/documents').status_code,200)
 
+    def test_one_job_steps_until_complete_within_budget(self):
+        _,_,sid=self.create()
+        store.process_steps(sid,budget=0)  # an exhausted budget still runs exactly one checkpointed step
+        with self.connection() as conn:
+            row=conn.execute('SELECT status,state_json FROM patient_record_structures WHERE structure_id=%s',(sid,)).fetchone()
+        self.assertEqual(row['status'],'pending')
+        self.assertIsNotNone(json.loads(row['state_json'])['nodes'])
+        store.process_steps(sid)
+        with self.connection() as conn:
+            row=conn.execute('SELECT status,error_code FROM patient_record_structures WHERE structure_id=%s',(sid,)).fetchone()
+        self.assertEqual(row['status'],'complete',row['error_code'])
+
     def test_old_ruleset_pending_running_complete_are_replaced_on_dispatch(self):
         from app.services import patient_record_structure as structure
         for status in ('pending','running','complete'):
