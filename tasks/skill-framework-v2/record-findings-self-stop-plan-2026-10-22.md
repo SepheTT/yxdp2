@@ -304,3 +304,25 @@ PG_TIMEOUT_SECONDS=1 PYTHONPATH=/tmp/readfree-offline READFREE_TEST_ROOT="$PWD" 
 本次日志/逐项结果：`/tmp/findings-revision-current.log`、`/tmp/findings-revision-current.json`、`/tmp/findings-revision-main.log`、`/tmp/findings-revision-main.json`；追加预算日志：`/tmp/findings-revision-limits.log`、`/tmp/findings-revision-limits-main.log`。6个修改的Python文件AST检查、`git diff --check` 通过，暂存区为空。未commit/push/PR/合并，未启动或重启服务。
 
 本轮离线修正 **READY**；修正后的真实模型及时记录、最终结论与读取次数仍待用户本机复测，不用离线模拟替代真实复测结论。
+
+## 第三轮：显式“完成核查”与按发现清单判完成（2026-10-22，用户批准）
+
+### 改动
+- 新增 `finish_findings` 工具（无参数）：已有发现时调用即关闭工具、进入仅提交收尾（`findings_complete`，trace 记 `trigger=finish_findings`）；无发现时拒绝并要求先记录。“连续3次记录未变”保留为兜底（`trigger=unchanged_findings`）。
+- 正常收尾（`findings_complete`）不再在报告缺口/台账原因里写“停止原因”。
+- 无逐项台账且有发现清单的病历运行（`question_scoped`）：完成与否看发现清单，预整理但未读的条目不再计为“未完成”；问题为空也不再判 `not_completed`。报告末尾统计“预先整理 N 条，本次按问题读取 M 条”。无发现清单时仍按原交付规则判。其余未完成条件（失败、预算截停、问题被降级、字段缺口等）不变。
+- 根因：逐项台账退场后，“预整理对象必须全部交付”这条配套规则仍在，导致无台账运行（申诉、PPI 病历技能）几乎都标“未完成、需人工复核”（例：利钠肽病历预整理诊断 242 条，按问题只需读 20 余条）。
+
+### 真实复测（本机，分支 752ec72d3 之前的 5d30ee687）
+| 用例 | 结论 | 完成状态 | 读取条目 | 收尾 |
+|---|---|---|---|---|
+| 利钠肽申诉 ×3 | 3/3 建议申诉 | 完成 1、部分 2 | 24/19/33 of 242 | 均为模型调用 finish_findings |
+| D-二聚体申诉 ×1 | 建议申诉 | 完成 | 12 of 186 | 同上 |
+| PPI 病历 ×2 | 见遗留 | 完成 | 11/11 | 同上 |
+
+耗时 58–114 秒，无一次重复拦停或预算截停。
+
+### 遗留（另行处理）
+- 申诉“部分完成”2 次：技能把病历外条件（支付天数）写成问题并引用病历，引用核对不通过被移除→降级。改技能内容（病历外条件只写说明），不改程序。
+- PPI 两次均多出“静脉转口服偏晚”，与基线不一致，需单独排查。
+- 模型自写无说明的缺口直接显示代码 `coverage_incomplete`；申诉报告出现与疑点无关的“病历未记录体重/过敏”。
