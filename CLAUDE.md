@@ -17,6 +17,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **禁止选择、推荐、配置、路由、调用或静默保留 MiniMax-M2.7**，MiniMax 供应商端点同样禁用。这是唯一一条"违反一次就不可接受"的规则，因此在两个入口文件都写一份。计划、代码、registry、环境变量或部署配置中出现 M2.7，必须在执行前报告冲突并提出非 M2.7 替代方案，不得静默切换或沿用。代码级门禁的单一真源是 `backend/app/core/forbidden_models.py`（配置入口 / registry 写入 / 模型解析出口三层）。
 
+### 中间机硬约束
+
+中间机有真实使用者。用 `ssh`/`scp` 登录、拷贝或部署到中间机前，必须在本次对话里得到用户明确授权；授权只对当次操作有效，不沿用到之后。新功能先在本机验证通过再上中间机。
+
 ### 沟通风格
 
 1. 始终用中文交流。
