@@ -82,7 +82,7 @@ class RecordFindingTests(unittest.TestCase):
         self.assertEqual(second['findings'], first['findings'])
         self.assertEqual(reader.findings, saved)
         self.assertIs(reader.findings['用药线索'], entry)
-        self.assertEqual(second['notice'], '该条已记录且内容未变；所有条件或线索都已记录后请直接提交报告，不要再调用工具。')
+        self.assertEqual(second['notice'], '该条已记录且内容未变；所有条件或线索都已记录后请调用 finish_findings 结束核查。')
         for key, value in (('status', 'contradicted'), ('source_ref', 'record2'),
                            ('quote', '未使用'), ('note', '新笔记')):
             with self.subTest(key=key):
@@ -363,6 +363,33 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
                 closing = next(s for s in result['trace']['steps'] if s.get('tool') == 'tool_loop_finalize')
                 self.assertEqual(closing['reason'], 'findings_complete')
                 self.assertEqual('failure' in closing, fail)
+
+    def test_finish_findings_closes_tools_and_reports_without_stop_reason(self):
+        result, requests, _, state = self.run_rounds(
+            [[self.read()], [self.finding()], [('finish_findings', {})], [self.read(1)]], complete_report=True)
+        self.assertEqual(state['closing'], 1)
+        self.assertEqual(requests[-1][1], [])
+        self.assertIn('按原任务报告格式提交最终报告', requests[-1][0][-1]['content'])
+        steps = result['trace']['steps']
+        self.assertEqual([s['trigger'] for s in steps if s.get('step') == 'findings_complete_submit'], ['finish_findings'])
+        self.assertEqual(next(s for s in steps if s.get('tool') == 'tool_loop_finalize')['reason'], 'findings_complete')
+        self.assertEqual(result['output_object']['analysis_completion'], 'completed')
+        self.assertNotIn('停止原因', result['output'])
+        self.assertNotIn('tool_loop_findings_complete_reached', result.get('warnings', []))
+
+    def test_finish_findings_without_any_finding_is_rejected_and_loop_continues(self):
+        result, requests, _, state = self.run_rounds([[('finish_findings', {})], [self.read()]])
+        self.assertEqual(state['closing'], 0)
+        self.assertFalse(any(s.get('step') == 'findings_complete_submit' for s in result['trace']['steps']))
+        payload = next(json.loads(m['content']) for m in requests[1][0] if m.get('role') == 'tool')
+        self.assertIs(payload['ok'], False)
+        self.assertIn('record_finding', payload['error'])
+
+    def test_incomplete_coverage_after_findings_complete_names_no_stop_reason(self):
+        result, _, _, _ = self.run_rounds([[self.finding()], [('finish_findings', {})]])
+        details = [g['detail'] for g in result['output_object']['gaps'] if g['code'] == 'coverage_incomplete']
+        self.assertTrue(details)
+        self.assertFalse(any('停止原因' in d for d in details))
 
     def test_check_items_six_reads_have_no_finding_reminder(self):
         result, requests, _, _ = self.exercise(ledger=True,

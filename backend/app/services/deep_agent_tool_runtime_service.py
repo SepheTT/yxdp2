@@ -5680,13 +5680,18 @@ def run_tool_runtime_agent(
                     empty_payload = (not failed_payload and (tool_payload.get('result_count') == 0
                         or tool_payload.get('results') == [] and 'reason_codes' in tool_payload))
                     if record_findings_active and not failed_payload:
-                        if tool_name == 'record_finding' and tool_payload.get('ok') is True:
+                        if tool_name == 'finish_findings':
+                            if not budget_stop_reason:
+                                budget_stop_reason = 'findings_complete'
+                                trace_steps.append(dict(step='findings_complete_submit', trigger='finish_findings',
+                                    stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
+                        elif tool_name == 'record_finding' and tool_payload.get('ok') is True:
                             original_reads_since_finding = 0
                             unchanged_findings_count = (unchanged_findings_count + 1
                                 if tool_payload.get('unchanged') is True else 0)
                             if unchanged_findings_count == 3 and not budget_stop_reason:
                                 budget_stop_reason = 'findings_complete'
-                                trace_steps.append(dict(step='findings_complete_submit',
+                                trace_steps.append(dict(step='findings_complete_submit', trigger='unchanged_findings',
                                     unchanged_count=unchanged_findings_count,
                                     stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
                         else:

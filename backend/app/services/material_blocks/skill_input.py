@@ -33,8 +33,8 @@ CATALOGUE_INPUT_RATIO = 0.5
 # Free capacity rather than compute: reclaim enough at once to avoid frequent prefix rewrites.
 HISTORY_MIN_SAVINGS_RATIO = 0.20
 ORIGINAL_REREAD_INSTRUCTION = '需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。'
-FINDING_INSTRUCTION = ('每核实一个条件或线索就调用 record_finding 记录；全部条件都有记录后立即提交报告，'
-    '不为追加佐证反复读取；读过的原文可能被压缩成回执，以发现清单为准。')
+FINDING_INSTRUCTION = ('每核实一个条件或线索就调用 record_finding 记录；全部条件都有记录后调用 finish_findings 结束核查，'
+    '随后按报告格式提交报告，不为追加佐证反复读取；读过的原文可能被压缩成回执，以发现清单为准。')
 FAST_CALL_TARGET = '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
 CATALOGUE_CALL_TARGET = ('本次首条只交付目录与计数：先按需分页取用药清单、读取所需原文并自建事实，再集中提交报告；'
     '取不到清单或原文的条目写not_checked，不为凑完整反复循环。')
@@ -685,6 +685,9 @@ class RecordSkillInput:
                      source_ref=dict(type='string', minLength=1),
                      quote=dict(type='string', minLength=1, maxLength=120, description='该source_ref已交付原文中的逐字片段'),
                      note=dict(type='string', maxLength=120)), ['label','status'], self.record_finding))
+            # An explicit exit: the host closes tools and asks for the report.
+            tools.append(('finish_findings', '所有需要核对的条件或线索都已用record_finding记录后调用，结束核查；'
+                '工具随即关闭，接着按报告格式提交最终报告。', {}, [], self.finish_findings))
         for name, description, properties, required, execute in tools:
             schema = dict(type='object', properties=properties, required=required, additionalProperties=False)
             def dispatch(args, execute=execute, schema=schema, tool_name=name):
@@ -751,8 +754,14 @@ class RecordSkillInput:
         return dict(ok=True, tool='record_finding', findings=[
             {k:v for k,v in finding.items() if k != 'note'} for finding in self.findings.values()],
             **({'unchanged': True} if unchanged else {}),
-            notice=('该条已记录且内容未变；所有条件或线索都已记录后请直接提交报告，不要再调用工具。' if unchanged else
-                f'已记录{len(self.findings)}条。所有需要核对的条件或线索都有记录后，不要再找额外佐证，直接提交报告；报告中的病历引用可直接使用这些 source_ref。'))
+            notice=('该条已记录且内容未变；所有条件或线索都已记录后请调用 finish_findings 结束核查。' if unchanged else
+                f'已记录{len(self.findings)}条。所有需要核对的条件或线索都有记录后，不要再找额外佐证，调用 finish_findings 结束核查；报告中的病历引用可直接使用这些 source_ref。'))
+
+    def finish_findings(self, args):
+        if not self.findings:
+            return dict(ok=False, tool='finish_findings', error='尚未记录任何发现，请先用record_finding记录已核实的条件或线索（含not_found）。')
+        return dict(ok=True, tool='finish_findings', finding_count=len(self.findings),
+            notice='核查已结束，工具即将关闭，请按报告格式提交最终报告。')
 
     def objects(self, args):
         from app.services.material_blocks.record_index import catalogue, INDEX_PAGE_SIZE
@@ -1021,7 +1030,8 @@ class RecordSkillInput:
                                'PATIENT_RECORD_RUN_CANCELLED') for r in rejections)
         # Name why a bounded run stopped, so unfinished items say why they need manual review.
         from app.services.runtime_limits import stop_label
-        stopped = f'（停止原因：{stop_label(stop_reason)}）' if stop_reason else ''
+        # A completed check is a normal close, not an interruption to explain.
+        stopped = f'（停止原因：{stop_label(stop_reason)}）' if stop_reason and stop_reason != 'findings_complete' else ''
         # A failed closing call produced no draft at all; that is not a format fault.
         manual = ('收尾未形成可用报告' if failure_reason else '报告格式不合格') + '，未完成检查，需人工复核'
         if degraded:
