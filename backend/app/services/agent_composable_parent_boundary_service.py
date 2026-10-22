@@ -94,7 +94,7 @@ def attach(conn: Any, invocation: dict, result: dict) -> dict:
         "result_invocation_id": str(invocation["invocation_id"]), "result_state_hash": result["_host_state_hash"],
         "contract_hash": canonical_sha256(frozen["composable_qfo_contract"]),
         "user_request": request, "history_for_reference_only": list(reversed(history)),
-        "sandbox_execution_results": sandbox_execution_results(frozen, prior_rows),
+        **({"sandbox_execution_results": sandbox} if (sandbox := sandbox_execution_results(frozen, prior_rows)) else {}),
         "completed_results": completed, "task_and_dependency_state": invocation.get("orchestration_state_json") or {},
         "capability_state": invocation.get("capability_state_json") or {}, "remaining_parent_models": remaining,
         "candidate_text": "", "candidate_text_hash": __import__("hashlib").sha256(b"").hexdigest()}
