@@ -136,6 +136,14 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
     selected = set(selected_document_ids or [])
     if selected_document_ids is not None:
         documents = [doc for doc in documents if str(doc["source_document_id"]) in selected]
+    content_sha = {str(doc["source_document_id"]): str(doc.get("source_file_sha256") or "") for doc in documents}
+
+    def same_content(values: list[str]) -> list[str]:
+        # Byte-identical uploads of one file (personal copy + system KB copy)
+        # are one named source for navigation; each keeps its own identity.
+        shas = {content_sha.get(doc_id, "") for doc_id in values}
+        return values[:1] if len(values) > 1 and len(shas) == 1 and "" not in shas else values
+
     by_title: dict[str, list[str]] = {}
     for doc in documents:
         by_title.setdefault(_title(str(doc.get("document_title") or "")), []).append(str(doc["source_document_id"]))
@@ -200,7 +208,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         unquoted = [title for _, end, title in maximal if not normalized[end:].startswith("(")]
         # Unquoted mentions keep A's longest independent-occurrence rule.
         # Each complete quoted title resolves by exact, selected alias, then subject.
-        choices = named_choices + [by_title[title] for title in unquoted]
+        choices = [same_content(values) for values in named_choices + [by_title[title] for title in unquoted]]
         ambiguous_ids.update(doc_id for values in choices if len(values) > 1 for doc_id in values)
         ids = [values[0] for values in choices if len(values) == 1]
         ambiguous = unavailable_version or any(len(values) != 1 for values in choices)
@@ -302,3 +310,14 @@ def bound_delivery_verdict(rows: list[dict[str, Any]], *, publications_hash: str
             return "", ""
         return requirement, str(completion.get("delivery_coverage") or "")
     return "", ""
+
+
+def clarification_text(base: str, requirement: dict[str, Any] | None, *, render_title=str) -> str:
+    """Same-title candidates and the existing way to choose one (resend with it selected)."""
+    candidates = (requirement or {}).get("title_candidates") or []
+    if not candidates:
+        return base
+    return (base + "\n匹配到多份资料：\n"
+            + "\n".join(f"- {render_title(item['document_title'])}（文档 ID：{item['document_id']}）" for item in candidates)
+            + "\n请在输入框左侧“＋ → 引用资料库文件”中，为上面同名的资料选定要依据的那一份"
+            + "（问题还需要的其他资料也一并选上），再重新发送完整问题。")
