@@ -87,19 +87,46 @@ class ForeignKeyDeletionTests(unittest.TestCase):
 
 
 class DeleteServiceTests(unittest.TestCase):
-    def test_every_upload_channel_removes_document_and_remote_indexes(self):
+    def test_every_upload_channel_unindexes_and_marks_without_row_cascade(self):
+        # 10-22 middle machine: the row cascade hit kb_documents <-> projections
+        # after the index had already been cleared ("存在不能解除的循环引用").
         for channel in ('library','chat_upload','import','document_upload'):
             with self.subTest(channel=channel), patch.object(library,'check_file_delete',return_value={'source_channel':channel}), \
                 patch.object(library,'fetch_all',return_value=[{'doc_id':'doc'}]), \
-                patch.object(library,'fetch_one',return_value={'document_id':'doc'}), \
                 patch.object(library,'_delete_remote_doc_indexes') as remote, \
+                patch('app.retrieval.pg_fts.delete_retrieval_chunks_by_doc') as chunks, \
                 patch.object(library,'execute') as write, patch.object(fk,'delete_owned_rows') as delete:
                 conn=MagicMock()
-                library.soft_delete_file(conn,file_id='file',user_id='owner')
+                conn.commit.side_effect=lambda: remote.assert_not_called()
+                result=library.soft_delete_file(conn,file_id='file',user_id='owner')
+                chunks.assert_called_once_with('doc',conn=conn)
                 remote.assert_called_once_with('doc')
-                delete.assert_called_once_with(conn,'documents','document_id','doc')
+                delete.assert_not_called()
                 self.assertIn("lifecycle_status = 'deleted'",write.call_args.args[1])
                 conn.commit.assert_called_once()
+                self.assertEqual(result['vector_cleanup'],'done')
+
+    def test_failed_mark_leaves_index_untouched(self):
+        with patch.object(library,'check_file_delete',return_value={'source_channel':'library'}), \
+             patch.object(library,'fetch_all',return_value=[{'doc_id':'doc'}]), \
+             patch('app.retrieval.pg_fts.delete_retrieval_chunks_by_doc'), \
+             patch.object(library,'_delete_remote_doc_indexes') as remote, \
+             patch.object(library,'execute',side_effect=RuntimeError('db down')):
+            conn=MagicMock()
+            with self.assertRaisesRegex(RuntimeError,'db down'):
+                library.soft_delete_file(conn,file_id='file',user_id='owner')
+            remote.assert_not_called(); conn.commit.assert_not_called()
+
+    def test_vector_cleanup_failure_after_commit_does_not_fail_the_delete(self):
+        with patch.object(library,'check_file_delete',return_value={'source_channel':'library'}), \
+             patch.object(library,'fetch_all',return_value=[{'doc_id':'doc'}]), \
+             patch('app.retrieval.pg_fts.delete_retrieval_chunks_by_doc'), patch.object(library,'execute'), \
+             patch.object(library,'_delete_remote_doc_indexes',side_effect=TimeoutError('qdrant')):
+            conn=MagicMock()
+            result=library.soft_delete_file(conn,file_id='file',user_id='owner')
+            conn.commit.assert_called_once()
+            self.assertEqual(result['lifecycle_status'],'deleted')
+            self.assertEqual(result['vector_cleanup'],'pending')
 
     def test_file_binding_blocker_precedes_remote_and_database_deletion(self):
         with patch.object(library,'check_file_delete',side_effect=ValueError('FILE_REFERENCED')), \

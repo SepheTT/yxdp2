@@ -135,7 +135,9 @@ def _parse_plain_text(path: Path) -> ParseResult:
 
 
 def _clean_text(value: str) -> str:
-    cleaned = (value or "").replace("\r\n", "\n").replace("\r", "\n")
+    # NUL carries no text and PostgreSQL text columns reject it; one stray
+    # byte in a saved web page used to fail the whole document's indexing.
+    cleaned = (value or "").replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n")
     cleaned = re.sub(r"[ \t]+", " ", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()

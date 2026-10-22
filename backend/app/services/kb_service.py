@@ -1435,7 +1435,7 @@ def rebuild_remote_index(conn, *, force: bool = False) -> dict:
 
     if force:
         # Force mode: select all success docs with local chunks
-        rows = fetch_all(conn, """
+        rows = fetch_all(conn, f"""
             SELECT d.doc_id FROM kb_documents d
             JOIN LATERAL (
                 SELECT COUNT(1) AS local_cnt FROM kb_chunks kc
@@ -1447,6 +1447,7 @@ def rebuild_remote_index(conn, *, force: bool = False) -> dict:
               AND d.active_job_id IS NULL
               AND d.index_status <> 'ingest_deferred'
               AND kc.local_cnt > 0
+              AND {LIVE_SOURCE_FILE_SQL}
             ORDER BY d.created_at ASC LIMIT %s
         """, (max_enqueue + 100,))
     else:
@@ -1473,6 +1474,7 @@ def rebuild_remote_index(conn, *, force: bool = False) -> dict:
               AND d.index_status <> 'ingest_deferred'
               AND kc.local_cnt > 0
               AND (rc.remote_cnt IS NULL OR rc.remote_cnt < kc.local_cnt)
+              AND {LIVE_SOURCE_FILE_SQL}
             ORDER BY d.created_at ASC LIMIT %s
         """, (max_enqueue + 100,))
 
@@ -1555,7 +1557,7 @@ def list_kb_documents(
                FROM kb_documents d
                LEFT JOIN document_retrieval_projections arp
                  ON arp.projection_id=d.active_retrieval_projection_id
-              WHERE ({vis_sql}) AND {kb_scope_sql}
+              WHERE ({vis_sql}) AND {kb_scope_sql} AND {LIVE_SOURCE_FILE_SQL}
               ORDER BY d.created_at DESC""",
         tuple(vis_params),
     )
@@ -2150,6 +2152,11 @@ def batch_enqueue_failed_reindex(conn) -> dict:
 # ─── PR-K: KB Flex Binding Management ────────────────────────────────
 
 
+# A deleted file keeps its parsed document as an inert record; no list,
+# binding or index rebuild may treat it as an available source again.
+LIVE_SOURCE_FILE_SQL = "NOT EXISTS (SELECT 1 FROM files deleted_file WHERE deleted_file.file_id = d.source_file_id AND deleted_file.lifecycle_status = 'deleted')"
+
+
 def get_selectable_kb(conn, skill_id: str) -> list[dict]:
     """Return all indexed KB documents, annotating whether each is already bound to this skill."""
     from app.core.knowledge_reference_policy import reference_document_where
@@ -2164,6 +2171,7 @@ def get_selectable_kb(conn, skill_id: str) -> list[dict]:
         LEFT JOIN skill_kb_bindings skb
           ON skb.doc_id = d.doc_id AND skb.skill_id = %s
         WHERE d.index_status = 'success' AND d.is_searchable = TRUE
+          AND COALESCE(f.lifecycle_status, 'active') <> 'deleted'
           AND {reference_document_where()}
         ORDER BY d.created_at DESC
         """,
@@ -2208,7 +2216,7 @@ def bind_existing_doc(
     """Bind an existing KB document to a skill. DB unique constraint prevents duplicates."""
     if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
         raise ValueError("skill not found")
-    if not fetch_one(conn, "SELECT doc_id FROM kb_documents WHERE doc_id = %s", (doc_id,)):
+    if not fetch_one(conn, f"SELECT doc_id FROM kb_documents d WHERE doc_id = %s AND {LIVE_SOURCE_FILE_SQL}", (doc_id,)):
         raise ValueError("doc not found")
 
     binding_id = str(uuid.uuid4())

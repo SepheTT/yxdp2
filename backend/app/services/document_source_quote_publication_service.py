@@ -489,12 +489,8 @@ def _publication(
             raise ValueError("document_source_excerpt_publication_invalid")
         body = _STATUS_TEXT[status]
         if status == "clarification_required":
-            candidates = (context.get("delivery_requirement") or {}).get("title_candidates") or []
-            if candidates:
-                body += "\n匹配到多份资料，请选择具体文档：\n" + "\n".join(
-                    f"- {_inline_markdown(item['document_title'])}（文档 ID：{item['document_id']}）"
-                    for item in candidates
-                )
+            from app.services.agent_composable_delivery_service import clarification_text
+            body = clarification_text(body, context.get("delivery_requirement"), render_title=_inline_markdown)
     sources = []
     for item in safe_excerpts:
         owner = item.get("document") or document or {}

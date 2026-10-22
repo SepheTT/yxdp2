@@ -955,16 +955,16 @@ def _check_write_permission(
 
 
 def _delete_remote_doc_indexes(doc_id: str) -> None:
-    """Delete retrieval backends for a KB document before local row cleanup."""
-    from app.retrieval.pg_fts import delete_retrieval_chunks_by_doc
+    """Delete the vector index of a KB document whose rows are already gone.
+
+    Lexical chunks live in PostgreSQL and are deleted inside the caller's
+    transaction; only Qdrant cannot roll back, so it runs after the commit.
+    """
     try:
         from app.retrieval.vector_qdrant import delete_qdrant_by_doc
     except ImportError:  # pragma: no cover - optional vector backend dependency
-        delete_qdrant_by_doc = None
-
-    delete_retrieval_chunks_by_doc(doc_id)
-    if delete_qdrant_by_doc:
-        delete_qdrant_by_doc(doc_id)
+        return
+    delete_qdrant_by_doc(doc_id)
 
 
 # ─── Patch file ──────────────────────────────────────────────────────
@@ -1090,28 +1090,36 @@ def soft_delete_file(
     row = check_file_delete(conn, file_id=file_id, user_id=user_id, is_admin=is_admin, current_user=current_user)
 
     now = utc_now_iso()
-    from app.services.foreign_key_delete import delete_owned_rows
+    # Delete marks the file and removes what makes it findable. The parsed
+    # document aggregate stays as an inert record (as before 10-16): its
+    # tables reference each other in cycles guarded by CHECK constraints, and a
+    # generic row cascade failed after the index was already gone.
+    from app.retrieval.pg_fts import delete_retrieval_chunks_by_doc
     doc_rows = fetch_all(conn, "SELECT doc_id FROM kb_documents WHERE source_file_id = %s", (file_id,))
     for doc in doc_rows:
-        doc_id = str(doc['doc_id'])
-        _delete_remote_doc_indexes(doc_id)
-        # kb_documents is a projection of documents; removing the canonical row
-        # also reaches structure, parse, distillation and retrieval dependents.
-        if fetch_one(conn, "SELECT document_id FROM documents WHERE document_id=%s", (doc_id,)):
-            delete_owned_rows(conn, 'documents', 'document_id', doc_id)
-        else:
-            delete_owned_rows(conn, 'kb_documents', 'doc_id', doc_id)
+        delete_retrieval_chunks_by_doc(str(doc['doc_id']), conn=conn)
     execute(
         conn,
         "UPDATE files SET lifecycle_status = 'deleted' WHERE file_id = %s",
         (file_id,),
     )
     conn.commit()
+    vector_cleanup = "done"
+    for doc in doc_rows:
+        try:
+            _delete_remote_doc_indexes(str(doc['doc_id']))
+        except Exception:  # noqa: BLE001 - the delete is committed; never report it as failed
+            # Deleted documents are outside every search scope; a leftover
+            # vector is garbage for the orphan cleanup, not a visible result.
+            logger.warning("vector index cleanup failed after file delete file_id=%s doc_id=%s",
+                           file_id, doc['doc_id'], exc_info=True)
+            vector_cleanup = "pending"
     return {
         "file_id": file_id,
         "lifecycle_status": "deleted",
         "deleted_at": now,
         "source_channel": row.get("source_channel"),
+        "vector_cleanup": vector_cleanup,
     }
 
 

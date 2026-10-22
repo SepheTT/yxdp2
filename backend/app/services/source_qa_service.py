@@ -918,7 +918,8 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
         checkpoint(turn_id, token)
         requirement = frozen["context"].get("delivery_requirement", {})
         if requirement.get("needs_clarification"):
-            finish(turn_id, token, {"body": "当前指定的资料名称或版本与可用范围不能唯一对应，请明确选择所指资料。", "completeness": "insufficient", "source_ids": []})
+            from app.services.agent_composable_delivery_service import clarification_text
+            finish(turn_id, token, {"body": clarification_text("当前指定的资料名称或版本与可用范围不能唯一对应，请明确选择所指资料。", requirement), "completeness": "insufficient", "source_ids": []})
             return {"completed": True}
         from app.services.source_qa_contract import SELF_CONTAINED_POLICY
         has_documents = bool(frozen["context"].get("documents"))
