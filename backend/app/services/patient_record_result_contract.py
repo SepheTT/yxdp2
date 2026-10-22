@@ -654,6 +654,10 @@ def render_report(report):
             lines.append(f"其余检查：已检查未见可疑 {checked} 项 · 不适用 {exempt} 项")
     for gap in report['gaps']:
         lines.append('信息缺口：' + gap.get('detail', gap['code']))
+    coverage = report.get('material_coverage') or {}
+    if coverage.get('question_scoped'):
+        lines.append(f"病历条目：预先整理 {coverage['expected_count']} 条，本次按问题读取 {coverage['delivered_count']} 条"
+            + ('，其余未读取。' if coverage['pending_count'] else '，已全部读取。'))
     return '\n\n'.join(lines)
 
 

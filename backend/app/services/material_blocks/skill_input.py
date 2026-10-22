@@ -10,7 +10,7 @@ import math
 import re
 from datetime import datetime
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 from fastapi import HTTPException
 
 from app.core.database import loads_json
@@ -33,6 +33,8 @@ CATALOGUE_INPUT_RATIO = 0.5
 # Free capacity rather than compute: reclaim enough at once to avoid frequent prefix rewrites.
 HISTORY_MIN_SAVINGS_RATIO = 0.20
 ORIGINAL_REREAD_INSTRUCTION = '需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。'
+FINDING_INSTRUCTION = ('每核实一个条件或线索就调用 record_finding 记录；全部条件都有记录后调用 finish_findings 结束核查，'
+    '随后按报告格式提交报告，不为追加佐证反复读取；读过的原文可能被压缩成回执，以发现清单为准。')
 FAST_CALL_TARGET = '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
 CATALOGUE_CALL_TARGET = ('本次首条只交付目录与计数：先按需分页取用药清单、读取所需原文并自建事实，再集中提交报告；'
     '取不到清单或原文的条目写not_checked，不为凑完整反复循环。')
@@ -104,12 +106,15 @@ def default_plan():
         declaration('labs', 'record.key_labs')])
 
 
-def skill_report_prompt(context, *, facts_first=True, ledger=True):
+def skill_report_prompt(context, *, facts_first=True, ledger=True, findings_enabled=False):
     from app.services.patient_record_result_contract import report_prompt
     if not facts_first:
         return report_prompt(context, ledger=ledger)
+    base = report_prompt(context, ledger=ledger)
+    if findings_enabled:
+        base += '\n' + FINDING_INSTRUCTION
     if not ledger:
-        return report_prompt(context, ledger=False) + (
+        return base + (
             '\n[事实优先交付] facts可只写{fact_id}：宿主仅展开本轮实际交付事实的dimension和record_refs；'
             '显式填写的来源/区间仍严格校验，错误不自动修复。issues全部正文用到的事实均须在fact_ids里。'
             'fields是整理候选，只有已交付原文出处经核对才是病历事实；quality、否认与时序不得忽略。'
@@ -120,7 +125,7 @@ def skill_report_prompt(context, *, facts_first=True, ledger=True):
             + ORIGINAL_REREAD_INSTRUCTION +
             '不为缺口反复循环。'
             '输出紧凑JSON，不重复原文、出处元数据或无关叙述；已形成的问题和人工缺口必须保留。')
-    return report_prompt(context) + (
+    return base + (
         '\n[事实优先交付] facts可只写{fact_id}：宿主仅展开本轮实际交付事实的dimension和record_refs；'
         '显式填写的来源/区间仍严格校验，错误不自动修复。ledger使用entry_id，m_是fact_id，不是entry_id，禁止互换。'
         'ledger每行（包括整药不适用）都须填fact_ids/basis_refs，fact_ids列出该entry的已交付事实；有问题时还引用issue相关事实与指南。'
@@ -144,15 +149,19 @@ def skill_report_prompt(context, *, facts_first=True, ledger=True):
 class RecordSkillInput:
     # Delivery counts the same leading source locations the fast path cites.
     DELIVERY_LOCATIONS = 2
+    # BoundDocumentInput shares the tool installer without this constructor.
+    findings_enabled = False
 
     def __init__(self, *, conn, run_id, context, version, tool_set, registry, loop_budget,
-                 prompt, user_input, cancelled=lambda: False):
+                 prompt, user_input, cancelled=lambda: False, findings_enabled=False):
         from app.services.material_blocks.contracts import validate_plan
         from app.services.material_blocks import supplements
         self.conn, self.run_id, self.context = conn, run_id, deepcopy(context)
         self.version = version
         self.registry, self.loop_budget = registry, loop_budget
         self.cancelled, self.steps = cancelled, []
+        self.findings_enabled = findings_enabled
+        self.findings = {}
         self.delivery = DeliverySet(self.context)
         self.delivery.skill_defined_scope = True
         self.delivery.facts_first = config(version).get('record_reading_contract') == CONTRACT
@@ -410,6 +419,15 @@ class RecordSkillInput:
         count = 0
         candidates = deepcopy(messages)
         compacted_hashes = set()
+        # Findings are working memory, not original-text deliveries. Keep the
+        # latest successful snapshot intact, including its verified quotes.
+        finding_indexes = []
+        for index, message in enumerate(candidates):
+            if message.get('role') != 'tool': continue
+            try: payload = json.loads(message.get('content') or '')
+            except (ValueError, TypeError): continue
+            if isinstance(payload, dict) and payload.get('tool') == 'record_finding' and payload.get('ok') is True:
+                finding_indexes.append(index)
         def original_source(value):
             return (isinstance(value, dict) and value.get('source_ref')
                     and type(value.get('start')) is int and type(value.get('end')) is int)
@@ -460,7 +478,11 @@ class RecordSkillInput:
                     self.pending.get(digest) != 'patient_record_search'
                     and any(isinstance(item, dict) and original_source(item.get('source'))
                             for item in payload.get('items', [])))))
-            if record_original:
+            if isinstance(payload, dict) and payload.get('tool') == 'record_finding':
+                if not finding_indexes or index == finding_indexes[-1] or payload.get('ok') is not True:
+                    continue
+                reduced = dict(ok=True, tool='record_finding', notice='见最新发现清单')
+            elif record_original:
                 reduced = dict(ok=True, compacted='previously_delivered_original',
                     notice='此前已交付原文，需要原文措辞时按 source_ref 补读。',
                     refs=collect_refs(payload))
@@ -615,6 +637,8 @@ class RecordSkillInput:
         else:
             instruction = CATALOGUE_INSTRUCTION.format(materials='', fetch=(
                 '基本信息、诊断、手术、检验等默认材料也未随本消息交付，用 patient_record_list_records 按类别分页取用；'))
+        if self.findings_enabled:
+            instruction += FINDING_INSTRUCTION
         if any(m['coverage'].get('pending_reads') or m['coverage'].get('pending_reads_more') for m in self.materials):
             instruction += PENDING_READS_INSTRUCTION
         return dict(role='user', content=encoded(dict(prepared_materials=self.materials,
@@ -650,11 +674,34 @@ class RecordSkillInput:
                       required=['source_ref','subrange','value','unit'])),
                   output_unit=dict(type='string')), ['operation','inputs','output_unit'], self.calculate),
         ]
+        # BoundDocumentInput inherits this installer but has its own runtime and
+        # delivery contract; it must not acquire this record-loop tool.
+        if self.findings_enabled:
+            tools.append(('record_finding', '记录已核实的条件或线索；同一label覆盖。supported/contradicted必须提供已交付来源及逐字quote。'
+                '它是工作记录，不替代报告和报告引用核对。',
+                dict(label=dict(type='string', minLength=1, maxLength=60, description='要核对的条件或线索'),
+                     status=dict(type='string', enum=['supported','contradicted','not_found','out_of_record'],
+                         description='supported有原文支持；contradicted原文明确相反；not_found已查未见；out_of_record病历外不核'),
+                     source_ref=dict(type='string', minLength=1),
+                     quote=dict(type='string', minLength=1, maxLength=120, description='该source_ref已交付原文中的逐字片段'),
+                     note=dict(type='string', maxLength=120)), ['label','status'], self.record_finding))
+            # An explicit exit: the host closes tools and asks for the report.
+            tools.append(('finish_findings', '所有需要核对的条件或线索都已用record_finding记录后调用，结束核查；'
+                '工具随即关闭，接着按报告格式提交最终报告。', {}, [], self.finish_findings))
         for name, description, properties, required, execute in tools:
             schema = dict(type='object', properties=properties, required=required, additionalProperties=False)
-            def dispatch(args, execute=execute, schema=schema):
-                Draft202012Validator(schema).validate(args)
-                return ToolDispatchResult(execute(args))
+            def dispatch(args, execute=execute, schema=schema, tool_name=name):
+                try:
+                    Draft202012Validator(schema).validate(args)
+                except ValidationError:
+                    if tool_name != 'record_finding': raise
+                    result = dict(ok=False, tool=tool_name, error='发现参数不正确：label须为1–60字，status须为规定枚举；quote最多120字，note最多120字，请修正后重试。')
+                else:
+                    result = execute(args)
+                if tool_name == 'record_finding':
+                    self.steps.append(dict(step='record_finding', ok=result['ok'],
+                        **{k:args.get(k) for k in ('label','status','source_ref')}))
+                return ToolDispatchResult(result)
             self.tool_set.schemas.append(dict(type='function', function=dict(name=name, description=description, parameters=schema)))
             self.tool_set.executors[name] = dispatch
             self.tool_set.spec_table[name] = ToolSpec(name, Realm.HOST_CONTEXT, 'read', False, False, required_context=('encounter_context',))
@@ -665,6 +712,56 @@ class RecordSkillInput:
         self.tool_set.redact_args_table['calculate_record_values'] = lambda args: dict(parameter_names=sorted(args),
             operation=args.get('operation'), output_unit=args.get('output_unit'),
             input_units=[i.get('unit') for i in args.get('inputs') or [] if isinstance(i, dict)])
+        if self.findings_enabled:
+            self.tool_set.redact_args_table['record_finding'] = lambda args: {
+                k:args[k] for k in ('label','status','source_ref') if k in args}
+
+    def record_finding(self, args):
+        from app.services.patient_record_result_contract import _record_ref
+        def rejected(error):
+            return dict(ok=False, tool='record_finding', error=error + '，请修正后重试。')
+        label, status = args['label'].strip(), args['status']
+        ref, quote = args.get('source_ref'), args.get('quote')
+        if not label:
+            return rejected('label不能为空白')
+        if status in ('supported','contradicted') and (not ref or not quote):
+            return rejected('supported/contradicted必须同时提供source_ref和quote')
+        if quote and not ref:
+            return rejected('quote必须同时提供source_ref')
+        page_no = None
+        if ref:
+            if not self.delivery.ranges.get(ref):
+                return rejected('source_ref未在本次运行实际交付')
+            # Resolve the server-registered original, never the message history
+            # or the model's note. Check the quote's exact absolute interval.
+            source, _ = _record_ref(self.conn, self.run_id, dict(source_ref=ref))
+            if source is None:
+                return rejected('source_ref无法核验为本次病历原文')
+            page_no = source.get('page_no')
+            if quote:
+                text, offset = source['excerpt'], source['start']
+                position = text.find(quote)
+                while position >= 0 and not self.delivery.allows(ref, offset + position, offset + position + len(quote)):
+                    position = text.find(quote, position + 1)
+                if position < 0:
+                    return rejected('quote不是该source_ref已交付原文中的逐字片段')
+        previous = self.findings.get(label)
+        unchanged = previous is not None and all(previous.get(key) == args.get(key)
+            for key in ('status', 'source_ref', 'quote', 'note'))
+        if not unchanged:
+            self.findings[label] = dict(label=label, status=status, source_ref=ref,
+                page_no=page_no, quote=quote, **({'note':args['note']} if 'note' in args else {}))
+        return dict(ok=True, tool='record_finding', findings=[
+            {k:v for k,v in finding.items() if k != 'note'} for finding in self.findings.values()],
+            **({'unchanged': True} if unchanged else {}),
+            notice=('该条已记录且内容未变；所有条件或线索都已记录后请调用 finish_findings 结束核查。' if unchanged else
+                f'已记录{len(self.findings)}条。所有需要核对的条件或线索都有记录后，不要再找额外佐证，调用 finish_findings 结束核查；报告中的病历引用可直接使用这些 source_ref。'))
+
+    def finish_findings(self, args):
+        if not self.findings:
+            return dict(ok=False, tool='finish_findings', error='尚未记录任何发现，请先用record_finding记录已核实的条件或线索（含not_found）。')
+        return dict(ok=True, tool='finish_findings', finding_count=len(self.findings),
+            notice='核查已结束，工具即将关闭，请按报告格式提交最终报告。')
 
     def objects(self, args):
         from app.services.material_blocks.record_index import catalogue, INDEX_PAGE_SIZE
@@ -933,7 +1030,8 @@ class RecordSkillInput:
                                'PATIENT_RECORD_RUN_CANCELLED') for r in rejections)
         # Name why a bounded run stopped, so unfinished items say why they need manual review.
         from app.services.runtime_limits import stop_label
-        stopped = f'（停止原因：{stop_label(stop_reason)}）' if stop_reason else ''
+        # A completed check is a normal close, not an interruption to explain.
+        stopped = f'（停止原因：{stop_label(stop_reason)}）' if stop_reason and stop_reason != 'findings_complete' else ''
         # A failed closing call produced no draft at all; that is not a format fault.
         manual = ('收尾未形成可用报告' if failure_reason else '报告格式不合格') + '，未完成检查，需人工复核'
         if degraded:
@@ -966,7 +1064,13 @@ class RecordSkillInput:
         # real per-item and delivery coverage below. Other stops interrupt work
         # that was still making progress and keep counting as incomplete.
         cut_short = bounded and stop_reason != 'tool_call_repeated'
-        incomplete = failed or cut_short or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or any(c['delivery_status'] != 'delivered' for c in coverage)
+        # A question-scoped run (no per-item ledger) owes a conclusion for each
+        # check it recorded, not a reading of every prepared object; unread
+        # objects are counted in the report instead. Without findings the
+        # delivery rule still applies.
+        scoped = self.findings_enabled and bool(self.findings)
+        incomplete = failed or cut_short or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or (
+            not scoped and any(c['delivery_status'] != 'delivered' for c in coverage))
         incomplete |= any(r['verdict'] in ('not_checked', 'partial_checked', 'class_confirmation_required') for r in rows.values())
         from app.services.material_blocks.registry import BLOCKS
         # Withheld blocks were prepared but not sent; their gaps still count.
@@ -1012,10 +1116,10 @@ class RecordSkillInput:
             delivered_count=sum(c['delivery_status'] == 'delivered' for c in coverage),
             pending_count=sum(c['delivery_status'] != 'delivered' for c in coverage),
             expected_complete=expected_complete, objects=coverage,
-            blocks=blocks)
+            blocks=blocks, question_scoped=scoped)
         report['ledger_status'] = 'partial' if incomplete else report['ledger_status']
         report['analysis_completion'] = 'partial' if incomplete else 'completed'
-        if not report['issues'] and not any(r['verdict'] not in ('not_checked', 'class_confirmation_required') for r in rows.values()):
+        if not scoped and not report['issues'] and not any(r['verdict'] not in ('not_checked', 'class_confirmation_required') for r in rows.values()):
             report['analysis_completion'] = 'not_completed'
         if failed:
             report['analysis_completion'] = 'not_completed'

@@ -1,0 +1,447 @@
+"""Synthetic working findings and rotating-call closeout; no model or DB."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+import json
+import unittest
+
+from app.services.material_blocks.skill_input import FINDING_INSTRUCTION, skill_report_prompt
+from app.services.patient_record_output_budget import encoded
+from tests.unit import test_record_skill_input as fixtures
+from tests.unit import test_record_history_compaction as history
+from tests.unit import test_record_calc_missing_loop as loop
+from tests.unit import test_tool_loop_repeat_finalize as table_loop
+from tests.unit import test_empty_tool_repeat as empty_loop
+
+
+class RecordFindingTests(unittest.TestCase):
+    setUp = fixtures.RecordSkillInputTests.setUp
+    dispatch = fixtures.RecordSkillInputTests.dispatch
+    sent_tool = fixtures.RecordSkillInputTests.sent_tool
+    original = history.RecordHistoryCompactionTests.original
+    pressure = history.RecordHistoryCompactionTests.pressure
+
+    def make(self):
+        return fixtures.RecordSkillInputTests.make(self, findings_enabled=True)
+
+    def ready(self):
+        reader = self.make()
+        message = self.original(reader)
+        reader.input_sent([message])
+        return reader, message
+
+    def finding(self, reader, **changes):
+        args = dict(label='用药线索', status='supported', source_ref='record', quote='未使用阿司匹林')
+        args.update(changes)
+        return reader.tool_set.executors['record_finding'](args).payload
+
+    def test_success_returns_full_list_overwrites_label_and_redacts_trace(self):
+        reader, _ = self.ready()
+        first = self.finding(reader)
+        self.assertTrue(first['ok'], first)
+        self.assertEqual(first['findings'], [dict(label='用药线索', status='supported',
+            source_ref='record', page_no=1, quote='未使用阿司匹林')])
+        second = self.finding(reader, label='第二线索', status='contradicted')
+        self.assertEqual(len(second['findings']), 2)
+        overwritten = self.finding(reader, status='not_found', source_ref=None, quote=None)
+        # Optional fields are omitted, not null: the model gets a repairable error.
+        self.assertFalse(overwritten['ok'])
+        overwritten = reader.dispatch('record_finding', dict(label='用药线索', status='out_of_record', note='范围外')).payload
+        self.assertTrue(overwritten['ok'])
+        self.assertEqual(len(overwritten['findings']), 2)
+        self.assertEqual(overwritten['findings'][0]['status'], 'out_of_record')
+        self.assertEqual(first['findings'][0]['status'], 'supported')
+        self.assertIn('已记录2条', overwritten['notice'])
+        self.assertIn('报告中的病历引用可直接使用这些 source_ref', overwritten['notice'])
+        trace = [s for s in reader.steps if s.get('step') == 'record_finding']
+        self.assertEqual(len(trace), 4)
+        self.assertEqual(trace[0]['source_ref'], 'record')
+        self.assertFalse(trace[2]['ok'])
+        observed = reader.tool_set.observability_args('record_finding', dict(label='用药线索',
+            status='supported', source_ref='record', quote='未使用阿司匹林', note='内部笔记'))
+        self.assertEqual(observed, dict(label='用药线索', status='supported', source_ref='record'))
+        self.assertNotIn('未使用阿司匹林', encoded(trace))
+        self.assertNotIn('findings', reader.tool_set.result_trace_preview('record_finding', first))
+
+    def test_returned_but_unsent_source_is_rejected(self):
+        reader = self.make()
+        _, message = self.sent_tool(reader, 'patient_record_read_original', dict(page_no=1))
+        denied = self.finding(reader)
+        self.assertFalse(denied['ok'])
+        self.assertIn('未在本次运行实际交付', denied['error'])
+        self.assertFalse(reader.findings)
+        reader.input_sent([message])
+        self.assertTrue(self.finding(reader, quote=self.source['excerpt'][:5])['ok'])
+
+    def test_identical_finding_is_unchanged_without_mutating_list(self):
+        reader, _ = self.ready()
+        first = self.finding(reader, note='合成笔记')
+        saved, entry = deepcopy(reader.findings), reader.findings['用药线索']
+        second = self.finding(reader, note='合成笔记')
+        self.assertTrue(second['ok'])
+        self.assertTrue(second['unchanged'])
+        self.assertEqual(second['findings'], first['findings'])
+        self.assertEqual(reader.findings, saved)
+        self.assertIs(reader.findings['用药线索'], entry)
+        self.assertEqual(second['notice'], '该条已记录且内容未变；所有条件或线索都已记录后请调用 finish_findings 结束核查。')
+        for key, value in (('status', 'contradicted'), ('source_ref', 'record2'),
+                           ('quote', '未使用'), ('note', '新笔记')):
+            with self.subTest(key=key):
+                reader.findings = deepcopy(saved)
+                reader.delivery.ranges['record2'] = reader.delivery.ranges['record']
+                self.sources['record2'] = dict(self.source, source_ref='record2')
+                changes = dict(note='合成笔记')
+                changes[key] = value
+                changed = self.finding(reader, **changes)
+                self.assertTrue(changed['ok'], changed)
+                self.assertNotIn('unchanged', changed)
+
+    def test_quote_must_be_verbatim_and_inside_delivered_range(self):
+        reader, _ = self.ready()
+        for changes in (dict(source_ref='foreign'), dict(quote='使用阿司匹林100mg')):
+            with self.subTest(changes=changes):
+                denied = self.finding(reader, **changes)
+                self.assertFalse(denied['ok'])
+                self.assertIn('请修正后重试', denied['error'])
+        reader.delivery.ranges['record'] = [(0, 2)]
+        denied = self.finding(reader)
+        self.assertFalse(denied['ok'])
+        self.assertIn('逐字片段', denied['error'])
+        # A later occurrence in a delivered interval is valid even if an earlier
+        # identical occurrence was not delivered.
+        reader.delivery.ranges['record'] = [(15, self.source['end'])]
+        self.assertTrue(self.finding(reader)['ok'])
+
+    def test_required_quote_and_schema_errors_are_repairable(self):
+        reader, _ = self.ready()
+        for args in (dict(label='线索', status='supported', source_ref='record'),
+                     dict(label='线索', status='contradicted', source_ref='record'),
+                     dict(label='线索', status='supported', quote='原文'),
+                     dict(label='线索', status='not_found', quote='原文'),
+                     dict(label='线索', status='invalid'),
+                     dict(label='线' * 61, status='not_found'),
+                     dict(label='线索', status='not_found', note='注' * 121),
+                     dict(label='线索', status='supported', source_ref='record', quote='原' * 121),
+                     dict(label=' ', status='not_found')):
+            with self.subTest(args=args):
+                result = reader.dispatch('record_finding', args).payload
+                self.assertFalse(result['ok'])
+                self.assertIn('请修正后重试', result['error'])
+        self.assertFalse(reader.findings)
+        for status in ('not_found', 'out_of_record'):
+            self.assertTrue(reader.dispatch('record_finding', dict(label=status, status=status)).payload['ok'])
+
+    def test_compaction_preserves_latest_list_and_registered_original(self):
+        reader, original = self.ready()
+        messages = [original]
+        for n in range(5):
+            payload = self.finding(reader, label=f'条件{n}')
+            reader.returned('record_finding', payload)
+            messages.append(dict(role='tool', tool_call_id=f'finding{n}', content=encoded(payload)))
+        reader.input_sent(messages)
+        latest, ranges, source = deepcopy(messages[-1]), deepcopy(reader.delivery.ranges), deepcopy(self.source)
+        self.pressure(reader, messages)
+        reader.compact_history(messages, [], {})
+        self.assertEqual(json.loads(messages[0]['content'])['compacted'], 'previously_delivered_original')
+        self.assertEqual(messages[-2], latest)
+        self.assertEqual(len(json.loads(latest['content'])['findings']), 5)
+        for message in messages[1:-2]:
+            self.assertEqual(json.loads(message['content']), dict(ok=True, tool='record_finding', notice='见最新发现清单'))
+        reader.input_sent(messages)
+        self.assertEqual(reader.delivery.ranges, ranges)
+        self.assertEqual(self.source, source)
+        # A quote can still be checked after the history only contains receipts.
+        self.assertTrue(self.finding(reader, label='补充条件')['ok'])
+
+    def test_prompt_and_bound_document_tool_boundary(self):
+        reader = self.make()
+        self.assertIn(FINDING_INSTRUCTION, json.loads(reader.message()['content'])['instruction'])
+        self.assertIn(FINDING_INSTRUCTION, skill_report_prompt(self.context, ledger=False, findings_enabled=True))
+        self.assertNotIn('record_finding', skill_report_prompt(self.context, facts_first=False))
+        from app.services.tool_runtime.bound_document_input import BoundDocumentInput
+        from app.services.tool_runtime.registry import RuntimeToolSet
+        bound = BoundDocumentInput.__new__(BoundDocumentInput)
+        bound.findings = {}  # Attribute presence must not enable the inherited tool.
+        bound.tool_set = RuntimeToolSet(schemas=[], executors={})
+        bound._install_tools()
+        self.assertIn('calculate_record_values', bound.tool_set.executors)
+        self.assertNotIn('record_finding', bound.tool_set.executors)
+        self.assertNotIn('record_finding', bound.tool_set.redact_args_table)
+
+    def test_findings_default_off_in_tools_and_all_input_modes(self):
+        reader = fixtures.RecordSkillInputTests.make(self)
+        self.assertFalse(reader.findings_enabled)
+        self.assertNotIn('record_finding', reader.tool_set.executors)
+        self.assertNotIn('record_finding', reader.tool_set.redact_args_table)
+        self.assertNotIn('record_finding', str(reader.tool_set.schemas))
+        for mode in ('fast', 'catalogue', 'minimal'):
+            with self.subTest(mode=mode):
+                reader.input_mode = mode
+                reader.material_summary = {}
+                self.assertNotIn(FINDING_INSTRUCTION, reader.message()['content'])
+        self.assertNotIn(FINDING_INSTRUCTION, skill_report_prompt(self.context))
+
+    def test_findings_enabled_in_all_input_modes(self):
+        reader = self.make()
+        for mode in ('fast', 'catalogue', 'minimal'):
+            with self.subTest(mode=mode):
+                reader.input_mode = mode
+                reader.material_summary = {}
+                self.assertIn(FINDING_INSTRUCTION, reader.message()['content'])
+
+
+class NonConsecutiveRepeatTests(unittest.TestCase):
+    setUp = loop.RecordRepeatTests.setUp
+    dispatch = loop.RecordRepeatTests.dispatch
+    empty_report = loop.RecordRepeatTests.empty_report
+    exercise = loop.RecordRepeatTests.exercise
+
+    def run_sequence(self, sequence, **kwargs):
+        return self.exercise(ledger=False, success=True, call_sequence=sequence, **kwargs)
+
+    def test_rotating_third_success_warns_fourth_stops_and_finalizes(self):
+        result, requests, dispatched, state = self.run_sequence([1, 2, 1, 2, 1, 1])
+        steps = result['trace']['steps']
+        warning = [s for s in steps if s.get('tool') == 'tool_call_repeat_warning'
+                   and s.get('repeat_kind') == 'non_consecutive']
+        self.assertEqual([s['repeat_count'] for s in warning], [3])
+        stops = [s for s in steps if s.get('tool') == 'tool_call_repeat_stop']
+        self.assertEqual(len(stops), 1)
+        self.assertEqual(stops[0]['repeat_kind'], 'non_consecutive')
+        self.assertEqual(stops[0]['repeat_count'], 4)
+        self.assertEqual(stops[0]['disposition'], 'submit_only_finalize')
+        self.assertEqual(len(dispatched), 6)
+        self.assertEqual(state['closing'], 1)
+        self.assertEqual(requests[-1][1], [])
+        self.assertIn('已成功完成3次', str(requests[5][0]))
+
+    def test_two_occurrences_do_not_warn_or_stop(self):
+        result, requests, _, state = self.run_sequence([1, 2, 1])
+        self.assertFalse(any(s.get('tool') in ('tool_call_repeat_stop', 'tool_call_repeat_warning')
+                             for s in result['trace']['steps']))
+        self.assertEqual(state['closing'], 0)
+        self.assertNotIn('[宿主重复检索提醒]', str(requests))
+
+    def test_parallel_duplicates_count_once_and_failed_calls_do_not_count(self):
+        result, _, _, state = self.run_sequence([1, 2, 1], duplicates=3)
+        self.assertEqual(state['closing'], 0)
+        self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive' for s in result['trace']['steps']))
+        result, _, _, _ = self.exercise(ledger=False, failure=True)
+        self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive' for s in result['trace']['steps']))
+
+    def test_table_continuous_repeat_guard_is_unchanged(self):
+        result, _, _ = table_loop.RepeatRuntimeTests.exercise(self)
+        self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive' for s in result['trace']['steps']))
+        self.assertEqual(result['output_object']['completion']['stop_reason'], 'tool_call_repeated')
+
+    def test_record_check_items_excludes_findings_and_rotating_repeat_guard(self):
+        sequence = [1, 2] * 4
+        result, requests, dispatched, _ = self.exercise(ledger=True, success=True, call_sequence=sequence)
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(len(dispatched), len(sequence))
+        for messages, tools in requests:
+            self.assertNotIn('record_finding', [s['function']['name'] for s in tools])
+            self.assertNotIn(FINDING_INSTRUCTION, str(messages))
+            self.assertNotIn('[宿主重复检索提醒]', str(messages))
+        self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive'
+                             or s.get('tool') in ('tool_call_repeat_warning', 'tool_call_repeat_stop')
+                             for s in result['trace']['steps']))
+
+    def test_record_without_check_items_enables_findings_tool_and_prompt(self):
+        _, requests, _, _ = self.run_sequence([1])
+        messages, tools = requests[0]
+        self.assertIn('record_finding', [s['function']['name'] for s in tools])
+        self.assertIn(FINDING_INSTRUCTION, messages[0]['content'])
+        self.assertTrue(any(FINDING_INSTRUCTION in str(m.get('content'))
+                            for m in messages[1:] if m.get('role') == 'user'))
+
+    def test_non_record_successful_rotating_calls_are_not_stopped(self):
+        args = [dict(name=name) for name in ('A', 'B') * 4]
+        payloads = [dict(ok=True, result_count=1, results=[dict(content='合成资料')]) for _ in args]
+        result, requests, dispatched, _ = empty_loop.EmptyRepeatRuntimeTests.exercise(
+            self, args, table=None, payloads=payloads)
+        self.assertEqual(len(dispatched), 8)
+        self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive' for s in result['trace']['steps']))
+        self.assertNotIn('[宿主重复检索提醒]', str(requests))
+
+
+class FindingReminderAndSubmitTests(unittest.TestCase):
+    setUp = loop.RecordRepeatTests.setUp
+    empty_report = loop.RecordRepeatTests.empty_report
+    exercise = loop.RecordRepeatTests.exercise
+
+    def dispatch(self, name, args):
+        if args.get('synthetic_failure'):
+            raise ValueError('synthetic failure')
+        return loop.RecordRepeatTests.dispatch(self, name, args)
+
+    @staticmethod
+    def read(n=0, **kwargs):
+        return ('patient_record_read_original', dict(page_no=1, start=n, **kwargs))
+
+    @staticmethod
+    def finding(**changes):
+        return ('record_finding', dict(label='线索', status='not_found', **changes))
+
+    def run_rounds(self, rounds, **kwargs):
+        return self.exercise(ledger=False, tool_rounds=rounds, **kwargs)
+
+    def reminders(self, result):
+        return [s for s in result['trace']['steps'] if s.get('step') == 'record_finding_reminder']
+
+    def test_six_reads_remind_once_successful_finding_resets_then_six_remind_again(self):
+        rounds = [[self.read(n) for n in range(5)], [self.read(5)], [self.read(6)], [self.finding()],
+                  [self.read(n) for n in range(7, 12)], [self.read(12)]]
+        result, requests, _, _ = self.run_rounds(rounds)
+        self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6, 6])
+        notice = '[宿主边查边存提醒] 已连续读取原文6次未记录发现；请先用 record_finding 记下已核实的条件或线索（含 not_found），全部条件都有记录后直接提交报告。'
+        for index, count in ((1, 0), (2, 1), (3, 1), (5, 1), (6, 2)):
+            self.assertEqual(sum(m.get('content') == notice for m in requests[index][0]), count)
+
+    def test_each_read_in_one_round_counts_and_every_six_remind_again(self):
+        # Identical parallel reads each count, independent of the repeat guard's deduplication.
+        result, requests, _, _ = self.run_rounds([[self.read()] * 6, [self.read(1)] * 6])
+        self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6, 12])
+        self.assertEqual(sum('[宿主边查边存提醒]' in str(m.get('content')) for m in requests[-1][0]), 2)
+
+    def test_failed_reads_do_not_count_and_failed_finding_does_not_reset(self):
+        rounds = [[self.read(n) for n in range(5)]]
+        rounds += [[self.read(10, synthetic_failure=True)], [('record_finding', dict(label='错误', status='supported'))],
+                   [self.read(6)]]
+        result, requests, _, _ = self.run_rounds(rounds)
+        self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6])
+        self.assertNotIn('[宿主边查边存提醒]', str(requests[-2][0]))
+
+    def test_third_unchanged_finalizes_without_tools_or_budget_degradation(self):
+        result, requests, _, state = self.run_rounds(
+            [[self.read()], *[[self.finding()]] * 4], complete_report=True)
+        self.assertEqual(state['closing'], 1)
+        self.assertEqual(len(requests), 6)
+        self.assertEqual(requests[-1][1], [])
+        self.assertIn('按原任务报告格式提交最终报告', requests[-1][0][-1]['content'])
+        self.assertNotIn('预算已耗尽', requests[-1][0][-1]['content'])
+        steps = result['trace']['steps']
+        self.assertEqual([s['unchanged_count'] for s in steps if s.get('step') == 'findings_complete_submit'], [3])
+        closing = next(s for s in steps if s.get('tool') == 'tool_loop_finalize')
+        self.assertEqual(closing['reason'], 'findings_complete')
+        self.assertNotIn('failure', closing)
+        self.assertFalse(any(s.get('tool') in ('tool_call_repeat_stop', 'tool_call_repeat_warning') for s in steps))
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(result['output_object']['analysis_completion'], 'completed')
+        self.assertNotIn('coverage_incomplete', [g['code'] for g in result['output_object']['gaps']])
+        for text in ('未能形成完整结果', '预算收尾', '需人工复核'):
+            self.assertNotIn(text, result['output'])
+        self.assertNotIn('tool_loop_findings_complete_reached', result.get('warnings', []))
+        payloads = [json.loads(m['content']) for m in requests[-1][0] if m.get('role') == 'tool'
+                    and m.get('tool_call_id', '').startswith('script')]
+        self.assertEqual(sum(p.get('unchanged') is True for p in payloads), 3)
+
+    def test_other_success_or_changed_finding_breaks_unchanged_streak(self):
+        for interrupt in (self.read(1), self.finding(note='改变')):
+            with self.subTest(interrupt=interrupt):
+                rounds = [[self.finding()]] * 3 + [[interrupt], [self.finding()], [self.finding()]]
+                result, _, _, state = self.run_rounds(rounds)
+                self.assertEqual(state['closing'], 0)
+                self.assertFalse(any(s.get('step') == 'findings_complete_submit' for s in result['trace']['steps']))
+                self.assertFalse(any(s.get('repeat_kind') == 'non_consecutive' for s in result['trace']['steps']))
+
+    def test_same_round_unchanged_count_failed_tool_does_not_interrupt(self):
+        result, requests, _, state = self.run_rounds([[self.finding()],
+            [self.finding(), self.read(0, synthetic_failure=True), self.finding(), self.finding(), self.read(99)]])
+        self.assertEqual(state['closing'], 1)
+        self.assertEqual(requests[-1][1], [])
+        self.assertEqual(next(s for s in result['trace']['steps'] if s.get('tool') == 'tool_loop_finalize')['reason'],
+                         'findings_complete')
+        self.assertNotIn(('patient_record_read_original', dict(page_no=1, start=99)), self.calls)
+
+    def test_findings_complete_does_not_hide_missing_coverage_or_closing_failure(self):
+        rounds = [[self.finding()]] * 4
+        for fail in (False, True):
+            with self.subTest(finalizer_fails=fail):
+                result, _, _, _ = self.run_rounds(rounds, finalizer_fails=fail)
+                self.assertNotEqual(result['output_object']['analysis_completion'], 'completed')
+                self.assertIn('coverage_incomplete', [g['code'] for g in result['output_object']['gaps']])
+                closing = next(s for s in result['trace']['steps'] if s.get('tool') == 'tool_loop_finalize')
+                self.assertEqual(closing['reason'], 'findings_complete')
+                self.assertEqual('failure' in closing, fail)
+
+    def test_finish_findings_closes_tools_and_reports_without_stop_reason(self):
+        result, requests, _, state = self.run_rounds(
+            [[self.read()], [self.finding()], [('finish_findings', {})], [self.read(1)]], complete_report=True)
+        self.assertEqual(state['closing'], 1)
+        self.assertEqual(requests[-1][1], [])
+        self.assertIn('按原任务报告格式提交最终报告', requests[-1][0][-1]['content'])
+        steps = result['trace']['steps']
+        self.assertEqual([s['trigger'] for s in steps if s.get('step') == 'findings_complete_submit'], ['finish_findings'])
+        self.assertEqual(next(s for s in steps if s.get('tool') == 'tool_loop_finalize')['reason'], 'findings_complete')
+        self.assertEqual(result['output_object']['analysis_completion'], 'completed')
+        self.assertNotIn('停止原因', result['output'])
+        self.assertNotIn('tool_loop_findings_complete_reached', result.get('warnings', []))
+
+    def test_finish_findings_without_any_finding_is_rejected_and_loop_continues(self):
+        result, requests, _, state = self.run_rounds([[('finish_findings', {})], [self.read()]])
+        self.assertEqual(state['closing'], 0)
+        self.assertFalse(any(s.get('step') == 'findings_complete_submit' for s in result['trace']['steps']))
+        payload = next(json.loads(m['content']) for m in requests[1][0] if m.get('role') == 'tool')
+        self.assertIs(payload['ok'], False)
+        self.assertIn('record_finding', payload['error'])
+
+    def test_incomplete_coverage_after_findings_complete_names_no_stop_reason(self):
+        result, _, _, _ = self.run_rounds([[self.finding()], [('finish_findings', {})]])
+        details = [g['detail'] for g in result['output_object']['gaps'] if g['code'] == 'coverage_incomplete']
+        self.assertTrue(details)
+        self.assertFalse(any('停止原因' in d for d in details))
+
+    def test_check_items_six_reads_have_no_finding_reminder(self):
+        result, requests, _, _ = self.exercise(ledger=True,
+            tool_rounds=[[self.read(n)] for n in range(12)])
+        self.assertEqual(self.reminders(result), [])
+        self.assertNotIn('[宿主边查边存提醒]', str(requests))
+        self.assertNotIn('findings_complete_submit', str(result['trace']['steps']))
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+class QuestionScopedCompletionTests(unittest.TestCase):
+    setUp = fixtures.RecordSkillInputTests.setUp
+    empty_report = fixtures.RecordSkillInputTests.empty_report
+    add_rows = fixtures.RecordSkillInputTests.add_rows
+    pending_reader = fixtures.RecordSkillInputTests.pending_reader
+    dispatch = fixtures.RecordSkillInputTests.dispatch
+    findings_enabled = True
+
+    def make(self, *args, **kwargs):
+        return fixtures.RecordSkillInputTests.make(self, *args, findings_enabled=self.findings_enabled, **kwargs)
+
+    def finish(self, record):
+        reader = self.pending_reader(12)
+        reader.input_sent([reader.message()])
+        if record:
+            self.assertIs(reader.tool_set.executors['record_finding'](
+                dict(label='线索', status='not_found')).payload['ok'], True)
+        return reader.finish(self.empty_report())
+
+    def test_recorded_findings_count_unread_objects_instead_of_owing_them(self):
+        result = self.finish(record=True)
+        report = result['output_object']
+        coverage = report['material_coverage']
+        self.assertGreater(coverage['pending_count'], 0)
+        self.assertIs(coverage['question_scoped'], True)
+        self.assertEqual(report['analysis_completion'], 'completed')
+        self.assertNotIn('coverage_incomplete', [g['code'] for g in report['gaps']])
+        self.assertIn(f"病历条目：预先整理 {coverage['expected_count']} 条，本次按问题读取 "
+                      f"{coverage['delivered_count']} 条，其余未读取。", result['output'])
+
+    def test_without_findings_unread_objects_stay_incomplete(self):
+        report = self.finish(record=False)['output_object']
+        self.assertIs(report['material_coverage']['question_scoped'], False)
+        self.assertNotEqual(report['analysis_completion'], 'completed')
+        self.assertIn('coverage_incomplete', [g['code'] for g in report['gaps']])
+
+    def test_findings_disabled_keeps_delivery_rule(self):
+        self.findings_enabled = False
+        result = self.finish(record=False)
+        self.assertIs(result['output_object']['material_coverage']['question_scoped'], False)
+        self.assertIn('coverage_incomplete', [g['code'] for g in result['output_object']['gaps']])
+        self.assertNotIn('病历条目：', result['output'])
