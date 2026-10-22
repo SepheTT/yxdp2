@@ -42,7 +42,7 @@ class ModelViewTests(unittest.TestCase):
             compact_payload({'sources':[{'recognition_policy':'changed'}], 'reading_scope':[]})
 
     def test_old_frozen_prompt_is_byte_identical_to_baseline_shape(self):
-        f = frozen(); f.pop('model_view_policy'); f.pop('self_contained_policy')
+        f = frozen(); f.pop('model_view_policy'); f.pop('self_contained_policy'); f.pop('section_context_policy')
         sources = {}; qa.admit_units(f, sources, [unit(1, '原文')])
         traces = [{'reads':[{'document_id':'d', 'complete':False}]}]
         saved = copy.deepcopy((f, sources, traces))
@@ -65,3 +65,39 @@ class ModelViewTests(unittest.TestCase):
         sources={};qa.admit_units(f,sources,[unit(1,'原文')])
         messages,_=qa.generation_messages(f,sources,[],None,True)
         self.assertNotIn('document_version',json.loads(messages[1]['content'])['sources'][0])
+
+
+class SectionContextTests(unittest.TestCase):
+    def label_unit(self, number, text, parent, order, path):
+        value = unit(number, text)
+        value.update(semantic_parent_id=parent, child_order_in_parent=order)
+        value["source_identity"] = {"chunk": str(number), "section_path_json": path}
+        return value
+
+    def test_heading_and_its_text_are_named_and_adjacent(self):
+        # 10-22 middle machine: 【药代动力学】 and "本品未进行该项试验……" were
+        # both delivered but ranked apart without a section, so the model
+        # said only the heading had been read.
+        f = frozen(); sources = {}
+        qa.admit_units(f, sources, [
+            self.label_unit(1, '【药代动力学】', 'pk', 0, ['药代动力学']),
+            self.label_unit(2, '主要用于成人治疗胃肠道胀气。', 'ind', 1, ['适应症']),
+            self.label_unit(3, '本品未进行该项试验且无可靠参考文献。', 'pk', 1, ['药代动力学'])])
+        messages, _ = qa.generation_messages(f, sources, [], None, True)
+        shown = json.loads(messages[1]['content'])['sources']
+        self.assertEqual([s['text'] for s in shown],
+                         ['【药代动力学】', '本品未进行该项试验且无可靠参考文献。', '主要用于成人治疗胃肠道胀气。'])
+        self.assertEqual([s['section'] for s in shown], ['药代动力学', '药代动力学', '适应症'])
+        self.assertEqual(sorted(s['citation'] for s in shown), ['S1', 'S2', 'S3'])
+        self.assertIn('来源的section', messages[0]['content'])
+
+    def test_frozen_turn_without_policy_keeps_rank_order_and_no_section(self):
+        f = frozen(); f.pop('section_context_policy'); sources = {}
+        qa.admit_units(f, sources, [self.label_unit(1, '甲', 'a', 1, ['甲']),
+                                    self.label_unit(2, '乙', 'b', 0, ['乙']),
+                                    self.label_unit(3, '丙', 'a', 0, ['甲'])])
+        messages, _ = qa.generation_messages(f, sources, [], None, True)
+        shown = json.loads(messages[1]['content'])['sources']
+        self.assertEqual([s['text'] for s in shown], ['甲', '乙', '丙'])
+        self.assertTrue(all('section' not in s for s in shown))
+        self.assertNotIn('来源的section', messages[0]['content'])

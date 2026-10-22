@@ -24,6 +24,22 @@ class CitationRangeTests(unittest.TestCase):
             with self.subTest(body=body), self.assertRaises(ValueError):
                 self.parse(body, sources)
 
+    def test_listed_sources_are_split_into_single_citations(self):
+        # 10-22 middle machine: "[S2, S4]" made the whole NSAIDs answer unpublished.
+        got = self.parse('出血风险[S2, S4]；肾功能[S1、S3-S4]；吻合口[S5，S6]。')
+        self.assertEqual(got['body'], '出血风险[S2][S4]；肾功能[S1][S3][S4]；吻合口[S5][S6]。')
+        self.assertEqual(got['source_ids'], ['S2','S4','S1','S3','S5','S6'])
+        for body, sources in [('规定[S2, S99]', None), ('规定[S2, 原文]', None)]:
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.parse(body, sources)
+
+    def test_range_only_frozen_requests_still_reject_lists(self):
+        frozen = contract.freeze(question='q', actor='u', session_id='s', context={}, history=[], scope={})
+        frozen['citation_format_policy'] = contract.CITATION_FORMAT_POLICY
+        raw = json.dumps(dict(kind='answer', body='规定[S2-S3]；另见[S2, S4]', completeness='partial'))
+        with self.assertRaisesRegex(ValueError, 'citation_syntax'):
+            qa.parse_with_name_fallback(raw, {f'S{i}':{} for i in range(1,10)}, frozen, None)
+
     def test_old_frozen_requests_keep_strict_format(self):
         with self.assertRaisesRegex(ValueError, 'citation_syntax'):
             self.parse('规定[S2-S4]', enabled=False)
