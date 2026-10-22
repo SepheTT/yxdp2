@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 from app.services import agent_controlled_excerpt_tool_service as tool
 from app.services import agent_default_finalizer_service as finalizer
+from app.services import agent_composable_parent_boundary_service as parent
+from app.services.agent_completion_service import _host_source_closeout_ref
 from app.services.agent_controlled_excerpt_contract_service import (
     COMPOSABLE_DELIVERY_CONTRACT_VERSION,
     controlled_contract_policy,
@@ -33,6 +35,9 @@ class FileCalculationKbMissTests(unittest.TestCase):
             "runtime_file_ids": ["file"], "execution_request": "统计上传文件并给出建议",
         }
         self.candidate = "  文件共 2 行，合计 30。\n\n解释和建议：请复核异常值。 \n"
+        self.preflight_rounds = [{"runtime_run_id": "run", "attempt_id": "attempt", "round": 4,
+            "response_json": {"composable_completion_preflight": {"candidate_text": self.candidate,
+                "candidate_text_hash": hashlib.sha256(self.candidate.encode()).hexdigest()}}}]
         self.execution = {
             "invocation_id": "execute", "receipt_id": "execute-receipt",
             "tool_name": "execute_command", "status": "succeeded", "effect_committed": True,
@@ -76,7 +81,7 @@ class FileCalculationKbMissTests(unittest.TestCase):
         rows = copy.deepcopy([self.execution, self.stopped] if rows is None else rows)
         rows.append({"invocation_id": "review", "receipt_id": "review-receipt",
             "tool_name": "document_source_quote", "status": "succeeded", "effect_committed": True,
-            "termination_eligible": True, "result_json": result})
+            "termination_eligible": True, "job_state": "terminal", "result_json": result})
         candidate = result["output"] if submitted_text is None else submitted_text
         body = {
             "schema_version": "agent-runtime.v1", "request_id": "finalize", "request_hash": "",
@@ -92,6 +97,13 @@ class FileCalculationKbMissTests(unittest.TestCase):
         def fetch(_conn, sql, params=()):
             if "SELECT host.*" in sql:
                 return host
+            if "FROM agent_host_rounds" in sql:
+                self.assertIn("attempt_id=%s", sql)
+                self.assertIn("ORDER BY round DESC LIMIT 1", sql)
+                self.assertEqual(("run", "attempt"), params)
+                eligible = [r for r in self.preflight_rounds
+                    if (r["runtime_run_id"], r["attempt_id"]) == params]
+                return max(eligible, key=lambda r: r["round"]) if eligible else None
             if "INSERT INTO assistant_finalization_receipts" in sql:
                 names = ["receipt_id", "request_id", "request_hash", "run_id", "attempt_id",
                     "finalization_kind", "final_text", "final_text_hash", "artifact_projection_json",
@@ -122,13 +134,13 @@ class FileCalculationKbMissTests(unittest.TestCase):
         for requirement in ("uncertain", "required"):
             with self.subTest(requirement=requirement):
                 result = self.review(requirement)
-                self.assertEqual(self.candidate + tool.SANDBOX_FILE_CALCULATION_NOTICE, result["output"])
-                self.assertEqual(tool.COMPOSABLE_COMPLETION_TERMINAL_REASON, result["terminal_reason"])
+                self.assertEqual("", result["output"])
+                self.assertEqual(tool.COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON, result["terminal_reason"])
                 self.assertEqual("terminate", result["control"])
                 self.assertEqual(requirement, result["completion_preflight"]["evidence_requirement"])
                 self.assertEqual(canonical_sha256(result["_host_state"]), result["_host_state_hash"])
                 receipt = self.finalize(result)
-                self.assertEqual(result["output"], receipt["final_text"])
+                self.assertEqual(self.candidate + tool.SANDBOX_FILE_CALCULATION_NOTICE, receipt["final_text"])
                 self.assertEqual("default_agent_composable_ordinary_v2", receipt["finalization_kind"])
                 basis = receipt["artifact_projection_json"]["sandbox_file_calculation"]
                 self.assertEqual("sandbox_file_calculation", basis["delivery_basis"])
@@ -136,6 +148,29 @@ class FileCalculationKbMissTests(unittest.TestCase):
                 self.assertEqual([{"invocation_id": "execute", "receipt_id": "execute-receipt"}],
                     basis["execution_receipts"])
                 self.assertIn("execute-receipt", receipt["tool_receipt_refs"])
+
+    def test_ordinary_approval_also_restores_exact_host_candidate_after_node_trimming(self):
+        result = self.review("not_required")
+        self.assertEqual(self.candidate, result["output"])
+        receipt = self.finalize(result, submitted_text=result["output"].strip())
+        self.assertEqual(self.candidate + tool.SANDBOX_FILE_CALCULATION_NOTICE, receipt["final_text"])
+        self.assertEqual("not_required",
+            receipt["artifact_projection_json"]["sandbox_file_calculation"]["evidence_requirement"])
+
+    def test_earlier_sandbox_approval_uses_the_same_persisted_candidate(self):
+        result = self.review()
+        result.update(status="sandbox_file_calculation_approved",
+            terminal_reason=tool.COMPOSABLE_COMPLETION_TERMINAL_REASON,
+            output=self.candidate + tool.SANDBOX_FILE_CALCULATION_NOTICE)
+        result["completion_preflight"].update(delivery_basis="sandbox_file_calculation",
+            execution_receipts=[{"invocation_id": "execute", "receipt_id": "execute-receipt"}])
+        receipt = self.finalize(result)
+        self.assertEqual(result["output"], receipt["final_text"])
+        self.assertEqual(4, receipt["artifact_projection_json"]["sandbox_file_calculation"]["source_round"])
+        self.preflight_rounds = []
+        receipt = self.finalize(result)
+        self.assertNotIn("sandbox_file_calculation", receipt["artifact_projection_json"])
+        self.assertNotIn(self.candidate, receipt["final_text"])
 
     def test_unavailable_publication_object_does_not_replace_calculation(self):
         self.stopped["result_json"]["publication_result"] = {"publication": {
@@ -191,37 +226,106 @@ class FileCalculationKbMissTests(unittest.TestCase):
         self.assertEqual("", result["output"])
         self.assertNotIn("delivery_basis", result["completion_preflight"])
 
-    def test_finalizer_rejects_tampered_output_hash_receipts_and_missing_reading(self):
-        original = self.review()
-        for mutation in ("output", "submitted_text", "notice", "candidate_hash", "no_execution", "foreign_file",
-                         "receipt_id", "no_reading", "published", "fixed_document"):
+    def parent_result(self, choice="deliver", capacity=False):
+        self.frozen.update(composable_parent_boundary_version=parent.VERSION,
+            composable_parent_runtime_contract={"max_model_attempts": 8 if capacity else 48})
+        invocation = {"run_id": "run", "attempt_id": "attempt", "invocation_id": "stop",
+            "subject_user_id": "user", "resource_id": "chat", "host_current_round": 6,
+            "frozen_target_json": self.frozen}
+        with patch.object(parent, "_rows", return_value=[self.execution]), patch.object(
+            parent, "fetch_all", return_value=[]), patch.object(
+            tool, "_completion_preflight_secret", return_value=b"offline-filecalc"):
+            local = parent.attach(object(), invocation, self.stopped["result_json"])
+            args = {"action": "completion_review", "boundary_decision": choice,
+                "completion_token": local["parent_boundary"]["completion_token"],
+                "continuation": {"kind": "ordinary_text" if capacity else "none",
+                    "request_quote": self.frozen["execution_request"] if capacity else "",
+                    "required_result_refs": []}}
+            rows = [self.execution, {**self.stopped, "result_json": local}]
+            with patch.object(parent, "_rows", return_value=rows), patch(
+                "app.services.document_composable_chat_service.require_available"):
+                return parent.execute(object(), {**invocation, "host_current_round": 7}, args)
+
+    def test_parent_deliver_uncertain_and_capacity_recover_persisted_candidate(self):
+        for choice, capacity in (("deliver", False), ("uncertain", False), ("continue", True)):
+            with self.subTest(choice=choice, capacity=capacity):
+                result = self.parent_result(choice, capacity)
+                self.assertEqual("", result["output"])
+                receipt = self.finalize(result)
+                expected = self.candidate + tool.SANDBOX_FILE_CALCULATION_NOTICE
+                if choice != "deliver":
+                    expected += "\n\n" + result["parent_unfinished_status"]
+                self.assertEqual(expected, receipt["final_text"])
+                basis = receipt["artifact_projection_json"]["sandbox_file_calculation"]
+                self.assertEqual(4, basis["source_round"])
+                self.assertEqual(hashlib.sha256(self.candidate.encode()).hexdigest(), basis["candidate_text_hash"])
+                self.assertEqual(result["parent_decision"], basis["parent_decision"])
+                self.assertEqual(result["terminal_reason"], basis["terminal_reason"])
+                self.assertEqual([{"invocation_id": "execute", "receipt_id": "execute-receipt"}], basis["execution_receipts"])
+                if capacity:
+                    self.assertEqual("parent_capacity_reserved", basis["parent_decision"]["host_limit_reason"])
+
+    def test_finalizer_ineligible_execution_or_preflight_keeps_unavailable(self):
+        original_rounds = copy.deepcopy(self.preflight_rounds)
+        for mutation in ("no_execution", "failed_execution", "foreign_file", "no_candidate", "hash", "empty",
+                         "foreign_attempt", "foreign_run"):
             with self.subTest(mutation=mutation):
-                result = copy.deepcopy(original)
+                self.preflight_rounds = copy.deepcopy(original_rounds)
                 rows = copy.deepcopy([self.execution, self.stopped])
-                submitted_text = None
-                if mutation == "output":
-                    result["output"] = "篡改" + result["output"]
-                elif mutation == "submitted_text":
-                    submitted_text = "请求中的篡改回答" + result["output"]
-                elif mutation == "notice":
-                    result["output"] = self.candidate + "\n\n模型自行写的说明"
-                elif mutation == "candidate_hash":
-                    result["completion_preflight"]["candidate_text_hash"] = "a" * 64
-                elif mutation == "no_execution":
-                    rows.pop(0)
-                elif mutation == "foreign_file":
-                    rows[0]["result_json"]["sandbox_input_files"][0]["file_id"] = "foreign"
-                elif mutation == "receipt_id":
-                    result["completion_preflight"]["execution_receipts"][0]["receipt_id"] = "forged"
-                elif mutation == "no_reading":
-                    rows.pop()
-                elif mutation == "published":
-                    rows[-1]["result_json"]["publication_result"] = {"publication": {"status": "published"}}
-                elif mutation == "fixed_document":
-                    self.contract["document_context"][BINDING_KEY] = {}
-                    self.frozen["composable_qfo_contract_hash"] = canonical_sha256(self.contract)
-                with self.assertRaises(finalizer.AgentAssistantFinalizationError):
-                    self.finalize(result, rows=rows, submitted_text=submitted_text)
+                if mutation == "no_execution": rows.pop(0)
+                if mutation == "failed_execution": rows[0]["status"] = "failed"
+                if mutation == "foreign_file": rows[0]["result_json"]["sandbox_input_files"][0]["file_id"] = "foreign"
+                if mutation == "no_candidate": self.preflight_rounds = []
+                if mutation == "hash": self.preflight_rounds[0]["response_json"]["composable_completion_preflight"]["candidate_text_hash"] = "a" * 64
+                if mutation == "empty": self.preflight_rounds[0]["response_json"]["composable_completion_preflight"].update(
+                    candidate_text="", candidate_text_hash=hashlib.sha256(b"").hexdigest())
+                if mutation == "foreign_attempt": self.preflight_rounds[0]["attempt_id"] = "other"
+                if mutation == "foreign_run": self.preflight_rounds[0]["runtime_run_id"] = "other"
+                receipt = self.finalize(self.parent_result(), rows=rows, submitted_text="模型未持久化的回答")
+                self.assertNotIn("sandbox_file_calculation", receipt["artifact_projection_json"])
+                self.assertNotIn(self.candidate, receipt["final_text"])
+                self.assertNotIn("模型未持久化的回答", receipt["final_text"])
+                self.assertEqual("default_agent_composable_evidence_unavailable_v2", receipt["finalization_kind"])
+
+    def test_latest_preflight_wins_and_invalid_latest_does_not_fall_back(self):
+        newer = copy.deepcopy(self.preflight_rounds[0])
+        newer["round"] = 6
+        candidate = "  最近一次候选。 \n"
+        newer["response_json"]["composable_completion_preflight"] = {"candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode()).hexdigest()}
+        self.preflight_rounds.append(newer)
+        self.assertEqual(candidate + tool.SANDBOX_FILE_CALCULATION_NOTICE,
+            self.finalize(self.parent_result())["final_text"])
+        newer["response_json"]["composable_completion_preflight"]["candidate_text_hash"] = "b" * 64
+        receipt = self.finalize(self.parent_result())
+        self.assertNotIn("sandbox_file_calculation", receipt["artifact_projection_json"])
+
+    def test_finalizer_published_and_fixed_document_unchanged(self):
+        result = self.parent_result()
+        self.stopped["result_json"]["publication_result"] = {"publication": {
+            "status": "published", "publication_hash": "published", "body_markdown": "核验原文"}}
+        receipt = self.finalize(result)
+        self.assertIn("核验原文", receipt["final_text"])
+        self.assertNotIn("sandbox_file_calculation", receipt["artifact_projection_json"])
+        self.stopped["result_json"].pop("publication_result")
+        self.contract["document_context"][BINDING_KEY] = {}
+        self.frozen["composable_qfo_contract_hash"] = canonical_sha256(self.contract)
+        receipt = self.finalize(result)
+        self.assertNotIn("sandbox_file_calculation", receipt["artifact_projection_json"])
+        self.assertEqual("default_agent_composable_evidence_unavailable_v2", receipt["finalization_kind"])
+
+    def test_sandbox_host_closeout_keeps_open_task_statuses_verifiable(self):
+        for result in (self.review(), self.parent_result(), self.parent_result("uncertain")):
+            with self.subTest(reason=result["terminal_reason"], status=result.get("parent_unfinished_status")):
+                receipt = self.finalize(result)
+                terminal = {"tool_name": "document_source_quote", "job_state": "terminal", "status": "succeeded",
+                    "effect_committed": True, "termination_eligible": True, "receipt_id": "review-receipt", "result_json": result}
+                rows = [self.execution, terminal]
+                self.assertIsNotNone(_host_source_closeout_ref(receipt, rows))
+                tampered = copy.deepcopy(receipt)
+                tampered["final_text"] += "篡改"
+                self.assertIsNone(_host_source_closeout_ref(tampered, rows))
+                self.assertIsNone(_host_source_closeout_ref(receipt, [terminal]))
 
 
 if __name__ == "__main__":

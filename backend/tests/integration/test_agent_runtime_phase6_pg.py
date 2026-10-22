@@ -1881,6 +1881,81 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertEqual(replay["completion_receipt_id"], receipt["completion_receipt_id"])
         self.assertTrue(replay["qualified"])
 
+    def test_file_calculation_parent_deliver_restores_candidate_and_qualifies(self) -> None:
+        self._assert_file_calculation_parent_closeout("deliver")
+
+    def test_file_calculation_parent_uncertain_preserves_notice_and_qualifies(self) -> None:
+        self._assert_file_calculation_parent_closeout("uncertain")
+
+    def _assert_file_calculation_parent_closeout(self, choice: str) -> None:
+        from app.services.agent_composable_parent_boundary_service import _terminal
+        from app.services.agent_controlled_excerpt_contract_service import COMPOSABLE_DELIVERY_CONTRACT_VERSION
+        from app.services.agent_controlled_excerpt_tool_service import SANDBOX_FILE_CALCULATION_NOTICE
+
+        self._start_host()
+        self._insert_model_audit()
+        contract = {"contract_version": COMPOSABLE_DELIVERY_CONTRACT_VERSION,
+            "document_context": {}, "chat_session_id": "chat-1", "actor_user_id": "user-1"}
+        frozen = {"composable_qfo_contract": contract,
+            "composable_qfo_contract_hash": canonical_sha256(contract), "runtime_file_ids": ["file-1"]}
+        self.conn.execute(
+            "UPDATE agent_host_runs SET frozen_target_json=%s::jsonb,frozen_target_hash=%s WHERE runtime_run_id='runtime-run-1'",
+            (json.dumps(frozen), canonical_sha256(frozen)),
+        )
+        candidate = "  上传文件合计 30。 \n"
+        state = {"candidate_text": candidate, "candidate_text_hash": hashlib.sha256(candidate.encode()).hexdigest()}
+        self.conn.execute(
+            """UPDATE agent_host_rounds SET response_json=%s::jsonb
+                WHERE runtime_run_id='runtime-run-1' AND attempt_id='attempt-1' AND round=1""",
+            (json.dumps({"composable_completion_preflight": state}),),
+        )
+        # A later round from another attempt must never supply the candidate.
+        self.conn.execute(
+            """INSERT INTO agent_host_rounds(runtime_run_id,attempt_id,round,request_hash,response_json,state_version)
+                VALUES ('runtime-run-1','other-attempt',99,%s,%s::jsonb,1)""",
+            ("a" * 64, json.dumps({"composable_completion_preflight": {
+                "candidate_text": "foreign", "candidate_text_hash": hashlib.sha256(b"foreign").hexdigest()}})),
+        )
+        self.conn.execute("ALTER TABLE agent_entries ADD COLUMN seq BIGSERIAL")
+        terminal = _terminal({"phase": "completion_review", "parent_decision": {"decision": choice,
+            "continuation": {"kind": "none", "request_quote": "", "required_result_refs": []}}},
+            unfinished=choice == "uncertain")
+        ids = ["00000000-0000-0000-0000-000000000201", "00000000-0000-0000-0000-000000000202"]
+        for invocation_id, receipt_id, name, result in (
+            (ids[0], "file-execution", "execute_command", {"ok": True, "exit_code": 0,
+                "sandbox_input_files": [{"file_id": "file-1", "path": "/input/data.csv"}], "stdout": "total=30"}),
+            (ids[1], "parent-terminal", "document_source_quote", terminal),
+        ):
+            self.conn.execute(
+                """INSERT INTO agent_entries(session_id,id,entry_type,payload)
+                    VALUES ('runtime-session-1',%s,'message','{}'::jsonb)""", (f"batch:{invocation_id}",),
+            )
+            self._insert_tool_receipt(invocation_id=invocation_id, receipt_id=receipt_id, tool_name=name,
+                result=result, termination_eligible=name == "document_source_quote")
+        request = {"schema_version": "agent-runtime.v1", "request_id": "file-finalize", "request_hash": "",
+            "attempt_id": "attempt-1", "candidate_text": "", "candidate_text_hash": hashlib.sha256(b"").hexdigest(),
+            "tool_receipt_refs": ["file-execution", "parent-terminal"], "model_receipt_refs": ["audit-1"]}
+        request["request_hash"] = canonical_domain_hash("assistant_finalization_request_hash", request)
+        finalization = finalize_default_agent_assistant(
+            self.conn, run_id="runtime-run-1", body=request, now=self.now, allow_default_agent=True)
+        expected = candidate + SANDBOX_FILE_CALCULATION_NOTICE
+        if choice == "uncertain":
+            expected += "\n\n" + terminal["parent_unfinished_status"]
+        self.assertEqual(expected, finalization["final_text"])
+        basis = finalization["artifact_projection_json"]["sandbox_file_calculation"]
+        self.assertEqual(1, basis["source_round"])
+        self.assertEqual(state["candidate_text_hash"], basis["candidate_text_hash"])
+        self.assertEqual([{"invocation_id": ids[0], "receipt_id": "file-execution"}], basis["execution_receipts"])
+        completion = self._verify_with_open_task(finalization=finalization,
+            tool_receipt_refs=request["tool_receipt_refs"], entry_id="file-final-entry", verification_id="file-verify")
+        self.assertTrue(completion["qualified"], completion)
+        self.assertTrue(any(ref.startswith("host_source_finalization:") for ref in completion["validation_refs"]))
+        tasks = self.conn.execute(
+            """SELECT value FROM agent_registers WHERE session_id='runtime-session-1'
+                AND namespace='fact.custom' AND register_key='yxdp.tasks/runtime-run-1'""",
+        ).fetchone()["value"]
+        self.assertEqual("pending", tasks["tasks"][0]["status"])
+
     def test_ordinary_answer_cannot_use_selection_open_task_exception(self) -> None:
         finalization = self._create_generic_finalization()
         completion = self._verify_with_open_task(

@@ -6,7 +6,7 @@ import { Type } from "typebox";
 import { Phase2ManualDriveAdapter } from "../runtime/manual-drive-adapter.js";
 import type { AssistantFinalizationReceiptV1 } from "../providers/yxdp-python-tool-gateway.js";
 
-test("sandbox file calculation terminal output reaches finalizer and assistant verbatim", async () => {
+for (const closeout of ["evidence_unavailable", "parent_deliver", "parent_uncertain"] as const) test(`sandbox file calculation survives ${closeout} empty terminal output`, async () => {
   const repo = new MemorySessionRepo();
   const session = await repo.create({ id: "file-calculation-kb-miss" });
   const faux = fauxProvider();
@@ -14,13 +14,21 @@ test("sandbox file calculation terminal output reaches finalizer and assistant v
     fauxToolCall("document_source_quote", { action: "completion_review", evidence_requirement: "uncertain" }),
   ], { stopReason: "toolUse" })]);
   const models = createModels(); models.setProvider(faux.provider);
-  // Leading whitespace belongs to the hashed original candidate. The Host
-  // appends a notice; Node must not trim the delivered output before Python.
-  const output = "  文件共 2 行，合计 30。 \n\nHost 固定说明";
-  const result = { phase: "completion_review", terminal: true, control: "terminate", output,
-    terminal_reason: "default_agent_composable_completion_preflight_v1",
-    completion_preflight: { evidence_requirement: "uncertain", delivery_basis: "sandbox_file_calculation",
-      execution_receipts: [{ invocation_id: "execute", receipt_id: "execute-receipt" }] } };
+  // Python restores the persisted candidate including its exact whitespace.
+  // The terminal tool output is empty on each of these paths.
+  const output = "  文件共 2 行，合计 30。 \n\nHost 固定说明"
+    + (closeout === "parent_uncertain" ? "\n\n尚未完成其余请求" : "");
+  const result = { phase: "completion_review", terminal: true, control: "terminate", output: "",
+    terminal_reason: closeout === "evidence_unavailable"
+      ? "default_agent_composable_evidence_unavailable_v1" : "default_agent_composable_evidence_result_v1",
+    ...(closeout === "evidence_unavailable"
+      ? { completion_preflight: { evidence_requirement: "uncertain" } }
+      : { parent_decision: { decision: closeout === "parent_deliver" ? "deliver" : "uncertain",
+          continuation: { kind: "none", request_quote: "", required_result_refs: [] } } }),
+    ...(closeout === "parent_uncertain" ? { parent_unfinished_status: "尚未完成其余请求" } : {}),
+  };
+  const projection = { delivery_basis: "sandbox_file_calculation",
+    execution_receipts: [{ invocation_id: "execute", receipt_id: "execute-receipt" }], source_round: 4 };
   let final: AssistantFinalizationReceiptV1 | undefined;
   let verified = false;
   const adapter = await Phase2ManualDriveAdapter.create({ session, models, model: faux.getModel(),
@@ -41,12 +49,12 @@ test("sandbox file calculation terminal output reaches finalizer and assistant v
     hostFinalizer: {
       persistedFinalization: async () => final,
       finalizeAssistant: async (identity, candidate) => {
-        assert.equal(candidate, output);
+        assert.equal(candidate, "");
         final = { schema_version: "agent-runtime.v1", receipt_id: "finalization-receipt",
           request_id: "finalize", request_hash: "b".repeat(64), ...identity,
-          finalization_kind: "default_agent_composable_ordinary_v2", final_text: candidate,
+          finalization_kind: "default_agent_composable_ordinary_v2", final_text: output,
           final_text_hash: "c".repeat(64), artifact_projection_json: {
-            sandbox_file_calculation: result.completion_preflight }, evidence_refs: [],
+            sandbox_file_calculation: projection }, evidence_refs: [],
           tool_receipt_refs: ["execute-receipt", "review-receipt"], model_receipt_refs: ["model"],
           created_at: "2026-10-22T00:00:00.000000Z" };
         return final;
@@ -56,7 +64,7 @@ test("sandbox file calculation terminal output reaches finalizer and assistant v
         const entry = await session.getEntry(entryId);
         if (entry?.type !== "message" || entry.message.role !== "assistant") throw new Error("final message missing");
         assert.deepEqual(entry.message.content, [{ type: "text", text: output }]);
-        assert.deepEqual(receipt.artifact_projection_json.sandbox_file_calculation, result.completion_preflight);
+        assert.deepEqual(receipt.artifact_projection_json.sandbox_file_calculation, projection);
         return { schema_version: "agent-runtime.v1", completion_receipt_id: "completion",
           verification_id: "verification", request_hash: "d".repeat(64), run_id: identity.run_id,
           completion_kind: "default_agent_turn_v1", qualified: true,
