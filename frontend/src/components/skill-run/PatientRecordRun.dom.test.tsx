@@ -311,6 +311,13 @@ async function run() {
   assert.equal(document.querySelector('[title="missing-m4"]')?.textContent, "缺失合成药");
   assert.match(document.body.textContent || "", /逐药检查未完整覆盖/);
   cleanup();
+  const scopedReport = { ...report, gaps: [{ code: "coverage_incomplete", fact_ids: [] }],
+    material_coverage: { expected_count: 242, delivered_count: 16, pending_count: 226, question_scoped: true } };
+  render(React.createElement(RunResultRenderer, { detail: { run_id: "scoped", status: "success", runner_scope: "general", events: [], analysis_result: { output_object: scopedReport, patient_record_report: {} } } }));
+  assert.match(document.body.textContent || "", /信息缺口：模型标注：部分内容未能完成核查，需人工复核/);
+  assert.equal(document.body.textContent?.includes("信息缺口：coverage_incomplete"), false);
+  assert.match(document.body.textContent || "", /病历条目：预先整理 242 条，本次按问题读取 16 条，其余未读取。/);
+  cleanup();
   const supplementReport = {...report, facts:[{...report.facts[0],source_type:"supplemental_patient_data",record_refs:[{
     source_ref:"sup_1",excerpt:"体重60 kg",general_run_id:"supplement_run",channel:"supplemental_patient_data",document_name:"化验单.csv",location:{sheet:"Sheet1",row:2,cell:"B2"},page_no:null,
   }]}],issues:[],supplement_conflicts:[{field:"weight",record_fact_id:"m1",record_value:"70 kg",supplement_fact_id:"s1",supplement_value:"60 kg"}]};

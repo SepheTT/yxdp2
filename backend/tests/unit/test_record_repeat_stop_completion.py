@@ -109,7 +109,8 @@ class RepeatStopCompletionTests(unittest.TestCase):
         self.assertEqual(report['ledger_status'], 'complete')
         self.assertEqual([r['verdict'] for r in report['ledger']], ['no_concern', 'no_concern'])
         self.assertEqual([g['code'] for g in report['gaps']], ['basis_not_found'])
-        self.assertIn('信息缺口：basis_not_found', output)
+        self.assertIn('信息缺口：模型标注：未找到可核对的依据，需人工核实', output)
+        self.assertNotIn('信息缺口：basis_not_found', output)
         self.assertEqual(report['material_coverage']['pending_count'], 0)
 
     def test_unfinished_item_keeps_run_partial_and_is_listed(self):

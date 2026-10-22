@@ -445,3 +445,41 @@ class QuestionScopedCompletionTests(unittest.TestCase):
         self.assertIs(result['output_object']['material_coverage']['question_scoped'], False)
         self.assertIn('coverage_incomplete', [g['code'] for g in result['output_object']['gaps']])
         self.assertNotIn('病历条目：', result['output'])
+
+
+class ScopedDefaultFieldGapTests(unittest.TestCase):
+    setUp = fixtures.RecordSkillInputTests.setUp
+    empty_report = fixtures.RecordSkillInputTests.empty_report
+    add_rows = fixtures.RecordSkillInputTests.add_rows
+    dispatch = fixtures.RecordSkillInputTests.dispatch
+    add_basics = fixtures.RecordSkillInputTests.add_basics
+
+    def finish(self, findings_enabled, record, delivered=True):
+        from tests.unit.test_record_skill_input import plan, declaration
+        self.add_basics()
+        reader = fixtures.RecordSkillInputTests.make(self, plan([declaration('record.basics')]),
+                                                     findings_enabled=findings_enabled)
+        if not delivered:  # leave part of the search scope unread
+            material = reader.materials[0]
+            material['items'] = material['items'][:2]
+            kept = {r['source_ref'] for i in material['items'] for r in i['record_refs']}
+            material['originals'] = [o for o in material['originals'] if o['source']['source_ref'] in kept]
+        reader.input_sent([reader.message()])
+        if record:
+            reader.tool_set.executors['record_finding'](dict(label='线索', status='not_found'))
+        return reader.finish(self.empty_report())
+
+    def test_scoped_run_omits_unrequested_default_field_gaps(self):
+        result = self.finish(True, True)
+        self.assertIn('体重', json.dumps(result['output_object']['material_coverage'], ensure_ascii=False))
+        self.assertNotIn('病历未记录体重', result['output'])
+        self.assertFalse(any(g['code'] == 'record_evidence_missing' for g in result['output_object']['gaps']))
+
+    def test_unscoped_runs_keep_default_field_gaps(self):
+        for findings_enabled, record in ((False, False), (True, False)):
+            with self.subTest(findings_enabled=findings_enabled):
+                self.assertIn('病历未记录体重', self.finish(findings_enabled, record)['output'])
+
+    def test_unread_default_field_scope_does_not_make_scoped_run_partial(self):
+        self.assertEqual(self.finish(True, True, delivered=False)['output_object']['analysis_completion'], 'completed')
+        self.assertNotEqual(self.finish(False, False, delivered=False)['output_object']['analysis_completion'], 'completed')
