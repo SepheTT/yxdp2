@@ -349,7 +349,10 @@ def composable_completion_preflight_context(
         "candidate_text_hash": actual_hash,
         "user_request": user_request,
         "conversation_user_messages": user_messages,
-        "sandbox_execution_results": sandbox_execution_results(frozen_target, tool_rows),
+        # Present only when this turn has file calculations, so ordinary
+        # retrieval payloads stay byte-identical to earlier versions.
+        **({"sandbox_execution_results": sandbox}
+           if (sandbox := sandbox_execution_results(frozen_target, tool_rows)) else {}),
         "candidate_text": candidate,
         "existing_publications": publications,
         **({"delivery_review": {
