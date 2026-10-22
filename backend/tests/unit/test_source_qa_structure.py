@@ -25,6 +25,7 @@ class SourceStructureTests(unittest.TestCase):
                 f.pop('caption_navigation_policy')
                 f.pop('figure_text_policy')
                 f.pop('section_context_policy')
+                f.pop('table_group_policy')
             f['version']=version; f.pop('hash',None); f['hash']=digest(f)
             validate_frozen(f)
         f = dict(new)

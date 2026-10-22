@@ -15,6 +15,7 @@ import uuid
 from app.core.database import get_conn, fetch_one, fetch_all, execute
 from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY,
     PARENT_SIBLING_POLICY_V2, PARENT_SIBLING_POLICY_V3, PARENT_SIBLING_POLICIES, SECTION_CONTEXT_POLICY,
+    TABLE_GROUP_POLICY,
     ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICIES,
     CAPTION_NAVIGATION_POLICY, SUPPORTED_EVIDENCE_POLICIES, FIGURE_TEXT_POLICY,
     SUPPLEMENT_INPUT_POLICY, SUPPLEMENT_INPUT_POLICIES,
@@ -216,6 +217,51 @@ def prepare_tables(conn, *, frozen, doc, auth, verified, budget, deadline, check
             "reason": plan.get("incomplete_reason"), "scope": "仅该同版表格，不代表全文"})
     remaining = [v for v in verified if (v.get("structural_ref") or {}).get("table_id") not in handled]
     return units, states, remaining
+
+
+def prepare_table_groups(conn, *, frozen, documents, auth, units, budget, check_execution, previously_read=()):
+    """Complete each delivered table row's small table (continuation parts included)."""
+    from app.services.document_table_result_service import read_table_group
+    from app.services.document_source_reading_service import DocumentSourceReadingError
+    opened, states, seen = [], [], set()
+    for doc in documents:
+        for seed in [u for u in units if u.get("doc_id") == doc["source_document_id"] and u.get("source_type") == "table_row"]:
+            table_id = (seed.get("structural_ref") or {}).get("table_id")
+            if (doc["source_document_id"], table_id) in seen or not budget.remaining_bytes:
+                continue
+            check_execution()
+            try:
+                rows, state = read_table_group(conn, context=doc, auth=auth, seed=seed, budget=budget,
+                    binding_id=frozen["chat_session_id"], check_execution=check_execution,
+                    previously_read=[*previously_read, *units, *opened])
+            except DocumentSourceReadingError as exc:
+                states.append({"kind": "table_group", "document_id": doc["source_document_id"], "table_ids": [table_id],
+                    "complete": False, "reason": str(exc), "scope": "结构不足；检索命中不代表完整表格"})
+                seen.add((doc["source_document_id"], table_id))
+                continue
+            opened.extend(rows)
+            states.append(state)
+            seen.update((doc["source_document_id"], t) for t in state["table_ids"])
+    return opened, states
+
+
+def in_table_order(units, group_units, group_states):
+    """Each read table group becomes one contiguous block in source order, placed
+    where its first row was delivered; retrieval rank no longer splits it."""
+    by_chunk = {u["chunk_id"]: u for u in [*units, *group_units]}
+    order = {}
+    for state in group_states:
+        chunk_ids = [c for c in state.get("ordered_chunk_ids") or [] if c in by_chunk]
+        for chunk_id in chunk_ids:
+            order[chunk_id] = chunk_ids
+    result, placed = [], set()
+    for unit in [*units, *group_units]:
+        block = order.get(unit["chunk_id"], [unit["chunk_id"]])
+        for chunk_id in block:
+            if chunk_id not in placed:
+                placed.add(chunk_id)
+                result.append(by_chunk[chunk_id])
+    return result
 
 
 def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None, *, supplement=False):
@@ -428,6 +474,13 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
                 units.extend(siblings["citeable_units"])
                 reads.append({k: v for k, v in siblings.items() if k != "citeable_units"})
                 progress(label="同级来源读取结果", detail=f"交付 {len(siblings['citeable_units'])} 个同级单元；仍未读 {len(siblings['unread_siblings'])} 个。" + source_summary(siblings["citeable_units"]))
+        if frozen.get("table_group_policy") == TABLE_GROUP_POLICY:
+            group_units, group_states = prepare_table_groups(conn, frozen=frozen, documents=documents, auth=auth,
+                units=units, budget=budget, check_execution=check_execution, previously_read=previously_read)
+            units[:] = in_table_order(units, group_units, group_states)
+            reads.extend({k: v for k, v in state.items() if k != "ordered_chunk_ids"} for state in group_states)
+            if group_units:
+                progress(label="表格整表读取结果", detail=f"交付同表 {len(group_units)} 行。" + source_summary(group_units))
     if frozen.get("ranking_execution") or frozen.get("retrieval_policy") == RETRIEVAL_POLICY:
         delivered = {(u.get("doc_id"), u.get("chunk_id")) for u in units}
         meta["unread_admitted"] = [{"candidate_id": c["candidate_id"], "reason": "not_delivered_within_reading_budget_or_structure"}
@@ -464,11 +517,11 @@ def admit_units(frozen, sources, units):
         sources["S" + str(len(sources)+1)] = unit
 
 
-def model_sources(sources, version=LEGACY_VERSION, *, section_context=False):
+def model_sources(sources, version=LEGACY_VERSION, *, section_context=False, table_rows_in_order=False):
     if any(u.get('source_type') == 'label_package' for u in sources.values()):
         from app.services.label_qa_source_service import public_metadata
         ordinary = {k: u for k, u in sources.items() if u.get('source_type') != 'label_package'}
-        values = {v['citation']: v for v in model_sources(ordinary, version, section_context=section_context)} if ordinary else {}
+        values = {v['citation']: v for v in model_sources(ordinary, version, section_context=section_context, table_rows_in_order=table_rows_in_order)} if ordinary else {}
         return [values[key] if key in values else {
             'citation': key, 'unit_ref': unit['candidate_id'], 'document_title': unit['doc_title'],
             'page_no': None, 'locator': unit['paragraph_id'], 'text': unit['text'],
@@ -529,10 +582,11 @@ def model_sources(sources, version=LEGACY_VERSION, *, section_context=False):
         raise ValueError("source_qa_projection_identity_mismatch")
     by_ref = {v["unit_ref"]: v for v in values}
     ordered = [by_ref[u["candidate_id"]] for u in sources.values()]
-    return with_section_context(ordered, list(sources.values())) if section_context else ordered
+    return (with_section_context(ordered, list(sources.values()), table_rows_in_order=table_rows_in_order)
+            if section_context else ordered)
 
 
-def with_section_context(visible, authorities):
+def with_section_context(visible, authorities, *, table_rows_in_order=False):
     """Name each unit's section and keep a section's units together in reading order.
 
     Retrieval rank scatters a heading and the line under it (【药代动力学】 and
@@ -543,7 +597,9 @@ def with_section_context(visible, authorities):
         path = (authority.get("source_identity") or {}).get("section_path_json") or []
         if isinstance(path, list) and path and all(isinstance(p, str) for p in path):
             unit["section"] = " > ".join(path)
-        key = (authority.get("doc_id"), authority.get("semantic_parent_id") or unit.get("citation"))
+        # A read table group arrives as one block in source order; keep it.
+        parent = None if table_rows_in_order and authority.get("source_type") == "table_row" else authority.get("semantic_parent_id")
+        key = (authority.get("doc_id"), parent or unit.get("citation"))
         groups.setdefault(key, []).append((authority.get("child_order_in_parent"), unit))
     ordered = []
     for members in groups.values():
@@ -567,7 +623,8 @@ def compact_model_payload(frozen, payload, system):
 def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answerability=None):
     payload = {"question": frozen["question"], "history_for_understanding_only": frozen["history"],
         "sources": model_sources(sources, frozen["version"],
-            section_context=frozen.get("section_context_policy") == SECTION_CONTEXT_POLICY), "can_lookup": can_lookup,
+            section_context=frozen.get("section_context_policy") == SECTION_CONTEXT_POLICY,
+            table_rows_in_order=frozen.get("table_group_policy") == TABLE_GROUP_POLICY), "can_lookup": can_lookup,
         "scope": "本次已读资料；未证明全文穷尽",
         "reading_scope": [{"reads": t.get("reads", [])} for t in traces
             if not (frozen.get("supplement_input_policy") == SUPPLEMENT_INPUT_POLICY
