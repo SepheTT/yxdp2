@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { plainLatex, remarkPlainLatex } from "@/lib/plain-latex";
 import remarkGfm from "remark-gfm";
 import { API_BASE, getAuthToken } from "@/lib/api";
 
@@ -75,7 +76,7 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
   return <section className="min-w-0 my-2" data-testid="source-qa-result">
     <p className="mb-3 text-xs text-muted-foreground">资料问答 · {label[execution] || "状态未知"} · 未独立模型核查</p>
     <div className="prose prose-sm max-w-none break-words dark:prose-invert [&_pre]:overflow-x-auto">
-      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], sourceCitationPlugin(new Set(Object.keys(sources)))]} components={{
+      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkPlainLatex, sourceCitationPlugin(new Set(Object.keys(sources)))]} components={{
         button: ({node, ...props}: any) => {
           const id = node?.properties?.["data-source-id"] || node?.properties?.dataSourceId;
           return <button type="button" className="mx-0.5 rounded px-1 text-primary underline underline-offset-2 focus-visible:outline focus-visible:outline-2" aria-label={`查看来源${id}`} onClick={() => open(String(id))}>{props.children}</button>;
@@ -104,7 +105,7 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
       <div aria-live="polite" className="mt-2">
         {metadata(loaded?.value || sources[active])}
         {sources[active]?.recognition_notice && <p className="mb-2 text-xs text-muted-foreground">{sources[active].recognition_notice}</p>}
-        {loaded?.state === "loading" ? "正在读取并核对来源…" : loaded?.state === "error" ? <><p>{loaded.message}</p><button type="button" className="mt-2 underline" onClick={() => open(active)}>重试加载来源</button></> : <p className="whitespace-pre-wrap break-words">{loaded?.value?.text}</p>}
+        {loaded?.state === "loading" ? "正在读取并核对来源…" : loaded?.state === "error" ? <><p>{loaded.message}</p><button type="button" className="mt-2 underline" onClick={() => open(active)}>重试加载来源</button></> : <p className="whitespace-pre-wrap break-words">{plainLatex(loaded?.value?.text ?? "")}</p>}
       </div>
     </div>}
     {value.question && value.scope && <div className="mt-4 text-sm">

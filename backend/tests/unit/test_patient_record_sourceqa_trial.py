@@ -201,7 +201,7 @@ class SharedLoop(unittest.IsolatedAsyncioTestCase):
             calls=[c.kwargs['calls'] for c in checkpoint.call_args_list if 'calls' in c.kwargs]
             self.assertEqual(calls,[1])
         self.assertEqual(outputs[0],outputs[1])
-        self.assertEqual(outputs[0][0]['content'],generation_system(frozen['version'],frozen['operation_notice_policy'],frozen['evidence_policy'],frozen['answer_fidelity_policy'],frozen.get('recognition_policy'),frozen.get('self_contained_policy')))
+        self.assertEqual(outputs[0][0]['content'],generation_system(frozen['version'],frozen['operation_notice_policy'],frozen['evidence_policy'],frozen['answer_fidelity_policy'],frozen.get('recognition_policy'),frozen.get('self_contained_policy'),frozen.get('section_context_policy')))
 
     async def test_switch_dispatch_only_frozen_engine(self):
         from app.services import patient_record_qa_store as store
