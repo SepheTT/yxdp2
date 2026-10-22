@@ -1003,7 +1003,12 @@ def finalize_default_agent_assistant(
             LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
             PREVIOUS_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
             PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+            SANDBOX_FILE_CALCULATION_DELIVERY_BASIS,
+            SANDBOX_FILE_CALCULATION_NOTICE,
+            _completed_composable_qfo_status,
+            sandbox_file_calculation_receipts,
         )
+        from app.services.agent_controlled_excerpt_contract_service import controlled_contract_policy
         from app.services.document_source_quote_publication_service import (
             revalidate_controlled_excerpt_sources_for_commit,
             validate_controlled_excerpt_result_for_commit,
@@ -1040,18 +1045,47 @@ def finalize_default_agent_assistant(
         candidate_text = str(body["candidate_text"])
         candidate_hash = hashlib.sha256(candidate_text.encode("utf-8")).hexdigest()
         candidate_preflight_approved = False
+        sandbox_delivery = False
+        execution_receipts: list[dict[str, str]] = []
         approved_publications_hash: str | None = None
         if completion_rows:
             completion_row = completion_rows[0]
             completion_result = dict(completion_row.get("result_json") or {})
             completion = completion_result.get("completion_preflight")
+            sandbox_delivery = bool(
+                isinstance(completion, dict)
+                and completion.get("delivery_basis") == SANDBOX_FILE_CALCULATION_DELIVERY_BASIS
+            )
+            if sandbox_delivery:
+                execution_receipts = sandbox_file_calculation_receipts(frozen_target, rows)
+                if (
+                    not execution_receipts
+                    or completion.get("execution_receipts") != execution_receipts
+                    or completion.get("evidence_requirement") not in {"uncertain", "required"}
+                    or not candidate_text.endswith(SANDBOX_FILE_CALCULATION_NOTICE)
+                    or _completed_composable_qfo_status(
+                        conn,
+                        {"run_id": run_id, "attempt_id": str(body["attempt_id"]),
+                         "frozen_target_json": frozen_target},
+                        controlled_contract_policy(composable_qfo_contract.get("contract_version")),
+                        rows_override=composable_qfo_rows,
+                    ) != "unpublished"
+                ):
+                    _fatal(conn, run_id, "agent_finalizer_sandbox_file_calculation_invalid", now)
+                # Node submits the exact terminal output, including the Host
+                # notice. Bind the preflight hash to the original candidate.
+                candidate_text = candidate_text[:-len(SANDBOX_FILE_CALCULATION_NOTICE)]
+                candidate_hash = hashlib.sha256(candidate_text.encode("utf-8")).hexdigest()
             candidate_preflight_approved = bool(
                 completion_row.get("status") == "succeeded"
                 and completion_row.get("effect_committed") is True
                 and completion_row.get("termination_eligible") is True
                 and completion_result.get("control") == "terminate"
                 and completion_result.get("terminal") is True
-                and completion_result.get("output") == candidate_text
+                and completion_result.get("output") == (
+                    candidate_text + SANDBOX_FILE_CALCULATION_NOTICE if sandbox_delivery else candidate_text
+                )
+                and completion_result.get("output") == str(body["candidate_text"])
                 and isinstance(completion, dict)
                 and completion.get("schema_version") in {
                     LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
@@ -1059,7 +1093,7 @@ def finalize_default_agent_assistant(
                     PREVIOUS_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
                     COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
                 }
-                and completion.get("evidence_requirement") == "not_required"
+                and (sandbox_delivery or completion.get("evidence_requirement") == "not_required")
                 and completion.get("candidate_text_hash") == candidate_hash
             )
             if not candidate_preflight_approved:
@@ -1115,7 +1149,31 @@ def finalize_default_agent_assistant(
             and approved_publications_hash != canonical_sha256(current_publications_snapshot)
         ):
             _fatal(conn, run_id, "agent_finalizer_completion_publication_set_drift", now)
-        if guarded_publications:
+        if sandbox_delivery:
+            final_text = candidate_text + SANDBOX_FILE_CALCULATION_NOTICE
+            artifact_projection["sandbox_file_calculation"] = {
+                "delivery_basis": SANDBOX_FILE_CALCULATION_DELIVERY_BASIS,
+                "candidate_text_hash": candidate_hash,
+                "evidence_requirement": completion["evidence_requirement"],
+                "execution_receipts": execution_receipts,
+                "publications_hash": approved_publications_hash,
+            }
+            artifact_projection["composable_evidence_completion"] = {
+                "completion_state": "no_publication",
+            }
+            artifact_projection["composable_response_parts"] = {
+                "schema_version": "default-agent-composable-response/v1",
+                "ordinary": {
+                    "kind": SANDBOX_FILE_CALCULATION_DELIVERY_BASIS,
+                    "text": final_text,
+                    "text_sha256": hashlib.sha256(final_text.encode("utf-8")).hexdigest(),
+                },
+                "publication_hashes": [],
+                "failed_local_qfo_count": failed_local_qfo_count,
+            }
+            evidence_refs = []
+            finalization_kind = "default_agent_composable_ordinary_v2"
+        elif guarded_publications:
             final_text, ordinary_response = _compose_composable_final_text(
                 candidate_text=str(body["candidate_text"]),
                 publications=guarded_publications,
