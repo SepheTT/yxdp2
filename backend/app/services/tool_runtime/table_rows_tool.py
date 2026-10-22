@@ -20,6 +20,16 @@ def spec():
     return ToolSpec(NAME, Realm.HOST_CONTEXT, 'write', False, False)
 
 
+def redact_args(args):
+    """Trace summary only. Counts how the model wrote basis (cell_ref vs copied quote)."""
+    rows = args.get('rows') if isinstance(args.get('rows'), list) else []
+    claims = [b for r in rows if isinstance(r, dict) and isinstance(r.get('basis'), list)
+              for b in r['basis'] if isinstance(b, dict)]
+    return dict(start_row=args.get('start_row'), row_count=len(rows),
+                basis_cell_refs=sum('cell_ref' in b for b in claims),
+                basis_quotes=sum('quote' in b for b in claims))
+
+
 def builder(item_contract=None, *, section=False):
     from copy import deepcopy
     schema=deepcopy(SCHEMA)
@@ -67,6 +77,6 @@ def builder(item_contract=None, *, section=False):
             return ToolDispatchResult(accumulator.append(args))
         return execute
     return ToolBuilder(schema=schema, build_executor=build,
-        redact_args=lambda args: dict(start_row=args.get('start_row'), row_count=len(args.get('rows') or [])),
+        redact_args=redact_args,
         display_projection=lambda args, payload: dict(display_title='正在保存整理行',
             display_summary=f"已保存{(payload or {}).get('saved_rows', 0)}行"))

@@ -80,6 +80,25 @@ class ParentBoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"closed_goal_replay"):
             parent.execute(object(),self.inv,self.args("continue","ordinary_text",request[:8]))
 
+    def test_file_calculation_can_continue_after_a_source_miss(self):
+        self.inv["frozen_target_json"].update(execution_request="统计上传文件", runtime_file_ids=["file"])
+        execution = {"invocation_id": "calculation", "receipt_id": "calculation-receipt", "tool_name": "execute_command",
+            "status": "succeeded", "effect_committed": True, "result_json": {"ok": True, "exit_code": 0,
+                "stdout": "count=2,total=30", "sandbox_input_files": [{"file_id": "file", "path": "/input/data.csv"}]}}
+        self.rows = [execution]
+        local = {k:v for k,v in self.local.items() if k != "parent_boundary"}
+        self.local = parent.attach(object(), {**self.inv, "host_current_round": 1}, local)
+        self.rows.append(self.row(self.local, "first"))
+        if self.inv["frozen_target_json"]["composable_parent_boundary_version"] == parent.CURRENT_VERSION:
+            projection = self.inv["host_context"]
+            projection["dispatched_parent_boundary_hash"] = canonical_sha256(self.local["parent_boundary"])
+            projection["dispatched_parent_completion_token"] = self.local["parent_boundary"]["completion_token"]
+            projection["context_hash"] = canonical_sha256({k:v for k,v in projection.items() if k != "context_hash"})
+        self.assertEqual(self.local["parent_boundary"]["sandbox_execution_results"][0]["receipt_id"], "calculation-receipt")
+        result = parent.execute(object(), self.inv, self.args("continue", "ordinary_text", "统计上传文件"))
+        self.assertEqual(result["control"], "continue")
+        self.assertEqual(result["parent_decision"]["allowed_tools"], [])
+
     def test_other_evidence_phrase_grants_only_qfo_and_binds_first_action(self):
         r=parent.execute(object(),self.inv,self.args("continue","evidence","查另一份资料"))
         self.rows.append(self.row(r,"decision"))

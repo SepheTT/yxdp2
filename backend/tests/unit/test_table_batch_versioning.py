@@ -10,6 +10,7 @@ from app.core import database
 from app.core.database import dumps_json, loads_json
 from app.services import authoring_table_batch_service as service
 from app.services import general_authoring_service as authoring
+from app.services import general_workflow_v2_service as workflow
 
 
 class TableBatchVersioningTests(unittest.TestCase):
@@ -21,6 +22,7 @@ class TableBatchVersioningTests(unittest.TestCase):
         for module in (service, authoring, database):
             self.stack.enter_context(patch.object(module, 'fetch_one', side_effect=self.fetch))
             self.stack.enter_context(patch.object(module, 'execute', side_effect=self.execute))
+        self.stack.enter_context(patch.object(workflow, 'fetch_one', side_effect=self.fetch))
         self.stack.enter_context(patch.object(authoring, 'fetch_all', side_effect=lambda c,q,p: [
             deepcopy(r) for r in self.rows.values() if r.get('skill_id') == p[0]]))
         self.create = self.stack.enter_context(patch.object(authoring, '_create_skill_record', side_effect=self.create_skill))
@@ -38,6 +40,9 @@ class TableBatchVersioningTests(unittest.TestCase):
             is_published=published, owner_user_id='owner', skill_name='合成核查')
 
     def fetch(self, conn, query, params):
+        if 'is_published=1' in query:
+            return next((deepcopy(r) for r in self.rows.values()
+                if r['skill_id'] == params[0] and r.get('is_published')), None)
         if 'FROM users' in query:
             return dict(role='admin')
         if 's.skill_code' in query:
@@ -99,6 +104,7 @@ class TableBatchVersioningTests(unittest.TestCase):
         self.create.assert_not_called()
         entry = self.publish('v1')
         self.assert_child(entry, 'v1')
+        self.assertFalse(self.rows[entry['skill_version_id']]['is_published'])
         self.assertTrue(self.publish('v1') == entry)
         self.assertEqual(self.create.call_count, 1)
         self.assertEqual(self.version.call_count, 1)
@@ -112,6 +118,7 @@ class TableBatchVersioningTests(unittest.TestCase):
             self.single(version, base)
             entry = self.publish(version)
             self.assert_child(entry, version)
+            self.assertFalse(self.rows[entry['skill_version_id']]['is_published'])
             self.assertEqual(entry['skill_id'], first['skill_id'])
             self.assertNotEqual(entry['skill_version_id'], entries[-1]['skill_version_id'])
             self.assertTrue(self.publish(version) == entry)
@@ -254,6 +261,8 @@ class TableBatchReleaseRoundtripTests(unittest.TestCase):
             with ExitStack() as stack:
                 stack.enter_context(patch.object(service, 'fetch_one', side_effect=fetch))
                 stack.enter_context(patch.object(service, 'execute'))
+                stack.enter_context(patch.object(service, '_batch_needs_test_publish',
+                    side_effect=AssertionError('content release must not follow-publish')))
                 stack.enter_context(patch('app.services.skill_service.create_skill', side_effect=create_skill))
                 stack.enter_context(patch('app.services.skill_service.create_skill_version', side_effect=create_version))
                 stack.enter_context(patch('app.services.general_workflow_v2_service.compile_workflow_v2_for_version', side_effect=freeze))
@@ -273,6 +282,33 @@ class TableBatchReleaseRoundtripTests(unittest.TestCase):
             managed = dict(target_refs_json=dumps_json(dict(skill_id=link['skill_id'], skill_version_id=link['skill_version_id'])), current_content_hash=batch['content_hash'])
         self.assertEqual(len(created_skills), 1)
         self.assertEqual(len(created_versions), 2)
+
+
+class TableBatchFollowDispatchTests(unittest.TestCase):
+    def test_follow_uses_formal_publisher_and_keeps_draft_if_another_gate_refuses(self):
+        entry = dict(skill_id='batch', skill_version_id='new-batch')
+        for rejected in (False, True):
+            with self.subTest(rejected=rejected), \
+                 patch.object(service, 'fetch_one', side_effect=[dict(compiled_dsl_json='{}'), dict(role='admin')]), \
+                 patch.object(workflow, 'table_batch_follow_publish_source', return_value=dict(
+                     single_version_id='single-new', replaced_batch_version_id='old-batch')), \
+                 patch('app.services.skill_service.publish_version', side_effect=ValueError('gate refused') if rejected else None) as publish, \
+                 patch.object(service, 'execute') as execute:
+                needs_test = service._batch_needs_test_publish(MagicMock(), entry=entry,
+                    single_version_id='single-new', owner='owner')
+                self.assertEqual(needs_test, rejected)
+                self.assertEqual(publish.call_args.args[1:4], ('batch', 'new-batch', '跟随单张版本 single-new 自动发布'))
+                self.assertEqual(publish.call_args.kwargs['table_batch_follow_single_version_id'], 'single-new')
+                statements = [call.args[1] for call in execute.call_args_list]
+                self.assertEqual('ROLLBACK TO SAVEPOINT table_batch_follow_publish' in statements, rejected)
+
+    def test_ineligible_batch_stays_draft_without_calling_publish(self):
+        with patch.object(service, 'fetch_one', return_value=dict(compiled_dsl_json='{}')), \
+             patch.object(workflow, 'table_batch_follow_publish_source', return_value=None), \
+             patch('app.services.skill_service.publish_version') as publish:
+            self.assertTrue(service._batch_needs_test_publish(None,
+                entry=dict(skill_id='batch', skill_version_id='draft'), single_version_id='single', owner='owner'))
+        publish.assert_not_called()
 
 
 class TableBatchRevisionMetadataTests(unittest.TestCase):

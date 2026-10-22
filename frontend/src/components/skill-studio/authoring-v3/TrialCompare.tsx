@@ -95,6 +95,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const [error, setError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
+  const [publishWarnings, setPublishWarnings] = useState<string[]>([]);
   const [approval, setApproval] = useState<import('@/lib/api').EncounterTrialReadiness | null>(null);
   const [batchEntry, setBatchEntry] = useState<import('@/lib/api').RecordBatchEntry | null>(null);
   const [batchMessage, setBatchMessage] = useState<string | null>(null);
@@ -122,7 +123,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
 
   useEffect(() => {
     let live = true;
-    setPublished(false); setBatchEntry(null); setBatchMessage(null);
+    setPublished(false); setBatchEntry(null); setBatchMessage(null); setPublishWarnings([]);
     void listSkillVersions(version.skill_id).then(versions => {
       if (live) {
         const saved = versions.find(item => item.skill_version_id === version.version_id);
@@ -182,6 +183,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
     <CardContent className="min-w-0 space-y-4">
       {obsolete && <p role="status" className="rounded-md border p-3 text-sm">{stale ? "草稿已过期，需重新生成后再试跑" : "试跑输入已改，结果已过期，请重新试跑"}</p>}
       {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}
+      {published && publishWarnings.length > 0 && <p role="status" className="text-sm">{publishWarnings.join('；')}</p>}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
         {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onChange={value => changeInput(() => setEncounter(value))} />}
         <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
@@ -220,7 +222,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
             if (detail) void cancelSavedVersionPreview(detail.run_id).then(() => getSavedVersionPreview(detail.run_id)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
           }}>停止试跑</Button> : valid ? <><PublishControls version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking || form.processing === "encounter" && !approval?.approved}
               formatError={publishError} onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
-              onPublished={async (id, entry, message) => { setBatchEntry(entry || null); setBatchMessage(message || null); setPublished(true); await onPublished?.(id); }} />
+              onPublished={async (id, entry, message, warnings) => { setBatchEntry(entry || null); setBatchMessage(message || null); setPublishWarnings(warnings || []); setPublished(true); await onPublished?.(id); }} />
             <Button variant="outline" disabled={linking} onClick={startTrial}>重新试跑</Button></>
             : stale ? <Button disabled={regenerate.blocked || publishing || linking} onClick={() => void regenerate.run()}>
               {regenerate.ready ? "重新生成" : "重新核对并准备草稿"}</Button>

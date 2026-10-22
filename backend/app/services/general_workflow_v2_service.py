@@ -3589,6 +3589,44 @@ def match_workflow_v2_proof_runs(
     }
 
 
+def table_batch_follow_publish_source(
+    conn: Any, *, skill_id: str, version_id: str, workflow_definition: Any,
+    single_version_id: str,
+) -> dict[str, str] | None:
+    """Recheck the exact, previously published table shell; no test flag is trusted."""
+    from app.services.user_table_review import qualified_definition, ITERATION_ID
+
+    if not qualified_definition(workflow_definition):
+        return None
+    published = fetch_one(conn, '''SELECT skill_version_id, compiled_dsl_json FROM skill_versions
+        WHERE skill_id=%s AND is_published=1''', (skill_id,))
+    if not published or published['skill_version_id'] == version_id:
+        return None
+    baseline = loads_json(published.get('compiled_dsl_json'), {})
+    if not qualified_definition(baseline):
+        return None
+
+    def judge(graph):
+        loop = next(n for n in graph['nodes'] if n['id'] == ITERATION_ID)
+        return next(n for n in loop['config']['body']['nodes'] if n['id'] == 'judge')
+
+    current, previous = judge(workflow_definition), judge(baseline)
+    if (current['type'] != 'skill' or previous['type'] != 'skill'
+            or current['config'].get('skill_version_id') != single_version_id
+            or current['config']['skill_id'] != previous['config']['skill_id']):
+        return None
+    single = fetch_one(conn, '''SELECT is_published FROM skill_versions
+        WHERE skill_id=%s AND skill_version_id=%s''', (current['config']['skill_id'], single_version_id))
+    if not single or not single['is_published']:
+        return None
+    normalized = deepcopy(workflow_definition)
+    judge(normalized)['config']['skill_version_id'] = previous['config'].get('skill_version_id')
+    if compute_execution_definition_hash(normalized) != compute_execution_definition_hash(baseline):
+        return None
+    return dict(single_version_id=single_version_id,
+                replaced_batch_version_id=published['skill_version_id'])
+
+
 def assert_workflow_v2_publish_proof(
     conn: Any,
     *,
@@ -3596,7 +3634,8 @@ def assert_workflow_v2_publish_proof(
     version_id: str,
     workflow_definition: Any,
     owner_user_id: str,
-) -> None:
+    table_batch_follow_single_version_id: str | None = None,
+) -> dict[str, str] | None:
     """Publish gate for a ``general_workflow_v2`` Version.
 
     Nothing the client sends and nothing stored on the Version is trusted:
@@ -3619,7 +3658,9 @@ def assert_workflow_v2_publish_proof(
        be covered by another step reusing the same operation.
 
     Node tests, failed runs, cancelled runs, production runs and client-supplied
-    run ids can never satisfy it, and no "tested" flag is written back.
+    run ids can never satisfy it, and no "tested" flag is written back. The
+    internal table follow request can reuse an already published shell only
+    after rechecking its definition and published single dependency below.
     """
 
     if not is_workflow_v2_definition(workflow_definition):
@@ -3627,6 +3668,15 @@ def assert_workflow_v2_publish_proof(
     manifest = workflow_definition.get("frozen_dependencies")
     if not isinstance(manifest, dict):
         raise ValueError("cannot publish: workflow_v2_dependencies_not_frozen")
+
+    if table_batch_follow_single_version_id:
+        source = table_batch_follow_publish_source(conn, skill_id=skill_id, version_id=version_id,
+            workflow_definition=workflow_definition, single_version_id=table_batch_follow_single_version_id)
+        if not source:
+            raise ValueError(WORKFLOW_V2_PROOF_REQUIRED)
+        # The formal publisher records both source IDs in the Version's release
+        # note. Keep this host provenance out of transportable authoring content.
+        return source
 
     required_write_nodes = workflow_v2_write_node_ids(workflow_definition)
     required_write_skills = workflow_v2_write_capable_skill_node_ids(workflow_definition)

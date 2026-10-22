@@ -586,6 +586,7 @@ def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
                     dest.unlink(missing_ok=True)
                     raise ValueError("required_runtime_input_hash_mismatch")
         else:
+            bf["_stage_error"] = "required_runtime_input_missing"
             logger.warning("File not found on disk: %s (also tried: %s)", raw_path, normalize_stored_path(raw_path))
             if required_runtime_input:
                 raise ValueError("required_runtime_input_missing")

@@ -3143,6 +3143,7 @@ def publish_version(
     approval_token_id: Optional[str] = None,
     caller: str = "publish_version_internal",
     internal_actor: bool = False,
+    table_batch_follow_single_version_id: Optional[str] = None,
 ) -> list[str]:
     from app.services.launch_contract_service import infer_launch_contract
     from app.services.skill_normalizer.publish_gate import validate_skill_publish
@@ -3258,7 +3259,7 @@ def publish_version(
                 # The proof is queried from a real successful studio_eval run of
                 # the freshly recomputed definition; it is never a flag on the
                 # Version and never a run id the client supplies.
-                assert_workflow_v2_publish_proof(
+                follow_source = assert_workflow_v2_publish_proof(
                     conn,
                     skill_id=skill_id,
                     version_id=version_id,
@@ -3268,7 +3269,11 @@ def publish_version(
                         or (skill_row or {}).get("updated_by")
                         or ""
                     ),
+                    table_batch_follow_single_version_id=table_batch_follow_single_version_id,
                 )
+                if table_batch_follow_single_version_id and follow_source:
+                    release_note = (f"跟随单张版本 {follow_source['single_version_id']} 自动发布"
+                                    f"（替换批量版本 {follow_source['replaced_batch_version_id']}）")
         else:
             raise ValueError("workflow_format_unsupported")
         execute(
@@ -3408,7 +3413,7 @@ def publish_version(
             raise ValueError(f"deep_agent preflight failed: {preflight_error}")
         warnings.append(f"deep_agent preflight 失败: {preflight_error}")
     from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
-    materialize_table_batch_after_publish(conn, skill_id=skill_id, version_id=version_id)
+    materialize_table_batch_after_publish(conn, skill_id=skill_id, version_id=version_id, publish_warnings=warnings)
     hook_warning = _run_external_interface_profile_publish_hook(conn, skill_id, version_id)
     if hook_warning:
         warnings.append(hook_warning)

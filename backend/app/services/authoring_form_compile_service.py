@@ -407,11 +407,23 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     bundle, external, asset_errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin, preserved=bool(preserved))
     checks, status, checks_error = generation.get('checks') or [], generation.get('checks_status', 'empty'), generation.get('checks_error')
     if form.checks.strip() and (retry_checks or not generation.get('checks_status')):
+        last_checklist = max((g for g in (row.get('generation_json') or {}).get('generations', [])
+            if g['source_revision'] <= expected_revision and g.get('checks')),
+            key=lambda g: g['source_revision'], default={})
+        previous_checks = {c['source_quote']: c for c in last_checklist.get('checks', []) if c.get('source_quote')}
         try:
             resolved = sessions._resolve_route(conn)
             route = sessions.route_provenance(conn, resolved)
             checks = sessions.organize_checks(conn, dict(session_id=generation['session_id'], authoring_model_provenance=route),
                                               raw=form.checks, user_id=user_id, llm_client=llm_client)
+            for check in checks:
+                previous_check = previous_checks.get(check.get('source_quote'))
+                if previous_check is not None:
+                    for key in ('no_concern_requires_tools', 'no_concern_basis_roles'):
+                        if key in previous_check:
+                            check[key] = deepcopy(previous_check[key])
+                        else:
+                            check.pop(key, None)
             status, checks_error = 'organized', None
         except Exception as exc:
             reason = exc.reason_code if isinstance(exc, sessions.AuthoringError) else 'checks_organize_failed'

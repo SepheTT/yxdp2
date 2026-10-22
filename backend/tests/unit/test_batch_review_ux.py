@@ -53,6 +53,7 @@ class BatchReviewUXTests(TestCase):
         row=dict(authoring_meta_json=json.dumps(dict(schema_version='general_authoring_apply_v1',table_batch_intent=dict(draft_id='draft'))),
             input_schema_json=json.dumps(dict(fields=[dict(key='input',type='text')])),is_published=True,owner_user_id='synthetic-owner',skill_name='合成审核技能')
         with patch('app.services.authoring_table_batch_service.fetch_one',side_effect=[row,{'role':'member'}]), \
+             patch('app.services.authoring_table_batch_service._batch_needs_test_publish',return_value=True), \
              patch('app.services.authoring_table_batch_service.execute'), \
              patch('app.services.general_authoring_service._find_existing_apply',return_value=None), \
              patch('app.services.general_authoring_service.apply_general_workflow_v2_draft',return_value=dict(skill_id='batch',version_id='batch-v')) as apply:
@@ -65,6 +66,7 @@ class BatchReviewUXTests(TestCase):
         row=dict(authoring_meta_json=json.dumps(dict(schema_version='general_authoring_apply_v1',table_batch_intent=dict(draft_id='draft'))),
             input_schema_json=json.dumps(dict(fields=[dict(key='input',type='text')])),is_published=True,owner_user_id='synthetic-owner')
         with patch('app.services.authoring_table_batch_service.fetch_one',side_effect=[row,{'role':'member'}]), \
+             patch('app.services.authoring_table_batch_service._batch_needs_test_publish',return_value=True), \
              patch('app.services.authoring_table_batch_service.execute'), \
              patch('app.services.general_authoring_service._find_existing_apply',return_value=dict(skill_id='existing',version_id='old')), \
              patch('app.services.general_authoring_service.apply_general_workflow_v2_draft') as apply:
@@ -74,6 +76,8 @@ class BatchReviewUXTests(TestCase):
     def test_content_release_never_synthesizes_or_renames_batch(self):
         row=dict(authoring_meta_json=json.dumps(dict(content_release=dict(schema_version='content_release_general_install/v1'),table_batch_entry={'skill_id':'transported'})))
         with patch('app.services.authoring_table_batch_service.fetch_one',return_value=row), \
+             patch('app.services.authoring_table_batch_service._batch_needs_test_publish') as follow, \
              patch('app.services.general_authoring_service.apply_general_workflow_v2_draft') as apply:
             self.assertEqual(materialize_table_batch_after_publish(None,skill_id='single',version_id='single-v'),{'skill_id':'transported'})
             apply.assert_not_called()
+            follow.assert_not_called()
