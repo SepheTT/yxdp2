@@ -252,6 +252,24 @@ def completion_preflight_user_messages(
     return [str(row["content"]) for row in rows if row.get("content")]
 
 
+def sandbox_execution_results(frozen: dict[str, Any], tool_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Only persisted, successful execution receipts bound to this turn's files."""
+    file_ids = set(frozen.get("runtime_file_ids") or [])
+    results = []
+    for row in tool_rows:
+        result = row.get("result_json") or {}
+        inputs = result.get("sandbox_input_files") or []
+        if (row.get("tool_name") != "execute_command" or row.get("status") != "succeeded"
+                or row.get("effect_committed") is not True or not row.get("receipt_id")
+                or result.get("ok") is not True or result.get("exit_code") != 0
+                or not inputs or not all(item.get("file_id") in file_ids for item in inputs)):
+            continue
+        results.append({"invocation_id": str(row["invocation_id"]), "receipt_id": str(row["receipt_id"]),
+            "input_files": inputs, **{key: result[key] for key in
+                ("command", "stdout", "stderr", "stdout_truncated", "stdout_offload_path") if key in result}})
+    return results
+
+
 def composable_completion_preflight_context(
     *,
     conn: Any = None,
@@ -304,6 +322,7 @@ def composable_completion_preflight_context(
         "candidate_text_hash": actual_hash,
         "user_request": user_request,
         "conversation_user_messages": user_messages,
+        "sandbox_execution_results": sandbox_execution_results(frozen_target, tool_rows),
         "candidate_text": candidate,
         "existing_publications": publications,
         **({"delivery_review": {
@@ -315,6 +334,8 @@ def composable_completion_preflight_context(
                 "Every visible statement in candidate_text is a genuinely independent ordinary "
                 "task result, or a faithful extraction, summary, comparison, or calculation from the "
                 "supplied user messages, attributed to conversation content. No external knowledge "
+                "is needed for requested file calculations supported by sandbox_execution_results; "
+                "attribute them to the user files and execution receipts. No external knowledge "
                 "or medical judgment may be introduced; missing or conflicting facts remain explicit. "
                 "A brief receipt acknowledgement for material supplied without a task is also allowed "
                 "when it adds no factual or medical claims. Source-faithfulness does not authorize "

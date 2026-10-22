@@ -1080,6 +1080,10 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       const selectionBody = requestBody && typeof requestBody === "object"
         ? requestBody as Record<string, unknown>
         : {};
+      if (typeof selectionBody.retry_source_message_id === "string") {
+        body.retry_source_message_id = selectionBody.retry_source_message_id;
+        body.client_message_id = selectionBody.client_message_id;
+      }
       if (selectionBody.capability_selection_decision === "native"
         && typeof selectionBody.selection_source_turn_id === "string") {
         body.selection_source_turn_id = selectionBody.selection_source_turn_id;
@@ -2156,8 +2160,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       return;
     }
     beginActiveRequest(configuredRequestTransport, kbAnswerMode);
-    void reload();
-  }, [beginActiveRequest, configuredRequestTransport, input, kbAnswerMode, reload, startInitialSubmission, wrappedHandleSubmit]);
+    const lastUser = [...messages].reverse().find((message) => message.role === "user");
+    void reload(lastUser && session.runtime_kind === "pi_v1" ? {
+      body: { retry_source_message_id: lastUser.id, client_message_id: crypto.randomUUID() },
+    } : undefined);
+  }, [beginActiveRequest, configuredRequestTransport, input, kbAnswerMode, messages, session.runtime_kind, reload, startInitialSubmission, wrappedHandleSubmit]);
 
   useEffect(() => {
     if (!queuedFastRegeneration || kbAnswerMode !== "fast_answer" || status !== "ready") {

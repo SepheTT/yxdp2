@@ -125,6 +125,11 @@ def _default_agent_chat_prepare_body(
     if not runtime_run_id:
         raise AgentChatAdapterError("agent_chat_runtime_run_id_missing")
     content = str(context.get("execution_request") or user.get("content") or "")
+    file_ids = list(context.get("runtime_file_ids") or [])
+    if file_ids:
+        content += ("\n\n[本轮文件上下文]\n上传文件将在本 run 的沙箱 /input 中只读提供，"
+            "保留原文件名；先用 list_files 查看 /input，工具回执会给出文件 ID 与路径。"
+            "文件不可读时工具会明确报错。文件 ID：" + json.dumps(file_ids, ensure_ascii=False))
     return {
         "run_id": runtime_run_id,
         "session_id": str(turn["runtime_session_id"]),
@@ -367,6 +372,7 @@ def accept_turn(
     selection_skill_id: str | None = None,
     selection_skill_version_id: str | None = None,
     capability_selection_decision: str | None = None,
+    retry_source_message_id: str | None = None,
 ) -> dict[str, Any]:
     if not _CLIENT_ID_RE.fullmatch(str(client_message_id or "")):
         raise AgentChatAdapterError("client_message_id_invalid", status_code=422)
@@ -413,6 +419,27 @@ def accept_turn(
             (derive_local_chat_title(content), _utc(), chat_session_id))
 
     selection_origin: dict[str, Any] | None = None
+    if retry_source_message_id:
+        prior = fetch_one(conn, """SELECT turn.*,message.content AS retry_content
+            FROM chat_agent_turns turn JOIN chat_messages message ON message.message_id=turn.user_message_id
+            WHERE turn.chat_session_id=%s AND (turn.user_message_id=%s OR turn.client_message_id=%s)
+            FOR UPDATE OF turn""", (chat_session_id, retry_source_message_id, retry_source_message_id))
+        if prior is None or prior.get("state") != "terminal" or prior.get("retry_content") != content:
+            raise AgentChatAdapterError("agent_chat_retry_source_invalid")
+        prior_context = _turn_context(prior)
+        for key in ("execution_request", "runtime_file_ids", "kb_scope", "content_work_context",
+                    "structured_skill_target", "selected_content_source", "answer_mode", "source_qa"):
+            if key in prior_context:
+                context[key] = prior_context[key]
+        if prior_context.get("capability_native_opt_out") is True:
+            if selection_source_turn_id or selection_skill_id or selection_skill_version_id:
+                raise AgentChatAdapterError("capability_selection_decision_invalid", status_code=422)
+            # The selection card is already consumed. Restore its accepted
+            # continuation, rather than consuming it again or trusting the client.
+            context["selection_source_turn_id"] = prior_context["selection_source_turn_id"]
+            context.pop("structured_skill_target", None)
+            context.pop("selected_content_source", None)
+            context["capability_native_opt_out"] = True
     if selection_source_turn_id:
         selection_origin = _resolve_selection_origin(
             conn,

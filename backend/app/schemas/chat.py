@@ -44,6 +44,7 @@ class SendMessageRequest(BaseModel):
     include_label_library: Optional[bool] = None
     content: str
     client_message_id: Optional[str] = None
+    retry_source_message_id: Optional[str] = Field(None, max_length=120)
     controlled_output_mode: Optional[Literal["excerpt", "explanation"]] = None
     document_answer_mode: Literal["document_only", "model_general"] = "document_only"
     requested_skill_id: Optional[str] = None
