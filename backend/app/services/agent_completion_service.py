@@ -197,14 +197,22 @@ def _host_source_closeout_ref(finalizer: dict[str, Any] | None, tools: list[dict
     """
     if finalizer is None or finalizer.get("finalization_kind") not in {
         "default_agent_composable_evidence_v2", "default_agent_composable_evidence_unavailable_v2",
+        "default_agent_composable_ordinary_v2",
     } or not tools:
         return None
     projection = finalizer.get("artifact_projection_json") or {}
     parts = projection.get("composable_response_parts") or {}
     outcome = parts.get("answer_outcome")
-    if parts.get("ordinary") is not None or outcome not in {
+    sandbox = projection.get("sandbox_file_calculation") or {}
+    sandbox_delivery = (
+        finalizer.get("finalization_kind") == "default_agent_composable_ordinary_v2"
+        and sandbox.get("delivery_basis") == "sandbox_file_calculation"
+    )
+    if finalizer.get("finalization_kind") == "default_agent_composable_ordinary_v2" and not sandbox_delivery:
+        return None
+    if not sandbox_delivery and (parts.get("ordinary") is not None or outcome not in {
         "success", "partial", "execution_failed", "insufficient_evidence", "needs_clarification",
-    }:
+    }):
         return None
     terminal = tools[-1]
     result = terminal.get("result_json") or {}
@@ -244,7 +252,24 @@ def _host_source_closeout_ref(finalizer: dict[str, Any] | None, tools: list[dict
         ((row.get("result_json") or {}).get("publication_result") or {}).get("publication", {}).get("publication_hash")
         for row in tools if row.get("status") == "failed" and row.get("error_code") in deadline_codes
     }
-    if notice and deadline_hashes:
+    if sandbox_delivery:
+        from app.services.agent_controlled_excerpt_tool_service import SANDBOX_FILE_CALCULATION_NOTICE
+        ordinary = parts.get("ordinary") or {}
+        text = str(ordinary.get("text") or "")
+        suffix = SANDBOX_FILE_CALCULATION_NOTICE + ("\n\n" + notice if notice else "")
+        execution_refs = sandbox.get("execution_receipts") or []
+        if (ordinary.get("kind") != "sandbox_file_calculation" or not text.endswith(suffix)
+                or hashlib.sha256(text.encode("utf-8")).hexdigest() != ordinary.get("text_sha256")
+                or hashlib.sha256(text[:-len(suffix)].encode("utf-8")).hexdigest() != sandbox.get("candidate_text_hash")
+                or parts.get("publication_hashes") != [] or not execution_refs
+                or any(not any(row.get("tool_name") == "execute_command"
+                    and row.get("status") == "succeeded" and row.get("effect_committed") is True
+                    and row.get("receipt_id") == ref.get("receipt_id")
+                    and row.get("invocation_id") == ref.get("invocation_id") for row in tools)
+                    for ref in execution_refs)):
+            return None
+        expected = text
+    elif notice and deadline_hashes:
         # Mirror the finalizer: the deadline failure publication stays in the
         # audit projection but is replaced in the text by the precise notice.
         visible = [p for p in publications if p.get("publication_hash") not in deadline_hashes]

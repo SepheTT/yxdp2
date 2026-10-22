@@ -569,25 +569,6 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
             status_code=409,
         )
     if completed_qfo is not None:
-        if completed_qfo == "unpublished" and BINDING_KEY not in _context:
-            execution_receipts = sandbox_file_calculation_receipts(frozen, tool_rows)
-            if execution_receipts:
-                delivery = {
-                    "delivery_basis": SANDBOX_FILE_CALCULATION_DELIVERY_BASIS,
-                    "execution_receipts": execution_receipts,
-                }
-                state.update(delivery)
-                return {
-                    **result,
-                    "status": "sandbox_file_calculation_approved",
-                    "completion_preflight": {**result["completion_preflight"], **delivery},
-                    "_host_state_hash": canonical_sha256(state),
-                    "control": "terminate",
-                    "terminal": True,
-                    "terminal_reason": COMPOSABLE_COMPLETION_TERMINAL_REASON,
-                    "output": str(persisted_state.get("candidate_text") or "")
-                    + SANDBOX_FILE_CALCULATION_NOTICE,
-                }
         # The evidence subtask already reached an authoritative local result.
         # A later parent candidate may still contain an unsupported statement,
         # but reopening the same evidence task solely because the semantic
