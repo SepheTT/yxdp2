@@ -1079,11 +1079,13 @@ class RecordSkillInput:
         # field_not_found is settled as "not recorded" only when its search
         # scope was fully read and delivered; otherwise it may be a miss.
         settled = {m['block_id'] for m in self.materials if self._absence_settled(m, coverage)}
-        incomplete |= any((g['code'] == 'field_not_found' and m['block_id'] not in settled)
+        # A question-scoped run never asked for the default fields; a missing
+        # one the question needs is the model's own finding or gap.
+        incomplete |= any((g['code'] == 'field_not_found' and m['block_id'] not in settled and not scoped)
             or g['code'] in ('projection_partial', 'classification_unavailable', 'basis_retrieval_failed')
             or g['code'].startswith('prefetch_') for m in prepared for g in m['gaps'])
         for material in self.materials:
-            if material['block_id'] not in settled: continue
+            if material['block_id'] not in settled or scoped: continue
             label = getattr(BLOCKS.get(material['block_id']), 'label', None) or material['block_id']
             for field in dict.fromkeys(g.get('field') for g in material['gaps'] if g['code'] == 'field_not_found'):
                 report['gaps'].append(dict(code='record_evidence_missing', fact_ids=[],

@@ -16,6 +16,11 @@ ISSUE_FIELDS = ('problem', 'trigger', 'reasoning', 'recommendation')
 TOKEN = re.compile(r'\{(fact|basis):([^{}\s]+)\}')
 DIMENSIONS = ('medication', 'diagnosis', 'lab', 'vital_sign', 'procedure', 'allergy', 'history', 'course', 'observation', 'other')
 GAP_CODES = ('record_evidence_missing', 'basis_not_found', 'coverage_incomplete', 'recognition_uncertain')
+# Model gaps carry only a code (host gaps carry detail); readers see this sentence instead.
+MODEL_GAP_DETAILS = dict(record_evidence_missing='模型标注：病历中未找到所需记载，需人工核对',
+    basis_not_found='模型标注：未找到可核对的依据，需人工核实',
+    coverage_incomplete='模型标注：部分内容未能完成核查，需人工复核',
+    recognition_uncertain='模型标注：原文识别存疑，需人工核对')
 NOT_APPLICABLE_CATEGORIES = ('solvent_or_carrier', 'basic_infusion', 'contrast_agent', 'topical_disinfectant', 'outside_requirement')
 MEDICATION_CHECKS = dict(indication='适应证', dose='剂量', frequency='频次', duration='疗程/时长',
     route='途径', solvent='溶媒', duplication='重复用药', interaction='相互作用/配伍',
@@ -653,7 +658,7 @@ def render_report(report):
         if checked or exempt:
             lines.append(f"其余检查：已检查未见可疑 {checked} 项 · 不适用 {exempt} 项")
     for gap in report['gaps']:
-        lines.append('信息缺口：' + gap.get('detail', gap['code']))
+        lines.append('信息缺口：' + (gap.get('detail') or MODEL_GAP_DETAILS.get(gap['code'], gap['code'])))
     coverage = report.get('material_coverage') or {}
     if coverage.get('question_scoped'):
         lines.append(f"病历条目：预先整理 {coverage['expected_count']} 条，本次按问题读取 {coverage['delivered_count']} 条"
