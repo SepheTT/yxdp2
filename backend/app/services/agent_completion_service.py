@@ -265,7 +265,7 @@ def _host_source_closeout_ref(finalizer: dict[str, Any] | None, tools: list[dict
                 or any(not any(row.get("tool_name") == "execute_command"
                     and row.get("status") == "succeeded" and row.get("effect_committed") is True
                     and row.get("receipt_id") == ref.get("receipt_id")
-                    and row.get("invocation_id") == ref.get("invocation_id") for row in tools)
+                    and str(row.get("invocation_id")) == ref.get("invocation_id") for row in tools)
                     for ref in execution_refs)):
             return None
         expected = text
