@@ -1064,7 +1064,13 @@ class RecordSkillInput:
         # real per-item and delivery coverage below. Other stops interrupt work
         # that was still making progress and keep counting as incomplete.
         cut_short = bounded and stop_reason != 'tool_call_repeated'
-        incomplete = failed or cut_short or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or any(c['delivery_status'] != 'delivered' for c in coverage)
+        # A question-scoped run (no per-item ledger) owes a conclusion for each
+        # check it recorded, not a reading of every prepared object; unread
+        # objects are counted in the report instead. Without findings the
+        # delivery rule still applies.
+        scoped = self.findings_enabled and bool(self.findings)
+        incomplete = failed or cut_short or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or (
+            not scoped and any(c['delivery_status'] != 'delivered' for c in coverage))
         incomplete |= any(r['verdict'] in ('not_checked', 'partial_checked', 'class_confirmation_required') for r in rows.values())
         from app.services.material_blocks.registry import BLOCKS
         # Withheld blocks were prepared but not sent; their gaps still count.
@@ -1110,10 +1116,10 @@ class RecordSkillInput:
             delivered_count=sum(c['delivery_status'] == 'delivered' for c in coverage),
             pending_count=sum(c['delivery_status'] != 'delivered' for c in coverage),
             expected_complete=expected_complete, objects=coverage,
-            blocks=blocks)
+            blocks=blocks, question_scoped=scoped)
         report['ledger_status'] = 'partial' if incomplete else report['ledger_status']
         report['analysis_completion'] = 'partial' if incomplete else 'completed'
-        if not report['issues'] and not any(r['verdict'] not in ('not_checked', 'class_confirmation_required') for r in rows.values()):
+        if not scoped and not report['issues'] and not any(r['verdict'] not in ('not_checked', 'class_confirmation_required') for r in rows.values()):
             report['analysis_completion'] = 'not_completed'
         if failed:
             report['analysis_completion'] = 'not_completed'

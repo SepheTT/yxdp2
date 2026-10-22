@@ -401,3 +401,47 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class QuestionScopedCompletionTests(unittest.TestCase):
+    setUp = fixtures.RecordSkillInputTests.setUp
+    empty_report = fixtures.RecordSkillInputTests.empty_report
+    add_rows = fixtures.RecordSkillInputTests.add_rows
+    pending_reader = fixtures.RecordSkillInputTests.pending_reader
+    dispatch = fixtures.RecordSkillInputTests.dispatch
+    findings_enabled = True
+
+    def make(self, *args, **kwargs):
+        return fixtures.RecordSkillInputTests.make(self, *args, findings_enabled=self.findings_enabled, **kwargs)
+
+    def finish(self, record):
+        reader = self.pending_reader(12)
+        reader.input_sent([reader.message()])
+        if record:
+            self.assertIs(reader.tool_set.executors['record_finding'](
+                dict(label='线索', status='not_found')).payload['ok'], True)
+        return reader.finish(self.empty_report())
+
+    def test_recorded_findings_count_unread_objects_instead_of_owing_them(self):
+        result = self.finish(record=True)
+        report = result['output_object']
+        coverage = report['material_coverage']
+        self.assertGreater(coverage['pending_count'], 0)
+        self.assertIs(coverage['question_scoped'], True)
+        self.assertEqual(report['analysis_completion'], 'completed')
+        self.assertNotIn('coverage_incomplete', [g['code'] for g in report['gaps']])
+        self.assertIn(f"病历条目：预先整理 {coverage['expected_count']} 条，本次按问题读取 "
+                      f"{coverage['delivered_count']} 条，其余未读取。", result['output'])
+
+    def test_without_findings_unread_objects_stay_incomplete(self):
+        report = self.finish(record=False)['output_object']
+        self.assertIs(report['material_coverage']['question_scoped'], False)
+        self.assertNotEqual(report['analysis_completion'], 'completed')
+        self.assertIn('coverage_incomplete', [g['code'] for g in report['gaps']])
+
+    def test_findings_disabled_keeps_delivery_rule(self):
+        self.findings_enabled = False
+        result = self.finish(record=False)
+        self.assertIs(result['output_object']['material_coverage']['question_scoped'], False)
+        self.assertIn('coverage_incomplete', [g['code'] for g in result['output_object']['gaps']])
+        self.assertNotIn('病历条目：', result['output'])
