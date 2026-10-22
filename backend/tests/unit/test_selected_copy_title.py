@@ -13,7 +13,7 @@ def document(identity, title):
     return dict(source_document_id=identity, document_id=identity, document_title=title,
                 context_type='document_source_qa', source_owner_type='library_document',
                 library_file_id='f-'+identity, source_file_id='f-'+identity,
-                source_file_sha256='sha256:file', parse_run_id='parse',
+                source_file_sha256='sha256:file-'+identity, parse_run_id='parse',
                 document_ir_hash='sha256:ir', retrieval_projection_id='projection')
 
 

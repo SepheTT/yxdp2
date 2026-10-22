@@ -30,7 +30,8 @@ class BindingAcceptance(unittest.TestCase):
         self.conn.execute(f'SET search_path TO {self.schema}')
         self.addCleanup(self.drop_schema)
         self.conn.execute('CREATE TABLE skills(skill_id text PRIMARY KEY)')
-        self.conn.execute('CREATE TABLE kb_documents(doc_id text PRIMARY KEY)')
+        self.conn.execute('CREATE TABLE kb_documents(doc_id text PRIMARY KEY, source_file_id text)')
+        self.conn.execute('CREATE TABLE files(file_id text PRIMARY KEY, lifecycle_status text)')
         self.conn.execute('''CREATE TABLE skill_kb_bindings(
             binding_id text PRIMARY KEY, skill_id text, doc_id text, binding_scope text,
             enabled boolean, priority integer, binding_role text, created_at text,
