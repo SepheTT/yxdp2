@@ -1084,9 +1084,15 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
         }
         if (hostFinalization === undefined) {
           const terminalReason = String(toolReceipt.result.terminal_reason ?? "");
+          const preflight = toolReceipt.result.completion_preflight;
+          const sandboxDelivery = typeof preflight === "object" && preflight !== null
+            && !Array.isArray(preflight) && "delivery_basis" in preflight
+            && preflight.delivery_basis === "sandbox_file_calculation";
           const candidate = terminalReason === "default_agent_kb_v2"
             ? ""
-            : String(toolReceipt.result.output ?? "").trim();
+            : sandboxDelivery
+              ? String(toolReceipt.result.output ?? "")
+              : String(toolReceipt.result.output ?? "").trim();
           hostFinalization = await this.hostFinalizer.finalizeAssistant(identity, candidate);
         }
         finalAssistantEntryId = await this.ensureHostFinalAssistant(hostFinalization);

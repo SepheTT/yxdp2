@@ -138,6 +138,11 @@ PREVIOUS_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = (
 )
 COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = "default-agent-composable-completion-preflight/v4"
 COMPOSABLE_COMPLETION_TERMINAL_REASON = "default_agent_composable_completion_preflight_v1"
+SANDBOX_FILE_CALCULATION_DELIVERY_BASIS = "sandbox_file_calculation"
+SANDBOX_FILE_CALCULATION_NOTICE = (
+    "\n\n以上统计由对上传文件运行代码得出，执行记录见“执行过程”。"
+    "资料库中未找到可引用原文，文中解释和建议未经资料核对，请人工核对。"
+)
 COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON = (
     "default_agent_composable_evidence_unavailable_v1"
 )
@@ -268,6 +273,28 @@ def sandbox_execution_results(frozen: dict[str, Any], tool_rows: list[dict[str, 
             "input_files": inputs, **{key: result[key] for key in
                 ("command", "stdout", "stderr", "stdout_truncated", "stdout_offload_path") if key in result}})
     return results
+
+
+def sandbox_file_calculation_receipts(
+    frozen: dict[str, Any], tool_rows: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    """Project execution IDs only; fixed sources and existing publications stay unchanged."""
+    from app.services.document_composable_chat_service import BINDING_KEY
+
+    context = (frozen.get("composable_qfo_contract") or {}).get("document_context") or {}
+    if BINDING_KEY in context or any(
+        row.get("tool_name") == CONTROLLED_TOOL_NAME
+        and (
+            ((row.get("result_json") or {}).get("publication_result") or {})
+            .get("publication", {}).get("status") == STATUS_PUBLISHED
+        )
+        for row in tool_rows
+    ):
+        return []
+    return [
+        {"invocation_id": result["invocation_id"], "receipt_id": result["receipt_id"]}
+        for result in sandbox_execution_results(frozen, tool_rows)
+    ]
 
 
 def composable_completion_preflight_context(
@@ -532,13 +559,35 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
             "terminal_reason": COMPOSABLE_COMPLETION_TERMINAL_REASON,
             "output": str(persisted_state.get("candidate_text") or ""),
         }
-    completed_qfo = _completed_composable_qfo_status(conn, invocation, policy)
+    tool_rows = _composable_completion_tool_rows(conn, invocation)
+    completed_qfo = _completed_composable_qfo_status(
+        conn, invocation, policy, rows_override=tool_rows,
+    )
     if requirement == "publication_only" and completed_qfo != "published":
         raise AgentControlledExcerptToolError(
             "agent_composable_completion_publication_only_without_publication",
             status_code=409,
         )
     if completed_qfo is not None:
+        if completed_qfo == "unpublished" and BINDING_KEY not in _context:
+            execution_receipts = sandbox_file_calculation_receipts(frozen, tool_rows)
+            if execution_receipts:
+                delivery = {
+                    "delivery_basis": SANDBOX_FILE_CALCULATION_DELIVERY_BASIS,
+                    "execution_receipts": execution_receipts,
+                }
+                state.update(delivery)
+                return {
+                    **result,
+                    "status": "sandbox_file_calculation_approved",
+                    "completion_preflight": {**result["completion_preflight"], **delivery},
+                    "_host_state_hash": canonical_sha256(state),
+                    "control": "terminate",
+                    "terminal": True,
+                    "terminal_reason": COMPOSABLE_COMPLETION_TERMINAL_REASON,
+                    "output": str(persisted_state.get("candidate_text") or "")
+                    + SANDBOX_FILE_CALCULATION_NOTICE,
+                }
         # The evidence subtask already reached an authoritative local result.
         # A later parent candidate may still contain an unsupported statement,
         # but reopening the same evidence task solely because the semantic
@@ -572,32 +621,40 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
     }
 
 
+def _composable_completion_tool_rows(conn: Any, invocation: dict[str, Any]) -> list[dict[str, Any]]:
+    if conn.__class__ is object:
+        return list(invocation.get("_test_prior_tool_rows") or [])
+    from app.services.agent_tool_causal_order_service import (
+        AgentToolCausalOrderError,
+        causally_ordered_tool_rows,
+    )
+    try:
+        return causally_ordered_tool_rows(
+            conn,
+            run_id=str(invocation["run_id"]),
+            attempt_id=str(invocation["attempt_id"]),
+            exclude_invocation_id=str(invocation["invocation_id"]) or None,
+        )
+    except AgentToolCausalOrderError as exc:
+        raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
+
+
 def _completed_composable_qfo_status(
     conn: Any,
     invocation: dict[str, Any],
     policy: dict[str, Any],
+    *,
+    rows_override: list[dict[str, Any]] | None = None,
 ) -> str | None:
     """Return the latest committed local evidence result in this attempt."""
-
-    if conn.__class__ is object:
-        rows = list(invocation.get("_test_prior_tool_rows") or [])
-    else:
-        from app.services.agent_tool_causal_order_service import (
-            AgentToolCausalOrderError,
-            causally_ordered_tool_rows,
-        )
-        try:
-            rows = causally_ordered_tool_rows(
-                conn,
-                run_id=str(invocation["run_id"]),
-                attempt_id=str(invocation["attempt_id"]),
-                tool_name=CONTROLLED_TOOL_NAME,
-                exclude_invocation_id=str(invocation["invocation_id"]) or None,
-            )
-        except AgentToolCausalOrderError as exc:
-            raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
+    rows = (
+        rows_override if rows_override is not None
+        else _composable_completion_tool_rows(conn, invocation)
+    )
     reused_hash: str | None = None
     for row in reversed(rows):
+        if row.get("tool_name") not in {None, CONTROLLED_TOOL_NAME}:
+            continue
         result = row.get("result_json")
         if _is_failed_local_task(row, invocation, policy):
             state = result.get("_host_state")
