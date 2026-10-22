@@ -3,6 +3,7 @@
 import React from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { remarkPlainLatex } from "@/lib/plain-latex";
 import { CodeArtifact } from "./CodeArtifact";
 import type { ArtifactPanelData } from "./ArtifactPanel";
 import { sourceCitationPlugin } from "./SourceQaSources";
@@ -30,7 +31,7 @@ export function MarkdownRenderer({
     <div className={className}>
       <ReactMarkdown
         // Single tildes are literal range separators; only ~~text~~ is deletion.
-        remarkPlugins={[[remarkGfm, { singleTilde: false }], ...(citationIds && onCitationClick ? [sourceCitationPlugin(new Set(citationIds))] : [])]}
+        remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkPlainLatex, ...(citationIds && onCitationClick ? [sourceCitationPlugin(new Set(citationIds))] : [])]}
         components={{
           button: ({ node, children }) => {
             const id = node?.properties?.["data-source-id"] || node?.properties?.dataSourceId;

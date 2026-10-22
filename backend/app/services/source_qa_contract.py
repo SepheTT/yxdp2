@@ -18,12 +18,22 @@ OPERATION_NOTICE_POLICY = "source-qa-text-operations/v1"
 CPU_PROBE_REUSE_POLICY = "source-qa-cpu-probe-reuse/v1"
 PARENT_SIBLING_POLICY = "source-qa-parent-siblings/v1"
 PARENT_SIBLING_POLICY_V2 = "source-qa-parent-siblings/v2"
+# v3: same-parent siblings of a delivered anchor are charged bytes only; they
+# never spend one of the turn's three reading actions.
+PARENT_SIBLING_POLICY_V3 = "source-qa-parent-siblings/v3"
+PARENT_SIBLING_POLICIES = {PARENT_SIBLING_POLICY, PARENT_SIBLING_POLICY_V2, PARENT_SIBLING_POLICY_V3}
 LEGACY_ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v1"
 ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v2"
 ANSWER_FIDELITY_POLICIES = {LEGACY_ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICY}
 CAPTION_NAVIGATION_POLICY = "source-qa-caption-navigation/v1"
 RECOGNITION_POLICY = "source-qa-program-recognition/v1"
 CITATION_FORMAT_POLICY = "source-qa-citation-ranges/v1"
+# v2 also expands one bracket listing several sources, e.g. [S2, S4] -> [S2][S4].
+CITATION_FORMAT_POLICY_V2 = "source-qa-citation-ranges/v2"
+CITATION_FORMAT_POLICIES = {CITATION_FORMAT_POLICY, CITATION_FORMAT_POLICY_V2}
+# The model sees each delivered unit's section path (organization only, never
+# citable) and units of one section next to each other in reading order.
+SECTION_CONTEXT_POLICY = "source-qa-section-context/v1"
 from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY
 
 LEGACY_SUPPLEMENT_INPUT_POLICY = "source-qa-supplement-input-capacity/v1"
@@ -89,9 +99,10 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "max_read_bytes": MAX_BYTES, "max_input_bytes": 96000, "deadline_seconds": DEADLINE_SECONDS,
         "semantic_review": "not_performed", "self_contained_policy": SELF_CONTAINED_POLICY, "operation_notice_policy": OPERATION_NOTICE_POLICY,
         "retrieval_policy": RETRIEVAL_POLICY, "evidence_policy": EVIDENCE_POLICY,
-        "parent_sibling_policy": PARENT_SIBLING_POLICY_V2,
+        "parent_sibling_policy": PARENT_SIBLING_POLICY_V3,
         "answer_fidelity_policy": ANSWER_FIDELITY_POLICY, "recognition_policy": RECOGNITION_POLICY,
-        "citation_format_policy": CITATION_FORMAT_POLICY,
+        "citation_format_policy": CITATION_FORMAT_POLICY_V2,
+        "section_context_policy": SECTION_CONTEXT_POLICY,
         "supplement_input_policy": SUPPLEMENT_INPUT_POLICY,
         "model_view_policy": MODEL_VIEW_POLICY,
         "caption_navigation_policy": CAPTION_NAVIGATION_POLICY,
@@ -121,11 +132,14 @@ def validate_frozen(value: dict) -> None:
             or (value.get("caption_navigation_policy") and
                 (value.get("version") != VERSION or value.get("retrieval_policy") != RETRIEVAL_POLICY))):
         raise ValueError("source_qa_caption_navigation_policy_invalid")
-    if value.get("citation_format_policy") not in {None, CITATION_FORMAT_POLICY}:
+    if value.get("citation_format_policy") not in {None, *CITATION_FORMAT_POLICIES}:
         raise ValueError("source_qa_citation_format_policy_invalid")
+    if (value.get("section_context_policy") not in {None, SECTION_CONTEXT_POLICY}
+            or (value.get("section_context_policy") and value.get("version") != VERSION)):
+        raise ValueError("source_qa_section_context_policy_invalid")
     if value.get("recognition_policy") not in {None, RECOGNITION_POLICY}:
         raise ValueError("source_qa_recognition_policy_invalid")
-    if value.get("parent_sibling_policy") not in {None, PARENT_SIBLING_POLICY, PARENT_SIBLING_POLICY_V2} or (value.get("parent_sibling_policy") and (value.get("version") != VERSION or value.get("retrieval_policy") not in RETRIEVAL_POLICIES)):
+    if value.get("parent_sibling_policy") not in {None, *PARENT_SIBLING_POLICIES} or (value.get("parent_sibling_policy") and (value.get("version") != VERSION or value.get("retrieval_policy") not in RETRIEVAL_POLICIES)):
         raise ValueError("source_qa_parent_sibling_policy_invalid")
     if value.get("answer_fidelity_policy") not in {None, *ANSWER_FIDELITY_POLICIES} or (value.get("answer_fidelity_policy") and value.get("version") != VERSION):
         raise ValueError("source_qa_answer_fidelity_policy_invalid")
@@ -141,6 +155,7 @@ def validate_frozen(value: dict) -> None:
 
 def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
                  normalize_citation_ranges: bool = False,
+                 normalize_citation_lists: bool = False,
                  allow_self_contained: bool = False) -> dict:
     from app.services.document_source_json_review_service import json_review_body, _unique_object
     if not transport_complete:
@@ -193,6 +208,15 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
             normalizations.append({"original": match.group(), "replacement": replacement})
             return replacement
         body = re.sub(r"\[S([1-9][0-9]*)\s*[-–—]\s*S([1-9][0-9]*)\]", expand, body)
+        if normalize_citation_lists:
+            def split_list(match):
+                parts = re.split(r"\s*[,，、;；]\s*", match.group(1))
+                replacement = "".join(re.sub(r"\[S([1-9][0-9]*)\s*[-–—]\s*S([1-9][0-9]*)\]", expand, "[" + part + "]")
+                                      for part in parts)
+                normalizations.append({"original": match.group(), "replacement": replacement})
+                return replacement
+            body = re.sub(r"\[(S[1-9][0-9]*(?:\s*[-–—]\s*S[1-9][0-9]*)?"
+                          r"(?:\s*[,，、;；]\s*S[1-9][0-9]*(?:\s*[-–—]\s*S[1-9][0-9]*)?)+)\]", split_list, body)
         def page_citation(match):
             ref, page = match.groups()
             source = sources.get(ref)
@@ -301,7 +325,8 @@ SYSTEM += "\n明确单表的原值相等筛选/枚举可返回{\"kind\":\"table\
 
 
 def generation_system(version, operation_notice_policy=None, evidence_policy=None,
-                      answer_fidelity_policy=None, recognition_policy=None, self_contained_policy=None):
+                      answer_fidelity_policy=None, recognition_policy=None, self_contained_policy=None,
+                      section_context_policy=None):
     if answer_fidelity_policy not in {None, *ANSWER_FIDELITY_POLICIES}:
         raise ValueError("source_qa_frozen_mismatch")
     if evidence_policy not in {None, *SUPPORTED_EVIDENCE_POLICIES}:
@@ -331,6 +356,8 @@ def generation_system(version, operation_notice_policy=None, evidence_policy=Non
     if recognition_policy == RECOGNITION_POLICY:
         from app.services.document_evidence_status_service import POLICY
         system += "\n" + POLICY
+    if section_context_policy == SECTION_CONTEXT_POLICY:
+        system += "\n来源的section是该条原文在资料中所属的标题或项目（如说明书【药代动力学】），同一section的相邻条目属于同一项内容；标题条目下的正文即该项内容。section只用于判断归属，不是可引用的原文。"
     return system
 
 

@@ -14,7 +14,8 @@ import uuid
 
 from app.core.database import get_conn, fetch_one, fetch_all, execute
 from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY,
-    PARENT_SIBLING_POLICY_V2, ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICIES,
+    PARENT_SIBLING_POLICY_V2, PARENT_SIBLING_POLICY_V3, PARENT_SIBLING_POLICIES, SECTION_CONTEXT_POLICY,
+    ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICIES,
     CAPTION_NAVIGATION_POLICY, SUPPORTED_EVIDENCE_POLICIES, FIGURE_TEXT_POLICY,
     SUPPLEMENT_INPUT_POLICY, SUPPLEMENT_INPUT_POLICIES,
     generation_system, digest, object_value, freeze, validate_frozen, parse_answer,
@@ -401,7 +402,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             units.extend(table_units)
             reads.extend(table_states)
             progress(label="表格范围读取结果", detail=("仍有未完整读取的结构范围；不代表完整结果。" if any(t.get("complete") is False for t in table_states) else "已记录本次表格读取范围。") + source_summary(table_units), elapsed_ms=(time.monotonic()-read_started)*1000)
-        if frozen.get("parent_sibling_policy") in {PARENT_SIBLING_POLICY, PARENT_SIBLING_POLICY_V2}:
+        if frozen.get("parent_sibling_policy") in PARENT_SIBLING_POLICIES:
             # Only delivered, finally admitted paragraph anchors can authorize
             # a sibling Open. Pre-rank navigation parents never become evidence.
             delivered = {(u.get("doc_id"), u.get("chunk_id")): u for u in units}
@@ -414,10 +415,12 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
                 policy = ({"max_delivered_per_parent": 6, "max_bytes_per_parent": 6000,
                            "reserve_actions": 1, "reserve_bytes": 4096,
                            "skip_invalid_parents": True}
-                          if frozen.get("parent_sibling_policy") == PARENT_SIBLING_POLICY_V2 else {})
+                          if frozen.get("parent_sibling_policy") in {PARENT_SIBLING_POLICY_V2, PARENT_SIBLING_POLICY_V3} else {})
                 if frozen.get("retrieval_policy") == RETRIEVAL_POLICY:
                     # The outer phase ceiling already reserves the supplement.
                     policy.update(reserve_actions=0, reserve_bytes=0)
+                if frozen.get("parent_sibling_policy") == PARENT_SIBLING_POLICY_V3:
+                    policy.update(reserve_actions=0, charge_actions=False)
                 siblings = read_bound_parent_siblings(conn, context=doc,
                     authorization_context=auth, seeds=seeds, budget=budget,
                     check_execution=check_execution, previously_read=[*previously_read, *units],
@@ -461,11 +464,11 @@ def admit_units(frozen, sources, units):
         sources["S" + str(len(sources)+1)] = unit
 
 
-def model_sources(sources, version=LEGACY_VERSION):
+def model_sources(sources, version=LEGACY_VERSION, *, section_context=False):
     if any(u.get('source_type') == 'label_package' for u in sources.values()):
         from app.services.label_qa_source_service import public_metadata
         ordinary = {k: u for k, u in sources.items() if u.get('source_type') != 'label_package'}
-        values = {v['citation']: v for v in model_sources(ordinary, version)} if ordinary else {}
+        values = {v['citation']: v for v in model_sources(ordinary, version, section_context=section_context)} if ordinary else {}
         return [values[key] if key in values else {
             'citation': key, 'unit_ref': unit['candidate_id'], 'document_title': unit['doc_title'],
             'page_no': None, 'locator': unit['paragraph_id'], 'text': unit['text'],
@@ -525,7 +528,28 @@ def model_sources(sources, version=LEGACY_VERSION):
     if seen != set(identities):
         raise ValueError("source_qa_projection_identity_mismatch")
     by_ref = {v["unit_ref"]: v for v in values}
-    return [by_ref[u["candidate_id"]] for u in sources.values()]
+    ordered = [by_ref[u["candidate_id"]] for u in sources.values()]
+    return with_section_context(ordered, list(sources.values())) if section_context else ordered
+
+
+def with_section_context(visible, authorities):
+    """Name each unit's section and keep a section's units together in reading order.
+
+    Retrieval rank scatters a heading and the line under it (【药代动力学】 and
+    "本品未进行该项试验……"); the path is organization only, never citable.
+    """
+    groups: dict[tuple, list] = {}
+    for unit, authority in zip(visible, authorities):
+        path = (authority.get("source_identity") or {}).get("section_path_json") or []
+        if isinstance(path, list) and path and all(isinstance(p, str) for p in path):
+            unit["section"] = " > ".join(path)
+        key = (authority.get("doc_id"), authority.get("semantic_parent_id") or unit.get("citation"))
+        groups.setdefault(key, []).append((authority.get("child_order_in_parent"), unit))
+    ordered = []
+    for members in groups.values():
+        ordered.extend(unit for _, unit in sorted(
+            members, key=lambda m: m[0] if isinstance(m[0], int) and not isinstance(m[0], bool) else float("inf")))
+    return ordered
 
 
 def compact_model_payload(frozen, payload, system):
@@ -542,7 +566,8 @@ def compact_model_payload(frozen, payload, system):
 
 def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answerability=None):
     payload = {"question": frozen["question"], "history_for_understanding_only": frozen["history"],
-        "sources": model_sources(sources, frozen["version"]), "can_lookup": can_lookup,
+        "sources": model_sources(sources, frozen["version"],
+            section_context=frozen.get("section_context_policy") == SECTION_CONTEXT_POLICY), "can_lookup": can_lookup,
         "scope": "本次已读资料；未证明全文穷尽",
         "reading_scope": [{"reads": t.get("reads", [])} for t in traces
             if not (frozen.get("supplement_input_policy") == SUPPLEMENT_INPUT_POLICY
@@ -555,7 +580,8 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
         from app.services.patient_record_sourceqa_facts import model_materials
         payload['record_materials'] = model_materials(sources, question=frozen['question'], navigation=navigation)
     system = generation_system(frozen["version"], frozen.get("operation_notice_policy"),
-        frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"), frozen.get("self_contained_policy"))
+        frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"), frozen.get("self_contained_policy"),
+        frozen.get("section_context_policy"))
     payload = compact_model_payload(frozen, payload, system)
     messages = [{"role": "system", "content": system},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
@@ -782,9 +808,10 @@ def name_citation_outcome(answer, frozen, sources, *, can_correct):
 def parse_with_name_fallback(raw, sources, frozen, fallback):
     """A malformed name-only correction cannot erase a previously valid answer."""
     try:
-        from app.services.source_qa_contract import CITATION_FORMAT_POLICY, SELF_CONTAINED_POLICY
+        from app.services.source_qa_contract import CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, SELF_CONTAINED_POLICY
         answer = parse_answer(raw, sources, transport_complete=True,
-            normalize_citation_ranges=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY,
+            normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
+            normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
             allow_self_contained=frozen.get("self_contained_policy") == SELF_CONTAINED_POLICY)
     except ValueError:
         if fallback is None:

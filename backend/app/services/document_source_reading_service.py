@@ -1078,8 +1078,13 @@ def read_bound_parent_siblings(
     reserve_actions: int = 0,
     reserve_bytes: int = 0,
     skip_invalid_parents: bool = False,
+    charge_actions: bool = True,
 ) -> dict[str, Any]:
     """Open actual siblings of delivered paragraph anchors, in anchor rank order.
+
+    ``charge_actions=False`` bounds sibling Opens by bytes and per-parent caps
+    only, so a delivered anchor's own section is not cut off once the turn's
+    query actions are spent.
 
     Parent-navigation text is never an input here. Enumeration supplies only
     identities; each deliverable child must pass the normal canonical Open and
@@ -1164,7 +1169,8 @@ def read_bound_parent_siblings(
                 unread.extend({"parent_id": parent, "chunk_id": m["kb_chunk_id"],
                                "reason": "parent_sibling_byte_limit"} for m in pending[offset:])
                 break
-            if budget.action_count >= budget.max_actions - reserve_actions or budget.remaining_bytes <= reserve_bytes:
+            if ((charge_actions and budget.action_count >= budget.max_actions - reserve_actions)
+                    or budget.remaining_bytes <= reserve_bytes):
                 unread.extend({"parent_id": parent, "chunk_id": m["kb_chunk_id"],
                                "reason": "reading_budget_reserved_for_lookup" if reserve_actions or reserve_bytes else "reading_budget_exhausted"} for m in pending[offset:])
                 break
@@ -1173,7 +1179,8 @@ def read_bound_parent_siblings(
             batch = pending[offset:offset + take]
             offset += len(batch)
             check_execution()
-            budget.begin()
+            if charge_actions:
+                budget.begin()
             per_call_remaining = min(MAX_OPEN_BYTES, budget.remaining_bytes - reserve_bytes,
                                      (max_bytes_per_parent - parent_bytes)
                                      if max_bytes_per_parent is not None else MAX_OPEN_BYTES)
