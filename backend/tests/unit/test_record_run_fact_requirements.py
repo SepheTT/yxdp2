@@ -83,13 +83,31 @@ class FactRequirements(unittest.TestCase):
                 self.assertEqual(caught.exception.detail['code'],contexts.FACTS_NOT_READY)
                 write.assert_not_called()
 
-    def test_published_generation_keeps_default_binding_and_avoids_requirement_lookup(self):
+    def test_published_generation_keeps_default_binding(self):
         write=self.bind_stack({},generation=dict(generation_id='generation',structure_id='structure'))
-        with patch.object(contexts,'facts_required',side_effect=AssertionError('ready run needs no fallback')):
-            context=contexts.bind_run(None,'run','encounter','version')
+        context=contexts.bind_run(None,'run','encounter','version')
         self.assertEqual(context['generation_id'],'generation')
         self.assertEqual(context['structure_id'],'structure')
         write.assert_called_once()
+
+    def test_original_only_plan_is_bound_without_a_published_generation(self):
+        write=self.bind_stack(snapshot(),generation=dict(generation_id='generation',structure_id='structure'))
+        context=contexts.bind_run(None,'run','encounter','version')
+        self.assertIsNone(context['generation_id'])
+        self.assertEqual(context['structure_id'],'structure')
+        write.assert_called_once()
+
+    def test_original_only_plan_withholds_classification_tools(self):
+        from app.services.material_blocks.skill_input import READ_TOOLS, read_tools
+        from app.services.material_blocks.registry import FACT_TOOLS
+        def version(block='record.original_pages', contract='skill_loop_v1', ledger='not_applicable'):
+            plan=snapshot(block,contract)['_material_plan_snapshot']['plan']
+            return {'skill_config_json':{'record_reading_contract':contract,'material_plan':{**plan,'ledger_mode':ledger}}}
+        self.assertEqual(read_tools(version()),READ_TOOLS-FACT_TOOLS)
+        for fact_reader in (version('record.basics'),version(ledger='medication_entries'),version(contract='bound_document_v1'),
+                            version('record.future'),{'skill_config_json':{'record_reading_contract':'skill_loop_v1'}}):
+            with self.subTest(plan=fact_reader):
+                self.assertEqual(read_tools(fact_reader),READ_TOOLS)
 
     def test_original_only_still_rejects_incomplete_or_inconsistent_directory(self):
         for directory in (

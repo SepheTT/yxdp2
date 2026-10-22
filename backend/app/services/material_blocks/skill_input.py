@@ -106,6 +106,18 @@ def default_plan():
         declaration('labs', 'record.key_labs')])
 
 
+def read_tools(version):
+    """Classification tools only for plans that read facts; same rule as the run's facts gate."""
+    from app.services.material_blocks.registry import FACT_TOOLS, plan_needs_facts
+    settings = config(version)
+    try:
+        needs = settings.get('record_reading_contract') != CONTRACT or plan_needs_facts(
+            settings.get('material_plan') or default_plan())
+    except (KeyError, TypeError, AttributeError):
+        needs = True
+    return READ_TOOLS if needs else READ_TOOLS - FACT_TOOLS
+
+
 def skill_report_prompt(context, *, facts_first=True, ledger=True, findings_enabled=False):
     from app.services.patient_record_result_contract import report_prompt
     if not facts_first:
