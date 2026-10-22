@@ -17,6 +17,9 @@ from app.services.document_ir_repository_service import parse_run_dir
 from app.services import patient_record_job_process as jobs
 
 LEASE_SECONDS=parsing.LEASE_SECONDS
+# One job keeps stepping instead of waiting a dispatch tick per step; the budget bounds how long
+# it holds the shared single-slot record queue (OCR batches wait behind it).
+STEP_BUDGET_SECONDS=120
 
 
 def manifest(conn,run):
@@ -224,6 +227,7 @@ def publish(job,state,artifact):
 
 
 def process_step(sid):
+    """Run one checkpointed step; True when the task is left pending with more work."""
     job=claim(sid)
     if not job: return
     try:
@@ -251,7 +255,7 @@ def process_step(sid):
         if 'jobs' not in state or state.get('ruleset')!=structure.RULESET:
             state=structure.initial_state(snapshot['units'],snapshot['roles'])
         state=structure.advance(state,snapshot['units'],job['version_id'],policy,call_model)
-        publish(job,state,artifact)
+        return publish(job,state,artifact) and not state.get('complete')
     except Exception as exc:
         # Do not persist provider exceptions or patient text; only known local codes.
         allowed={'MODEL_MOCK_REJECTED','MODEL_FALLBACK_REJECTED','MODEL_NOT_AUTHORIZED',
@@ -269,6 +273,11 @@ def process_step(sid):
             conn.commit()
             from app.services.patient_record_sourceqa_jobs import schedule_terminal
             schedule_terminal(conn,job['version_id'])
+
+
+def process_steps(sid,budget=STEP_BUDGET_SECONDS):
+    deadline=time.monotonic()+budget
+    while process_step(sid) and time.monotonic()<deadline: pass
 
 
 def retry_structure(conn,sid):
@@ -331,7 +340,7 @@ def document_content(conn,version,run,document_id):
 
 
 async def run_structure(ctx,sid):
-    await jobs.run_child(process_step,(sid,),seconds=ctx.get('record_job_seconds',parsing.JOB_SECONDS))
+    await jobs.run_child(process_steps,(sid,),seconds=ctx.get('record_job_seconds',parsing.JOB_SECONDS))
 
 
 async def dispatch(ctx):
