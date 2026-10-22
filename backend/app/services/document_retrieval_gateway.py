@@ -1701,8 +1701,10 @@ def _trusted_structural_ref(hit: dict[str, Any]) -> dict[str, Any]:
             "paired_structure_kind": paired_kind,
             "paired_structure_hash": paired_hash,
             "linearization_hash": raw.get("linearization_hash"),
+            # Only continuation-v2 rows render from the continuation view; older
+            # references keep their stored shape so revalidation still matches.
             **({"serialized_evidence_kind": raw["serialized_evidence_kind"]}
-               if isinstance(raw.get("serialized_evidence_kind"), str) else {}),
+               if raw.get("serialized_evidence_kind") == "table_row/continuation-v2" else {}),
         }
     if unit_kind not in {"figure_node", "figure_edge"}:
         return {}

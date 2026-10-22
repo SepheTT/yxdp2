@@ -6,7 +6,8 @@ from unittest.mock import patch
 from app.services import document_table_result_service as tables
 from app.services.document_source_reading_service import ReadingBudget
 from app.services.source_qa_contract import TABLE_GROUP_POLICY, LEGACY_VERSION, digest, freeze, validate_frozen
-from app.services.source_qa_service import in_table_order
+from app.services.document_retrieval_gateway import _trusted_structural_ref
+from app.services.source_qa_service import in_table_order, with_section_context
 
 EXACT = SimpleNamespace(doc_id="d", active_parse_run_id="p", active_projection_id="v", retrieval_tier="t")
 SCOPE = {"doc_id": "d", "active_parse_run_id": "p", "active_projection_id": "v", "retrieval_tier": "t"}
@@ -36,7 +37,7 @@ def unit(chunk_id):
             "text": "x" * 10, "structural_ref": {"table_id": chunk_id.split("-")[0]}, "exact_evidence_scope": SCOPE}
 
 
-def run(seed, budget, *, max_rows=tables.TABLE_GROUP_MAX_ROWS, previously_read=()):
+def run(seed, budget, *, max_rows=tables.TABLE_GROUP_MAX_ROWS, previously_read=(), fail_on_batch=None):
     ir, projection = ir_and_projection()
     opened_batches = []
 
@@ -46,6 +47,9 @@ def run(seed, budget, *, max_rows=tables.TABLE_GROUP_MAX_ROWS, previously_read=(
         opened_batches.append(ids)
         for _ in ids:
             budget.consume(10, per_call_remaining=10)
+        if fail_on_batch == len(opened_batches):
+            # The batch was read, then a unit failed its identity check.
+            raise tables.DocumentSourceReadingError("open_source_unit_missing")
         return {"complete_units": [unit(i) for i in ids]}
 
     with patch.object(tables, "_resolve_bound_canonical_scope", return_value=(SimpleNamespace(authorization_scope_hash="a"), EXACT)), \
@@ -83,6 +87,33 @@ class TableGroupTests(unittest.TestCase):
         units, state, _ = run(unit("t2-r1"), budget)
         self.assertFalse(state["complete"])
         self.assertLessEqual(budget.consumed_bytes, 25)
+
+    def test_bytes_read_before_a_failure_stay_charged(self):
+        budget = ReadingBudget(max_total_bytes=1000, max_actions=3)
+        with self.assertRaises(tables.DocumentSourceReadingError):
+            run(unit("t2-r1"), budget, fail_on_batch=1)
+        self.assertEqual(budget.consumed_bytes, 40)
+        self.assertEqual(budget.action_count, 0)
+
+    def test_model_view_keeps_a_table_block_together(self):
+        visible = [{"citation": c} for c in ("S1", "S2", "S3", "S4")]
+        authorities = [{"doc_id": "d", "source_type": "table_row", "semantic_parent_id": "p"},
+                       {"doc_id": "d", "source_type": "paragraph", "semantic_parent_id": "p", "child_order_in_parent": 1},
+                       {"doc_id": "d", "source_type": "table_row", "semantic_parent_id": "p"},
+                       {"doc_id": "d", "source_type": "paragraph", "semantic_parent_id": "q"}]
+        self.assertEqual([u["citation"] for u in with_section_context(
+            [dict(v) for v in visible], authorities, table_rows_in_order=True)], ["S1", "S2", "S3", "S4"])
+
+    def test_only_continuation_v2_references_carry_their_kind(self):
+        def hit(kind):
+            return {"page_no": 1, "paragraph_id": "table:t:row:r:1",
+                    "source_ref": {"unit_kind": "table_row", "table_id": "t", "row_id": "r", "cell_ids": ["c"],
+                                   "page_no": 1, "paired_structure_kind": "html",
+                                   "paired_structure_hash": "sha256:" + "0" * 64, "serialized_evidence_kind": kind}}
+        self.assertNotIn("serialized_evidence_kind", _trusted_structural_ref(hit("table_row/continuation-v1")))
+        self.assertNotIn("serialized_evidence_kind", _trusted_structural_ref(hit("table_row/v1")))
+        self.assertEqual(_trusted_structural_ref(hit("table_row/continuation-v2"))["serialized_evidence_kind"],
+                         "table_row/continuation-v2")
 
     def test_seed_from_other_version_fails_closed(self):
         seed = {**unit("t2-r1"), "exact_evidence_scope": {**SCOPE, "active_projection_id": "old"}}

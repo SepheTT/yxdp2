@@ -153,7 +153,7 @@ class TableContinuationProjectionTests(unittest.TestCase):
         self.assertFalse(v1_view["tables"][1].get("_continuation_source_table_id"))
 
     def test_next_region_requires_later_region_and_nothing_between(self):
-        for change in ("same_region", "block_between", "no_region"):
+        for change in ("same_region", "block_between", "no_region", "region_continues"):
             with self.subTest(change=change):
                 ir = fixture()
                 ir["tables"][0].update(region_ordinal=0, page_order_index=29)
@@ -162,8 +162,12 @@ class TableContinuationProjectionTests(unittest.TestCase):
                     ir["tables"][1]["region_ordinal"] = 0
                 elif change == "block_between":
                     ir["blocks"] = [{"block_id": "b1", "page_no": 3, "page_order_index": 30, "text": "表 4 其他"}]
-                else:
+                elif change == "no_region":
                     ir["tables"][0].pop("region_ordinal")
+                else:
+                    # The left column goes on after the first table: two side-by-side tables.
+                    ir["blocks"] = [{"block_id": "b1", "page_no": 3, "page_order_index": 40,
+                                     "region_ordinal": 0, "text": "左栏正文"}]
                 self.assertNotIn("（续）", rows_v2(ir)[0]["text"])
 
     def test_existing_header_flag_blocks_unlabelled_inference(self):

@@ -243,7 +243,8 @@ def resolve_table_continuations(
                 first_on_page.setdefault((scope(table), p), str(table.get("table_id") or ""))
 
     def next_region_first(table: dict[str, Any], previous: dict[str, Any]) -> bool:
-        """Same page, a later reading region, and no block read in between."""
+        """A column break: the earlier table closes its reading region, the later one
+        opens a later region on the same page, and nothing is read in between."""
         if policy == TABLE_CONTINUATION_POLICY_V1:
             return False
         page_no = page(table)
@@ -252,9 +253,14 @@ def resolve_table_continuations(
         if (page_no is None or page_no != page(previous, last=True) or None in (region, prior_region, start, end)
                 or region <= prior_region or end <= start):
             return False
-        return not any(_int_or_none(b.get("page_no")) == page_no
-                       and start < (_int_or_none(b.get("page_order_index")) or -1) < end
-                       for b in document_ir.get("blocks") or [])
+        for block in document_ir.get("blocks") or []:
+            order = _int_or_none(block.get("page_order_index"))
+            if (_int_or_none(block.get("page_no")) != page_no or order is None
+                    or block.get("role_hint") in {"header", "footer", "page_number"}):
+                continue
+            if start < order < end or (order > start and _int_or_none(block.get("region_ordinal")) == prior_region):
+                return False
+        return True
 
     def repeated_header_row(table: dict[str, Any], source: dict[str, Any]) -> dict[str, Any] | None:
         """The table's first row when it repeats the source's column headers cell by cell."""

@@ -10,7 +10,8 @@ memory with the current code, so a rule change shows up before any document is r
     ... kb_structure_regression.py --cases other_cases.json
 
 In a deployed backend container, copy this file and the cases file in and run with PYTHONPATH=/app.
-Exit code 1 when a case that is not a known gap fails. Output is one JSON line per case.
+Exit code 1 when a case that is not a known gap fails, including a document missing from this
+database (a wrong database must not pass). Output is one JSON line per case.
 """
 from __future__ import annotations
 
@@ -87,7 +88,7 @@ def main(argv=None) -> int:
             else:
                 ok, reason = check(case, chunks)
             gap = case.get("known_gap")
-            failed = failed or (not ok and not gap and reason != "document_not_found")
+            failed = failed or (not ok and not gap)
             print(json.dumps({"case": case["case"], "ok": ok, "reason": reason or None,
                               **({"known_gap": gap} if gap and not ok else {})}, ensure_ascii=False))
     return 1 if failed else 0

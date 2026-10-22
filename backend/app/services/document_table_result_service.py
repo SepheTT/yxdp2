@@ -282,25 +282,28 @@ def read_table_group(conn, *, context, auth, seed, budget, binding_id, check_exe
     side = ReadingBudget(max_total_bytes=budget.remaining_bytes,
                          max_actions=(len(pending) + MAX_OPEN_UNITS - 1) // MAX_OPEN_UNITS)
     units, reason = [], None
-    for offset in range(0, len(pending), MAX_OPEN_UNITS):
-        check_execution()
-        descriptors = []
-        for c in pending[offset:offset + MAX_OPEN_UNITS]:
-            payload = _open_ref_payload(exact_scope=exact, scope_hash=resolved.authorization_scope_hash,
-                                        session_id=binding_id, row={**c, 'kb_chunk_id': c['chunk_id']})
-            descriptors.append({'open_ref': _hash_payload(payload), '_host_identity': payload})
-        try:
-            opened = open_bound_units(conn, context=context, authorization_context=auth, descriptors=descriptors,
-                selected_open_refs=[d['open_ref'] for d in descriptors], budget=side,
-                issued_authorization_session_id=binding_id, authorization_binding_id=binding_id,
-                supported_source_types={'table_row'})
-        except DocumentSourceReadingError as exc:
-            if str(exc) not in {'reading_text_budget_exhausted', 'open_complete_unit_budget_exhausted'}:
-                raise
-            reason = str(exc)
-            break
-        units.extend(opened['complete_units'])
-    budget.consumed_bytes += side.consumed_bytes
+    try:
+        for offset in range(0, len(pending), MAX_OPEN_UNITS):
+            check_execution()
+            descriptors = []
+            for c in pending[offset:offset + MAX_OPEN_UNITS]:
+                payload = _open_ref_payload(exact_scope=exact, scope_hash=resolved.authorization_scope_hash,
+                                            session_id=binding_id, row={**c, 'kb_chunk_id': c['chunk_id']})
+                descriptors.append({'open_ref': _hash_payload(payload), '_host_identity': payload})
+            try:
+                opened = open_bound_units(conn, context=context, authorization_context=auth, descriptors=descriptors,
+                    selected_open_refs=[d['open_ref'] for d in descriptors], budget=side,
+                    issued_authorization_session_id=binding_id, authorization_binding_id=binding_id,
+                    supported_source_types={'table_row'})
+            except DocumentSourceReadingError as exc:
+                if str(exc) not in {'reading_text_budget_exhausted', 'open_complete_unit_budget_exhausted'}:
+                    raise
+                reason = str(exc)
+                break
+            units.extend(opened['complete_units'])
+    finally:
+        # Bytes already read stay charged even when a later batch fails.
+        budget.consumed_bytes += side.consumed_bytes
     complete = len(units) == len(pending)
     return units, {**state, 'complete': complete, 'delivered_rows': len(units) + len(members) - len(pending),
                    'reason': None if complete else (reason or 'reading_capacity_exhausted')}
