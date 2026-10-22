@@ -42,7 +42,7 @@ from app.services.library_access_service import (
 from app.services.document_ingest_contract import unicode_tokenizer_v1
 from app.services.document_find_text import LAYOUT_WHITESPACE, layout_find_key
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir_view
-from app.services.document_retrieval_projection_service import build_table_row_context
+from app.services.document_retrieval_projection_service import build_table_row_context, table_row_context_view
 from app.services.agent_runtime_contracts import canonical_sha256
 from app.services.document_structure_contract import graph_qa_eligible, FIGURE_TEXT_KIND, FIGURE_TEXT_POLICY, figure_text_from_ref
 from app.retrieval.query_priority_terms import (
@@ -1701,6 +1701,8 @@ def _trusted_structural_ref(hit: dict[str, Any]) -> dict[str, Any]:
             "paired_structure_kind": paired_kind,
             "paired_structure_hash": paired_hash,
             "linearization_hash": raw.get("linearization_hash"),
+            **({"serialized_evidence_kind": raw["serialized_evidence_kind"]}
+               if isinstance(raw.get("serialized_evidence_kind"), str) else {}),
         }
     if unit_kind not in {"figure_node", "figure_edge"}:
         return {}
@@ -1834,14 +1836,15 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
             continue
         if unit_kind == "table_row":
             unit_id = str(structural_ref.get("table_id") or "")
+            row_ir = table_row_context_view(ir, structural_ref)
             table = next(
-                (value for value in ir.get("tables") or [] if str(value.get("table_id") or "") == unit_id),
+                (value for value in row_ir.get("tables") or [] if str(value.get("table_id") or "") == unit_id),
                 None,
             )
             row_id = str(structural_ref.get("row_id") or "")
             table_rows = [
                 value
-                for value in ir.get("table_rows") or []
+                for value in row_ir.get("table_rows") or []
                 if str(value.get("table_id") or "") == unit_id
             ]
             row = next(
@@ -1850,7 +1853,7 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
             )
             cells_by_id = {
                 str(value.get("cell_id") or ""): value
-                for value in ir.get("table_cells") or []
+                for value in row_ir.get("table_cells") or []
                 if str(value.get("table_id") or "") == unit_id
                 and str(value.get("cell_id") or "")
             }

@@ -161,17 +161,29 @@ def _header_label(header: Any) -> str:
     return _compact(header)
 
 
-TABLE_CONTINUATION_POLICY = "table_continuation/v1"
+TABLE_CONTINUATION_POLICY_V1 = "table_continuation/v1"
+# v2 also proves a column break on one page: the uncaptioned, headerless table
+# opens the next reading region and nothing is read between the two tables.
+TABLE_CONTINUATION_POLICY = "table_continuation/v2"
+TABLE_CONTINUATION_POLICIES = frozenset({TABLE_CONTINUATION_POLICY_V1, TABLE_CONTINUATION_POLICY})
+CONTINUATION_EVIDENCE_KINDS = {
+    "table_row/continuation-v1": TABLE_CONTINUATION_POLICY_V1,
+    "table_row/continuation-v2": TABLE_CONTINUATION_POLICY,
+}
 _CONTINUATION_CAPTION_RE = re.compile(r"^续表\s*([0-9]+)$")
 _NUMBERED_CAPTION_RE = re.compile(r"^表\s*([0-9]+)(?![0-9])")
 
 
-def resolve_table_continuations(document_ir: dict[str, Any]) -> dict[str, Any]:
+def resolve_table_continuations(
+    document_ir: dict[str, Any], *, policy: str = TABLE_CONTINUATION_POLICY
+) -> dict[str, Any]:
     """Return a projection-only view; never edit parser facts or source IDs.
 
-    Only a numbered continuation or the two conservative adjacency proofs can
+    Only a numbered continuation or the conservative adjacency proofs can
     supply missing context. Copies retain the source status and cell identities.
     """
+    if policy not in TABLE_CONTINUATION_POLICIES:
+        raise ValueError("table_continuation_policy_unsupported")
     tables = [dict(t) for t in document_ir.get("tables") or []]
     cells = {str(c.get("cell_id") or ""): c for c in document_ir.get("table_cells") or []}
     rows_by_table: dict[str, list[dict[str, Any]]] = {}
@@ -230,6 +242,20 @@ def resolve_table_continuations(document_ir: dict[str, Any]) -> dict[str, Any]:
             if _int_or_none(p) is not None:
                 first_on_page.setdefault((scope(table), p), str(table.get("table_id") or ""))
 
+    def next_region_first(table: dict[str, Any], previous: dict[str, Any]) -> bool:
+        """Same page, a later reading region, and no block read in between."""
+        if policy == TABLE_CONTINUATION_POLICY_V1:
+            return False
+        page_no = page(table)
+        region, prior_region = _int_or_none(table.get("region_ordinal")), _int_or_none(previous.get("region_ordinal"))
+        start, end = _int_or_none(previous.get("page_order_index")), _int_or_none(table.get("page_order_index"))
+        if (page_no is None or page_no != page(previous, last=True) or None in (region, prior_region, start, end)
+                or region <= prior_region or end <= start):
+            return False
+        return not any(_int_or_none(b.get("page_no")) == page_no
+                       and start < (_int_or_none(b.get("page_order_index")) or -1) < end
+                       for b in document_ir.get("blocks") or [])
+
     def repeated_header_row(table: dict[str, Any], source: dict[str, Any]) -> dict[str, Any] | None:
         """The table's first row when it repeats the source's column headers cell by cell."""
         if not table.get("column_count") or table.get("column_count") != source.get("column_count"):
@@ -280,7 +306,7 @@ def resolve_table_continuations(document_ir: dict[str, Any]) -> dict[str, Any]:
                 repeated = repeated_header_row(table, previous)
                 next_page_first = (current_page == prior_page + 1
                                    and first_on_page.get((scope(table), current_page)) == table.get("table_id"))
-                if repeated or next_page_first:
+                if repeated or next_page_first or next_region_first(table, previous):
                     source = previous
                     repeated_row = repeated
         if source is not None:
@@ -302,6 +328,18 @@ def resolve_table_continuations(document_ir: dict[str, Any]) -> dict[str, Any]:
         previous = table
     return {**document_ir, "tables": tables, "table_cells": list(cells.values()),
             "table_rows": [r for r in document_ir.get("table_rows") or [] if str(r.get("row_id") or "") not in dropped]}
+
+
+def table_row_context_view(document_ir: dict[str, Any], source_ref: dict[str, Any] | None) -> dict[str, Any]:
+    """IR a row's reading context renders from.
+
+    continuation-v2 rows read the continuation view so the delivered row keeps
+    its inherited caption and headers; earlier rows keep the raw IR they were
+    bound to.
+    """
+    if str((source_ref or {}).get("serialized_evidence_kind") or "") == "table_row/continuation-v2":
+        return resolve_table_continuations(document_ir)
+    return document_ir
 
 
 def _row_cell_ids_with_merged_origins(
@@ -1281,7 +1319,7 @@ def projection_v3_identity_hash(
                                         "figure_caption_policy": caption_policy})
     continuation_policy = chunk_policy.get("table_continuation_policy")
     if continuation_policy is not None:
-        if continuation_policy != TABLE_CONTINUATION_POLICY:
+        if continuation_policy not in TABLE_CONTINUATION_POLICIES:
             raise ProjectionV3Error("table_continuation_policy_unsupported")
         base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
                                         "table_continuation_policy": continuation_policy})
@@ -1724,6 +1762,7 @@ def build_document_retrieval_projection_v3(
             excluded.append(dict(coverage[("block", block_id)]))
 
     table_projection_ir = resolve_table_continuations(document_ir)
+    continuation_kind = next(k for k, v in CONTINUATION_EVIDENCE_KINDS.items() if v == TABLE_CONTINUATION_POLICY)
     projected_tables = {str(t.get("table_id") or ""): t for t in table_projection_ir.get("tables") or []}
     cells_by_id = {
         str(cell.get("cell_id") or ""): cell
@@ -1861,7 +1900,7 @@ def build_document_retrieval_projection_v3(
                     "row_index": _int_or_none(row.get("row_index")),
                     "cell_ids": serialized_cell_ids,
                     "serialized_evidence_kind": (
-                        "table_row/continuation-v1" if row_table.get("_continuation_source_table_id") else "table_row/v1"
+                        continuation_kind if row_table.get("_continuation_source_table_id") else "table_row/v1"
                     ),
                     "retrieval_representation": "natural_language_linearization",
                     "paired_structure_kind": "html",
@@ -2249,8 +2288,9 @@ def rebuild_v3_evidence_text(document_ir: dict[str, Any], chunk: dict[str, Any])
                 raise ProjectionV3Error("evidence_source_unit_missing")
             serialized = f"表注：{_compact(values[index - 1])}"
         elif unit_kind == "table_row":
-            if ref.get("serialized_evidence_kind") == "table_row/continuation-v1":
-                document_ir = resolve_table_continuations(document_ir)
+            continuation_policy = CONTINUATION_EVIDENCE_KINDS.get(str(ref.get("serialized_evidence_kind") or ""))
+            if continuation_policy:
+                document_ir = resolve_table_continuations(document_ir, policy=continuation_policy)
                 table = next(value for value in document_ir.get("tables") or [] if value.get("table_id") == table_id)
             row_id = str(ref.get("row_id") or "")
             row = next(

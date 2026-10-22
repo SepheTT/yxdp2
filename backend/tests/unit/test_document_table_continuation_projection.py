@@ -135,6 +135,37 @@ class TableContinuationProjectionTests(unittest.TestCase):
         table(ir, "next", 6, 4, data=[("转速", "80")])
         self.assertIn("表题：表 3 设备参数（续）", rows_v2(ir)[0]["text"])
 
+    def test_next_region_first_table_inherits_on_same_page(self):
+        # A two-column scan: the table breaks from the left column into the right one.
+        ir = fixture()
+        ir["tables"][0].update(region_ordinal=0, page_order_index=29)
+        table(ir, "next", 6, 3, data=[("转速", "80")]).update(region_ordinal=1, page_order_index=30)
+        ir["blocks"] = [{"block_id": "b1", "page_no": 3, "page_order_index": 28, "text": "说明"},
+                        {"block_id": "b2", "page_no": 3, "page_order_index": 31, "text": "注释"}]
+        text = rows_v2(ir)[0]["text"]
+        self.assertIn("表题：表 3 设备参数（续）", text)
+        self.assertIn("参数: 转速；规格: 80", text)
+        current = v3(ir, "projection-region")
+        row = next(c for c in current["chunks"] if c["source_ref"].get("row_id") == "next-r1")
+        self.assertEqual(row["source_ref"]["serialized_evidence_kind"], "table_row/continuation-v2")
+        self.assertEqual(projection.rebuild_v3_evidence_text(ir, row), row["evidence_text"])
+        v1_view = projection.resolve_table_continuations(ir, policy=projection.TABLE_CONTINUATION_POLICY_V1)
+        self.assertFalse(v1_view["tables"][1].get("_continuation_source_table_id"))
+
+    def test_next_region_requires_later_region_and_nothing_between(self):
+        for change in ("same_region", "block_between", "no_region"):
+            with self.subTest(change=change):
+                ir = fixture()
+                ir["tables"][0].update(region_ordinal=0, page_order_index=29)
+                table(ir, "next", 6, 3, data=[("转速", "80")]).update(region_ordinal=1, page_order_index=31)
+                if change == "same_region":
+                    ir["tables"][1]["region_ordinal"] = 0
+                elif change == "block_between":
+                    ir["blocks"] = [{"block_id": "b1", "page_no": 3, "page_order_index": 30, "text": "表 4 其他"}]
+                else:
+                    ir["tables"][0].pop("region_ordinal")
+                self.assertNotIn("（续）", rows_v2(ir)[0]["text"])
+
     def test_existing_header_flag_blocks_unlabelled_inference(self):
         ir = fixture()
         value = table(ir, "next", 6, 4, data=[("转速", "80")])
@@ -222,7 +253,7 @@ class TableContinuationProjectionTests(unittest.TestCase):
         old_row = next(c for c in old["chunks"] if c["source_ref"].get("row_id") == "next-r1")
         new_row = next(c for c in current["chunks"] if c["source_ref"].get("row_id") == "next-r1")
         self.assertEqual(old_row["source_ref"]["serialized_evidence_kind"], "table_row/v1")
-        self.assertEqual(new_row["source_ref"]["serialized_evidence_kind"], "table_row/continuation-v1")
+        self.assertEqual(new_row["source_ref"]["serialized_evidence_kind"], "table_row/continuation-v2")
         self.assertNotEqual(old_row["evidence_text_hash"], new_row["evidence_text_hash"])
         self.assertEqual(old_row["source_unit_id"], new_row["source_unit_id"])
         for field in ("table_id", "row_id", "cell_ids", "page_no"):

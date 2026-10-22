@@ -34,6 +34,9 @@ CITATION_FORMAT_POLICIES = {CITATION_FORMAT_POLICY, CITATION_FORMAT_POLICY_V2}
 # The model sees each delivered unit's section path (organization only, never
 # citable) and units of one section next to each other in reading order.
 SECTION_CONTEXT_POLICY = "source-qa-section-context/v1"
+# A delivered row of a small table brings the table's other rows, continuation
+# parts included; bytes bound it, reading actions do not.
+TABLE_GROUP_POLICY = "source-qa-table-group/v1"
 from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY
 
 LEGACY_SUPPLEMENT_INPUT_POLICY = "source-qa-supplement-input-capacity/v1"
@@ -103,6 +106,7 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "answer_fidelity_policy": ANSWER_FIDELITY_POLICY, "recognition_policy": RECOGNITION_POLICY,
         "citation_format_policy": CITATION_FORMAT_POLICY_V2,
         "section_context_policy": SECTION_CONTEXT_POLICY,
+        "table_group_policy": TABLE_GROUP_POLICY,
         "supplement_input_policy": SUPPLEMENT_INPUT_POLICY,
         "model_view_policy": MODEL_VIEW_POLICY,
         "caption_navigation_policy": CAPTION_NAVIGATION_POLICY,
@@ -137,6 +141,9 @@ def validate_frozen(value: dict) -> None:
     if (value.get("section_context_policy") not in {None, SECTION_CONTEXT_POLICY}
             or (value.get("section_context_policy") and value.get("version") != VERSION)):
         raise ValueError("source_qa_section_context_policy_invalid")
+    if (value.get("table_group_policy") not in {None, TABLE_GROUP_POLICY}
+            or (value.get("table_group_policy") and value.get("version") != VERSION)):
+        raise ValueError("source_qa_table_group_policy_invalid")
     if value.get("recognition_policy") not in {None, RECOGNITION_POLICY}:
         raise ValueError("source_qa_recognition_policy_invalid")
     if value.get("parent_sibling_policy") not in {None, *PARENT_SIBLING_POLICIES} or (value.get("parent_sibling_policy") and (value.get("version") != VERSION or value.get("retrieval_policy") not in RETRIEVAL_POLICIES)):

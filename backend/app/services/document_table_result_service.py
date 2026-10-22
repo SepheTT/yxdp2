@@ -214,3 +214,93 @@ def initial_segments(plan, units):
     if len(segments)>6:
         raise DocumentSourceReadingError('table_result_candidate_capacity_exceeded')
     return segments
+
+
+TABLE_GROUP_MAX_ROWS = 40
+
+
+def read_table_group(conn, *, context, auth, seed, budget, binding_id, check_execution,
+                     previously_read=(), max_rows=TABLE_GROUP_MAX_ROWS):
+    """Open the other rows of a delivered row's table, continuation parts included.
+
+    A row of a small table is rarely readable alone: weight or age bands and
+    their neighbours decide which row applies. Opens are bounded by the turn's
+    bytes, not its actions; a larger table stays row-addressed.
+    """
+    from app.services.document_ir_repository_service import load_document_ir_view
+    from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
+    from app.services.document_retrieval_projection_service import resolve_table_continuations
+    from app.services.document_source_reading_service import ReadingBudget
+    from app.core.database import fetch_one
+    check_execution()
+    resolved, exact = _resolve_bound_canonical_scope(conn, context=context, authorization_context=auth)
+    if seed.get('source_type') != 'table_row' or seed.get('exact_evidence_scope') != {
+            'doc_id': exact.doc_id, 'active_parse_run_id': exact.active_parse_run_id,
+            'active_projection_id': exact.active_projection_id, 'retrieval_tier': exact.retrieval_tier}:
+        raise DocumentSourceReadingError('table_result_seed_scope_invalid')
+    ir = load_document_ir_view(conn, exact.active_parse_run_id)['document_ir']
+    if ir['ir_hash'] != context['document_ir_hash'] or ir['source_file_sha256'] != context['source_file_sha256']:
+        raise DocumentSourceReadingError('table_result_ir_identity_invalid')
+    record = fetch_one(conn, 'SELECT * FROM document_retrieval_projections WHERE projection_id=%s',
+                       (exact.active_projection_id,))
+    if not record or record['source_document_id'] != exact.doc_id or record['parse_run_id'] != exact.active_parse_run_id:
+        raise DocumentSourceReadingError('table_result_projection_identity_invalid')
+    projection = load_retrieval_projection(record, document_ir=ir)
+    view = resolve_table_continuations(ir)
+    source_of = {t['table_id']: t.get('_continuation_source_table_id') for t in view['tables']}
+    order = {t['table_id']: t.get('order_index') or 0 for t in view['tables']}
+
+    def root(table_id):
+        seen = set()
+        while source_of.get(table_id) and table_id not in seen:
+            seen.add(table_id)
+            table_id = source_of[table_id]
+        return table_id
+
+    table_id = (seed.get('structural_ref') or {}).get('table_id')
+    group = root(table_id)
+    tables = sorted((t for t in source_of if root(t) == group), key=lambda t: order[t])
+    rank = {t: i for i, t in enumerate(tables)}
+    members = sorted((c for c in projection['chunks']
+                      if c.get('source_ref', {}).get('unit_kind') == 'table_row'
+                      and c['source_ref'].get('table_id') in rank),
+                     key=lambda c: (rank[c['source_ref']['table_id']], c['source_ref'].get('row_index') or 0,
+                                    c['source_ref'].get('window_index') or 1))
+    state = {'kind': 'table_group', 'document_id': exact.doc_id, 'table_ids': tables,
+             'expected_rows': len(members), 'scope': '仅该同版表格（含续表），不代表全文'}
+    if len(members) <= max_rows:
+        state['ordered_chunk_ids'] = [c['chunk_id'] for c in members]
+    if seed['chunk_id'] not in {c['chunk_id'] for c in members}:
+        raise DocumentSourceReadingError('table_result_seed_not_member')
+    if len(members) > max_rows:
+        return [], {**state, 'complete': False, 'delivered_rows': 0, 'reason': 'table_group_too_large'}
+    known = {u.get('chunk_id') for u in [seed, *previously_read]
+             if (u.get('doc_id'), u.get('parse_run_id'), u.get('projection_id'))
+             == (exact.doc_id, exact.active_parse_run_id, exact.active_projection_id)}
+    pending = [c for c in members if c['chunk_id'] not in known]
+    # Bytes come from the turn budget; Opens are counted on a side budget only.
+    side = ReadingBudget(max_total_bytes=budget.remaining_bytes,
+                         max_actions=(len(pending) + MAX_OPEN_UNITS - 1) // MAX_OPEN_UNITS)
+    units, reason = [], None
+    for offset in range(0, len(pending), MAX_OPEN_UNITS):
+        check_execution()
+        descriptors = []
+        for c in pending[offset:offset + MAX_OPEN_UNITS]:
+            payload = _open_ref_payload(exact_scope=exact, scope_hash=resolved.authorization_scope_hash,
+                                        session_id=binding_id, row={**c, 'kb_chunk_id': c['chunk_id']})
+            descriptors.append({'open_ref': _hash_payload(payload), '_host_identity': payload})
+        try:
+            opened = open_bound_units(conn, context=context, authorization_context=auth, descriptors=descriptors,
+                selected_open_refs=[d['open_ref'] for d in descriptors], budget=side,
+                issued_authorization_session_id=binding_id, authorization_binding_id=binding_id,
+                supported_source_types={'table_row'})
+        except DocumentSourceReadingError as exc:
+            if str(exc) not in {'reading_text_budget_exhausted', 'open_complete_unit_budget_exhausted'}:
+                raise
+            reason = str(exc)
+            break
+        units.extend(opened['complete_units'])
+    budget.consumed_bytes += side.consumed_bytes
+    complete = len(units) == len(pending)
+    return units, {**state, 'complete': complete, 'delivered_rows': len(units) + len(members) - len(pending),
+                   'reason': None if complete else (reason or 'reading_capacity_exhausted')}
