@@ -59,11 +59,8 @@ def facts_required(conn, run_id):
         if material.get('record_reading_contract')!='skill_loop_v1' or not material.get('plan'):
             return True
         from app.services.material_blocks.contracts import validate_plan
-        from app.services.material_blocks.registry import BLOCKS
-        plan=validate_plan(material['plan'],material.get('input_schema') or {})
-        return (plan['ledger_mode']!='not_applicable' or any(
-            dependency in ('patient_record_list_records','patient_record_medication_list')
-            for declaration in plan['blocks'] for dependency in BLOCKS[declaration['block']].dependencies))
+        from app.services.material_blocks.registry import plan_needs_facts
+        return plan_needs_facts(validate_plan(material['plan'],material.get('input_schema') or {}))
     except (ValueError,TypeError,AttributeError,KeyError):
         return True
 
@@ -78,7 +75,8 @@ def bind_run(conn, run_id, encounter_id, version_id):
             raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE}) from exc
         raise
     generation=facts.current_for_run(conn,version,run)
-    if not generation and facts_required(conn,run_id):
+    required=facts_required(conn,run_id)
+    if not generation and required:
         raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE})
     try:
         directory=structures.directory(conn,version,run)
@@ -94,7 +92,8 @@ def bind_run(conn, run_id, encounter_id, version_id):
     context=dict(general_run_id=run_id,user_id=user.user_id,encounter_id=encounter_id,version_id=version_id,
         document_id=version['document_id'],file_id=version['file_id'],file_sha256=version['file_sha256'],
         parse_run_id=run['parse_run_id'],version_revision=version['revision'],page_manifest=chat.page_manifest(conn,run),
-        generation_id=generation['generation_id'] if generation else None,
+        # A plan that declared no classification need is bound without facts: originals only.
+        generation_id=generation['generation_id'] if generation and required else None,
         structure_id=structure_id,
         directory=directory)
     from app.services.patient_record_terminology import restore, LEGACY_REF

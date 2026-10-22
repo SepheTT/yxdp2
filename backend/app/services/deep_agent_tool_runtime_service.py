@@ -2472,12 +2472,12 @@ def _build_tool_runtime_tool_set(
         )
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
-    from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled, READ_TOOLS
+    from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled, read_tools
     from app.services.tool_runtime.bound_record_reader import enabled as bound_record_enabled, BoundRecordReader
     record_reader = None
     if run_ctx.encounter_context and record_skill_loop_enabled(dispatch_ctx.version_meta):
         # New encounter versions have default input readers, no user mode switch.
-        enabled_tools.update(READ_TOOLS | {'search_skill_kb'})
+        enabled_tools.update(read_tools(dispatch_ctx.version_meta) | {'search_skill_kb'})
         if bound_record_enabled(dispatch_ctx.version_meta):
             enabled_tools.add('read_skill_kb_section')
             if dispatch_ctx.knowledge_receipt_registry is None:
@@ -4229,7 +4229,7 @@ def run_tool_runtime_agent(
                 trace_steps.extend(material_steps)
 
             if record_skill_loop:
-                from app.services.material_blocks.skill_input import RecordSkillInput, skill_report_prompt, READ_TOOLS
+                from app.services.material_blocks.skill_input import RecordSkillInput, skill_report_prompt, read_tools
                 from app.services.tool_runtime.bound_document_input import BoundDocumentInput
                 from app.services.tool_runtime.bound_record_reader import enabled as bound_record_enabled
                 from app.services.evidence_floor_service import evidence_prompt
@@ -4251,7 +4251,7 @@ def run_tool_runtime_agent(
                     prompt += _RECORD_SKILL_KB_ABSENT_PROMPT
                 # Only deterministic encounter inputs and bound-reference reads;
                 # no sandbox/file escape or model-based QA sub-agent for this input.
-                input_tools = READ_TOOLS | {'search_skill_kb', 'read_skill_kb_section', 'read_skill_rules'} | REFERENCE_DATA_TOOLS
+                input_tools = read_tools(version_meta) | {'search_skill_kb', 'read_skill_kb_section', 'read_skill_rules'} | REFERENCE_DATA_TOOLS
                 if items_contract is not None:
                     input_tools = input_tools | {'append_table_rows'}
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in input_tools]
