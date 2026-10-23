@@ -457,8 +457,15 @@ def download_supplement_source(run_id: str, source_ref: str, conn=Depends(get_db
 @router.get("/{run_id}/table-review/summary")
 def get_table_review_summary_endpoint(run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
-    from app.services.table_review_service import summary
-    return ok(summary(conn, run_id, user_id=current_user.user_id))
+    from app.services.table_review_service import summary, summary_view
+    return ok(summary_view(summary(conn, run_id, user_id=current_user.user_id)))
+
+
+@router.get("/{run_id}/table-review/items/{item_index}")
+def get_table_review_item_endpoint(run_id: str, item_index: int, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer"))):
+    from app.services.table_review_service import summary_item
+    return ok(summary_item(conn, run_id, item_index, user_id=current_user.user_id))
 
 
 class TableReviewInspectRequest(BaseModel):

@@ -74,6 +74,31 @@ def summary(conn, run_id, *, user_id):
     from app.services.user_table_review import summary as user_summary
     return {**user_summary(conn,run_id,user_id=user_id), 'owner_user_id': row['user_id']}
 
+HEADER_FIELDS = ('item_index', 'item_key', 'group_key', 'row_indices', 'status', 'execution_status',
+                 'attempt', 'error_code', 'safe_reason')
+
+
+def summary_view(full):
+    """The page list: one header per object. Reports load per object (summary_item); export keeps the full projection."""
+    def header(item):
+        result = item.get('result') or {}
+        child = item.get('child_run') or {}
+        return {**{k: item.get(k) for k in HEADER_FIELDS},
+                'verdict': result.get('verdict') or (result.get('check_items_report') or {}).get('overall_verdict'),
+                'child_run': {k: child.get(k) for k in ('run_id', 'skill_id', 'skill_version_id')} if child else None}
+    view = {k: v for k, v in full.items() if k != 'items'}
+    if full.get('completion'):
+        view['completion'] = {k: v for k, v in full['completion'].items() if k != 'items'}
+    view['items'] = [header(i) for i in full['items']]
+    return view
+
+
+def summary_item(conn, run_id, item_index, *, user_id):
+    found = next((i for i in summary(conn, run_id, user_id=user_id)['items'] if i['item_index'] == item_index), None)
+    if found is None:
+        raise HTTPException(404, '对象不存在。')
+    return found
+
 def cancel_table(conn, run_id, *, user_id):
     row, _ = authorize(conn, run_id, user_id)
     if row['status'] in ('queued', 'running'):

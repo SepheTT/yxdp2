@@ -361,6 +361,9 @@ def main():
             terminal = check('表格逐对象收尾', lambda: api.wait(created_table['run_id'], cfg.get('timeout_seconds', 1800)))
             if terminal:
                 summary = api.request('GET', f"/skill-runs/{created_table['run_id']}/table-review/summary")
+                # The list carries headers only; each object's saved result is read by its own endpoint.
+                summary['items'] = [api.request('GET', f"/skill-runs/{created_table['run_id']}/table-review/items/{i['item_index']}")
+                                    for i in summary.get('items', [])]
                 children = {i['child_run']['run_id']: api.request('GET', '/skill-runs/' + i['child_run']['run_id'])
                             for i in summary.get('items', []) if (i.get('child_run') or {}).get('run_id')}
                 check('逐对象结论、分组与子运行依据一致', lambda: check_table(summary, children, table['expected_groups']))

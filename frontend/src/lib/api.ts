@@ -11157,6 +11157,9 @@ export function startTableReview(payload: { skill_id: string; skill_version_id: 
 export function getTableReviewSummary(runId: string) {
   return requestJson<import('@/components/skill-run/table-review-types').TableSummary>(`/skill-runs/${encodeURIComponent(runId)}/table-review/summary`);
 }
+export function getTableReviewItem(runId: string, itemIndex: number) {
+  return requestJson<Record<string, unknown>>(`/skill-runs/${encodeURIComponent(runId)}/table-review/items/${itemIndex}`);
+}
 export function reuseTableReviewMapping(runId: string) {
   return requestJson<import('@/components/skill-run/table-review-types').TableMapping>(`/skill-runs/${encodeURIComponent(runId)}/table-review/mapping`);
 }
