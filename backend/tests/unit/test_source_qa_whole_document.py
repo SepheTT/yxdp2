@@ -207,3 +207,17 @@ class WholeDocumentInputFitTests(unittest.TestCase):
             self.assertTrue(qa.whole_document_fits(frozen, [], 2))
         with patch.object(qa, 'generation_messages', return_value=([], ceiling // 2)):
             self.assertFalse(qa.whole_document_fits(frozen, [], 2))
+
+
+class SupplementTokenGuardTests(unittest.TestCase):
+    def test_supplement_into_a_whole_document_turn_respects_the_token_estimate(self):
+        frozen = contract.freeze(question='禁忌？', actor='u', session_id='s',
+                                 context={'documents': [{'source_document_id': 'd'}]}, history=[], scope={})
+        english = [{'role': 'user', 'content': 'x' * 200_000}]
+        self.assertTrue(qa.over_input(frozen, english, 150_000))
+        self.assertFalse(qa.over_input(frozen, [{'role': 'user', 'content': '中' * 50_000}], 150_000))
+        wide = contract.freeze(question='禁忌？', actor='u', session_id='s',
+                               context={'documents': [{'source_document_id': d} for d in 'abc']}, history=[], scope={})
+        # Ordinary turns keep their byte ceiling only.
+        self.assertFalse(qa.over_input(wide, english, 90_000))
+        self.assertTrue(qa.over_input(wide, [], 100_000))
