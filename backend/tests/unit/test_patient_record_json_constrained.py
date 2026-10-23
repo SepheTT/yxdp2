@@ -279,7 +279,8 @@ class RuntimeTests(unittest.TestCase):
             if part == 'identity':
                 draft['encounter_ref']['version_id'] = 'foreign'
             elif part == 'fact':
-                draft['facts'][0]['dimension'] = 'invented'
+                # An unknown dimension is only relabelled 'other'; an unknown field still makes the fact invalid.
+                draft['facts'][0]['unexpected'] = 'invalid'
             else:
                 draft['ledger'][0]['unexpected'] = 'invalid'
             content = self.response(draft)['content'].replace('}, "facts"', '} "facts"', 1)
