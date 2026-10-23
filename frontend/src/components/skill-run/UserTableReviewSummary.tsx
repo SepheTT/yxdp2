@@ -1,17 +1,17 @@
 "use client";
 import { resultVisibility, resultVisibilityNotice, type ResultDisplay } from "@/lib/result-visibility";
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
 import { isCancellableSkillRunStatus, isTerminalSkillRunStatus } from './skillRunStatus';
 import { Button } from '@/components/ui/button';
-import { getTableReviewSummary, downloadTableReview, cancelSkillRun, continueBatchCheck, rerunFailedTableGroups } from '@/lib/api';
+import { getTableReviewSummary, getTableReviewItem, downloadTableReview, cancelSkillRun, continueBatchCheck, rerunFailedTableGroups } from '@/lib/api';
 import { CheckItemsReport, type CheckItemsReportValue } from './CheckItemsReport';
 import { FindingEvidence } from './EvidenceFloorPanel';
 import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
 import { CheckRunnerSummary, type CheckRunnerSummaryValue } from './CheckRunnerSummary';
 type Basis = { kind: 'record'; row: number; column_name: string; value: string; quote: string } | { kind?: 'kb'; source_ref: string; document_name: string; page_no: number; quote: string };
 type Finding = { verdict: string; reason: string; basis?: Basis[]; [key: string]: unknown };
-type Item = { item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] }; tool_calls: unknown[]; deliveries: unknown[] };
+type Item = { verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
 type Summary = { owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[] };
 const executionLabels: Record<string, string> = { running:'审核中', pending:'排队中', queued:'排队中', failed:'技术失败', technical_failures:'技术失败', cancelled:'已停止', success:'已完成' };
 // Mirrors the backend: an unfinished object (failed or still queued) may run again until its third attempt.
@@ -22,6 +22,7 @@ function rerunnable(item: Item) {
 }
 function objectStatus(item: Item, status: string) {
   if (['failed','technical_failures'].includes(item.execution_status || item.status)) return executionLabels.failed;
+  if (item.verdict) return item.verdict;
   if (item.result) return item.result.verdict || item.result.check_items_report?.overall_verdict || item.status;
   const execution = item.execution_status || item.status;
   if (status === 'cancelled' && ['pending','queued','running'].includes(execution)) return '已停止';
@@ -120,18 +121,40 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
       <p>已完成 {completed} / {summary.counts.total ?? summary.items.length} 个对象 · {Object.entries(counts).map(([k,v])=>`${k} ${v}`).join(' · ')}</p>
       {summary.check_runner_summary && <CheckRunnerSummary summary={summary.check_runner_summary}/>}
       {active ? <p>审核进行中；已完成对象可先下载查看，未完成对象会在导出表中注明。</p> : summary.completion && <p role="status">{summary.completion.notice}</p>}
-      {summary.items.map(i=><details key={i.item_index} className="rounded-md border p-4">
-        <summary>{i.item_index+1}. {i.group_key || `第${i.row_indices[0]}行`} · 原行 {i.row_indices.join(',')} · {objectStatus(i,summary.status)}</summary>
-        {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : i.result?.check_items_report ? <CheckItemsReport report={i.result.check_items_report} showDiagnostics={false} inProgress={active} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
-
-        <details><summary>技术详情（排查用）</summary>
-          {i.child_run ? <p>子运行：<a className="underline" href={`/skill-runs/${i.child_run.run_id}`}>{i.child_run.run_id}</a> · 版本 {i.child_run.skill_version_id}</p> : null}
-          {i.error_code ? <p>技术失败：{i.error_code}</p> : null}
-          <pre className="whitespace-pre-wrap text-xs">{JSON.stringify({tools:i.tool_calls,deliveries:i.deliveries,child_run:i.child_run,completion:i.result?.check_runner_report?.completion || i.result?.check_items_report?.completion},null,2)}</pre>
-        </details>
-      </details>)}
+      {summary.items.map(i=><ObjectDetails key={i.item_index} runId={runId} item={i} label={objectStatus(i,summary.status)} active={active} />)}
     </> : <p role="status">正在读取已保存结果…</p>}
   </section>;
+}
+
+// The list carries one header per object; the report is fetched when the reader opens that object.
+function ObjectDetails({ runId, item, label, active }: { runId: string; item: Item; label: string; active: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [loaded, setLoaded] = useState<{ key: string; value: Item } | null>(null);
+  const [failed, setFailed] = useState(false);
+  // Refetch when the object changes state (e.g. finishes while open); a list that already carries the report needs no fetch.
+  const key = `${item.execution_status || item.status}:${item.attempt ?? 0}`;
+  const full = item.result ? item : loaded?.key === key ? loaded.value : null;
+  useEffect(() => {
+    if (!open || full) return;
+    let current = true;
+    setFailed(false);
+    getTableReviewItem(runId, item.item_index)
+      .then(value => { if (current) setLoaded({ key, value: value as unknown as Item }); })
+      .catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [open, full, key, runId, item.item_index]);
+  const i = full;
+  return <details className="rounded-md border p-4" onToggle={(e: SyntheticEvent<HTMLDetailsElement>) => setOpen(e.currentTarget.open)}>
+    <summary>{item.item_index+1}. {item.group_key || `第${item.row_indices[0]}行`} · 原行 {item.row_indices.join(',')} · {label}</summary>
+    {failed ? <p role="alert">读取该对象结果失败，请收起后重试。</p> : !i ? <p role="status">正在读取…</p> : <>
+      {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : i.result?.check_items_report ? <CheckItemsReport report={i.result.check_items_report} showDiagnostics={false} inProgress={active} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
+      <details><summary>技术详情（排查用）</summary>
+        {i.child_run ? <p>子运行：<a className="underline" href={`/skill-runs/${i.child_run.run_id}`}>{i.child_run.run_id}</a> · 版本 {i.child_run.skill_version_id}</p> : null}
+        {i.error_code ? <p>技术失败：{i.error_code}</p> : null}
+        <pre className="whitespace-pre-wrap text-xs">{JSON.stringify({tools:i.tool_calls,deliveries:i.deliveries,child_run:i.child_run,completion:i.result?.check_runner_report?.completion || i.result?.check_items_report?.completion},null,2)}</pre>
+      </details>
+    </>}
+  </details>;
 }
 
 function GenericCheckFindings({findings, display}: {findings: Finding[]; display?: ResultDisplay}) {

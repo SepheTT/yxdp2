@@ -888,7 +888,13 @@ def get_skill_run_detail(
         normalized['analysis_result'] = {'batch_check_summary': summary(conn, run_id, user_id=user_id)}
     if (detail.get('inputs') or {}).get('_table_review'):
         from app.services.table_review_service import summary as table_summary
-        normalized['analysis_result'] = {'table_review_summary': table_summary(conn, run_id, user_id=user_id)}
+        # The page reads only the kind here; the list and reports come from the table-review endpoints.
+        full = table_summary(conn, run_id, user_id=user_id)
+        normalized['analysis_result'] = {'table_review_summary': {k: full.get(k) for k in ('kind', 'run_id', 'status', 'counts', 'unfinished', 'owner_user_id')}}
+        floor = (normalized.get('trace') or {}).get('evidence_floor')
+        if isinstance(floor, dict):
+            # Each object's findings are already in its own report; the parent copy is megabytes the page never shows.
+            normalized['trace'] = {**normalized['trace'], 'evidence_floor': {k: v for k, v in floor.items() if k != 'findings'}}
     from app.services.patient_record_run_access import bound_run_version_status
     version_status = bound_run_version_status(conn, run_id)
     if version_status:
