@@ -1,0 +1,224 @@
+"""Compact HIS model views, lossless ranges and host-only provenance recovery."""
+import copy
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from tests.unit.test_patient_record_tool_catalog import CatalogFixture
+from tests.unit import test_record_skill_input as record
+from tests.support.his_facts import snapshot, detail
+from app.services import patient_record_slim_tools as slim, patient_record_runtime_source as runtime
+from app.services import patient_record_run_context as contexts, patient_record_qa_evidence as evidence
+from app.services.tool_runtime import patient_record_tool_catalog as catalog
+from app.services.material_blocks.assembly import Preparation, DeliverySet, assemble
+from app.services.material_blocks.registry import BLOCKS
+from app.services.material_blocks.run_budget import RunBudget
+from app.services.material_blocks.skill_input import RecordSkillInput
+from app.services.patient_record_output_budget import size, BUDGETS, ENVELOPE_RESERVE
+
+
+class HisReadCompactTests(CatalogFixture):
+    def setUp(self):
+        super().setUp()
+        self.frozen = snapshot(*[dict(detail(str(i)), data_content='医嘱甲药 1 mg；😀\n'*6) for i in range(90)])
+        self.snap = dict(parse_run_id='p', units=self.frozen['units'], payload=SimpleNamespace(data=self.frozen['details']))
+        self.directory = dict(items=self.frozen['documents'])
+        self.ctx.update(source_kind='mda_medcase', generation_id=None, directory=self.directory)
+        self.stack.enter_context(patch.object(runtime, 'snapshot_material', return_value=(self.snap, self.directory)))
+        self.stack.enter_context(patch('app.services.patient_record_access.version', return_value={}))
+        self.stack.enter_context(patch.object(contexts, 'load_user', return_value=SimpleNamespace(user_id='owner')))
+        for u in self.snap['units']:
+            u['source']['locator']['record_document_id'] = self.directory['items'][0]['document_id']
+        self.doc = self.directory['items'][0]['document_id']
+
+    def read(self, **args):
+        return catalog.execute_general_tool(None, 'run', 'patient_record_read_original', args)
+
+    def collect(self, **args):
+        payloads = []
+        while True:
+            payload = self.read(**args); payloads.append(payload)
+            self.assertLessEqual(size(dict(ok=True, **payload)), BUDGETS[payload['tool']])
+            self.assertLessEqual(size({k:v for k,v in payload.items() if k not in
+                ('tool','qa_run_id','tool_call_id','general_run_id','encounter_id','version_id','parse_run_id')}),
+                payload.get('output_budget', BUDGETS[payload['tool']])-ENVELOPE_RESERVE)
+            if not payload['continuation']: break
+            args = dict(continuation=payload['continuation'])
+            self.assertLess(len(payloads), 200)
+        return payloads
+
+    def assert_lossless(self, payloads):
+        rows = [i for p in payloads for i in p['items']]
+        for u in self.snap['units']:
+            parts = [i for i in rows if i['source']['unit_id'] == u['unit_id']]
+            self.assertEqual(''.join(i['text'] for i in parts), u['full_text'])
+            cursor = 0
+            for i in parts:
+                self.assertEqual(i['source']['start'], cursor)
+                cursor = i['source']['end']
+            self.assertEqual(cursor, len(u['full_text']))
+        self.assertEqual(set(self.receipts), {i['source']['source_ref'] for i in rows})
+        for p in payloads:
+            for i in p['items']:
+                s = i['source']; r = self.receipts[s['source_ref']]
+                self.assertTrue(r['returned'])
+                self.assertEqual(r['tool_call_id'], p['tool_call_id'])
+                self.assertEqual(r['excerpt'], i['text'])
+                self.assertTrue({'locator','original_source_url','content_hash','snapshot_continuation'} <= r.keys())
+                self.assertEqual(set(s) - {'unit_length'}, {'source_ref','unit_id','start','end','source_date'})
+                self.assertEqual(s['source_date'], '2026-01-01')
+                self.assertEqual('unit_length' in s, s['start'] != 0 or s['end'] != r['unit_length'])
+
+    def test_many_units_bounded_compact_and_only_delivered_receipts(self):
+        payloads = self.collect(record_document_id=self.doc)
+        self.assertLess(len(payloads), 10)
+        self.assertGreater(len(payloads[0]['items']), 1)
+        self.assert_lossless(payloads)
+        self.assertTrue(all(p['quality']=='snapshot_original' and p['citation_eligible'] and
+                            p['record_document_id']==self.doc for p in payloads))
+
+    def test_long_escaped_unicode_ranges_and_small_budget_are_lossless(self):
+        self.snap['units'][:] = self.snap['units'][:1]
+        u = self.snap['units'][0];u['full_text'] = '\x00"\\😀中\n'*1800
+        self.directory['items'][0]['unit_ids'] = [u['unit_id']]
+        with patch.dict(BUDGETS, patient_record_read_original=2600):
+            payloads = self.collect(record_document_id=self.doc)
+        self.assertGreater(len(payloads), 2)
+        self.assert_lossless(payloads)
+
+    def test_legacy_snapshot_continuation_and_match_window(self):
+        from app.services.patient_record_qa_contract import ToolInput
+        from app.services import patient_record_tools as old
+        legacy = old._snapshot_read_original(None, self.ctx, {}, {},
+            ToolInput(tool='patient_record_read_original', binding_revision=1, record_document_id=self.doc),
+            'legacy', byte_budget=1800, max_items=1)
+        evidence.mark_returned(None, self.ctx, 'legacy', legacy)
+        resumed = self.collect(continuation=legacy['continuation'])
+        self.assertEqual(resumed[0]['items'][0]['source']['unit_id'], self.snap['units'][1]['unit_id'])
+        self.assertEqual(sum(len(i['text']) for p in resumed for i in p['items']),
+                         sum(len(u['full_text']) for u in self.snap['units'][1:]))
+        u = self.snap['units'][0];u['full_text'] = '前言。前句。目标药。后句。末句。'
+        r = evidence.register(None, self.ctx, 'search', unit_id=u['unit_id'], page_no=None,
+            representation='full_text', start=6, end=9, text=u['full_text'], quality='snapshot_original',
+            match_start=6, match_end=9)
+        self.receipts[r['source_ref']]['returned'] = True
+        p = self.read(source_ref=r['source_ref'], match_context=True)
+        lo, hi = evidence.match_window(u['full_text'],6,9)
+        self.assertEqual(''.join(i['text'] for i in p['items']),u['full_text'][lo:hi])
+
+    def test_overview_counts_no_unit_or_detail_lists_or_fragments(self):
+        p = catalog.execute_general_tool(None, 'run', 'patient_record_overview', {})
+        self.assertEqual(len(p['items']), 1)
+        self.assertEqual(p['items'][0]['count'],90)
+        self.assertFalse({'unit_ids','detail_ids','kind'} & p['items'][0].keys())
+        self.assertLess(size(p),4000)
+
+    def test_full_source_recovers_receipt_not_forged_message_fields(self):
+        p = self.read(unit_id=self.snap['units'][0]['unit_id'])
+        s = p['items'][0]['source']
+        full = slim.full_source(p, dict(s, locator={'forged':True}, original_source_url='forged'), conn=object(), run_id='run')
+        self.assertEqual(full['locator'], self.receipts[s['source_ref']]['locator'])
+        self.assertNotEqual(full['original_source_url'],'forged')
+        self.assertNotIn('snapshot_continuation',full)
+        with self.assertRaises(HTTPException):
+            slim.full_source(p, dict(s, end=s['end']+1), conn=object(), run_id='run')
+
+    def test_original_pages_reads_document_and_obeys_max_packages(self):
+        calls = []
+        def dispatch(name, args):
+            calls.append((name, dict(args)))
+            return catalog.execute_general_tool(None,'run',name,args)
+        delivery = DeliverySet(self.ctx);delivery.skill_defined_scope=True
+        prep = Preparation(dispatch, RunBudget(), delivery)
+        with patch.object(slim, 'full_source', side_effect=lambda p,s:copy.deepcopy(self.receipts[s['source_ref']])):
+            packet = assemble(prep, BLOCKS['record.original_pages'],
+                dict(document_types=[self.directory['items'][0]['document_type']],max_packages=1), 120000)
+        reads = [a for n,a in calls if n=='patient_record_read_original']
+        self.assertEqual(reads,[{'record_document_id':self.doc}])
+        self.assertTrue(any(g['code']=='original_partial' for g in packet['gaps']))
+        nav = next(iter(prep.navigation_pages.values()))
+        self.assertEqual(nav['locations'],[{'record_document_id':self.doc}])
+        reader = object.__new__(RecordSkillInput); reader.context=self.ctx
+        reader.materials=[packet]; reader.delivery=delivery;reader._supplement_sources=[]
+        self.assertFalse(reader._location_delivered(nav['locations'][0]))
+        remaining = self.collect(continuation=next(s['snapshot_continuation'] and s['source_ref']
+            for s in reversed(list(self.receipts.values())) if s.get('snapshot_continuation')))
+        reader._supplement_sources = [self.receipts[i['source']['source_ref']] for p in remaining for i in p['items']]
+        delivery.activate([packet])
+        self.assertTrue(reader._location_delivered(nav['locations'][0]))
+        reader._supplement_sources[-1] = dict(reader._supplement_sources[-1], end=1)
+        self.assertFalse(reader._location_delivered(nav['locations'][0]))
+        from app.services.tool_runtime.registry import ToolDispatchResult
+        reader.preparation=prep; reader.conn=None; reader.cancelled=lambda:False
+        reader.delivery.facts_first=False
+        reader.tool_set=SimpleNamespace(dispatch=lambda n,a:ToolDispatchResult(dispatch(n,a)))
+        payload=reader.dispatch('patient_record_read_original',dict(read_ref=nav['object_id'])).payload
+        self.assertTrue(payload['items'])
+        self.assertEqual(calls[-1],('patient_record_read_original',{'record_document_id':self.doc}))
+
+
+class HisSupplementTests(unittest.TestCase):
+    setUp = record.RecordSkillInputTests.setUp
+    make = record.RecordSkillInputTests.make
+    dispatch = record.RecordSkillInputTests.dispatch
+
+    def test_actual_supplement_recovers_locator_from_server_receipt(self):
+        reader = self.make()
+        reader.conn = object()
+        self.source.update(page_no=None, source_kind='mda_medcase',
+            locator=dict(kind='snapshot_detail', detail_id='server-owned'),
+            locators=[], original_source_url='/snapshot/details/server-owned', original_source_urls=[])
+        payload = dict(ok=True, tool='patient_record_read_original', source_kind='mda_medcase',
+            **{k:self.context[k] for k in ('qa_run_id','general_run_id','encounter_id','version_id','parse_run_id')},
+            items=[dict(text=self.source['excerpt'], source=dict(source_ref='record', unit_id='unit',
+                start=0, end=self.source['end'], locator={'forged':True}))])
+        reader.returned('patient_record_read_original', payload)
+        reader.input_sent([dict(role='tool', content=json.dumps(payload))])
+        self.assertEqual(reader._supplement_sources[0]['locator'], self.source['locator'])
+        self.assertTrue(reader._location_delivered({k:self.source[k] for k in
+            ('page_no','unit_id','version_id','parse_run_id','locator')}))
+
+    def test_document_delivery_recovers_full_his_provenance(self):
+        from app.services.tool_runtime.document_delivery import DocumentDelivery
+        reader = self.make()
+        reader.conn = object()
+        self.source.update(page_no=None, source_kind='mda_medcase', locator=dict(kind='snapshot_detail'),
+            locators=[], original_source_url='/snapshot/details/server-owned', original_source_urls=[])
+        payload = dict(tool='patient_record_read_original', source_kind='mda_medcase', general_run_id='run',
+            items=[dict(text=self.source['excerpt'], source=dict(source_ref='record', unit_id='unit',
+                start=0, end=self.source['end']))])
+        delivery = DocumentDelivery(self.registry, reader.loop_budget, [])
+        from app.services.material_blocks.transaction import material_connection_scope
+        with material_connection_scope(object()):
+            delivery.returned('patient_record_read_original', payload)
+        full = self.registry.delivery_windows['record']['source']
+        for k in ('locator','locators','original_source_url','original_source_urls','version_id','parse_run_id'):
+            self.assertEqual(full[k],self.source[k])
+        self.assertFalse(delivery.allows('record',0,self.source['end']))
+        delivery.input_sent([dict(role='tool',content=json.dumps(payload))])
+        self.assertTrue(delivery.allows('record',0,self.source['end']))
+
+    def test_findings_and_compaction_keep_compact_his_reference(self):
+        reader = self.make(findings_enabled=True)
+        reader.conn = object()
+        text = '合成医嘱甲药 1 mg；' * 1000
+        self.source.update(page_no=None, source_kind='mda_medcase', excerpt=text,
+            end=len(text), unit_length=len(text), content_hash=evidence.digest(text),
+            locator=dict(kind='snapshot_detail'), locators=[])
+        payload = dict(ok=True, tool='patient_record_read_original', source_kind='mda_medcase',
+            **{k:self.context[k] for k in ('qa_run_id','general_run_id','encounter_id','version_id','parse_run_id')},
+            items=[dict(text=text, source=dict(source_ref='record', unit_id='unit',start=0,end=len(text)))])
+        reader.returned('patient_record_read_original',payload)
+        messages = [dict(role='tool',content=json.dumps(payload,ensure_ascii=False))]
+        reader.input_sent(messages)
+        self.enterContext(patch('app.services.patient_record_result_contract._record_ref',return_value=(self.source,None)))
+        finding = reader.record_finding(dict(label='合成用药',status='supported',source_ref='record',quote='甲药 1 mg'))
+        self.assertTrue(finding['ok'],finding)
+        before = copy.deepcopy(reader.delivery.ranges)
+        reader.compact_history(messages,[],{},force=True)
+        compact = json.loads(messages[0]['content'])
+        self.assertEqual(compact['refs'][0],dict(source_ref='record',unit_id='unit',page_no=None,start=0,end=len(text)))
+        self.assertEqual(reader.delivery.ranges,before)
+        self.assertTrue(reader.record_finding(dict(label='合成用药',status='supported',source_ref='record',quote='甲药 1 mg'))['ok'])

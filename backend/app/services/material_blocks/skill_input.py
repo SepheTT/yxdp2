@@ -372,9 +372,9 @@ class RecordSkillInput:
                     continue
                 locations = obj.get('locations', [])
                 for loc in locations if self.DELIVERY_LOCATIONS is None else locations[:self.DELIVERY_LOCATIONS]:
-                    args = {k: loc[k] for k in ('page_no', 'unit_id') if loc.get(k) is not None}
+                    args = {k: loc[k] for k in ('page_no', 'unit_id', 'record_document_id') if loc.get(k) is not None}
                     key = encoded(args)
-                    # Same check delivery applies: a unit-less location can never count.
+                    # Navigation uses the same unit/document coverage check.
                     if key in seen or not self._location_readable(loc) or self._location_delivered(loc, probe):
                         continue
                     seen.add(key)
@@ -592,7 +592,7 @@ class RecordSkillInput:
             locations = objects[0].get('locations') or []
             if not locations:
                 return ToolDispatchResult(dict(ok=False, error_code='RECORD_INDEX_LOCATION_MISSING'))
-            args = {k:v for k,v in locations[0].items() if k in ('page_no','unit_id')}
+            args = {k:v for k,v in locations[0].items() if k in ('page_no','unit_id','record_document_id')}
         token = OUTPUT_LIMITS.set({'patient_record_search':4000})
         try:
             with material_connection_scope(self.conn, self.cancelled):
@@ -912,7 +912,8 @@ class RecordSkillInput:
                     'search_skill_kb' if name in ('read_record_reference', 'read_skill_kb_section') else name, delivered)
                 if name == 'patient_record_read_original' or (record_payload and payload.get('results')):
                     from app.services.patient_record_slim_tools import full_source
-                    self._supplement_sources.extend(deepcopy(full_source(payload, i['source']))
+                    host = dict(conn=self.conn, run_id=self.run_id) if payload.get('source_kind') == 'mda_medcase' else {}
+                    self._supplement_sources.extend(deepcopy(full_source(payload, i['source'], **host))
                                                     for i in payload.get('items', []) if i.get('source'))
                 if payload.get('status') == 'computed':
                     self.delivery.computed_texts = [*self.delivery.computed_texts, payload['text']]
@@ -972,7 +973,7 @@ class RecordSkillInput:
                 objects=frozen_objects))
         self.steps.append(dict(step='material_tool_return', tool=name,
             payload_hash=hashlib.sha256(encoded(payload).encode()).hexdigest(),
-            args={k:v for k,v in (args or {}).items() if k in ('page_no','unit_id','start_unit_id','end_unit_id','source_ref','continuation','cursor','page_size','entry_id','sections','operation')},
+            args={k:v for k,v in (args or {}).items() if k in ('page_no','unit_id','record_document_id','start_unit_id','end_unit_id','source_ref','continuation','cursor','page_size','entry_id','sections','operation')},
             has_more=bool(payload.get('has_more')), continuation=payload.get('continuation'),
             **(dict(model_visible_count=len(payload.get('results', [])),
                 delivered_basis=[dict(source_ref=h.get('source_ref'),
@@ -994,11 +995,22 @@ class RecordSkillInput:
 
     @staticmethod
     def _location_readable(loc):
-        return bool(loc.get('unit_id')) and (type(loc.get('page_no')) is int or loc.get('locator',{}).get('kind') == 'snapshot_detail')
+        return bool(loc.get('record_document_id')) or (bool(loc.get('unit_id')) and
+            (type(loc.get('page_no')) is int or loc.get('locator',{}).get('kind') == 'snapshot_detail'
+             or loc.get('source_kind') == 'mda_medcase'))
 
     def _location_delivered(self, loc, delivery=None):
         if not self._location_readable(loc):
             return False
+        if loc.get('record_document_id'):
+            # A document is covered only when every authoritative unit is
+            # delivered in full, including units deferred by max_packages.
+            doc = next((d for d in self.context['directory']['items']
+                        if d['document_id'] == loc['record_document_id']), None)
+            if not doc or not doc.get('unit_ids'): return False
+            return all(self._location_delivered(dict(unit_id=uid,
+                version_id=self.context['version_id'], parse_run_id=self.context['parse_run_id'],
+                source_kind='mda_medcase'), delivery) for uid in doc['unit_ids'])
         delivered = self.delivered_sources() if delivery is None else [s for payload in self._coordinates(delivery) for s in payload]
         sources = [s for s in delivered if all(s.get(k) == loc.get(k)
             for k in ('page_no','unit_id','version_id','parse_run_id','locator') if loc.get(k) is not None)]
@@ -1017,7 +1029,13 @@ class RecordSkillInput:
         return self._coordinates(self.delivery)
 
     def _coordinates(self, delivery):
-        return [[o['source'] for m in self.materials for o in m.get('originals', [])
+        originals = [o for m in self.materials for o in m.get('originals', [])]
+        # original_pages carries originals directly in items. Include HIS rows
+        # so document navigation counts actual delivery of its prepared ranges.
+        originals.extend(i for m in self.materials if m.get('block_id') == 'record.original_pages'
+                         for i in m.get('items', [])
+                         if (i.get('source', {}).get('locator') or {}).get('kind') == 'snapshot_detail')
+        return [[o['source'] for o in originals
                  if delivery.allows(o['source']['source_ref'], o['source']['start'], o['source']['end'])],
                 getattr(self, '_supplement_sources', [])]
 

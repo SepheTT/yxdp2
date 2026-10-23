@@ -441,7 +441,7 @@ def assemble(preparation, block, params, max_chars):
             if params.get('document_types'):
                 for doc,_ in p.rows('patient_record_overview', {}):
                     if doc.get('type') in params['document_types']:
-                        if doc.get('source_kind')=='mda_medcase': locations.extend({'unit_id':uid} for uid in doc['unit_ids'])
+                        if doc.get('source_kind')=='mda_medcase': locations.append({'record_document_id':doc['document_id']})
                         else: locations.extend({'page_no':page} for page in range(doc['start_page'], doc['end_page']+1))
             if not locations: result['gaps'].append(gap('page_selection_missing'))
             skill_loop = getattr(p.delivery, 'skill_defined_scope', False)

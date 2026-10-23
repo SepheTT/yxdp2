@@ -18,7 +18,7 @@ NAVIGATION_NOTICE = '仅供导航，不能引用；返回有上限、可翻页�
 def overview(conn, ctx, version, run, args, call_id):
     documents = [dict(document_id=d.get('document_id'), type=d.get('document_type'),
                       title=d.get('title'), start_page=d.get('start_page'), end_page=d.get('end_page'),
-                      count=len(d.get('unit_ids', [])),**({k:d[k] for k in ('source_kind','unit_ids','detail_ids') if k in d} if ctx.get('source_kind')=='mda_medcase' else {})) for d in ctx['directory']['items']]
+                      count=len(d.get('unit_ids', [])),**({'source_kind':'mda_medcase'} if ctx.get('source_kind')=='mda_medcase' else {})) for d in ctx['directory']['items']]
     return paginate(args.tool, documents, {**old.metadata(conn, ctx), 'total': len(documents),
                     'notice': '计数不证明完整。' + NAVIGATION_NOTICE}, args.cursor, args.page_size)
 
@@ -88,11 +88,29 @@ SHARED_SOURCE_FIELDS = ('qa_run_id', 'general_run_id', 'tool_call_id', 'encounte
                         'page_no', 'citation_eligible')
 
 
-def full_source(payload, source):
+def full_source(payload, source, *, conn=None, run_id=None):
     """Host-side view of one compact source: the response's shared identity, the
     defaults compact_source omits, then the unit's own fields."""
     if not (isinstance(payload, dict) and payload.get('tool') == 'patient_record_read_original'):
         return source
+    if payload.get('source_kind') == 'mda_medcase':
+        # Locator/URLs/identity are host state, never reconstructed from a model
+        # message. Reuse the owning transaction for not-yet-committed receipts.
+        from contextlib import nullcontext
+        from app.core.database import get_conn
+        from app.services import patient_record_run_context as contexts
+        from app.services.material_blocks.transaction import HOST_CONNECTION
+        host = conn if conn is not None else HOST_CONNECTION.get()
+        with nullcontext(host) if host is not None else get_conn() as connection:
+            context, _, _ = contexts.receipt_context(connection, run_id or payload['general_run_id'], source['source_ref'])
+            receipt = evidence.lookup(connection, context, source['source_ref'])
+            if not evidence.valid_subset(receipt, {k:source[k] for k in ('source_ref','start','end') if k in source},
+                    qa_run_id=context['qa_run_id'], user_id=context['user_id'], general_run_id=context.get('general_run_id')):
+                raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+            # The saved selection/cursor was never part of the public source;
+            # keep it server-side even when restoring host provenance.
+            return {**{k:v for k,v in receipt.items() if k != 'snapshot_continuation'},
+                    'start':source['start'], 'end':source['end']}
     shared = {k: payload[k] for k in SHARED_SOURCE_FIELDS if k in payload}
     # Omitted unit_length means the whole unit was delivered from offset 0.
     whole = {'unit_length': source['end']} if 'unit_length' not in source and source.get('start') == 0 \
@@ -108,6 +126,89 @@ def compact_source(source_ref, unit_id, representation, lo, end, length, unit_fl
                 **({'representation': representation} if representation != 'full_text' else {}), **unit_flags)
 
 
+def snapshot_read_original(conn, ctx, version, run, args, call_id):
+    """Pack snapshot ranges by actual serialized size; receipts keep their old
+    snapshot_continuation state and are minted only after the range fits."""
+    from app.services.patient_record_runtime_source import snapshot_material
+    from app.services.patient_record_output_budget import budget_for
+    snap, directory = snapshot_material(conn, version)
+    units = snap['units']; by_id = {u['unit_id']:u for u in units}
+    offset = 0; window_end = None
+    if args.page_no is not None or args.representation != 'full_text':
+        raise HTTPException(422, 'PATIENT_RECORD_SOURCE_UNSUPPORTED')
+    if args.continuation or args.source_ref:
+        receipt = evidence.lookup(conn, ctx, args.continuation or args.source_ref)
+        if not receipt:
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        if args.continuation:
+            state = receipt.get('snapshot_continuation')
+            if not state:
+                raise HTTPException(422, 'PATIENT_RECORD_CONTINUATION_INVALID')
+            selected, index, offset, window_end = state
+        else:
+            selected = [receipt['unit_id']]; index = 0
+        if args.unit_id and args.unit_id != selected[index]:
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        if args.match_context and not args.continuation:
+            offset, window_end = evidence.match_window(by_id[selected[0]]['full_text'], receipt['match_start'], receipt['match_end'])
+    else:
+        selected = [u['unit_id'] for u in units if
+            (not args.unit_id or u['unit_id'] == args.unit_id) and
+            (not args.record_document_id or any(d['document_id'] == args.record_document_id and u['unit_id'] in d['unit_ids'] for d in directory['items']))]
+        if not args.unit_id and not args.record_document_id:
+            raise HTTPException(422, 'PATIENT_RECORD_LOCATION_REQUIRED')
+        index = 0
+    if not selected or any(uid not in by_id for uid in selected):
+        raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+    document_id = next((d['document_id'] for d in directory['items'] if set(selected) <= set(d['unit_ids'])), None)
+    result = dict(status='complete', items=[], continuation=None, has_more=False, next_cursor=None,
+        source_kind='mda_medcase', quality='snapshot_original', citation_eligible=True,
+        **({'record_document_id':document_id} if document_id else {}),
+        notice='静态院内快照；不证明院内资料完整。每个 source_ref 仅证明对应 unit 的已交付区间。')
+    limit = budget_for(args.tool) - ENVELOPE_RESERVE
+    while index < len(selected) and len(result['items']) < args.page_size:
+        unit = by_id[selected[index]]; text = unit['full_text']
+        stop = min(len(text), window_end) if window_end is not None else len(text)
+        if offset >= stop:
+            index += 1; offset = 0
+            continue
+        end = min(stop, old.chunk_end(text, offset, budget_for(args.tool)))
+        date = (unit.get('content') or {}).get('visit_date')
+        def item_at(hi):
+            return dict(text=text[offset:hi], source=compact_source('0'*36, unit['unit_id'], 'full_text',
+                offset, hi, len(text), {'source_date':date} if date else {}))
+        # Include the continuation's worst-case width. The catalog's identity
+        # and ToolDispatchResult fields fit in the same envelope reserve as PDF.
+        def fits(hi):
+            return size({**result, 'items':[*result['items'], item_at(hi)],
+                         'continuation':'0'*36, 'has_more':True}) <= limit
+        if not fits(end):
+            left, right = offset+1, end
+            while left <= right:
+                middle = (left+right)//2
+                if fits(middle): left = middle+1
+                else: right = middle-1
+            if right <= offset:
+                if result['items']: break
+                raise ValueError('PATIENT_RECORD_ORIGINAL_METADATA_TOO_LARGE')
+            end = right
+        next_index, next_offset = (index+1, 0) if end == stop else (index, end)
+        state = [selected, next_index, next_offset, window_end] if next_index < len(selected) else None
+        source = evidence.register(conn, ctx, call_id, unit_id=unit['unit_id'], page_no=None,
+            representation='full_text', start=offset, end=end, text=text, quality='snapshot_original',
+            citation_eligible=True, snapshot_continuation=state, unit_length=len(text))
+        item = item_at(end)
+        item['source']['source_ref'] = source['source_ref']
+        # Provenance owns dates too; the planning value above only sizes JSON.
+        if source.get('source_date'): item['source']['source_date'] = source['source_date']
+        result['items'].append(item)
+        result['continuation'] = source['source_ref'] if state else None
+        index, offset = next_index, next_offset
+    result['has_more'] = bool(result['continuation'])
+    assert size(result) <= limit
+    return result
+
+
 def read_original(conn, ctx, version, run, args, call_id):
     """Merge actual unit ranges into one bounded page response.
 
@@ -116,9 +217,7 @@ def read_original(conn, ctx, version, run, args, call_id):
     cursor from the server receipt, including legacy per-unit continuations.
     """
     if ctx.get('source_kind')=='mda_medcase':
-        result=old._snapshot_read_original(conn,ctx,version,run,args,call_id,byte_budget=1800,max_items=1)
-        result.update(has_more=bool(result['continuation']),next_cursor=None)
-        return result
+        return snapshot_read_original(conn, ctx, version, run, args, call_id)
     page = args.page_no; uid = args.unit_id; start = 0; rep = args.representation
     cursor = args.cursor; first = args.start_unit_id; last = args.end_unit_id; page_size = args.page_size
     window_end = None; provenance = {}; source = None

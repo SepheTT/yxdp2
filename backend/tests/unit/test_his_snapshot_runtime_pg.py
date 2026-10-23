@@ -21,6 +21,7 @@ from app.services import patient_record_result_contract as reports
 from app.services.tool_runtime.bound_record_reader import BoundRecordReader
 from app.services.tool_runtime.patient_record_tool_catalog import execute_general_tool
 from app.services.knowledge_source_projection_service import HostReceiptRegistry,SCOPE_SKILL_KB
+from app.services.material_blocks.transaction import material_connection_scope
 from app.services.material_blocks.assembly import DeliverySet,Preparation,assemble
 from app.services.material_blocks.registry import BLOCKS
 
@@ -57,7 +58,7 @@ class RuntimePG(SnapshotPGBase):
         with patch.object(store,'get_conn',self.connection),patch.object(store,'call_model',side_effect=AssertionError('model forbidden')):
             _,v,gid=self.create(detail('a'),detail('b',drug_name='乙药'));self.drain(gid)
         run,context=self.bound(v,v['encounter_id'])
-        with self.connection() as c,patch.object(med,'get_conn',self.connection),patch.object(med,'catalog_from_text',return_value=CATALOG):
+        with self.connection() as c,material_connection_scope(c),patch.object(med,'get_conn',self.connection),patch.object(med,'catalog_from_text',return_value=CATALOG):
             dispatch=lambda n,a:execute_general_tool(c,run,n,a)
             delivery=DeliverySet(context);prep=Preparation(dispatch,RunBudget(),delivery)
             packets=assemble(prep,BLOCKS['record.medications'],{},30000)
