@@ -304,15 +304,23 @@ def _figure_text_context(frozen, doc):
 
 WHOLE_DOCUMENT_MAX_UNITS = 600
 WHOLE_DOCUMENT_INPUT_RESERVE = 12000
+# The transport rejects estimates above qwen3.8-27b's 100K input tokens (the
+# estimate already carries ~15% margin over measured usage); keep the whole
+# read under 85K so a supplement and feedback still fit. Output is separate.
+WHOLE_DOCUMENT_MAX_INPUT_TOKENS = 85000
 
 
 def whole_document_fits(frozen, units, document_count) -> bool:
     """A whole read is used only if the model input it becomes leaves room for
-    the rest of the turn (another document's share, a supplement, feedback)."""
+    the rest of the turn (another document's share, a supplement, feedback),
+    in bytes and in the transport's token estimate (English-heavy text costs
+    far more tokens per byte than Chinese)."""
+    from app.services.material_blocks.run_budget import estimate_tokens
     sources = {}
     admit_units(frozen, sources, units)
-    _, input_bytes = generation_messages(frozen, sources, [], None, True)
-    return input_bytes <= input_limit(frozen) // document_count - WHOLE_DOCUMENT_INPUT_RESERVE
+    messages, input_bytes = generation_messages(frozen, sources, [], None, True)
+    return (input_bytes <= input_limit(frozen) // document_count - WHOLE_DOCUMENT_INPUT_RESERVE
+            and estimate_tokens({"messages": messages}) <= WHOLE_DOCUMENT_MAX_INPUT_TOKENS // document_count)
 
 
 def input_limit(frozen) -> int:

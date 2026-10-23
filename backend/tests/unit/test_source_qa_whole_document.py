@@ -185,10 +185,21 @@ class WholeDocumentInputFitTests(unittest.TestCase):
             self.assertEqual(expected, len(result['citeable_units']) if result else None)
             self.assertEqual(0 if expected is None else 1, budget.action_count)
 
+    def test_token_heavy_input_is_rejected_even_under_the_byte_ceiling(self):
+        frozen = contract.freeze(question='禁忌？', actor='u', session_id='s',
+                                 context={'documents': [{'source_document_id': 'd'}]}, history=[], scope={})
+        english = [{'role': 'user', 'content': 'x' * 200_000}]
+        with patch.object(qa, 'generation_messages', return_value=(english, 200_000)):
+            self.assertFalse(qa.whole_document_fits(frozen, [], 1))
+        chinese = [{'role': 'user', 'content': '中' * 50_000}]
+        with patch.object(qa, 'generation_messages', return_value=(chinese, 150_000)):
+            self.assertTrue(qa.whole_document_fits(frozen, [], 1))
+
     def test_fit_is_measured_on_the_real_model_input(self):
         frozen = contract.freeze(question='禁忌？', actor='u', session_id='s',
                                  context={'documents': [{'source_document_id': 'd'}]}, history=[], scope={})
         ceiling = contract.WHOLE_DOCUMENT_MAX_INPUT_BYTES
+        # Byte checks only: an empty message list costs no tokens.
         with patch.object(qa, 'generation_messages', return_value=([], ceiling - 1000)):
             self.assertFalse(qa.whole_document_fits(frozen, [], 1))
         with patch.object(qa, 'generation_messages', return_value=([], ceiling // 2 - 20_000)):
