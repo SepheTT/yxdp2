@@ -16,7 +16,7 @@ dom.window.HTMLAnchorElement.prototype.click=function(){downloaded=this.download
 mock('next/navigation',{useRouter:()=>({push:()=>{}})});
 mock('@/lib/api',{
  uploadFiles:async()=>['file'],inspectTableReview:async()=>inspection,
- getTableReviewSummary:async()=>{reads++;if(slowRead) await new Promise<void>(resolve=>{releaseRead=resolve;});if(failRead) throw new Error('temporary');return {owner_user_id:'test-owner',status:currentStatus,counts:{total:3},completion:{notice:'完成 0/16 项，未完成原因：该检查项尚未交付结论'},items:[{item_index:0,group_key:'SYN-001',row_indices:[2],status:'合理',execution_status:'success',result:{verdict:'合理',findings:[]},child_run:{run_id:'child',skill_version_id:'version'},tool_calls:[],deliveries:[]},{item_index:1,group_key:'SYN-002',row_indices:[3],status:'pending',execution_status:currentStatus==='success'?'failed':'running',tool_calls:[],deliveries:[]},{item_index:2,group_key:null,row_indices:[4],status:'pending',execution_status:'pending',tool_calls:[],deliveries:[]}]};},
+ getTableReviewSummary:async()=>{reads++;if(slowRead) await new Promise<void>(resolve=>{releaseRead=resolve;});if(failRead) throw new Error('temporary');return {owner_user_id:'test-owner',status:currentStatus,counts:{total:3},completion:{notice:'已给出结论 0/16 项（已核对 0，需人工 0，未检查 16）。未检查：审核结果 16 项——该检查项尚未交付结论'},items:[{item_index:0,group_key:'SYN-001',row_indices:[2],status:'合理',execution_status:'success',result:{verdict:'合理',findings:[]},child_run:{run_id:'child',skill_version_id:'version'},tool_calls:[],deliveries:[]},{item_index:1,group_key:'SYN-002',row_indices:[3],status:'pending',execution_status:currentStatus==='success'?'failed':'running',tool_calls:[],deliveries:[]},{item_index:2,group_key:null,row_indices:[4],status:'pending',execution_status:'pending',tool_calls:[],deliveries:[]}]};},
  downloadTableReview:async()=>Object.assign(new Blob(['test']),{downloadFilename:backendFilename}),cancelSkillRun:async()=>({}),continueBatchCheck:async()=>({}),
 });
 const { canExecuteOwnedRun } = require('@/lib/auth-context');
@@ -51,7 +51,7 @@ void(async()=>{
  assert.deepEqual(delays,[5000]); assert.equal(timers.size,1);
  assert.match(view.container.textContent || '',/已完成 1 \/ 3 个对象 · 合理 1 · 不合理 0 · 需人工 0 · 审核中 1 · 排队中 1 · 技术失败 0/);
  assert.match(view.container.textContent || '',/审核进行中；已完成对象可先下载查看/);
- assert.doesNotMatch(view.container.textContent || '',/未完成原因|pending|technical_failures/);
+ assert.doesNotMatch(view.container.textContent || '',/已给出结论|pending|technical_failures/);
  const technical=view.getAllByText('技术详情（排查用）')[0].closest('details')!;
  assert.equal(technical.open,false);
  currentStatus='running'; await act(async()=>{timers.values().next().value!();});
@@ -65,7 +65,7 @@ void(async()=>{
  slowRead=false; await act(async()=>{releaseRead!();});
  currentStatus='success'; await act(async()=>{timers.values().next().value!();});
  await waitFor(()=>assert.equal(timers.size,0));
- assert.equal(view.queryByText(/自动刷新中/),null); assert.match(view.container.textContent || '',/未完成原因/);
+ assert.equal(view.queryByText(/自动刷新中/),null); assert.match(view.container.textContent || '',/已给出结论/);
  assert.match(view.container.textContent || '',/技术失败 1/);
  fireEvent.click(view.getByRole('button',{name:'下载 Excel'}));
  await waitFor(()=>assert.match(downloaded,/^表格审核结果-\d{8}-\d{4}\.xlsx$/));

@@ -274,11 +274,41 @@ def parent_seconds(seconds, snapshot):
     return min(seconds,max(0,(datetime.fromisoformat(deadline.replace('Z','+00:00'))-datetime.now(timezone.utc)).total_seconds()))
 
 
+def pending_reason(item):
+    """The platform's own reason an item is not 已核对; the model's reasoning stays on the item."""
+    if item['conclusion_code'] == 'not_checked':
+        return (item.get('reason') or '尚未形成该项检查结论').removeprefix('【未检查】')
+    from app.services.evidence_floor_service import ITEM_REASONS
+    reasons = item.get('review_reasons') or [
+        '模型判为需人工，理由见该项' if g == 'manual_required' else ITEM_REASONS.get(g, g)
+        for g in item.get('gap_reasons') or []]
+    return '；'.join(dict.fromkeys(r for r in reasons if r)) or '模型判为需人工，理由见该项'
+
+
+def conclusion_notice(rows):
+    """rows: dicts with status (done / manual_required / not_checked), label, reason.
+
+    需人工 is a delivered conclusion; only 未检查 means the check did not finish."""
+    n = {k: sum(r['status'] == k for r in rows) for k in ('done', 'manual_required', 'not_checked')}
+    head = (f"已给出结论 {len(rows)-n['not_checked']}/{len(rows)} 项"
+            f"（已核对 {n['done']}，需人工 {n['manual_required']}" + (f"，未检查 {n['not_checked']}" if n['not_checked'] else '') + '）')
+    parts = []
+    for status, title in (('not_checked', '未检查'), ('manual_required', '需人工')):
+        groups = {}
+        for r in rows:
+            if r['status'] == status:
+                key = (r['label'], r['reason'])
+                groups[key] = groups.get(key, 0) + 1
+        if groups:
+            parts.append(title + '：' + '；'.join(f'{label} {count} 项——{reason}' for (label, reason), count in groups.items()))
+    return head + ''.join('。' + p for p in parts)
+
+
 def completion_summary(report):
-    c = report['completion']
-    reasons = list(dict.fromkeys(i.get('reason') or '尚未形成可核对结论' for i in report['items']
-        if i['conclusion_code'] in ('manual_required','not_checked')))
-    return f"完成 {c['resolved_pairs']}/{c['expected_pairs']} 项，未完成原因：" + ('；'.join(reasons) or '无')
+    return conclusion_notice([dict(status=i.get('completion_state') or (
+        'not_checked' if i['conclusion_code'] == 'not_checked' else
+        'manual_required' if i['conclusion_code'] == 'manual_required' or i.get('gap_reasons') else 'done'),
+        label=i['check_label'], reason=pending_reason(i)) for i in report['items']])
 
 
 def text_coverage(checks, output, *, stop_reason=None):
@@ -381,7 +411,7 @@ def table_completion(projection, marker):
         if nested:
             rows.extend(dict(object_id=i['object_id'],check_id=i['check_id'],label=i['check_label'],
                 status='done' if i['conclusion_code'] in ('issue','no_concern','not_applicable','out_of_scope') and not i['gap_reasons'] else
-                    'not_checked' if i['conclusion_code']=='not_checked' else 'manual_required',reason=i['reason']) for i in nested['items'])
+                    'not_checked' if i['conclusion_code']=='not_checked' else 'manual_required',reason=pending_reason(i)) for i in nested['items'])
             continue
         delivered = item.get('checks', result.get('findings', []))
         declarations = checks or [dict(check_id=str(i),label=d.get('check_label',d.get('check_key','审核结果'))) for i,d in enumerate(delivered)] or [dict(check_id='legacy',label='审核结果')]
@@ -400,7 +430,6 @@ def table_completion(projection, marker):
             rows.append(dict(object_id=str(item['item_index']),check_id=check['check_id'],label=check['label'],status=state,reason=reason))
     resolved=sum(r['status']=='done' for r in rows)
     submitted=sum(r['status']!='not_checked' for r in rows)
-    reasons=list(dict.fromkeys(r['reason'] for r in rows if r['status']!='done'))
     return dict(expected=len(rows),submitted=submitted,resolved=resolved,missing=len(rows)-submitted,
-        status='complete' if resolved==len(rows) else 'partial' if resolved else 'not_completed',items=rows,
-        notice=f'完成 {resolved}/{len(rows)} 项，未完成原因：'+('；'.join(reasons) or '无'))
+        status='complete' if submitted==len(rows) else 'partial' if submitted else 'not_completed',items=rows,
+        notice=conclusion_notice(rows))

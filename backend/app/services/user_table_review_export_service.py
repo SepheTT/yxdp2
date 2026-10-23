@@ -51,7 +51,7 @@ def render_workbook(projection):
         return render_check_runner_workbook(projection)
     from app.services.table_review_export_service import _manual_reasons, _basis_check, _basis_text
     from app.services.check_items_contract import LABELS
-    from app.services.runtime_limits import stop_label
+    from app.services.runtime_limits import pending_reason, stop_label
     book = Workbook()
     results = book.active
     results.title = '点评结果'
@@ -69,7 +69,7 @@ def render_workbook(projection):
     checks = book.create_sheet('检查状态')
     append_row(checks, ['对象', '完成状态', '停止原因', '药师审核'])
     completion = book.create_sheet('完成度')
-    append_row(completion, ['对象', '检查项', '完成状态', '未完成原因'])
+    append_row(completion, ['对象', '检查项', '完成状态', '需人工/未检查原因'])
     technical = book.create_sheet('技术明细')
     append_row(technical, ['对象', '类别', '运行编号', '明细'])
 
@@ -138,7 +138,7 @@ def render_workbook(projection):
             if report:
                 detailed_ids.add(item.get('object_id'))
                 completed = item.get('completion_state') or ('not_checked' if item.get('conclusion_code') == 'not_checked' else 'manual_required' if item.get('conclusion_code') == 'manual_required' else 'done')
-                append_row(completion, [name, check, label(completed), item.get('reason') if completed != 'done' else ''])
+                append_row(completion, [name, check, label(completed), pending_reason(item) if completed != 'done' else ''])
             # Preserve proposed judgement, original evidence status and custom columns.
             audit(name, '检查项完整记录', item)
             for source in basis:
