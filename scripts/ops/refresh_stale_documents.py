@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Find KB documents left behind by an ingest-rule upgrade and bring them up to the current rules.
+
+Rule upgrades only reach new uploads; documents ingested earlier keep the old result until they are
+redone. Run this after deploying a change to structure rules, table continuation or MinerU page/table
+admission:
+
+    python scripts/ops/refresh_stale_documents.py --scan
+    python scripts/ops/refresh_stale_documents.py --execute
+
+--scan only reads. Each live document gets at most one action:
+  replay      the active parse dropped whole pages under the legacy table_page_safety check and its
+              saved MinerU result can be re-parsed under current rules (ensure request; no OCR call)
+  projection  the active projection was built with an older structure ruleset, or current rules find
+              continuation tables it lacks (projection_repair request from stored IR; no OCR call)
+  needs_ocr   whole pages were dropped but the saved result cannot be replayed; reported only, never
+              executed, because redoing it would send the file to MinerU again
+--execute runs replay and projection actions; previous versions are kept and superseded. Output is one
+JSON line per affected document plus a summary line. A second --scan should then report nothing to do.
+
+In a deployed backend container (no repo checkout), copy this file in and run, e.g.
+    docker exec -w /app -e PYTHONPATH=/app <backend-container> python /tmp/refresh_stale_documents.py --scan
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+# Inside a repo checkout, import the checkout's backend; inside a deployed backend container there is
+# no repo layout, so copy the script anywhere and run it with PYTHONPATH pointing at the app (e.g. /app).
+_HERE = Path(__file__).resolve()
+BACKEND_ROOT = _HERE.parents[2] / "backend" if len(_HERE.parents) > 2 else None
+if BACKEND_ROOT is not None and BACKEND_ROOT.is_dir() and str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+LIVE_DOCUMENTS = """
+SELECT d.doc_id, d.active_parse_run_id, f.original_name, f.file_sha256,
+       p.source_file_sha256 AS run_file_sha256, p.structure_repair_id, p.parse_strategy AS run_strategy,
+       (SELECT a.ruleset_version FROM retrieval_chunks x JOIN document_structure_annotations a
+          ON a.annotation_id = x.structure_annotation_id
+        WHERE x.doc_id = d.doc_id AND x.lifecycle_status = 'active' LIMIT 1) AS ruleset_version,
+       (SELECT count(DISTINCT y.source_ref_json->>'table_id') FROM retrieval_chunks y
+        WHERE y.doc_id = d.doc_id AND y.lifecycle_status = 'active'
+          AND y.source_ref_json->>'serialized_evidence_kind' LIKE 'table_row/continuation-%%') AS continuation_tables
+FROM kb_documents d
+JOIN files f ON f.file_id = d.source_file_id
+JOIN document_parse_runs p ON p.parse_run_id = d.active_parse_run_id
+WHERE f.lifecycle_status <> 'deleted'
+ORDER BY d.doc_id
+"""
+
+
+def _sha(value) -> str:
+    return str(value or "").removeprefix("sha256:")
+
+
+def classify(conn, row: dict) -> dict | None:
+    """Return the action this document needs under the current rules, or None when it is current."""
+    from app.services.document_ingest_contract import STRUCTURE_RULESET_VERSION
+    from app.services.document_ir_repository_service import load_document_ir
+    from app.services.document_retrieval_projection_service import resolve_table_continuations
+
+    base = dict(doc_id=row["doc_id"], name=row["original_name"], parse_run_id=row["active_parse_run_id"])
+    try:
+        saved = load_document_ir(conn, row["active_parse_run_id"])
+    except Exception as exc:
+        return dict(base, action="unreadable", reasons=[type(exc).__name__])
+    document_ir = saved["document_ir"]
+
+    dropped_pages = (saved.get("table_page_safety") or {}).get("excluded_page_numbers") or []
+    if dropped_pages:
+        # Same conditions canonical_ingest uses to reuse the saved MinerU result for an ensure request;
+        # if any fails, ensure would call MinerU instead.
+        replayable = (row["run_strategy"] == "mineru_table_first" and not row["structure_repair_id"]
+                      and _sha(row["run_file_sha256"]) == _sha(row["file_sha256"])
+                      and not document_ir.get("mineru_content_policy") and bool(saved.get("raw_ocr_payload")))
+        return dict(base, action="replay" if replayable else "needs_ocr", reasons=[f"dropped_pages:{len(dropped_pages)}"],
+                    dropped_pages=dropped_pages)
+
+    reasons = []
+    if row["ruleset_version"] and row["ruleset_version"] != STRUCTURE_RULESET_VERSION:
+        reasons.append("old_ruleset:" + row["ruleset_version"])
+    if document_ir.get("tables"):
+        found = sum(1 for t in resolve_table_continuations(document_ir)["tables"] if t.get("_continuation_source_table_id"))
+        if found > int(row["continuation_tables"] or 0):
+            reasons.append(f"continuations:{row['continuation_tables'] or 0}->{found}")
+    return dict(base, action="projection", reasons=reasons) if reasons else None
+
+
+def run(conn, item: dict) -> dict:
+    from app.services.canonical_ingest_service import run_canonical_ingest
+    from app.services.document_ingest_request_service import create_ingest_request
+
+    if item["action"] == "replay":
+        request = create_ingest_request(conn, doc_id=item["doc_id"], operation_kind="ensure",
+                                        created_by="ops-refresh-stale-documents")
+    else:
+        request = create_ingest_request(conn, doc_id=item["doc_id"], operation_kind="projection_repair",
+                                        target_parse_run_id=item["parse_run_id"], created_by="ops-refresh-stale-documents")
+    conn.commit()
+    try:
+        result = run_canonical_ingest(conn, request_id=request["request_id"])
+    except Exception as exc:
+        conn.rollback()
+        return dict(item, status="error", request_id=request["request_id"], error=f"{type(exc).__name__}: {exc}"[:300])
+    return dict(item, status=result.get("status"), request_id=request["request_id"],
+                new_parse_run_id=result.get("parse_run_id"), projection_id=result.get("projection_id"))
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--scan", action="store_true")
+    mode.add_argument("--execute", action="store_true")
+    args = parser.parse_args(argv)
+
+    from psycopg.rows import dict_row
+    from app.core.config import get_settings
+    from app.core.database import get_conn
+    from app.services.document_ingest_contract import MODE_ACTIVE, unified_ingest_mode
+
+    get_settings()  # load the process configuration before reading the ingest mode
+    if args.execute and unified_ingest_mode() != MODE_ACTIVE:
+        print(json.dumps(dict(status="stopped", reason="ingest_mode_not_active"), ensure_ascii=False))
+        return 2
+    counts, failed = Counter(), False
+    with get_conn() as conn:
+        conn.row_factory = dict_row
+        rows = conn.execute(LIVE_DOCUMENTS).fetchall()
+        for row in rows:
+            item = classify(conn, row)
+            if item is None:
+                continue
+            counts[item["action"]] += 1
+            if args.execute and item["action"] in ("replay", "projection"):
+                item = run(conn, item)
+                failed = failed or item["status"] != "success"
+                counts["status:" + str(item["status"])] += 1
+            print(json.dumps(item, ensure_ascii=False), flush=True)
+    print(json.dumps(dict(summary=True, live_documents=len(rows), **counts), ensure_ascii=False))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
