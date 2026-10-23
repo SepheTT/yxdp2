@@ -619,7 +619,9 @@ class RecordSkillInputPG(unittest.TestCase):
             context, _, _ = start_run_context(conn, first)
             source = execute_general_tool(conn, first, 'patient_record_read_original', {'page_no':1})['items'][0]['source']['source_ref']
             original = execute_general_tool(conn, first, 'patient_record_read_original', {'source_ref':source})['items'][0]
-            self.assertEqual(original['source']['unit_length'], len(original['text']))
+            # A whole unit needs no unit_length; it is stated only for partial ranges.
+            self.assertEqual((original['source']['start'], original['source']['end']), (0, len(original['text'])))
+            self.assertNotIn('unit_length', original['source'])
             other = self.launch(conn, False)
             other_context, _, _ = start_run_context(conn, other)
             names = ('patient_record_read_original','patient_record_list_records')

@@ -142,7 +142,12 @@ def mark_returned(conn,context,tool_call_id,result):
     A caller catching a failed tool and committing its transaction cannot turn
     merely staged content into evidence that was returned to the caller.
     """
-    refs=[]
+    refs=[];compact=[]
+    # A compact source carries only source_ref; the response states the call
+    # identity once, and SQL rechecks that each receipt belongs to this call.
+    owned=(isinstance(result,dict) and result.get('tool_call_id')==tool_call_id
+           and result.get('qa_run_id')==context['qa_run_id']
+           and result.get('general_run_id')==context.get('general_run_id'))
     def visit(value):
         if isinstance(value,dict):
             if (value.get('tool_call_id')==tool_call_id and value.get('source_ref')
@@ -152,6 +157,8 @@ def mark_returned(conn,context,tool_call_id,result):
                         and value.get('returned_to')==context['user_id']))):
                 value['returned']=True
                 refs.append(value['source_ref'])
+            elif owned and 'tool_call_id' not in value and isinstance(value.get('source_ref'),str):
+                compact.append(value['source_ref'])
             for child in value.values():visit(child)
         elif isinstance(value,list):
             for child in value:visit(child)
@@ -160,3 +167,9 @@ def mark_returned(conn,context,tool_call_id,result):
         execute(conn,"""UPDATE patient_record_returned_sources SET payload_json=
             (payload_json::jsonb || '{"returned":true}'::jsonb)::text
             WHERE qa_run_id=%s AND source_ref=ANY(%s)""",(context['qa_run_id'],refs))
+    if compact:
+        execute(conn,"""UPDATE patient_record_returned_sources SET payload_json=
+            (payload_json::jsonb || '{"returned":true}'::jsonb)::text
+            WHERE qa_run_id=%s AND source_ref=ANY(%s) AND payload_json::jsonb->>'tool_call_id'=%s
+              AND payload_json::jsonb->>'returned_to'=%s""",
+            (context['qa_run_id'],compact,tool_call_id,context['user_id']))

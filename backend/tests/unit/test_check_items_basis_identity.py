@@ -195,8 +195,11 @@ class OriginalProjectionTests(unittest.TestCase):
                     units=[dict(unit_id='unit', full_text='合成药物 100 mg qd', page_no=1)])
         with patch.object(tools.access, 'page_content', return_value=page):
             payload = catalog.execute_general_tool(None, 'run', 'patient_record_read_original', dict(page_no=1))
-        source = payload['items'][0]['source']
+        from app.services.patient_record_slim_tools import full_source
+        # The model view states record identity once per response; the host re-attaches it.
+        source = full_source(payload, payload['items'][0]['source'])
         for key in ('encounter_id', 'version_id', 'parse_run_id'):
+            self.assertNotIn(key, payload['items'][0]['source'])
             self.assertEqual(source[key], self.ctx[key])
         registry = HostReceiptRegistry(request_id='run', run_id='run', scope=SCOPE_SKILL_KB)
         registry.windowed_delivery = True

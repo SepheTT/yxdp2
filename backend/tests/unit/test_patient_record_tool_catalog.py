@@ -65,10 +65,14 @@ class CatalogTests(CatalogFixture):
             while True:
                 result=catalog.execute_general_tool(None,'run','patient_record_read_original',params)
                 pieces.extend(x['text'] for x in result['items'])
+                self.assertIs(result['citation_eligible'],True)
                 for item in result['items']:
-                    receipt=item['source']
+                    ref=item['source']['source_ref']
+                    # The model view states call identity once; receipts keep it server-side.
+                    self.assertFalse({'tool_call_id','qa_run_id','general_run_id','returned_to'}&set(item['source']))
+                    receipt=self.receipts[ref]
                     self.assertTrue(receipt['returned']);self.assertTrue(receipt['citation_eligible'])
-                    self.assertTrue(evidence.valid_subset(self.receipts[receipt['source_ref']],{'source_ref':receipt['source_ref']},
+                    self.assertTrue(evidence.valid_subset(receipt,{'source_ref':ref},
                         qa_run_id='qa',user_id='owner',general_run_id='run'))
                 if not result['continuation']:break
                 params={'continuation':result['continuation']}

@@ -247,14 +247,15 @@ class Preparation:
     def original(self, location, max_packages=2):
         key = encoded(location)
         if key in self.original_cache: return self.original_cache[key]
+        from app.services.patient_record_slim_tools import full_source
         items = []; continuation = None
         for _ in range(max_packages):
             args = {'continuation': continuation} if continuation else location
             payload = self.call('patient_record_read_original', args)
             for row in payload.get('items', []):
-                source = row.get('source', {})
+                source = full_source(payload, row.get('source', {}))
                 if source.get('citation_eligible') is not True: raise ValueError('MATERIAL_ORIGINAL_NOT_CITABLE')
-                original = dict(text=row['text'], source=source, quality=row.get('quality'),
+                original = dict(text=row['text'], source=source, quality=row.get('quality', payload.get('quality')),
                     usage_restrictions=row.get('usage_restrictions', []), structure_defect=row.get('structure_defect'))
                 # Charge the block budget for what the model is sent: the skill
                 # loop drops receipt host state (~350 chars each) before sending,
