@@ -83,6 +83,21 @@ class FactRequirements(unittest.TestCase):
                 self.assertEqual(caught.exception.detail['code'],contexts.FACTS_NOT_READY)
                 write.assert_not_called()
 
+    def test_paused_classification_rejects_fact_consumers_with_paused_code_and_binds_originals(self):
+        with patch.object(contexts.facts,'facts_enabled',return_value=False):
+            for frozen in ({},snapshot('record.medications')):
+                write=self.bind_stack(frozen)
+                with self.assertRaises(HTTPException) as caught:
+                    contexts.bind_run(None,'run','encounter','version')
+                self.assertEqual(caught.exception.detail,{'code':'PATIENT_RECORD_FACTS_PAUSED',
+                    'message':'分类信息已暂停整理，此技能需要分类信息，请改用只读原文的版本'})
+                write.assert_not_called()
+            write=self.bind_stack(snapshot())
+            self.assertIsNone(contexts.bind_run(None,'run','encounter','version')['generation_id'])
+            write.assert_called_once()
+            write=self.bind_stack({},generation=dict(generation_id='generation',structure_id='structure'))
+            self.assertEqual(contexts.bind_run(None,'run','encounter','version')['generation_id'],'generation')
+
     def test_published_generation_keeps_default_binding(self):
         write=self.bind_stack({},generation=dict(generation_id='generation',structure_id='structure'))
         context=contexts.bind_run(None,'run','encounter','version')

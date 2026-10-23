@@ -11,6 +11,8 @@ from app.services import patient_record_structure_storage as structures, patient
 
 FACTS_NOT_READY = 'PATIENT_RECORD_FACTS_NOT_READY'
 FACTS_NOT_READY_MESSAGE = '病历分类信息还在整理，完成后再运行'
+FACTS_PAUSED = facts.PAUSED
+FACTS_PAUSED_MESSAGE = '分类信息已暂停整理，此技能需要分类信息，请改用只读原文的版本'
 
 
 SNAPSHOT_KEYS = ('user_id', 'general_run_id', 'encounter_id', 'version_id', 'document_id',
@@ -77,6 +79,8 @@ def bind_run(conn, run_id, encounter_id, version_id):
     generation=facts.current_for_run(conn,version,run)
     required=facts_required(conn,run_id)
     if not generation and required:
+        if not facts.facts_enabled():
+            raise HTTPException(409, {'code':FACTS_PAUSED,'message':FACTS_PAUSED_MESSAGE})
         raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE})
     try:
         directory=structures.directory(conn,version,run)

@@ -99,7 +99,10 @@ def enabled(version):
 
 def default_plan():
     # Neutral navigation defaults. The skill decides which entries/checks apply.
-    from app.services.material_blocks.templates import declaration
+    from app.services.material_blocks.templates import declaration, facts_enabled, ADMISSION_ORIGINAL
+    if not facts_enabled():
+        # Classification paused: originals only, the model reads the rest on demand.
+        return dict(schema_version='material_plan_v1', ledger_mode='not_applicable', blocks=[deepcopy(ADMISSION_ORIGINAL)])
     return dict(schema_version='material_plan_v1', ledger_mode='medication_entries', blocks=[
         declaration('medications', 'record.medications'), declaration('basics', 'record.basics'),
         declaration('diagnoses', 'record.diagnoses'), declaration('procedures', 'record.procedures'),

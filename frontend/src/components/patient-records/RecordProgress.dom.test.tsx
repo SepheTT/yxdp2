@@ -104,6 +104,23 @@ test("classification stage shows completed work and keeps polling until publicat
 });
 
 
+test("paused classification stops polling and says the original stays readable", async () => {
+  const { act, cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
+  const { RecordProgress } = await import("./RecordProgress");
+  current = { ...complete,
+    document_structure: { status: "complete", label: "整理文书目录", completed_windows: 4, total_windows: 4 },
+    facts: { status: "running", label: "整理分类信息", completed: 0, total: 0, failed: 0 },
+  };
+  render(<RecordProgress versionId="v" canRetry={false} />);
+  await waitFor(() => assert.ok(poll));
+  current = { ...current, facts: { status: "paused", label: "整理分类信息（已暂停）", completed: 0, total: 0, failed: 0 } };
+  await act(async () => { poll?.(); });
+  fireEvent.click(screen.getByRole("button", { name: "展开" }));
+  await waitFor(() => assert.ok(screen.getAllByText(/整理分类信息：分类信息已暂停整理，原文仍可查阅/).length));
+  assert.equal(poll, null);
+  cleanup();
+});
+
 test("QA index keeps polling after other stages and displays success or failure", async () => {
   const { act, cleanup, render, screen, waitFor } = await import("@testing-library/react");
   const { RecordProgress } = await import("./RecordProgress");
