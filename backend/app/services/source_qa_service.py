@@ -308,6 +308,7 @@ WHOLE_DOCUMENT_INPUT_RESERVE = 12000
 # estimate already carries ~15% margin over measured usage); keep the whole
 # read under 85K so a supplement and feedback still fit. Output is separate.
 WHOLE_DOCUMENT_MAX_INPUT_TOKENS = 85000
+WHOLE_DOCUMENT_TRANSPORT_TOKENS = 98000  # below the transport's 100K input guard
 
 
 def whole_document_fits(frozen, units, document_count) -> bool:
@@ -321,6 +322,17 @@ def whole_document_fits(frozen, units, document_count) -> bool:
     messages, input_bytes = generation_messages(frozen, sources, [], None, True)
     return (input_bytes <= input_limit(frozen) // document_count - WHOLE_DOCUMENT_INPUT_RESERVE
             and estimate_tokens({"messages": messages}) <= WHOLE_DOCUMENT_MAX_INPUT_TOKENS // document_count)
+
+
+def over_input(frozen, messages, input_bytes) -> bool:
+    """Beyond the model input ceiling: bytes, and for the enlarged whole-document
+    ceiling also the transport's token estimate (its hard limit is 100K)."""
+    if input_bytes > input_limit(frozen):
+        return True
+    if input_limit(frozen) > frozen["max_input_bytes"]:
+        from app.services.material_blocks.run_budget import estimate_tokens
+        return estimate_tokens({"messages": messages}) > WHOLE_DOCUMENT_TRANSPORT_TOKENS
+    return False
 
 
 def input_limit(frozen) -> int:
@@ -774,26 +786,26 @@ def admit_supplement(frozen, sources, units, traces, feedback, *, answerability=
     admit_units(frozen, candidate_sources, units)
     original_count = len(sources)
     while len(candidate_sources) > original_count:
-        _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-        if input_bytes <= input_limit(frozen):
+        messages, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
+        if not over_input(frozen, messages, input_bytes):
             break
         candidate_sources.popitem()
     if frozen.get("supplement_input_policy") == SUPPLEMENT_INPUT_POLICY:
         # Even zero new sources can overflow on this lookup's scope/feedback.
         # Omit only the model projection; keep complete reads in audit traces.
-        _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-        if input_bytes > input_limit(frozen):
+        messages, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
+        if over_input(frozen, messages, input_bytes):
             if traces:
                 traces[-1]["model_reading_scope_omitted"] = "supplement_input_capacity"
-            _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-            if input_bytes > input_limit(frozen) and isinstance(feedback, dict):
+            messages, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
+            if over_input(frozen, messages, input_bytes) and isinstance(feedback, dict):
                 if traces:
                     traces[-1]["input_capacity_omitted_feedback"] = dict(feedback)
                 # can_lookup=False retains the end-of-lookup instruction in the
                 # existing system contract. No source or safety rule is removed.
                 feedback.clear()
-                _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-            if input_bytes > input_limit(frozen):
+                messages, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
+            if over_input(frozen, messages, input_bytes):
                 raise ValueError("source_qa_input_capacity_exceeded")
     sources.update(candidate_sources)
     return len(sources) - original_count
