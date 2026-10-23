@@ -70,11 +70,13 @@ class DocumentDelivery:
         return hashlib.sha256(encoded(payload).encode()).hexdigest()
 
     def prepared(self, payload):
+        from app.services.patient_record_slim_tools import full_source
         for item in nodes(payload):
             source = item.get('source')
             text = item.get('text')
             if not isinstance(source, dict) or not isinstance(text, str) or not text:
                 continue
+            source = full_source(payload, source)
             if not source.get('citation_eligible', source.get('source_ref','').startswith('sup_')):
                 continue
             role = 'reference' if source.get('role') == 'reference' else 'object'

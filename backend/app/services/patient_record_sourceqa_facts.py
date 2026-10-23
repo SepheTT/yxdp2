@@ -129,6 +129,9 @@ def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
         else:
             args = ToolInput(tool=name, binding_revision=context.get('revision', 1), **params)
             result = slim.EXECUTORS[name](conn, context, version, run, args, call_id)
+            # Same host envelope as the tool catalog: compact sources rely on it.
+            result = {**result, 'tool': name, 'qa_run_id': context['qa_run_id'], 'tool_call_id': call_id,
+                      **{k: context.get(k) for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')}}
         evidence.mark_returned(conn, context, call_id, result)
         # Source receipt inserts hold a foreign-key lock on this QA run. Release
         # it before the next cancellation checkpoint uses its own FOR UPDATE
