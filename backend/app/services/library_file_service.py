@@ -1034,6 +1034,10 @@ def patch_library_file(
 
     params.append(file_id)
     execute(conn, f"UPDATE files SET {', '.join(sets)} WHERE file_id = %s", tuple(params))
+    if display_name is not None:
+        # Source Q&A checks the document title against the file name it showed
+        # the user; a rename must move both, or the document can no longer be read.
+        execute(conn, "UPDATE kb_documents SET doc_title = %s WHERE source_file_id = %s", (display_name, file_id))
     conn.commit()
 
     row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
