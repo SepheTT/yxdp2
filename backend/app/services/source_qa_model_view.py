@@ -3,7 +3,14 @@ from copy import deepcopy
 
 from app.services.document_evidence_status_service import POLICY
 
-VERSION = "source-qa-model-view/v1"
+VERSION_V1 = "source-qa-model-view/v1"
+# v2 also drops navigation handles the model never uses (unit_ref, locator) and
+# states document/section/recognition context only where it changes, so a whole
+# small document fits the model input instead of repeating ~650 bytes per unit.
+VERSION = "source-qa-model-view/v2"
+VERSIONS = {VERSION_V1, VERSION}
+CARRIED = ("document_title", "section", "evidence_role", "evidence_recognition")
+LAYOUT_NOTE = "来源按阅读顺序排列；document_title、section、evidence_role、evidence_recognition 只在与上一条不同时给出，未给出的沿用上一条；为 null 表示从这一条起不再适用。"
 
 
 def without_internal_identity(value):
@@ -32,13 +39,35 @@ def compact_source(source):
     return result
 
 
-def compact_payload(payload, system=""):
+def carry_forward(sources):
+    """Omit per-source context equal to the previous source's (v2)."""
+    result, previous = [], {}
+    for source in sources:
+        item = {k: v for k, v in source.items() if k not in {'unit_ref', 'locator'}}
+        for key in CARRIED:
+            if key in item:
+                if previous.get(key) == item[key]:
+                    item.pop(key)
+                else:
+                    previous[key] = item[key]
+            elif key in previous:
+                # Stop carrying a value this source does not have.
+                item[key] = None
+                previous.pop(key)
+        result.append(item)
+    return result
+
+
+def compact_payload(payload, system="", version=VERSION_V1):
     """Keep the exact common rule once, including when already in system."""
     result = dict(payload)
     policies = [s['recognition_policy'] for s in payload['sources'] if 'recognition_policy' in s]
     if any(p != POLICY for p in policies):
         raise ValueError('source_qa_recognition_policy_mismatch')
     result['sources'] = [compact_source(s) for s in payload['sources']]
+    if version == VERSION and result['sources']:
+        result['sources'] = carry_forward(result['sources'])
+        result['source_layout'] = LAYOUT_NOTE
     result['reading_scope'] = without_internal_identity(payload['reading_scope'])
     if policies and POLICY not in system:
         result['recognition_policy'] = POLICY

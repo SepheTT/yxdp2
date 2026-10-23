@@ -1160,7 +1160,7 @@ def build_composable_qfo_contract(
         context[BINDING_KEY] = dict(pinned_document_context[BINDING_KEY])
         context["scope_kind"] = "fixed_document"
         context = bind_controlled_excerpt_publication(context)
-    from app.services.agent_composable_delivery_service import freeze_delivery_requirement
+    from app.services.agent_composable_delivery_service import freeze_delivery_requirement, label_title_aliases
     history = fetch_all(conn,
         "SELECT role,content FROM chat_messages WHERE session_id=%s AND role IN ('user','assistant') AND message_type='text' ORDER BY seq",
         (chat_session_id,)) if user_request else []
@@ -1171,6 +1171,7 @@ def build_composable_qfo_contract(
         user_request, documents, history,
         selected_document_ids=sorted(requested_docs) if requested_docs else None,
         selected_source_classes=selected_source_classes,
+        title_aliases=label_title_aliases(conn, documents) if user_request else None,
     )
     if include_supplemental_sources and context["delivery_requirement"].get("target_document_ids"):
         context[SOURCES_KEY] = freeze_sources(actor_user_id=actor_user_id, scope=scope,

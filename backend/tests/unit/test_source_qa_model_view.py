@@ -87,7 +87,9 @@ class SectionContextTests(unittest.TestCase):
         shown = json.loads(messages[1]['content'])['sources']
         self.assertEqual([s['text'] for s in shown],
                          ['【药代动力学】', '本品未进行该项试验且无可靠参考文献。', '主要用于成人治疗胃肠道胀气。'])
-        self.assertEqual([s['section'] for s in shown], ['药代动力学', '药代动力学', '适应症'])
+        # v2 states the section where it changes; the second unit carries it forward.
+        self.assertEqual([s.get('section') for s in shown], ['药代动力学', None, '适应症'])
+        self.assertIn('未给出的沿用上一条', json.loads(messages[1]['content'])['source_layout'])
         self.assertEqual(sorted(s['citation'] for s in shown), ['S1', 'S2', 'S3'])
         self.assertIn('来源的section', messages[0]['content'])
 
@@ -101,3 +103,31 @@ class SectionContextTests(unittest.TestCase):
         self.assertEqual([s['text'] for s in shown], ['甲', '乙', '丙'])
         self.assertTrue(all('section' not in s for s in shown))
         self.assertNotIn('来源的section', messages[0]['content'])
+
+
+class CarryForwardTests(unittest.TestCase):
+    def test_repeated_context_is_stated_once_and_handles_dropped(self):
+        from app.services.source_qa_model_view import VERSION_V1
+        sources = [{'unit_ref': f'u{i}', 'locator': 'l', 'citation': f'S{i}', 'document_title': '说明书', 'section': '禁忌',
+                    'evidence_role': 'complete_canonical_unit', 'text': f'第{i}条'} for i in (1, 2)]
+        sources.append({**sources[0], 'citation': 'S3', 'document_title': '指南', 'text': '另一份'})
+        v2 = compact_payload({'sources': sources, 'reading_scope': []}, version=VERSION)['sources']
+        self.assertEqual(['说明书', None, '指南'], [s.get('document_title') for s in v2])
+        self.assertEqual(['禁忌', None, None], [s.get('section') for s in v2])
+        self.assertTrue(all('unit_ref' not in s and 'locator' not in s for s in v2))
+        self.assertEqual(['S1', 'S2', 'S3'], [s['citation'] for s in v2])
+        v1 = compact_payload({'sources': sources, 'reading_scope': []}, version=VERSION_V1)
+        self.assertEqual(['说明书', '说明书', '指南'], [s['document_title'] for s in v1['sources']])
+        self.assertNotIn('source_layout', v1)
+
+
+class CarryForwardResetTests(unittest.TestCase):
+    def test_a_field_that_disappears_is_reset_not_inherited(self):
+        sources = [{'citation': 'S1', 'document_title': '甲', 'section': '禁忌', 'text': 'a'},
+                   {'citation': 'S2', 'document_title': '乙', 'text': 'b'},
+                   {'citation': 'S3', 'document_title': '乙', 'text': 'c'}]
+        shown = compact_payload({'sources': sources, 'reading_scope': []}, version=VERSION)['sources']
+        self.assertEqual([('甲', '禁忌'), ('乙', None), (None, None)],
+                         [(s.get('document_title'), s.get('section')) for s in shown])
+        self.assertIn('section', shown[1])
+        self.assertNotIn('section', shown[2])

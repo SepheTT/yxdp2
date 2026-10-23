@@ -34,6 +34,7 @@ MAX_BROWSE_UNITS = 8
 MAX_BROWSE_BYTES = 12_000
 MAX_SMALL_DOCUMENT_UNITS = 8
 MAX_SMALL_DOCUMENT_BYTES = 24_000
+BROWSE_PAGE_UNITS = 9  # browse_canonical_children never returns more per call
 MAX_TURN_BYTES = 24_000
 MAX_READING_ACTIONS = 3
 PER_FIND_PREVIEW_BYTES = 768
@@ -712,8 +713,15 @@ def prepare_small_document_query_read(
     fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
     supported_source_types: set[str] | None = None,
     accepted_retrieval_statuses: set[str] | None = None,
+    max_units: int = MAX_SMALL_DOCUMENT_UNITS,
+    max_bytes: int = MAX_SMALL_DOCUMENT_BYTES,
+    fits: Callable[[list[dict[str, Any]]], bool] | None = None,
 ) -> dict[str, Any] | None:
     """Return every ordinary paragraph only when the bound document is small.
+
+    ``max_units``/``max_bytes`` widen "small" for a document the request is
+    explicitly about; the all-or-nothing rule and every check stay the same.
+    ``fits`` may reject the complete read before anything is charged.
 
     The probe is authoritative and ACL/version checked.  It is all-or-nothing:
     long documents, mixed structure, oversized units, or a 33rd row fall back
@@ -737,23 +745,38 @@ def prepare_small_document_query_read(
     if fetch_fn is None:
         from app.services.document_retrieval_gateway import browse_canonical_children
 
-        rows = browse_canonical_children(
-            conn,
-            resolved_scope=resolved,
-            exact_scope=exact,
-            after_chunk_order=-1,
-            limit=MAX_SMALL_DOCUMENT_UNITS + 1,
-        )
+        # One Browse returns at most nine units; page until the document ends
+        # or exceeds the cap, so "complete" really means every unit.
+        rows, after = [], -1
+        while len(rows) <= max_units:
+            want = max_units + 1 - len(rows)
+            batch = browse_canonical_children(
+                conn,
+                resolved_scope=resolved,
+                exact_scope=exact,
+                after_chunk_order=after,
+                limit=want,
+            )
+            rows.extend(batch)
+            last = batch[-1].get("chunk_order") if batch else None
+            if len(batch) < min(want, BROWSE_PAGE_UNITS) or not isinstance(last, int) or last <= after:
+                break
+            after = last
     else:
         rows = fetch_fn(
-            conn, resolved, exact, -1, MAX_SMALL_DOCUMENT_UNITS + 1
+            conn, resolved, exact, -1, max_units + 1
         )
-    if not rows or len(rows) > MAX_SMALL_DOCUMENT_UNITS:
+    if not rows or len(rows) > max_units:
         return None
     units: list[dict[str, Any]] = []
     prior_order = -1
     total_bytes = 0
     allowed_types = supported_source_types or {"paragraph"}
+    # A widened (whole target document) read skips units this reader cannot
+    # cite (e.g. table footnotes) and reports them; the ordinary small read
+    # stays all-or-nothing over every unit.
+    skip_unsupported = max_units > MAX_SMALL_DOCUMENT_UNITS
+    unsupported = 0
     for row in rows:
         order = row.get("chunk_order")
         if not isinstance(order, int) or isinstance(order, bool) or order <= prior_order:
@@ -763,23 +786,30 @@ def prepare_small_document_query_read(
             context=context, exact=exact, row=row, unit_ref=""
         )
         if unit["source_type"] not in allowed_types:
-            return None
+            if not skip_unsupported:
+                return None
+            unsupported += 1
+            continue
         _require_structural_identity(unit)
         size = _byte_len(unit["text"])
-        if size > MAX_SMALL_DOCUMENT_BYTES:
+        if size > max_bytes:
             return None
         total_bytes += size
-        if total_bytes > min(MAX_SMALL_DOCUMENT_BYTES, budget.remaining_bytes):
+        if total_bytes > min(max_bytes, budget.remaining_bytes):
             return None
         units.append(unit)
-    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, max_bytes=MAX_SMALL_DOCUMENT_BYTES,
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, max_bytes=max_bytes,
                             supported_source_types=allowed_types)
     units = reader.expand_all(units)
     total_bytes = sum(_byte_len(unit["text"]) for unit in units)
-    if len(units) > MAX_SMALL_DOCUMENT_UNITS or total_bytes > min(MAX_SMALL_DOCUMENT_BYTES, budget.remaining_bytes):
+    if len(units) > max_units or total_bytes > min(max_bytes, budget.remaining_bytes):
+        return None
+    # The caller's own check (e.g. the model input the units would become)
+    # runs before any budget is charged.
+    if fits is not None and not fits(units):
         return None
     budget.begin()
-    remaining = min(MAX_SMALL_DOCUMENT_BYTES, budget.remaining_bytes)
+    remaining = min(max_bytes, budget.remaining_bytes)
     for unit in units:
         remaining = budget.consume(
             _byte_len(unit["text"]), per_call_remaining=remaining
@@ -787,14 +817,14 @@ def prepare_small_document_query_read(
     return {
         "contract_version": BOUNDED_READING_CONTRACT_VERSION,
         "action": "query",
-        "status": "complete_document",
+        "status": "complete_document" if not unsupported else "document_supported_units",
         "citeable_units": units,
         "navigation_contexts": [],
         "omitted_complete_unit_count": 0,
-        "unsupported_unit_count": 0,
+        "unsupported_unit_count": unsupported,
         "candidate_limit_truncated": False,
         "text_budget_exhausted": False,
-        "small_document_full_read": True,
+        "small_document_full_read": not unsupported,
         "absence_inference_allowed": False,
         "consumed_bytes": budget.consumed_bytes,
         "action_count": budget.action_count,
@@ -2062,6 +2092,20 @@ def browse_bound_units(
     }
 
 
+def _search_copy_as_canonical(candidate: dict[str, Any], canonical: dict[str, Any]) -> dict[str, Any]:
+    """The search index stores evidence with edge whitespace trimmed; the canonical
+    unit and its hash keep it. Only that difference is reconciled to the canonical
+    text; any other difference still fails the exact re-read."""
+    text, current = candidate.get("text"), canonical.get("text")
+    if (isinstance(text, str) and isinstance(current, str) and text != current and text == current.strip()
+            and candidate.get("evidence_text_hash") == canonical.get("evidence_text_hash")):
+        reconciled = {**candidate, "text": current}
+        if "projection_evidence_text" in candidate and isinstance(canonical.get("projection_evidence_text"), str):
+            reconciled["projection_evidence_text"] = canonical["projection_evidence_text"]
+        return reconciled
+    return candidate
+
+
 def revalidate_query_candidates_before_model(
     conn: Any,
     *,
@@ -2180,6 +2224,7 @@ def revalidate_query_candidates_before_model(
                 # otherwise exact authoritative re-read.
                 unit_ref=str(original.get("candidate_id") or ""),
             )
+            original = _search_copy_as_canonical(original, current_raw)
             original_view = projection_view(original)
             current_view = projection_view(current_raw)
         except DocumentSourceReadingError as exc:

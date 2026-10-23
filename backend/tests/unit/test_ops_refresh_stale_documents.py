@@ -19,7 +19,8 @@ def row(doc_id, **overrides):
     return {"doc_id": doc_id, "active_parse_run_id": "parse-" + doc_id, "original_name": doc_id + ".pdf",
             "file_sha256": "sha256:abc", "run_file_sha256": "abc", "structure_repair_id": None,
             "run_strategy": "mineru_table_first", "ruleset_version": STRUCTURE_RULESET_VERSION,
-            "continuation_tables": 0, **overrides}
+            "continuation_tables": 0, "parse_fact_identity_hash": "fact-current",
+            "parse_policy_snapshot_json": "{}", "markup_chunks": 0, **overrides}
 
 
 def saved(*, dropped=(), policy=None, raw=True, tables=()):
@@ -35,6 +36,9 @@ DOCS = {
     "dropped-fixed-file": (row("dropped-fixed-file", structure_repair_id="rep-1"), saved(dropped=[5])),
     "old-rules": (row("old-rules", ruleset_version="document_structure_rules/v12"), saved()),
     "continued": (row("continued"), saved(tables=CONTINUED)),
+    "old-parser": (row("old-parser", parse_fact_identity_hash="fact-old"), saved(policy="mineru_source_bound/v1")),
+    "old-web-page": (row("old-web-page", run_strategy="fast", original_name="甲硝唑片.html", markup_chunks=291), saved()),
+    "old-text-pdf": (row("old-text-pdf", run_strategy="fast", parse_fact_identity_hash="fact-old"), saved()),
 }
 
 
@@ -46,6 +50,7 @@ def run(argv, *, mode="active", docs=DOCS, ingest_error=None):
     with patch("app.core.config.get_settings"), \
             patch("app.core.database.get_conn", return_value=contextlib.nullcontext(conn)), \
             patch("app.services.document_ingest_contract.unified_ingest_mode", return_value=mode), \
+            patch("app.services.document_ingest_contract.parse_fact_identity_hash", return_value="fact-current"), \
             patch("app.services.document_ir_repository_service.load_document_ir", side_effect=lambda c, r: by_run[r]), \
             patch("app.services.document_retrieval_projection_service.resolve_table_continuations",
                   side_effect=lambda ir: ir), \
@@ -66,28 +71,33 @@ class RefreshStaleDocumentsTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual({k: v["action"] for k, v in items.items()},
                          {"dropped": "replay", "dropped-fixed-file": "needs_ocr",
-                          "old-rules": "projection", "continued": "projection"})
+                          "old-rules": "projection", "continued": "projection", "old-parser": "replay",
+                          "old-web-page": "reparse"})
+        self.assertEqual(items["old-parser"]["reasons"], ["parser_rules:old"])
         self.assertEqual(items["old-rules"]["reasons"], ["old_ruleset:document_structure_rules/v12"])
         self.assertEqual(items["continued"]["reasons"], ["continuations:0->1"])
-        self.assertEqual(summary["live_documents"], 5)
+        self.assertEqual(summary["live_documents"], 8)
+        self.assertNotIn("old-text-pdf", items)
         create.assert_not_called()
         ingest.assert_not_called()
 
-    def test_saved_result_already_on_current_rules_is_not_replayed(self):
-        _, items, _, _, _ = run(["--scan"], docs={"d": (row("d"), saved(dropped=[1], policy="mineru_content/v1"))})
-        self.assertEqual(items["d"]["action"], "needs_ocr")
+    def test_reparse_without_a_saved_result_is_only_reported(self):
         _, items, _, _, _ = run(["--scan"], docs={"d": (row("d"), saved(dropped=[1], raw=False))})
+        self.assertEqual(items["d"]["action"], "needs_ocr")
+        _, items, _, _, _ = run(["--scan"], docs={"d": (row("d", parse_fact_identity_hash="fact-old",
+                                                          file_sha256="sha256:changed"), saved())})
         self.assertEqual(items["d"]["action"], "needs_ocr")
 
     def test_execute_replays_or_rebuilds_and_never_sends_needs_ocr_documents(self):
         code, items, summary, create, ingest = run(["--execute"])
         self.assertEqual(code, 0)
         kinds = {c.kwargs["doc_id"]: c.kwargs["operation_kind"] for c in create.call_args_list}
-        self.assertEqual(kinds, {"dropped": "ensure", "old-rules": "projection_repair", "continued": "projection_repair"})
+        self.assertEqual(kinds, {"dropped": "ensure", "old-rules": "projection_repair", "continued": "projection_repair",
+                                 "old-parser": "ensure", "old-web-page": "reparse"})
         self.assertEqual(create.call_args_list[1].kwargs["target_parse_run_id"], "parse-old-rules")
-        self.assertEqual(ingest.call_count, 3)
+        self.assertEqual(ingest.call_count, 5)
         self.assertNotIn("status", items["dropped-fixed-file"])
-        self.assertEqual(summary["status:success"], 3)
+        self.assertEqual(summary["status:success"], 5)
 
     def test_execute_stops_unless_ingest_mode_is_active(self):
         code, items, summary, create, _ = run(["--execute"], mode="shadow")

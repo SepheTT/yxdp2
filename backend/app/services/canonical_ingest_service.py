@@ -3552,7 +3552,10 @@ def _resolve_parse_run(
             if previous.get("structure_repair_id"):
                 raise CanonicalIngestError(contract.STAGE_PARSER_COMPLETED, "mineru_rebuild_preserve_manual_repair", doc_id)
             saved = ir_repo.load_document_ir(conn, str(document["active_parse_run_id"]))
-            if saved["document_ir"].get("mineru_content_policy") or not saved.get("raw_ocr_payload"):
+            # An ensure only reaches parsing when the parse fact identity changed
+            # (parser rules upgraded); the saved MinerU result of the same file is
+            # re-read under the current rules instead of sending the file again.
+            if not saved.get("raw_ocr_payload"):
                 saved = None
     def record_progress(progress):
         heartbeat.check()

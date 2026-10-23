@@ -37,7 +37,15 @@ SECTION_CONTEXT_POLICY = "source-qa-section-context/v1"
 # A delivered row of a small table brings the table's other rows, continuation
 # parts included; bytes bound it, reading actions do not.
 TABLE_GROUP_POLICY = "source-qa-table-group/v1"
-from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY
+# When the question is about one or two named or selected documents, a document
+# small enough for the read budget is delivered whole, in reading order, instead
+# of the ranked fragments (complete lists and unlabeled value lines included).
+WHOLE_DOCUMENT_POLICY = "source-qa-whole-target-document/v1"
+WHOLE_DOCUMENT_MAX_TARGETS = 2
+# Turn read budget when the question targets that few documents, so a typical
+# label (median ~7.5 KB, 90th percentile ~35 KB of text) fits whole.
+WHOLE_DOCUMENT_MAX_BYTES = 40000
+from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY, VERSIONS as MODEL_VIEW_POLICIES
 
 LEGACY_SUPPLEMENT_INPUT_POLICY = "source-qa-supplement-input-capacity/v1"
 SUPPLEMENT_INPUT_POLICY = "source-qa-supplement-input-capacity/v2"
@@ -107,6 +115,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "citation_format_policy": CITATION_FORMAT_POLICY_V2,
         "section_context_policy": SECTION_CONTEXT_POLICY,
         "table_group_policy": TABLE_GROUP_POLICY,
+        "whole_document_policy": WHOLE_DOCUMENT_POLICY,
+        "whole_document_max_bytes": WHOLE_DOCUMENT_MAX_BYTES,
         "supplement_input_policy": SUPPLEMENT_INPUT_POLICY,
         "model_view_policy": MODEL_VIEW_POLICY,
         "caption_navigation_policy": CAPTION_NAVIGATION_POLICY,
@@ -124,7 +134,7 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 def validate_frozen(value: dict) -> None:
     if value.get("self_contained_policy") not in {None, SELF_CONTAINED_POLICY} or (value.get("self_contained_policy") and value.get("version") != VERSION):
         raise ValueError("source_qa_self_contained_policy_invalid")
-    if value.get("model_view_policy") not in {None, MODEL_VIEW_POLICY} or (value.get("model_view_policy") and value.get("version") != VERSION):
+    if value.get("model_view_policy") not in {None, *MODEL_VIEW_POLICIES} or (value.get("model_view_policy") and value.get("version") != VERSION):
         raise ValueError("source_qa_model_view_policy_invalid")
     if (value.get("supplement_input_policy") not in {None, *SUPPLEMENT_INPUT_POLICIES}
             or (value.get("supplement_input_policy") and value.get("version") != VERSION)):
@@ -144,6 +154,13 @@ def validate_frozen(value: dict) -> None:
     if (value.get("table_group_policy") not in {None, TABLE_GROUP_POLICY}
             or (value.get("table_group_policy") and value.get("version") != VERSION)):
         raise ValueError("source_qa_table_group_policy_invalid")
+    if (value.get("whole_document_policy") not in {None, WHOLE_DOCUMENT_POLICY}
+            or (value.get("whole_document_policy") and value.get("version") != VERSION)):
+        raise ValueError("source_qa_whole_document_policy_invalid")
+    whole_bytes = value.get("whole_document_max_bytes")
+    if whole_bytes is not None and (type(whole_bytes) is not int or not value.get("whole_document_policy")
+                                    or not MAX_BYTES <= whole_bytes <= WHOLE_DOCUMENT_MAX_BYTES):
+        raise ValueError("source_qa_whole_document_policy_invalid")
     if value.get("recognition_policy") not in {None, RECOGNITION_POLICY}:
         raise ValueError("source_qa_recognition_policy_invalid")
     if value.get("parent_sibling_policy") not in {None, *PARENT_SIBLING_POLICIES} or (value.get("parent_sibling_policy") and (value.get("version") != VERSION or value.get("retrieval_policy") not in RETRIEVAL_POLICIES)):
