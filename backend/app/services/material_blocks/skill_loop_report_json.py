@@ -1,6 +1,7 @@
-"""Extract a unique complete JSON object; never repair its content."""
+"""Extract a unique complete JSON object; never complete or invent its content."""
 import json
 import re
+from app.services.material_blocks import report_json
 
 
 def parse(raw, object_pairs, warnings):
@@ -15,6 +16,12 @@ def parse(raw, object_pairs, warnings):
         return json.loads(text, object_pairs_hook=object_pairs)
     except json.JSONDecodeError:
         pass
+    # Clinical prose often quotes the record with bare ASCII quotes. Only escape
+    # such a quote or insert a missing comma; truncation is never completed.
+    repaired = report_json.repair(text, unwrap=False)
+    if isinstance(repaired, dict):
+        warnings.append('report_json_syntax_repaired')
+        return json.loads(json.dumps(repaired, ensure_ascii=False), object_pairs_hook=object_pairs)
     # Never recover nested objects from incomplete reports, arrays or multiple
     # possible final answers. No key/value, comma or bracket repair occurs.
     objects = []

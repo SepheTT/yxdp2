@@ -1026,6 +1026,11 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                             fact[key] = deepcopy(delivered[key])
         ids, invalid_facts = [], set()
         for index, fact in enumerate(draft['facts']):
+            # The label only groups a fact; its record_refs are what is checked.
+            # An unknown label (e.g. the record tools' own basic_info) must not drop cited evidence.
+            if isinstance(fact, dict) and isinstance(fact.get('dimension'), str) and fact['dimension'] not in DIMENSIONS:
+                fact['dimension'] = 'other'
+                audit['warnings'].append(f'facts[{index}].dimension_unknown_as_other')
             if (not isinstance(fact, dict) or not {'fact_id', 'dimension', 'record_refs'} <= set(fact)
                     or set(fact) - {'fact_id', 'dimension', 'record_refs', 'raw_fields', 'assertion'}
                     or not isinstance(fact['fact_id'], str) or not re.fullmatch(r'[\w-]+', fact['fact_id'])

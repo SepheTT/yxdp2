@@ -315,6 +315,15 @@ class PatientRecordResultContracts(unittest.TestCase):
                 self.assertEqual(result['status'], 'failed')
                 self.assertIn({'path': 'report', 'reason': 'report_arrays_required'}, result['audit']['rejections'])
 
+    def test_unknown_fact_dimension_keeps_cited_fact_as_other(self):
+        draft = copy.deepcopy(self.report)
+        draft['facts'][0]['dimension'] = 'basic_info'
+        result = self.validate(draft)
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(result['output_object']['facts'][0]['dimension'], 'other')
+        self.assertIn('facts[0].dimension_unknown_as_other', result['audit']['warnings'])
+        self.assertEqual(len(result['output_object']['issues']), len(self.validate()['output_object']['issues']))
+
     def test_dates_times_lab_units_and_placeholder_offsets(self):
         text='阿司匹林100mg；2026年10月1日 08:30:15；5×10^9/L；3.7mmol/L；36.5℃；80次/分。'
         self.set_fact_text(text, {'name':'阿司匹林'})
