@@ -42,9 +42,12 @@ TABLE_GROUP_POLICY = "source-qa-table-group/v1"
 # of the ranked fragments (complete lists and unlabeled value lines included).
 WHOLE_DOCUMENT_POLICY = "source-qa-whole-target-document/v1"
 WHOLE_DOCUMENT_MAX_TARGETS = 2
-# Turn read budget when the question targets that few documents, so a typical
-# label (median ~7.5 KB, 90th percentile ~35 KB of text) fits whole.
-WHOLE_DOCUMENT_MAX_BYTES = 40000
+# Turn read budget and model input ceiling when the question targets that few
+# documents. Middle-machine labels (10-23, 471): median 7.6 KB, 99% <= 80 KB,
+# largest 116 KB of text; qwen3.8-27b accepts ~100K input tokens, and 220 KB of
+# mostly Chinese JSON stays well under that with room for the answer.
+WHOLE_DOCUMENT_MAX_BYTES = 120000
+WHOLE_DOCUMENT_MAX_INPUT_BYTES = 220000
 from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY, VERSIONS as MODEL_VIEW_POLICIES
 
 LEGACY_SUPPLEMENT_INPUT_POLICY = "source-qa-supplement-input-capacity/v1"
@@ -117,6 +120,7 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "table_group_policy": TABLE_GROUP_POLICY,
         "whole_document_policy": WHOLE_DOCUMENT_POLICY,
         "whole_document_max_bytes": WHOLE_DOCUMENT_MAX_BYTES,
+        "whole_document_max_input_bytes": WHOLE_DOCUMENT_MAX_INPUT_BYTES,
         "supplement_input_policy": SUPPLEMENT_INPUT_POLICY,
         "model_view_policy": MODEL_VIEW_POLICY,
         "caption_navigation_policy": CAPTION_NAVIGATION_POLICY,
@@ -156,6 +160,10 @@ def validate_frozen(value: dict) -> None:
         raise ValueError("source_qa_table_group_policy_invalid")
     if (value.get("whole_document_policy") not in {None, WHOLE_DOCUMENT_POLICY}
             or (value.get("whole_document_policy") and value.get("version") != VERSION)):
+        raise ValueError("source_qa_whole_document_policy_invalid")
+    whole_input = value.get("whole_document_max_input_bytes")
+    if whole_input is not None and (type(whole_input) is not int or not value.get("whole_document_policy")
+                                    or not value.get("max_input_bytes", 0) <= whole_input <= WHOLE_DOCUMENT_MAX_INPUT_BYTES):
         raise ValueError("source_qa_whole_document_policy_invalid")
     whole_bytes = value.get("whole_document_max_bytes")
     if whole_bytes is not None and (type(whole_bytes) is not int or not value.get("whole_document_policy")
