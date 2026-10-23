@@ -123,6 +123,8 @@ class Settings:
     skill_asset_max_total_bytes: int
     skill_asset_max_file_count: int
     # M4 only: independent facts worker; OCR/document worker stays max_jobs=1.
+    # False pauses model fact extraction (HIS rule mapping still publishes).
+    patient_record_facts_enabled: bool
     patient_record_fact_record_calls: bool
     patient_record_fact_max_jobs: int  # default 2 concurrent generations per worker (shared hospital GPUs)
     patient_record_fact_concurrency: int  # default 4 in-flight requests per generation (shared hospital GPUs)
@@ -683,6 +685,7 @@ def _get_settings_cached() -> Settings:
         skill_asset_max_file_bytes=int(os.getenv("SKILL_ASSET_MAX_FILE_BYTES", str(50 * 1024 * 1024))),
         skill_asset_max_total_bytes=int(os.getenv("SKILL_ASSET_MAX_TOTAL_BYTES", str(500 * 1024 * 1024))),
         skill_asset_max_file_count=int(os.getenv("SKILL_ASSET_MAX_FILE_COUNT", "2000")),
+        patient_record_facts_enabled=_parse_strict_bool_env("PATIENT_RECORD_FACTS_ENABLED", False),
         patient_record_fact_record_calls=_parse_strict_bool_env("PATIENT_RECORD_FACT_RECORD_CALLS", False),
         patient_record_fact_max_jobs=_strict_bounded_int_env("PATIENT_RECORD_FACT_MAX_JOBS", 2, minimum=1, maximum=64),
         patient_record_fact_concurrency=_strict_bounded_int_env("PATIENT_RECORD_FACT_CONCURRENCY", 4, minimum=1, maximum=128),

@@ -2393,7 +2393,7 @@ export type PatientRecordVersion = {
   processing?: {
     recognition?: { status: string; total_pages?: number; processed_pages?: number; total_details?: number; empty_source?: boolean };
     directory?: { status: string };
-    classification?: { status: string; has_published?: boolean };
+    classification?: { status: string; has_published?: boolean; run_ready?: boolean };
   };
   source_kind?: "pdf" | "mda_medcase"; read_at?: string; processing_mode?: "readable_only";
   source_record_number?: string | null;
@@ -2437,7 +2437,7 @@ export type PatientRecordDimension =
   | "basic_info" | "diagnosis" | "medication_order" | "lab_result"
   | "exam_report" | "vital_sign" | "procedure" | "billing";
 export type PatientRecordFactsProgress = {
-  status: "not_started" | "pending" | "running" | "failed" | "published" | "superseded";
+  status: "not_started" | "pending" | "running" | "failed" | "published" | "superseded" | "paused";
   label: string; completed: number; total: number; failed: number; error_code?: string | null;
 };
 export type PatientRecordFactSource = {

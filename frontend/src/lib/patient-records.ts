@@ -1,8 +1,11 @@
 import type { PatientRecordEncounter, PatientRecordVersion } from "./api";
 
 export const PATIENT_RECORD_FACTS_NOT_READY = "病历分类信息还在整理，完成后再运行";
+export const PATIENT_RECORD_FACTS_PAUSED = "分类信息已暂停整理，此技能需要分类信息，请改用只读原文的版本";
+export const PATIENT_RECORD_FACTS_PAUSED_STATUS = "分类信息已暂停整理，原文仍可查阅";
 export function patientRecordRunReady(version: PatientRecordVersion | null | undefined): boolean {
-  return version?.status === "active" && version.processing?.classification?.has_published === true;
+  const classification = version?.processing?.classification;
+  return version?.status === "active" && (classification?.run_ready ?? classification?.has_published) === true;
 }
 
 export type RecordStatus = "active" | "voided";
@@ -179,6 +182,7 @@ export function versionStatusLabel(version: PatientRecordVersion): string {
     const classification = version.processing?.classification?.status;
     if (classification === "published") return "分析就绪";
     if (classification === "running" || classification === "pending") return "正在分析";
+    if (classification === "paused" && version.processing?.classification?.run_ready) return "可运行（分类信息已暂停）";
     return "原件可查看";
   }
   return version.encounter_id ? "原件已接收" : "待确认身份";
@@ -343,6 +347,11 @@ export function patientRecordError(error: unknown): string {
       (typeof error === "object" && error !== null && "detail" in error &&
        typeof error.detail === "object" && error.detail !== null && "code" in error.detail &&
        error.detail.code === "PATIENT_RECORD_FACTS_NOT_READY")) return PATIENT_RECORD_FACTS_NOT_READY;
+  if ((typeof error === "object" && error !== null && "error_code" in error && error.error_code === "PATIENT_RECORD_FACTS_PAUSED") ||
+      detail.includes("PATIENT_RECORD_FACTS_PAUSED") ||
+      (typeof error === "object" && error !== null && "detail" in error &&
+       typeof error.detail === "object" && error.detail !== null && "code" in error.detail &&
+       error.detail.code === "PATIENT_RECORD_FACTS_PAUSED")) return PATIENT_RECORD_FACTS_PAUSED;
   if (status === 409) return "内容已被更新，请刷新后重试";
   if (status === 403) return "没有权限执行此操作";
   if (status === 404) return "病历或原件未找到，请返回列表刷新";

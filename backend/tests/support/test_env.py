@@ -225,6 +225,8 @@ def bootstrap() -> None:
     os.environ["RERANKER_ENABLED"] = "false"
     # Route tests exercise Skill Studio endpoints without inheriting local .env.
     os.environ["FEATURE_SKILL_STUDIO"] = "true"
+    # Existing record tests cover extraction; the paused path has its own tests.
+    os.environ["PATIENT_RECORD_FACTS_ENABLED"] = "true"
     os.environ["STUDIO_TOKEN_SECRET"] = "isolated-test-studio-secret"
     # Legacy queue tests use unscoped job IDs. The Redis server itself is private
     # to this test process; namespace-specific tests set their own runtime ID.

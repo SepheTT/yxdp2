@@ -143,10 +143,10 @@ def _encounter_view(conn, row: dict) -> dict:
     default = next((v for v in rows if v['version_id']==selected['default_readable_version_id']), None)
     default_run_ready = False
     if default:
-        from app.services.patient_record_facts_storage import current_for_run
+        from app.services.patient_record_facts_storage import run_ready
         from app.services.patient_record_processing import bound_run
         try:
-            default_run_ready = bool(current_for_run(conn, default, bound_run(conn, default)))
+            default_run_ready = bool(run_ready(conn, default, bound_run(conn, default)))
         except (ValueError, OSError):
             pass
     return {
@@ -894,7 +894,7 @@ def read_facts(version_id: str, dimension: str | None = None, page: int = Query(
 
 @router.post('/versions/{version_id}/facts/organize-narrative')
 def organize_patient_narrative(version_id: str, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
-    from app.services.patient_record_facts_storage import organize_narrative
+    from app.services.patient_record_facts_storage import organize_narrative, PAUSED
     version = _version(conn, version_id, user, lock=True)
     try:
         result = organize_narrative(conn, version)
@@ -902,6 +902,7 @@ def organize_patient_narrative(version_id: str, user: CurrentUser = Depends(_wri
         return ok(result)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         conn.rollback()
+        if str(exc) == PAUSED: raise HTTPException(409, PAUSED) from exc
         raise HTTPException(409, 'PATIENT_RECORD_NARRATIVE_NOT_READY') from exc
 
 
