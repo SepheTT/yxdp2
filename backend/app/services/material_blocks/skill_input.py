@@ -912,8 +912,7 @@ class RecordSkillInput:
                     'search_skill_kb' if name in ('read_record_reference', 'read_skill_kb_section') else name, delivered)
                 if name == 'patient_record_read_original' or (record_payload and payload.get('results')):
                     from app.services.patient_record_slim_tools import full_source
-                    host = dict(conn=self.conn, run_id=self.run_id) if payload.get('source_kind') == 'mda_medcase' else {}
-                    self._supplement_sources.extend(deepcopy(full_source(payload, i['source'], **host))
+                    self._supplement_sources.extend(deepcopy(full_source(payload, i['source']))
                                                     for i in payload.get('items', []) if i.get('source'))
                 if payload.get('status') == 'computed':
                     self.delivery.computed_texts = [*self.delivery.computed_texts, payload['text']]
@@ -1012,8 +1011,11 @@ class RecordSkillInput:
                 version_id=self.context['version_id'], parse_run_id=self.context['parse_run_id'],
                 source_kind='mda_medcase'), delivery) for uid in doc['unit_ids'])
         delivered = self.delivered_sources() if delivery is None else [s for payload in self._coordinates(delivery) for s in payload]
+        # A compact snapshot source has no locator: its unit_id already names
+        # the detail segment within this version/parse, so that match suffices.
         sources = [s for s in delivered if all(s.get(k) == loc.get(k)
-            for k in ('page_no','unit_id','version_id','parse_run_id','locator') if loc.get(k) is not None)]
+            for k in ('page_no','unit_id','version_id','parse_run_id','locator')
+            if loc.get(k) is not None and (k != 'locator' or 'locator' in s))]
         end = loc.get('end') if type(loc.get('end')) is int else max((s.get('unit_length', 0) for s in sources), default=0)
         cursor = loc.get('start') if type(loc.get('start')) is int else 0
         for source in sorted(sources, key=lambda s:s['start']):
@@ -1034,7 +1036,7 @@ class RecordSkillInput:
         # so document navigation counts actual delivery of its prepared ranges.
         originals.extend(i for m in self.materials if m.get('block_id') == 'record.original_pages'
                          for i in m.get('items', [])
-                         if (i.get('source', {}).get('locator') or {}).get('kind') == 'snapshot_detail')
+                         if i.get('source', {}).get('unit_id') and i['source'].get('page_no') is None)
         return [[o['source'] for o in originals
                  if delivery.allows(o['source']['source_ref'], o['source']['start'], o['source']['end'])],
                 getattr(self, '_supplement_sources', [])]

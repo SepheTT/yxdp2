@@ -88,30 +88,15 @@ SHARED_SOURCE_FIELDS = ('qa_run_id', 'general_run_id', 'tool_call_id', 'encounte
                         'page_no', 'citation_eligible')
 
 
-def full_source(payload, source, *, conn=None, run_id=None):
+def full_source(payload, source):
     """Host-side view of one compact source: the response's shared identity, the
-    defaults compact_source omits, then the unit's own fields."""
+    defaults compact_source omits, then the unit's own fields. Authority stays the
+    server receipt: citation checks resolve source_ref against it, never this view."""
     if not (isinstance(payload, dict) and payload.get('tool') == 'patient_record_read_original'):
         return source
-    if payload.get('source_kind') == 'mda_medcase':
-        # Locator/URLs/identity are host state, never reconstructed from a model
-        # message. Reuse the owning transaction for not-yet-committed receipts.
-        from contextlib import nullcontext
-        from app.core.database import get_conn
-        from app.services import patient_record_run_context as contexts
-        from app.services.material_blocks.transaction import HOST_CONNECTION
-        host = conn if conn is not None else HOST_CONNECTION.get()
-        with nullcontext(host) if host is not None else get_conn() as connection:
-            context, _, _ = contexts.receipt_context(connection, run_id or payload['general_run_id'], source['source_ref'])
-            receipt = evidence.lookup(connection, context, source['source_ref'])
-            if not evidence.valid_subset(receipt, {k:source[k] for k in ('source_ref','start','end') if k in source},
-                    qa_run_id=context['qa_run_id'], user_id=context['user_id'], general_run_id=context.get('general_run_id')):
-                raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
-            # The saved selection/cursor was never part of the public source;
-            # keep it server-side even when restoring host provenance.
-            return {**{k:v for k,v in receipt.items() if k != 'snapshot_continuation'},
-                    'start':source['start'], 'end':source['end']}
     shared = {k: payload[k] for k in SHARED_SOURCE_FIELDS if k in payload}
+    if payload.get('source_kind') == 'mda_medcase':
+        shared.update({k: payload[k] for k in ('source_kind', 'quality') if k in payload}, page_no=None)
     # Omitted unit_length means the whole unit was delivered from offset 0.
     whole = {'unit_length': source['end']} if 'unit_length' not in source and source.get('start') == 0 \
         and type(source.get('end')) is int else {}

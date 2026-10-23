@@ -4,9 +4,7 @@ import json
 from tests.support.his_snapshot import SnapshotPGBase
 from tests.unit import test_his_snapshot_runtime_pg as runtime_fixtures
 from app.services import patient_record_run_context as contexts, patient_record_qa_evidence as evidence
-from app.services import patient_record_slim_tools as slim
 from app.services.tool_runtime.patient_record_tool_catalog import execute_general_tool
-from app.services.material_blocks.transaction import material_connection_scope
 from app.services.material_blocks.assembly import Preparation, DeliverySet, assemble
 from app.services.material_blocks.registry import BLOCKS
 from app.services.material_blocks.run_budget import RunBudget
@@ -29,7 +27,7 @@ class HisReadCompactPGTests(SnapshotPGBase):
         v = self.freeze(self.read(raw)); eid = self.confirm(v['version_id']); run = self.source_only_run()
         with self.connection() as c:
             context = contexts.bind_run(c, run, eid, v['version_id'])
-        with self.connection() as c, material_connection_scope(c):
+        with self.connection() as c:
             doc = context['directory']['items'][0]
             p = execute_general_tool(c,run,'patient_record_read_original',dict(record_document_id=doc['document_id']))
             refs = [i['source']['source_ref'] for i in p['items']]
@@ -51,10 +49,14 @@ class HisReadCompactPGTests(SnapshotPGBase):
             delivery.input_sent([dict(role='tool',content=json.dumps(p))])
             for ref in refs:
                 source = registry.delivery_windows[ref]['source']
-                self.assertTrue(source['locator'])
+                # Windows carry no host provenance; authorization resolves the receipt itself.
+                self.assertNotIn('locator', source)
                 self.assertIsNone(authorize_source(source,ref,registry=registry,run_id=run,context=context,conn=c,delivery=delivery))
-            full = slim.full_source(p,dict(p['items'][0]['source'],locator={'fake':True}),conn=c,run_id=run)
-            self.assertNotIn('fake',full['locator'])
+            # Any provenance a window does carry must match the receipt.
+            from app.services.check_items_contract import ItemIdentityError
+            forged = dict(registry.delivery_windows[refs[0]]['source'], locator={'fake':True})
+            with self.assertRaises(ItemIdentityError):
+                authorize_source(forged,refs[0],registry=registry,run_id=run,context=context,conn=c,delivery=delivery)
             calls = []
             def dispatch(name,args):
                 calls.append((name,args))

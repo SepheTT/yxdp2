@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 """Compact HIS model views, lossless ranges and host-only provenance recovery."""
 import copy
 import json
@@ -115,15 +116,16 @@ class HisReadCompactTests(CatalogFixture):
         self.assertFalse({'unit_ids','detail_ids','kind'} & p['items'][0].keys())
         self.assertLess(size(p),4000)
 
-    def test_full_source_recovers_receipt_not_forged_message_fields(self):
+    def test_full_source_merges_response_identity_without_database(self):
         p = self.read(unit_id=self.snap['units'][0]['unit_id'])
         s = p['items'][0]['source']
-        full = slim.full_source(p, dict(s, locator={'forged':True}, original_source_url='forged'), conn=object(), run_id='run')
-        self.assertEqual(full['locator'], self.receipts[s['source_ref']]['locator'])
-        self.assertNotEqual(full['original_source_url'],'forged')
-        self.assertNotIn('snapshot_continuation',full)
-        with self.assertRaises(HTTPException):
-            slim.full_source(p, dict(s, end=s['end']+1), conn=object(), run_id='run')
+        full = slim.full_source(p, s)
+        receipt = self.receipts[s['source_ref']]
+        for k in ('version_id','parse_run_id','encounter_id','general_run_id','qa_run_id','tool_call_id','unit_id','start','end'):
+            self.assertEqual(full[k], receipt[k])
+        self.assertEqual((full['page_no'], full['source_kind'], full['citation_eligible']), (None, 'mda_medcase', True))
+        # Host provenance (locator/URLs) stays server-side; citation checks resolve it from the receipt.
+        self.assertFalse({'locator','original_source_url','snapshot_continuation'} & full.keys())
 
     def test_original_pages_reads_document_and_obeys_max_packages(self):
         calls = []
@@ -132,7 +134,7 @@ class HisReadCompactTests(CatalogFixture):
             return catalog.execute_general_tool(None,'run',name,args)
         delivery = DeliverySet(self.ctx);delivery.skill_defined_scope=True
         prep = Preparation(dispatch, RunBudget(), delivery)
-        with patch.object(slim, 'full_source', side_effect=lambda p,s:copy.deepcopy(self.receipts[s['source_ref']])):
+        with nullcontext():
             packet = assemble(prep, BLOCKS['record.original_pages'],
                 dict(document_types=[self.directory['items'][0]['document_type']],max_packages=1), 120000)
         reads = [a for n,a in calls if n=='patient_record_read_original']
@@ -164,38 +166,36 @@ class HisSupplementTests(unittest.TestCase):
     make = record.RecordSkillInputTests.make
     dispatch = record.RecordSkillInputTests.dispatch
 
-    def test_actual_supplement_recovers_locator_from_server_receipt(self):
+    def test_actual_supplement_counts_locator_location_by_unit(self):
         reader = self.make()
-        reader.conn = object()
         self.source.update(page_no=None, source_kind='mda_medcase',
-            locator=dict(kind='snapshot_detail', detail_id='server-owned'),
-            locators=[], original_source_url='/snapshot/details/server-owned', original_source_urls=[])
-        payload = dict(ok=True, tool='patient_record_read_original', source_kind='mda_medcase',
+            locator=dict(kind='snapshot_detail', detail_id='server-owned'))
+        payload = dict(ok=True, tool='patient_record_read_original', source_kind='mda_medcase', citation_eligible=True,
             **{k:self.context[k] for k in ('qa_run_id','general_run_id','encounter_id','version_id','parse_run_id')},
             items=[dict(text=self.source['excerpt'], source=dict(source_ref='record', unit_id='unit',
-                start=0, end=self.source['end'], locator={'forged':True}))])
+                start=0, end=self.source['end']))])
         reader.returned('patient_record_read_original', payload)
         reader.input_sent([dict(role='tool', content=json.dumps(payload))])
-        self.assertEqual(reader._supplement_sources[0]['locator'], self.source['locator'])
-        self.assertTrue(reader._location_delivered({k:self.source[k] for k in
-            ('page_no','unit_id','version_id','parse_run_id','locator')}))
+        loc = {k:self.source[k] for k in ('page_no','unit_id','version_id','parse_run_id','locator')}
+        # unit_id names the detail segment within this version/parse; no locator round trip is needed.
+        self.assertTrue(reader._location_delivered(loc))
+        self.assertFalse(reader._location_delivered(dict(loc, unit_id='other')))
+        self.assertFalse(reader._location_delivered(dict(loc, version_id='other')))
 
-    def test_document_delivery_recovers_full_his_provenance(self):
+    def test_document_delivery_windows_carry_response_identity(self):
         from app.services.tool_runtime.document_delivery import DocumentDelivery
         reader = self.make()
-        reader.conn = object()
-        self.source.update(page_no=None, source_kind='mda_medcase', locator=dict(kind='snapshot_detail'),
-            locators=[], original_source_url='/snapshot/details/server-owned', original_source_urls=[])
-        payload = dict(tool='patient_record_read_original', source_kind='mda_medcase', general_run_id='run',
+        payload = dict(tool='patient_record_read_original', source_kind='mda_medcase', citation_eligible=True,
+            **{k:self.context[k] for k in ('qa_run_id','general_run_id','encounter_id','version_id','parse_run_id')},
             items=[dict(text=self.source['excerpt'], source=dict(source_ref='record', unit_id='unit',
                 start=0, end=self.source['end']))])
         delivery = DocumentDelivery(self.registry, reader.loop_budget, [])
-        from app.services.material_blocks.transaction import material_connection_scope
-        with material_connection_scope(object()):
-            delivery.returned('patient_record_read_original', payload)
+        # No host connection: windows never need a database round trip.
+        delivery.returned('patient_record_read_original', payload)
         full = self.registry.delivery_windows['record']['source']
-        for k in ('locator','locators','original_source_url','original_source_urls','version_id','parse_run_id'):
-            self.assertEqual(full[k],self.source[k])
+        for k in ('version_id','parse_run_id','encounter_id','unit_id'):
+            self.assertEqual(full[k], payload.get(k, 'unit'))
+        self.assertIsNone(full['page_no'])
         self.assertFalse(delivery.allows('record',0,self.source['end']))
         delivery.input_sent([dict(role='tool',content=json.dumps(payload))])
         self.assertTrue(delivery.allows('record',0,self.source['end']))

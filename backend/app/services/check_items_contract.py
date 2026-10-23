@@ -541,8 +541,10 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
         if mismatched:
             raise ItemIdentityError('check_items_record_identity_invalid', source_ref=ref, mismatched_fields=mismatched)
         record,error=_record_ref(conn,run_id,dict(source_ref=ref),model_delivery=delivery)
-        if not error and record and record.get('source_kind')=='mda_medcase' and any(
-                source.get(k)!=record.get(k) for k in ('locator','locators','original_source_url','original_source_urls','unit_id','page_no')):
+        # The receipt is the authority; a compact window carries only some of
+        # these fields, and each one it does carry must match the receipt.
+        if not error and record and record.get('source_kind')=='mda_medcase' and (source.get('unit_id')!=record.get('unit_id') or any(
+                k in source and source[k]!=record.get(k) for k in ('locator','locators','original_source_url','original_source_urls','page_no'))):
             raise ItemIdentityError('check_items_record_identity_invalid',source_ref=ref)
         if error:
             if error in LOCAL_RECORD_ERRORS:

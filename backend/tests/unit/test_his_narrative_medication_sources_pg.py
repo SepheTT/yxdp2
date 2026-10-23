@@ -15,7 +15,6 @@ from app.services import patient_record_sourceqa_service as sourceqa
 from app.services import patient_record_qa_evidence as evidence
 from app.services import patient_record_result_contract as reports
 from app.services.patient_record_medication_service import load_medication_snapshot, medication_list_for_scope
-from app.services.material_blocks.transaction import material_connection_scope
 from app.services.material_blocks.assembly import DeliverySet, Preparation, assemble
 from app.services.material_blocks.run_budget import RunBudget
 from app.services.material_blocks.registry import BLOCKS
@@ -77,7 +76,7 @@ class NarrativeMedicationSourcesPG(runtime.RuntimePG):
         run, context = self.bound(v, v['encounter_id'])
         self.assertEqual(context['generation_id'], g['generation_id'])
         self.assertEqual(context['source_metadata']['processing_mode'], 'full')
-        with self.connection() as c, material_connection_scope(c), patch.object(med, 'get_conn', self.connection), \
+        with self.connection() as c, patch.object(med, 'get_conn', self.connection), \
                 patch.object(med, 'catalog_from_text', return_value=CATALOG):
             self.assertEqual(contexts.start_run_context(c, run)[0], context)
             dispatch = lambda name, args: execute_general_tool(c, run, name, args)
