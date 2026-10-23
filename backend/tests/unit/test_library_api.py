@@ -1601,6 +1601,18 @@ class TestPatchLibraryFile(unittest.TestCase):
         conn = _mock_conn()
         result = patch_library_file(conn, file_id="f1", user_id="u1", display_name="new.pdf")
         self.assertEqual(result["original_name"], "new.pdf")
+        # The knowledge document title moves with the file name: Source Q&A
+        # refuses to read a document whose title differs from the shown name.
+        self.assertEqual(2, mock_exec.call_count)
+        sql, params = mock_exec.call_args_list[1].args[1:3]
+        self.assertIn("UPDATE kb_documents SET doc_title", sql)
+        self.assertEqual(("new.pdf", "f1"), params)
+
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_move_without_rename_keeps_document_title(self, mock_one, mock_exec):
+        mock_one.side_effect = [_user_file(), _user_file()]
+        patch_library_file(_mock_conn(), file_id="f1", user_id="u1", folder_id=None)
         mock_exec.assert_called_once()
 
     @patch(f"{_FILE_SVC}.execute")
