@@ -150,6 +150,22 @@ class MineruContentAdmissionTests(unittest.TestCase):
         self.assertEqual(bundle["document_ir"]["mineru_content_policy"], mineru.MINERU_CONTENT_POLICY)
         self.assertIn(self.body["content"]["text"], [b["text"] for b in bundle["document_ir"]["blocks"]])
 
+    def test_canonical_ensure_replays_saved_raw_built_under_older_rules(self):
+        from app.services import canonical_ingest_service as canonical
+        from app.services.document_distillation_scope import canonical_hash
+        saved = {"document_ir": {"mineru_content_policy": mineru.MINERU_CONTENT_POLICY},
+                 "raw_ocr_payload": self.raw, "raw_artifact_hash": canonical_hash(self.raw)}
+        with patch.object(canonical, "fetch_one", side_effect=[None, None, None,
+                 {"source_file_sha256": self.source_hash, "structure_repair_id": None}, {"file_sha256": self.source_hash}]), \
+             patch.object(canonical, "execute"), patch.object(canonical.requests, "record_incremental_request_identity"), \
+             patch.object(canonical.requests, "record_stage"), \
+             patch.object(canonical.ir_repo, "load_document_ir", return_value=saved), \
+             patch.object(canonical, "_parse_source", side_effect=AssertionError("must reuse raw")) as parse, \
+             patch.object(canonical, "_build_ir_bundle", side_effect=RuntimeError("bundle-ready")):
+            with self.assertRaisesRegex(RuntimeError, "bundle-ready"):
+                self.resolve()
+        parse.assert_not_called()
+
     def test_canonical_ensure_cannot_replace_manual_repair_after_policy_change(self):
         from app.services import canonical_ingest_service as canonical
         with patch.object(canonical, "fetch_one", return_value={"parse_run_id": "manual",

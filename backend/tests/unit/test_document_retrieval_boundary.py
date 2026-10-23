@@ -167,6 +167,9 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/document_section_attribution_service.py", "freeze_requirements", "kb_chunks"),
     # Deterministic identity metadata preparation; exact active pair only, no ranking.
     ("app/services/document_identity_extractor.py", "generate_candidate", "kb_chunks"),
+    # Label navigation aliases: the 通用名称 line of already-authorized scope
+    # documents, used only to match a misspelled upload title; never evidence.
+    ("app/services/agent_composable_delivery_service.py", "label_title_aliases", "retrieval_chunks"),
     ("app/services/document_retrieval_gateway.py", "discover_canonical_documents_literal", "kb_chunks"),
     ("app/services/document_source_reading_service.py", "read_bound_parent_siblings", "kb_chunks"),
     ("app/core/database_pg.py", "<module>", "kb_chunks"),

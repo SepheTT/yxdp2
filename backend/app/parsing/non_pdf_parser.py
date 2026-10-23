@@ -457,6 +457,11 @@ def parse_non_pdf_document(path: Path) -> ParseResult:
         text = _extract_xls_text(path)
     elif suffix in {".csv", ".tsv"}:
         text = _extract_csv_text(path, delimiter="\t" if suffix == ".tsv" else ",")
+    elif suffix in {".html", ".htm"}:
+        # A saved page indexed as raw source put tags, scripts and the site's
+        # menus into search and answers; keep only its readable text.
+        from app.parsing.html_text import html_text
+        text = html_text(path.read_bytes().decode("utf-8", errors="ignore"))
     else:
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")

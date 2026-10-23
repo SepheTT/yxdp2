@@ -1935,6 +1935,9 @@ def _drop_unhydrated_structural_candidates(candidates: list[dict[str, Any]]) -> 
         or str(candidate["structural_ref"].get("structure_hydration_status") or "")
         == "exact"
     ]
+    # Hydration may have stopped before the public freeze; a kept candidate
+    # must look exactly like its later Open re-read.
+    _freeze_public_structural_refs(candidates)
 
 
 def _validated_candidates(

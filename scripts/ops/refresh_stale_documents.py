@@ -9,13 +9,16 @@ admission:
     python scripts/ops/refresh_stale_documents.py --execute
 
 --scan only reads. Each live document gets at most one action:
-  replay      the active parse dropped whole pages under the legacy table_page_safety check and its
-              saved MinerU result can be re-parsed under current rules (ensure request; no OCR call)
+  replay      the active parse was made under older parser rules (or dropped whole pages under the
+              legacy table_page_safety check) and its saved MinerU result can be re-parsed under the
+              current rules (ensure request; no OCR call)
+  reparse     a web page indexed before readable-text extraction (raw tags and site menus in
+              the index); reparse request, parsed on this server, no OCR call
   projection  the active projection was built with an older structure ruleset, or current rules find
               continuation tables it lacks (projection_repair request from stored IR; no OCR call)
-  needs_ocr   whole pages were dropped but the saved result cannot be replayed; reported only, never
+  needs_ocr   a re-parse is due but the saved result cannot be replayed; reported only, never
               executed, because redoing it would send the file to MinerU again
---execute runs replay and projection actions; previous versions are kept and superseded. Output is one
+--execute runs replay, reparse and projection actions; previous versions are kept and superseded. Output is one
 JSON line per affected document plus a summary line. A second --scan should then report nothing to do.
 
 In a deployed backend container (no repo checkout), copy this file in and run, e.g.
@@ -39,12 +42,15 @@ if BACKEND_ROOT is not None and BACKEND_ROOT.is_dir() and str(BACKEND_ROOT) not 
 LIVE_DOCUMENTS = """
 SELECT d.doc_id, d.active_parse_run_id, f.original_name, f.file_sha256,
        p.source_file_sha256 AS run_file_sha256, p.structure_repair_id, p.parse_strategy AS run_strategy,
+       p.parse_fact_identity_hash, p.parse_policy_snapshot_json,
        (SELECT a.ruleset_version FROM retrieval_chunks x JOIN document_structure_annotations a
           ON a.annotation_id = x.structure_annotation_id
         WHERE x.doc_id = d.doc_id AND x.lifecycle_status = 'active' LIMIT 1) AS ruleset_version,
        (SELECT count(DISTINCT y.source_ref_json->>'table_id') FROM retrieval_chunks y
         WHERE y.doc_id = d.doc_id AND y.lifecycle_status = 'active'
-          AND y.source_ref_json->>'serialized_evidence_kind' LIKE 'table_row/continuation-%%') AS continuation_tables
+          AND y.source_ref_json->>'serialized_evidence_kind' LIKE 'table_row/continuation-%%') AS continuation_tables,
+       (SELECT count(*) FROM retrieval_chunks z WHERE z.doc_id = d.doc_id AND z.lifecycle_status = 'active'
+          AND z.chunk_text ~ '</?(span|a|div|li|ul|td|tr|script)[ >/]|onclick=') AS markup_chunks
 FROM kb_documents d
 JOIN files f ON f.file_id = d.source_file_id
 JOIN document_parse_runs p ON p.parse_run_id = d.active_parse_run_id
@@ -59,7 +65,8 @@ def _sha(value) -> str:
 
 def classify(conn, row: dict) -> dict | None:
     """Return the action this document needs under the current rules, or None when it is current."""
-    from app.services.document_ingest_contract import STRUCTURE_RULESET_VERSION
+    from app.services.document_ingest_contract import STRUCTURE_RULESET_VERSION, parse_fact_identity_hash
+    from app.services.document_parse_orchestrator_service import EXTERNAL_PARSE_STRATEGIES
     from app.services.document_ir_repository_service import load_document_ir
     from app.services.document_retrieval_projection_service import resolve_table_continuations
 
@@ -70,15 +77,30 @@ def classify(conn, row: dict) -> dict | None:
         return dict(base, action="unreadable", reasons=[type(exc).__name__])
     document_ir = saved["document_ir"]
 
+    reparse = []
     dropped_pages = (saved.get("table_page_safety") or {}).get("excluded_page_numbers") or []
     if dropped_pages:
+        reparse.append(f"dropped_pages:{len(dropped_pages)}")
+    snapshot = row["parse_policy_snapshot_json"]
+    snapshot = json.loads(snapshot) if isinstance(snapshot, str) else snapshot
+    stale_parse = row["parse_fact_identity_hash"] != parse_fact_identity_hash(
+        source_file_sha256=row["run_file_sha256"], effective_parse_strategy=row["run_strategy"],
+        parse_policy_snapshot=snapshot or {})
+    name = str(row["original_name"] or "").lower()
+    if (name.endswith((".html", ".htm")) and not row["structure_repair_id"]
+            and int(row["markup_chunks"] or 0) > 0):
+        # A web page indexed before readable-text extraction (tags and site
+        # menus in the index). Parsed on this server; no OCR call.
+        return dict(base, action="reparse", reasons=[f"web_page_markup:{row['markup_chunks']}"])
+    if stale_parse and row["run_strategy"] == "mineru_table_first":
+        reparse.append("parser_rules:old")
+    if reparse:
         # Same conditions canonical_ingest uses to reuse the saved MinerU result for an ensure request;
         # if any fails, ensure would call MinerU instead.
         replayable = (row["run_strategy"] == "mineru_table_first" and not row["structure_repair_id"]
-                      and _sha(row["run_file_sha256"]) == _sha(row["file_sha256"])
-                      and not document_ir.get("mineru_content_policy") and bool(saved.get("raw_ocr_payload")))
-        return dict(base, action="replay" if replayable else "needs_ocr", reasons=[f"dropped_pages:{len(dropped_pages)}"],
-                    dropped_pages=dropped_pages)
+                      and _sha(row["run_file_sha256"]) == _sha(row["file_sha256"]) and bool(saved.get("raw_ocr_payload")))
+        return dict(base, action="replay" if replayable else "needs_ocr", reasons=reparse,
+                    **({"dropped_pages": dropped_pages} if dropped_pages else {}))
 
     reasons = []
     if row["ruleset_version"] and row["ruleset_version"] != STRUCTURE_RULESET_VERSION:
@@ -94,8 +116,10 @@ def run(conn, item: dict) -> dict:
     from app.services.canonical_ingest_service import run_canonical_ingest
     from app.services.document_ingest_request_service import create_ingest_request
 
-    if item["action"] == "replay":
-        request = create_ingest_request(conn, doc_id=item["doc_id"], operation_kind="ensure",
+    if item["action"] in ("replay", "reparse"):
+        # A stale web page keeps its parse identity, so only an explicit reparse redoes it.
+        request = create_ingest_request(conn, doc_id=item["doc_id"],
+                                        operation_kind="ensure" if item["action"] == "replay" else "reparse",
                                         created_by="ops-refresh-stale-documents")
     else:
         request = create_ingest_request(conn, doc_id=item["doc_id"], operation_kind="projection_repair",
@@ -135,7 +159,7 @@ def main(argv=None) -> int:
             if item is None:
                 continue
             counts[item["action"]] += 1
-            if args.execute and item["action"] in ("replay", "projection"):
+            if args.execute and item["action"] in ("replay", "reparse", "projection"):
                 item = run(conn, item)
                 failed = failed or item["status"] != "success"
                 counts["status:" + str(item["status"])] += 1

@@ -15,7 +15,7 @@ import uuid
 from app.core.database import get_conn, fetch_one, fetch_all, execute
 from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY,
     PARENT_SIBLING_POLICY_V2, PARENT_SIBLING_POLICY_V3, PARENT_SIBLING_POLICIES, SECTION_CONTEXT_POLICY,
-    TABLE_GROUP_POLICY,
+    TABLE_GROUP_POLICY, WHOLE_DOCUMENT_POLICY, WHOLE_DOCUMENT_MAX_TARGETS,
     ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICIES,
     CAPTION_NAVIGATION_POLICY, SUPPORTED_EVIDENCE_POLICIES, FIGURE_TEXT_POLICY,
     SUPPLEMENT_INPUT_POLICY, SUPPLEMENT_INPUT_POLICIES,
@@ -302,6 +302,29 @@ def _figure_text_context(frozen, doc):
     return {k: v for k, v in doc.items() if k != "figure_text_policy"} if "figure_text_policy" in doc else doc
 
 
+WHOLE_DOCUMENT_MAX_UNITS = 600
+WHOLE_DOCUMENT_INPUT_RESERVE = 12000
+
+
+def whole_document_fits(frozen, units, document_count) -> bool:
+    """A whole read is used only if the model input it becomes leaves room for
+    the rest of the turn (another document's share, a supplement, feedback)."""
+    sources = {}
+    admit_units(frozen, sources, units)
+    _, input_bytes = generation_messages(frozen, sources, [], None, True)
+    return input_bytes <= frozen["max_input_bytes"] // document_count - WHOLE_DOCUMENT_INPUT_RESERVE
+
+
+def whole_document_scope(frozen) -> bool:
+    """True when this frozen turn reads its (at most two) target documents whole."""
+    if frozen.get("whole_document_policy") != WHOLE_DOCUMENT_POLICY:
+        return False
+    context = frozen.get("context") or {}
+    targets = (context.get("delivery_requirement") or {}).get("target_document_ids")
+    documents = [d for d in context.get("documents") or [] if not targets or d.get("source_document_id") in targets]
+    return 0 < len(documents) <= WHOLE_DOCUMENT_MAX_TARGETS
+
+
 def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None):
     from app.services.agent_controlled_excerpt_tool_service import _controlled_retrieval_kwargs
     from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
@@ -421,8 +444,14 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             if new_reading and eager_table and verified and admitted and verified[0].get("candidate_id") == admitted[0].get("candidate_id"):
                 if verified[0].get("source_type") == "table_row":
                     expansion = (doc, verified[0])
+            # A request about one or two specific documents reads each whole when
+            # it fits its share of the budget (labels typically do).
+            whole = ({"max_units": WHOLE_DOCUMENT_MAX_UNITS, "max_bytes": budget.max_total_bytes // len(documents),
+                      "fits": lambda units: whole_document_fits(frozen, units, len(documents))}
+                     if whole_document_scope(frozen)
+                     and not any(u.get("doc_id") == doc["source_document_id"] for u in previously_read) else {})
             read = prepare_small_document_query_read(conn, candidates=verified, budget=budget,
-                supported_source_types=allowed_types, **common)
+                supported_source_types=allowed_types, **whole, **common)
             if read is None:
                 read = prepare_query_read(conn=conn, candidates=verified, budget=budget,
                     supported_source_types=allowed_types,
@@ -610,11 +639,12 @@ def with_section_context(visible, authorities, *, table_rows_in_order=False):
 
 def compact_model_payload(frozen, payload, system):
     """Apply the generation model view to any Source QA model input."""
-    from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY, compact_payload
-    if frozen.get("model_view_policy") != MODEL_VIEW_POLICY:
+    from app.services.source_qa_model_view import VERSIONS as MODEL_VIEW_POLICIES, compact_payload
+    if frozen.get("model_view_policy") not in MODEL_VIEW_POLICIES:
         return payload
     has_reading_scope = "reading_scope" in payload
-    projected = compact_payload({**payload, "reading_scope": payload.get("reading_scope", [])}, system)
+    projected = compact_payload({**payload, "reading_scope": payload.get("reading_scope", [])}, system,
+                                version=frozen["model_view_policy"])
     if not has_reading_scope:
         projected.pop("reading_scope")
     return projected
@@ -993,7 +1023,8 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
     checkpoint = checkpoint_fn or globals()["checkpoint"]
     finish = finish_fn or globals()["finish"]
     resolve_target = resolve_target or resolve_chat_completion_target
-    budget = ReadingBudget(max_total_bytes=frozen["max_read_bytes"], max_actions=3)
+    budget = ReadingBudget(max_total_bytes=max(frozen["max_read_bytes"], frozen.get("whole_document_max_bytes") or 0)
+                           if whole_document_scope(frozen) else frozen["max_read_bytes"], max_actions=3)
     deadline = time.monotonic() + frozen["deadline_seconds"]
     sources, traces, attempts = {}, [], []
     def progress(*, stage=None, **event):
@@ -1003,7 +1034,7 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
         requirement = frozen["context"].get("delivery_requirement", {})
         if requirement.get("needs_clarification"):
             from app.services.agent_composable_delivery_service import clarification_text
-            finish(turn_id, token, {"body": clarification_text("当前指定的资料名称或版本与可用范围不能唯一对应，请明确选择所指资料。", requirement), "completeness": "insufficient", "source_ids": []})
+            finish(turn_id, token, {"body": clarification_text("本次没有作答：问题里指定的资料名称或版本在可用资料中对应不到唯一一份，请明确选择所指资料。", requirement), "completeness": "insufficient", "source_ids": []})
             return {"completed": True}
         from app.services.source_qa_contract import SELF_CONTAINED_POLICY
         has_documents = bool(frozen["context"].get("documents"))
