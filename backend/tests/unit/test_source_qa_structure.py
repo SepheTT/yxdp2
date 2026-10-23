@@ -28,6 +28,7 @@ class SourceStructureTests(unittest.TestCase):
                 f.pop('table_group_policy')
                 f.pop('whole_document_policy')
                 f.pop('whole_document_max_bytes')
+                f.pop('whole_document_max_input_bytes')
             f['version']=version; f.pop('hash',None); f['hash']=digest(f)
             validate_frozen(f)
         f = dict(new)

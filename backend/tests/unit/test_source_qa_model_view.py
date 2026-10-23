@@ -131,3 +131,25 @@ class CarryForwardResetTests(unittest.TestCase):
                          [(s.get('document_title'), s.get('section')) for s in shown])
         self.assertIn('section', shown[1])
         self.assertNotIn('section', shown[2])
+
+
+class TableCarryForwardTests(unittest.TestCase):
+    def rows(self):
+        context = {'context_scope': 'target_row', 'relation_status': 'explicit_row_and_headers_only'}
+        def row(i, caption='表1 剂量'):
+            return {'citation': f'S{i}', 'text': f'行{i}', 'source_type': 'table_row',
+                    'table_semantics': {**context, 'display': {'captions': [caption], 'context_rows': [{'cells': ['人群', '剂量']}],
+                                                               'target_row': {'cells': [{'label': '人群', 'value': f'第{i}组'}]}}}}
+        return [row(1), row(2), row(3, caption='表2 其他')]
+
+    def test_v3_states_table_context_once_per_run_of_rows(self):
+        from app.services.source_qa_model_view import VERSION_V2
+        shown = compact_payload({'sources': self.rows(), 'reading_scope': []}, version=VERSION)
+        ts = [s['table_semantics'] for s in shown['sources']]
+        self.assertIn('captions', ts[0]['display'])
+        self.assertEqual({'display': {'target_row': {'cells': [{'label': '人群', 'value': '第2组'}]}}}, ts[1])
+        self.assertEqual(['表2 其他'], ts[2]['display']['captions'])
+        self.assertIn('表题、表头和关系说明沿用上一行', shown['source_layout'])
+        v2 = compact_payload({'sources': self.rows(), 'reading_scope': []}, version=VERSION_V2)
+        self.assertTrue(all('captions' in s['table_semantics']['display'] for s in v2['sources']))
+        self.assertNotIn('表题', v2['source_layout'])

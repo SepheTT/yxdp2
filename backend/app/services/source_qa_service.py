@@ -312,7 +312,14 @@ def whole_document_fits(frozen, units, document_count) -> bool:
     sources = {}
     admit_units(frozen, sources, units)
     _, input_bytes = generation_messages(frozen, sources, [], None, True)
-    return input_bytes <= frozen["max_input_bytes"] // document_count - WHOLE_DOCUMENT_INPUT_RESERVE
+    return input_bytes <= input_limit(frozen) // document_count - WHOLE_DOCUMENT_INPUT_RESERVE
+
+
+def input_limit(frozen) -> int:
+    """Model input ceiling: the frozen whole-document ceiling for a targeted turn."""
+    if whole_document_scope(frozen) and frozen.get("whole_document_max_input_bytes"):
+        return max(frozen["max_input_bytes"], frozen["whole_document_max_input_bytes"])
+    return frozen["max_input_bytes"]
 
 
 def whole_document_scope(frozen) -> bool:
@@ -760,25 +767,25 @@ def admit_supplement(frozen, sources, units, traces, feedback, *, answerability=
     original_count = len(sources)
     while len(candidate_sources) > original_count:
         _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-        if input_bytes <= frozen["max_input_bytes"]:
+        if input_bytes <= input_limit(frozen):
             break
         candidate_sources.popitem()
     if frozen.get("supplement_input_policy") == SUPPLEMENT_INPUT_POLICY:
         # Even zero new sources can overflow on this lookup's scope/feedback.
         # Omit only the model projection; keep complete reads in audit traces.
         _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-        if input_bytes > frozen["max_input_bytes"]:
+        if input_bytes > input_limit(frozen):
             if traces:
                 traces[-1]["model_reading_scope_omitted"] = "supplement_input_capacity"
             _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-            if input_bytes > frozen["max_input_bytes"] and isinstance(feedback, dict):
+            if input_bytes > input_limit(frozen) and isinstance(feedback, dict):
                 if traces:
                     traces[-1]["input_capacity_omitted_feedback"] = dict(feedback)
                 # can_lookup=False retains the end-of-lookup instruction in the
                 # existing system contract. No source or safety rule is removed.
                 feedback.clear()
                 _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-            if input_bytes > frozen["max_input_bytes"]:
+            if input_bytes > input_limit(frozen):
                 raise ValueError("source_qa_input_capacity_exceeded")
     sources.update(candidate_sources)
     return len(sources) - original_count
@@ -1093,7 +1100,7 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             if index == 0 and any(t.get('record_facts_audit', {}).get('selection_policy') for t in traces):
                 if input_bytes > int(frozen['max_input_bytes'] * .70):
                     raise ValueError('patient_record_initial_delivery_target_exceeded')
-            if input_bytes > frozen["max_input_bytes"]:
+            if input_bytes > input_limit(frozen):
                 raise ValueError("source_qa_input_capacity_exceeded")
             checkpoint(turn_id, token, calls=index+1, input_bytes=input_bytes, progress={"label": "生成回答中", "detail": f"第 {index+1} 次生成调用；使用本次已读取资料。"})  # reserve before outbound
             raw, terminal = "", {}

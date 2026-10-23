@@ -24,8 +24,11 @@ def unit(number, text):
 
 
 def frozen():
-    return freeze(question="设备说明？", actor="u", session_id="s",
+    value = freeze(question="设备说明？", actor="u", session_id="s",
         context={"documents": [{"source_document_id": "d"}]}, history=[], scope={})
+    # These tests exercise the ordinary input ceiling, not the whole-document one.
+    value.pop("whole_document_max_input_bytes")
+    return value
 
 
 class SupplementInputCapacityTests(unittest.TestCase):

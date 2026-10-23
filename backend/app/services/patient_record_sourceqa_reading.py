@@ -51,6 +51,7 @@ def freeze_context(context, question, history):
     result['model_view_policy'] = VERSION_V1
     result.pop('whole_document_policy', None)
     result.pop('whole_document_max_bytes', None)
+    result.pop('whole_document_max_input_bytes', None)
     override=os.getenv('PATIENT_RECORD_SOURCEQA_DEADLINE_SECONDS')
     if override is not None:
         if not override.isdecimal() or not 60<=int(override)<=DEADLINE_SECONDS:
