@@ -222,3 +222,22 @@ class HisSupplementTests(unittest.TestCase):
         self.assertEqual(compact['refs'][0],dict(source_ref='record',unit_id='unit',page_no=None,start=0,end=len(text)))
         self.assertEqual(reader.delivery.ranges,before)
         self.assertTrue(reader.record_finding(dict(label='合成用药',status='supported',source_ref='record',quote='甲药 1 mg'))['ok'])
+
+
+class HisBasisProvenanceTests(unittest.TestCase):
+    def test_accepted_compact_basis_takes_verified_receipt_provenance(self):
+        from app.services import check_items_contract as items
+        locator = dict(kind='snapshot_detail', version_id='v', parse_run_id='p', snapshot_sha256='s',
+                       manifest_sha256='m', detail_id='d', unit_id='detail:ZA:0', record_document_id='doc')
+        receipt = dict(source_kind='mda_medcase', unit_id='detail:ZA:0', page_no=None, locator=locator, locators=[],
+                       original_source_url='/snapshot/details/d', original_source_urls=[], source_date='2026-01-01',
+                       record_document_id='doc', excerpt='x')
+        compact = dict(source_ref='r', unit_id='detail:ZA:0', page_no=None, start=0, end=1)
+        self.assertNotEqual(items.source_location(compact), items.source_location(receipt))
+        with patch('app.services.patient_record_result_contract._record_ref', return_value=(receipt, None)):
+            restored = dict(compact, **items.snapshot_provenance(None, 'run', 'r', None))
+        self.assertEqual(items.source_location(restored), items.source_location(receipt))
+        self.assertEqual(restored['original_source_url'], '/snapshot/details/d')
+        # A failed or non-snapshot receipt adds nothing.
+        with patch('app.services.patient_record_result_contract._record_ref', return_value=(None, 'invalid_record_ref')):
+            self.assertEqual(items.snapshot_provenance(None, 'run', 'r', None), {})

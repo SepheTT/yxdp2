@@ -99,6 +99,19 @@ def sent_ranges(window):
     return ranges
 
 
+# A compact snapshot window carries no host provenance; the accepted basis
+# takes it from the same receipt authorize_source just verified.
+SNAPSHOT_PROVENANCE = ('locator', 'locators', 'original_source_url', 'original_source_urls', 'source_date', 'record_document_id')
+
+
+def snapshot_provenance(conn, run_id, ref, delivery):
+    from app.services.patient_record_result_contract import _record_ref
+    record, error = _record_ref(conn, run_id, dict(source_ref=ref), model_delivery=delivery)
+    if error or not record or record.get('source_kind') != 'mda_medcase':
+        return {}
+    return {k: deepcopy(record[k]) for k in SNAPSHOT_PROVENANCE if k in record}
+
+
 def source_location(source):
     loc=source.get('locator') or {}
     if loc.get('kind')=='snapshot_detail':
@@ -384,6 +397,8 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, sou
                                 resolved.update(start=lo+position,end=lo+position+len(quote))
                             selected = dict(resolved, quote=quote, role=role,
                                 kind=('table_object' if source.get('source_kind') == 'table_object' else 'record') if role == 'object_original' else 'skill_rule' if role == 'local_rule_original' else 'kb', origin_run_id=run_id)
+                            if selected['kind'] == 'record' and selected.get('page_no') is None and 'locator' not in selected:
+                                selected.update(snapshot_provenance(conn, run_id, ref, delivery))
                             break
                     if selected is None:
                         reason = 'quote_not_actually_sent'
