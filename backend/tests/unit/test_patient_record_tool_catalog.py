@@ -105,6 +105,23 @@ class CatalogTests(CatalogFixture):
         for source in self.receipts.values():
             self.assertFalse(evidence.valid_subset(source,{},qa_run_id='qa',user_id='owner',general_run_id='run'))
 
+    def test_host_view_restores_compact_source_identity_and_defaults(self):
+        from app.services.patient_record_slim_tools import full_source
+        text='长期医嘱'*900
+        page={'page':{'status':'success','quality_grade':'较可靠'},
+              'units':[{'unit_id':'short','full_text':'奥美拉唑','page_no':1},{'unit_id':'long','full_text':text,'page_no':1}]}
+        with patch.object(tools.access,'page_content',return_value=page):
+            result=catalog.execute_general_tool(None,'run','patient_record_read_original',{'page_no':1})
+        whole,part=(full_source(result,item['source']) for item in result['items'][:2])
+        for source in (whole,part):
+            self.assertEqual({k:source[k] for k in ('encounter_id','version_id','parse_run_id','page_no','citation_eligible','representation')},
+                             dict(encounter_id='e',version_id='v',parse_run_id='p',page_no=1,citation_eligible=True,representation='full_text'))
+        self.assertEqual(whole['unit_length'],4)
+        self.assertEqual((part['start'],part['unit_length']),(0,len(text)))
+        self.assertLess(part['end'],len(text))
+        # Other tools' sources are never widened with read_original identity.
+        self.assertEqual(full_source({**result,'tool':'patient_record_search'},{'source_ref':'x'}),{'source_ref':'x'})
+
     def test_redaction_does_not_publish_patient_text(self):
         self.assertNotIn('question',catalog.redact_args({'question':'private'}))
         self.assertNotIn('answer_body',catalog.redact_result({'answer_body':'private','status':'partial'}))

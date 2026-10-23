@@ -89,10 +89,15 @@ SHARED_SOURCE_FIELDS = ('qa_run_id', 'general_run_id', 'tool_call_id', 'encounte
 
 
 def full_source(payload, source):
-    """Host-side view of one compact source: the response's shared identity plus the unit's own fields."""
-    shared = {k: payload[k] for k in SHARED_SOURCE_FIELDS if k in payload} \
-        if isinstance(payload, dict) and payload.get('tool') == 'patient_record_read_original' else {}
-    return {**shared, **source}
+    """Host-side view of one compact source: the response's shared identity, the
+    defaults compact_source omits, then the unit's own fields."""
+    if not (isinstance(payload, dict) and payload.get('tool') == 'patient_record_read_original'):
+        return source
+    shared = {k: payload[k] for k in SHARED_SOURCE_FIELDS if k in payload}
+    # Omitted unit_length means the whole unit was delivered from offset 0.
+    whole = {'unit_length': source['end']} if 'unit_length' not in source and source.get('start') == 0 \
+        and type(source.get('end')) is int else {}
+    return {**shared, 'representation': 'full_text', **whole, **source}
 
 
 def compact_source(source_ref, unit_id, representation, lo, end, length, unit_flags):

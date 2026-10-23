@@ -911,7 +911,9 @@ class RecordSkillInput:
                 self.delivery.receive('patient_record_read_original' if record_payload else
                     'search_skill_kb' if name in ('read_record_reference', 'read_skill_kb_section') else name, delivered)
                 if name == 'patient_record_read_original' or (record_payload and payload.get('results')):
-                    self._supplement_sources.extend(deepcopy(i['source']) for i in payload.get('items', []) if i.get('source'))
+                    from app.services.patient_record_slim_tools import full_source
+                    self._supplement_sources.extend(deepcopy(full_source(payload, i['source']))
+                                                    for i in payload.get('items', []) if i.get('source'))
                 if payload.get('status') == 'computed':
                     self.delivery.computed_texts = [*self.delivery.computed_texts, payload['text']]
                     if name == 'calculate_record_values' and payload.get('fact_id'):
