@@ -19,7 +19,9 @@ def materialize_record_batch_after_publish(conn, *, skill_id, version_id):
     # Transported content must use its own deployment payload, as table batches do.
     if meta.get('content_release'):
         return None
-    if meta.get('record_batch_entry'):
+    # authoring_meta is inherited by later versions; an entry pinned to another
+    # version is not this version's batch draft.
+    if (meta.get('record_batch_entry') or {}).get('single_version_id') == version_id:
         return meta['record_batch_entry']
     owner = row.get('owner_user_id')
     if not owner:

@@ -298,6 +298,21 @@ class TrialGatePG(unittest.TestCase):
         self.assertEqual(retried.status_code, 200)
         self.assertTrue(retried.json()['data']['record_batch_entry']['editor_url'])
 
+    def test_entry_inherited_from_an_older_version_is_not_reused(self):
+        self.publish_for_batch()
+        path = f'/api/v1/skills/{self.sid}/versions/{self.svid}/record-batch-draft'
+        with self.connection() as conn:
+            skills.publish_version(conn, self.sid, self.svid, None, user_id=self.other, is_admin=True)
+            # A later version created without authoring_meta inherits the previous version's entry.
+            inherited = dict(skill_id='old-batch', version_id='old-batch-version', single_version_id='older-single')
+            conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
+                         (json.dumps({'record_batch_entry': inherited}), self.svid))
+        response = self.client(role='admin').post(path)
+        self.assertEqual(response.status_code, 200)
+        entry = response.json()['data']['record_batch_entry']
+        self.assertEqual(entry['single_version_id'], self.svid)
+        self.assertNotEqual(entry['skill_id'], 'old-batch')
+
     def test_retry_supports_previously_published_versions_and_checks_acl_and_version(self):
         self.publish_for_batch()
         path = f'/api/v1/skills/{self.sid}/versions/{self.svid}/record-batch-draft'
