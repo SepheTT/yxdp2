@@ -211,9 +211,9 @@ class RuntimeLimitsTests(unittest.TestCase):
                 self.assertEqual(report['completion']['host_missing_pairs'],5)
                 self.assertEqual(report['items'][0]['completion_state'],'done')
                 self.assertTrue(all(i['completion_state']=='not_checked' for i in report['items'][1:]))
-                self.assertIn('完成 1/6 项',completion_summary(report))
+                self.assertIn('已给出结论 1/6 项',completion_summary(report))
                 book=load_workbook(BytesIO(check_items_workbook_bytes(report)))
-                self.assertIn('完成 1/6 项',book.worksheets[0]['A1'].value)
+                self.assertIn('已给出结论 1/6 项',book.worksheets[0]['A1'].value)
             finally: fixture.doCleanups()
 
     def test_pi_whole_workflow_uses_the_same_graph_budget_and_existing_grant(self):
@@ -252,8 +252,23 @@ class RuntimeLimitsTests(unittest.TestCase):
         completion=table_completion(projection,marker)
         self.assertEqual((completion['expected'],completion['submitted'],completion['resolved'],completion['missing']),(4,1,1,3))
         self.assertEqual([r['status'] for r in completion['items']],['done','not_checked','not_checked','not_checked'])
-        self.assertIn('完成 1/4 项',completion['notice'])
+        self.assertIn('已给出结论 1/4 项',completion['notice'])
         self.assertIn('累计输入额度已用完',completion['notice'])
+
+    def test_manual_items_count_as_delivered_and_show_the_platform_reason(self):
+        from app.services.runtime_limits import table_completion, completion_summary
+        def item(check, code, gaps=(), review=()):
+            return dict(object_id='o', check_id=check, check_label=check, conclusion_code=code,
+                gap_reasons=list(gaps), review_reasons=list(review), reason='【未见可疑】模型原话')
+        report = dict(items=[item('疗程', 'no_concern'),
+            item('联用', 'manual_required', ['reference_tool_basis_missing'], ['本项缺少所需参考资料工具回执的引用']),
+            item('人群', 'manual_required', ['manual_required'])])
+        projection = dict(items=[dict(item_index=i, result=dict(check_items_report=report)) for i in range(2)])
+        completion = table_completion(projection, dict(kind='user_table_review/v1'))
+        self.assertEqual((completion['status'], completion['resolved'], completion['submitted']), ('complete', 2, 6))
+        self.assertEqual(completion['notice'], '已给出结论 6/6 项（已核对 2，需人工 4）。需人工：'
+            '联用 2 项——本项缺少所需参考资料工具回执的引用；人群 2 项——模型判为需人工，理由见该项')
+        self.assertNotIn('模型原话', completion_summary(report))
 
     def test_text_completion_preserves_the_evidence_floor_and_omissions(self):
         from app.services.runtime_limits import expose_text_completion

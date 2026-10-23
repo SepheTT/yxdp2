@@ -48,9 +48,28 @@ function Supplement({ source }: { source: CheckItem['basis'][number] }) {
     <button type="button" className="text-primary underline" onClick={()=>void open(true)}>下载原文件</button>
     {text && <blockquote className="whitespace-pre-wrap">{text}</blockquote>}{error && <p role="alert">{error}</p>}</div>;
 }
+// Mirrors runtime_limits.conclusion_notice: 需人工 is a delivered conclusion, only 未检查 is unfinished,
+// and the reason shown is the platform's own (the model's reasoning stays on the item).
+const completionState = (i: CheckItem) => i.completion_state || (i.conclusion_code === 'not_checked' ? 'not_checked'
+  : i.conclusion_code === 'manual_required' || i.gap_reasons.length ? 'manual_required' : 'done');
+const pendingReason = (i: CheckItem) => i.conclusion_code === 'not_checked' ? (i.reason || '尚未形成该项检查结论').replace(/^【未检查】/, '')
+  : [...new Set(i.review_reasons || [])].join('；') || '模型判为需人工，理由见该项';
+export function conclusionNotice(items: CheckItem[]) {
+  const n = { done: 0, manual_required: 0, not_checked: 0 };
+  items.forEach(i => { n[completionState(i)] += 1; });
+  const head = `已给出结论 ${items.length - n.not_checked}/${items.length} 项（已核对 ${n.done}，需人工 ${n.manual_required}${n.not_checked ? `，未检查 ${n.not_checked}` : ''}）`;
+  const parts = ([['not_checked', '未检查'], ['manual_required', '需人工']] as const).flatMap(([state, title]) => {
+    const groups = new Map<string, number>();
+    items.filter(i => completionState(i) === state).forEach(i => {
+      const key = JSON.stringify([i.check_label, pendingReason(i)]);
+      groups.set(key, (groups.get(key) || 0) + 1);
+    });
+    return groups.size ? [`${title}：${[...groups].map(([key, count]) => { const [label, reason] = JSON.parse(key) as string[]; return `${label} ${count} 项——${reason}`; }).join('；')}`] : [];
+  });
+  return head + parts.map(p => `。${p}`).join('');
+}
 export function CheckItemsReport({ report, showDiagnostics = true, inProgress = false }: { report: CheckItemsReportValue; showDiagnostics?: boolean; inProgress?: boolean }) {
   const c=report.completion;
-  const reasons = [...new Set(report.items.filter(i=>i.conclusion_code==='manual_required'||i.conclusion_code==='not_checked').map(i=>i.reason||'尚未形成可核对结论'))];
   const priority = (item: CheckItem) => item.conclusion_code === 'issue' ? 0
     : item.conclusion_code === 'manual_required' || item.completion_state === 'manual_required' ? 1
     : item.conclusion_code === 'not_checked' || item.completion_state === 'not_checked' ? 2 : 3;
@@ -64,12 +83,12 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
       <p>{report.overall_verdict || '范围判断待药师核对'}</p>
       <p>范围外对象 {report.object_scope.excluded_objects} 个 · 范围已核对 {c.scope_checked_pairs ?? 0} 项 · 检查已执行 {c.assessed_pairs ?? 0} 项</p>
     </section>}
-    {!inProgress && <p role="status">完成 {c.resolved_pairs}/{c.expected_pairs} 项，未完成原因：{reasons.join('；') || '无'}</p>}
+    {!inProgress && <p role="status">{conclusionNotice(report.items)}</p>}
     <p className="font-medium">{table ? `表格对象 · ${report.table_ref?.sheet} · 原行 ${report.table_ref?.row_indices.join('、')}` : report.record_identity?.label || '病案号未确认'}</p>
     {table && <p>总体结论：{report.overall_verdict}</p>}
     <p>临床：待药师审核</p>
     <p>仅表示引文与原文一致，不代表数值计算和推理已核对。</p>
-    {showDiagnostics && <p>检查{({ complete:'已完成',partial:'部分完成',not_completed:'未完成' }[c.status] || c.status)} · 已交代 {c.addressed_pairs}/{c.expected_pairs} 组合 · 已核对 {c.resolved_pairs} 组合 · 模型提交 {c.model_submitted_pairs} · 宿主补缺 {c.host_missing_pairs}</p>}
+    {showDiagnostics && <p>已交代 {c.addressed_pairs}/{c.expected_pairs} 组合 · 已核对 {c.resolved_pairs} 组合 · 模型提交 {c.model_submitted_pairs} · 宿主补缺 {c.host_missing_pairs}</p>}
     <p>{Object.entries(labels).map(([code,label])=>`${label} ${counts[code] || 0} 项`).join(' · ')}</p>
     <ReportNotes notes={c.stop_reason ? [`停止原因：${({input_cap:'单次输入已达到模型的有效容量',cumulative_input_cap:'本次累计输入额度已用完',time_cap:'本次检查时间已用完'} as Record<string,string>)[c.stop_reason] || '本次已停止，请查看逐项未完成原因'}`] : []} />
     <section className="space-y-3" aria-label="逐项检查结果">

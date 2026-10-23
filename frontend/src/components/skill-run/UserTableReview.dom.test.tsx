@@ -12,7 +12,7 @@ mock('@/lib/api',{
   inspectTableReview:async()=>({sheets:['CSV'],columns:[{column:'A',label:'分组'},{column:'B',label:'名称'}],fields:{分组:'分组',名称:'名称'},mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{分组:'A',名称:'B'},mapping_version:'user-table-coordinates/v1',group_key_field:null}}),
   previewTableReview:async(p:any)=>{previews.push(p);return {counts:{objects:1,rows:2,missing_group_keys:0},ready:true,material_hash:'hash',samples:[{rows:[2,3],fields:{分组键:'x'},gaps:[],medications:[],object_rows:[{row:2,fields:{分组:'x',名称:'1'}},{row:3,fields:{分组:'x',名称:'2'}}]}]};},
   startTableReview:async()=>{throw new Error('Studio preparation must not start production');},
-  getTableReviewSummary:async()=>({kind:'user_table_review/v1',owner_user_id:'test-owner',status:'success',completion:{notice:'完成 0/2 项，未完成原因：依据未核实；本次累计输入额度已用完'},counts:{total:1,需人工:1,...(failure?{technical_failures:1}:{})},items:[{item_index:0,group_key:'x',row_indices:[2,3],status:'需人工',execution_status:failure?'failed':'success',attempt:1,result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'结果',basis:[{kind:'record',row:2,column_name:'名称',value:'1',quote:'1'},{kind:'kb',document_name:'通用标准',page_no:4,source_ref:'source-one',quote:'真实原文'}]}]},child_run:{run_id:'child-run',skill_id:'child-skill',skill_version_id:'child-pin',source_refs:[]},tool_calls:[{tool:'search_skill_kb'}],deliveries:[]}]}),
+  getTableReviewSummary:async()=>({kind:'user_table_review/v1',owner_user_id:'test-owner',status:'success',completion:{notice:'已给出结论 1/2 项（已核对 0，需人工 1，未检查 1）。未检查：结果 1 项——本次累计输入额度已用完。需人工：结果 1 项——依据未核实'},counts:{total:1,需人工:1,...(failure?{technical_failures:1}:{})},items:[{item_index:0,group_key:'x',row_indices:[2,3],status:'需人工',execution_status:failure?'failed':'success',attempt:1,result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'结果',basis:[{kind:'record',row:2,column_name:'名称',value:'1',quote:'1'},{kind:'kb',document_name:'通用标准',page_no:4,source_ref:'source-one',quote:'真实原文'}]}]},child_run:{run_id:'child-run',skill_id:'child-skill',skill_version_id:'child-pin',source_refs:[]},tool_calls:[{tool:'search_skill_kb'}],deliveries:[]}]}),
   downloadTableReview:async()=>new Blob(['test']),cancelSkillRun:async()=>({}),continueBatchCheck:async()=>{retries++;failure=false;return {status:'queued'};}
 });
 const { canExecuteOwnedRun } = require('@/lib/auth-context');
@@ -76,7 +76,7 @@ void(async()=>{
   cleanup();
   const summary=render(<UserTableReviewSummary runId="run"/>);
   await waitFor(()=>assert.match(summary.container.textContent || '',/依据未核实/));
-  assert.match(summary.container.textContent || '',/完成 0\/2 项/);
+  assert.match(summary.container.textContent || '',/已给出结论 1\/2 项/);
   assert.match(summary.container.textContent || '',/结果/);
   assert.match(summary.container.textContent || '',/原表第 2 行 · 名称/);
   assert.match(summary.container.textContent || '',/资料原文 · 通用标准 第4页/);
