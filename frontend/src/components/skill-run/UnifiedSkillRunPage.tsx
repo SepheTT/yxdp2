@@ -1588,8 +1588,10 @@ export function UnifiedSkillRunPage({
   const traceFlags = runTrace && isObjectRecord(runTrace.flags) ? runTrace.flags : null;
   const unitOutcomes = runTrace && Array.isArray(runTrace.unit_outcomes) ? runTrace.unit_outcomes as CheckpointOutcome[] : null;
   const outcomeSummary = runTrace && isObjectRecord(runTrace.outcome_summary) ? runTrace.outcome_summary as unknown as OutcomeSummary : null;
-  // A flow has one entry — this page — so the chat-first hint never applies.
-  const runPrefersWorkspace = !isWorkflowRun && !generalFields.some(field => field.type === "encounter") && config.preferred_entry_shell === "chat";
+  // A flow has one entry — this page — so the chat-first hint never applies; nor does
+  // it to record or table skills, which run here (and in their batch entries).
+  const runPrefersWorkspace = !isWorkflowRun && !config.table_object_skill
+    && !generalFields.some(field => field.type === "encounter") && config.preferred_entry_shell === "chat";
   const generalPrimaryInputLabel = generalFields[0]?.label || "输入内容";
   const generalUploadTypeLabel = acceptsFileTypes.length > 0 ? acceptsFileTypes.join(", ") : "文件";
   const preparationItems = isWorkflowRun

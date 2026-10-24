@@ -9,7 +9,7 @@ const timers = new Map<number, () => void>(); let timerNumber=0; const delays:nu
 window.setInterval=((fn:()=>void,delay:number)=>{delays.push(delay);timers.set(++timerNumber,fn);return timerNumber;}) as typeof window.setInterval;
 window.clearInterval=((id:number | undefined)=>{if(id !== undefined) timers.delete(id);}) as typeof window.clearInterval;
 let currentStatus='queued'; let reads=0; let failRead=false; let slowRead=false; let releaseRead:(()=>void)|undefined;
-let inspection:any={sheets:['CSV'],columns:[{column:'A',label:'处方号'},{column:'B',label:'订单ID'},{column:'C',label:'规格'},{column:'D',label:'给药频次'},{column:'E',label:'药品名称'},{column:'F',label:'给药途径'},{column:'G',label:'每次剂量甲'},{column:'H',label:'每次剂量乙'}],fields:{处方号:'处方号',订单ID:'订单ID',规格:'规格',给药频次:'给药频次',药品名称:'药品名称',给药途径:'给药途径',每次剂量甲:'每次剂量甲',每次剂量乙:'每次剂量乙'},mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{处方号:'A',订单ID:'B',规格:'C',给药频次:'D',药品名称:'E',给药途径:'F',每次剂量甲:'G',每次剂量乙:'H'},mapping_version:'user-table-coordinates/v1',group_key_field:null},duplicate_values:{A:[{value:'SYN-002',rows:[3,4]}],B:[{value:'SYN-OTHER',rows:[2,3]}]}};
+let inspection:any={sheets:['CSV'],columns:[{column:'A',label:'处方号'},{column:'B',label:'订单ID'},{column:'C',label:'规格'},{column:'D',label:'给药频次'},{column:'E',label:'药品名称'},{column:'F',label:'给药途径'},{column:'G',label:'每次剂量甲'},{column:'H',label:'每次剂量乙'}],fields:{处方号:'处方号',订单ID:'订单ID',规格:'规格',给药频次:'给药频次',药品名称:'药品名称',给药途径:'给药途径',每次剂量甲:'每次剂量甲',每次剂量乙:'每次剂量乙'},mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{处方号:'A',订单ID:'B',规格:'C',给药频次:'D',药品名称:'E',给药途径:'F',每次剂量甲:'G',每次剂量乙:'H'},mapping_version:'user-table-coordinates/v1',group_key_field:null},group_suggestion:{column:'A',value:'SYN-002',rows:[3,4],continuation:false}};
 let downloaded=''; let backendFilename:string|undefined; let authorExport=false; let viewReads=0;
 Object.assign(URL,{createObjectURL:()=> 'blob:synthetic',revokeObjectURL:()=>{}});
 dom.window.HTMLAnchorElement.prototype.click=function(){downloaded=this.download;};
@@ -38,7 +38,7 @@ void(async()=>{
  const prepare=render(<TableReviewPrepare generic skillId="skill" versionId="version"/>);
  fireEvent.change(prepare.getByLabelText('上传审核表'),{target:{files:[new File(['synthetic'],'synthetic.csv')]}});
  await waitFor(()=>assert.ok(prepare.getByRole('button',{name:'按「处方号」分组'})));
- assert.match(prepare.container.textContent || '',/SYN-002 出现 2 行/);
+ assert.match(prepare.container.textContent || '',/SYN-002 连续 2 行/);
  assert.equal(prepare.queryByRole('button',{name:'按「订单ID」分组'}),null);
  assert.equal((prepare.getByLabelText('分组键列') as HTMLSelectElement).value,'');
  fireEvent.click(prepare.getByText('可选：供药天数与每日剂量计算列对应'));
@@ -48,10 +48,22 @@ void(async()=>{
  fireEvent.click(prepare.getByRole('button',{name:'按「处方号」分组'}));
  assert.equal((prepare.getByLabelText('分组键列') as HTMLSelectElement).value,'处方号');
  assert.equal(prepare.queryByRole('button',{name:'按「处方号」分组'}),null);
+ fireEvent.change(prepare.getByLabelText('分组键列'),{target:{value:'订单ID'}});
+ assert.equal(prepare.queryByRole('note'),null,'a grouping the user chose is not second-guessed');
  fireEvent.change(prepare.getByLabelText('分组键列'),{target:{value:''}});
+ assert.ok(prepare.getByRole('button',{name:'按「处方号」分组'}));
  fireEvent.change(prepare.getByLabelText('数据起始行'),{target:{value:'4'}});
  assert.equal(prepare.queryByRole('button',{name:'按「处方号」分组'}),null,'only active data rows count');
  cleanup();
+ // Blank continuation rows: taking the hint also folds them into the row above.
+ const contiguous=inspection; inspection={...inspection,group_suggestion:{column:'A',value:'SYN-002',rows:[3,4],continuation:true}};
+ const continued=render(<TableReviewPrepare generic skillId="skill" versionId="version"/>);
+ fireEvent.change(continued.getByLabelText('上传审核表'),{target:{files:[new File(['synthetic'],'synthetic.csv')]}});
+ await waitFor(()=>assert.match(continued.container.textContent || '',/SYN-002 连同下面空着的共 2 行/));
+ fireEvent.click(continued.getByRole('button',{name:'按「处方号」分组'}));
+ assert.equal((continued.getByLabelText('分组键列') as HTMLSelectElement).value,'处方号');
+ assert.equal((continued.getByLabelText('分组列为空的行并入上一行所在组') as HTMLInputElement).checked,true);
+ cleanup(); inspection=contiguous;
  const exact={...inspection,fields:{每次剂量:'每次剂量',甲:'每次剂量甲'},mapping:{...inspection.mapping,column_mapping:{每次剂量:'G',甲:'H'}}};
  assert.equal(matchCalculationColumns(exact).supply_days_mapping.dose,'每次剂量');
  const view=render(<UserTableReviewSummary runId="run"/>);

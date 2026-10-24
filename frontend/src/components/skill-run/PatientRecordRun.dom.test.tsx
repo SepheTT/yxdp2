@@ -267,7 +267,7 @@ async function run() {
     { ...statuses, record_evidence_status: "verified", fact_id: "f1", assertion: "头孢噻肟钠2g", raw_fields: { dose: "2g" }, record_refs: [{ source_ref: "r1", page_no: 3, unit_id: "unit-3", excerpt: "头孢噻肟钠2g", scan_origin: true, page_handwriting_signal: true }] },
     { ...statuses, record_evidence_status: "blocked", fact_id: "blocked", assertion: "被阻断的伪造事实", raw_fields: {}, record_refs: [] },
   ], issues: [{ ...statuses, problem: "💊阿司匹林100mg", trigger: "{fact:f1}", reasoning: "请核对", recommendation: "药师审核", fact_ids: ["f1"], basis_refs: [], unreferenced_mentions: [{ field: "problem", text: "阿司匹林", start: 1, end: 5 }, { field: "problem", text: "100mg", start: 5, end: 10 }] }], gaps: [] };
-  render(React.createElement(RunResultRenderer, { detail: { run_id: "partial", status: "success", runner_scope: "general", events: [], analysis_result: { output: "未经投影的正文", output_object: report, patient_record_report: { contract: "patient_record" }, record_version_status: "voided" } } }));
+  render(React.createElement(RunResultRenderer, { detail: { run_id: "partial", status: "success", runner_scope: "general", events: [], record_version_status: "voided", analysis_result: { output: "未经投影的正文", output_object: report, patient_record_report: { contract: "patient_record" } } } }));
   assert.ok(screen.getByText("引用的病历版本已作废"));
   assert.ok(screen.getByRole("heading", { name: "已核实原文事实" }));
   assert.ok(screen.getByRole("heading", { name: "模型分析（待药师审核）" }));
@@ -277,6 +277,11 @@ async function run() {
   assert.equal(screen.getByRole("link", { name: "原文 · 第 3 页" }).getAttribute("href"), "/patient-records/e1?version=v1&page=3&unit=unit-3");
   assert.match(document.body.textContent || "", /扫描来源/);
   assert.match(document.body.textContent || "", /含手写/);
+  cleanup();
+  // A running record run has no result yet: neither its empty slots nor the live version label are shown as one.
+  render(React.createElement(RunResultRenderer, { detail: { run_id: "running", status: "running", runner_scope: "general", events: [], record_version_status: "active", analysis_result: { output: null, artifacts: [], warnings: [] } } }));
+  assert.ok(screen.getByText("运行结果将在完成后显示在这里。"));
+  assert.doesNotMatch(document.body.textContent || "", /record version status|active|分析结果|artifacts/);
   cleanup();
   // Source QA uses a virtual chunk as unit_id; only the excerpt's physical span is a page target.
   const ref = report.facts[0].record_refs[0];

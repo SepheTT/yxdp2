@@ -306,6 +306,13 @@ test("[skill] an ordinary general Skill keeps its own page", async () => {
   );
 });
 
+test("[skill] a one-object table Skill runs here, without the chat-first hint", async () => {
+  await mount({ ...SKILL_CONFIG, table_object_skill: true });
+
+  assert.ok(container.querySelector('[data-testid="general-input-fields"]'), "the Skill form is untouched");
+  assert.equal(text().includes("当前能力更适合通过对话入口使用"), false);
+});
+
 test('[skill] optional notes allow a bound-document run without uploads', async () => {
   await mount(baseConfig({ runtime_mode: 'deep_agent', preferred_entry_shell: null,
     launch_contract: { contract_schema_version: 'v2', mode: 'job', entry_label: '开始整理',

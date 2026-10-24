@@ -431,6 +431,10 @@ def get_run_config_v2(
     from app.services.user_table_review import qualified_definition as user_table_definition, PROFILE as USER_TABLE_PROFILE
     if version and user_table_definition(loads_json(version.get('compiled_dsl_json'),{})):
         table_profile=USER_TABLE_PROFILE
+    # Authored to review one table object (its "·表格批量" entry reviews whole tables).
+    authoring_meta = loads_json(version.get('authoring_meta_json'), {}) if version else {}
+    table_object_skill = isinstance(authoring_meta, dict) and bool(
+        authoring_meta.get('table_batch_intent') or authoring_meta.get('table_batch_entry'))
 
     return {
         "skill_id": skill["skill_id"],
@@ -462,6 +466,7 @@ def get_run_config_v2(
         "output_object_types": skill.get("output_object_types"),
         "workflow_format": workflow_format,
         "table_review_profile": table_profile,
+        "table_object_skill": table_object_skill,
         "input_schema": _parse_input_schema(version) if version else None,
         "can_run": can_run,
         "block_reason": block_reason,

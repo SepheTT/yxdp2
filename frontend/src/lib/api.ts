@@ -987,6 +987,8 @@ export type SkillRunConfigV2 = {
    */
   workflow_format?: string | null;
   table_review_profile?: string | null;
+  /** Authored to review one table object; this page and its table batch are its entries, not chat. */
+  table_object_skill?: boolean;
   input_schema?: { source?: string; fields?: Array<Record<string, unknown>> } | null;
   skill_config_json: Record<string, unknown>;
   output_schema_json: Record<string, unknown>;
@@ -1176,6 +1178,8 @@ export type SkillRunDetail = {
   result_schema_version?: string | null;
   case_snapshot_version?: number | null;
   analysis_result?: Record<string, unknown> | null;
+  /** Live lifecycle of the patient-record version the run read; not part of its result. */
+  record_version_status?: "active" | "voided" | null;
   derived_views?: Record<string, unknown> | null;
   derived_views_status?: string | null;
   error?: string | null;
