@@ -42,16 +42,19 @@ def correctable_record_error(adapter, name, args, exc):
     reason = _argument_error_reason(exc)
     # Without the actual reason the model retries the same call until the
     # repeat guard stops the run.
-    hint = next((text for key, text in ARGUMENT_HINTS if key in reason.upper()), GENERIC_ARGUMENT_HINT)
+    key = reason.upper()
+    if args.get('continuation') and 'CURSOR' in key:
+        key += ' CONTINUATION'  # continuation tokens are resolved as stored cursors
+    hint = next((text for name, text in ARGUMENT_HINTS if name in key), GENERIC_ARGUMENT_HINT)
     return ToolDispatchResult(dict(ok=False, error='record_tool_arguments_invalid',
         error_code='record_tool_arguments_invalid', reason=reason, retryable=True, citation_eligible=False,
         notice='请修正参数后重试：' + hint))
 
 
 ARGUMENT_HINTS = (
+    ('CONTINUATION', 'continuation 只能使用本运行最近返回的有效值，未知或失效时去掉 continuation 并按页码重新读取。'),
     ('CURSOR', 'cursor 只能填同一工具上一次返回的 next_cursor，且其余参数（keywords、include_other_text、category、page_size 等）'
         '必须与上一次完全相同；要换关键词或每页条数，就去掉 cursor 从第一页重新查。'),
-    ('CONTINUATION', 'continuation 只能使用本运行最近返回的有效值，未知或失效时去掉 continuation 并按页码重新读取。'),
     ('KEYWORDS', 'keywords 须为非空词语列表，每个词不超过 100 字。'),
 )
 GENERIC_ARGUMENT_HINT = ('先查目录确认物理页码和单元ID；非表格单元使用 representation=full_text；'

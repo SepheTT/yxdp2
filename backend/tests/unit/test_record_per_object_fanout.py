@@ -222,7 +222,10 @@ class FanoutEntriesPG(unittest.TestCase):
                 raise ProviderQuotaExhausted('insufficient_quota')
             parameter_trial = phase['failure'] and phase['failure'].startswith('tool_')
             if parameter_trial and results and not results[0].get('ok'):
-                self.assertTrue(results[0]['retryable']);self.assertIn('full_text',results[0]['notice'])
+                self.assertTrue(results[0]['retryable'])
+                # An unknown continuation gets the continuation fix; other argument errors the location hint.
+                self.assertIn('continuation' if 'cursor' in phase['failure'] else 'full_text',results[0]['notice'])
+                self.assertNotIn('next_cursor',results[0]['notice'])
                 results=results[1:]
             if not results:
                 name,args = 'read_skill_kb_section',dict(source_kind='record',page_no=1)
