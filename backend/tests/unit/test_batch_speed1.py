@@ -217,6 +217,14 @@ class ContentStreamTests(unittest.TestCase):
         with self.assertRaises(ContentIdleTimeout):
             self.read(response, idle=.05, tool_idle=.5)
 
+    def test_an_overall_deadline_ends_a_stream_that_keeps_sending(self):
+        response = FakeResponse([(.02, event({'content': 'x'}))] * 100)
+        started = time.monotonic()
+        with self.assertRaises(ContentIdleTimeout) as caught:
+            list(content_lines(response, idle_seconds=1, started=started, metrics={}, deadline=started + .2))
+        self.assertEqual(str(caught.exception), 'llm_stream_deadline')
+        self.assertLess(time.monotonic() - started, 1)
+
     def test_no_first_content_also_times_out(self):
         response = FakeResponse([(.01, ': ping')] * 10)
         with self.assertRaises(ContentIdleTimeout):

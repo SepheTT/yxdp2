@@ -17,7 +17,8 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http:
 for (const [key, value] of Object.entries({
   window: dom.window, self: dom.window, document: dom.window.document,
   navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement,
-  Element: dom.window.Element, Node: dom.window.Node,
+  HTMLInputElement: dom.window.HTMLInputElement, Element: dom.window.Element, Node: dom.window.Node,
+  NodeFilter: dom.window.NodeFilter, Event: dom.window.Event, CustomEvent: dom.window.CustomEvent,
   MutationObserver: dom.window.MutationObserver,
   localStorage: dom.window.localStorage,
   getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
@@ -37,8 +38,6 @@ mock("@/components/layout/header", { Header: ({breadcrumbs}: any) => <header ari
 const batchDetail = batchDetailFixture as SkillRunDetail;
 const batchSummary = batchDetail.analysis_result!.batch_check_summary as BatchSummary;
 let detail = batchDetail;
-let executionViewEnabled = false;
-let flagsAvailable = true;
 let denyBatch = false;
 const reads: Array<{ kind: string; runId: string }> = [];
 const exportsCalled: Array<{ kind: string; runId: string }> = [];
@@ -46,6 +45,17 @@ const downloads: Array<{ blob: Blob; filename: string }> = [];
 const artifactDownloads: Array<{ runId: string; path: string; name?: string }> = [];
 let artifactDownloadError = false;
 const blob = new Blob(["offline export fixture"]);
+// The batch table reads one row per record from the result view; rows mirror the fixture's records.
+const displays: Record<string, string> = { partial: "发现问题", not_applicable: "未见问题", not_completed: "没查成", not_run: "运行中" };
+function resultView(runId: string) {
+  const items = (detail.analysis_result!.batch_check_summary as BatchSummary).items;
+  const rows = items.map((item) => ({ item_index: item.item_index, label: item.record_label || "", child_run_id: null,
+    state: item.status === "not_run" ? "running" : "legacy", display: displays[item.status], view: null }));
+  const counts: Record<string, number> = {};
+  for (const row of rows) counts[row.display] = (counts[row.display] || 0) + 1;
+  return { schema: "result_view/v1", source: "batch", run_id: runId, total: rows.length, counts, filtered: rows.length,
+    offset: 0, rows, shape: null, unfinished: "运行中" in counts };
+}
 const realApi = require("@/lib/api");
 mock("@/lib/api", { ...realApi,
   downloadChatArtifact: async (runId: string, path: string, name?: string) => {
@@ -55,13 +65,15 @@ mock("@/lib/api", { ...realApi,
   getSkillRunControls: async () => ({ status: detail.status, can_stop: false, can_rerun: false, stop_requested: false }),
   getUnifiedSkillRunDetail: async (runId: string) => { assert.equal(runId, detail.run_id); return detail; },
   getUnifiedSkillRunProgress: async () => ({ events: [], event_count: 0, technical_access: false }),
-  getFeatureFlagsResult: async () => ({ flags: flagsAvailable ? { execution_view_v1: executionViewEnabled } : {} }),
   getBatchCheckSummary: async (runId: string) => {
     reads.push({ kind: "batch", runId });
     if (denyBatch) throw new Error("access revoked");
     return detail.analysis_result!.batch_check_summary as BatchSummary;
   },
+  getResultViewItems: async (runId: string) => resultView(runId),
   getTableReviewSummary: async (runId: string) => { reads.push({ kind: "table", runId }); return {}; },
+  // An older batch has no author export; the page falls back to the batch workbook.
+  downloadResultView: async (runId: string) => { exportsCalled.push({ kind: "result-view", runId }); throw new Error("no author shape"); },
   downloadBatchCheck: async (runId: string) => { exportsCalled.push({ kind: "batch", runId }); return blob; },
   downloadTableReview: async (runId: string) => { exportsCalled.push({ kind: "table", runId }); return blob; },
 });
@@ -69,58 +81,84 @@ mock("@/lib/artifact-export", { downloadBlob: (blob: Blob, filename: string) => 
 const { canExecuteOwnedRun } = require('@/lib/auth-context');
 mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'test-owner', role: 'member' } }), canExecuteOwnedRun });
 const { SkillRunDetailPage } = require("./SkillRunDetailPage") as typeof import("./SkillRunDetailPage");
-const { render, cleanup, waitFor, fireEvent, within } = require("@testing-library/react") as typeof import("@testing-library/react");
+const { render, cleanup, waitFor, fireEvent, within, screen } = require("@testing-library/react") as typeof import("@testing-library/react");
 
-async function batchCase(enabled: boolean, available = true) {
-  detail = batchDetail; executionViewEnabled = enabled; flagsAvailable = available;
+// A record's full report opens in the side sheet; it closes before the next one opens.
+async function openRecord(row: Element) {
+  fireEvent.click(row);
+  return await screen.findByRole("dialog");
+}
+async function closeRecord() {
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+}
+async function batchCase() {
+  detail = batchDetail;
   reads.length = 0; exportsCalled.length = 0; downloads.length = 0;
   const view = render(<SkillRunDetailPage runId={detail.run_id} />);
   await waitFor(() => assert.ok(view.queryByTestId("batch-check-summary"), "batch summary must mount from the page"));
-  const summary = within(view.getByTestId("batch-check-summary"));
-  await waitFor(() => assert.equal(summary.getAllByRole("article").length, 3));
+  const section = view.getByTestId("batch-check-summary");
+  const summary = within(section);
+  const rows = () => [...section.querySelectorAll("tbody tr")];
+  await waitFor(() => assert.equal(rows().length, 3));
   assert.equal(view.getByRole("tab", { name: "工作区" }).getAttribute("aria-selected"), "true");
-  assert.ok(summary.getByRole("heading", { name: "逐份检查结果" }));
-  assert.match(view.container.textContent || "", /共 3 份/);
-  assert.match(view.container.textContent || "", /部分完成 1.*未完成检查 1/);
-  assert.match(view.container.textContent || "", /无相关用药\/不适用（检查已完成） 1/);
-  assert.match(view.container.textContent || "", /问题提示 5.*已知未检查条目 16/);
+  assert.match(section.textContent || "", /已完成 3 \/ 3/);
+  for (const name of ["全部 3", "发现问题 1", "未见问题 1", "没查成 1"]) assert.ok(summary.getByRole("button", { name }));
   assert.doesNotMatch(view.container.textContent || "", /分析结果包含 1 个字段/);
-  const rows = summary.getAllByRole("article");
   for (const [i, item] of batchSummary.items.entries()) {
-    assert.equal(within(rows[i]).getByRole("link", { name: "查看子报告" }).getAttribute("href"), item.report_url);
-    assert.match(rows[i].textContent || "", new RegExp(`未检查：${item.not_checked_count}`));
+    const sheet = await openRecord(rows()[i]);
+    assert.equal(within(sheet).getByRole("link", { name: "查看子报告" }).getAttribute("href"), item.report_url);
+    assert.match(sheet.textContent || "", new RegExp(`未检查：${item.not_checked_count}`));
+    await closeRecord();
   }
   assert.deepEqual(reads, [{ kind: "batch", runId: detail.run_id }]);
   fireEvent.click(summary.getByRole("button", { name: "下载 Excel" }));
   await waitFor(() => assert.equal(downloads.length, 1));
-  assert.deepEqual(exportsCalled, [{ kind: "batch", runId: detail.run_id }]);
+  assert.deepEqual(exportsCalled, [{ kind: "result-view", runId: detail.run_id }, { kind: "batch", runId: detail.run_id }]);
   assert.deepEqual(downloads, [{ blob, filename: "批量检查.xlsx" }]);
   // The dedicated API's authorization check must still remove old details.
   denyBatch = true;
   fireEvent.click(summary.getByRole("button", { name: "刷新结果" }));
   await waitFor(() => assert.ok(summary.getByRole("alert")));
-  assert.equal(summary.queryAllByRole("article").length, 0);
+  assert.equal(summary.queryByTestId("batch-result-table"), null);
+  assert.equal(rows().length, 0);
   assert.equal((summary.getByRole("button", { name: "下载 Excel" }) as HTMLButtonElement).disabled, true);
   denyBatch = false;
   cleanup();
-  console.log(`PASS batch page: execution_view_v1=${available ? enabled : "missing"}, rows/counts/links/export/revoked access`);
+  console.log("PASS batch page: workbench, table rows/counts, per-record sheet links, export fallback, revoked access");
 }
-async function ordinaryCase(enabled: boolean) {
-  executionViewEnabled = enabled; flagsAvailable = true; reads.length = 0;
+async function ordinaryCase() {
+  reads.length = 0;
   detail = { ...batchDetail, analysis_result: { output: "普通工作流结果", batch_check_summary: { kind: "unknown" } } };
   const view = render(<SkillRunDetailPage runId={detail.run_id} />);
   await waitFor(() => assert.ok(view.getByText("普通工作流结果")));
-  if (enabled) await waitFor(() => assert.ok(view.queryByTestId("run-workbench-shell")));
-  else assert.equal(view.queryByTestId("run-workbench-shell"), null);
+  await waitFor(() => assert.ok(view.queryByTestId("run-workbench-shell")));
   assert.equal(view.queryByTestId("batch-check-summary"), null);
   assert.match(view.getByLabelText('面包屑').textContent||'',/运行记录/);
   assert.equal(view.queryByTestId("table-review-summary"), null);
   assert.deepEqual(reads, []);
   cleanup();
-  console.log(`PASS ordinary workflow: execution_view_v1=${enabled}, existing view retained`);
+  console.log("PASS ordinary workflow: workbench view retained");
+}
+// A result that could not be arranged into the author's shape: the run's own record opens under it.
+async function unarrangedCase() {
+  const view = (organized: boolean) => ({ schema: "result_view/v1", source: "author", kind: "row", show: "problems_only",
+    state: "manual_required", state_label: "待人工判断", reasons: ["没能整理成作者的结果样子，请看原始记录"], notes: [],
+    conclusion: { label: "结论", options: ["合理", "不合理"], value: null, display: "待人工判断" }, fields: [], sections: [],
+    refs: {}, revision: 0, stale_edits: [], editable: false, organized });
+  for (const organized of [false, true]) {
+    detail = { ...batchDetail, analysis_result: { output: "原始的完整结论正文" }, result_view: view(organized) } as typeof detail;
+    const page = render(<SkillRunDetailPage runId={detail.run_id} />);
+    await waitFor(() => assert.ok(page.getByTestId("author-result")));
+    const original = page.getByTestId("original-record") as HTMLDetailsElement;
+    assert.equal(original.open, !organized);
+    assert.ok(within(original).getByText("原始的完整结论正文"));
+    cleanup();
+  }
+  console.log("PASS unarranged author result keeps the original record open");
 }
 async function queuedBatchCase() {
-  executionViewEnabled = false; flagsAvailable = true; reads.length = 0;
+  reads.length = 0;
   const summary: BatchSummary = { ...batchSummary, status: "queued", unfinished: true,
     counts: Object.fromEntries(Object.keys(batchSummary.counts).map((key) => [key, ["total", "not_run"].includes(key) ? 3 : 0])),
     items: batchSummary.items.map((item) => ({ ...item, child_run_id: null, report_url: null,
@@ -131,11 +169,15 @@ async function queuedBatchCase() {
   detail = { ...batchDetail, status: "queued", analysis_result: { batch_check_summary: summary } };
   const view = render(<SkillRunDetailPage runId={detail.run_id} />);
   await waitFor(() => assert.ok(view.queryByTestId("batch-check-summary")));
-  const section = within(view.getByTestId("batch-check-summary"));
-  await waitFor(() => assert.equal(section.getAllByRole("article").length, 3));
-  assert.match(view.container.textContent || "", /未运行 3/);
+  const section = view.getByTestId("batch-check-summary");
+  await waitFor(() => assert.equal(section.querySelectorAll("tbody tr").length, 3));
+  assert.match(section.textContent || "", /已完成 0 \/ 3/);
+  assert.ok(within(section).getByRole("button", { name: "运行中 3" }));
   assert.match(view.container.textContent || "", /批次尚未完成/);
-  assert.equal(section.queryAllByRole("link", { name: "查看子报告" }).length, 0);
+  for (const row of [...section.querySelectorAll("tbody tr")]) {
+    assert.equal(within(await openRecord(row)).queryAllByRole("link", { name: "查看子报告" }).length, 0);
+    await closeRecord();
+  }
   assert.deepEqual(reads, [{ kind: "batch", runId: detail.run_id }]);
   cleanup();
   console.log("PASS queued batch: summary visible before child reports/output exist");
@@ -152,31 +194,25 @@ void (async () => {
   assert.equal(warningsView.container.querySelectorAll("details:not([open])").length >= 2, true);
   cleanup();
   console.log("PASS result-page Chinese warnings and historical report status with closed technical details");
-  for (const enabled of [false, true]) {
-    executionViewEnabled = enabled;
-    flagsAvailable = true;
-    artifactDownloads.length = 0;
-    detail = { ...batchDetail, analysis_result: { output: { rows: [{ status: "已核对依据" }],
-      completion: { status: "partial", reason: "output_truncated" } },
-      artifacts: [{ name: "整理结果.xlsx", path: "整理结果.xlsx", size_bytes: 1234 }] } };
-    const view = render(<SkillRunDetailPage runId={detail.run_id} />);
-    await waitFor(() => assert.ok(view.getByRole("button", { name: "下载文件" })));
-    fireEvent.click(view.getByRole("button", { name: "下载文件" }));
-    await waitFor(() => assert.equal(artifactDownloads.length, 1));
-    assert.deepEqual(artifactDownloads[0], { runId: detail.run_id, path: "整理结果.xlsx", name: "整理结果.xlsx" });
-    artifactDownloadError = true;
-    await waitFor(() => assert.equal(view.getByRole("button", { name: "下载文件" }).hasAttribute("disabled"), false));
-    fireEvent.click(view.getByRole("button", { name: "下载文件" }));
-    await waitFor(() => assert.equal(view.getByRole("alert").textContent, "文件下载失败"));
-    artifactDownloadError = false;
-    cleanup();
-    console.log(`PASS partial Excel download and retry error: execution_view_v1=${enabled}`);
-  }
-  await batchCase(false);
-  await batchCase(true);
-  await batchCase(false, false);
+  artifactDownloads.length = 0;
+  detail = { ...batchDetail, analysis_result: { output: { rows: [{ status: "已核对依据" }],
+    completion: { status: "partial", reason: "output_truncated" } },
+    artifacts: [{ name: "整理结果.xlsx", path: "整理结果.xlsx", size_bytes: 1234 }] } };
+  const view = render(<SkillRunDetailPage runId={detail.run_id} />);
+  await waitFor(() => assert.ok(view.getByRole("button", { name: "下载文件" })));
+  fireEvent.click(view.getByRole("button", { name: "下载文件" }));
+  await waitFor(() => assert.equal(artifactDownloads.length, 1));
+  assert.deepEqual(artifactDownloads[0], { runId: detail.run_id, path: "整理结果.xlsx", name: "整理结果.xlsx" });
+  artifactDownloadError = true;
+  await waitFor(() => assert.equal(view.getByRole("button", { name: "下载文件" }).hasAttribute("disabled"), false));
+  fireEvent.click(view.getByRole("button", { name: "下载文件" }));
+  await waitFor(() => assert.equal(view.getByRole("alert").textContent, "文件下载失败"));
+  artifactDownloadError = false;
+  cleanup();
+  console.log("PASS partial Excel download and retry error");
+  await batchCase();
   await queuedBatchCase();
-  await ordinaryCase(false);
-  await ordinaryCase(true);
+  await ordinaryCase();
+  await unarrangedCase();
   console.log("SkillRunDetailPage summary DOM: current general and batch scenarios passed");
 })().catch((error) => { cleanup(); console.error(error); process.exitCode = 1; });

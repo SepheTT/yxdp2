@@ -1,0 +1,303 @@
+"""One projection of a run's result for every page and export.
+
+A run whose version had a confirmed author shape is shown in that shape, with
+human edits on top. Older runs keep their stored result untouched; adapters only
+read them. Pages never re-derive results themselves.
+"""
+from __future__ import annotations
+
+from app.core.database import fetch_one, loads_json
+from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
+from app.services.author_result_edits import effective, run_edits
+
+VIEW_SCHEMA = 'result_view/v1'
+STATE_LABEL = dict(done='', manual_required=PENDING, not_checked=NOT_CHECKED)
+
+
+class ResultViewError(ValueError):
+    def __init__(self, code, status=400):
+        super().__init__(code)
+        self.code, self.status = code, status
+
+
+def author_view(author_result, edits=(), *, editable=False) -> dict:
+    """The author-shaped result exactly as people see and export it."""
+    view = effective(author_result, list(edits))
+    shape = AuthorShape.model_validate(view['shape'])
+    state = view.get('state') or 'manual_required'
+    conclusion = None
+    if shape.conclusion:
+        value = view.get('conclusion')
+        # A platform state other than done always wins the display, counts and export; the arranged
+        # conclusion stays visible beside it for the reviewer.
+        display = value if state == 'done' and value else (STATE_LABEL.get(state) or PENDING)
+        conclusion = dict(label=shape.conclusion.label, options=list(shape.conclusion.options), value=value,
+                          display=display, edit=view['edits'].get('conclusion'))
+    fields = [dict(key=f.key, label=f.label, type=f.type, options=list(f.options), multi=f.multi,
+                   value=(view.get('values') or {}).get(f.key, [] if f.multi else ''),
+                   sources=(view.get('sources') or {}).get(f.key, []), unverified=f.key in (view.get('unverified') or []),
+                   edit=view['edits'].get('values.' + f.key)) for f in shape.fields]
+    sections = [dict(key=s.key, title=s.title, cited=s.cited, text=(view.get('sections') or {}).get(s.key, ''),
+                     sources=(view.get('sources') or {}).get(s.key, []), unverified=s.key in (view.get('unverified') or []),
+                     edit=view['edits'].get('sections.' + s.key)) for s in shape.sections]
+    return dict(schema=VIEW_SCHEMA, source='author', kind=shape.kind, show=shape.show, state=state,
+                state_label=STATE_LABEL.get(state, ''), reasons=list(view.get('reasons') or []),
+                notes=list(view.get('notes') or []), conclusion=conclusion,
+                fields=fields, sections=sections, refs=view.get('refs') or {}, revision=view['revision'],
+                stale_edits=view['stale_edits'], editable=editable, organized=view.get('organized') is not False)
+
+
+def run_view(conn, run_id, *, user_id, role) -> dict:
+    """Read access is the run's own; edit rights are the runner's or an admin's."""
+    from app.services.object_access_policy import check_object_read_access
+    error = check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=run_id,
+                                     user_id=user_id, role=role, owner_column='user_id')
+    if error == 'not_found':
+        raise ResultViewError('result_not_found', 404)
+    if error:
+        raise ResultViewError('access_denied', 403)
+    run = fetch_one(conn, '''SELECT run_id, skill_id, skill_version_id, user_id, status, created_at, ended_at,
+        author_result_json FROM general_runs WHERE run_id=%s''', (run_id,))
+    if not run:
+        raise ResultViewError('result_not_found', 404)
+    header = dict(run_id=run['run_id'], skill_id=run['skill_id'], skill_version_id=run['skill_version_id'],
+                  user_id=run['user_id'], status=run['status'], created_at=run['created_at'], ended_at=run['ended_at'])
+    author_result = loads_json(run.get('author_result_json'), None)
+    if isinstance(author_result, dict) and author_result.get('shape'):
+        editable = role == 'admin' or run['user_id'] == user_id
+        return dict(author_view(author_result, run_edits(conn, run_id), editable=editable), header=header)
+    return dict(schema=VIEW_SCHEMA, source='legacy', header=header, state=None, editable=False)
+
+
+BATCH_PROFILES = ('user_table_review/v1', 'encounter_batch_v1')
+RUNNING = ('pending', 'queued', 'running')
+
+
+def _object_label(item) -> str:
+    frozen = loads_json(item.get('frozen_input_json'), {}) or {}
+    obj = frozen.get('object') if isinstance(frozen.get('object'), dict) else frozen
+    if obj.get('group_key'):
+        return str(obj['group_key'])
+    if obj.get('row_indices'):
+        return f"第{obj['row_indices'][0]}行"
+    return str(item.get('item_key') or f"第{int(item['item_index']) + 1}份")
+
+
+LEGACY_DISPLAY = {'合理': '合理', '不合理': '不合理', '需人工': PENDING}
+
+
+def _legacy_summary(item, child) -> tuple[str | None, str]:
+    """Verdict and a one-line problem summary of an old-format object; the full report stays as it was."""
+    if item['profile'] == 'user_table_review/v1':
+        verdict = item.get('legacy_verdict')
+        problems = loads_json(item.get('legacy_problems'), None) or []
+        text = '；'.join(f"{p.get('l') or '检查项'}：{p.get('r') or ''}".strip('：') for p in problems)
+        return LEGACY_DISPLAY.get(verdict, verdict), text
+    issues = loads_json((child or {}).get('legacy_issues'), None) or []
+    if (child or {}).get('status') != 'success':
+        return None, ''
+    text = '；'.join(str(i) for i in issues if i)
+    if issues or (child or {}).get('legacy_issue_items'):
+        return '发现问题', text
+    # Nothing found only counts when the record was checked through; otherwise say so.
+    if (child or {}).get('legacy_complete') is not True:
+        return NOT_CHECKED, '这份病历没有全部查完'
+    return '未见问题', text
+
+
+def _row(item, child, edits, *, label, readable=True) -> dict:
+    row = dict(item_index=item['item_index'], label=label, child_run_id=item.get('child_id'))
+    author_result = loads_json((child or {}).get('author_result_json'), None) if readable else None
+    if isinstance(author_result, dict) and author_result.get('shape'):
+        view = author_view(author_result, edits)
+        conclusion = view['conclusion']['display'] if view['conclusion'] else (view['state_label'] or '完成')
+        if view['state'] != 'done':
+            conclusion = view['state_label'] or PENDING
+        return dict(row, state=view['state'], display=conclusion, view=view)
+    if not readable:
+        return dict(row, state='not_checked', display=NOT_CHECKED, reasons=['病历不可查看'], view=None)
+    status = (child or {}).get('status') or item.get('status')
+    if status in RUNNING:
+        return dict(row, state='running', display='运行中', view=None)
+    if status == 'success':
+        display, summary = _legacy_summary(item, child)
+        return dict(row, state='legacy', display=display or '完成', summary=summary, view=None)
+    return dict(row, state='not_checked', display=NOT_CHECKED, reasons=[item.get('safe_reason') or '这一份没有完成'], view=None)
+
+
+# Where a batch wrapper freezes the one skill version its objects run on.
+FROZEN_CHILD = {'user_table_review/v1': 'judge', 'encounter_batch_v1': 'check_record'}
+
+
+def _frozen_child_versions(conn, parent_run_id) -> dict:
+    from app.core.database import fetch_one
+    row = fetch_one(conn, '''SELECT sv.compiled_dsl_json FROM general_runs gr
+        JOIN skill_versions sv ON sv.skill_version_id = gr.skill_version_id WHERE gr.run_id=%s''', (parent_run_id,))
+    skills = ((loads_json((row or {}).get('compiled_dsl_json'), {}) or {}).get('frozen_dependencies') or {}).get('skills') or {}
+    return {profile: (skills.get(node) or {}).get('skill_version_id') for profile, node in FROZEN_CHILD.items()}
+
+
+def _child_matches(item, child, bound_version, parent_run_id, child_version) -> bool:
+    """A row shows a child only when that child ran this batch's frozen skill version on this very object,
+    as the host bound it: the record version for records, the object binding for table rows."""
+    if child['parent_run_id'] != parent_run_id or not child_version or child.get('skill_version_id') != child_version:
+        return False
+    if item['profile'] == 'encounter_batch_v1':
+        return bound_version == item['version_id']
+    return (bool(item.get('item_key')) and child.get('bound_item_key') == item['item_key']
+            and child.get('bound_parent_run_id') == parent_run_id)
+
+
+def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict | None]:
+    """Every object of a table or record batch, in order, each in its own author shape when it has one."""
+    from app.services.object_access_policy import check_object_read_access
+    error = check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=parent_run_id,
+                                     user_id=user_id, role=role, owner_column='user_id')
+    if error == 'not_found':
+        raise ResultViewError('result_not_found', 404)
+    if error:
+        raise ResultViewError('access_denied', 403)
+    from app.core.database import fetch_all
+    # Item results can be large; only the child id, verdict and short problem lines are read here.
+    items = fetch_all(conn, '''SELECT item_index, item_key, profile, status, safe_reason, encounter_id, version_id, frozen_input_json,
+        COALESCE(child_run_id, r.doc->'result'->>'child_run_id', r.doc->'child_run'->>'run_id') AS child_id,
+        r.doc->'result'->>'verdict' AS legacy_verdict,
+        (SELECT json_agg(json_build_object('l', f->>'check_label', 'r', left(f->>'reason', 80)))::text
+           FROM json_array_elements(CASE WHEN json_typeof(r.doc->'result'->'findings') = 'array'
+                                         THEN r.doc->'result'->'findings' ELSE '[]'::json END) f
+          WHERE COALESCE(f->>'verdict', '') <> '合理') AS legacy_problems
+        FROM workflow_v2_iteration_items
+        LEFT JOIN LATERAL (SELECT CASE WHEN profile = 'user_table_review/v1' THEN result_json::json END AS doc) r ON TRUE
+        WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index''',
+        (parent_run_id, list(BATCH_PROFILES)))
+    ids = [i['child_id'] for i in items if i['child_id']]
+    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, skill_version_id,
+        options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
+        options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id,
+        CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN
+          (SELECT json_agg(left(i->>'problem', 80))::text FROM json_array_elements(
+             CASE WHEN json_typeof(output_object_json::json->'issues') = 'array' THEN output_object_json::json->'issues' ELSE '[]'::json END) i)
+        END AS legacy_issues,
+        CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN
+          COALESCE(output_object_json::json->>'analysis_completion' = 'completed',
+                   output_object_json::json->'completion'->>'status' = 'complete', FALSE)
+        END AS legacy_complete,
+        CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN
+          COALESCE((output_object_json::json->'completion'->'counts'->>'issue')::int, 0) > 0
+        END AS legacy_issue_items
+        FROM general_runs WHERE run_id = ANY(%s)''', (ids,))} if ids else {}
+    bound = {r['run_id']: r['version_id'] for r in fetch_all(conn,
+        'SELECT run_id, version_id FROM encounter_run_bindings WHERE run_id = ANY(%s)', (ids,))} if ids else {}
+    edits = {}
+    for edit in (fetch_all(conn, 'SELECT * FROM result_edits WHERE run_id = ANY(%s) ORDER BY revision', (ids,)) if ids else []):
+        edits.setdefault(edit['run_id'], []).append(edit)
+    actor = None
+    rows, shape = [], None
+    frozen = _frozen_child_versions(conn, parent_run_id) if children else {}
+    for item in items:
+        child = children.get(item['child_id'])
+        if child and not _child_matches(item, child, bound.get(child['run_id']), parent_run_id, frozen.get(item['profile'])):
+            raise ResultViewError('batch_child_identity_invalid', 409)
+        if item['profile'] == 'encounter_batch_v1':
+            from app.services.batch_check_service import item_record_readable
+            from app.services.patient_record_run_context import load_user
+            from app.services.patient_record_report_presentation import record_identity
+            actor = actor or load_user(conn, user_id)
+            readable = item_record_readable(conn, dict(item, child_run_id=item['child_id']), actor, user_id)
+            label = record_identity(conn, item['version_id'])['label'] if readable else '病历不可查看'
+        else:
+            readable, label = True, _object_label(item)
+        row = _row(item, child, edits.get(item['child_id'], []), label=label, readable=readable)
+        if row['view'] and shape is None:
+            shape = loads_json(child['author_result_json'], {})['shape']
+        rows.append(row)
+    return rows, shape
+
+
+def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, display=None) -> dict:
+    rows, shape = batch_rows(conn, parent_run_id, user_id=user_id, role=role)
+    counts = {}
+    for row in rows:
+        counts[row['display']] = counts.get(row['display'], 0) + 1
+    picked = [r for r in rows if display is None or r['display'] == display]
+    offset, limit = max(0, int(offset)), max(1, min(int(limit), 200))
+    return dict(schema=VIEW_SCHEMA, source='batch', run_id=parent_run_id, total=len(rows), counts=counts,
+                filtered=len(picked), offset=offset, rows=picked[offset:offset + limit], shape=shape,
+                unfinished=any(r['state'] == 'running' for r in rows))
+
+
+def _cell(value) -> str:
+    return '、'.join(value) if isinstance(value, list) else str(value or '')
+
+
+def _source_text(view, sources) -> str:
+    parts = []
+    for ref_id in sources:
+        source = (view.get('refs') or {}).get(ref_id) or {}
+        where = source.get('document_name') or ('病历原文' if source.get('source_kind') in ('record', 'record_fact') else '')
+        if source.get('page_no'):
+            where += f"第{source['page_no']}页"
+        if source.get('row') not in (None, ''):
+            where += f"第{source['row']}行"
+        quote = str(source.get('quote') or '')[:200]
+        parts.append(f'{ref_id}【{where}】{quote}' if where or quote else ref_id)
+    return '\n'.join(parts)
+
+
+def author_rows_xlsx(shape: dict, rows: list[dict]) -> bytes:
+    """One row per object; the author's columns in order, edited values, sources last."""
+    from openpyxl import Workbook
+    from app.services.batch_export_presentation import finish_workbook
+    book = Workbook()
+    book.remove(book.active)
+    _author_sheet(book, '结果', shape, rows)
+    return finish_workbook(book)
+
+
+def _author_sheet(book, title, shape, rows):
+    from app.services.batch_export_presentation import append_row
+    shape = AuthorShape.model_validate(shape)
+    sheet = book.create_sheet(title)
+    parts = [(f.key, f.label) for f in shape.fields] or [(s.key, s.title) for s in shape.sections]
+    header = ['对象'] + ([shape.conclusion.label] if shape.conclusion else ['状态']) + [label for _, label in parts]
+    append_row(sheet, header + ['说明', '出处', '人工修改'])
+    for row in rows:
+        view = row.get('view')
+        if not view:
+            append_row(sheet, [row['label'], row['display']] + [''] * len(parts) + ['；'.join(row.get('reasons') or []), '', ''])
+            continue
+        values = {f['key']: f for f in view['fields']} if view['fields'] else {s['key']: s for s in view['sections']}
+        cells = [_cell(values[key].get('value', values[key].get('text'))) for key, _ in parts]
+        sources = '\n'.join(filter(None, (_source_text(view, values[key]['sources']) for key, _ in parts)))
+        edited = [p for p, e in ((('conclusion', (view['conclusion'] or {}).get('edit')),) + tuple(
+            (v.get('label') or v.get('title'), v.get('edit')) for v in values.values())) if e]
+        note = '；'.join(view['reasons'] if view['state'] != 'done' else view['notes'])
+        append_row(sheet, [row['label'], row['display']] + cells + [note, sources, '、'.join(
+            '结论' if p == 'conclusion' else p for p in edited)])
+    return sheet
+
+
+
+def author_runs_workbook(runs, edits) -> bytes:
+    """Export of many runs: a sheet per skill version (its shape may differ), rows in time order."""
+    from openpyxl import Workbook
+    from app.services.batch_export_presentation import finish_workbook
+    book = Workbook()
+    book.remove(book.active)
+    groups = {}
+    for run in runs:
+        groups.setdefault((run['version_label'], run['skill_version_id']), []).append(run)
+    for (label, _), members in groups.items():
+        shape = loads_json(members[0]['author_result_json'], {})['shape']
+        rows = []
+        for run in members:
+            when = str(run['created_at'])[:16].replace('T', ' ')
+            row_label = f"{when} · 批量 · {run.get('object_label') or ''}".rstrip(' ·') if run['parent_run_id'] else when
+            if 'hidden_reasons' in run:
+                rows.append(dict(label=row_label, display='不可查看', reasons=run['hidden_reasons'], view=None))
+                continue
+            view = author_view(loads_json(run['author_result_json'], {}), edits.get(run['run_id'], []))
+            display = view['conclusion']['display'] if view['conclusion'] else (view['state_label'] or '完成')
+            rows.append(dict(label=row_label, display=display, state=view['state'], view=view))
+        _author_sheet(book, f'版本 {label}'[:31], shape, rows)
+    return finish_workbook(book)

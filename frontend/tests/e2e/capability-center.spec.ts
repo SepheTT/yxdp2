@@ -167,7 +167,6 @@ async function mockProduct(page: Page, role: Role = "member", options: {
     skill_studio: true,
     product_registry_v1: true,
     agent_catalog_v1: true,
-    execution_view_v1: options.executionView ?? true,
     general_workflow_v2: true,
   }));
   await page.route(`${env.apiBaseUrl}/market/installs/**`, async (route) => {

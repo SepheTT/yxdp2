@@ -72,14 +72,34 @@ def form_input_schema(form):
         type='text' if form.processing == 'table' else 'textarea', required=form.processing == 'table')]))
 
 
+def form_shape(form: AuthoringFormInput):
+    """The author-confirmed result shape, or None while unconfirmed or stale."""
+    from app.schemas.author_shape import confirmed_shape
+    return confirmed_shape(form.author_shape, form.author_shape_confirmation, form.output)
+
+
+def document_columns(form: AuthoringFormInput) -> list[str]:
+    """Fixed columns of a document form: the confirmed shape's, else the legacy "栏目：" line."""
+    shape = form_shape(form)
+    if shape is None:
+        from app.services.document_section_organize import columns_from_text
+        return columns_from_text(form.output)
+    if shape.kind != 'row':
+        raise ValueError('form_document_shape_rows_only')
+    return ([shape.conclusion.label] if shape.conclusion else []) + [f.label for f in shape.fields]
+
+
 def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list, inherited_bundle=False) -> dict:
     from app.services.general_authoring_service import _output_schema, _normalized_draft_tools
     from app.services.general_authoring_session_service import validate_skill_candidate
     from app.services.material_blocks.templates import resolve_template
+    shape = form_shape(form)
     if form.processing == 'document':
         from app.services.skill_brief import document_section_candidate
         candidate = document_section_candidate(assemble_body(form), resources=resources)
         candidate.update(display_name=form.name, description=form.purpose)
+        # The confirmed shape only fixes the columns here (document_columns); each section's own
+        # structured table is already the author's columns, so nothing is arranged per section.
         candidate['skill_spec']['bundle_files'] += deepcopy(bundle_files)
         blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)
         if blocking:
@@ -110,7 +130,7 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         contract['display'] = {}
     if is_check_contract(contract):
         normalize_display(contract)
-        if form.show_normal_items:
+        if form.show_normal_items or (shape and shape.show == 'all'):
             contract['display']['counts'].remove('no_concern')
             contract['display']['shown'].append('no_concern')
     if form.processing == 'table':
@@ -121,6 +141,8 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         from app.services.tool_runtime.reference_data_tools import DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL
         spec['tool_runtime_tools'] += [DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL]
     spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
+    if shape:
+        spec['output_schema']['author_shape'] = shape.model_dump()
     candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
                      resources=deepcopy(resources), environment_requirements=[], open_questions=[])
     blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)

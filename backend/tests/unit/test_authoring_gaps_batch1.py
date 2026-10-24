@@ -169,7 +169,7 @@ class AuthoringGapsPG(unittest.TestCase):
             wrapper=conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(entry['skill_version_id'],)).fetchone()
             graph=json.loads(wrapper['compiled_dsl_json'])
             self.assertTrue(user_table_review.qualified_definition(graph))
-            self.assertFalse(wrapper['is_published'])
+            self.assertTrue(wrapper['is_published'])
             self.assertLess(len(graph['nodes'][2]['config']['body']['nodes'][0]['config']['template']), 1000)
             self.assertEqual(wrapper['validation_result'],'pass')
             child=graph['frozen_dependencies']['skills']['judge']
@@ -219,7 +219,8 @@ class AuthoringGapsPG(unittest.TestCase):
                 wrapper = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(entry['skill_version_id'],)).fetchone()
                 graph = json.loads(wrapper['compiled_dsl_json'])
                 self.assertTrue(user_table_review.qualified_definition(graph))
-                self.assertFalse(wrapper['is_published'])
+                # First shell or a follow of the published one: either way it is the platform's shell and follows.
+                self.assertTrue(wrapper['is_published'])
                 child = graph['frozen_dependencies']['skills']['judge']
                 self.assertEqual((child['skill_id'],child['skill_version_id']),(sid,vid))
                 self.assertEqual(materialize_table_batch_after_publish(conn,skill_id=sid,version_id=vid),entry)

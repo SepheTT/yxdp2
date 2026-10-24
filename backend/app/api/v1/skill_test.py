@@ -282,7 +282,8 @@ def _project_saved_version_preview(
                execution_protocol, run_purpose, output, error_text, error_stage,
                output_artifacts_json, output_object_json, warnings_json, workflow_trace_json,
                agent_trace_json, trace_json, trace_version,
-               started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json
+               started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json,
+               author_result_json
         FROM general_runs
         WHERE run_id = %s
         """,
@@ -336,6 +337,12 @@ def _project_saved_version_preview(
         payload["trace"] = agent_trace
     if workflow_trace is not None:
         payload["workflow_trace"] = workflow_trace
+    author_result = _loads('author_result_json', None)
+    if isinstance(author_result, dict) and author_result.get('shape'):
+        # A trial is shown exactly as the published result will be; the trial runner may edit it.
+        from app.services.author_result_edits import run_edits
+        from app.services.skill_result_view_service import author_view
+        payload['result_view'] = author_view(author_result, run_edits(conn, run_id), editable=True)
     snapshot = _loads('skill_version_snapshot_json', {}) or {}
     if isinstance(snapshot, dict):
         payload['skill_version_snapshot'] = {k: snapshot[k] for k in

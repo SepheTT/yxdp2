@@ -873,7 +873,7 @@ def assert_published_child(conn, graph):
 def read_access(conn, run_id, user_id):
     if conn is None: return False,None
     from app.services.patient_record_run_context import load_user
-    row=fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s',(run_id,))
+    row=fetch_one(conn,'SELECT user_id,skill_id,inputs_json FROM general_runs WHERE run_id=%s',(run_id,))
     marker=loads_json((row or {}).get('inputs_json'),{}).get('_document_sections')
     if not marker: return False,None
     actor=load_user(conn,user_id)

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { uploadFiles, inspectTableReview, previewTableReview, startTableReview, reuseTableReviewMapping, inspectCheckRunnerTrial, previewCheckRunnerTrial, type CheckRunnerTrialInspection, type CheckRunnerTrialPreview } from '@/lib/api';
+import { BATCH_OBJECT_MAX, uploadFiles, inspectTableReview, previewTableReview, startTableReview, reuseTableReviewMapping, inspectCheckRunnerTrial, previewCheckRunnerTrial, type CheckRunnerTrialInspection, type CheckRunnerTrialPreview } from '@/lib/api';
 import type { TableInspection, TableMapping, TablePreview, TableToolInput } from './table-review-types';
 import { bindingColumn, bindingOption, toolBindingsValid } from './table-tool-bindings';
 import { calculationFields, groupingSuggestion, matchCalculationColumns } from './table-review-preparation';
@@ -69,7 +69,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
   }
   return <section className="space-y-4 rounded-md border border-border bg-card p-5" data-testid="table-review-prepare">
     <h2 className="font-semibold">{trial ? "确认列对应" : "表格逐对象审核"}</h2>
-    <p className="text-sm text-muted-foreground">{trial ? "选择样例，核对列对应和分组后试做。" : "上传CSV/XLSX，核对列对应，选择分组键列。最多60个对象，审核结果待人工核对。"}</p>
+    <p className="text-sm text-muted-foreground">{trial ? "选择样例，核对列对应和分组后试做。" : `上传CSV/XLSX，核对列对应，选择分组键列。最多${BATCH_OBJECT_MAX}个对象，审核结果待人工核对。`}</p>
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {trial && reused ? <p role="note" className="text-sm text-muted-foreground">已沿用最近一次试做的列对应、分组和平台能力列；改动后需重新预览并确认。</p> : null}
     {!trial && <label className="block">{"审核表"}（XLSX / CSV）<Input type="file" aria-label={"上传审核表"} accept=".xlsx,.csv" disabled={busy || !canRun}
@@ -115,7 +115,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     </> : null}
     {preview ? <>
       {<p>审核对象 {preview.counts.objects} 个 · 数据 {preview.counts.rows} 行 · 空分组键 {preview.counts.missing_group_keys} 个</p>}
-      {!preview.ready ? <p role="alert">{trial ? "请核对数据行和列对应后重新预览。" : "须为1至60个审核对象且无结构阻断，请重新预览。"}</p> : null}
+      {!preview.ready ? <p role="alert">{trial ? "请核对数据行和列对应后重新预览。" : `须为1至${BATCH_OBJECT_MAX}个审核对象且无结构阻断，请重新预览。`}</p> : null}
       {preview.samples.map((p,n)=><details key={n} className="rounded-md border p-3"><summary>{n+1}. 分组 {p.fields["分组键"] || "逐行"} · 原行 {p.rows.join(",")}</summary><pre className="whitespace-pre-wrap">{JSON.stringify(p.object_rows,null,2)}</pre>{p.gaps.map((g,i)=><p key={i}>缺口：{g.reason}</p>)}</details>)}
       <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy || !canRun || !preview.ready || !toolInputsValid} onChange={(e) => {setConfirmed(e.target.checked); if(!e.target.checked) onPrepared?.(null);}} />{"我已核对列对应、分组键和完整审核对象"}</label>
       <Button disabled={busy || !preview.ready || !confirmed || !canRun || !toolInputsValid} onClick={() => void action(async () => {

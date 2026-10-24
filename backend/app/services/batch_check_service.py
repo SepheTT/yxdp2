@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from psycopg import Error as PGError
 
 from app.core.database import execute, fetch_one, dumps_json, loads_json, utc_now_iso
-from app.schemas.skill_runs import ENCOUNTER_BATCH_MAX
+from app.schemas.skill_runs import BATCH_OBJECT_MAX
 from app.core.execution_settings import batch_concurrency
 from app.services import workflow_v2_iteration_store as store
 from app.services import encounter_skill_run_launch as launch
@@ -72,7 +72,7 @@ def child_wait_budget(version):
 
 
 def batch_budget(count, *, child_seconds=None, concurrency=1):
-    if not isinstance(count, int) or not 1 <= count <= ENCOUNTER_BATCH_MAX:
+    if not isinstance(count, int) or not 1 <= count <= BATCH_OBJECT_MAX:
         raise ValueError('workflow_batch_size_invalid')
     if type(concurrency) is not int or concurrency < 1:
         raise ValueError('workflow_batch_concurrency_invalid')

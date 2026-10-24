@@ -1,0 +1,288 @@
+from tests.support import test_env  # noqa: F401
+
+import json
+import unittest
+
+from pydantic import ValidationError
+
+from app.schemas.author_shape import AuthorShape, PENDING, confirmed_shape, output_hash, shape_hash
+from app.schemas.authoring_form import AuthoringFormInput
+from app.services import author_result_service as svc
+
+ROW = dict(kind='row', conclusion=dict(label='点评结论', options=['合理', '不适宜处方', '超常处方']),
+           fields=[dict(key='problems', label='存在问题', type='cited_text'),
+                   dict(key='kinds', label='问题类别', type='choice', options=['剂量', '疗程'], multi=True),
+                   dict(key='advice', label='干预建议', type='text')])
+
+
+def check_items(*items, status='complete'):
+    return dict(schema_version='check_items/v1', completion=dict(status=status), items=list(items))
+
+
+def item(label, code, conclusion, basis=()):
+    return dict(check_label=label, conclusion_code=code, conclusion=conclusion, reason='原因' + label,
+                recommendation='建议' + label, basis=list(basis))
+
+
+ROW_BASIS = dict(source_ref='table_x', source_kind='table_object', source_role='object', row=12, value='处方号：1；奥美拉唑 40mg qd')
+KB_BASIS = dict(source_ref='src1', source_kind='reference', source_role='reference', document_name='指导原则.pdf',
+                page_no=3, excerpt='奥美拉唑 20mg qd')
+
+
+def version(shape=ROW, prompt='# 测试\n\n## 输出要求\n每张处方一行。\n\n## 依据资料说明\n指南'):
+    return dict(output_schema_json=json.dumps(dict(result_contract=dict(kind='text'), author_shape=shape), ensure_ascii=False),
+                logic_notes=prompt)
+
+
+def reply(args):
+    return dict(tool_calls=[dict(function=dict(name='submit_result', arguments=json.dumps(args, ensure_ascii=False)))])
+
+
+class ShapeTests(unittest.TestCase):
+    def test_reserved_and_duplicate_labels_are_rejected(self):
+        with self.assertRaises(ValidationError):
+            AuthorShape.model_validate(dict(kind='row', conclusion=dict(options=['合理', PENDING])))
+        with self.assertRaises(ValidationError):
+            AuthorShape.model_validate(dict(kind='row', fields=[dict(key='a', label='问题', type='text'),
+                                                                 dict(key='b', label='问题', type='text')]))
+        with self.assertRaises(ValidationError):
+            AuthorShape.model_validate(dict(kind='sections', fields=[dict(key='a', label='问题', type='text')]))
+
+    def test_confirmation_binds_shape_and_output_text(self):
+        shape = AuthorShape.model_validate(ROW)
+        confirmation = dict(shape_hash=shape_hash(shape), output_hash=output_hash('每张处方一行'))
+        self.assertIsNotNone(confirmed_shape(shape, confirmation, '每张处方一行'))
+        self.assertIsNone(confirmed_shape(shape, confirmation, '每张处方一行，加一列'))
+        changed = AuthorShape.model_validate({**ROW, 'show': 'all'})
+        self.assertIsNone(confirmed_shape(changed, confirmation, '每张处方一行'))
+
+    def test_form_omits_absent_shape_so_old_hashes_stay(self):
+        dumped = AuthoringFormInput().model_dump()
+        self.assertNotIn('author_shape', dumped)
+        self.assertNotIn('author_shape_confirmation', dumped)
+
+
+class OrganizeTests(unittest.TestCase):
+    def test_version_without_shape_is_untouched(self):
+        self.assertIsNone(svc.organize(dict(output_schema_json='{}'), dict(status='success', output='x'),
+                                       call_model=lambda *a: self.fail('no model call')))
+
+    def test_check_items_are_arranged_with_only_real_sources(self):
+        result = dict(status='success', output_object=check_items(
+            item('剂量', 'issue', '超剂量', [ROW_BASIS, KB_BASIS]), item('适应证', 'no_concern', '有适应证', [ROW_BASIS])))
+        seen = {}
+
+        def model(messages, tools):
+            seen['messages'], seen['tools'] = messages, tools
+            return reply({'点评结论': '不适宜处方', '存在问题': '剂量：奥美拉唑40mg超量（依据：P1、B1）', '问题类别': ['剂量'], '干预建议': '减量（出处：B1）',
+                          '_sources': {'存在问题': ['P1', 'B1'], '干预建议': []}})
+        out = svc.organize(version(), result, call_model=model)
+        self.assertEqual(out['state'], 'done')
+        self.assertEqual(out['conclusion'], '不适宜处方')
+        self.assertEqual(out['values'], dict(problems='剂量：奥美拉唑40mg超量', kinds=['剂量'], advice='减量'))
+        self.assertEqual(out['sources']['problems'], ['P1', 'B1'])
+        self.assertEqual(set(out['refs']), {'P1', 'B1'})
+        self.assertEqual(out['refs']['B1']['quote'], '奥美拉唑 20mg qd')
+        user = seen['messages'][1]['content']
+        self.assertIn('P1（原表第12行）', user)
+        self.assertIn('B1【指导原则.pdf 第3页】', user)
+        self.assertIn('每张处方一行', seen['messages'][0]['content'])
+        self.assertIn(PENDING, seen['tools'][0]['function']['parameters']['properties']['点评结论']['enum'])
+
+    def test_pending_and_unsourced_text_become_manual(self):
+        result = dict(status='success', output_object=check_items(item('剂量', 'manual_required', '缺体重', [ROW_BASIS])))
+        out = svc.organize(version(), result, call_model=lambda m, t: reply(
+            {'点评结论': PENDING, '存在问题': '缺体重无法判断剂量', '问题类别': [], '干预建议': '', '_sources': {}}))
+        self.assertEqual(out['state'], 'manual_required')
+        self.assertIsNone(out['conclusion'])
+        self.assertEqual(out['unverified'], ['problems'])
+        self.assertIn('按记录或规则需人工判断', out['reasons'])
+
+    def test_bad_submission_is_retried_once_then_marked_manual_with_raw(self):
+        result = dict(status='success', output_object=check_items(item('剂量', 'issue', '超量', [ROW_BASIS])))
+        calls = []
+
+        def model(messages, tools):
+            calls.append(messages)
+            return reply({'点评结论': '很好'})
+        out = svc.organize(version(), result, call_model=model)
+        self.assertEqual(len(calls), 2)
+        self.assertIn('交结果不符合平台规则', calls[1][-1]['content'])
+        self.assertEqual(out['state'], 'manual_required')
+        self.assertIn('很好', out['raw'])
+
+    def test_unchecked_parts_block_only_a_clean_result(self):
+        submit = lambda m, t: reply({'点评结论': '不适宜处方', '存在问题': '超量', '问题类别': ['剂量'], '干预建议': '',
+                                     '_sources': {'存在问题': ['P1']}})
+        # 需人工 parts are judged by the author's rules, not a coverage gap.
+        manual = svc.organize(version(), dict(status='success', output_object=check_items(
+            item('剂量', 'issue', '超量', [ROW_BASIS]), item('特殊人群', 'manual_required', '缺年龄'), status='partial')), call_model=submit)
+        self.assertEqual((manual['state'], manual['reasons'], manual['notes']), ('done', [], []))
+        found = svc.organize(version(), dict(status='success', output_object=check_items(
+            item('剂量', 'issue', '超量', [ROW_BASIS]), item('疗程', 'not_checked', ''), status='partial')), call_model=submit)
+        self.assertEqual(found['state'], 'done')
+        self.assertEqual(found['notes'], ['有方面没查成，已查出的问题照常列出'])
+        clean = svc.organize(version(), dict(status='success', output_object=check_items(
+            item('剂量', 'no_concern', '剂量合适', [ROW_BASIS]), item('疗程', 'not_checked', ''), status='partial')),
+            call_model=lambda m, t: reply({'点评结论': '合理', '存在问题': '', '问题类别': [], '干预建议': '', '_sources': {}}))
+        self.assertEqual(clean['state'], 'manual_required')
+        self.assertIn('有方面没查成，不能下没有问题的结论', clean['reasons'])
+
+    def test_failed_run_is_not_arranged(self):
+        failed = svc.organize(version(), dict(status='failed'), call_model=lambda *a: self.fail('no call'))
+        self.assertEqual(failed['state'], 'not_checked')
+
+    def test_record_report_facts_carry_record_quotes(self):
+        report = dict(facts=[dict(fact_id='f1', dimension='用药', assertion='雷贝拉唑10mg口服', record_evidence_status='verified',
+                                  record_refs=[dict(excerpt='药品名称: 雷贝拉唑钠肠溶片', locator=dict(unit_id='u1'))])],
+                      issues=[dict(problem='无适应证', fact_ids=['f1'], basis_refs=[KB_BASIS], evidence_floor_verdict='已核对依据')],
+                      summary_notes=[], gaps=[], analysis_completion='completed')
+        shape = dict(kind='sections', conclusion=dict(options=['合理', '不合理']),
+                     sections=[dict(key='reason', title='理由', cited=True)])
+        out = svc.organize(version(shape), dict(status='success', output_object=report), call_model=lambda m, t: reply(
+            {'结论': '不合理', '理由': '无适应证使用雷贝拉唑', '_sources': {'理由': ['F1', 'B1']}}))
+        self.assertEqual(out['state'], 'done')
+        self.assertEqual(out['sections'], dict(reason='无适应证使用雷贝拉唑'))
+        self.assertEqual(set(out['refs']), {'F1', 'R1', 'B1'})
+        self.assertEqual(out['refs']['R1']['quote'], '药品名称: 雷贝拉唑钠肠溶片')
+
+    def test_text_output_markers_become_citable_ids(self):
+        shape = dict(kind='sections', sections=[dict(key='letter', title='申诉理由', cited=True)])
+        seen = {}
+
+        def model(messages, tools):
+            seen['user'] = messages[1]['content']
+            return reply({'申诉理由': '已行胃镜检查', '_sources': {'申诉理由': ['S1']}})
+        out = svc.organize(version(shape), dict(status='success', output='已行胃镜[[source:r_ab12]]。'), call_model=model)
+        self.assertIn('已行胃镜[S1]', seen['user'])
+        self.assertEqual(out['refs']['S1']['source_ref'], 'r_ab12')
+        self.assertEqual(out['state'], 'done')
+
+    def test_text_audited_by_the_evidence_floor_is_organized_as_text_and_keeps_its_verdict(self):
+        shape = dict(kind='sections', sections=[dict(key='letter', title='申诉理由', cited=True)])
+        grounding = dict(sources=[dict(source_ref='r_ab12', document_name='诊疗规范.pdf', page_no=7, excerpt='胃镜检查适用于……')])
+        audited = dict(schema_version='evidence_floor/v1', findings=[dict(verdict='需人工')], needs_manual=True)
+        clean = dict(audited, findings=[], needs_manual=False)
+        answer = lambda m, t: reply({'申诉理由': '已行胃镜检查', '_sources': {'申诉理由': ['S1']}})
+        # One valid source cannot vouch for a paragraph the platform already marked as needing a person.
+        marked = svc.organize(version(shape), dict(status='success', output='【需人工】已行胃镜[[source:r_ab12]]。另有未核实判断。',
+                              output_object=audited, knowledge_grounding=grounding), call_model=answer)
+        self.assertEqual((marked['state'], marked['sections']), ('manual_required', dict(letter='已行胃镜检查')))
+        self.assertIn('原文里有判断没有可核对的出处，平台已标“需人工”', marked['reasons'])
+        passed = svc.organize(version(shape), dict(status='success', output='已行胃镜[[source:r_ab12]]。', output_object=clean,
+                              knowledge_grounding=grounding), call_model=answer)
+        self.assertEqual(passed['state'], 'done')
+        self.assertEqual({k: passed['refs']['S1'][k] for k in ('document_name', 'page_no', 'quote')},
+                         dict(document_name='诊疗规范.pdf', page_no=7, quote='胃镜检查适用于……'))
+        other = svc.organize(version(shape), dict(status='success', output='x', output_object=dict(schema_version='other')),
+                             call_model=lambda m, t: self.fail('an unknown object is not organized'))
+        self.assertEqual(other['state'], 'manual_required')
+
+    def test_a_result_written_only_as_choices_counts_as_written(self):
+        shape = dict(kind='row', conclusion=dict(label='点评结论', options=['合理', '不适宜处方']),
+                     fields=[dict(key='kinds', label='问题类别', type='choice', options=['剂量', '疗程'], multi=True)])
+        result = dict(status='success', output_object=check_items(item('剂量', 'issue', '超量', [ROW_BASIS])))
+        out = svc.organize(version(shape), result, call_model=lambda m, t: reply({'点评结论': '不适宜处方', '问题类别': ['剂量'], '_sources': {}}))
+        self.assertEqual((out['state'], out['values']), ('done', dict(kinds=['剂量'])))
+
+    def test_unknown_or_missing_sources_and_unwritten_problems_are_manual(self):
+        result = dict(status='success', output_object=check_items(item('剂量', 'issue', '超量', [ROW_BASIS, KB_BASIS])))
+        bad = svc.organize(version(), result, call_model=lambda m, t: reply({'点评结论': '不适宜处方', '存在问题': '超量',
+            '问题类别': ['剂量'], '干预建议': '', '_sources': {'存在问题': ['B1', 'B999']}}))
+        self.assertEqual((bad['state'], bad['unverified']), ('manual_required', ['problems']))
+        empty = svc.organize(version(), result, call_model=lambda m, t: reply({'点评结论': '合理', '存在问题': '',
+            '问题类别': [], '干预建议': '', '_sources': {}}))
+        self.assertEqual(empty['state'], 'manual_required')
+        self.assertIn('记录里查出了问题，结果里却没有写', empty['reasons'])
+
+    def test_only_issued_citations_are_stripped_from_prose(self):
+        issued = {'P1': {}, 'B1': {}, 'B2': {}}
+        self.assertEqual(svc._prose('维生素（B12）不足；用量偏大（依据：P1、B1）', issued), '维生素（B12）不足；用量偏大')
+        self.assertEqual(svc._prose('分类[S1]照旧，另见（B1、B2）', issued), '分类[S1]照旧，另见')
+
+    def test_with_nothing_citable_the_model_is_told_so_and_a_bare_placeholder_is_dropped(self):
+        shape = dict(kind='sections', sections=[dict(key='letter', title='申诉理由', cited=True)])
+        seen = []
+        out = svc.organize(version(shape), dict(status='success', output='剂量偏高，静脉疗程过长。'),
+                           call_model=lambda m, t: seen.append(m[0]['content']) or reply(
+                               {'申诉理由': '剂量偏高。[依据出处]\n疗程过长（依据：指导原则）', '_sources': {}}))
+        self.assertNotIn('必须注明出处编号', seen[0])
+        self.assertIn('本次材料里没有可核对的出处编号', seen[0])
+        # Only the empty placeholder goes; a bracket that names its basis is prose and stays, still unverified.
+        self.assertEqual((out['state'], out['sections']), ('manual_required', dict(letter='剂量偏高。\n疗程过长（依据：指导原则）')))
+        self.assertEqual(svc._prose('偏高【出处】，另见（来源）', {}), '偏高，另见')
+        # A placeholder alone still claimed a citation nobody can check: the result stays with a person.
+        bare = svc.organize(version(shape), dict(status='success', output='剂量偏高。'),
+                            call_model=lambda m, t: reply({'申诉理由': '[依据出处]', '_sources': {}}))
+        self.assertEqual((bare['state'], bare['sections'], bare['unverified']), ('manual_required', dict(letter=''), ['letter']))
+        row = dict(kind='row', conclusion=dict(label='结论', options=['合理', '不合理']),
+                   fields=[dict(key='why', label='理由', type='cited_text', options=[], multi=False, allow_empty=True)])
+        field = svc.organize(version(row), dict(status='success', output='剂量偏高。'),
+                             call_model=lambda m, t: reply({'结论': '不合理', '理由': '[依据出处]', '_sources': {}}))
+        self.assertEqual((field['state'], field['values'], field['unverified']), ('manual_required', dict(why=''), ['why']))
+        # Even with a real source listed, a placeholder alone wrote nothing that source could back.
+        grounding = dict(sources=[dict(source_ref='r_ab12', document_name='诊疗规范.pdf', page_no=7, excerpt='胃镜检查适用于……')])
+        listed = svc.organize(version(shape), dict(status='success', output='已行胃镜[[source:r_ab12]]。', knowledge_grounding=grounding),
+                              call_model=lambda m, t: reply({'申诉理由': '[依据出处]', '_sources': {'申诉理由': ['S1']}}))
+        self.assertEqual((listed['state'], listed['unverified']), ('manual_required', ['letter']))
+        kept = svc.organize(version(shape), dict(status='success', output='已行胃镜[[source:r_ab12]]。', knowledge_grounding=grounding),
+                            call_model=lambda m, t: reply({'申诉理由': '已行胃镜检查[依据出处]', '_sources': {'申诉理由': ['S1']}}))
+        self.assertEqual((kept['state'], kept['sections']), ('done', dict(letter='已行胃镜检查')))
+
+    def test_unknown_result_shape_is_manual_not_dropped(self):
+        out = svc.organize(version(), dict(status='success', output_object=dict(kind='check_runner_report')),
+                           call_model=lambda *a: self.fail('no call'))
+        self.assertEqual(out['state'], 'manual_required')
+
+
+
+class BoundedOrganizeTests(unittest.TestCase):
+    """The arrangement step at a run's end: its own time budget, and no model call once cancel is asked."""
+
+    def run_hook(self, *, cancel=None, seconds=None, parent_left=None, run_parent_left=None):
+        from contextlib import nullcontext
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import MagicMock, patch
+        from app.services import general_task_service as runs
+        calls = []
+
+        def model(messages, tools, **kwargs):
+            # The cancel check is asked while the database stub is still in place.
+            calls.append(dict(kwargs, stopped=kwargs['should_stop']()))
+            return reply({'点评结论': '合理', '存在问题': '', '问题类别': [], '干预建议': '', '_sources': {}})
+        result = dict(status='success', output_object=check_items(item('剂量', 'no_concern', '未见问题')))
+        skill, limits = version(), None
+        if parent_left is not None:  # frozen on the version, as for a batch object
+            at = datetime.now(timezone.utc) + timedelta(seconds=parent_left)
+            skill['_runtime_limits'] = dict(parent_deadline_at=at.isoformat())
+        if run_parent_left is not None:  # only on this run's snapshot, as for an agent's call
+            at = datetime.now(timezone.utc) + timedelta(seconds=run_parent_left)
+            limits = dict(parent_deadline_at=at.isoformat())
+        with patch.object(runs, '_call_llm_with_tools', side_effect=model), \
+                patch.object(runs, 'get_conn', return_value=nullcontext(MagicMock())), \
+                patch.object(runs, 'fetch_one', return_value=dict(cancel_requested_at=cancel)), \
+                patch.object(runs, 'AUTHOR_RESULT_SECONDS', seconds or runs.AUTHOR_RESULT_SECONDS):
+            out = json.loads(runs._author_result_json(skill, result, run_id='run-1', limits=limits))
+        return out, calls
+
+    def test_each_call_is_bound_to_the_arrangement_deadline_and_the_cancel_check(self):
+        import time
+        out, calls = self.run_hook()
+        self.assertEqual(out['state'], 'done')
+        self.assertEqual(len(calls), 1)
+        self.assertLessEqual(calls[0]['deadline'] - time.monotonic(), 60)
+        self.assertIs(calls[0]['stopped'], False)
+        _, within_parent = self.run_hook(parent_left=30)
+        self.assertLessEqual(within_parent[0]['deadline'] - time.monotonic(), 30)
+
+    def test_cancel_or_no_time_left_stops_the_model_and_keeps_a_manual_result(self):
+        for case in (dict(cancel='2026-10-24T00:00:00Z'), dict(seconds=5), dict(parent_left=5), dict(run_parent_left=-5)):
+            with self.subTest(case=case):
+                out, calls = self.run_hook(**case)
+                self.assertEqual((calls, out['state']), ([], 'manual_required'))
+                # Pages open the run's original record for a result that could not be arranged.
+                from app.services.skill_result_view_service import author_view
+                self.assertIs(author_view(out)['organized'], False)
+
+if __name__ == '__main__':
+    unittest.main()

@@ -382,6 +382,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
                 "capability_type": "directory_query",
                 "execution_profile": "general_flexible",
             },
+            {"user_id": "user-1", "author_result_json": None},
         ]
         mock_get_general_task.return_value = {
             "run_id": "run-general-1",

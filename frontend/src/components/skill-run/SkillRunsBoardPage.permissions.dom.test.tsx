@@ -19,16 +19,29 @@ mock('@/components/ui/dropdown-menu',{
  DropdownMenuTrigger:({children}:any)=><div>{children}</div>,DropdownMenuItem:({children,disabled,onSelect}:any)=><button disabled={disabled} onClick={onSelect}>{children}</button>,
  DropdownMenuSeparator:()=>null,
 });
+// Native select so the test can pick a skill/conclusion; the real Radix select only opens on pointer events.
+mock('@/components/ui/select',{
+ Select:({value,onValueChange,children}:any)=><select value={value} onChange={(e:any)=>onValueChange(e.target.value)}>{children}</select>,
+ SelectTrigger:()=>null,SelectValue:()=>null,SelectContent:({children}:any)=><>{children}</>,
+ SelectItem:({value,children}:any)=><option value={value}>{children}</option>,
+});
+const toastErrors:string[]=[];mock('sonner',{toast:{error:(m:string)=>toastErrors.push(m),success:()=>{}}});
+const downloads:string[]=[];mock('@/lib/artifact-export',{downloadBlob:(_blob:Blob,name:string)=>downloads.push(name)});
 const realApi=require('@/lib/api');let enabled=true,unknown=false;
-const records=['owner','other'].map((operator,index)=>({run_id:`run-${index}`,runner_scope:'general',case_name:`合成运行 ${index}`,patient_id_masked:'',review_types:[],status:'running',final_outcome:'',created_at:'2026-10-13T01:00:00Z',operator}));
-mock('@/lib/api',{...realApi,listSkillRuns:async()=>({items:records,total:2,page:1,page_size:10}),getFeatureFlagsResult:async()=>({flags:{scheduler:enabled},statusUnknown:unknown})});
+const records=['owner','other'].map((operator,index)=>({run_id:`run-${index}`,runner_scope:'general',case_name:`合成运行 ${index}`,patient_id_masked:'',review_types:[],status:'running',final_outcome:index===0?'超常处方':'',edited:index===0,created_at:'2026-10-13T01:00:00Z',operator}));
+const listQueries:any[]=[];const exportQueries:any[]=[];let exportStatus=200;
+mock('@/lib/api',{...realApi,
+ listSkillRuns:async(q:any)=>{listQueries.push(q);return {items:records,total:records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'}],conclusions:['超常处方','合理']};},
+ downloadSkillRunsExport:async(q:any)=>{exportQueries.push(q);if(exportStatus!==200)throw Object.assign(new Error('导出失败'),{status:exportStatus});return Object.assign(new Blob(['xlsx']),{downloadFilename:'合成能力甲.xlsx'});},
+ getFeatureFlagsResult:async()=>({flags:{scheduler:enabled},statusUnknown:unknown})});
 const {SkillRunsBoardPage}=require('./SkillRunsBoardPage');
-const {render,waitFor,cleanup}=require('@testing-library/react') as typeof import('@testing-library/react');
+const {render,waitFor,cleanup,fireEvent}=require('@testing-library/react') as typeof import('@testing-library/react');
 void(async()=>{
  for(const role of ['viewer','member','admin']){
   user={...user,role};const view=render(<SkillRunsBoardPage/>);
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
    assert.equal(view.queryByRole('button',{name:'导出完整报告'}),null);
+  assert.equal(view.queryByText('分析类型'),null);
   assert.equal(!!view.queryByRole('link',{name:'定时任务'}),role!=='viewer');
   assert.equal(view.queryAllByRole('button',{name:'取消运行'}).length,role==='viewer'?0:role==='member'?2:4);
   assert.equal(view.queryAllByRole('button',{name:'重跑'}).length,0);
@@ -40,8 +53,46 @@ void(async()=>{
    assert.equal(view.queryByRole('button',{name:'导出完整报告'}),null);
   assert.equal(view.queryByRole('link',{name:'定时任务'}),null);cleanup();
  }
+ {
+  user={...user,role:'member'};const view=render(<SkillRunsBoardPage/>);
+  await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
+  // Conclusion text in the 结果 cell (mobile card + table), 已修改 only for the edited run, — for the empty one.
+  assert.equal(view.getAllByText('超常处方').filter((el:Element)=>el.tagName!=='OPTION').length,2);
+  assert.equal(view.getAllByText('已修改').length,2);
+  assert.ok(view.getAllByText('—').length>=2);
+  const exportButton=()=>view.getByRole('button',{name:/导出这个能力的结果（Excel）/}) as HTMLButtonElement;
+  assert.equal(exportButton().disabled,true);
+  const selects=Array.from(document.querySelectorAll('select')) as HTMLSelectElement[];
+  const skillSelect=selects.find((el)=>el.textContent?.includes('全部能力'))!;
+  const conclusionSelect=selects.find((el)=>el.textContent?.includes('全部结论'))!;
+  assert.deepEqual(Array.from(conclusionSelect.options).map((o)=>o.textContent),['全部结论','超常处方','合理']);
+  fireEvent.change(conclusionSelect,{target:{value:'超常处方'}});
+  fireEvent.change(skillSelect,{target:{value:'skill-a'}});
+  assert.equal(conclusionSelect.value,'__all__','choosing a skill resets the conclusion choice');
+  fireEvent.change(conclusionSelect,{target:{value:'合理'}});
+  fireEvent.click(view.getByRole('checkbox'));
+  fireEvent.change(document.querySelector('input[type=date]')!,{target:{value:'2026-10-01'}});
+  fireEvent.click(view.getByRole('button',{name:/查询/}));
+  await waitFor(()=>assert.equal(exportButton().disabled,false));
+  const applied=listQueries.at(-1);
+  assert.equal(applied.skill_id,'skill-a');assert.equal(applied.conclusion,'合理');assert.equal(applied.edited,true);assert.equal(applied.date_from,'2026-10-01');
+  assert.equal('review_type' in applied,false);
+  fireEvent.click(exportButton());
+  await waitFor(()=>assert.deepEqual(downloads,['合成能力甲.xlsx']));
+  assert.deepEqual(exportQueries.at(-1),{skill_id:'skill-a',date_from:'2026-10-01',date_to:undefined});
+  exportStatus=404;fireEvent.click(exportButton());
+  await waitFor(()=>assert.deepEqual(toastErrors,['这个能力在所选时间内没有可导出的结果']));
+  exportStatus=500;await waitFor(()=>assert.equal(exportButton().disabled,false));fireEvent.click(exportButton());
+  await waitFor(()=>assert.equal(toastErrors.at(-1),'导出失败，请稍后重试'));
+  fireEvent.click(view.getByRole('button',{name:/重置/}));
+  await waitFor(()=>assert.equal(exportButton().disabled,true));
+  const cleared=listQueries.at(-1);
+  assert.equal(cleared.skill_id,undefined);assert.equal(cleared.conclusion,undefined);assert.equal(cleared.edited,undefined);
+  assert.equal(skillSelect.value,'__all__');assert.equal(view.getByRole('checkbox').getAttribute('aria-checked'),'false');
+  cleanup();exportStatus=200;
+ }
  records.splice(0,records.length,{...records[0],runner_scope:'general',status:'success'});enabled=true;unknown=false;user={...user,role:'member'};
  const successful=render(<SkillRunsBoardPage/>);await waitFor(()=>assert.ok(successful.getAllByRole('link',{name:'查看'}).length));
  assert.equal(successful.queryByRole('button',{name:'更多操作'}),null);assert.equal(successful.queryByRole('button',{name:'查看详情'}),null);cleanup();
- console.log('Run board DOM: viewer/owner/non-owner/admin mutation entries, preserved read and retired export absent and disabled/unknown scheduler passed');
+ console.log('Run board DOM: viewer/owner/non-owner/admin mutation entries, preserved read and retired export absent, disabled/unknown scheduler, conclusion/edited marker, skill/conclusion/edited filters and per-skill export passed');
 })().catch(e=>{cleanup();console.error(e);process.exitCode=1;});

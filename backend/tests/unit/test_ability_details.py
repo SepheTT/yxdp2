@@ -83,13 +83,14 @@ class AbilityDetailsTests(unittest.TestCase):
         with patch('app.services.skill_run_router_service.fetch_one', return_value={'total': 0}) as count, patch('app.services.skill_run_router_service.fetch_all', return_value=[]) as page:
             list_skill_runs(None, skill_id='s', skill_version_id='v', page=3, page_size=10,
                            user_id='other', role='member', department=None, is_department_head=False)
-        for call in (count.call_args, page.call_args):
+        # The page is the first list query; the ones after it only fill the filter choices.
+        for call in (count.call_args, page.call_args_list[0]):
             self.assertRegex(call.args[1], r'srv\.skill_id\s*=\s*%s'); self.assertRegex(call.args[1], r'srv\.skill_version_id\s*=\s*%s')
             self.assertIn('encounter_run_bindings', call.args[1]); self.assertIn('gr.user_id = %s', call.args[1])
             self.assertIn('e.uploaded_by=u.user_id', call.args[1])
             self.assertIn('v.uploaded_by=u.user_id', call.args[1])
             self.assertIn('s', call.args[2]); self.assertIn('v', call.args[2])
-        self.assertEqual(page.call_args.args[2][-2:], (10, 20))
+        self.assertEqual(page.call_args_list[0].args[2][-2:], (10, 20))
 
     def test_resources_api_optional_version_and_404(self):
         app = FastAPI(); app.include_router(skills.router)

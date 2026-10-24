@@ -4,8 +4,9 @@ import { JSDOM } from "jsdom";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
 for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document,
-  navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element,
-  Node: dom.window.Node, MutationObserver: dom.window.MutationObserver,
+  navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, HTMLInputElement: dom.window.HTMLInputElement,
+  Element: dom.window.Element, Node: dom.window.Node, NodeFilter: dom.window.NodeFilter, Event: dom.window.Event,
+  CustomEvent: dom.window.CustomEvent, MutationObserver: dom.window.MutationObserver,
   getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
 })) Object.defineProperty(globalThis, key, { value, configurable: true });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, React });
@@ -26,28 +27,52 @@ const summary = { owner_user_id: 'test-owner', kind: "encounter_batch_summary_v1
       ledger_status: "partial", expected_complete: false, report_url: "/skill-runs/unchecked", issues: [] },
   ] };
 let denied = false;
-mock("@/lib/api", { getBatchCheckSummary: async () => { if (denied) throw new Error("revoked"); return summary; } });
+// The batch table reads one row per record from the result view; rows mirror the same synthetic records.
+const displays: Record<string, string> = { not_applicable: "未见问题", not_completed: "没查成" };
+function resultView() {
+  const rows = summary.items.map((item) => ({ item_index: item.item_index, label: item.record_label, child_run_id: null,
+    state: "legacy", display: displays[item.status], view: null }));
+  const counts: Record<string, number> = {};
+  for (const row of rows) counts[row.display] = (counts[row.display] || 0) + 1;
+  return { schema: "result_view/v1", source: "batch", run_id: "batch", total: rows.length, counts, filtered: rows.length,
+    offset: 0, rows, shape: null, unfinished: false };
+}
+mock("@/lib/api", { getBatchCheckSummary: async () => { if (denied) throw new Error("revoked"); return summary; },
+  getResultViewItems: async () => resultView() });
 mock("next/link", { __esModule: true, default: ({ href, children }: any) => <a href={href}>{children}</a> });
 const { canExecuteOwnedRun } = require('@/lib/auth-context');
 mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'test-owner', role: 'member' } }), canExecuteOwnedRun });
 const { BatchCheckSummary } = require("./BatchCheckSummary");
-const { render, cleanup, waitFor, fireEvent } = require("@testing-library/react");
+const { render, cleanup, waitFor, fireEvent, screen, within } = require("@testing-library/react");
 void (async () => {
   const view = render(<BatchCheckSummary runId="batch" />);
-  await waitFor(() => assert.equal(view.container.querySelectorAll("article").length, 2));
+  const rows = () => view.container.querySelectorAll("tbody tr").length;
+  // Each record's full report opens in the side sheet; the sheet closes before the next one opens.
+  async function openRecord(label: string) {
+    fireEvent.click(view.getByText(label));
+    return (await screen.findByRole("dialog")).querySelector("article")!;
+  }
+  async function closeRecord() {
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
+    await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  }
+  await waitFor(() => assert.equal(rows(), 2));
   const text = view.container.textContent ?? "";
-  assert.match(text, /无相关用药\/不适用（检查已完成） 1/);
-  assert.match(text, /未完成检查 1/);
-  assert.match(text, /材料全部交付、台账全部不适用且无问题/);
-  const articles = [...view.container.querySelectorAll("article")];
-  assert.match(articles[0].textContent ?? "", /检查已完成/);
-  assert.match(articles[0].textContent ?? "", /未检查：0/);
-  assert.match(articles[1].textContent ?? "", /需人工确认药物类别：3/);
-  assert.match(text, /需人工确认药物类别 3/);
-  assert.match(articles[1].textContent ?? "", /未完成检查/);
-  assert.match(articles[1].textContent ?? "", /未检查：16/);
-  assert.equal(articles[0].querySelector("a")?.getAttribute("href"), "/skill-runs/na");
-  const notes = articles[0].querySelector("details")!;
+  assert.match(text, /已完成 2 \/ 2/);
+  assert.ok(view.getByRole("button", { name: "未见问题 1" }));
+  assert.ok(view.getByRole("button", { name: "没查成 1" }));
+  assert.match(text, /报告已保存。继续检查只处理失败或未运行的病历/);
+  const unchecked = await openRecord("1223249");
+  assert.match(unchecked.textContent ?? "", /需人工确认药物类别：3/);
+  assert.match(unchecked.textContent ?? "", /未完成检查/);
+  assert.match(unchecked.textContent ?? "", /未检查：16/);
+  assert.equal(unchecked.querySelector("details"), null);
+  await closeRecord();
+  const article = await openRecord("1217263");
+  assert.match(article.textContent ?? "", /检查已完成/);
+  assert.match(article.textContent ?? "", /未检查：0/);
+  assert.equal(article.querySelector("a")?.getAttribute("href"), "/skill-runs/na");
+  const notes = article.querySelector("details")!;
   assert.equal(notes.open, false);
   assert.equal(notes.querySelector("summary")?.textContent, "说明（2 条）");
   assert.equal(notes.querySelectorAll("li").length, 2);
@@ -56,17 +81,18 @@ void (async () => {
   assert.match(notes.textContent ?? "", /未见目标用药\n请药师核对/);
   assert.match(notes.textContent ?? "", /引用的病历内容未核实到原文/);
   assert.doesNotMatch(notes.textContent ?? "", /问题 1/);
-  assert.match(text, /问题提示 0/);
-  assert.match(articles[0].textContent ?? "", /问题提示：0/);
-  assert.equal(articles[1].querySelector("details"), null);
+  assert.match(article.textContent ?? "", /问题提示：0/);
+  await closeRecord();
   summary.items[0].summary_notes = [];
   fireEvent.click(view.getByRole("button", { name: "刷新结果" }));
-  await waitFor(() => assert.equal(view.container.querySelectorAll("article").length, 2));
-  assert.equal(view.container.querySelector("details"), null);
+  await waitFor(() => assert.equal(rows(), 2));
+  assert.equal((await openRecord("1217263")).querySelector("details"), null);
+  await closeRecord();
   denied = true;
   fireEvent.click(view.getByRole("button", { name: "刷新结果" }));
   await waitFor(() => assert.ok(view.getByRole("alert")));
-  assert.equal(view.container.querySelectorAll("article").length, 0);
+  assert.equal(view.queryByTestId("batch-result-table"), null);
+  assert.equal(rows(), 0);
   cleanup();
-  console.log("Batch summary DOM: counts, links, collapsed notes/toggle, absent/empty notes and revoked-access refresh passed");
+  console.log("Batch summary DOM: table counts, per-record sheet links, collapsed notes/toggle, absent/empty notes and revoked-access refresh passed");
 })().catch((error) => { cleanup(); console.error(error); process.exitCode = 1; });

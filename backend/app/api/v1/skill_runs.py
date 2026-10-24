@@ -169,7 +169,8 @@ def get_skill_runs_maintenance_status_endpoint(
 @router.get("")
 def list_skill_runs_endpoint(
     status: Optional[str] = Query(default=None),
-    review_type: Optional[str] = Query(default=None),
+    conclusion: Optional[str] = Query(default=None),
+    edited: bool = Query(default=False),
     date_from: Optional[str] = Query(default=None),
     date_to: Optional[str] = Query(default=None),
     keyword: Optional[str] = Query(default=None),
@@ -184,7 +185,8 @@ def list_skill_runs_endpoint(
         result = list_skill_runs(
             conn,
             status=status,
-            review_type=review_type,
+            conclusion=conclusion,
+            edited=edited,
             date_from=date_from,
             date_to=date_to,
             keyword=keyword,
@@ -200,6 +202,20 @@ def list_skill_runs_endpoint(
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return ok(result)
+
+
+@router.get("/export")
+def export_skill_runs_endpoint(skill_id: str, date_from: Optional[str] = None, date_to: Optional[str] = None,
+    conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("viewer"))):
+    """One skill's author-shaped results in a period, a sheet per version, edited values."""
+    from app.services.skill_run_router_service import export_skill_runs
+    try:
+        data = export_skill_runs(conn, skill_id=skill_id, date_from=date_from, date_to=date_to,
+                                 user_id=current_user.user_id, role=current_user.role, department=current_user.department)
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return Response(data, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('运行记录结果.xlsx')})
 
 
 @router.get("/{run_id}")
@@ -220,6 +236,81 @@ def get_skill_run_endpoint(
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return JSONResponse(ok(result), headers={'Cache-Control': 'private, no-store'})
+
+
+class ResultEditRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    path: str
+    value: str | list[str]
+    reason: Optional[str] = None
+    expected_revision: int
+    request_id: str
+
+
+@router.get("/{run_id}/result-view")
+def get_result_view_endpoint(run_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer"))):
+    from app.services.skill_result_view_service import ResultViewError, run_view
+    try:
+        view = run_view(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    return JSONResponse(ok(view), headers={'Cache-Control': 'private, no-store'})
+
+
+@router.get("/{run_id}/result-view/items")
+def get_result_view_items_endpoint(run_id: str, offset: int = 0, limit: int = 50, display: Optional[str] = None,
+    conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("viewer"))):
+    from app.services.skill_result_view_service import ResultViewError, batch_view
+    try:
+        view = batch_view(conn, run_id, user_id=current_user.user_id, role=current_user.role,
+                          offset=offset, limit=limit, display=display)
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    return JSONResponse(ok(view), headers={'Cache-Control': 'private, no-store'})
+
+
+@router.get("/{run_id}/result-view/export")
+def export_result_view_endpoint(run_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer"))):
+    """Author-shaped results only: one row per object, edited values, the author's columns."""
+    from app.services.batch_export_presentation import register_export
+    from app.services.skill_result_view_service import ResultViewError, author_rows_xlsx, batch_rows, run_view
+    try:
+        rows, shape = batch_rows(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+        if not rows:
+            view = run_view(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+            if view['source'] == 'author':
+                from app.core.database import fetch_one, loads_json
+                shape = loads_json(fetch_one(conn, 'SELECT author_result_json FROM general_runs WHERE run_id=%s',
+                                             (run_id,))['author_result_json'], {})['shape']
+                rows = [dict(label=run_id[:8], display=(view['conclusion'] or {}).get('display') or view['state_label'] or '完成',
+                             state=view['state'], view=view)]
+        if not shape:
+            raise ResultViewError('result_not_exportable', 409)
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    path = register_export(conn, run_id, author_rows_xlsx(shape, rows), user_id=current_user.user_id, role=current_user.role)
+    return FileResponse(path, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('结果.xlsx')})
+
+
+@router.patch("/{run_id}/result-view/edits")
+def edit_result_view_endpoint(run_id: str, body: ResultEditRequest, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer"))):
+    from app.services.author_result_edits import EditError, record_edit
+    from app.services.skill_result_view_service import ResultViewError, run_view
+    try:
+        run_view(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+        record_edit(conn, run_id=run_id, user_id=current_user.user_id, role=current_user.role, path=body.path,
+                    value=body.value, reason=body.reason, expected_revision=body.expected_revision,
+                    request_id=body.request_id)
+        conn.commit()
+        view = run_view(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+    except (EditError, ResultViewError) as exc:
+        conn.rollback()
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    return JSONResponse(ok(view), headers={'Cache-Control': 'private, no-store'})
 
 
 @router.get("/{run_id}/events")

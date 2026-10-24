@@ -1,0 +1,413 @@
+"""Arrange a run's accepted result into the author's confirmed shape, once, at delivery.
+
+Only rearranges: every judgement and every source comes from the run's own
+already-checked result. Nothing here re-reads material, re-judges or relaxes the
+runtime's own evidence checks. A shape the run cannot fill honestly is marked
+待人工判断 / 没查成 with the reason, never dropped.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from app.core.database import utc_now_iso
+from app.schemas.author_shape import AuthorShape, PENDING, shape_hash
+
+SCHEMA = 'author_result/v1'
+STATUS_LABEL = dict(issue='问题提示', no_concern='未见可疑', manual_required='需人工', not_checked='未检查',
+                    not_applicable='不适用', out_of_scope='范围外')
+MARKER = re.compile(r'\[\[source:([^\]\s]+)\]\]')
+# Short source ids belong in _sources; when the model also writes them into prose, drop only those
+# citations: a bracket whose every token is an id this run issued, and which says 依据/出处/来源/见 or
+# lists more than one id. Ordinary prose such as “维生素（B12）” stays.
+_ID = r'[PBRFS]\d{1,3}'
+INLINE_IDS = re.compile(r'[（(\[]\s*(依据|出处|来源|见)?\s*[:：]?\s*(' + _ID + r'(?:\s*[、,，;；]\s*' + _ID + r')*)\s*[）)\]]')
+# A bracket holding only the word for a citation, such as “[依据出处]”, cites nothing.
+BARE_CITATION = re.compile(r'[（(\[【]\s*(?:依据|出处|来源){1,2}\s*[）)\]】]')
+MAX_ATTEMPTS = 2
+
+
+def version_shape(version) -> AuthorShape | None:
+    raw = (version or {}).get('output_schema') or (version or {}).get('output_schema_json') or {}
+    raw = json.loads(raw) if isinstance(raw, str) else raw
+    shape = (raw or {}).get('author_shape') if isinstance(raw, dict) else None
+    return AuthorShape.model_validate(shape) if shape else None
+
+
+def author_output_text(version) -> str:
+    """The author's own "输出要求" prose inside the version prompt, if the form wrote one."""
+    prompt = str((version or {}).get('logic_notes') or (version or {}).get('system_prompt') or '')
+    match = re.search(r'(?:^|\n)## 输出要求\n(.*?)(?=\n\n## |\Z)', prompt, re.S)
+    return match.group(1).strip() if match else ''
+
+
+def _clean(text) -> str:
+    return MARKER.sub('', str(text or '')).strip()
+
+
+def _prose(text, issued=()) -> str:
+    def drop(match):
+        ids = re.findall(_ID, match.group(2))
+        cited = all(i in issued for i in ids) and (match.group(1) or len(ids) > 1)
+        return '' if cited else match.group(0)
+    return re.sub(r'[ \t]+([，。；、])', r'\1', BARE_CITATION.sub('', INLINE_IDS.sub(drop, _clean(text)))).strip()
+
+
+def _unchecked(text, raw, *, bad, must_cite, cited) -> bool:
+    """Written text whose citation does not check out. A cited item left with nothing but a
+    placeholder claimed a basis it never wrote, so it is not taken as checked either."""
+    if not text:
+        return must_cite and isinstance(raw, str) and bool(BARE_CITATION.search(raw))
+    return bad or (must_cite and not cited)
+
+
+class _Refs:
+    """Short ids the model may cite, each bound to one already-accepted source."""
+
+    def __init__(self):
+        self.by_key, self.sources = {}, {}
+
+    def add(self, prefix, key, source) -> str:
+        if key not in self.by_key:
+            ref_id = f'{prefix}{sum(1 for k in self.by_key.values() if k.startswith(prefix)) + 1}'
+            self.by_key[key] = ref_id
+            self.sources[ref_id] = source
+        return self.by_key[key]
+
+
+def _basis_source(basis) -> dict:
+    keep = ('source_ref', 'source_kind', 'source_role', 'document_name', 'document_id', 'file_id', 'page_no', 'row',
+            'column_name', 'unit_id', 'chunk_id', 'locator', 'location')
+    source = {k: basis.get(k) for k in keep if basis.get(k) not in (None, '', [], {})}
+    source['quote'] = str(basis.get('quote') or basis.get('excerpt') or basis.get('value') or '')[:600]
+    return source
+
+
+def _coverage(unchecked: int, found_problem: bool) -> dict:
+    """Unchecked parts only block a result that found nothing; a found problem stands, noted.
+
+    Parts the record already marks 需人工 are shown to the arrangement as they are and
+    judged by the author's rules; they are not a coverage gap.
+    """
+    if not unchecked:
+        return dict(blocking=[], notes=[], found_problem=found_problem)
+    if found_problem:
+        return dict(blocking=[], notes=['有方面没查成，已查出的问题照常列出'], found_problem=True)
+    return dict(blocking=['有方面没查成，不能下没有问题的结论'], notes=[], found_problem=False)
+
+
+def _check_items(obj, refs):
+    completion = (obj.get('completion') or {}).get('status')
+    objects, lines, basis_lines = [], [], []
+    for item in obj.get('items') or []:
+        cited = []
+        for basis in item.get('basis') or []:
+            source = _basis_source(basis)
+            if basis.get('source_role') == 'object' or basis.get('source_kind') == 'table_object':
+                text = str(basis.get('value') or basis.get('excerpt') or '')
+                ref_id = refs.add('P', ('P', basis.get('source_ref'), text), source)
+                if ref_id not in [o[0] for o in objects]:
+                    where = f"（原表第{basis['row']}行）" if basis.get('row') not in (None, '') else ''
+                    objects.append((ref_id, f'{ref_id}{where}：{text[:1500]}'))
+            else:
+                where = (basis.get('document_name') or '') + (f" 第{basis['page_no']}页" if basis.get('page_no') else '')
+                ref_id = refs.add('B', ('B', basis.get('source_ref'), source['quote']), source)
+                if ref_id not in [b[0] for b in basis_lines]:
+                    basis_lines.append((ref_id, f"{ref_id}【{where}】{source['quote']}"))
+            cited.append(ref_id)
+        lines.append(f"- {item.get('check_label') or item.get('check_id')}｜{STATUS_LABEL.get(item.get('conclusion_code'), item.get('conclusion_code'))}"
+                     f"｜结论：{_clean(item.get('conclusion'))}｜原因：{_clean(item.get('reason'))}"
+                     f"｜建议：{_clean(item.get('recommendation'))}｜依据：{'、'.join(dict.fromkeys(cited)) or '无'}")
+    codes = [item.get('conclusion_code') for item in obj.get('items') or []]
+    unchecked = codes.count('not_checked') + (1 if completion == 'not_completed' else 0)
+    return dict(objects=[o[1] for o in objects], records=lines, basis=[b[1] for b in basis_lines],
+                record_title='逐项检查记录（方面｜状态｜结论｜原因｜建议｜依据）', **_coverage(unchecked, 'issue' in codes))
+
+
+def _record_report(obj, refs):
+    facts, fact_refs = [], {}
+    for fact in obj.get('facts') or []:
+        cited = []
+        for ref in fact.get('record_refs') or []:
+            source = dict(source_kind='record', quote=str(ref.get('excerpt') or '')[:600], locator=ref.get('locator'))
+            cited.append(refs.add('R', ('R', json.dumps(ref.get('locator'), sort_keys=True, ensure_ascii=False), source['quote']), source))
+        fact_id = fact.get('fact_id')
+        ref_id = refs.add('F', ('F', fact_id), dict(source_kind='record_fact', fact_id=fact_id, refs=cited,
+                                                        quote=str(fact.get('assertion') or '')[:600]))
+        fact_refs[fact_id] = ref_id
+        verified = '' if fact.get('record_evidence_status') == 'verified' else '（病历原文未核对）'
+        facts.append(f"{ref_id}【{fact.get('dimension') or ''}】{_clean(fact.get('assertion'))}{verified}｜病历原文：{'、'.join(cited) or '无'}")
+    basis_lines, lines = [], []
+    for issue in obj.get('issues') or []:
+        cited = []
+        for basis in issue.get('basis_refs') or []:
+            source = _basis_source(basis)
+            where = (basis.get('document_name') or '') + (f" 第{basis['page_no']}页" if basis.get('page_no') else '')
+            ref_id = refs.add('B', ('B', basis.get('source_ref'), source['quote']), source)
+            if ref_id not in [b[0] for b in basis_lines]:
+                basis_lines.append((ref_id, f"{ref_id}【{where}】{source['quote']}"))
+            cited.append(ref_id)
+        used = [fact_refs[f] for f in issue.get('fact_ids') or [] if f in fact_refs]
+        lines.append(f"- 问题：{_clean(issue.get('problem'))}｜触发：{_clean(issue.get('trigger'))}｜理由：{_clean(issue.get('reasoning'))}"
+                     f"｜建议：{_clean(issue.get('recommendation'))}｜平台核对：{issue.get('evidence_floor_verdict') or '无'}"
+                     f"｜事实：{'、'.join(used) or '无'}｜依据：{'、'.join(cited) or '无'}")
+    for note in obj.get('summary_notes') or []:
+        used = [fact_refs[f] for f in note.get('fact_ids') or [] if f in fact_refs]
+        lines.append(f"- 附注：{_clean(note.get('text'))}｜事实：{'、'.join(used) or '无'}")
+    for gap in obj.get('gaps') or []:
+        used = [fact_refs[f] for f in gap.get('fact_ids') or [] if f in fact_refs]
+        lines.append(f"- 缺口：{gap.get('code')}｜事实：{'、'.join(used) or '无'}")
+    if not lines:
+        lines.append('- 记录里没有发现问题、附注或缺口。')
+    unchecked = 0 if obj.get('analysis_completion') in (None, 'completed') else 1
+    return dict(objects=facts, records=lines, basis=[b[1] for b in basis_lines],
+                record_title='病历检查记录（问题｜触发｜理由｜建议｜平台核对｜事实｜依据）',
+                object_title='病历事实（F 开头，括号里是病历原文编号）', **_coverage(unchecked, bool(obj.get('issues'))))
+
+
+def _text(output, refs, delivered=()):
+    # A marker names a source this run delivered; its document, page and excerpt travel with the id.
+    found = {s.get('source_ref'): s for s in delivered if isinstance(s, dict) and s.get('source_ref')}
+
+    def mark(match):
+        source = found.get(match.group(1)) or {}
+        detail = {k: source[k] for k in ('document_name', 'page_no') if source.get(k) not in (None, '')}
+        if source.get('excerpt'):
+            detail['quote'] = str(source['excerpt'])[:600]
+        return '[' + refs.add('S', ('S', match.group(1)), dict(source_kind='receipt', source_ref=match.group(1), **detail)) + ']'
+    body = MARKER.sub(mark, str(output or '')).strip()
+    return dict(objects=[], records=[body or '（本次没有输出文字）'], basis=[], blocking=[], notes=[], found_problem=False,
+                record_title='本次结果原文（方括号里是已核对出处的编号）')
+
+
+def materials(result) -> tuple[dict, _Refs] | tuple[None, None]:
+    refs = _Refs()
+    obj = result.get('output_object') if isinstance(result.get('output_object'), dict) else None
+    if obj and obj.get('schema_version') == 'check_items/v1' and isinstance(obj.get('items'), list):
+        return _check_items(obj, refs), refs
+    if obj and isinstance(obj.get('facts'), list) and isinstance(obj.get('issues'), list):
+        return _record_report(obj, refs), refs
+    # A text result audited by the platform carries that audit as its object; the result itself is still the text.
+    floor = obj is not None and obj.get('schema_version') == 'evidence_floor/v1'
+    if (obj is None or floor) and isinstance(result.get('output'), str):
+        grounding = result.get('knowledge_grounding') if isinstance(result.get('knowledge_grounding'), dict) else {}
+        mats = _text(result.get('output'), refs, grounding.get('sources') or ())
+        if floor and obj.get('needs_manual'):
+            # Text has no items to carry this verdict; the platform marked the whole answer, so the result follows it.
+            mats['blocking'].append('原文里有判断没有可核对的出处，平台已标“需人工”')
+        return mats, refs
+    return None, None
+
+
+def _options(options):
+    return list(options) + [PENDING]
+
+
+def platform_rules(shape: AuthorShape, *, has_ids: bool = True) -> str:
+    # Asked to cite with nothing to cite, a model writes a placeholder; say plainly there is nothing.
+    cite = '，必须注明出处编号' if has_ids else ''
+    parts = []
+    if shape.conclusion:
+        parts.append(f"{shape.conclusion.label}（只选一个：{'/'.join(_options(shape.conclusion.options))}）")
+    for f in shape.fields:
+        if f.type == 'choice':
+            parts.append(f"{f.label}（{'可多选' if f.multi else '只选一个'}：{'/'.join(_options(f.options))}）")
+        else:
+            parts.append(f"{f.label}（文字{cite if f.type == 'cited_text' else ''}）")
+    for s in shape.sections:
+        parts.append(f"{s.title}（成段文字{cite if s.cited else ''}）")
+    rules = [
+        '【平台交结果规则】调用 submit_result 工具交一次结果。',
+        '1. 只填这些项：' + '；'.join(parts) + '。项名一字不差，不加项、不漏项。',
+        '2. 有固定选项的项只能填选项里的值；可多选的填列表。',
+        f'3. 平台给每个固定选项都加了“{PENDING}”：记录里需人工、依据不足、或检查规则要求标需人工时使用。',
+        '4. 没有内容可写的文字项填空字符串，可多选项填空列表。',
+        '5. 出处：每个写了内容的文字项，在 _sources 里列出所依据材料的编号；只能用材料里出现过的编号，不要编造；编号只写在 _sources 里，不要写进文字。'
+        if has_ids else
+        '5. 出处：本次材料里没有可核对的出处编号。_sources 留空，文字里也不要写任何出处标注或占位；平台会把需要出处的文字标为待人工核对。',
+    ]
+    if shape.show == 'problems_only':
+        rules.append('6. 只写记录里判为问题提示、需人工或未检查的方面；未见可疑、不适用、范围外的方面不写进文字项。')
+    else:
+        rules.append('6. 记录里每个方面都要写到，包括未见可疑的方面。')
+    return '\n'.join(rules)
+
+
+def tool_schema(shape: AuthorShape) -> dict:
+    props, required, text_parts = {}, [], []
+    if shape.conclusion:
+        props[shape.conclusion.label] = {'type': 'string', 'enum': _options(shape.conclusion.options)}
+        required.append(shape.conclusion.label)
+    for f in shape.fields:
+        if f.type == 'choice' and f.multi:
+            props[f.label] = {'type': 'array', 'items': {'type': 'string', 'enum': _options(f.options)}}
+        elif f.type == 'choice':
+            props[f.label] = {'type': 'string', 'enum': _options(f.options)}
+        else:
+            props[f.label] = {'type': 'string'}
+            text_parts.append(f.label)
+        required.append(f.label)
+    for s in shape.sections:
+        props[s.title] = {'type': 'string'}
+        text_parts.append(s.title)
+        required.append(s.title)
+    props['_sources'] = {'type': 'object', 'description': '每个写了内容的文字项所依据材料的编号列表',
+                         'properties': {n: {'type': 'array', 'items': {'type': 'string'}} for n in text_parts}}
+    return {'type': 'function', 'function': {'name': 'submit_result', 'description': '按作者确认的结果样子交结果',
+            'parameters': {'type': 'object', 'properties': props, 'required': required}}}
+
+
+def messages_for(shape: AuthorShape, mats: dict, author_text: str, *, has_ids: bool = True) -> list[dict]:
+    system = ('你在把本次已经完成的检查或处理记录，整理成作者确认的结果样子。只整理、不重新判断：'
+              '记录里判为问题提示或需人工的方面一个不漏，记录里没有的问题一个不加，不补充记录以外的事实或依据。'
+              + ('\n\n作者写的输出要求：\n' + author_text if author_text else '') + '\n\n' + platform_rules(shape, has_ids=has_ids))
+    blocks = []
+    if mats['objects']:
+        blocks.append((mats.get('object_title') or '处理对象原文（P 开头）') + '：\n' + '\n'.join(mats['objects']))
+    blocks.append(mats['record_title'] + '：\n' + '\n'.join(mats['records']))
+    if mats['basis']:
+        blocks.append('记录引用的依据（B 开头）：\n' + '\n'.join(mats['basis']))
+    return [dict(role='system', content=system), dict(role='user', content='\n\n'.join(blocks) + '\n\n请按作者确认的结果样子交结果。')]
+
+
+def _parse(raw):
+    if isinstance(raw, dict):
+        return raw
+    try:
+        return json.loads(raw)
+    except Exception:
+        match = re.search(r'\{.*\}', raw or '', re.S)
+        try:
+            return json.loads(match.group(0)) if match else None
+        except Exception:
+            return None
+
+
+def check_submission(shape: AuthorShape, args) -> list[str]:
+    """Format errors the model can fix by resubmitting; source problems are judged later."""
+    if not isinstance(args, dict):
+        return ['交的不是一个对象']
+    expected = ([shape.conclusion.label] if shape.conclusion else []) + [f.label for f in shape.fields] + [s.title for s in shape.sections]
+    errors = []
+    extra = [k for k in args if k not in expected and k != '_sources']
+    missing = [k for k in expected if k not in args]
+    if extra:
+        errors.append(f'多出项 {extra}')
+    if missing:
+        errors.append(f'缺项 {missing}')
+    if shape.conclusion and shape.conclusion.label in args and args[shape.conclusion.label] not in _options(shape.conclusion.options):
+        errors.append(f'{shape.conclusion.label} 不在选项里：{args[shape.conclusion.label]}')
+    for f in shape.fields:
+        if f.label not in args:
+            continue
+        value = args[f.label]
+        if f.type == 'choice' and f.multi:
+            if not isinstance(value, list) or any(v not in _options(f.options) for v in value):
+                errors.append(f'{f.label} 只能从选项里多选：{value}')
+        elif f.type == 'choice':
+            if value not in _options(f.options) and not (f.allow_empty and value in ('', None)):
+                errors.append(f'{f.label} 不在选项里：{value}')
+        elif not isinstance(value, str):
+            errors.append(f'{f.label} 应是文字')
+    for s in shape.sections:
+        if s.title in args and not isinstance(args[s.title], str):
+            errors.append(f'{s.title} 应是文字')
+    if '_sources' in args and not isinstance(args['_sources'], dict):
+        errors.append('_sources 应是对象')
+    return errors
+
+
+def _record(shape: AuthorShape, args, refs: _Refs, mats) -> dict:
+    """Map labels back to keys, keep only real source ids, and derive the platform state."""
+    sources = args.get('_sources') if isinstance(args.get('_sources'), dict) else {}
+    reasons, unverified = list(mats['blocking']), []
+    conclusion = args.get(shape.conclusion.label) if shape.conclusion else None
+    if conclusion == PENDING:
+        conclusion = None
+        reasons.append('按记录或规则需人工判断')
+    values, cited = {}, {}
+
+    bad_sources = []
+
+    def keep_sources(key, label):
+        listed = [r for r in dict.fromkeys(sources.get(label) or []) if isinstance(r, str)]
+        if any(r not in refs.sources for r in listed):
+            bad_sources.append(key)
+        return [r for r in listed if r in refs.sources]
+
+    for f in shape.fields:
+        value = args.get(f.label)
+        if f.type == 'choice':
+            picked = value if isinstance(value, list) else ([] if value in ('', None) else [value])
+            if PENDING in picked:
+                reasons.append(f'“{f.label}”需人工判断')
+            if not picked and not f.allow_empty:
+                reasons.append(f'“{f.label}”没有填')
+            picked = [v for v in picked if v != PENDING]
+            values[f.key] = picked if f.multi else (picked[0] if picked else '')
+            continue
+        text = _prose(value, refs.sources)
+        values[f.key] = text
+        cited[f.key] = keep_sources(f.key, f.label)
+        if _unchecked(text, value, bad=f.key in bad_sources, must_cite=f.type == 'cited_text', cited=cited[f.key]):
+            unverified.append(f.key)
+    sections = {}
+    for s in shape.sections:
+        text = _prose(args.get(s.title), refs.sources)
+        sections[s.key] = text
+        cited[s.key] = keep_sources(s.key, s.title)
+        if _unchecked(text, args.get(s.title), bad=s.key in bad_sources, must_cite=s.cited, cited=cited[s.key]):
+            unverified.append(s.key)
+    if unverified:
+        reasons.append('有内容的出处没有对上本次已核对的依据')
+    written = any(values.values()) or any(sections.values())
+    if mats.get('found_problem') and (shape.fields or shape.sections) and not written:
+        reasons.append('记录里查出了问题，结果里却没有写')
+    used = {r for ids in cited.values() for r in ids}
+    for ref_id in list(used):
+        used.update(refs.sources[ref_id].get('refs') or [])
+    state = 'manual_required' if reasons else 'done'
+    return dict(state=state, reasons=list(dict.fromkeys(reasons)), notes=list(mats['notes']), conclusion=conclusion,
+                values=values, sections=sections, sources=cited, unverified=unverified,
+                refs={k: v for k, v in refs.sources.items() if k in used})
+
+
+def _base(shape: AuthorShape) -> dict:
+    return dict(schema=SCHEMA, shape=shape.model_dump(), shape_hash=shape_hash(shape), organized_at=utc_now_iso())
+
+
+def not_organized(shape: AuthorShape, state: str, reason: str, *, raw=None) -> dict:
+    return dict(_base(shape), state=state, reasons=[reason], notes=[], conclusion=None, values={}, sections={}, sources={},
+                unverified=[], refs={}, organized=False, **({'raw': str(raw)[:4000]} if raw is not None else {}))
+
+
+def organize(version, result, *, call_model) -> dict | None:
+    """The author result of one finished run, or None when the version has no shape.
+
+    call_model(messages, tools) -> assistant message dict with tool_calls/content.
+    """
+    shape = version_shape(version)
+    if shape is None:
+        return None
+    if str(result.get('status') or 'success') != 'success':
+        return not_organized(shape, 'not_checked', '这次运行没有完成')
+    mats, refs = materials(result)
+    if mats is None:
+        return not_organized(shape, 'manual_required', '这种结果暂不能整理成作者的结果样子，请看原始记录')
+    messages, tools = messages_for(shape, mats, author_output_text(version), has_ids=bool(refs.sources)), [tool_schema(shape)]
+    raw, errors = None, ['没有交结果']
+    for _ in range(MAX_ATTEMPTS):
+        try:
+            response = call_model(messages, tools) or {}
+        except Exception as exc:  # the run's own result stays intact; only the arrangement failed
+            raw, errors = f'{type(exc).__name__}: {str(exc)[:300]}', ['整理调用失败']
+            continue
+        calls = [c for c in response.get('tool_calls') or [] if (c.get('function') or {}).get('name') == 'submit_result']
+        raw = calls[0]['function'].get('arguments') if calls else response.get('content')
+        args = _parse(raw) if calls else None
+        errors = ['没有调用 submit_result'] if not calls else (['参数不是 JSON'] if args is None else check_submission(shape, args))
+        if not errors:
+            return dict(_base(shape), **_record(shape, args, refs, mats))
+        messages = messages + [dict(role='assistant', content=str(raw or '')[:2000]),
+                               dict(role='user', content='交结果不符合平台规则：' + '；'.join(errors) + '。请重新调用 submit_result 交一次。')]
+    return not_organized(shape, 'manual_required', '没能整理成作者的结果样子（' + '；'.join(errors) + '），请看原始记录', raw=raw)

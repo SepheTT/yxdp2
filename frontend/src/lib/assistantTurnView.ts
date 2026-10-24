@@ -224,6 +224,8 @@ export type AssistantTurnView = {
   bodies: TurnBody[];
   /** Saved check reports from run_skill results; shown in place of their raw output. */
   checkRunnerReports?: Array<{ key: string; report: CheckRunnerReportValue }>;
+  /** Skill runs of this turn; each is shown in its author shape when the skill has one. */
+  skillRunIds?: string[];
   primaryPanel?: ArtifactPanelData;
   actions: TurnAction[];
   activitySummary?: string;
@@ -1459,6 +1461,11 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
       return report ? [{ key: `${toolCallIdOf(block)}:check-runner-report`, report }] : [];
     });
 
+  const skillRunIds = Array.from(new Set(allToolBlocks
+    .filter((block) => cleanString(block.invocation.toolName) === "run_skill")
+    .map((block) => parseRunSkillResult(block.invocation.result)?.run_id)
+    .filter((id): id is string => typeof id === "string" && id.length > 0)));
+
   const actions: TurnAction[] = [];
   const panels: ArtifactPanelData[] = [];
   const consumedHiddenDownloadKeys: string[] = [];
@@ -1728,6 +1735,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     summary: status === "failed" ? reviewFailureSummary || summary : summary,
     bodies,
     ...(checkRunnerReports.length > 0 ? { checkRunnerReports } : {}),
+    ...(skillRunIds.length > 0 ? { skillRunIds } : {}),
     primaryPanel: primaryPanel || undefined,
     actions,
     activitySummary: activityDetails[activityDetails.length - 1]?.summary || activityDetails[activityDetails.length - 1]?.title,

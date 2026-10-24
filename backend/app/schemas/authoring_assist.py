@@ -1,0 +1,116 @@
+"""Model outputs of the creation assistant: reviewing the author's requirement and proposing a result shape.
+
+Both are suggestions only. Quotes, targets, reserved options and the confirmed shape are host-owned.
+"""
+from __future__ import annotations
+
+import json
+
+from pydantic import BaseModel, Field, model_validator
+
+OBJECTS = ['单个病人病历', '一批病人或处方', '一份表格', '一份材料', '对话问答', '运营数据', '其他']
+ISSUE_KINDS = ['前后矛盾', '复制残留', '应由程序计算', '每次运行会变的内容', '平台做不到', '需要病历以外的数据',
+               '引用了没给出的内容', '应拆成几个技能', '其他']
+GAPS = ['判断标准', '结论选项', '结果样子', '依据资料', '需要的数据', '其他']
+
+
+def _unstring(value):
+    """Models sometimes send nested objects as JSON strings; decode them before validation."""
+    if isinstance(value, str):
+        text = value.strip()
+        if text[:1] in '[{':
+            try:
+                decoded = json.loads(text)
+            except ValueError:
+                return value
+            if isinstance(decoded, (list, dict)):
+                return _unstring(decoded)
+        return value
+    if isinstance(value, list):
+        return [_unstring(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _unstring(v) for k, v in value.items()}
+    return value
+
+
+class Tolerant(BaseModel):
+    @model_validator(mode='before')
+    @classmethod
+    def _decode(cls, data):
+        return _unstring(data) if isinstance(data, (dict, str)) else data
+
+
+class ReviewJob(Tolerant):
+    what: str = Field(description='一句话：这个技能要做什么')
+    object: str = Field(description='每次运行处理的对象，从这些里选一个：' + '、'.join(OBJECTS))
+
+
+class ReviewSplit(Tolerant):
+    needed: bool = Field(description='是否是几件不同时间或不同用途的事，应拆成几个技能')
+    parts: list[str] = Field(default_factory=list, description='needed=true 时，每个技能一句话')
+
+
+class Written(Tolerant):
+    status: str = Field(description='写了 / 部分写了 / 没写')
+    quote: str = Field(default='', description='作者原文中最能说明这一样的片段，逐字摘录，最多 60 字；没写就空')
+
+
+class Inventory(Tolerant):
+    判断标准: Written = Field(description='每个检查方面怎么算有问题：有条件、阈值、判定表或明确规则算写了')
+    结论选项: Written = Field(description='结论有哪几种：给了结论词或分级就算写了')
+    结果样子: Written = Field(description='结果的栏目、表头、模板或分节：给了就算写了')
+    依据资料: Written = Field(description='按哪份指南、说明书、院内规定判断：点名了具体资料就算写了（是否需上传另说）')
+    需要的数据: Written = Field(description='运行需要的名单、参数等是否给出；不需要额外数据也算写了')
+
+
+class ReviewIssue(Tolerant):
+    kind: str = Field(description='从这些里选一个：' + '、'.join(ISSUE_KINDS))
+    quote: str = Field(default='', description='相关的作者原文片段，逐字摘录，最多 60 字；没有就空')
+    quote2: str = Field(default='', description='只在前后矛盾时填：与 quote 冲突的另一处原文，逐字摘录')
+    problem: str = Field(description='大白话说明问题')
+    suggestion: str = Field(description='怎么改，或平台做不到时可以怎么替代；建议必须写成“建议……，请确认”')
+
+
+class ReviewQuestion(Tolerant):
+    gap: str = Field(description='缺的是哪一样，从这些里选一个：' + '、'.join(GAPS))
+    question: str = Field(description='问作者的话，大白话，一句')
+    why: str = Field(description='为什么要问：不问会怎样')
+    suggestion: str = Field(default='', description='作者可以直接写进需求的一句话，用作者口吻写成规则句；拿不准就留空')
+
+
+class RequirementReviewOutput(Tolerant):
+    job: ReviewJob
+    split: ReviewSplit
+    written: Inventory
+    issues: list[ReviewIssue] = Field(default_factory=list)
+    questions: list[ReviewQuestion] = Field(default_factory=list, description='最多 5 个，按重要性排序；可以为空')
+    documents: list[str] = Field(default_factory=list,
+        description='作者点名要依据的资料名称（指南、说明书、院内规定等），逐字摘录作者写的名称；没有就空')
+
+
+class DefinitionColumn(Tolerant):
+    name: str = Field(description='列名，用作者原词')
+    options: list[str] = Field(default_factory=list,
+        description='作者给定的固定选项，逐字照抄；作者没给就留空；不要自己加“需人工”“待人工判断”')
+    multi: bool = Field(default=False, description='一格里可以填多个值时为 true')
+    conclusion: bool = Field(default=False, description='只在修改已有样子时使用：previous_definition 里标了 true 的那一列是结论，'
+                             '改名、改选项都保持 true；作者没要求就不要把别的列标成结论，也不要去掉标记。第一次排样子时一律 false')
+    what: str = Field(default='', description='这一列写什么，一句话；作者对这一列的要求（如没有就写“未记载”）写在这里')
+
+
+class DefinitionTable(Tolerant):
+    title: str = Field(description='这张表的叫法，用作者原词')
+    row_unit: str = Field(description='一行是什么，如“一张处方”“一个病人”“一个条件”“一个风险条款”；整份材料只有一行时写“本份材料”')
+    columns: list[DefinitionColumn]
+
+
+class DefinitionSection(Tolerant):
+    title: str = Field(description='这一节的标题，用作者原词')
+    what: str = Field(default='', description='这一节写什么，一句话')
+
+
+class OutputDefinitionDraft(Tolerant):
+    tables: list[DefinitionTable] = Field(default_factory=list)
+    sections: list[DefinitionSection] = Field(default_factory=list, description='成文的部分，按出现顺序')
+    suggestions: list[str] = Field(default_factory=list,
+        description='只在说明有明显问题时给作者的大白话提醒，最多 3 条；没有就留空')

@@ -569,23 +569,25 @@ async def create_skill_run(
     return _create_general_skill_run(conn, payload, user_id=user_id, is_admin=is_admin, skill=skill)
 
 
-def list_skill_runs(
-    conn: Any,
-    *,
-    status: str | None = None,
-    review_type: str | None = None,
-    date_from: str | None = None,
-    date_to: str | None = None,
-    keyword: str | None = None,
-    skill_id: str | None = None,
-    skill_version_id: str | None = None,
-    page: int = 1,
-    page_size: int = 20,
-    user_id: str,
-    role: str,
-    department: str | None,
-    is_department_head: bool,
-) -> dict[str, Any]:
+# The conclusion a run list shows: the author result (latest human edit first, platform state over the
+# arranged conclusion), else an older result's own overall verdict; batches are marked as batches.
+RUN_LIST_FROM = "FROM skill_runs_view srv JOIN general_runs gr ON gr.run_id=srv.run_id LEFT JOIN skills s ON s.skill_id=srv.skill_id"
+RUN_CONCLUSION_SQL = '''CASE
+  WHEN EXISTS (SELECT 1 FROM workflow_v2_iteration_items bi WHERE bi.parent_run_id=gr.run_id
+               AND bi.profile IN ('user_table_review/v1','encounter_batch_v1')) THEN '批量结果'
+  WHEN gr.author_result_json IS NOT NULL THEN COALESCE(
+    (SELECT e.after_json::json#>>'{}' FROM result_edits e
+      WHERE e.run_id=gr.run_id AND e.path='conclusion' ORDER BY e.revision DESC LIMIT 1),
+    CASE WHEN gr.author_result_json::json->>'state' = 'done' THEN COALESCE(gr.author_result_json::json->>'conclusion', '完成')
+         WHEN gr.author_result_json::json->>'state' = 'not_checked' THEN '没查成' ELSE '待人工判断' END)
+  WHEN gr.output_object_json IS NOT NULL AND gr.output_object_json LIKE '%%"overall_verdict"%%'
+    THEN NULLIF(gr.output_object_json::json->>'overall_verdict', '')
+  ELSE NULL END'''
+
+
+def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_version_id=None, status=None,
+                    date_from=None, date_to=None, keyword=None, conclusion=None, edited=False):
+    """The top-level runs a reader may list; shared by the list page and its export."""
     from app.services.object_access_policy import build_object_read_where
     from app.services.patient_record_run_access import bound_run_read_where
     visible, params = build_object_read_where(user_id=user_id, role=role, department=department,
@@ -600,8 +602,6 @@ def list_skill_runs(
         if value:
             clauses.append(column+"=%s")
             params.append(value)
-    if review_type:
-        clauses.append("FALSE")
     for value, operator, end in ((date_from,">=",False),(date_to,"<=",True)):
         if value:
             clauses.append("srv.created_at "+operator+" %s")
@@ -609,20 +609,61 @@ def list_skill_runs(
     if keyword:
         clauses.append("(srv.run_id LIKE %s OR COALESCE(s.skill_name,'') LIKE %s OR COALESCE(s.skill_code,'') LIKE %s)")
         params.extend([f"%{keyword}%"]*3)
-    base = "FROM skill_runs_view srv JOIN general_runs gr ON gr.run_id=srv.run_id LEFT JOIN skills s ON s.skill_id=srv.skill_id"
-    where = " WHERE "+" AND ".join(clauses)
+    if conclusion:
+        clauses.append(f"({RUN_CONCLUSION_SQL}) = %s")
+        params.append(conclusion)
+    if edited:
+        clauses.append("EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id"
+                       " WHERE e.run_id=gr.run_id OR c.parent_run_id=gr.run_id)")
+    return " WHERE "+" AND ".join(clauses), params
+
+
+def list_skill_runs(
+    conn: Any,
+    *,
+    status: str | None = None,
+    conclusion: str | None = None,
+    edited: bool = False,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    keyword: str | None = None,
+    skill_id: str | None = None,
+    skill_version_id: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+    user_id: str,
+    role: str,
+    department: str | None,
+    is_department_head: bool,
+) -> dict[str, Any]:
+    where, params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
+        skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword,
+        conclusion=conclusion, edited=edited)
+    base = RUN_LIST_FROM
     total = fetch_one(conn, "SELECT COUNT(1) AS total "+base+where, tuple(params))
     rows = fetch_all(conn, """SELECT srv.run_id,srv.runner_scope,srv.skill_id AS primary_skill_id,
         COALESCE(s.skill_name,'') AS skill_name,COALESCE(s.skill_code,'') AS skill_code,
         NULL AS case_id,COALESCE(NULLIF(s.skill_name,''),s.skill_code,srv.skill_id,srv.run_id) AS case_name,
         COALESCE(NULLIF(s.skill_name,''),'能力运行') AS display_title,'能力运行' AS display_subtitle,
         COALESCE(s.skill_code,'GENERAL') AS patient_id_masked,'[]' AS review_types_json,
-        srv.status,NULL AS result_schema_version,'' AS final_outcome,srv.created_at,srv.duration_ms,
+        srv.status,NULL AS result_schema_version,COALESCE(("""+RUN_CONCLUSION_SQL+"""),'') AS final_outcome,
+        EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id
+                WHERE e.run_id=gr.run_id OR c.parent_run_id=gr.run_id) AS edited,srv.created_at,srv.duration_ms,
         COALESCE(gr.user_id,'system') AS operator """+base+where+" ORDER BY srv.created_at DESC LIMIT %s OFFSET %s",
         tuple([*params,page_size,max(page-1,0)*page_size]))
     for row in rows:
         row['review_types'] = loads_json(row.pop('review_types_json'), [])
-    return dict(items=rows,total=int((total or {}).get('total') or 0),page=page,page_size=page_size)
+    # Filter choices follow the data the reader can see: skills over every visible run, conclusions
+    # over the runs of the chosen skill (an author's options differ from skill to skill).
+    every, every_params = _run_list_where(conn, user_id=user_id, role=role, department=department)
+    skills = fetch_all(conn, "SELECT DISTINCT srv.skill_id, COALESCE(NULLIF(s.skill_name,''),srv.skill_id) AS skill_name "
+                       + base + every + " ORDER BY skill_name", tuple(every_params))
+    scoped, scoped_params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
+        skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword)
+    conclusions = [r['c'] for r in fetch_all(conn, f"SELECT DISTINCT ({RUN_CONCLUSION_SQL}) AS c " + base + scoped
+                                              + " ORDER BY c", tuple(scoped_params)) if r['c']]
+    return dict(items=rows,total=int((total or {}).get('total') or 0),page=page,page_size=page_size,
+                skills=skills, conclusions=conclusions)
 
 
 def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, Any] | None) -> dict[str, Any]:
@@ -886,15 +927,23 @@ def get_skill_run_detail(
     if (detail.get('inputs') or {}).get('_batch_check'):
         from app.services.batch_check_service import summary
         normalized['analysis_result'] = {'batch_check_summary': summary(conn, run_id, user_id=user_id)}
-    if (detail.get('inputs') or {}).get('_table_review'):
-        from app.services.table_review_service import summary as table_summary
-        # The page reads only the kind here; the list and reports come from the table-review endpoints.
-        full = table_summary(conn, run_id, user_id=user_id)
-        normalized['analysis_result'] = {'table_review_summary': {k: full.get(k) for k in ('kind', 'run_id', 'status', 'counts', 'unfinished', 'owner_user_id')}}
+    if table_marker := (detail.get('inputs') or {}).get('_table_review'):
+        # The page reads only the kind here (access was checked above); the list and reports
+        # come from the table-review endpoints, so the whole batch is not read twice.
+        normalized['analysis_result'] = {'table_review_summary': {
+            'kind': table_marker.get('kind'), 'run_id': run_id, 'status': detail.get('status')}}
         floor = (normalized.get('trace') or {}).get('evidence_floor')
         if isinstance(floor, dict):
             # Each object's findings are already in its own report; the parent copy is megabytes the page never shows.
             normalized['trace'] = {**normalized['trace'], 'evidence_floor': {k: v for k, v in floor.items() if k != 'findings'}}
+    # The author-shaped result travels with the detail so a page decides how to show it in one read.
+    author = fetch_one(conn, 'SELECT user_id, author_result_json FROM general_runs WHERE run_id=%s', (run_id,)) or {}
+    author_result = loads_json(author.get('author_result_json'), None)
+    if isinstance(author_result, dict) and author_result.get('shape'):
+        from app.services.author_result_edits import run_edits
+        from app.services.skill_result_view_service import author_view
+        normalized['result_view'] = author_view(author_result, run_edits(conn, run_id),
+                                                editable=role == 'admin' or author.get('user_id') == user_id)
     from app.services.patient_record_run_access import bound_run_version_status
     version_status = bound_run_version_status(conn, run_id)
     if version_status:
@@ -1240,3 +1289,44 @@ def get_skill_run_progress(
         "next_after_seq": next_after_seq,
         "event_count": event_count,
     }
+
+
+def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, role, department) -> bytes:
+    """One skill's author-shaped results in a period: one sheet per version, one row per object."""
+    from app.services.skill_result_view_service import author_runs_workbook
+    where, params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
+                                    date_from=date_from, date_to=date_to)
+    top = fetch_all(conn, "SELECT gr.run_id " + RUN_LIST_FROM + where + " ORDER BY srv.created_at", tuple(params))
+    ids = [r['run_id'] for r in top]
+    if not ids:
+        raise SkillRunRouteError(404, 'no_runs_to_export')
+    runs = fetch_all(conn, """SELECT gr.run_id, gr.parent_run_id, gr.created_at, gr.skill_version_id, gr.author_result_json,
+        COALESCE(sv.version_label, gr.skill_version_id) AS version_label
+        FROM general_runs gr LEFT JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
+        WHERE (gr.run_id = ANY(%s) OR gr.parent_run_id = ANY(%s)) AND gr.author_result_json IS NOT NULL
+        ORDER BY gr.created_at""", (ids, ids))
+    runs = _batch_children_as_shown(conn, runs, user_id=user_id, role=role)
+    edits = {}
+    for edit in fetch_all(conn, 'SELECT * FROM result_edits WHERE run_id = ANY(%s) ORDER BY revision', ([r['run_id'] for r in runs],)):
+        edits.setdefault(edit['run_id'], []).append(edit)
+    return author_runs_workbook(runs, edits)
+
+
+def _batch_children_as_shown(conn, runs, *, user_id, role) -> list[dict]:
+    """A batch's objects leave only as its own result table shows them: the same identity checks and the
+    record access of this reader now. An object the reader can no longer open stays a row without content."""
+    from app.services.skill_result_view_service import batch_rows
+    shown = {}
+    for parent in dict.fromkeys(r['parent_run_id'] for r in runs if r['parent_run_id']):
+        rows, _ = batch_rows(conn, parent, user_id=user_id, role=role)
+        shown.update({row['child_run_id']: row for row in rows if row['child_run_id']})
+    kept = []
+    for run in runs:
+        if not run['parent_run_id']:
+            kept.append(run)
+            continue
+        row = shown.get(run['run_id'])
+        if row is None:
+            continue  # a run under this parent that is not one of its objects
+        kept.append(dict(run, object_label=row['label'], **({} if row['view'] else dict(hidden_reasons=row.get('reasons') or []))))
+    return kept

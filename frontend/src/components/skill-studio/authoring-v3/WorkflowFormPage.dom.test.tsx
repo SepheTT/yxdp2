@@ -105,11 +105,21 @@ function prepared(): AuthoringFormPrepared {
     ] : [], issues: [], preview: { body: "SERVER BODY\n" + stored.form.purpose, skill_md: "runtime_mode: deep_agent\nSERVER BODY\n" + stored.form.purpose,
       bundle_files: [{ path: "README.md", content: "server README" }] } };
 }
+// A new ability is generated only with a confirmed result shape (step ③ of the ability page).
+function shaped(form: AbilityAuthoringFormInput): AbilityAuthoringFormInput {
+  return { ...form, author_shape: { kind: 'row', conclusion: { label: '结论', options: ['合理', '不合理'] },
+    fields: [{ key: 'f1', label: '问题', type: 'cited_text', options: [], multi: false }], sections: [], show: 'problems_only' },
+  author_shape_confirmation: { shape_hash: 'a'.repeat(64), output_hash: 'b'.repeat(64) } };
+}
 function mock(path: string, exports: unknown) {
   const resolved = require.resolve(path);
   require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports } as never;
 }
 mock("@/lib/api", { ...api,
+  // The ability page's assistant panels; the workflow page never calls them.
+  reviewAuthoringRequirement: async (...args: any[]) => { calls.push({ name: 'review', args }); return { status: 'done', elapsed_s: 1, revision: args[1], questions: [], issues: [], documents: [] }; },
+  proposeAuthoringShape: async (...args: any[]) => { calls.push({ name: 'propose', args }); return { status: 'done', elapsed_s: 1, revision: args[1], shape: shaped({ ...emptyForm }).author_shape }; },
+  confirmAuthoringShape: async (...args: any[]) => { calls.push({ name: 'confirm-shape', args }); return clone(forms.get(args[0]) || stored); },
   beginAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: 'analysis-begin', args }); analysisResult ||= analysisFixture(); return clone(analysisResult); },
   analyzeAuthoringFormTarget: async (...args: any[]) => {
     calls.push({ name: 'analysis-target', args }); if (analysisDelay) return analysisDelay();
@@ -325,7 +335,7 @@ async function mode(value: 'ability' | 'workflow') {
 async function generatedChild(published = false) {
   const parent = install(); parent.form.mode === 'workflow' && (parent.form.cards.steps[0].description = '整理');
   await mount(); await click('为步骤 1 新建一个能力'); cleanup();
-  const child = forms.get('child')!; child.form = { ...emptyForm, purpose: '整理', input: '输入', output: '结果' };
+  const child = forms.get('child')!; child.form = shaped({ ...emptyForm, purpose: '整理', input: '输入', output: '结果' });
   child.generation = { ...prepared(), source_revision: child.revision, apply_result: { skill_id: 'skill-one', version_id: 'version-one', editor_url: '/skills/skill-one/edit' } };
   versionPublished = published;
   await mount('child', '&workflow_parent=parent&workflow_context=context'); return parent;
@@ -572,7 +582,7 @@ function serverForm(form: AuthoringFormInput): AuthoringFormInput {
   return reordered(value);
 }
 test('server ability defaults and field ordering do not leave saved raw text dirty', async () => {
-  install({ ...emptyForm, purpose: '能力原文', input: '材料', output: '报告' }); normalizeServer = true; await mount();
+  install(shaped({ ...emptyForm, purpose: '能力原文', input: '材料', output: '报告' })); normalizeServer = true; await mount();
   edit('purpose', '新的能力原文'); await click('保存草稿'); assert.equal((button('保存草稿') as HTMLButtonElement).disabled, true);
   assert.equal(input('purpose').value, '新的能力原文'); await click('核对并准备草稿'); assert.equal((button('生成草稿') as HTMLButtonElement).disabled, false);
 });
@@ -626,6 +636,9 @@ test('workflow analysis uses saved workflow mode and six columns plus stable car
   assert.deepEqual(calls.filter(c => c.name === 'analysis-target').map(c => c.args[2].target_id), ['purpose', 'input', 'output', 'step:first', 'step:second']);
   assert.ok(screen.getByText('分析已完成，请逐条核对批注。'));
   assert.deepEqual(stored.form, before); assert.equal(calls.some(c => ['create', 'update', 'prepare', 'generate'].includes(c.name)), false);
+  // A workflow keeps its per-section analysis; the ability page's assistant and result shape are not used.
+  assert.equal(calls.some(c => ['review', 'propose', 'confirm-shape'].includes(c.name)), false);
+  assert.equal(screen.queryByTestId('shape-confirm'), null); assert.equal(screen.queryByTestId('requirement-review'), null);
 });
 test('workflow column and per-card notes appear in their exact originals', async () => {
   await mountAnalysis(); addNote(note()); addNote(note('second', 'handoff_text', '最终报告', { problem: '核对最终结果' }));

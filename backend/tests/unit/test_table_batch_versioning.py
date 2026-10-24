@@ -29,6 +29,8 @@ class TableBatchVersioningTests(unittest.TestCase):
         self.stack.enter_context(patch.object(authoring, '_bind_resources'))
         self.stack.enter_context(patch.object(authoring, '_freeze_v2_definition', side_effect=self.freeze))
         self.version = self.stack.enter_context(patch('app.services.skill_service.create_skill_version', side_effect=self.create_version))
+        # The platform-written shell now follows its published single version, also the first time.
+        self.published = self.stack.enter_context(patch('app.services.skill_service.publish_version', side_effect=self.publish_shell))
 
     def single(self, version, base=None, published=True):
         intent = dict(draft_id=version+'_table')
@@ -57,7 +59,12 @@ class TableBatchVersioningTests(unittest.TestCase):
             return deepcopy(row)
         return None
 
-    def execute(self, conn, query, params):
+    def publish_shell(self, conn, skill_id, version_id, note, **kwargs):
+        self.rows[version_id]['is_published'] = 1
+
+    def execute(self, conn, query, params=None):
+        if params is None and query.split()[0] in ('SAVEPOINT', 'ROLLBACK', 'RELEASE'):
+            return
         row = self.rows[params[-1]]
         if 'SET authoring_meta_json' in query:
             row['authoring_meta_json'] = params[0]
@@ -104,8 +111,11 @@ class TableBatchVersioningTests(unittest.TestCase):
         self.create.assert_not_called()
         entry = self.publish('v1')
         self.assert_child(entry, 'v1')
-        self.assertFalse(self.rows[entry['skill_version_id']]['is_published'])
+        # The first platform-written shell follows its single version instead of waiting for its own trial.
+        self.assertTrue(self.rows[entry['skill_version_id']]['is_published'])
+        self.assertEqual(self.published.call_count, 1)
         self.assertTrue(self.publish('v1') == entry)
+        self.assertEqual(self.published.call_count, 1)
         self.assertEqual(self.create.call_count, 1)
         self.assertEqual(self.version.call_count, 1)
 
@@ -118,7 +128,7 @@ class TableBatchVersioningTests(unittest.TestCase):
             self.single(version, base)
             entry = self.publish(version)
             self.assert_child(entry, version)
-            self.assertFalse(self.rows[entry['skill_version_id']]['is_published'])
+            self.assertTrue(self.rows[entry['skill_version_id']]['is_published'])
             self.assertEqual(entry['skill_id'], first['skill_id'])
             self.assertNotEqual(entry['skill_version_id'], entries[-1]['skill_version_id'])
             self.assertTrue(self.publish(version) == entry)

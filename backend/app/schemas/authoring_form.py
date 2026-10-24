@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, TypeAdapter, model_serializer, model_validator
 from app.schemas.workflow_cards import WorkflowCards, Key
+from app.schemas.author_shape import AuthorShape, ShapeConfirmation
 
 FormAssetRole = Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme']
 FormState = Literal['editing', 'generated', 'applied', 'published', 'archived']
@@ -88,6 +89,9 @@ class AuthoringFormInput(CommonFormInput):
     # Absent (not empty) on ordinary forms, so their saved JSON and hashes stay unchanged.
     body: RawText | None = None
     show_normal_items: bool = Field(default=False, strict=True)
+    # The result shape and the author's confirmation of it; absent on older forms.
+    author_shape: AuthorShape | None = None
+    author_shape_confirmation: ShapeConfirmation | None = None
 
     @model_validator(mode='after')
     def validate_body(self):
@@ -109,6 +113,9 @@ class AuthoringFormInput(CommonFormInput):
             data.pop('operation', None)
         if not self.show_normal_items:
             data.pop('show_normal_items', None)
+        for key in ('author_shape', 'author_shape_confirmation'):
+            if getattr(self, key) is None:
+                data.pop(key, None)
         return data
 
 

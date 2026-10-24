@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ENCOUNTER_BATCH_MAX, listHisSourceRecords, readHisSourceRecord, type HisSourceRecord } from "@/lib/api";
+import { BATCH_OBJECT_MAX, listHisSourceRecords, readHisSourceRecord, type HisSourceRecord } from "@/lib/api";
 import { patientRecordError, patientRecordReadTime } from "@/lib/patient-records";
 
 const PAGE_SIZE = 50; // Existing query API's page size.
@@ -100,7 +100,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
     setSelected((value) => {
       const next = new Map(value);
       if (next.has(row.source_record_id)) next.delete(row.source_record_id);
-      else if (next.size < ENCOUNTER_BATCH_MAX) next.set(row.source_record_id, row);
+      else if (next.size < BATCH_OBJECT_MAX) next.set(row.source_record_id, row);
       return next;
     });
   }
@@ -114,11 +114,11 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
     for (const row of pageRows) {
       if (pageSelected) next.delete(row.source_record_id);
       else if (next.has(row.source_record_id)) continue;
-      else if (next.size < ENCOUNTER_BATCH_MAX) next.set(row.source_record_id, row);
+      else if (next.size < BATCH_OBJECT_MAX) next.set(row.source_record_id, row);
       else skipped++;
     }
     setSelected(next);
-    setCapNotice(skipped ? `最多选 ${ENCOUNTER_BATCH_MAX} 份，本页还有 ${skipped} 份没有勾选。` : "");
+    setCapNotice(skipped ? `最多选 ${BATCH_OBJECT_MAX} 份，本页还有 ${skipped} 份没有勾选。` : "");
   }
 
   async function readSelected() {
@@ -189,7 +189,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
       {!loading && rows.length > 0 ? <Button variant="outline" disabled={batchReading || pageRows.length === 0} onClick={togglePage}>
         {pageSelected ? "取消本页" : "全选本页"}
       </Button> : null}
-      <span className="text-sm">已选 {selected.size} / {ENCOUNTER_BATCH_MAX} 份</span>
+      <span className="text-sm">已选 {selected.size} / {BATCH_OBJECT_MAX} 份</span>
       <Button disabled={!selected.size || batchReading} onClick={() => void readSelected()}>
         {batchReading ? "正在读入所选…" : "读入所选"}
       </Button>
@@ -217,7 +217,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
           <TableCell><input type="checkbox" aria-label={`选择院内病案 ${row.mc_code ?? row.source_record_id}`}
             title={row.detail_count === 0 ? NO_DETAILS : undefined}
             checked={selected.has(row.source_record_id)}
-            disabled={batchReading || row.detail_count === 0 || (!selected.has(row.source_record_id) && selected.size >= ENCOUNTER_BATCH_MAX)}
+            disabled={batchReading || row.detail_count === 0 || (!selected.has(row.source_record_id) && selected.size >= BATCH_OBJECT_MAX)}
             onChange={() => toggle(row)} /></TableCell>
           <TableCell className="font-medium">{row.mc_code ?? "未提供"}</TableCell>
           <TableCell>{row.visit_type === 2 ? "住院" : row.visit_type === 1 ? "门诊" : "未知"}</TableCell>

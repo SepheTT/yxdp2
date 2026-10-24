@@ -3589,6 +3589,28 @@ def match_workflow_v2_proof_runs(
     }
 
 
+def _first_table_shell_source(conn: Any, workflow_definition: Any, *, single_version_id: str) -> dict[str, Any] | None:
+    from app.services.user_table_review import FOLLOW_INSTRUCTIONS, ITERATION_ID, definition
+    try:
+        loop = next(n for n in workflow_definition['nodes'] if n['id'] == ITERATION_ID)
+        judge = next(n for n in loop['config']['body']['nodes'] if n['id'] == 'judge')
+        keys = list((judge['config'].get('input_mapping') or {}).keys())
+        skill_id = judge['config']['skill_id']
+    except (KeyError, StopIteration, TypeError):
+        return None
+    if judge.get('type') != 'skill' or len(keys) != 1 or judge['config'].get('skill_version_id') != single_version_id:
+        return None
+    single = fetch_one(conn, '''SELECT is_published FROM skill_versions
+        WHERE skill_id=%s AND skill_version_id=%s''', (skill_id, single_version_id))
+    if not single or not single['is_published']:
+        return None
+    canonical = definition(FOLLOW_INSTRUCTIONS, reviewer=dict(skill_id=skill_id, skill_version_id=single_version_id,
+        input_key=keys[0]), max_concurrency=loop['config'].get('max_concurrency'))
+    if compute_execution_definition_hash(canonical) != compute_execution_definition_hash(workflow_definition):
+        return None
+    return dict(single_version_id=single_version_id, replaced_batch_version_id=None)
+
+
 def table_batch_follow_publish_source(
     conn: Any, *, skill_id: str, version_id: str, workflow_definition: Any,
     single_version_id: str,
@@ -3600,7 +3622,11 @@ def table_batch_follow_publish_source(
         return None
     published = fetch_one(conn, '''SELECT skill_version_id, compiled_dsl_json FROM skill_versions
         WHERE skill_id=%s AND is_published=1''', (skill_id,))
-    if not published or published['skill_version_id'] == version_id:
+    if not published:
+        # The first shell has no published baseline. It may follow only when it is exactly the shell the
+        # platform writes around this one published single version; anything else still needs a trial.
+        return _first_table_shell_source(conn, workflow_definition, single_version_id=single_version_id)
+    if published['skill_version_id'] == version_id:
         return None
     baseline = loads_json(published.get('compiled_dsl_json'), {})
     if not qualified_definition(baseline):

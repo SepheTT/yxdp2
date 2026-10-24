@@ -3,9 +3,9 @@ import hashlib
 import json
 import logging
 from datetime import datetime, timezone
+from pathlib import Path
 from fastapi import HTTPException
-from app.core.database import execute, fetch_one, loads_json, utc_now_iso
-from app.services import workflow_v2_iteration_store as store
+from app.core.database import execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.services.general_workflow_v2_executors import NodeFailure
 
 logger = logging.getLogger(__name__)
@@ -13,45 +13,69 @@ logger = logging.getLogger(__name__)
 def digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
-def marker_for(conn, run_id):
-    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+# A table parent row holds the whole batch result; an access check reads only these.
+ACCESS_COLUMNS = 'user_id, inputs_json'
+
+def marker_for(conn, run_id, columns='*'):
+    row = fetch_one(conn, f'SELECT {columns} FROM general_runs WHERE run_id=%s', (run_id,))
     return row, loads_json((row or {}).get('inputs_json'), {}).get('_table_review')
 
-def authorize(conn, run_id, user_id):
+def authorize(conn, run_id, user_id, *, columns='*'):
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
-    row, marker = marker_for(conn, run_id)
+    row, marker = marker_for(conn, run_id, columns)
     if not marker or marker.get('kind') != 'user_table_review/v1':
         raise HTTPException(409, 'TABLE_REVIEW_REQUIRED')
     if row['user_id'] != actor.user_id and actor.role != 'admin':
         raise HTTPException(403, 'TABLE_REVIEW_ACCESS_DENIED')
     return row, marker
 
+def frozen_file_hashes(conn, run_id):
+    """Per object, the workbook bytes it was frozen from, as recorded in its cell references."""
+    return [set(r['hashes']) for r in fetch_all(conn, '''SELECT ARRAY(SELECT DISTINCT c.ref->>'file_hash'
+        FROM json_each(CASE WHEN json_typeof(i.frozen_input_json::json->'cell_refs') = 'object'
+                            THEN i.frozen_input_json::json->'cell_refs' ELSE '{}'::json END) AS c(key, ref)) AS hashes
+        FROM workflow_v2_iteration_items i WHERE i.parent_run_id=%s''', (run_id,))]
+
+def cited_sources(conn, run_id):
+    """Each document an object's review cited, with the skill version that reviewed it."""
+    return fetch_all(conn, '''SELECT DISTINCT s->>'document_id' AS document_id, x.child->>'skill_version_id' AS skill_version_id
+        FROM workflow_v2_iteration_items i
+        CROSS JOIN LATERAL (SELECT i.result_json::json->'child_run' AS child) x
+        CROSS JOIN LATERAL json_array_elements(CASE WHEN json_typeof(x.child->'source_refs') = 'array'
+                                                    THEN x.child->'source_refs' ELSE '[]'::json END) s
+        WHERE i.parent_run_id=%s''', (run_id,))
+
 def read_access(conn, run_id, user_id):
     from app.services.general_workflow_v2_service import DependencyUnavailable
-    row, marker = marker_for(conn, run_id)
+    row, marker = marker_for(conn, run_id, ACCESS_COLUMNS)
     if not marker:
         return False, None
     stage = 'authorize'
     try:
-        authorize(conn, run_id, user_id)
+        authorize(conn, run_id, user_id, columns=ACCESS_COLUMNS)
+        from app.services.patient_record_run_context import load_user
+        actor = load_user(conn, user_id)
         stage = 'material'
-        from app.services.user_table_review import read_material as read_user_material
-        if digest(read_user_material(conn,marker['inputs'],user_id)) != marker['material_hash']:
+        # The objects were frozen from these exact bytes. Re-deriving the whole table on every read
+        # was slow, and would lock old results out whenever the table reading code changed.
+        from app.services.table_review_entry_service import file_path
+        path = Path(file_path(conn, marker['inputs']['file'], user_id, actor.role == 'admin'))
+        current = {hashlib.sha256(path.read_bytes()).hexdigest()}
+        objects = frozen_file_hashes(conn, run_id)
+        if not objects or any(hashes != current for hashes in objects):
             raise ValueError('table_changed')
         stage = 'sources'
         from app.services.general_workflow_v2_service import DbDependencyResolver
-        from app.services.patient_record_run_context import load_user
-        actor = load_user(conn, user_id)
         resolver = DbDependencyResolver(conn, user_id=user_id, is_admin=actor.role == 'admin')
         for source in marker.get('sources',[]):
             resolver._readable_document(source['doc_id'])
-        for item in store.items(conn, run_id):
-            child = (loads_json(item['result_json'], {}) or {}).get('child_run') or {}
-            for source in child.get('source_refs', []):
-                # The item's own skill rules are not a KB document; they belong to the version that ran.
-                if source['document_id'] != f"skill_rule:{child.get('skill_version_id')}":
-                    resolver._readable_document(source['document_id'])
+        for source in cited_sources(conn, run_id):
+            # The item's own skill rules are not a KB document; they belong to the version that ran.
+            if not source['document_id']:
+                raise ValueError('cited_source_invalid')
+            if source['document_id'] != f"skill_rule:{source['skill_version_id']}":
+                resolver._readable_document(source['document_id'])
     except (HTTPException, ValueError, NodeFailure, DependencyUnavailable) as exc:
         # The caller only sees a generic denial; keep the real cause diagnosable.
         logger.warning('table review access denied: run=%s stage=%s error=%s:%s', run_id, stage,

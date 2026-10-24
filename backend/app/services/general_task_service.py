@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional
 
 import httpx
 
@@ -455,6 +455,10 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
     check_runner_contract = check_runner_declaration(version)
     if check_runner_contract is not None:
         snapshot['_check_runner_contract'] = check_runner_contract
+    from app.services.author_result_service import version_shape
+    shape = version_shape(version)
+    if shape is not None:
+        snapshot['author_shape'] = shape.model_dump()
     return {key: value for key, value in snapshot.items() if value is not None}
 
 
@@ -1655,6 +1659,54 @@ def _file_role_safety_warning_codes(context: Any) -> list[str]:
     return codes
 
 
+# The arrangement has its own small budget: it never holds a finished run open for long, and it stops
+# calling the model once the run is asked to cancel. The run's own result is saved either way.
+AUTHOR_RESULT_SECONDS = 60
+AUTHOR_RESULT_MIN_CALL_SECONDS = 10
+
+
+def _author_result_json(version: dict, result: dict, *, run_id: str, record_object_child: bool = False,
+                        limits: dict | None = None) -> str | None:
+    """The run's result arranged into the author's confirmed shape, or None.
+
+    Called once just before a successful terminal write. The sealed output and
+    output_object are never touched; record per-object children are parts of
+    one record and only their parent is arranged.
+    """
+    from app.services.author_result_service import not_organized, organize, version_shape
+    shape = version_shape(version)
+    if shape is None or record_object_child:
+        return None
+    from app.services.patient_record_publish_service import has_encounter_input
+    kwargs: dict[str, Any] = dict(model=_extract_model_config(version).get("model") or "", temperature=0.1, max_tokens=8000,
+        source_context={"source_kind": "general_run", "source_id": run_id, "general_run_id": run_id, "run_id": run_id})
+    if has_encounter_input(version):
+        kwargs["patient_record_run_id"] = run_id
+    # A run working for a parent (a batch object, an agent's call) also keeps the parent's deadline;
+    # limits are this run's own frozen limits, which may carry it when the version does not.
+    from app.services.runtime_limits import parent_seconds
+    deadline = time.monotonic() + parent_seconds(AUTHOR_RESULT_SECONDS, {'_runtime_limits': limits} if limits else version)
+
+    def cancelled() -> bool:
+        with get_conn() as conn:
+            stop = fetch_one(conn, "SELECT cancel_requested_at FROM general_runs WHERE run_id=%s", (run_id,))
+        return bool((stop or {}).get("cancel_requested_at"))
+
+    def call_model(messages, tools):
+        if deadline - time.monotonic() < AUTHOR_RESULT_MIN_CALL_SECONDS:
+            raise TimeoutError("author_result_budget_exhausted")
+        if cancelled():
+            raise RuntimeError("author_result_run_cancelled")
+        # The deadline and the cancel check hold for every transport replay inside the call too.
+        return _call_llm_with_tools(messages, tools, deadline=deadline, should_stop=cancelled, **kwargs)
+    try:
+        arranged = organize(version, result, call_model=call_model)
+    except Exception as exc:  # never lose the run's own result over the arrangement
+        logger.warning("author_result_failed run_id=%s exception_type=%s", run_id, type(exc).__name__)
+        arranged = not_organized(shape, "manual_required", "没能整理成作者的结果样子，请看原始记录")
+    return dumps_json(arranged)
+
+
 def run_skill_sync(
     conn: Any,
     *,
@@ -1805,6 +1857,7 @@ def run_skill_sync(
     now = utc_now_iso()
     run_id = run_id_override or str(uuid.uuid4())
 
+    run_limits = version.get('_runtime_limits')  # what this run is bound by; a new run's snapshot may add a parent deadline
     if frozen_row is not None:
         bound_files_snapshot = frozen_row.get('bound_files_snapshot_json')
         frc = loads_json(frozen_row.get('file_role_context_snapshot'), {}) or {}
@@ -1983,6 +2036,7 @@ def run_skill_sync(
                 if deadline_row:
                     version_snapshot['_runtime_limits']['parent_deadline_at'] = str(deadline_row['deadline_at'])
                     skill_version_snapshot_json = dumps_json(version_snapshot)
+        run_limits = version_snapshot.get('_runtime_limits') or run_limits
 
         if existing:
             execute(
@@ -2318,6 +2372,10 @@ def run_skill_sync(
             original_input=submission_input(version, input_text, conn=conn, run_id=run_id), run_id=run_id)
         if result.get('status') != 'cancelled':
             _validate_general_authoring_result_contract(version, result)
+        # Arranged before the cancel check below, so a stop during the model call still wins.
+        author_json = (_author_result_json(version, result, run_id=run_id, record_object_child=bool(frozen_record_object_run_id),
+                                           limits=run_limits)
+                       if _runtime_result_terminal_status(result) == 'success' else None)
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         ended_at = utc_now_iso()
 
@@ -2505,6 +2563,7 @@ def run_skill_sync(
         except OutputArtifactContractError as exc:
             setattr(exc, "partial_trace", result.get("trace"))
             raise
+        _success_params.append(author_json)
         _success_params.append(run_id)
         won = fetch_one(
             conn,
@@ -2512,7 +2571,7 @@ def run_skill_sync(
                SET status = 'success', output = %s, ended_at = %s, duration_ms = %s,
                    agent_trace_json = %s, output_artifacts_json = %s,
                    sandbox_session_id = %s, warnings_json = %s, workflow_trace_json = %s,
-                   trace_json = %s, trace_version = %s{_ecl_set}
+                   trace_json = %s, trace_version = %s{_ecl_set}, author_result_json = %s
                WHERE run_id = %s AND status = 'running'
                RETURNING run_id""",
             tuple(_success_params),
@@ -4695,8 +4754,14 @@ def _call_llm_with_tools(
     source_context: dict[str, Any] | None = None,
     patient_record_run_id: str | None = None,
     response_format: dict[str, Any] | None = None,
+    deadline: float | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
-    """Call the LLM and return only a fully validated assistant response."""
+    """Call the LLM and return only a fully validated assistant response.
+
+    deadline (time.monotonic) bounds the whole call, transport replays and streaming included;
+    should_stop is asked before every attempt. Both are optional and unused by ordinary calls.
+    """
     settings = get_settings()
     if patient_record_run_id:
         from app.services.patient_record_models import skill_run_target
@@ -4794,6 +4859,10 @@ def _call_llm_with_tools(
     reuse_input_reservation = False
     with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
         for attempt in range(attempts):
+            if should_stop is not None and should_stop():
+                raise RuntimeError("llm_call_stopped")
+            if deadline is not None and deadline - time.monotonic() < 1:
+                raise TimeoutError("llm_call_deadline")
             # A transport replay shares input admission, but still counts as
             # an attempt and must pass the time, capacity and attempt guards.
             if reuse_input_reservation:
@@ -4821,10 +4890,18 @@ def _call_llm_with_tools(
                 request_options['timeout'] = httpx.Timeout(
                     connect=timeout.connect, read=min(timeout.read, max(idle_seconds, tool_idle_seconds)),
                     write=timeout.write, pool=timeout.pool)
+            if deadline is not None:
+                left = max(0.1, deadline - time.monotonic())
+                timeout = request_options.get('timeout', httpx.Timeout(request_timeout, connect=10.0))
+                request_options['timeout'] = httpx.Timeout(**{part: min(getattr(timeout, part) or left, left)
+                                                              for part in ('connect', 'read', 'write', 'pool')})
             attempt_params = dict(generation_params)
             stream_metrics = {}
             if idle_seconds is not None:
                 attempt_params['stream_timing'] = stream_metrics
+            if deadline is not None and deadline - time.monotonic() < 1:
+                # Admission above may have waited; a request that would start this late is not sent.
+                raise TimeoutError("llm_call_deadline")
             resp = None
             started = time.monotonic()
             status_code: int | None = None
@@ -4844,7 +4921,7 @@ def _call_llm_with_tools(
                     if payload.get("stream"):
                         with closing(content_lines(resp, idle_seconds=idle_seconds,
                                                    tool_idle_seconds=tool_idle_seconds,
-                                                   started=started, metrics=stream_metrics)) as lines:
+                                                   started=started, metrics=stream_metrics, deadline=deadline)) as lines:
                             parsed_response = _parse_stream_tool_response(
                                 lines, strip_think=settings.llm_reasoning_split,
                             )
@@ -6041,6 +6118,9 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 original_input=submission_input(version, user_message, conn=conn, run_id=run_id), run_id=run_id)
             if result.get('status') != 'cancelled':
                 _validate_general_authoring_result_contract(version, result)
+            # Arranged before the cancel check below, so a stop during the model call still wins.
+            author_json = (_author_result_json(version, result, run_id=run_id)
+                           if _runtime_result_terminal_status(result) == 'success' else None)
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             ended_at = utc_now_iso()
 
@@ -6094,6 +6174,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             ]
             if structured_result_active:
                 _term_params.append(dumps_json(result.get("output_object")))
+            _term_params.append(author_json if final_status == "success" else None)
             _term_params.append(run_id)
             won = fetch_one(
                 conn,
@@ -6102,7 +6183,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                        error_text = %s, error_stage = %s,
                        agent_trace_json = %s, output_artifacts_json = %s,
                        sandbox_session_id = %s, warnings_json = %s,
-                       workflow_trace_json = %s, trace_json = %s, trace_version = %s{_ecl_set}
+                       workflow_trace_json = %s, trace_json = %s, trace_version = %s{_ecl_set},
+                       author_result_json = %s
                    WHERE run_id = %s AND status = 'running'
                    RETURNING run_id""",
                 tuple(_term_params),

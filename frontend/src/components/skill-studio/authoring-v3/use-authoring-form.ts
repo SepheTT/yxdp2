@@ -23,6 +23,15 @@ function same(a: AuthoringFormInput, b: AuthoringFormInput) {
   return JSON.stringify(ordered(normalized(a))) === JSON.stringify(ordered(normalized(b)));
 }
 function isAbility(form: AuthoringFormInput): form is AbilityAuthoringFormInput { return form.mode !== "workflow"; }
+
+/** A first workflow form opened from an ability form starts from the words the author already wrote there. */
+function workflowFrom(previous: AuthoringFormInput) {
+  const text = isAbility(previous)
+    ? [previous.purpose, previous.input, previous.checks, previous.steps, previous.output, previous.basis, previous.notes]
+      .map(part => (part || '').trim()).filter(Boolean).join('\n\n')
+    : '';
+  return text ? { ...emptyWorkflowForm(), purpose: text } : emptyWorkflowForm();
+}
 export function formError(error: unknown) {
   if (error instanceof ApiRequestError) {
     if (error.status === 404) return "无法读取填写内容或当前服务尚未提供填写页接口，请确认链接和服务版本。原文仍保留在本页。";
@@ -126,6 +135,8 @@ function pendingAssetDeletes(error: unknown): PendingAssetDelete[] {
     && typeof f.path === "string" && typeof f.sha256 === "string") : [];
 }
 
+export const WORKFLOW_CARRY_KEY = "authoring:workflow-description";
+
 export function useAuthoringForm() {
   const [form, setForm] = useState<AuthoringFormInput>({ ...emptyForm });
   const [draft, setDraft] = useState<AuthoringFormDraft | null>(null);
@@ -188,7 +199,10 @@ export function useAuthoringForm() {
     if (params.get('skill_id') && params.get('version_id')) void load('version');
     else if (params.get('draft_id')) void load(params.get('draft_id')!);
     else if (params.get('mode') === 'workflow') {
-      const initial = emptyWorkflowForm();
+      // Words the author already wrote on the ability form come along as the workflow's purpose.
+      let carried = '';
+      try { carried = window.sessionStorage.getItem(WORKFLOW_CARRY_KEY) || ''; window.sessionStorage.removeItem(WORKFLOW_CARRY_KEY); } catch { /* unavailable storage carries nothing */ }
+      const initial = carried.trim() ? { ...emptyWorkflowForm(), purpose: carried } : emptyWorkflowForm();
       current.current = initial; setForm(initial);
     }
   }, [load]);
@@ -274,7 +288,7 @@ export function useAuthoringForm() {
       const next = await saveSnapshot(previous);
       if (sourceEpoch !== epoch.current) return;
       slots.current[previous.mode === 'workflow' ? 'workflow' : 'ability'] = { form: previous, saved: next, requestId: requestId.current };
-      const slot = slots.current[mode] || { form: mode === 'workflow' ? emptyWorkflowForm() : { ...emptyForm }, saved: null };
+      const slot = slots.current[mode] || { form: mode === 'workflow' ? workflowFrom(previous) : { ...emptyForm }, saved: null };
       saved.current = slot.saved; requestId.current = slot.requestId; current.current = slot.form; epoch.current += 1;
       setForm(slot.form); setDraft(slot.saved);
       const generation = slot.saved?.generation?.source_revision === slot.saved?.revision ? slot.saved?.generation : null;
