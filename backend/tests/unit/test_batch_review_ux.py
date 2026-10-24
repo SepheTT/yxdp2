@@ -31,23 +31,39 @@ class BatchReviewUXTests(TestCase):
                     from urllib.parse import unquote
                     self.assertRegex(unquote(disposition),r'表格审核结果-\d{8}-\d{4}\.xlsx')
 
-    def test_duplicate_identifier_hints_are_bounded_to_nonempty_values(self):
+    def grouping_hint(self, text):
         with TemporaryDirectory() as tmp:
             path = Path(tmp)/'synthetic.csv'
-            path.write_text('处方号,另一编号,价格,规格\nSYN-001,x,1,20mg\nSYN-002,y,1,20mg\nSYN-002,y,1,20mg\n,,1,20mg\n,,1,20mg\n')
+            path.write_text(text)
             view = inspect_table(path, generic=True)
             self.assertEqual(view['mapping']['group_key_field'], None)
-            self.assertEqual(list(view['duplicate_values']), ['A','B'])
-            self.assertEqual(view['duplicate_values']['A'], [dict(value='SYN-002',rows=[3,4])])
-            self.assertEqual(inspect_table(path, generic=False)['duplicate_values'], view['duplicate_values'])
+            self.assertEqual(inspect_table(path, generic=False)['group_suggestion'], view['group_suggestion'])
+            return view['group_suggestion']
 
-    def test_duplicate_hint_uses_merged_identifier_and_ignores_formula(self):
+    def test_grouping_hint_needs_continuation_or_consecutive_runs(self):
+        # Continuation rows outrank a column whose values merely run together, and an
+        # identifier outranks a running count (序号) that partitions the rows the same way.
+        self.assertEqual(self.grouping_hint('序号,处方号,医生工号,药品\n1,SYN-001,D1,a\n,,D1,b\n2,SYN-002,D1,c\n,,D1,d\n,,D1,e\n'),
+                         dict(column='B', value='SYN-002', rows=[4, 5, 6], continuation=True))
+        # An operator number repeating across objects is no grouping, wherever it stands.
+        self.assertIsNone(self.grouping_hint('处方号,医生工号,药品\nSYN-001,D1,a\nSYN-002,D2,b\nSYN-003,D1,c\n'))
+        self.assertEqual(self.grouping_hint('处方号,医生工号,药品\nSYN-001,D1,a\nSYN-001,D1,b\nSYN-002,D2,c\nSYN-003,D1,d\n'),
+                         dict(column='A', value='SYN-001', rows=[2, 3], continuation=False))
+        # A value recurring apart, or a blank row before any value, is no grouping either.
+        self.assertIsNone(self.grouping_hint('处方号,药品\nSYN-001,a\nSYN-002,b\nSYN-001,c\n'))
+        self.assertIsNone(self.grouping_hint('处方号,药品\n,a\nSYN-001,b\n,c\n'))
+
+    def test_grouping_hint_reads_merged_identifiers_and_never_formulas(self):
         with TemporaryDirectory() as tmp:
             path=Path(tmp)/'synthetic.xlsx'; book=Workbook(); sheet=book.active
-            for row in [('订单ID','项目'),('SYN-001','a'),(None,'b'),('=1+1','c'),('=1+1','d')]: sheet.append(row)
+            for row in [('订单ID','项目'),('SYN-001','a'),(None,'b'),('SYN-002','c')]: sheet.append(row)
             sheet.merge_cells('A2:A3'); book.save(path); book.close()
-            view=inspect_table(path,generic=True)
-            self.assertEqual(view['duplicate_values']['A'],[dict(value='SYN-001',rows=[2,3])])
+            self.assertEqual(inspect_table(path,generic=True)['group_suggestion'],
+                             dict(column='A', value='SYN-001', rows=[2, 3], continuation=False))
+            formula=Path(tmp)/'formula.xlsx'; book=Workbook(); sheet=book.active
+            for row in [('订单ID','项目'),('SYN-001','a'),('=1+1','b'),('=1+1','c')]: sheet.append(row)
+            book.save(formula); book.close()
+            self.assertIsNone(inspect_table(formula,generic=True)['group_suggestion'])
 
     def test_new_batch_name_and_description_inherit_single_skill(self):
         row=dict(authoring_meta_json=json.dumps(dict(schema_version='general_authoring_apply_v1',table_batch_intent=dict(draft_id='draft'))),

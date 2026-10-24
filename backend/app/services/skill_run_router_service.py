@@ -947,7 +947,8 @@ def get_skill_run_detail(
     from app.services.patient_record_run_access import bound_run_version_status
     version_status = bound_run_version_status(conn, run_id)
     if version_status:
-        normalized['analysis_result']['record_version_status'] = version_status
+        # A live label beside the result, never part of it: a result view lists the result's fields.
+        normalized['record_version_status'] = version_status
     return normalized
 
 

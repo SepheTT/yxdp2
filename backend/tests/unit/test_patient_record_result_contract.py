@@ -254,6 +254,20 @@ class PatientRecordResultContracts(unittest.TestCase):
         issue = self.validate()['output_object']['issues'][0]
         self.assertEqual([m['text'] for m in issue['unreferenced_mentions']], ['氢化可的松'])
 
+    def test_a_dose_followed_by_a_route_or_frequency_is_still_a_dose(self):
+        # Spaces are removed before reading quantities; '8mg iv' must not become an unreadable '8mgiv'.
+        self.set_fact_text('地塞米松 8mg iv；奥美拉唑 20mg bid；阿司匹林1片qd。', {'name': '地塞米松'})
+        self.report['issues'][0]['problem'] = '地塞米松8mg静推，奥美拉唑 20mg bid，阿司匹林1片'
+        issue = self.validate()['output_object']['issues'][0]
+        self.assertEqual((issue['prose_check'], issue['unreferenced_mentions']), ('matched', []))
+        self.assertTrue({'8mg', '20mg', '1片'} <= {m['normalised'] for m in issue['prose_mentions']})
+        self.report['issues'][0]['problem'] = '地塞米松 10mg iv'
+        issue = self.validate()['output_object']['issues'][0]
+        self.assertEqual([m['text'] for m in issue['unreferenced_mentions']], ['10mg'])
+        # Without a space a Latin unit still may not run on into a longer word.
+        self.report['issues'][0]['problem'] = '观察2hours'
+        self.assertEqual(self.validate()['output_object']['issues'][0]['prose_mentions'], [])
+
     def test_structural_errors_still_block(self):
         for prose in ('{fact:missing}', '{fact:f1', '{fact: f1}', '{basis:}', '{basis:missing}', '{unknown:f1}'):
             draft=copy.deepcopy(self.report); draft['issues'][0]['problem']=prose

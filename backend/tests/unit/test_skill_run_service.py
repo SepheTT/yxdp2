@@ -236,6 +236,18 @@ class TestRunConfigV2(unittest.TestCase):
         self.assertEqual(result["package_import_status"], "ready")
         self.assertEqual(result["package_pack_format"], "skill_md")
         self.assertTrue(result["can_run"])
+        self.assertFalse(result["table_object_skill"])
+
+        # A skill authored to review one table object says so to its run page.
+        version["authoring_meta_json"] = '{"table_batch_intent":{"draft_id":"d_table"}}'
+        with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
+            "app.services.skill_run_service.fetch_one",
+            side_effect=[skill, version, package],
+        ):
+            result = get_run_config_v2(conn, "sk-general", user_id=_TEST_USER_ID, is_admin=False)
+        assert result is not None
+        self.assertTrue(result["table_object_skill"])
+        self.assertEqual(result["preferred_entry_shell"], "chat", "the chat route itself is unchanged")
 
 
 class TestStreamSkillRun(unittest.TestCase):

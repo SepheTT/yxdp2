@@ -342,7 +342,20 @@ _UNIT_PATTERN = '|'.join(re.escape(u) for u in sorted(_UNIT_MAP, key=len, revers
 _UNIT_RE = re.compile(_UNIT_PATTERN)
 _NUMBER = r'[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+|[×x*]10\^[+-]?[0-9]+)?'
 _QUANTITY = re.compile(r'(?<![0-9.])' + _NUMBER + r'/?(?:' + _UNIT_PATTERN + r')'
-    + r'(?:/(?:' + _UNIT_PATTERN + r'))*(?![a-z0-9/])')
+    + r'(?:/(?:' + _UNIT_PATTERN + r'))*')
+_RUN_ON = re.compile(r'[a-z0-9/]')
+
+
+def _runs_on(normal, positions, end):
+    """A Latin unit must not run on into a longer word or number ('2hours' is not 2h).
+
+    Quantities are read with spaces removed ('8 mg' is 8mg), so the run-on is judged
+    on the original text: a space there ('8mg iv', '20mg bid') still ends the unit,
+    and a Chinese unit ('1片qd') never runs on.
+    """
+    return (end < len(normal) and _RUN_ON.match(normal, end) is not None
+            and normal[end-1].isascii() and normal[end-1].isalnum()
+            and positions[end] - positions[end-1] <= 1)
 _DATE = re.compile(r'(?<![0-9])(?:[0-9]{4}\s*年\s*[0-9]{1,2}\s*月\s*[0-9]{1,2}\s*日'
     r'|[0-9]{4}\s*[-/.]\s*[0-9]{1,2}\s*[-/.]\s*[0-9]{1,2}(?![0-9])'
     r'|[0-9]{1,2}\s*月\s*[0-9]{1,2}\s*日)')
@@ -425,6 +438,8 @@ def _mentions(text, matcher, names, *, placeholders=False):
     for kind, pattern in (('date', _DATE), ('time', _TIME), ('quantity', _QUANTITY), ('grade', _GRADE)):
         scanned, offsets = (normal, positions) if kind == 'quantity' else (spaced, spaced_positions)
         for match in pattern.finditer(scanned):
+            if kind == 'quantity' and _runs_on(scanned, offsets, match.end()):
+                continue
             start, end = offsets[match.start()], offsets[match.end()-1]+1
             if any(start < b and end > a for a, b, _, _ in spans):
                 continue

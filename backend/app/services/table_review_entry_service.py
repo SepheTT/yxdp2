@@ -2,7 +2,6 @@
 import csv
 import json
 import re
-from collections import defaultdict
 from itertools import islice
 from pathlib import Path
 from openpyxl import load_workbook
@@ -134,21 +133,46 @@ def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None)
             mapping[key]=get_column_letter(c)
         # Vertical merges distinguish the hospital's two-level header from a title.
         recommended_headers = header_rows
-        duplicate_values = {}
+        # Repeats alone do not make rows one object: an operator's number repeats across
+        # unrelated objects. A grouping is offered only when an identifier column says so,
+        # by blank rows continuing the row above or, failing that, by every value standing
+        # in one consecutive run. Continuation ranks first, then an identifier over a
+        # running count (1, 2, 3...), then the finest grouping.
+        data_rows = [r for r in range(max(recommended_headers)+1, height+1)
+                     if any(value(r, c) for c in range(1, width+1))]
+        def runs(c):
+            found, seen, continued = [], set(), False
+            for row in data_rows:
+                text = value(row, c)
+                if original(row, c)['formula']:
+                    return None
+                if found and text in ('', found[-1][0]):
+                    found[-1][1].append(row)
+                    continued = continued or not text
+                elif not text or text in seen:
+                    return None
+                else:
+                    seen.add(text)
+                    found.append((text, [row]))
+            return found, continued
+        group_suggestion, best = None, None
         for c, label in enumerate(values, 1):
-            if not re.search(r'(号|编号|ID|id)$', label):
+            if not re.search(r'(号|编号|ID|id)$', label) or not (column := runs(c)):
                 continue
-            occurrences = defaultdict(list)
-            for data_row in range(max(recommended_headers)+1, height+1):
-                text = value(data_row, c)
-                if text and not text.startswith('='):
-                    occurrences[text].append(data_row)
-            repeated = [dict(value=text, rows=rows) for text, rows in occurrences.items() if len(rows)>1]
-            if repeated:
-                duplicate_values[get_column_letter(c)] = repeated
+            found, continued = column
+            example = max(found, key=lambda run: len(run[1]), default=None)
+            if not example or len(example[1]) < 2:
+                continue
+            counter = all(v.isascii() and v.isdigit() for v, _ in found) and [int(v) for v, _ in found] == list(
+                range(int(found[0][0]), int(found[0][0]) + len(found)))
+            rank = (continued, not counter, len(found))
+            if best is None or rank > best:
+                best = rank
+                group_suggestion = dict(column=get_column_letter(c), value=example[0], rows=example[1],
+                                        continuation=continued)
         return {'sheets': sheets, 'columns': [{'column': get_column_letter(c), 'label': v}
                 for c, v in enumerate(values, 1)], 'fields': fields,
-            'duplicate_values': duplicate_values,
+            'group_suggestion': group_suggestion,
             'mapping': {'sheet': sheet, 'header_rows': recommended_headers,
                 'data_start_row': max(recommended_headers)+1, 'column_mapping': mapping, 'mapping_version': 'user-table-coordinates/v1', 'group_key_field': None}}
     finally:

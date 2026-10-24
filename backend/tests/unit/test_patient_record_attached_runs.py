@@ -89,7 +89,8 @@ class AttachedRunReadsPG(unittest.TestCase):
             for path in self.paths(self.run_id)[5:]:
                 self.assertEqual(client.get('/api/v1' + path).status_code, 404)  # forged source stays absent
             detail = client.get(f'/api/v1/skill-runs/{self.run_id}').json()['data']
-            self.assertEqual(detail['analysis_result']['record_version_status'], 'voided')
+            self.assertEqual(detail['record_version_status'], 'voided')
+            self.assertNotIn('record_version_status', detail['analysis_result'])
             for query in ('', f'?version_id={self.vid}'):
                 listing = client.get(f'/api/v1/patient-records/encounters/{self.eid}/runs' + query).json()['data']
                 self.assertEqual(listing['total'], 2)

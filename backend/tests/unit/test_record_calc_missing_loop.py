@@ -73,6 +73,21 @@ class CalculationGapTests(unittest.TestCase):
         self.assert_gap(self.calculate('divide', [1, 0], ['g', 'g'], 'g/g'),
                         'float division by zero', '核对原文')
 
+    def test_a_written_frequency_states_its_daily_count(self):
+        for text, count in (('合成医嘱 20mg bid 口服', 2), ('20mg B.I.D.', 2), ('20mg q.d.', 1), ('20mg Q8H', 3),
+                            ('20mg q12h', 2), ('20mg q6h', 4), ('20mg q24h', 1), ('20mg qn', 1), ('20mg TID。', 3),
+                            ('20mg每日两次口服', 2), ('20mg 每日2次', 2), ('20mg一日3次', 3), ('20mg 2次/天', 2)):
+            with self.subTest(text=text):
+                result = self.calculate('multiply', ['20', count], ['mg', '次/日'], 'mg*次/日', text=text)
+                self.assertEqual((result['status'], result['result']), ('computed', 20 * count))
+        # The count must be the one the frequency states, and only a daily count is granted.
+        for text, values, units in (('20mg bid', ['20', 3], ['mg', '次/日']), ('20mg qod', ['20', '0.5'], ['mg', '次/日']),
+                                    ('20mg bid', ['20', 2], ['mg', '次']), ('20mg morbid', ['20', 2], ['mg', '次/日']),
+                                    ('20mg 12次/日', ['20', 2], ['mg', '次/日'])):
+            with self.subTest(text=text, values=values, units=units):
+                self.assert_gap(self.calculate('multiply', values, units, '*'.join(units), text=text),
+                                'input_value_or_unit_not_in_original', '修正数值、单位或范围')
+
     def test_successful_arithmetic_is_unchanged(self):
         result = self.calculate('convert_mass', [1], ['g'], 'mg')
         self.assertEqual(result['status'], 'computed')

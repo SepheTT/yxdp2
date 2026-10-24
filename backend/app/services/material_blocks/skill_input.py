@@ -4,6 +4,8 @@ No model calls, topic planning or professional decisions live here. Returned
 packets remain candidates until input_sent observes the actual model request.
 """
 from copy import deepcopy
+from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -171,6 +173,52 @@ def looked_for(label, searched):
     """Some search of this run was for what the label names."""
     terms = label_terms(label)
     return any(word in label or any(term in word for term in terms) for word in searched)
+
+
+# The unit of a daily count that a written dosing frequency states ('bid' states 2 次/日).
+DAILY_COUNT_UNIT = '次/日'
+
+
+@lru_cache(maxsize=1)
+def _frequency_vocabulary():
+    from app.services.terminology_vocabulary import load_seed, match_key
+    snapshot = load_seed()
+    return snapshot, frozenset(match_key(a['text']) for a in snapshot.payload['aliases'] if a['dimension'] == 'frequency')
+
+
+@lru_cache(maxsize=4096)
+def _doses_per_day(span):
+    from app.services.terminology_vocabulary import match_term, project_per_day
+    projection = project_per_day(match_term(span, 'frequency', _frequency_vocabulary()[0]))
+    return Decimal(projection['doses_per_day']) if projection['status'] == 'computed' else None
+
+
+def written_doses_per_day(text):
+    """Daily counts that dosing-frequency spellings in the text state: '20mg bid' -> {2}.
+
+    Each span is read whole by the platform frequency vocabulary, the way a table
+    cell is, and must not sit inside a longer Latin word or number. Cross-day
+    frequencies (qod) state no daily count; no number is ever inferred otherwise.
+    """
+    from app.services.terminology_vocabulary import match_key
+    spellings = _frequency_vocabulary()[1]
+    # 'b.i.d.' and 'q.d.' are the same spellings as 'bid' and 'qd'.
+    key = re.sub(r'(?<![a-z0-9.])((?:[a-z]\.)+[a-z]?)(?![a-z0-9])', lambda m: m[1].replace('.', ''), match_key(text))
+    def word(i):
+        return 0 <= i < len(key) and key[i].isascii() and key[i].isalnum()
+    counts = set()
+    for start in range(len(key)):
+        if key[start].isspace() or (word(start) and (word(start - 1) or key[start-1:start] == '.')):
+            continue
+        # Spellings and grammar forms ('q8h', '每日2次') are all far shorter than 12.
+        for end in range(start + 1, min(len(key), start + 12) + 1):
+            span = key[start:end]
+            if word(end - 1) and word(end):
+                continue
+            # Only a listed spelling, or a grammar form (which always carries a number), can match.
+            if (span in spellings or any(c.isdigit() for c in span)) and (count := _doses_per_day(span)) is not None:
+                counts.add(count)
+    return counts
 
 
 class RecordSkillInput:
@@ -698,13 +746,14 @@ class RecordSkillInput:
              ['entry_id', 'sections'], self.reference),
             ('calculate_record_values', '只做显式单位换算/乘除/时刻差/日期差；每个输入必须含已交付原文范围、字面值和单位。'
              'hours_between 要求原文写有时刻，输出单位 h；days_between 计算日期差（不含首日），输出单位 天，原文只有日期时用它。'
+             '原文写给药频次（如 bid、q8h、每日两次）时，它表示的每日次数可作输入，单位写 次/日（如 20 mg 乘 2 次/日，输出单位 mg*次/日）。'
              '返回公式、来源或缺口，不判断合理性。',
              dict(operation=dict(type='string', enum=['convert_mass', 'multiply', 'divide', 'hours_between', 'days_between']),
                   inputs=dict(type='array', minItems=1, maxItems=2, items=dict(type='object', additionalProperties=False,
                       properties=dict(source_ref=dict(type='string'), subrange=dict(type='object', additionalProperties=False,
                           properties=dict(start=dict(type='integer'), end=dict(type='integer')), required=['start','end']),
                           value=dict(type=['string','number'], description='原文字面值，不改写格式、不补时刻；日期写 YYYY-MM-DD 或 YYYY-MM-DD HH:MM。'),
-                          unit=dict(type='string', description='数值写原文单位；hours_between/days_between 的日期或时刻固定写 datetime。')),
+                          unit=dict(type='string', description='数值写原文单位；原文给药频次表示的每日次数写 次/日；hours_between/days_between 的日期或时刻固定写 datetime。')),
                       required=['source_ref','subrange','value','unit'])),
                   output_unit=dict(type='string')), ['operation','inputs','output_unit'], self.calculate),
         ]
@@ -848,6 +897,11 @@ class RecordSkillInput:
             present = (_literal_field(raw, text) and (not unit or unit == 'datetime' or _literal_field(unit, text)))
             if unit and unit != 'datetime':
                 present |= _literal_field(raw + unit, text) or _literal_field(raw + ' ' + unit, text)
+            if unit == DAILY_COUNT_UNIT and not present:
+                try:
+                    present = Decimal(raw) in written_doses_per_day(text)
+                except (InvalidOperation, TypeError):
+                    pass
             if not present:
                 gaps.append('input_value_or_unit_not_in_original'); continue
             refs.append(ref)

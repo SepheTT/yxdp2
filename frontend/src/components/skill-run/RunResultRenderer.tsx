@@ -47,6 +47,10 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
   ].filter(Boolean)));
   const statusMeta = getSkillRunStatusMeta(detail.status);
   const hasOutput = output !== undefined && output !== null && output !== "";
+  // A general run carries empty output/artifact/warning slots from the start; those are no result yet.
+  const hasAnalysis = Object.values(analysis).some(value => value !== undefined && value !== null && value !== ""
+    && !(Array.isArray(value) && value.length === 0)
+    && !(typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0));
   const runnerReport = (analysis.output_object as {schema_version?: string; kind?: string} | undefined)?.schema_version === 'check_runner/v1'
     && (analysis.output_object as {kind?: string}).kind === 'object' ? analysis.output_object as CheckRunnerReportValue : null;
   const documentSections = (analysis.output_object as {kind?: string} | undefined)?.kind === "document_sections/v1" ? analysis.output_object : null;
@@ -67,7 +71,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
             <StructuredResultPreview value={output} label="结构化结果" />
           )}
         </section>
-      ) : detail.analysis_result ? (
+      ) : hasAnalysis ? (
         <section className="space-y-3">
           <h2 className="text-base font-semibold text-primary">分析结果</h2>
           <StructuredResultPreview value={detail.analysis_result} label="分析结果" />
@@ -93,7 +97,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
 
   return (
     <div className="space-y-6 rounded-[12px] border border-faint bg-surface px-5 py-5" data-testid="run-result-renderer">
-      {analysis.record_version_status === "voided" ? <Alert><AlertDescription>引用的病历版本已作废</AlertDescription></Alert> : null}
+      {detail.record_version_status === "voided" ? <Alert><AlertDescription>引用的病历版本已作废</AlertDescription></Alert> : null}
       {detail.error ? (
         <Alert variant="destructive">
           <AlertDescription>
@@ -104,7 +108,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
       <WorkflowCardRunResults snapshot={detail.skill_version_snapshot?.workflow_cards_display_snapshot}
         trace={detail.workflow_trace} status={String(detail.status)} runId={detail.run_id} grounding={detail.knowledge_grounding} purpose={runPurpose} />
 
-      {!hasOutput && !detail.analysis_result && !detail.error ? (
+      {!hasOutput && !hasAnalysis && !detail.error ? (
         <div className="rounded-[10px] border border-dashed border-faint px-4 py-10 text-center">
           <Badge variant={statusMeta.badge}>{statusMeta.label}</Badge>
           <p className="mt-3 text-sm text-muted-foreground">运行结果将在完成后显示在这里。</p>
