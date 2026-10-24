@@ -10,6 +10,12 @@ from app.services import general_workflow_v2_executors as executors
 
 class EncounterRuntimeLimits(unittest.TestCase):
     def test_limits_are_saved_and_committed_before_child_execution(self):
+        self.exercise()
+
+    def test_inherited_limits_keep_bound_record_text_sizing(self):
+        self.exercise(record_chars=176165)
+
+    def exercise(self, record_chars=None):
         for limit_owner in ('skill_runtime_limits', 'user_table_limits'):
             with self.subTest(limit_owner=limit_owner):
                 conn = MagicMock()
@@ -23,10 +29,20 @@ class EncounterRuntimeLimits(unittest.TestCase):
                     conn_factory=lambda: conn, evidence_version={},
                 )
                 conn.__enter__.return_value = conn
-                setattr(ctx, limit_owner, {'call': {'max_llm_calls': 7, 'max_tool_calls': 11}})
+                inherited = {'max_llm_calls': 7, 'max_tool_calls': 11}
+                if record_chars is not None:
+                    from app.services.runtime_limits import derive_budget
+                    inherited.update(derive_budget(dict(S=60000,O=16384,capacity_source='fixture'),
+                        route='record', checks=[]))
+                setattr(ctx, limit_owner, {'call': inherited})
                 version = {'skill_version_id': 'v', 'input_schema_json': json.dumps({'fields': [
                     {'key': 'record', 'type': 'encounter', 'required': True}]})}
                 saved_snapshot = {'skill_version_id': 'v', 'preserved': {'exact': True}}
+                if record_chars is not None:
+                    saved_snapshot['_runtime_limits'] = dict(record_text_chars=record_chars,
+                        record_text_parse_run_id='bound-parse', record_text_version_id='bound-version',
+                        record_text_chars_source='document_content_units.full_text',
+                        record_text_chars_unavailable_reason=None)
                 def execute_child(_conn, run_id):
                     conn.commit.assert_called_once()
                     sql, params = conn.execute.call_args.args
@@ -36,6 +52,12 @@ class EncounterRuntimeLimits(unittest.TestCase):
                     self.assertEqual(snapshot['preserved'], {'exact': True})
                     self.assertEqual(snapshot['_runtime_limits']['max_llm_calls'], 7)
                     self.assertEqual(snapshot['_runtime_limits']['max_tool_calls'], 11)
+                    if record_chars is not None:
+                        budget = snapshot['_runtime_limits']
+                        self.assertEqual(budget['C'], 704660)
+                        self.assertEqual(budget['record_text_parse_run_id'], 'bound-parse')
+                        for key in ('S','O','T','item_seconds','calls_per_check'):
+                            self.assertEqual(budget[key], inherited[key])
                     from datetime import datetime, timezone
                     remaining = (datetime.fromisoformat(snapshot['_runtime_limits']['parent_deadline_at']) - datetime.now(timezone.utc)).total_seconds()
                     self.assertGreater(remaining, 0)

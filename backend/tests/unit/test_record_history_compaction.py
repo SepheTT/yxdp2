@@ -15,6 +15,7 @@ from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.patient_record_output_budget import encoded
 from app.services.tool_loop_budget import request_growth
 from app.services import patient_record_result_contract as gate
+from app.services.patient_record_run_context import receipt_context as resolve_receipt_context
 from tests.unit import test_record_skill_input as record_fixtures
 from tests.unit.test_patient_record_result_contract import fixture
 
@@ -391,6 +392,39 @@ class RecordHistoryCompactionTests(unittest.TestCase):
         reader.compact_history(messages, [], {}, force=True)
         self.assertEqual(messages, once)
         self.assertEqual(reader.delivery.ranges, ranges)
+
+    def test_six_report_refs_survive_compaction_and_invalid_receipt_ids_still_reject(self):
+        reader = self.make()
+        text = '已交付的病历原文。' * 1000
+        self.source.update(excerpt=text, end=len(text), unit_length=len(text), content_hash=hashlib.sha256(text.encode()).hexdigest())
+        self.sources = {f'record-{n}':dict(self.source, source_ref=f'record-{n}', unit_id=f'unit-{n}') for n in range(6)}
+        _, message = self.sent_tool(reader, 'patient_record_read_original', {'page_no':1})
+        messages = [message]
+        reader.input_sent(messages)
+        draft = dict(encounter_ref={k:self.context[k] for k in ('encounter_id','version_id')},
+            facts=[dict(fact_id=f'f{n}', dimension='other', record_refs=[dict(source_ref=f'record-{n}')]) for n in range(6)],
+            issues=[], ledger=[], notes=[], gaps=[])
+        # Exercise the real receipt ownership query (the DB transport alone is fake).
+        def lookup(conn, sql, params):
+            self.assertEqual(params[1], 'run')
+            return dict(qa_run_id=self.context['qa_run_id']) if params[0] in self.sources else None
+        with patch.object(gate.contexts, 'receipt_context', side_effect=resolve_receipt_context), \
+                patch.object(gate.contexts, 'fetch_one', side_effect=lookup):
+            before = gate.validate_report(None, 'run', copy.deepcopy(draft), self.registry, model_delivery=reader.delivery)
+            self.assertEqual(len(before['output_object']['facts']), 6, before['audit'])
+            self.pressure(reader, messages)
+            reader.compact_history(messages, [], {})
+            self.assertEqual([r['source_ref'] for r in json.loads(message['content'])['refs']], list(self.sources))
+            reader.input_sent(messages)
+            after = gate.validate_report(None, 'run', copy.deepcopy(draft), self.registry, model_delivery=reader.delivery)
+            self.assertEqual(after, before)
+            for fact in draft['facts']:
+                fact['record_refs'][0]['source_ref'] += '-not-a-receipt'
+            rejected = gate.validate_report(None, 'run', draft, self.registry, model_delivery=reader.delivery)
+            self.assertFalse(rejected['output_object']['facts'])
+            reasons = [r['reason'] for r in rejected['audit']['rejections']]
+            self.assertEqual(reasons.count('PATIENT_RECORD_SOURCE_INVALID'), 6)
+            self.assertEqual(reasons.count('record_evidence_missing'), 6)
 
     def test_report_and_supplement_prompts_allow_targeted_reread(self):
         self.assertIn(ORIGINAL_REREAD_INSTRUCTION, FAST_INSTRUCTION)

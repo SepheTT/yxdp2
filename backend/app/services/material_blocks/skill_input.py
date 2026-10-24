@@ -1126,6 +1126,40 @@ class RecordSkillInput:
             and bool(objects) and all(c['delivery_status'] == 'delivered' for c in objects)
             and not any(g['code'] == 'projection_partial' for g in material['gaps']))
 
+    def _manual_finding_facts(self):
+        """Revalidate saved literal quotes; never promote labels/notes to judgements."""
+        from app.services.patient_record_result_contract import _record_ref
+        facts = []
+        labels = {}
+        for finding in self.findings.values():
+            ref, quote = finding.get('source_ref'), finding.get('quote')
+            if not ref or not quote:
+                continue
+            source, _ = _record_ref(self.conn, self.run_id, dict(source_ref=ref), model_delivery=self.delivery)
+            if source is None:
+                continue
+            position = source['excerpt'].find(quote)
+            while position >= 0:
+                start = source['start'] + position
+                if self.delivery.allows(ref, start, start + len(quote)):
+                    fact_id = f'saved_finding_{len(facts)+1}'
+                    labels[fact_id] = finding['label']
+                    facts.append(dict(fact_id=fact_id, dimension='other',
+                        record_refs=[dict(source_ref=ref, subrange=dict(start=start, end=start+len(quote)))]))
+                    break
+                position = source['excerpt'].find(quote, position+1)
+        if not facts:
+            return []
+        draft = dict(encounter_ref={k:self.context[k] for k in ('encounter_id','version_id')},
+            facts=facts, issues=[], gaps=[], ledger=[], notes=[])
+        safe = validate_report(self.conn, self.run_id, draft, self.registry,
+            medication_deliveries=self.delivery.medications, model_delivery=self.delivery)
+        if safe['status'] != 'success':
+            return []
+        return [{**fact, 'review_status':'needs_manual', 'finding_label':labels[fact['fact_id']]}
+                for fact in safe['output_object']['facts']
+                if fact['record_evidence_status'] == 'verified']
+
     def finish(self, raw, *, bounded=False, failure_reason=None, stop_reason=None):
         raw_text = raw if isinstance(raw, str) else encoded(raw)
         if hashlib.sha256(raw_text.encode()).hexdigest() != self.last_output_hash and not failure_reason:
@@ -1155,6 +1189,13 @@ class RecordSkillInput:
             report['facts'], report['issues'], report['summary_notes'] = [], [], []
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], detail=detail))
             report['report_degradation'] = dict(reason=failure_reason or 'report_format_invalid', detail=detail)
+        if degraded and self.findings_enabled:
+            with material_connection_scope(self.conn, self.cancelled):
+                report['facts'] = self._manual_finding_facts()
+            checked['audit']['preserved_manual_findings'] = len(report['facts'])
+            if report['facts']:
+                report['record_evidence_status'] = 'verified'
+                checked['audit'].update(facts=deepcopy(report['facts']), record_evidence_status='verified')
         report['record_reading_contract'] = config(self.version).get('record_reading_contract', CONTRACT)
         rows = {r['entry_id']:r for r in report['ledger']}
         for key, entry in self.delivery.expected.items():

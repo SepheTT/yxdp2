@@ -618,7 +618,11 @@ def render_report(report):
     for fact in report['facts']:
         if fact['record_evidence_status'] != 'verified':
             continue
-        lines.append(fact['assertion'])
+        if fact.get('review_status') == 'needs_manual':
+            lines.append('【需人工】已保存原文线索（模型记录标签：' + fact['finding_label']
+                + '；仅核验原文，不形成临床结论）：' + fact['assertion'])
+        else:
+            lines.append(fact['assertion'])
         for ref in fact['record_refs']:
             locator = ref.get('location')
             label = ('补充病人资料 ' + ref['document_name'] + ' ' + json.dumps(locator,ensure_ascii=False)) if locator else location_text(ref)
@@ -981,8 +985,9 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
               'record_evidence_status': 'blocked', 'basis_status': 'not_found',
               'clinical_review_status': CLINICAL_STATUS, 'unreferenced_issue_count': 0,
               'ledger': [], 'ledger_status': 'not_applicable', 'ledger_missing_entries': []}
-    def reject(path, reason):
-        audit['rejections'].append({'path': path, 'reason': reason})
+    def reject(path, reason, source_ref=None):
+        audit['rejections'].append({'path': path, 'reason': reason,
+            **({'source_ref': source_ref} if isinstance(source_ref, str) else {})})
     try:
         context, _, _ = contexts.start_run_context(conn, run_id, lock=True)
         report['encounter_ref'] = {k: context[k] for k in ('encounter_id', 'version_id')}
@@ -1085,8 +1090,11 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 if ref and model_delivery is not None and not model_delivery.allows(
                         ref['source_ref'], ref['start'], ref['end']):
                     ref, reason = None, 'ref_not_delivered_to_model'
-                if reason: errors.append(reason)
+                if reason:
+                    errors.append(reason)
+                    reject(path, reason, claim.get('source_ref') if isinstance(claim, dict) else None)
                 else: refs.append(ref)
+            ref_error_count = len(errors)
             if calculation:
                 # Compare resolved delivered ranges, after the unchanged receipt,
                 # identity, literal and actual-send gates. Never repair bad refs.
@@ -1105,7 +1113,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             supplied = {k: fact[k] for k in ('assertion', 'raw_fields') if k in fact}
             if supplied and refs and not model_text_valid:
                 audit['warnings'].append('patient_record_model_text_unverified')
-            for reason in errors: reject(path, reason)
+            for reason in errors[ref_error_count:]: reject(path, reason)
             if errors and getattr(model_delivery, 'skill_defined_scope', False):
                 report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
                     detail=f'事实 {fact["fact_id"]} 的病历原文引用未通过核对，已移除，需人工复核'))

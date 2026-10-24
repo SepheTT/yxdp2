@@ -1798,7 +1798,9 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                 if frozen_limits is not None:
                     saved_child=fetch_one(conn,'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(child_run_id,))
                     snapshot=loads_json(saved_child['skill_version_snapshot_json'],{})
-                    snapshot['_runtime_limits']=child_version['_runtime_limits']
+                    from app.services.runtime_limits import record_text_budget
+                    snapshot['_runtime_limits']=record_text_budget(
+                        child_version['_runtime_limits'], snapshot.get('_runtime_limits') or {})
                     execute(conn,'UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
                         (dumps_json(snapshot),child_run_id))
                     conn.commit()

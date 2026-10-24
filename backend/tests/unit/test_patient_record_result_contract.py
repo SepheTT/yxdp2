@@ -146,6 +146,28 @@ class PatientRecordResultContracts(unittest.TestCase):
             draft=copy.deepcopy(self.report); draft['facts'][0]['record_refs'][0].update(change)
             self.assertEqual(self.validate(draft)['status'], 'failed')
 
+    def test_rejected_record_refs_are_identifiable_without_claim_text(self):
+        self.report['facts'][0]['record_refs'] = [
+            dict(source_ref='missing-ref-a', excerpt='synthetic private text', patient_name='private'),
+            dict(source_ref='missing-ref-b')]
+        with patch.object(gate.contexts, 'receipt_context',
+                side_effect=HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')):
+            result = self.validate()
+        self.assertEqual(result['status'], 'failed')
+        rejected = [r for r in result['audit']['rejections'] if r['reason'] == 'PATIENT_RECORD_SOURCE_INVALID']
+        self.assertEqual(rejected, [
+            dict(path='facts[0]', reason='PATIENT_RECORD_SOURCE_INVALID', source_ref='missing-ref-a'),
+            dict(path='facts[0]', reason='PATIENT_RECORD_SOURCE_INVALID', source_ref='missing-ref-b')])
+        self.assertNotIn('synthetic private text', json.dumps(result['audit']['rejections']))
+        self.assertNotIn('patient_name', json.dumps(result['audit']['rejections']))
+
+    def test_malformed_ref_rejection_does_not_copy_arbitrary_claim_fields(self):
+        self.report['facts'][0]['record_refs'] = [dict(excerpt='private', patient_name='private')]
+        result = self.validate()
+        self.assertEqual(result['status'], 'failed')
+        rejected = next(r for r in result['audit']['rejections'] if r['reason'] == 'invalid_record_ref')
+        self.assertEqual(rejected, dict(path='facts[0]', reason='invalid_record_ref'))
+
     def test_literal_excerpt_and_legal_subrange(self):
         start=self.source['excerpt'].index('剂量')
         for claim in ({'source_ref':'record','excerpt':'剂量待核对。'},
