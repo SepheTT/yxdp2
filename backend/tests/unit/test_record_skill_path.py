@@ -84,6 +84,7 @@ class RecordBatchMaterializationTests(unittest.TestCase):
         self.assertEqual(apply.call_args.kwargs['user_id'], 'member')
         self.assertFalse(apply.call_args.kwargs['is_admin'])
         self.assertEqual(apply.call_args.kwargs['draft']['workflow_spec']['workflow_definition'], fixed_batch_definition(row))
+        self.assertEqual(apply.call_args.kwargs['draft']['display_name'], '合成能力·病历批量')
         self.assertTrue(entry['editor_url'])
         self.assertEqual(len(writes), 1)
 

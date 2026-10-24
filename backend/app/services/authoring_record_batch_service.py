@@ -38,7 +38,7 @@ def materialize_record_batch_after_publish(conn, *, skill_id, version_id):
                 b.get('effect') == 'write' for b in child_external_binding_snapshot(conn, row)):
             return None
         try:
-            candidate = batch_candidate_for(row)
+            candidate = batch_candidate_for(row, row['skill_name'])
         except ValueError as exc:
             if str(exc) in ('workflow_encounter_child_ineligible', 'workflow_skill_pin_required'):
                 return None
