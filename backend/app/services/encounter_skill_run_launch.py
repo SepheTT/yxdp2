@@ -21,7 +21,9 @@ def freeze_run(conn, run_id, encounter, *, version=None, expected_content_hash=N
                     or version_fingerprint(version) != expected_content_hash):
                 raise ValueError('workflow_skill_version_drift')
         yield
-        contexts.bind_run(conn, run_id, **encounter)
+        context = contexts.bind_run(conn, run_id, **encounter)
+        from app.services.runtime_limits import freeze_bound_record_limits
+        freeze_bound_record_limits(conn, run_id, context)
 
 
 def eligible_child(conn, *, skill_id, version_id, user_id, require_published=True):

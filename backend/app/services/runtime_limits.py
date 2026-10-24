@@ -216,7 +216,77 @@ def freeze_version(conn, version, *, record=False):
     budget.update(model_name=target.model_name if isinstance(target.model_name, str) else None,
         model_id=resolved.model_id if isinstance(getattr(resolved, 'model_id', None), str) else None,
         config_version=resolved.config_version if type(getattr(resolved, 'config_version', None)) is int else None)
+    if record:
+        # The skill alone has no encounter identity. Launch completes this
+        # snapshot after bind_run, in the same transaction as the run INSERT.
+        budget.update(record_text_chars=None, record_text_chars_source=None,
+            record_text_chars_unavailable_reason='record_binding_unavailable',
+            C_base=budget['C'], C_source='original_formula')
     return budget
+
+
+def record_text_budget(frozen, text_basis):
+    """Only single-record cumulative input changes; all other guards survive."""
+    budget = deepcopy(frozen)
+    if budget.get('route') != 'record':
+        return budget
+    for key in ('record_text_chars', 'record_text_chars_source',
+                'record_text_chars_unavailable_reason', 'record_text_version_id',
+                'record_text_parse_run_id', 'record_text_source_kind'):
+        if key in text_basis:
+            budget[key] = text_basis[key]
+    chars = budget.get('record_text_chars')
+    budget['C_base'] = budget.get('C_base', budget['C'])
+    budget.setdefault('C_source', 'original_formula')
+    if type(chars) is int and chars >= 0:
+        budget['C'] = min(1080000, max(budget['C_base'], 4 * chars))
+        budget['C_source'] = 'record_text_formula'
+        # Retain the derivation of C_base for the audit, including inherited
+        # workflow limits. Do not repeatedly append on snapshot reuse.
+        if 'C=min(1080000,' not in budget['formula']:
+            budget['formula'] = budget['formula'].replace('; C=', '; C_base=') + (
+                '; C=min(1080000,max(C_base,ceil(4*record_text_chars)))')
+    return budget
+
+
+def freeze_bound_record_limits(conn, run_id, context):
+    """Finish the launch freeze using bind_run's locked, authoritative parse."""
+    from app.core.database import fetch_one, execute, loads_json, dumps_json
+    from app.services.check_items_contract import PER_OBJECT_MARKER
+    from psycopg import Error
+    row = fetch_one(conn, 'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s', (run_id,))
+    snapshot = loads_json((row or {}).get('skill_version_snapshot_json'), {}) or {}
+    frozen = snapshot.get('_runtime_limits')
+    if not isinstance(frozen, dict) or frozen.get('route') != 'record':
+        return
+    basis = dict(record_text_chars=None, record_text_chars_source=None,
+        record_text_chars_unavailable_reason='record_binding_unavailable')
+    if (snapshot.get('_material_plan_snapshot') or {}).get('record_reading_contract') == PER_OBJECT_MARKER:
+        # These runs rederive a shared pool by object count at prefetch. Never
+        # apply the single-record cap to that parent or its cloned children.
+        basis['record_text_chars_unavailable_reason'] = 'per_object_budget_unchanged'
+    elif context and context.get('version_id') and context.get('parse_run_id'):
+        basis.update(record_text_version_id=context['version_id'],
+            record_text_parse_run_id=context['parse_run_id'],
+            record_text_source_kind=context.get('source_kind', 'pdf'))
+        try:
+            with conn.transaction():
+                size = fetch_one(conn, '''SELECT count(*) AS unit_count,
+                    sum(char_length(full_text)) AS text_chars
+                    FROM document_content_units WHERE parse_run_id=%s''', (context['parse_run_id'],))
+            if size and size['unit_count'] and type(size['text_chars']) is int and size['text_chars'] >= 0:
+                basis.update(record_text_chars=size['text_chars'],
+                    record_text_chars_source='document_content_units.full_text:sum(char_length),bound_parse_run_id',
+                    record_text_chars_unavailable_reason=None)
+            else:
+                basis['record_text_chars_unavailable_reason'] = 'bound_parse_content_units_unavailable'
+        except Error:
+            # The savepoint preserves the launch transaction. Never include
+            # provider/SQL exception text or patient text in the audit.
+            basis['record_text_chars_unavailable_reason'] = 'bound_parse_text_query_failed'
+    snapshot['_runtime_limits'] = record_text_budget(frozen, basis)
+    execute(conn, 'UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+        (dumps_json(snapshot), run_id))
 
 
 def freeze_workflow_limits(conn, definition, manifest):
@@ -246,6 +316,8 @@ def apply_budget(loop, frozen, *, objects=None):
     budget = frozen if objects is None else derive_budget(
         {k:frozen[k] for k in ('S','O','capacity_source')}, route=frozen['route'],
         checks=frozen['checks'], objects=objects, concurrency=frozen['concurrency'])
+    if objects is not None:
+        budget = record_text_budget(budget, frozen)
     loop.max_input = budget['S']
     loop.max_output = budget['O']
     if budget['route'] != 'general' or loop.max_total_input is not None:

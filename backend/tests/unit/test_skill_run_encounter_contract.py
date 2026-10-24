@@ -118,6 +118,27 @@ class EncounterInputPGContracts(unittest.TestCase):
         self.assertEqual(rows[0], rows[1])
         self.submit.submit.assert_called_once()
 
+    def test_queued_and_streaming_freeze_text_size_from_the_bound_parse(self):
+        for stream in (False, True):
+            with self.subTest(stream=stream), self.connection() as conn:
+                run_id = self.launch(conn, stream)
+                row = conn.execute('SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',
+                                   (run_id,)).fetchone()
+                frozen = json.loads(row['skill_version_snapshot_json'])['_runtime_limits']
+                bound = conn.execute('SELECT context_json FROM encounter_run_bindings WHERE run_id=%s',
+                                     (run_id,)).fetchone()
+                context = json.loads(bound['context_json'])
+                size = conn.execute('SELECT sum(char_length(full_text)) AS n FROM document_content_units WHERE parse_run_id=%s',
+                                    (context['parse_run_id'],)).fetchone()['n']
+                self.assertEqual(frozen['record_text_chars'], size)
+                self.assertEqual(frozen['record_text_version_id'], context['version_id'])
+                self.assertEqual(frozen['record_text_parse_run_id'], context['parse_run_id'])
+                if size is None:  # a parse without content units keeps the original cap
+                    self.assertEqual((frozen['C'], frozen['record_text_chars_unavailable_reason']),
+                                     (frozen['C_base'], 'bound_parse_content_units_unavailable'))
+                else:
+                    self.assertEqual(frozen['C'], min(1080000, max(frozen['C_base'], 4*size)))
+
     def test_insert_and_binding_failures_rollback_together_even_if_caller_commits(self):
         from app.services import patient_record_run_context as contexts
         for stream in (False, True):

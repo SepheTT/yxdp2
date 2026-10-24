@@ -162,6 +162,37 @@ class RecordFindingTests(unittest.TestCase):
         # A quote can still be checked after the history only contains receipts.
         self.assertTrue(self.finding(reader, label='补充条件')['ok'])
 
+    def test_failed_closing_preserves_six_verified_quotes_as_manual_without_conclusions(self):
+        for reason in ('finalize_returned_tool_calls', 'cumulative_input_cap', 'time_cap', None):
+            with self.subTest(reason=reason):
+                reader, _ = self.ready()
+                for n in range(6):
+                    self.assertTrue(self.finding(reader, label=f'条件{n}', note='不能作为结论的笔记')['ok'])
+                result = reader.finish('', failure_reason=reason, bounded=reason != 'finalize_returned_tool_calls',
+                    stop_reason='findings_complete' if reason == 'finalize_returned_tool_calls' else reason)
+                report = result['output_object']
+                self.assertEqual(report['analysis_completion'], 'not_completed')
+                self.assertEqual(len(report['facts']), 6)
+                self.assertEqual(result['audit']['facts'], report['facts'])
+                self.assertEqual(report['issues'], [])
+                for fact in report['facts']:
+                    self.assertEqual(fact['record_evidence_status'], 'verified')
+                    self.assertEqual(fact['review_status'], 'needs_manual')
+                    self.assertEqual(fact['assertion'], '未使用阿司匹林')
+                    self.assertEqual(fact['record_refs'][0]['source_ref'], 'record')
+                self.assertEqual(result['output'].count('【需人工】已保存原文线索'), 6)
+                self.assertNotIn('不能作为结论的笔记', result['output'])
+                self.assertIn('不形成临床结论', result['output'])
+
+    def test_failed_closing_does_not_preserve_unquoted_or_no_longer_valid_findings(self):
+        reader, _ = self.ready()
+        self.assertTrue(self.finding(reader)['ok'])
+        self.assertTrue(reader.dispatch('record_finding', dict(label='范围外', status='out_of_record')).payload['ok'])
+        self.sources.clear()  # The final report must revalidate, never trust a saved success alone.
+        result = reader.finish('', failure_reason='finalize_empty_output')
+        self.assertFalse(result['output_object']['facts'])
+        self.assertEqual(result['output_object']['analysis_completion'], 'not_completed')
+
     def test_prompt_and_bound_document_tool_boundary(self):
         reader = self.make()
         self.assertIn(FINDING_INSTRUCTION, json.loads(reader.message()['content'])['instruction'])
@@ -387,6 +418,23 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         self.assertEqual(result['output_object']['analysis_completion'], 'completed')
         self.assertNotIn('停止原因', result['output'])
         self.assertNotIn('tool_loop_findings_complete_reached', result.get('warnings', []))
+
+    def test_runtime_keeps_six_findings_when_both_closing_calls_return_tools(self):
+        findings = [('record_finding', dict(label=f'条件{n}', status='supported',
+            source_ref='record', quote='未使用阿司匹林')) for n in range(6)]
+        result, requests, _, state = self.run_rounds(
+            [[self.read()], findings, [('finish_findings', {})]], finalizer_tool_calls=True)
+        self.assertEqual(state['closing'], 2)
+        self.assertEqual(result['status'], 'success')
+        report = result['output_object']
+        self.assertEqual(report['analysis_completion'], 'not_completed')
+        self.assertEqual(len(report['facts']), 6)
+        self.assertTrue(all(f['review_status'] == 'needs_manual' for f in report['facts']))
+        self.assertEqual({f['finding_label'] for f in report['facts']}, {f'条件{n}' for n in range(6)})
+        self.assertEqual(result['output'].count('【需人工】已保存原文线索'), 6)
+        closing = next(s for s in result['trace']['steps'] if s.get('tool') == 'tool_loop_finalize')
+        self.assertEqual(closing['failure'], 'finalize_returned_tool_calls')
+        self.assertFalse(any(m.get('role') == 'tool' or 'tool_calls' in m for m in requests[-1][0]))
 
     def test_finish_findings_without_any_finding_is_rejected_and_loop_continues(self):
         result, requests, _, state = self.run_rounds([[('finish_findings', {})], [self.read()]])

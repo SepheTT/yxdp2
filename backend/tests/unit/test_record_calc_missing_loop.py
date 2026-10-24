@@ -184,7 +184,7 @@ class RecordRepeatTests(unittest.TestCase):
     empty_report = record_fixture.RecordSkillInputTests.empty_report
 
     def exercise(self, *, ledger=True, batched=False, failure=False, finalizer_fails=False, success=False, kb_absent=False,
-                 call_sequence=None, duplicates=1, tool_rounds=None, complete_report=False):
+                 call_sequence=None, duplicates=1, tool_rounds=None, complete_report=False, finalizer_tool_calls=False):
         self.medications = [dict(entry_id='o0', name='合成对象', source_role='order',
                                  classification='drug', sources=(
                                      [dict(page_no=1, unit_id='unit')] if complete_report else []))]
@@ -212,6 +212,8 @@ class RecordRepeatTests(unittest.TestCase):
                 state['closing'] += 1
                 if finalizer_fails:
                     raise ValueError('synthetic closing failure')
+                if finalizer_tool_calls:
+                    return dict(tool_calls=[call('patient_record_read_original', dict(page_no=1), 'unexpected-closing')])
                 if ledger and state['closing'] == 1:
                     return dict(tool_calls=[call('append_table_rows', dict(start_row=1, columns=COLUMNS,
                         rows=[row('c1', 'no_concern')]), 'closing')])
