@@ -167,6 +167,29 @@ class RecordSkillInputTests(unittest.TestCase):
                 self.assertRaises(HTTPException):  # authority lost: still fatal
             reader.dispatch('patient_record_read_original', {'source_ref':'mistyped'})
 
+    def test_argument_errors_tell_the_model_the_actual_reason(self):
+        from pydantic import BaseModel
+        from app.services.patient_record_output_budget import paginate
+        from app.services.tool_runtime.patient_record_tool_catalog import redact_result
+        class Args(BaseModel):
+            cursor: int
+        reader = self.make()
+        cases = [
+            # A cursor from a search with other keywords or page_size is not a page start here.
+            (lambda: paginate('patient_record_search', [{'n': i} for i in range(5)], {}, cursor=3, page_size=2),
+             'PATIENT_RECORD_CURSOR_INVALID_KEEP_FILTERS_AND_PAGE_SIZE', 'next_cursor'),
+            (lambda: Args(cursor='第二页'), 'cursor:int_parsing', 'next_cursor'),
+            (lambda: (_ for _ in ()).throw(ValueError('第 3 页不存在：患者某某')), 'ValueError', '页码和单元ID'),
+        ]
+        for fail, reason, hint in cases:
+            with self.subTest(reason=reason):
+                reader.tool_set.executors['patient_record_read_original'] = lambda _, fail=fail: fail()
+                with patch('app.services.patient_record_run_context.revalidate'):
+                    refused = reader.dispatch('patient_record_read_original', {'page_no':1, 'cursor':3}).payload
+                self.assertEqual((refused['error_code'], refused['reason']), ('record_tool_arguments_invalid', reason))
+                self.assertIn(hint, refused['notice'])
+                self.assertEqual(redact_result(refused)['reason'], reason)
+
     def test_missing_weight_labs_and_partial_materials_remain_gaps(self):
         self.add_rows('procedure', 22)
         reader = self.make(plan([declaration('record.basics'), declaration('record.key_labs', {'terms':['肌酐']}),
