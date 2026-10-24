@@ -222,6 +222,15 @@ class ReadinessProjectionTests(unittest.TestCase):
         self.assertFalse(value['can_approve'])
         self.assertIn('重新试跑', value['message_zh'])
 
+    def test_the_readiness_projection_reads_the_record_without_locking_it(self):
+        # Shown while a trial starts; a row lock here can stall the start's record binding.
+        from app.services import patient_record_publish_service as gate
+        with patch.object(gate, 'trial_proof', return_value=({}, {})) as proof, \
+             patch.object(gate, 'fetch_one', return_value=None):
+            gate.encounter_trial_readiness(None, skill_id='s', version_id='v', version={'last_dryrun_run_id': 'r'},
+                                           role='admin', run_id='r')
+        self.assertEqual([c.kwargs.get('lock') for c in proof.call_args_list], [False, False])
+
     def test_running_trial_reads_as_in_progress_not_rerun(self):
         import json
         from app.services import patient_record_publish_service as gate

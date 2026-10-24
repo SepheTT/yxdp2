@@ -25,6 +25,17 @@ INLINE_IDS = re.compile(r'[（(\[]\s*(依据|出处|来源|见)?\s*[:：]?\s*(' 
 # A bracket holding only the word for a citation, such as “[依据出处]”, cites nothing.
 BARE_CITATION = re.compile(r'[（(\[【]\s*(?:依据|出处|来源){1,2}\s*[）)\]】]')
 MAX_ATTEMPTS = 2
+FLOOR_MANUAL = '需人工'
+MANUAL_MARK = '（需人工核对）'
+# What a record's gap means, in words a reader can act on; any other code is still a part not checked.
+GAP_WORDS = dict(coverage_incomplete='有材料没读全', record_evidence_missing='有病历事实没对上原文',
+                 basis_not_found='有判断没找到依据资料', recognition_uncertain='有内容识别不确定',
+                 field_not_found='病历里有要查的内容没找到')
+RECORD_RULES = (
+    f'7. 记录里“平台核对”为{FLOOR_MANUAL}的问题照常写，并在该条末尾注明{MANUAL_MARK}。',
+    '8. 附注是补充说明，不是问题：写合理、符合的不写进结果；说明材料没读全、没查到的由平台另行提示，也不写进结果；'
+    '附注里明确要人工核对的，按需人工核对的问题写。',
+)
 
 
 def version_shape(version) -> AuthorShape | None:
@@ -153,16 +164,30 @@ def _record_report(obj, refs):
                      f"｜事实：{'、'.join(used) or '无'}｜依据：{'、'.join(cited) or '无'}")
     for note in obj.get('summary_notes') or []:
         used = [fact_refs[f] for f in note.get('fact_ids') or [] if f in fact_refs]
-        lines.append(f"- 附注：{_clean(note.get('text'))}｜事实：{'、'.join(used) or '无'}")
-    for gap in obj.get('gaps') or []:
-        used = [fact_refs[f] for f in gap.get('fact_ids') or [] if f in fact_refs]
-        lines.append(f"- 缺口：{gap.get('code')}｜事实：{'、'.join(used) or '无'}")
+        lines.append(f"- 附注（补充说明，不是问题）：{_clean(note.get('text'))}｜事实：{'、'.join(used) or '无'}")
     if not lines:
-        lines.append('- 记录里没有发现问题、附注或缺口。')
-    unchecked = 0 if obj.get('analysis_completion') in (None, 'completed') else 1
-    return dict(objects=facts, records=lines, basis=[b[1] for b in basis_lines],
+        lines.append('- 记录里没有发现问题或附注。')
+    # Gaps are the platform's to state, in plain words: their codes are not the author's words, and
+    # every gap is a part not checked, so none of them lets a result say nothing was found.
+    gaps = list(dict.fromkeys(GAP_WORDS.get(g.get('code'), '有方面没查成') for g in obj.get('gaps') or []))
+    unchecked = int(obj.get('analysis_completion') not in (None, 'completed') or bool(gaps))
+    issues = obj.get('issues') or []
+    manual = [_clean(issue.get('problem')) for issue in issues if issue.get('evidence_floor_verdict') == FLOOR_MANUAL]
+    mats = dict(objects=facts, records=lines, basis=[b[1] for b in basis_lines],
                 record_title='病历检查记录（问题｜触发｜理由｜建议｜平台核对｜事实｜依据）',
-                object_title='病历事实（F 开头，括号里是病历原文编号）', **_coverage(unchecked, bool(obj.get('issues'))))
+                object_title='病历事实（F 开头，括号里是病历原文编号）', rules=RECORD_RULES,
+                all_manual=bool(issues) and len(manual) == len(issues), **_coverage(unchecked, bool(issues)))
+    if gaps:
+        mats['notes'].append('没查全的地方：' + '、'.join(gaps))
+    if manual:
+        # Which problems wait for a person is the platform's to say, item by item in the record's own words;
+        # the arranged text may or may not carry the mark.
+        mats['notes'].append(f'经平台核对需人工确认的问题（{len(manual)} 条）：'
+                             + '；'.join(f'{n}. {text[:80]}{"…" if len(text) > 80 else ""}' for n, text in enumerate(manual, 1)))
+    if not issues:
+        # A clean result says why: e.g. the drug was never used, so no check applied.
+        mats['notes'] += [text for text in (_clean(n.get('text')) for n in obj.get('summary_notes') or []) if text]
+    return mats
 
 
 def _text(output, refs, delivered=()):
@@ -230,6 +255,8 @@ def platform_rules(shape: AuthorShape, *, has_ids: bool = True) -> str:
         rules.append('6. 只写记录里判为问题提示、需人工或未检查的方面；未见可疑、不适用、范围外的方面不写进文字项。')
     else:
         rules.append('6. 记录里每个方面都要写到，包括未见可疑的方面。')
+    # The shape is what the author confirmed last; older prose about the layout yields to it.
+    rules.append('以上规则就是作者确认过的结果样子：作者写的输出要求与它不一致时（例如要不要写没问题的方面、有哪些项），按这里的规则。')
     return '\n'.join(rules)
 
 
@@ -260,7 +287,8 @@ def tool_schema(shape: AuthorShape) -> dict:
 def messages_for(shape: AuthorShape, mats: dict, author_text: str, *, has_ids: bool = True) -> list[dict]:
     system = ('你在把本次已经完成的检查或处理记录，整理成作者确认的结果样子。只整理、不重新判断：'
               '记录里判为问题提示或需人工的方面一个不漏，记录里没有的问题一个不加，不补充记录以外的事实或依据。'
-              + ('\n\n作者写的输出要求：\n' + author_text if author_text else '') + '\n\n' + platform_rules(shape, has_ids=has_ids))
+              + ('\n\n作者写的输出要求：\n' + author_text if author_text else '') + '\n\n' + platform_rules(shape, has_ids=has_ids)
+              + ''.join('\n' + rule for rule in mats.get('rules') or ()))
     blocks = []
     if mats['objects']:
         blocks.append((mats.get('object_title') or '处理对象原文（P 开头）') + '：\n' + '\n'.join(mats['objects']))
@@ -325,6 +353,10 @@ def _record(shape: AuthorShape, args, refs: _Refs, mats) -> dict:
     if conclusion == PENDING:
         conclusion = None
         reasons.append('按记录或规则需人工判断')
+    if mats.get('all_manual'):
+        # Every problem found still waits for a person, so no conclusion rests on checked evidence.
+        conclusion = None
+        reasons.append('查出的问题都需人工确认，结论待人工判断')
     values, cited = {}, {}
 
     bad_sources = []

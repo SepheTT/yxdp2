@@ -12,6 +12,8 @@ from app.services.material_blocks.supplements import public_projection
 
 from contextlib import nullcontext
 
+from psycopg.errors import LockNotAvailable
+
 import asyncio
 import json
 import logging
@@ -32,6 +34,7 @@ from app.services.skill_runtime_policy import resolve_runtime_policy
 from app.services.skill_service import _apply_skill_canonical_fields
 
 logger = logging.getLogger(__name__)
+RECORD_BUSY = '病历正在被其他操作占用，请几秒后再试。'
 
 # Stable block reason the run entry reports while the V2 flag is off. The
 # runtime raises `general_workflow_v2 is disabled`; this is the same fact,
@@ -783,51 +786,59 @@ async def stream_skill_run(
     inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
 
     from app.services.encounter_skill_run_launch import freeze_run
-    with freeze_run(conn, run_id, encounter_input) if encounter_input else nullcontext():
-        from app.services.launch_contract_service import freeze_encounter_supplements
-        frozen_supplements = freeze_encounter_supplements(conn, version, supplementary_files, user_id=user_id, encounter=encounter_input)
-        if frozen_supplements:
-            inputs_snapshot["supplementary_files"] = frozen_supplements
-            inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
-        from app.services.content_deployment_service import capture_content_release_run_proof
-        release_proof = capture_content_release_run_proof(conn, version, inputs_snapshot)
-        if release_proof:
-            version_snapshot["content_release_proof"] = release_proof
-            skill_version_snapshot_json = json.dumps(version_snapshot, ensure_ascii=False)
-        actual_file_ids = runtime_file_ids + [f["file_id"] for f in frozen_supplements]
-        execute(
-            conn,
-            """INSERT INTO general_runs
-               (run_id, skill_id, skill_version_id, user_id, engine_profile,
-                input_text, input_files_json, options_json,
-                skill_snapshot_json, skill_version_snapshot_json, inputs_json,
-                status, runtime_mode, execution_protocol,
-                bound_files_snapshot_json, caller_is_admin,
-                file_role_context_snapshot, department_id, visibility_scope, run_purpose, created_at)
-               VALUES (%s, %s, %s, %s, 'general_flexible',
-                       %s, %s, %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-            (
-                run_id,
-                skill_id,
-                version.get("skill_version_id"),
-                user_id,
-                input_text[:2000],
-                json.dumps(actual_file_ids, ensure_ascii=False),
-                json.dumps(options_payload, ensure_ascii=False),
-                json.dumps(skill_snapshot, ensure_ascii=False),
-                skill_version_snapshot_json,
-                inputs_snapshot_json,
-                runtime_mode,
-                effective_execution_protocol,
-                bound_files_snapshot,
-                1 if is_admin else 0,
-                file_role_context_snapshot,
-                _run_dept,
-                "user",
-                run_purpose,
-                now,
-            ),
-        )
+    try:
+        with freeze_run(conn, run_id, encounter_input) if encounter_input else nullcontext():
+            if encounter_input:
+                # This runs on the event loop. A record row held by a request whose own commit waits
+                # for the loop would never be released, so a busy record fails fast instead of
+                # freezing every request.
+                execute(conn, "SET LOCAL lock_timeout = '5s'")
+            from app.services.launch_contract_service import freeze_encounter_supplements
+            frozen_supplements = freeze_encounter_supplements(conn, version, supplementary_files, user_id=user_id, encounter=encounter_input)
+            if frozen_supplements:
+                inputs_snapshot["supplementary_files"] = frozen_supplements
+                inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
+            from app.services.content_deployment_service import capture_content_release_run_proof
+            release_proof = capture_content_release_run_proof(conn, version, inputs_snapshot)
+            if release_proof:
+                version_snapshot["content_release_proof"] = release_proof
+                skill_version_snapshot_json = json.dumps(version_snapshot, ensure_ascii=False)
+            actual_file_ids = runtime_file_ids + [f["file_id"] for f in frozen_supplements]
+            execute(
+                conn,
+                """INSERT INTO general_runs
+                   (run_id, skill_id, skill_version_id, user_id, engine_profile,
+                    input_text, input_files_json, options_json,
+                    skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+                    status, runtime_mode, execution_protocol,
+                    bound_files_snapshot_json, caller_is_admin,
+                    file_role_context_snapshot, department_id, visibility_scope, run_purpose, created_at)
+                   VALUES (%s, %s, %s, %s, 'general_flexible',
+                           %s, %s, %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    run_id,
+                    skill_id,
+                    version.get("skill_version_id"),
+                    user_id,
+                    input_text[:2000],
+                    json.dumps(actual_file_ids, ensure_ascii=False),
+                    json.dumps(options_payload, ensure_ascii=False),
+                    json.dumps(skill_snapshot, ensure_ascii=False),
+                    skill_version_snapshot_json,
+                    inputs_snapshot_json,
+                    runtime_mode,
+                    effective_execution_protocol,
+                    bound_files_snapshot,
+                    1 if is_admin else 0,
+                    file_role_context_snapshot,
+                    _run_dept,
+                    "user",
+                    run_purpose,
+                    now,
+                ),
+            )
+    except LockNotAvailable as exc:
+        raise ValueError(RECORD_BUSY) from exc
     conn.commit()
 
     async def generate() -> AsyncGenerator[str, None]:

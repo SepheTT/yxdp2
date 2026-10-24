@@ -137,7 +137,9 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         if authoring_enabled():
             spec['check_runner'] = {'version': 1}
         spec['tool_runtime_tools'].append('read_skill_kb_section')
-    if form.processing in ('table', 'encounter'):
+    # Label and interaction data are generic tools: a material (a discharge list, a prescription text) may
+    # need them as much as a table row or a record; the model calls them only when the work needs them.
+    if form.processing in ('table', 'encounter', 'material'):
         from app.services.tool_runtime.reference_data_tools import DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL
         spec['tool_runtime_tools'] += [DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL]
     spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])

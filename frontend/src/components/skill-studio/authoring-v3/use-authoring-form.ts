@@ -141,11 +141,13 @@ export function useAuthoringForm() {
   const [form, setForm] = useState<AuthoringFormInput>({ ...emptyForm });
   const [draft, setDraft] = useState<AuthoringFormDraft | null>(null);
   const [prepared, setPrepared] = useState<AuthoringFormPrepared | null>(null);
+  const preparedState = prepared;
   const [generationAttempt, setGenerationAttempt] = useState(0);
   const [generated, setGenerated] = useState<AuthoringFormApplyResult | null>(null);
   const [generationStale, setGenerationStale] = useState(false);
   const [previewRunId, setPreviewRunId] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState(false);
+  const reviewedState = reviewed;
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadFailedId, setLoadFailedId] = useState<string | null>(null);
@@ -249,12 +251,14 @@ export function useAuthoringForm() {
       // A new edit while saving must not trigger preparation of the old input.
       if (sourceEpoch !== epoch.current) return;
       const result = await prepareAuthoringForm(next.form_draft_id, { ...options, expected_revision: next.revision });
-      if (sourceEpoch === epoch.current && result.source_revision === next.revision) setPrepared(result);
+      if (sourceEpoch === epoch.current && result.source_revision === next.revision) { setPrepared(result); return result; }
     } catch (err) { failed(err); }
     finally { operation.current = false; setBusy(false); }
   }, [conflict, loadFailedId, failed, saveSnapshot]);
 
-  const generate = useCallback(async () => {
+  // `using` lets a caller generate from what it just prepared (and confirmed) in the same click.
+  const generate = useCallback(async (using?: { prepared: AuthoringFormPrepared; reviewed: boolean }) => {
+    const prepared = using?.prepared ?? preparedState, reviewed = using?.reviewed ?? reviewedState;
     if (operation.current || conflict || loadFailedId || !prepared?.prepared_hash || !prepared.checks_review_hash
         || (prepared.checks_status !== "empty" && !reviewed) || prepared.issues.length) return;
     operation.current = true; setBusy(true); setError(null);
@@ -277,7 +281,7 @@ export function useAuthoringForm() {
       }
     } catch (err) { failed(err); }
     finally { operation.current = false; setBusy(false); }
-  }, [conflict, loadFailedId, prepared, reviewed, failed, saveSnapshot]);
+  }, [conflict, loadFailedId, preparedState, reviewedState, failed, saveSnapshot]);
 
   const switchMode = useCallback(async (mode: 'ability' | 'workflow') => {
     if (operation.current || conflict || loadFailedId || (current.current.mode || 'ability') === mode) return;

@@ -1,4 +1,5 @@
-"""Model outputs of the creation assistant: reviewing the author's requirement and proposing a result shape.
+"""Model outputs of the creation assistant: reviewing the author's requirement, proposing a result shape
+and diagnosing a trial the author marked wrong.
 
 Both are suggestions only. Quotes, targets, reserved options and the confirmed shape are host-owned.
 """
@@ -63,12 +64,22 @@ class Inventory(Tolerant):
     需要的数据: Written = Field(description='运行需要的名单、参数等是否给出；不需要额外数据也算写了')
 
 
+class ReviewEdit(Tolerant):
+    # Models often send {} for "no change"; empty fields are allowed here and the host drops the edit.
+    section: str = Field(default='', description='改哪一栏，写栏名：用途、输入说明、检查项和判断规则、处理步骤、输出要求、依据资料说明、注意事项和举例')
+    op: str = Field(default='', description='replace：把 find 换成 text；append：在这一栏末尾加上 text')
+    find: str = Field(default='', description='op=replace 时，从这一栏逐字摘录要换掉的原文：越短越好，但在这一栏里只出现一次；op=append 时留空')
+    text: str = Field(default='', description='改后的文字，用作者口吻：replace 时是换上去的文字，append 时是要加的一句')
+
+
 class ReviewIssue(Tolerant):
     kind: str = Field(description='从这些里选一个：' + '、'.join(ISSUE_KINDS))
     quote: str = Field(default='', description='相关的作者原文片段，逐字摘录，最多 60 字；没有就空')
     quote2: str = Field(default='', description='只在前后矛盾时填：与 quote 冲突的另一处原文，逐字摘录')
     problem: str = Field(description='大白话说明问题')
     suggestion: str = Field(description='怎么改，或平台做不到时可以怎么替代；建议必须写成“建议……，请确认”')
+    edit: ReviewEdit | None = Field(default=None, description='能直接改的给出改法；拿不准、或要作者自己定口径时留空')
+    skip_effect: str = Field(default='', description='作者先不管的话，结果会怎样，一句大白话')
 
 
 class ReviewQuestion(Tolerant):
@@ -76,6 +87,7 @@ class ReviewQuestion(Tolerant):
     question: str = Field(description='问作者的话，大白话，一句')
     why: str = Field(description='为什么要问：不问会怎样')
     suggestion: str = Field(default='', description='作者可以直接写进需求的一句话，用作者口吻写成规则句；拿不准就留空')
+    skip_effect: str = Field(default='', description='作者先不管的话，结果会怎样，一句大白话')
 
 
 class RequirementReviewOutput(Tolerant):
@@ -96,6 +108,7 @@ class DefinitionColumn(Tolerant):
     conclusion: bool = Field(default=False, description='只在修改已有样子时使用：previous_definition 里标了 true 的那一列是结论，'
                              '改名、改选项都保持 true；作者没要求就不要把别的列标成结论，也不要去掉标记。第一次排样子时一律 false')
     what: str = Field(default='', description='这一列写什么，一句话；作者对这一列的要求（如没有就写“未记载”）写在这里')
+    example: str = Field(default='', description='给作者看的示意内容：按作者的描述编一个像样的例子，一句话以内；不是真结果，有固定选项的写其中一个选项')
 
 
 class DefinitionTable(Tolerant):
@@ -107,6 +120,7 @@ class DefinitionTable(Tolerant):
 class DefinitionSection(Tolerant):
     title: str = Field(description='这一节的标题，用作者原词')
     what: str = Field(default='', description='这一节写什么，一句话')
+    example: str = Field(default='', description='给作者看的示意内容：按作者的描述编一个像样的例子，一两句；不是真结果')
 
 
 class OutputDefinitionDraft(Tolerant):
@@ -114,3 +128,18 @@ class OutputDefinitionDraft(Tolerant):
     sections: list[DefinitionSection] = Field(default_factory=list, description='成文的部分，按出现顺序')
     suggestions: list[str] = Field(default_factory=list,
         description='只在说明有明显问题时给作者的大白话提醒，最多 3 条；没有就留空')
+
+
+# Why a trial went wrong, in the author's words, and the code each one maps to.
+TRIAL_CAUSES = {
+    '规则没写清': 'rule_gap', '依据资料缺': 'missing_basis', '病历或材料里没写或没读到': 'material_gap',
+    '结果样子不合适': 'shape', '偶发': 'flaky', '证据不足': 'not_enough_evidence',
+}
+
+
+class TrialDiagnosisOutput(Tolerant):
+    cause: str = Field(description='从这些里选一个：' + '、'.join(TRIAL_CAUSES))
+    evidence: str = Field(description='一两句大白话说明依据，引用原文要逐字')
+    missing: str = Field(default='', description='证据不足时：还缺什么证据才能判断；否则留空')
+    edit: ReviewEdit | None = Field(default=None, description='规则没写清时的改法；其他原因留空')
+    action: str = Field(default='', description='不是规则问题时的下一步：select_basis / edit_shape / rerun / check_material；否则留空')

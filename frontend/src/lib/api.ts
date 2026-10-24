@@ -3815,6 +3815,8 @@ export type AuthoringFormSummary = {
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
   workflow_return_contexts?: Record<string, WorkflowReturnContext>;
+  /** The assistant's last look and the author's choices, kept beside the form (never part of it). */
+  assist?: AuthoringAssist;
   last_applied_generation?: AuthoringFormPrepared; recovery_reason?: string;
   /** Set when the form edits a skill it did not build: only prose, files and basis change. */
   preserved_runtime?: { runtime_mode: "default" | "deep_agent";
@@ -3895,17 +3897,64 @@ export function draftAuthoringFormFromText(text: string): Promise<AuthoringFormT
 }
 // The creation assistant (backend authoring_assist_service): advice on the saved form, never a write.
 export type ReviewWritten = { status: string; quote: string; verified: boolean };
-export type ReviewIssue = { id: string; kind: string; quote: string; quote2?: string; problem: string; suggestion: string };
-export type ReviewQuestion = { id: string; gap: string; section: AuthoringFormSectionKey; question: string; why: string; suggestion: string };
+/** A change the author can take as shown: the platform checked that `find` occurs exactly once in that section. */
+export type ReviewEdit = { section: AuthoringFormSectionKey; op: "replace" | "append"; find: string; text: string };
+export type ReviewIssue = { id: string; key: string; kind: string; quote: string; quote2?: string; problem: string; suggestion: string;
+  edit?: ReviewEdit | null; skip_effect?: string };
+export type ReviewQuestion = { id: string; key: string; gap: string; section: AuthoringFormSectionKey; question: string; why: string; suggestion: string;
+  edit?: ReviewEdit | null; skip_effect?: string };
+export type AssistChoice = "apply" | "self" | "skip";
+export type TrialFeedbackKind = "not_a_problem" | "missed" | "conclusion" | "shape";
+export type TrialRun = { run_id: string; label: string; input: Record<string, unknown>; verdict: "right" | "wrong" | null;
+  feedback?: { kind: TrialFeedbackKind; text: string } | null; diagnosis?: { cause: string; evidence: string } | null };
+export type TrialRound = { version_id: string; at?: string; change?: string; runs: TrialRun[] };
+export type AuthoringAssist = {
+  review?: { revision: number; at: string; result: RequirementReview };
+  choices?: Record<string, { choice: AssistChoice; at: string; revision: number }>;
+  understanding?: { hash: string; at: string; revision: number };
+  shape_proposal?: { revision: number; at: string; result: ShapeProposal };
+  trial_rounds?: TrialRound[];
+};
 export type ReviewDocument = { name: string; status: "matched" | "not_ready" | "ambiguous" | "missing";
   candidates: { file_id: string; name: string; searchable: boolean; selected: boolean }[] };
 export type RequirementReview = { status: "done" | "failed"; reason?: string; elapsed_s: number; revision: number;
   job?: { what: string; object: string }; split?: { needed: boolean; parts: string[] };
   written?: Record<string, ReviewWritten>; issues?: ReviewIssue[]; questions?: ReviewQuestion[]; documents?: ReviewDocument[] };
 export type ShapeProposal = { status: "done" | "failed"; reason?: string; elapsed_s: number; revision: number;
-  shape?: AuthorShapeValue; suggestions?: string[]; notes?: string[] };
+  shape?: AuthorShapeValue; suggestions?: string[]; notes?: string[];
+  /** One example value per item key, for the preview only. */
+  examples?: Record<string, string>; assist?: AuthoringAssist };
 export type AuthoringFormSectionKey = "purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes";
-export function reviewAuthoringRequirement(formDraftId: string, expectedRevision: number): Promise<RequirementReview> {
+const formPath = (formDraftId: string, rest: string) => `/general-authoring/forms/${encodeURIComponent(formDraftId)}/${rest}`;
+/** reviewAt names the look the choice answers; a newer look in between refuses it. */
+export function setAssistChoice(formDraftId: string, key: string, choice: AssistChoice | null, reviewAt: string): Promise<{ assist: AuthoringAssist }> {
+  return requestJson(formPath(formDraftId, 'assist/choice'), { method: 'PUT', body: JSON.stringify({ key, choice, review_at: reviewAt }) });
+}
+/** The platform records its own checklist hash for this revision as what the author confirmed. */
+export function confirmAssistUnderstanding(formDraftId: string, expectedRevision: number): Promise<{ assist: AuthoringAssist }> {
+  return requestJson(formPath(formDraftId, 'assist/understanding'), { method: 'PUT', body: JSON.stringify({ expected_revision: expectedRevision }) });
+}
+export function saveTrialRounds(formDraftId: string, rounds: TrialRound[]): Promise<{ assist: AuthoringAssist }> {
+  return requestJson(formPath(formDraftId, 'assist/trial-rounds'), { method: 'PUT', body: JSON.stringify({ rounds }) });
+}
+export type TrialDiagnosis = { status: "done" | "failed"; reason?: string; run_id?: string;
+  cause?: "rule_gap" | "missing_basis" | "material_gap" | "shape" | "flaky" | "not_enough_evidence"; cause_label?: string;
+  evidence?: string; missing?: string; edit?: ReviewEdit | null; action?: "" | "select_basis" | "edit_shape" | "rerun" | "check_material"; revision?: number };
+export function diagnoseTrial(formDraftId: string, payload: { run_id: string; kind: TrialFeedbackKind; text: string }): Promise<TrialDiagnosis> {
+  return requestJson(formPath(formDraftId, 'trial-diagnose'), { method: 'POST', body: JSON.stringify(payload) });
+}
+export type AuthoringExample = { example_id: string; skill_id: string; label: string; input: Record<string, unknown>;
+  expected: { conclusion: string; note: string }; source_run_id?: string | null; created_at: string };
+export function listAuthoringExamples(formDraftId: string): Promise<{ skill_id: string; examples: AuthoringExample[] }> {
+  return requestJson(formPath(formDraftId, 'examples'), { cache: 'no-store' });
+}
+export function saveAuthoringExample(formDraftId: string, payload: { run_id: string; label: string; input: Record<string, unknown>; conclusion: string; note?: string }): Promise<AuthoringExample> {
+  return requestJson(formPath(formDraftId, 'examples'), { method: 'POST', body: JSON.stringify(payload) });
+}
+export function archiveAuthoringExample(formDraftId: string, exampleId: string): Promise<{ example_id: string; archived: boolean }> {
+  return requestJson(formPath(formDraftId, `examples/${encodeURIComponent(exampleId)}`), { method: 'DELETE' });
+}
+export function reviewAuthoringRequirement(formDraftId: string, expectedRevision: number): Promise<RequirementReview & { assist?: AuthoringAssist }> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/requirement-review`,
     { method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision }) });
 }

@@ -39,6 +39,8 @@ def _project(row: dict, *, detail: bool = True) -> dict:
     if detail:
         result['form'] = parse_form(row['form_json']).model_dump()
         result['workflow_return_contexts'] = (row.get('generation_json') or {}).get('workflow_return_contexts', {})
+        # The assistant's last look and the author's choices travel with the draft, so a reload keeps them.
+        result['assist'] = deepcopy(row.get('assist_json') or {})
         from app.services.authoring_form_compile_service import _generation, project_generation
         generation = project_generation(_generation(row, row['revision']))
         if generation is not None:

@@ -742,7 +742,7 @@ class LLMClient:
         response_json_schema = output_model.model_json_schema()
         structured_tool_name: str | None = None
         if task_name == "general_capability_authoring_v1":
-            from app.schemas.authoring_assist import OutputDefinitionDraft, RequirementReviewOutput
+            from app.schemas.authoring_assist import OutputDefinitionDraft, RequirementReviewOutput, TrialDiagnosisOutput
             from app.schemas.authoring_form import FormDescribeOutput
             from app.schemas.general_authoring import GeneralAuthoringModelDraft, TableChecksOrganizeOutput
 
@@ -763,18 +763,21 @@ class LLMClient:
                 response_json_schema = _expand_local_json_schema_refs(response_json_schema, definitions=definitions)
                 response_json_schema.pop("$defs", None)
                 structured_tool_name = "submit_form_sections_v1"
-            elif output_model in (RequirementReviewOutput, OutputDefinitionDraft):
-                # The creation assistant's review and result-shape proposal: each its own small
-                # schema and tool; the shape proposal also its own short task prompt.
+            elif output_model in (RequirementReviewOutput, OutputDefinitionDraft, TrialDiagnosisOutput):
+                # The creation assistant's review, result-shape proposal and trial diagnosis: each its
+                # own small schema, tool and short task prompt.
                 definitions = response_json_schema.get("$defs") if isinstance(response_json_schema.get("$defs"), dict) else {}
                 response_json_schema = _expand_local_json_schema_refs(response_json_schema, definitions=definitions)
                 response_json_schema.pop("$defs", None)
                 if output_model is RequirementReviewOutput:
                     structured_tool_name = "submit_requirement_review_v1"
                     task_prompt = load_prompt("tasks", "authoring_requirement_review_v1")
-                else:
+                elif output_model is OutputDefinitionDraft:
                     structured_tool_name = "submit_output_definition_v1"
                     task_prompt = load_prompt("tasks", "authoring_output_definition_v1")
+                else:
+                    structured_tool_name = "submit_trial_diagnosis_v1"
+                    task_prompt = load_prompt("tasks", "authoring_trial_diagnosis_v1")
             else:
                 raise ProviderNotConfigured("unsupported_authoring_output_model")
         prompt_bundle = {

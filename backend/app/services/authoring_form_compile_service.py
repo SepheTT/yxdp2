@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from app.core.database import fetch_one
+from app.core.database import execute, fetch_one
 from app.schemas.authoring_form import AuthoringFormInput, parse_form
 from app.services import authoring_form_service as forms
 from app.services import general_authoring_session_service as sessions
@@ -302,6 +302,39 @@ def _result(conn, generation, *, user_id, is_admin):
         result['skill_id'], result['version_id'], 'general_workflow_v2' if mode == 'workflow' else '', is_admin=is_admin)} if result else None
 
 
+def ever_published(conn, skill_id) -> bool:
+    return bool(fetch_one(conn, '''SELECT 1 AS present FROM skill_versions WHERE skill_id=%s AND is_published=1
+        UNION ALL SELECT 1 FROM publish_attempt_audit WHERE skill_id=%s LIMIT 1''', (skill_id, skill_id)))
+
+
+def sync_basis_bindings(conn, *, skill_id, file_ids, user_id, is_admin) -> None:
+    """A skill never released has no published behaviour to protect: its reference bindings follow the
+    basis the draft now names. Checked again here, since a publish may have landed after prepare."""
+    from app.services.file_binding_service import create_file_binding
+    # Same lock the publish path takes first, so a publish cannot land between this check and the change.
+    fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR UPDATE', (skill_id,))
+    if ever_published(conn, skill_id):
+        raise forms.AuthoringFormError('resource_change_requires_new_object', 409)
+    current = forms.bound_basis_file_ids(conn, skill_id)
+    for file_id in [f for f in file_ids if f not in current]:
+        try:
+            create_file_binding(conn, skill_id=skill_id, file_id=file_id, user_id=user_id, is_admin=is_admin, binding_role='reference')
+        except ValueError as exc:
+            if not str(exc).startswith('already_bound:'):
+                raise
+            existing = fetch_one(conn, '''SELECT b.binding_id, COALESCE(b.binding_role,'reference') AS role FROM skill_kb_bindings b
+                JOIN kb_documents d ON d.doc_id=b.doc_id WHERE b.skill_id=%s AND d.source_file_id=%s''', (skill_id, file_id))
+            if not existing or existing['role'] != 'reference':
+                # Bound for another use (e.g. a sample): it cannot silently count as the basis.
+                raise forms.AuthoringFormError('basis_bound_with_other_role', 409) from exc
+            # A disabled reference binding of the same document comes back on.
+            execute(conn, 'UPDATE skill_kb_bindings SET enabled=TRUE WHERE binding_id=%s', (existing['binding_id'],))
+    removed = [f for f in current if f not in file_ids]
+    if removed:
+        execute(conn, '''DELETE FROM skill_kb_bindings WHERE skill_id=%s AND COALESCE(binding_role,'reference')='reference'
+            AND doc_id IN (SELECT doc_id FROM kb_documents WHERE source_file_id = ANY(%s))''', (skill_id, removed))
+
+
 def project_generation(g):
     if not g or not g.get('prepared_hash'):
         return None
@@ -392,7 +425,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     generation = _generation(row, expected_revision)
     old = [g for g in (row.get('generation_json') or {}).get('generations', []) if g['source_revision'] < expected_revision and g.get('started')]
-    base, previous = None, None
+    base, previous, rebind = None, None, False
     if old:
         previous = max(old, key=lambda g: g['source_revision'])
         base = _result(conn, previous, user_id=user_id, is_admin=is_admin)
@@ -400,7 +433,10 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             raise forms.AuthoringFormError('form_previous_generation_pending', 409)
         previous_form = AuthoringFormInput.model_validate(previous['source_form'])
         if base and previous_form.basis_file_ids != form.basis_file_ids:
-            raise forms.AuthoringFormError('resource_change_requires_new_object', 409)
+            # Bindings belong to the whole skill; only one never released may follow the draft's basis.
+            if ever_published(conn, base['skill_id']):
+                raise forms.AuthoringFormError('resource_change_requires_new_object', 409)
+            rebind = True
         base = {k: base[k] for k in ('skill_id', 'version_id')} if base else None
     preserved = _preserved(row)
     if preserved and not old:
@@ -415,18 +451,28 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     if not generation:
         generation = dict(source_revision=expected_revision, source_hash=digest(form.model_dump()), source_form=form.model_dump(),
             assembler_version=ASSEMBLER_VERSION, session_id='gas_' + uuid4().hex,
-            request_id=str(uuid4()), apply_request_id=str(uuid4()), base=base)
+            request_id=str(uuid4()), apply_request_id=str(uuid4()), base=base, **({'rebind_basis': True} if rebind else {}))
         _persist(conn, form_draft_id=form_draft_id, user_id=user_id, generation=generation)
     else:
         conn.commit()
     resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in form.basis_file_ids], user_id=user_id, is_admin=is_admin)
     bundle, external, asset_errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin, preserved=bool(preserved))
     checks, status, checks_error = generation.get('checks') or [], generation.get('checks_status', 'empty'), generation.get('checks_error')
+    reuse = False
     if form.checks.strip() and (retry_checks or not generation.get('checks_status')):
         last_checklist = max((g for g in (row.get('generation_json') or {}).get('generations', [])
             if g['source_revision'] <= expected_revision and g.get('checks')),
             key=lambda g: g['source_revision'], default={})
         previous_checks = {c['source_quote']: c for c in last_checklist.get('checks', []) if c.get('source_quote')}
+        # Checker-scoped table checklists are scoped again below; only a plain list is reused as is.
+        reuse = (not retry_checks and (form.processing != 'table' or not check_runner_authoring_enabled())
+                 and last_checklist.get('checks_status') == 'organized'
+                 and (last_checklist.get('source_form') or {}).get('checks') == form.checks)
+    if form.checks.strip() and (retry_checks or not generation.get('checks_status')) and reuse:
+        # The same check text was organized and confirmed before (another field or the shape changed since):
+        # keep that list instead of asking the model again, so the confirmation stays valid.
+        checks, status, checks_error = deepcopy(last_checklist['checks']), 'organized', None
+    elif form.checks.strip() and (retry_checks or not generation.get('checks_status')):
         try:
             resolved = sessions._resolve_route(conn)
             route = sessions.route_provenance(conn, resolved)
@@ -608,6 +654,8 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     _persist(conn, form_draft_id=form_draft_id, user_id=user_id, generation=g)
     forms.cancel_current_analysis(user_id=user_id, form_draft_id=form_draft_id)
     try:
+        if g.get('rebind_basis') and g.get('base'):
+            sync_basis_bindings(conn, skill_id=g['base']['skill_id'], file_ids=form.basis_file_ids, user_id=user_id, is_admin=is_admin)
         return _apply_generation(conn, form_draft_id=form_draft_id, g=g, source=source,
             candidate=candidate, resources=resources, user_id=user_id, is_admin=is_admin, store=store)
     except DraftConflict:

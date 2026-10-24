@@ -138,6 +138,24 @@ class EncounterInputPGContracts(unittest.TestCase):
                     self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], before)
                     self.assertEqual(conn.execute('SELECT count(*) AS n FROM encounter_run_bindings').fetchone()['n'], bindings)
 
+    def test_a_busy_record_fails_the_streamed_start_instead_of_waiting_on_the_event_loop(self):
+        # Another request holds the record row and its commit waits for the loop this start runs on.
+        import time
+        with self.connection() as holder, self.connection() as conn:
+            holder.execute('SELECT version_id FROM encounter_versions WHERE version_id=%s FOR UPDATE', (self.vid,))
+            before = conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n']
+            conn.commit()
+            started = time.monotonic()
+            with self.assertRaises(ValueError) as caught:
+                self.launch(conn, True)
+            self.assertLess(time.monotonic() - started, 15)
+            self.assertEqual(str(caught.exception), streams.RECORD_BUSY)
+            conn.rollback()
+            holder.rollback()
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], before)
+            # Once the row is free the same start goes through.
+            self.assertTrue(self.launch(conn, True))
+
     def test_invalid_and_unauthorized_resources_rejected_in_both_paths(self):
         invalid = [{}, {'record': {}}, {'record': {'encounter_id': self.eid}},
             {'record': {'version_id': self.vid}}, {'record': {'encounter_id': self.eid, 'version_id': self.vid, 'is_admin': True}},

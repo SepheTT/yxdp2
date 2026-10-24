@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import logging
+import re
 import unicodedata
 from uuid import uuid4
 
@@ -96,6 +97,22 @@ def _opens(char: str) -> bool:
     return char in _ASCII_QUOTES or unicodedata.category(char) in ('Ps', 'Pi')
 
 
+# A line that only labels what follows: a markdown heading, a list marker, a bold caption.
+_STRUCTURE_LINE = re.compile(r'\s*(#{1,6}\s*\S[^\n]{0,40}|[-*•·]|\d{1,2}[.、)）]|\*\*[^*\n]{1,40}\*\*[:：]?)\s*')
+
+
+def _structure_tail(text: str) -> int:
+    """Where the trailing run of labelling lines (and blank lines) of text starts."""
+    lines = text.split('\n')
+    keep = len(lines)
+    while keep and (not lines[keep - 1].strip() or _STRUCTURE_LINE.fullmatch(lines[keep - 1])):
+        keep -= 1
+    if keep == len(lines):
+        return len(text)
+    # A list marker on the span's own line ("- " then the quote) belongs to it as well.
+    return len('\n'.join(lines[:keep])) + (1 if keep else 0)
+
+
 def place_sections(raw: str, quoted: dict) -> tuple[dict, list]:
     """Host-side placement: locate spans, skip the ones that cannot be placed, keep every
     uncovered character in notes. Errors list the skipped quotes; the rest are still placed."""
@@ -145,6 +162,13 @@ def place_sections(raw: str, quoted: dict) -> tuple[dict, list]:
         if gap < len(spans):
             while end > start and _opens(raw[end - 1]):
                 end -= 1
+            # Headings, list markers and bold captions right before a span head that span,
+            # instead of becoming bare heading lines in notes.
+            label = start + _structure_tail(raw[start:end])
+            if raw[label:end].strip():
+                while raw[label].isspace():
+                    label += 1
+                end = label
             spans[gap][0] = end
         rest = raw[start:end]
         if not rest.strip():

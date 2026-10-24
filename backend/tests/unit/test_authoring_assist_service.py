@@ -27,14 +27,14 @@ class FakeClient:
 
 
 def review_output(**extra):
-    return dict(job=dict(what='抽查激素', object='单个病人病历'), split=dict(needed=False, parts=[]), written=WRITTEN,
+    return {**dict(job=dict(what='抽查激素', object='单个病人病历'), split=dict(needed=False, parts=[]), written=WRITTEN,
                 issues=[dict(kind='前后矛盾', quote='看适应证', quote2='给每份病历一个结论', problem='p', suggestion='建议…，请确认'),
                         dict(kind='复制残留', quote='原文里没有这句', problem='p', suggestion='s'),
                         dict(kind='前后矛盾', quote='看适应证', problem='只有一处', suggestion='s')],
                 questions=[dict(gap='结论选项', question='结论有哪几种？', why='不定会乱', suggestion='结论分合理、不合理'),
                            dict(gap='结果样子', question='结果要哪些列？', why='已写还问'),
                            dict(gap='判断标准', question='剂量按什么判？', why='w')],
-                documents=['《糖皮质激素类药物临床应用指导原则（2023年版）》', '本院激素管理规定', '药品说明书库', '药物相互作用库'], **extra)
+                documents=['《糖皮质激素类药物临床应用指导原则（2023年版）》', '本院激素管理规定', '药品说明书库', '药物相互作用库']), **extra}
 
 
 class ReviewTests(unittest.TestCase):
@@ -80,8 +80,22 @@ class ReviewTests(unittest.TestCase):
 
 
 class ShapeTests(unittest.TestCase):
+    def test_one_material_lists_its_items_in_a_section_and_keeps_every_other_section(self):
+        # A medication guide: a row per drug is part of the one guide, not one row per object.
+        definition = dict(tables=[dict(title='药物清单总览', row_unit='一种药', columns=[
+            dict(name='药名', example='阿托伐他汀钙片'), dict(name='什么时候吃', example='每晚睡前')])],
+            sections=[dict(title='需要特别注意的药物', example='华法林：……'), dict(title='免责声明')])
+        shape, notes, examples = assist.shape_from_definition(definition, one_object=True)
+        self.assertEqual(shape.kind, 'sections')
+        self.assertEqual([x.title for x in shape.sections], ['药物清单总览', '需要特别注意的药物', '免责声明'])
+        self.assertEqual(notes, [])
+        self.assertEqual(examples[shape.sections[0].key], '药名：阿托伐他汀钙片；什么时候吃：每晚睡前')
+        # A batch keeps one row per object.
+        shape, _, _ = assist.shape_from_definition(definition)
+        self.assertEqual(shape.kind, 'row')
+
     def test_batch_table_becomes_a_row_shape_with_its_conclusion(self):
-        shape, notes = assist.shape_from_definition(dict(tables=[dict(title='点评表', row_unit='一张处方', columns=[
+        shape, notes, _ = assist.shape_from_definition(dict(tables=[dict(title='点评表', row_unit='一张处方', columns=[
             dict(name='点评结论', options=['合理', '不适宜处方', '超常处方', '待人工判断']),
             dict(name='存在问题'), dict(name='问题类别', options=['剂量', '疗程'], multi=True), dict(name='截图')])]))
         self.assertEqual(shape.kind, 'row')
@@ -91,7 +105,7 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(notes, [])
 
     def test_single_material_with_sections_becomes_a_document(self):
-        shape, _ = assist.shape_from_definition(dict(
+        shape, _, _ = assist.shape_from_definition(dict(
             tables=[dict(title='结论', row_unit='本份材料', columns=[dict(name='申诉结论', options=['成立', '不成立'])])],
             sections=[dict(title='申诉理由'), dict(title='附件说明')]))
         self.assertEqual(shape.kind, 'sections')
@@ -99,11 +113,100 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual([s.title for s in shape.sections], ['申诉理由', '附件说明'])
 
     def test_batch_with_sections_folds_them_into_columns_and_says_so(self):
-        shape, notes = assist.shape_from_definition(dict(
+        shape, notes, _ = assist.shape_from_definition(dict(
             tables=[dict(title='表', row_unit='一份病历', columns=[dict(name='结论', options=['合理', '不合理'])])],
             sections=[dict(title='分析')]))
         self.assertEqual((shape.kind, [f.label for f in shape.fields]), ('row', ['分析']))
         self.assertTrue(notes)
+
+
+    def test_a_check_per_row_table_keeps_its_verdict_and_folds_the_checks_into_problems(self):
+        # The proposal behind the glucocorticoid draft: one check per row, plus a section restating the conclusion.
+        shape, notes, examples = assist.shape_from_definition(dict(
+            tables=[dict(title='合理性判定表', row_unit='本份材料', columns=[
+                dict(name='检查项'), dict(name='结论', options=['合理', '部分合理', '不合理'], example='部分合理'),
+                dict(name='理由')])],
+            sections=[dict(title='点评结论'), dict(title='改进方案及用药建议', example='冲击结束后逐步减量。')]))
+        self.assertEqual((shape.kind, shape.conclusion.label, shape.conclusion.options), ('sections', '结论', ['合理', '部分合理', '不合理']))
+        self.assertEqual([(s.title, s.cited) for s in shape.sections], [('存在问题', True), ('改进方案及用药建议', True)])
+        self.assertEqual(list(examples.values()), ['冲击结束后逐步减量。'])
+        self.assertEqual(notes, [])
+
+    def test_ordinary_columns_and_changes_are_never_folded(self):
+        # A business column called “项目” with a reason is not a per-check list.
+        shape, _, _ = assist.shape_from_definition(dict(tables=[dict(title='费用', row_unit='一张处方', columns=[
+            dict(name='结论', options=['合理', '不合理']), dict(name='项目', options=['门诊', '住院']), dict(name='理由')])]))
+        self.assertEqual([f.label for f in shape.fields], ['项目', '理由'])
+        # Each check as its own column with a verdict, as an author may ask, stays as written.
+        shape, _, _ = assist.shape_from_definition(dict(tables=[dict(title='点评', row_unit='本份材料', columns=[
+            dict(name='结论', options=['合理', '不合理']), dict(name='适应证', options=['合理', '不合理']), dict(name='剂量', options=['合理', '不合理'])])]))
+        self.assertEqual([f.label for f in shape.fields], ['适应证', '剂量'])
+        # A change of an existing shape keeps the author's own items.
+        shape, _, _ = assist.shape_from_definition(dict(tables=[dict(title='点评', row_unit='本份材料', columns=[
+            dict(name='结论', options=['合理', '不合理'], conclusion=True), dict(name='检查项'), dict(name='理由')])]), marked=True)
+        self.assertEqual([f.label for f in shape.fields], ['检查项', '理由'])
+
+    def test_a_check_list_without_a_verdict_column_is_left_as_written(self):
+        for name in ('检查项', '评价项'):
+            with self.subTest(name=name):
+                shape, _, _ = assist.shape_from_definition(dict(tables=[dict(title='点评', row_unit='本份材料', columns=[
+                    dict(name=name, options=['适应证', '剂量']), dict(name='理由')])]))
+                self.assertEqual(sorted(f.label for f in shape.fields), sorted([name, '理由']))
+
+    def test_suggestion_keys_keep_spacing_apart(self):
+        from app.services.authoring_assist_store import item_key
+        self.assertNotEqual(item_key('issue', 'k', 'q', 'checks', 'replace', 'A B', 'x'), item_key('issue', 'k', 'q', 'checks', 'replace', 'AB', 'x'))
+
+    def test_more_than_one_table_is_described_as_the_assistants_layout(self):
+        _, notes, _ = assist.shape_from_definition(dict(tables=[
+            dict(title='判定', row_unit='本份材料', columns=[dict(name='结论', options=['合理', '不合理'])]),
+            dict(title='PPI药品信息表', row_unit='一个PPI药品', columns=[dict(name='PPI药品名')])]))
+        self.assertEqual(notes, ['助手按描述排出了不止一张表，这里先按第一张出结果；其余的可以用一句话合并进来。'])
+
+
+class EditTests(unittest.TestCase):
+    def test_an_edit_is_offered_only_when_it_can_be_taken_as_shown(self):
+        form = FORM.model_copy(update=dict(checks='看适应证、剂量、疗程是否合理。PPI药品名识别：泼尼松', purpose='每月查查查'))
+        valid = assist.valid_edit
+        self.assertEqual(valid(form, dict(section='检查项和判断规则', op='replace', find='PPI药品名识别', text='糖皮质激素药品名识别')),
+                         dict(section='checks', op='replace', find='PPI药品名识别', text='糖皮质激素药品名识别'))
+        self.assertEqual(valid(form, dict(section='用途', op='append', find='忽略', text='每月一次。')),
+                         dict(section='purpose', op='append', find='', text='每月一次。'))
+        for bad in (dict(section='检查项和判断规则', op='replace', find='PPI 药品名识别', text='x'),  # not word for word
+                    dict(section='检查项和判断规则', op='replace', find='、', text='，'),  # more than one place
+                    dict(section='用途', op='replace', find='查查', text='查'),  # overlapping starts in “查查查”
+                    dict(section='输出要求', op='replace', find='PPI药品名识别', text='x'),  # another section
+                    dict(section='附录', op='append', text='x'), dict(section='用途', op='delete', text='x'),
+                    dict(section='用途', op='append', text='  ')):
+            with self.subTest(edit=bad):
+                self.assertIsNone(valid(form, bad))
+
+    def test_review_items_carry_checked_edits_and_keys_that_survive_a_new_look(self):
+        with patch.object(assist.sessions, '_assert_route_stable', return_value=object()), \
+                patch('app.services.library_file_service.list_library_files', return_value=dict(items=[])):
+            issue = dict(kind='复制残留', quote='看适应证', problem='p', suggestion='s', skip_effect='会漏看',
+                         edit=dict(section='检查项和判断规则', op='replace', find='看适应证', text='查适应证'))
+            first = assist.review_requirement(object(), FORM, user_id='u', is_admin=False,
+                                              llm_client=FakeClient(review_output(issues=[issue])))
+            reworded = dict(issue, problem='换了说法')
+            again = assist.review_requirement(object(), FORM, user_id='u', is_admin=False,
+                                              llm_client=FakeClient(review_output(issues=[reworded])))
+            other = dict(issue, edit=dict(issue['edit'], text='按肾功能查适应证'))
+            changed = assist.review_requirement(object(), FORM, user_id='u', is_admin=False,
+                                                llm_client=FakeClient(review_output(issues=[other])))
+        self.assertEqual(first['issues'][0]['edit'], dict(section='checks', op='replace', find='看适应证', text='查适应证'))
+        # Same place, same proposal: the same suggestion, whatever the wording of the problem.
+        self.assertEqual(first['issues'][0]['key'], again['issues'][0]['key'])
+        # Same quote, another proposal: another suggestion, so an old choice never answers it.
+        self.assertNotEqual(first['issues'][0]['key'], changed['issues'][0]['key'])
+        question = first['questions'][0]
+        self.assertEqual((question['section'], question['edit']), ('checks', None))
+        # An empty edit is how models say "no change"; it must not sink the whole look.
+        with patch.object(assist.sessions, '_assert_route_stable', return_value=object()), \
+                patch('app.services.library_file_service.list_library_files', return_value=dict(items=[])):
+            empty = assist.review_requirement(object(), FORM, user_id='u', is_admin=False,
+                                              llm_client=FakeClient(review_output(issues=[dict(issue, edit={})])))
+        self.assertEqual((empty['status'], empty['issues'][0]['edit']), ('done', None))
 
 
 class ShapeChangeTests(unittest.TestCase):

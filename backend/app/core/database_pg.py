@@ -2949,6 +2949,24 @@ agent_effect_probes = Table(
     Index("idx_agent_effect_probes_owner", "owner_user_id", "owner_department_id"),
 )
 
+# A material the author ran a skill on, with the verdict the author holds right, kept to rerun later.
+authoring_examples = Table(
+    "authoring_examples",
+    metadata,
+    Column("example_id", UUID(as_uuid=False), primary_key=True),
+    Column("skill_id", String, nullable=False),
+    Column("owner_user_id", String, nullable=False),
+    Column("label", String, nullable=False),
+    # The trial input, replayed as is: a record reference, a file or a text.
+    Column("input_json", JSONB, nullable=False),
+    # The author's own verdict: the conclusion and a note.
+    Column("expected_json", JSONB, nullable=False),
+    Column("source_run_id", String),
+    Column("archived_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Index("idx_authoring_examples_skill", "skill_id", "owner_user_id"),
+)
+
 authoring_form_drafts = Table(
     "authoring_form_drafts",
     metadata,
@@ -2959,6 +2977,8 @@ authoring_form_drafts = Table(
     Column("revision", Integer, nullable=False, server_default="0"),
     Column("form_json", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     Column("generation_json", JSONB),
+    # What the creation assistant said and what the author chose; beside the form, never part of it.
+    Column("assist_json", JSONB),
     Column("state", String, nullable=False, server_default="editing"),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
@@ -7021,6 +7041,8 @@ def init_pg_tables() -> None:
         # create_all skips indexes on existing tables; repair under the same
         # startup owner, catalog checks, short transactions and lock deferral.
         _execute_additive_migration(conn, "CREATE INDEX IF NOT EXISTS idx_authoring_form_owner_state_updated ON authoring_form_drafts(owner_user_id,state,updated_at)")
+        _ensure_schema_ddl(conn, "ALTER TABLE authoring_form_drafts ADD COLUMN assist_json JSONB",
+                           kind="column", relation="authoring_form_drafts", name="assist_json")
         _ensure_terminology_storage(conn)
         _ensure_patient_record_sourceqa_schema(conn)
         _ensure_patient_record_run_schema(conn)

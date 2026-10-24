@@ -161,6 +161,18 @@ def skill_report_prompt(context, *, facts_first=True, ledger=True, findings_enab
         '输出紧凑JSON，不重复原文、出处元数据或无关叙述；已形成的问题和人工缺口必须保留。')
 
 
+
+def label_terms(label):
+    """The words a finding's label names, e.g. 血糖 / 血压 / 电解质 in 血糖/血压/电解质监测记录."""
+    return [t for t in re.split(r'[/／、，,（）()\s：:；;]+', label) if len(t) >= 2]
+
+
+def looked_for(label, searched):
+    """Some search of this run was for what the label names."""
+    terms = label_terms(label)
+    return any(word in label or any(term in word for term in terms) for word in searched)
+
+
 class RecordSkillInput:
     # Delivery counts the same leading source locations the fast path cites.
     DELIVERY_LOCATIONS = 2
@@ -177,6 +189,9 @@ class RecordSkillInput:
         self.cancelled, self.steps = cancelled, []
         self.findings_enabled = findings_enabled
         self.findings = {}
+        # not_found means looked up and not seen: reading a few pages, or searching for
+        # something else, is not looking this up.
+        self.searched = []
         self.delivery = DeliverySet(self.context)
         self.delivery.skill_defined_scope = True
         self.delivery.facts_first = config(version).get('record_reading_contract') == CONTRACT
@@ -611,6 +626,10 @@ class RecordSkillInput:
             if any(payload.get(k) != self.context[k] for k in
                    ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')):
                 raise HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')
+            if name == 'patient_record_search':
+                words = args.get('keywords')
+                self.searched += [w.strip() for w in (words if isinstance(words, list) else re.split(r'[\s,，、;；]+', str(words or '')))
+                                  if isinstance(w, str) and len(w.strip()) >= 2]
         if (name in READ_TOOLS or record_payload) and payload.get('ok') is False:
             # Source/authority failures are fatal, not model-repairable gaps.
             raise HTTPException(409, str(payload.get('error_code') or payload.get('error') or 'PATIENT_RECORD_READ_REJECTED'))
@@ -743,6 +762,9 @@ class RecordSkillInput:
             return rejected('supported/contradicted必须同时提供source_ref和quote')
         if quote and not ref:
             return rejected('quote必须同时提供source_ref')
+        if status == 'not_found' and not looked_for(label, self.searched):
+            hint = '”“'.join(label_terms(label)[:3]) or label
+            return rejected(f'not_found表示按这条要找的内容查过仍未见：请先用patient_record_search按“{hint}”等关键词查一次再记')
         page_no = None
         if ref:
             if not self.delivery.ranges.get(ref):

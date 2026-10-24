@@ -243,6 +243,17 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(issue['prose_check'],'unreferenced_mentions')
         self.assertEqual({m['text'] for m in issue['unreferenced_mentions']},{'合成测试药乙','3mg'})
 
+    def test_a_drug_name_spelled_out_in_the_record_is_the_patient_s(self):
+        # The dictionary reads the record's 地塞米松磷酸钠 / 甲泼尼龙琥珀酸钠 as other names than the
+        # prose's 地塞米松 / 琥珀; the record still spells them out, so they are not unreferenced.
+        self.set_fact_text('地塞米松磷酸钠注射液 5mg，瘤体内注射；注射用甲泼尼龙琥珀酸钠 8mg，静滴 qd。')
+        self.report['issues'][0]['problem'] = '术中地塞米松5mg瘤体内注射，甲泼尼龙琥珀酸钠8mg未注明停药时间'
+        issue = self.validate()['output_object']['issues'][0]
+        self.assertEqual((issue['prose_check'], issue['unreferenced_mentions']), ('matched', []))
+        self.report['issues'][0]['problem'] = '术中地塞米松5mg，另用氢化可的松'
+        issue = self.validate()['output_object']['issues'][0]
+        self.assertEqual([m['text'] for m in issue['unreferenced_mentions']], ['氢化可的松'])
+
     def test_structural_errors_still_block(self):
         for prose in ('{fact:missing}', '{fact:f1', '{fact: f1}', '{basis:}', '{basis:missing}', '{unknown:f1}'):
             draft=copy.deepcopy(self.report); draft['issues'][0]['problem']=prose
