@@ -1,5 +1,6 @@
 """Real isolated PG/Redis + formal create/submit/apply; checks model is a stub."""
 from tests.support import test_env  # noqa: F401
+from tests.support.shape_gate import lift_shape_gate
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -27,6 +28,7 @@ from tests.unit import test_patient_record_api as pg
 
 
 REAL_RUN_TURN = sessions.run_turn
+REAL_SHAPE_GATE = compile.shape_gate_errors
 
 
 class FormCompilePGTests(unittest.TestCase):
@@ -35,6 +37,7 @@ class FormCompilePGTests(unittest.TestCase):
     connection = pg.PatientRecordApiTests.connection
 
     def setUp(self):
+        lift_shape_gate(self)
         self.user = 'form-compile-' + uuid4().hex
         self.store = GeneralAuthoringDraftStore(redis.Redis.from_url(os.environ['REDIS_URL'], decode_responses=True))
         self.settings = replace(get_settings(), feature_general_engine=True, feature_general_workflow_v2=True,
@@ -94,6 +97,20 @@ class FormCompilePGTests(unittest.TestCase):
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s', (result['skill_id'],)).fetchone()['n'], 1)
 
+    def test_confirmed_shape_is_carried_through_prepare_and_generate(self):
+        from app.schemas.author_shape import AuthorShape, ShapeConfirmation, output_hash, shape_hash
+        shape = AuthorShape.model_validate(dict(kind='row', conclusion=dict(label='结论', options=['合理', '不合理']),
+                                                fields=[dict(key='f1', label='存在问题', type='cited_text')]))
+        draft = self.create(author_shape=shape, author_shape_confirmation=ShapeConfirmation(
+            shape_hash=shape_hash(shape), output_hash=output_hash(' 输出；\r\n ')))
+        with patch.object(compile, 'shape_gate_errors', REAL_SHAPE_GATE):
+            prepared = self.prepare(draft)
+            self.assertFalse(prepared['issues'], prepared)
+            result = self.generate(draft, prepared)
+        self.assertEqual(json.loads(self.row(result)['output_schema_json'])['author_shape'], shape.model_dump())
+        plain = self.create()
+        self.assertNotIn('author_shape', json.loads(self.row(self.generate(plain, self.prepare(plain)))['output_schema_json']))
+
     def test_reference_tool_selection_survives_prepare_edit_generate_and_save(self):
         draft = self.create('table')
         prepared = self.prepare(draft, no_concern_requires_tools={'check_1': ['check_drug_interactions', 'check_drug_interactions']})
@@ -129,7 +146,8 @@ class FormCompilePGTests(unittest.TestCase):
             self.assertEqual(materialize_table_batch_after_publish(conn, skill_id=result['skill_id'], version_id=result['version_id']), entry)
             batch = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (entry['skill_version_id'],)).fetchone()
             self.assertEqual(batch['runtime_mode'], 'workflow')
-            self.assertFalse(batch['is_published'])
+            # The platform's own first shell around a published single version follows it.
+            self.assertTrue(batch['is_published'])
 
     def test_reorganize_keeps_final_choices_by_exact_quote_across_revisions(self):
         suggestion = dict(label='年龄', instruction='核对年龄', source_quote='核对年龄',
@@ -166,13 +184,11 @@ class FormCompilePGTests(unittest.TestCase):
         first = self.generate(draft, self.prepare(draft))
         with self.connection() as conn:
             warnings = publish_version(conn, first['skill_id'], first['version_id'], None, user_id=self.user, is_admin=True)
-            self.assertIn('批量入口新版本需测试后发布', warnings)
+            self.assertNotIn('批量入口新版本需测试后发布', warnings)
             entry = materialize_table_batch_after_publish(conn, skill_id=first['skill_id'], version_id=first['version_id'])
-            # Establish the already tested/published baseline through the formal
-            # publisher. The subsequent follow uses the real, unmocked proof gate.
-            with patch('app.services.general_workflow_v2_service.match_workflow_v2_proof_runs', return_value=dict(
-                    matched_runs=['baseline-test'], covered_write_nodes=set(), covered_write_skills=set())):
-                publish_version(conn, entry['skill_id'], entry['skill_version_id'], 'baseline', user_id=self.user, is_admin=True)
+            # The first shell is the platform's own, so it is the published baseline the revision follows.
+            self.assertTrue(conn.execute('SELECT is_published FROM skill_versions WHERE skill_version_id=%s',
+                                         (entry['skill_version_id'],)).fetchone()['is_published'])
         form = AuthoringFormInput(**draft['form'])
         form.notes = '更新单张说明'
         with self.connection() as conn:
@@ -215,7 +231,8 @@ class FormCompilePGTests(unittest.TestCase):
             self.assertEqual(materialize_table_batch_after_publish(conn, skill_id=result['skill_id'], version_id=result['version_id']), entry)
             batch = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (entry['skill_version_id'],)).fetchone()
             self.assertEqual(batch['runtime_mode'], 'workflow')
-            self.assertFalse(batch['is_published'])
+            # The platform's own first shell around a published single version follows it.
+            self.assertTrue(batch['is_published'])
 
     def test_encounter_uses_existing_template_and_report(self):
         draft = self.create('encounter')

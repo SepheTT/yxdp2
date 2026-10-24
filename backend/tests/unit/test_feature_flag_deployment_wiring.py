@@ -14,7 +14,6 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 DEPLOYMENT_FLAG_DEFAULTS = {
     "FEATURE_PRODUCT_SHELL_V1": True,
     "FEATURE_AGENT_CATALOG_V1": True,
-    "FEATURE_EXECUTION_VIEW_V1": False,
     "FEATURE_DEFAULT_AGENT_CHAT": True,
     "FEATURE_GENERAL_WORKFLOW_V2": True,
 }
@@ -22,7 +21,6 @@ DEPLOYMENT_FLAG_DEFAULTS = {
 SETTINGS_ATTRIBUTES = {
     "FEATURE_PRODUCT_SHELL_V1": "feature_product_shell_v1",
     "FEATURE_AGENT_CATALOG_V1": "feature_agent_catalog_v1",
-    "FEATURE_EXECUTION_VIEW_V1": "feature_execution_view_v1",
     "FEATURE_DEFAULT_AGENT_CHAT": "feature_default_agent_chat",
     "FEATURE_GENERAL_WORKFLOW_V2": "feature_general_workflow_v2",
 }

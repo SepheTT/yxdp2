@@ -15,7 +15,7 @@ let pageRows: HisSourceRecord[][] | null = null;
 let batchRead: ((id: string, key: string) => Promise<unknown>) | null = null;
 const apiPath = require.resolve("@/lib/api");
 require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true, exports: {
-  ENCOUNTER_BATCH_MAX: 100,
+  BATCH_OBJECT_MAX: 100,
   listHisSourceRecords: async (...args: unknown[]) => {
     calls.push(args); if (listFailed) throw new Error("temporary");
     if (pageRows) return { total: pageRows.flat().length, items: pageRows[Number(args[2]) / 50] || [] };

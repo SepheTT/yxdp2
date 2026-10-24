@@ -159,7 +159,8 @@ def preview(conn, *, file_id, mapping, user_id, generic=True, tool_definitions=N
     from app.services.user_table_review import read_material
     material=read_material(conn,{'file':file_id,'mapping':json.dumps(mapping)},user_id,tool_definitions=tool_definitions)
     stats=material['structure_preview']
-    return {'counts':stats,'ready':1<=stats['objects']<=60,'material_hash':table.digest(material),
+    from app.schemas.skill_runs import BATCH_OBJECT_MAX
+    return {'counts':stats,'ready':1<=stats['objects']<=BATCH_OBJECT_MAX,'material_hash':table.digest(material),
         'samples':[{'rows':o['row_indices'],'fields':{'分组键':o['group_key'] or ''},'gaps':o['gaps'],'medications':[], 'object_rows':o['rows']} for o in material['objects']]}
 
 

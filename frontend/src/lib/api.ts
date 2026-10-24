@@ -220,7 +220,10 @@ export type ReviewListItem = {
   review_types: ReviewType[];
   status: RunStatus;
   result_schema_version?: string | null;
-  final_outcome: FinalOutcome | "";
+  /** Conclusion text: the author's conclusion, 待人工判断 / 没查成, an older result's verdict, 批量结果, or empty. */
+  final_outcome: string;
+  /** Someone edited this run's result or one of its batch objects. */
+  edited?: boolean;
   created_at: string;
   duration_ms?: number | null;
   operator: string;
@@ -238,11 +241,17 @@ export type ReviewListResponse = {
   total: number;
   page: number;
   page_size: number;
+  /** Skills over all runs the reader can see. */
+  skills?: { skill_id: string; skill_name: string }[];
+  /** Distinct conclusions among runs matching the current filters except the conclusion filter. */
+  conclusions?: string[];
 };
 
 export type ReviewQuery = {
   status?: RunStatus | "";
-  review_type?: ReviewType | "";
+  skill_id?: string;
+  conclusion?: string;
+  edited?: boolean;
   date_from?: string;
   date_to?: string;
   keyword?: string;
@@ -1153,6 +1162,8 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  /** The run's result in the author's confirmed shape, when the version has one. */
+  result_view?: AuthorResultView | null;
   skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
   run_id: string;
   runner_scope: SkillScope;
@@ -2290,35 +2301,6 @@ export async function fetchRuntimeDiagnostic(runId: string): Promise<RuntimeDiag
   return requestJson<RuntimeDiagnosticReport>(`/platform/runtime-diagnostics/${encodeURIComponent(runId)}`);
 }
 
-/** @deprecated Use skill selector (listAnalysisSkills) instead. Kept for backward compat. */
-export const REVIEW_TYPE_OPTIONS: { label: string; value: ReviewType }[] = [
-  { label: "脑卒中", value: "stroke_medication_review" },
-  { label: "肺炎", value: "pneumonia_medication_review" },
-  { label: "PPI", value: "ppi_medication_review" },
-  { label: "抗菌药", value: "antibiotic_medication_review" }
-];
-
-const REVIEW_TYPE_LABELS: Record<ReviewType, string> = {
-  stroke_medication_review: "脑卒中",
-  pneumonia_medication_review: "肺炎",
-  ppi_medication_review: "PPI",
-  antibiotic_medication_review: "抗菌药",
-  medication_analysis_case_review: "全量用药分析",
-  chart_qc_case_review: "病历质控",
-  followup_plan: "随访计划",
-  personalized_medication_plan: "个体化用药方案",
-  insurance_audit: "医保审核",
-  insurance_appeal: "医保申诉",
-  clinical_pathway_review: "临床路径审查",
-  custom_clinical_method: "自定义临床方法",
-  clinical_event_review: "临床事件触发",
-  general_task: "通用任务",
-};
-
-export function reviewTypeLabel(value: string): string {
-  return REVIEW_TYPE_LABELS[value as ReviewType] ?? value;
-}
-
 function withQuery(path: string, query?: Record<string, string | number | undefined | null>): string {
   if (!query) {
     return path;
@@ -2686,10 +2668,16 @@ export type PatientRecordRun = {
   record_evidence_status: string | null; basis_status: string | null;
   clinical_review_status: string | null;
   issue_count?: number | null;
+  /** The run's conclusion (author result, platform state or an older verdict). */
+  conclusion?: string | null;
+  /** With latest=true: how many runs this skill has on the record. */
+  history_count?: number;
 };
-export function listPatientRecordRuns(encounterId: string, limit = 20, offset = 0) {
+export function listPatientRecordRuns(encounterId: string, limit = 20, offset = 0,
+  options: { latest?: boolean; skillId?: string } = {}) {
+  const extra = `${options.latest ? "&latest=true" : ""}${options.skillId ? `&skill_id=${encodeURIComponent(options.skillId)}` : ""}`;
   return requestJson<{ items: PatientRecordRun[]; total: number }>(
-    patientRecordPath(`encounters/${recordId(encounterId)}/runs?limit=${limit}&offset=${offset}`),
+    patientRecordPath(`encounters/${recordId(encounterId)}/runs?limit=${limit}&offset=${offset}${extra}`),
   );
 }
 export function getPatientRecordIdentity(id: string) {
@@ -3103,11 +3091,12 @@ export async function getChatFileParseStatus(fileId: string): Promise<{
   return requestJson(`/chat/files/${fileId}/parse-status`);
 }
 
-export async function listSkillRuns(query: ReviewQuery & { skill_id?: string; skill_version_id?: string }): Promise<ReviewListResponse> {
+export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: string }): Promise<ReviewListResponse> {
   return requestJson<ReviewListResponse>(
     withQuery("/skill-runs", {
       status: query.status,
-      review_type: query.review_type,
+      conclusion: query.conclusion,
+      edited: query.edited ? "true" : undefined,
       date_from: query.date_from,
       date_to: query.date_to,
       keyword: query.keyword,
@@ -3804,6 +3793,9 @@ export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   /** Whole prose of a skill the form did not build (e.g. imported); absent on ordinary forms. */
   body?: string;
   show_normal_items?: boolean;
+  /** The result shape the author confirmed; absent on older forms. */
+  author_shape?: AuthorShapeValue;
+  author_shape_confirmation?: { shape_hash: string; output_hash: string };
 };
 export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
   mode: "workflow";
@@ -3900,6 +3892,31 @@ export type AuthoringFormTextDraft = {
 };
 export function draftAuthoringFormFromText(text: string): Promise<AuthoringFormTextDraft> {
   return requestJson('/general-authoring/forms/draft-from-text', { method: 'POST', body: JSON.stringify({ text }) });
+}
+// The creation assistant (backend authoring_assist_service): advice on the saved form, never a write.
+export type ReviewWritten = { status: string; quote: string; verified: boolean };
+export type ReviewIssue = { id: string; kind: string; quote: string; quote2?: string; problem: string; suggestion: string };
+export type ReviewQuestion = { id: string; gap: string; section: AuthoringFormSectionKey; question: string; why: string; suggestion: string };
+export type ReviewDocument = { name: string; status: "matched" | "not_ready" | "ambiguous" | "missing";
+  candidates: { file_id: string; name: string; searchable: boolean; selected: boolean }[] };
+export type RequirementReview = { status: "done" | "failed"; reason?: string; elapsed_s: number; revision: number;
+  job?: { what: string; object: string }; split?: { needed: boolean; parts: string[] };
+  written?: Record<string, ReviewWritten>; issues?: ReviewIssue[]; questions?: ReviewQuestion[]; documents?: ReviewDocument[] };
+export type ShapeProposal = { status: "done" | "failed"; reason?: string; elapsed_s: number; revision: number;
+  shape?: AuthorShapeValue; suggestions?: string[]; notes?: string[] };
+export type AuthoringFormSectionKey = "purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes";
+export function reviewAuthoringRequirement(formDraftId: string, expectedRevision: number): Promise<RequirementReview> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/requirement-review`,
+    { method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision }) });
+}
+export function proposeAuthoringShape(formDraftId: string, expectedRevision: number,
+  change?: { request: string; shape?: AuthorShapeValue | null }): Promise<ShapeProposal> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/shape-proposal`, { method: 'POST',
+    body: JSON.stringify({ expected_revision: expectedRevision, ...(change ? { change_request: change.request, shape: change.shape || null } : {}) }) });
+}
+export function confirmAuthoringShape(formDraftId: string, expectedRevision: number, shape: AuthorShapeValue): Promise<AuthoringFormDraft> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/shape-confirm`,
+    { method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision, shape }) });
 }
 export function getCapabilityEditor(skillId: string, versionId: string): Promise<CapabilityLibraryItem['authoring']> {
   return requestJson(withQuery(`/capability-library/${encodeURIComponent(skillId)}/editor`, { version_id: versionId }), { cache: 'no-store' });
@@ -6642,6 +6659,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * polling must use this owner-scoped Studio endpoint instead.
  */
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
+  result_view?: AuthorResultView | null;
   skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
   output_object?: TOutput | null;
   run_id: string;
@@ -6794,7 +6812,6 @@ export type FeatureFlags = {
   system_kb_tab: boolean;
   product_shell_v1: boolean;
   agent_catalog_v1: boolean;
-  execution_view_v1: boolean;
   launch_input_validator: boolean;
   launch_contract_v2_infer: boolean;
   selected_skill_snapshot_v1: boolean;
@@ -6819,7 +6836,6 @@ const DEFAULT_FLAGS: FeatureFlags = {
   system_kb_tab: AUDITED_FLAG_DEFAULTS.system_kb_tab as boolean,
   product_shell_v1: AUDITED_FLAG_DEFAULTS.product_shell_v1 as boolean,
   agent_catalog_v1: AUDITED_FLAG_DEFAULTS.agent_catalog_v1 as boolean,
-  execution_view_v1: AUDITED_FLAG_DEFAULTS.execution_view_v1 as boolean,
   launch_input_validator: AUDITED_FLAG_DEFAULTS.launch_input_validator as boolean,
   launch_contract_v2_infer: AUDITED_FLAG_DEFAULTS.launch_contract_v2_infer as boolean,
   selected_skill_snapshot_v1: AUDITED_FLAG_DEFAULTS.selected_skill_snapshot_v1 as boolean,
@@ -11121,8 +11137,8 @@ export function getBatchCheckReadiness(skillId: string, versionId: string, trial
   return requestJson<{ ready: boolean; reason?: string; wrapper_version_id?: string }>(
     withQuery('/skill-runs/batch-check/readiness', { skill_id: skillId, skill_version_id: versionId, trial: String(trial) }));
 }
-// Mirrors backend ENCOUNTER_BATCH_MAX (schemas/skill_runs.py): records per batch check.
-export const ENCOUNTER_BATCH_MAX = 100;
+// Mirrors backend BATCH_OBJECT_MAX (schemas/skill_runs.py): objects per table or record batch.
+export const BATCH_OBJECT_MAX = 300;
 export function createBatchCheck(payload: { skill_id: string; skill_version_id: string;
   encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean }) {
   return requestJson<{ run_id: string }>('/skill-runs/batch-check', { method: 'POST', body: JSON.stringify(payload) });
@@ -11173,6 +11189,72 @@ export async function downloadTableReview(runId: string): Promise<Blob & { downl
   let filename = plain?.[1] || plain?.[2]?.trim();
   if (encoded) { try { filename = decodeURIComponent(encoded); } catch { /* Use plain filename if malformed. */ } }
   return Object.assign(blob, { downloadFilename: filename?.split(/[\\/]/).pop() });
+}
+/** One skill's results in a period as .xlsx; the thrown error carries `status` (404 = nothing to export). */
+export async function downloadSkillRunsExport(query: { skill_id: string; date_from?: string; date_to?: string }): Promise<Blob & { downloadFilename?: string }> {
+  const response = await fetch(`${API_BASE}${withQuery('/skill-runs/export', query)}`, { headers: userHeaders(), cache: 'no-store' });
+  if (!response.ok) throw Object.assign(new Error('导出失败'), { status: response.status });
+  const blob = await response.blob();
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition') || '')?.[1];
+  let filename = '运行记录结果.xlsx';
+  if (encoded) { try { filename = decodeURIComponent(encoded); } catch { /* Keep the default name if malformed. */ } }
+  return Object.assign(blob, { downloadFilename: filename.split(/[\\/]/).pop() || '运行记录结果.xlsx' });
+}
+
+// One projection of a run's result for every page and export (backend skill_result_view_service).
+export type ResultSource = { source_kind?: string; source_ref?: string; document_name?: string; document_id?: string;
+  file_id?: string; page_no?: number | string; row?: number | string; column_name?: string; unit_id?: string;
+  chunk_id?: string; quote?: string; refs?: string[]; fact_id?: string; locator?: Record<string, unknown> };
+export type ResultEditMark = { user_id: string; at: string; reason?: string | null; original: unknown };
+export type ResultViewHeader = { run_id: string; skill_id: string; skill_version_id: string | null; user_id: string;
+  status: string; created_at: string; ended_at?: string | null };
+export type ResultFieldView = { key: string; label: string; type: 'choice' | 'text' | 'cited_text'; options: string[];
+  multi: boolean; value: string | string[]; sources: string[]; unverified: boolean; edit?: ResultEditMark | null };
+export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
+  unverified: boolean; edit?: ResultEditMark | null };
+export type AuthorResultView = { schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
+  state: 'done' | 'manual_required' | 'not_checked'; state_label: string; reasons: string[]; notes: string[];
+  conclusion: { label: string; options: string[]; value: string | null; display: string; edit?: ResultEditMark | null } | null;
+  fields: ResultFieldView[]; sections: ResultSectionView[]; refs: Record<string, ResultSource>; revision: number;
+  stale_edits: string[]; editable: boolean; header?: ResultViewHeader;
+  /** False when the run's result could not be arranged into the shape; its original record is then the result. */
+  organized?: boolean };
+export type LegacyResultView = { schema: 'result_view/v1'; source: 'legacy'; header: ResultViewHeader; editable: false };
+export type ResultView = AuthorResultView | LegacyResultView;
+export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: string; options: string[] } | null;
+  fields: { key: string; label: string; type: string; options: string[]; multi: boolean }[];
+  sections: { key: string; title: string; cited: boolean }[]; show: string };
+export type BatchResultRow = { item_index: number; label: string; child_run_id: string | null;
+  state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
+  reasons?: string[]; view: AuthorResultView | null };
+export type BatchResultView = { schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
+  counts: Record<string, number>; filtered: number; offset: number; rows: BatchResultRow[];
+  shape: AuthorShapeValue | null; unfinished: boolean };
+export type ResultEditRequest = { path: string; value: string | string[]; reason?: string | null;
+  expected_revision: number; request_id: string };
+export function getResultView(runId: string) {
+  return requestJson<ResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view`, { cache: 'no-store' });
+}
+export function getResultViewItems(runId: string, query: { offset?: number; limit?: number; display?: string | null } = {}) {
+  const params = new URLSearchParams();
+  if (query.offset) params.set('offset', String(query.offset));
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.display) params.set('display', query.display);
+  const suffix = params.toString() ? `?${params}` : '';
+  return requestJson<BatchResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view/items${suffix}`, { cache: 'no-store' });
+}
+export function editResultView(runId: string, body: ResultEditRequest) {
+  return requestJson<AuthorResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view/edits`,
+    { method: 'PATCH', body: JSON.stringify(body) });
+}
+export async function downloadResultView(runId: string): Promise<Blob & { downloadFilename?: string }> {
+  const response = await fetch(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/result-view/export`, { headers: userHeaders(), cache: 'no-store' });
+  if (!response.ok) throw new Error('结果导出失败');
+  const blob = await response.blob();
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition') || '')?.[1];
+  let filename = '结果.xlsx';
+  if (encoded) { try { filename = decodeURIComponent(encoded); } catch { /* keep the default name */ } }
+  return Object.assign(blob, { downloadFilename: filename });
 }
 
 // Hospital terminology review (human decisions only).

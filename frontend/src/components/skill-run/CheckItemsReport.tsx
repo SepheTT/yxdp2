@@ -1,4 +1,5 @@
 "use client";
+import { MarkedText } from "@/components/result-view/MarkedText";
 import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
 
 import {citationLocationLabel} from '@/lib/patient-record-location';
@@ -98,9 +99,9 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
         <h3 className="font-medium">{item.object_name} · {item.check_label} · {labels[item.conclusion_code]}</h3>
         {item.completion_state && <p>完成状态：{{done:'已完成',manual_required:'需人工',not_checked:'未检查'}[item.completion_state]}</p>}
         <p>引文核对：{basisLabel(item.evidence_floor_verdict)} · 待药师审核</p>
-        <p className="whitespace-pre-wrap">结论：{item.conclusion}</p>
-        {item.proposed_conclusion && <p className="whitespace-pre-wrap">待核原判断：{item.proposed_conclusion}</p>}
-        <p className="whitespace-pre-wrap">原因：{item.reason}</p><p className="whitespace-pre-wrap">建议动作：{item.recommendation}</p>
+        <p className="whitespace-pre-wrap">结论：<MarkedText text={item.conclusion} /></p>
+        {item.proposed_conclusion && <p className="whitespace-pre-wrap">待核原判断：<MarkedText text={item.proposed_conclusion} /></p>}
+        <p className="whitespace-pre-wrap">原因：<MarkedText text={item.reason} /></p><p className="whitespace-pre-wrap">建议动作：<MarkedText text={item.recommendation} /></p>
         <p>{table ? '表格对象引文' : '病历对象引文'}：{basisLabel(item.basis_status.object_original)} · 规范资料引文：{basisLabel(item.basis_status.reference_original)}{local && <> · 本院规则引文：{basisLabel(item.basis_status.local_rule_original || 'not_required')}</>}</p>
         {item.gap_reasons.length>0 && <p>缺口：{(item.review_reasons || item.gap_reasons).join('；')}</p>}
         {item.rejected_citations?.map((r,i)=><p key={i}>引用未接受：{r.code}</p>)}

@@ -1,7 +1,7 @@
 """Strict V2 resource values. These IDs never become prompt text or grants."""
 from pydantic import ValidationError
 
-from app.schemas.skill_runs import ENCOUNTER_BATCH_MAX, EncounterInput
+from app.schemas.skill_runs import BATCH_OBJECT_MAX, EncounterInput
 from app.services.launch_input_validator import LaunchInputValidationError
 
 
@@ -9,8 +9,8 @@ class EncounterListTooLong(LaunchInputValidationError):
     """Rejected at input time, before any run is created or any item executes."""
 
     def __init__(self, limit):
-        message = (f'一次最多选择 {limit} 次就诊。' if limit >= ENCOUNTER_BATCH_MAX else
-                   f'普通工作流一次最多处理 {limit} 次就诊；需要更多时请使用病历批量检查（最多 {ENCOUNTER_BATCH_MAX} 次）。')
+        message = (f'一次最多选择 {limit} 次就诊。' if limit >= BATCH_OBJECT_MAX else
+                   f'普通工作流一次最多处理 {limit} 次就诊；需要更多时请使用病历批量检查（最多 {BATCH_OBJECT_MAX} 次）。')
         super().__init__(422, {'error': 'workflow_encounter_batch_size_invalid', 'message': message})
 
 
@@ -26,7 +26,7 @@ def encounter_value(value):
     return resource.model_dump()
 
 
-def encounter_list(value, *, resolve_id=None, limit=ENCOUNTER_BATCH_MAX):
+def encounter_list(value, *, resolve_id=None, limit=BATCH_OBJECT_MAX):
     if not isinstance(value, list) or not value:
         raise ValueError('workflow_encounter_batch_size_invalid')
     if len(value) > limit:
@@ -40,11 +40,11 @@ def encounter_list(value, *, resolve_id=None, limit=ENCOUNTER_BATCH_MAX):
 
 
 def resource_start_inputs(definition, inputs, *, resolve_id=None, fixed_batch=False):
-    """Only the host-frozen record batch takes ENCOUNTER_BATCH_MAX encounters; any
+    """Only the host-frozen record batch takes BATCH_OBJECT_MAX encounters; any
     other workflow iterates a list under the generic per-iteration cap."""
     from app.services.general_workflow_v2_registry import MAX_ITERATION_ITEMS
     from app.services.general_workflow_v2_service import workflow_v2_start_fields
-    limit = ENCOUNTER_BATCH_MAX if fixed_batch else MAX_ITERATION_ITEMS
+    limit = BATCH_OBJECT_MAX if fixed_batch else MAX_ITERATION_ITEMS
     from app.services.patient_record_skill_input import contains_encounter
     fields = workflow_v2_start_fields(definition)
     declared = {f['key']: f for f in fields if f['type'] in ('encounter', 'list<encounter>')}

@@ -56,7 +56,7 @@ def _interrupt(response):
     return True
 
 
-def content_lines(response, *, idle_seconds, started, metrics, tool_idle_seconds=None):
+def content_lines(response, *, idle_seconds, started, metrics, tool_idle_seconds=None, deadline=None):
     """A bounded reader lets the caller stop even while iter_lines is blocked.
 
     Once a tool call has started, the gap may grow to tool_idle_seconds: some
@@ -102,11 +102,18 @@ def content_lines(response, *, idle_seconds, started, metrics, tool_idle_seconds
     try:
         while True:
             remaining = limit - (time.monotonic() - last)
+            # A caller's overall deadline (monotonic) also ends a stream that keeps sending.
+            if deadline is not None and deadline - time.monotonic() < remaining:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ContentIdleTimeout('llm_stream_deadline')
             if remaining <= 0:
                 raise ContentIdleTimeout('llm_stream_content_idle_timeout')
             try:
                 kind, value, received = inbox.get(timeout=remaining)
             except queue.Empty:
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise ContentIdleTimeout('llm_stream_deadline') from None
                 raise ContentIdleTimeout('llm_stream_content_idle_timeout') from None
             gap(received)
             if received - last >= limit:

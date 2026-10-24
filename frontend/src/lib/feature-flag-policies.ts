@@ -10,7 +10,6 @@ export type AuditedFeatureFlagKey =
   | "system_kb_tab"
   | "product_shell_v1"
   | "agent_catalog_v1"
-  | "execution_view_v1"
   | "launch_input_validator"
   | "launch_contract_v2_infer"
   | "selected_skill_snapshot_v1"
@@ -43,7 +42,6 @@ export const FEATURE_FLAG_POLICIES: Record<AuditedFeatureFlagKey, FeatureFlagPol
   system_kb_tab: { failurePolicy: "last_known_good", safeDefault: false, fallbackRoute: "/library", rationale: "存量知识视图；无缓存采用后端默认" },
   product_shell_v1: { failurePolicy: "fallback_legacy", safeDefault: false, fallbackRoute: "/", rationale: "状态未知时完整保留旧导航和旧路由" },
   agent_catalog_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/my-skills", rationale: "目录状态未知时不展示 Agent 数据并回到既有能力页" },
-  execution_view_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/skill-runs", rationale: "继续使用现有任务 DTO 和详情页" },
   launch_input_validator: { failurePolicy: "disabled", safeDefault: false, rationale: "输入校验状态未知时不扩大启动行为" },
   launch_contract_v2_infer: { failurePolicy: "fallback_legacy", safeDefault: false, rationale: "失败时继续使用显式旧 Launch Contract" },
   selected_skill_snapshot_v1: { failurePolicy: "disabled", safeDefault: false, rationale: "涉及运行追溯快照" },

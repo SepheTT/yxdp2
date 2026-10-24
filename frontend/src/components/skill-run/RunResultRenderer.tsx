@@ -9,7 +9,7 @@ import { patientRecordReportText } from "@/lib/patient-record-report";
 import type { CheckItemsReportValue } from "./CheckItemsReport";
 import { EvidenceFloorPanel } from "./EvidenceFloorPanel";
 import { AlertTriangle, FileText } from "lucide-react";
-import type { SkillRunDetail } from "@/lib/api";
+import type { AuthorResultView, SkillRunDetail } from "@/lib/api";
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
 import { type KnowledgeSourceOwner, skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
@@ -21,11 +21,13 @@ import {
   getSkillRunAnalysisResult,
 } from "./skillRunReportShell";
 import { getSkillRunStatusMeta } from "./skillRunStatus";
+import { AuthorResult } from "@/components/result-view/AuthorResult";
 import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRecordReport";
 import { UserTableReviewSummary } from './UserTableReviewSummary';
 import { BatchCheckSummary } from './BatchCheckSummary';
 import { RunArtifactDownload } from './RunArtifactDownload';
 import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
+import { DocumentSectionResult } from './DocumentSectionResult';
 
 function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
@@ -33,7 +35,10 @@ function displayName(value: Record<string, unknown>, index: number): string {
 
 export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOutput = false }: { markdownOutput?: boolean; detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
   const [rawOpen, setRawOpen] = useState(false);
+  // Edits replace the shown author result in place; a new detail (refresh) resets it.
+  const [edited, setAuthorView] = useState<{ runId: string; view: AuthorResultView } | null>(null);
   const analysis = getSkillRunAnalysisResult(detail);
+  const authorView = edited?.runId === detail.run_id ? edited.view : detail.result_view || null;
   const output = analysis.output;
   const artifacts = getGeneralRunArtifacts(detail);
   const warnings = Array.from(new Set([
@@ -44,8 +49,40 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
   const hasOutput = output !== undefined && output !== null && output !== "";
   const runnerReport = (analysis.output_object as {schema_version?: string; kind?: string} | undefined)?.schema_version === 'check_runner/v1'
     && (analysis.output_object as {kind?: string}).kind === 'object' ? analysis.output_object as CheckRunnerReportValue : null;
+  const documentSections = (analysis.output_object as {kind?: string} | undefined)?.kind === "document_sections/v1" ? analysis.output_object : null;
   const patientReport = (analysis.patient_record_report || (analysis.output_object as {schema_version?: string} | undefined)?.schema_version === "check_items/v1") && analysis.output_object
     ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue | CheckItemsReportValue : null;
+
+  const original = <>
+      {documentSections ? <DocumentSectionResult value={documentSections} /> : runnerReport ? <CheckRunnerReport report={runnerReport}/> : patientReport ? <PatientRecordReport report={patientReport} /> : hasOutput ? (
+        <section className="space-y-3" aria-labelledby="run-result-output-heading">
+          <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
+          {typeof output === "string" ? (
+            <div className="whitespace-pre-wrap rounded-[10px] border border-faint bg-secondary px-4 py-4 text-sm leading-7 text-foreground">
+              {markdownOutput ? <><MarkdownRenderer content={patientRecordReportText(output)} />
+                <details className="mt-3" onToggle={event => setRawOpen(event.currentTarget.open)}><summary className="cursor-pointer text-xs">查看原文</summary>{rawOpen && <pre className="whitespace-pre-wrap break-words">{output}</pre>}</details></>
+                : patientRecordReportText(output)}
+            </div>
+          ) : (
+            <StructuredResultPreview value={output} label="结构化结果" />
+          )}
+        </section>
+      ) : detail.analysis_result ? (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold text-primary">分析结果</h2>
+          <StructuredResultPreview value={detail.analysis_result} label="分析结果" />
+        </section>
+      ) : null}
+
+
+
+      {!runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={analysis.evidence_floor} />}
+
+      <AnswerSourcesWithPreview
+        grounding={detail.knowledge_grounding}
+        owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
+      />
+  </>;
 
   if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} />;
 
@@ -74,34 +111,14 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
         </div>
       ) : null}
 
-      {runnerReport ? <CheckRunnerReport report={runnerReport}/> : patientReport ? <PatientRecordReport report={patientReport} /> : hasOutput ? (
-        <section className="space-y-3" aria-labelledby="run-result-output-heading">
-          <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
-          {typeof output === "string" ? (
-            <div className="whitespace-pre-wrap rounded-[10px] border border-faint bg-secondary px-4 py-4 text-sm leading-7 text-foreground">
-              {markdownOutput ? <><MarkdownRenderer content={patientRecordReportText(output)} />
-                <details className="mt-3" onToggle={event => setRawOpen(event.currentTarget.open)}><summary className="cursor-pointer text-xs">查看原文</summary>{rawOpen && <pre className="whitespace-pre-wrap break-words">{output}</pre>}</details></>
-                : patientRecordReportText(output)}
-            </div>
-          ) : (
-            <StructuredResultPreview value={output} label="结构化结果" />
-          )}
-        </section>
-      ) : detail.analysis_result ? (
-        <section className="space-y-3">
-          <h2 className="text-base font-semibold text-primary">分析结果</h2>
-          <StructuredResultPreview value={detail.analysis_result} label="分析结果" />
-        </section>
-      ) : null}
-
-
-
-      {!runnerReport && !patientReport && <EvidenceFloorPanel value={analysis.evidence_floor} />}
-
-      <AnswerSourcesWithPreview
-        grounding={detail.knowledge_grounding}
-        owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
-      />
+      {authorView ? <>
+        <AuthorResult runId={detail.run_id} view={authorView} onChange={view => setAuthorView({ runId: detail.run_id, view })} />
+        {/* The run's own result stays one click away; when it could not be arranged, it is what the reader needs. */}
+        <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false} data-testid="original-record">
+          <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成结果样子，下面是原始记录" : "查看原始记录"}</summary>
+          <div className="mt-4 space-y-6">{original}</div>
+        </details>
+      </> : original}
 
       {warnings.length > 0 ? (
         <section className="space-y-2">

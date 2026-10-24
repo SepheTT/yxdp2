@@ -575,6 +575,9 @@ def _output_schema(spec: dict[str, Any]) -> dict[str, Any]:
         "model_config": dict(raw.get("model_config") or {}),
         "result_contract": dict(raw.get("result_contract") or {}),
     }
+    if raw.get("author_shape") is not None:
+        from app.schemas.author_shape import AuthorShape
+        schema["author_shape"] = AuthorShape.model_validate(raw["author_shape"]).model_dump()
     normalize_result_contract(spec.get("input_schema"), schema)
     from app.services.result_display import normalize_display
     normalize_display(schema["result_contract"])

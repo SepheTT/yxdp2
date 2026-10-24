@@ -23,6 +23,7 @@ from app.services.authoring_form_assembler import (
     form_candidate_hash, form_choices, serialize_form_skill_md,
 )
 from app.services.general_authoring_draft_store import GeneralAuthoringDraftStore, DraftNotFound, DraftConflict
+from app.services.check_runner.contract import authoring_enabled as check_runner_authoring_enabled
 from app.services.skill_brief import digest, make_brief, choice_errors, options_from_catalog
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,8 @@ RULES = {
     'form_document_operation_unsupported': ('按文档逐段整理使用下方绑定的文档，请取消外部取数选择。', 'authoring_form_assembler.form_choices'),
     'form_material_table_input': ('“一份材料”运行时只能上传 PDF、Word（.docx）或文本文件，读不了输入说明里写的表格文件。要逐行或按处方号核对表格，请把处理方式改为“表格逐行或分组”；只需要读 PDF 或文字的，请从输入说明里删掉表格。', 'authoring_form_assembler.MATERIAL_FILE_TYPES'),
     'form_table_checks_required': ('请先整理并核对逐项检查清单。', 'skill_brief.scoped_table_checks'),
+    'form_shape_unconfirmed': ('请先在“确认结果样子”里看一眼并确认结果长什么样，再生成。改过输出要求后需要重新确认。', 'authoring_form_assembler.form_shape'),
+    'form_shape_runtime_unsupported': ('表格检查器路径还不能按确认的结果样子出结果，请联系管理员关闭检查器后再生成。', 'authoring_form_assembler.form_shape'),
     'form_required_field': ('请填写用途、输入、输出，并确认能力名称。', 'authoring_form_compile_service.prepare_form'),
     'form_contract_unavailable': ('当前选择不满足现有输入或结果合同，请调整选择后重新核对。', 'skill_brief.make_brief'),
     'form_preserved_body_required': ('请填写正文。', 'authoring_form_compile_service.preserved_form_checks'),
@@ -308,6 +311,15 @@ def project_generation(g):
         'workflow_cards', 'step_node_map', 'projection', 'warnings', 'bundle_assets', 'platform_modules')}
 
 
+def shape_gate_errors(form, *, revising: bool) -> list:
+    """The author confirms what the result looks like before a new skill is made. A version reopened
+    without a shape keeps its old result until it is migrated; a stale confirmation must be redone."""
+    from app.services.authoring_form_assembler import form_shape
+    if not form_shape(form) and (not revising or form.author_shape is not None):
+        return [issue('form_shape_unconfirmed', ['output'])]
+    return []
+
+
 def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None):
     """Shared current owner predicates; no AI analysis or persistent writes."""
     errors = list(asset_errors)
@@ -320,15 +332,19 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
                                   for op in options_from_catalog(catalog)['operations']):
         errors.append(issue('form_operation_unavailable', ['operation']))
     if form.processing == 'document':
-        from app.services.document_section_organize import columns_from_text
+        from app.services.authoring_form_assembler import document_columns
         try:
-            columns_from_text(form.output)
+            document_columns(form)
         except ValueError:
             errors.append(issue('form_document_columns_required', ['output']))
         if not resources:
             errors.append(issue('form_document_basis_required', ['basis']))
         if form.operation:
             errors.append(issue('form_document_operation_unsupported', ['input']))
+    if form.processing == 'table' and check_runner_authoring_enabled():
+        from app.services.authoring_form_assembler import form_shape
+        if form_shape(form):
+            errors.append(issue('form_shape_runtime_unsupported', ['output']))
     if form.processing == 'material' and TABLE_FILE_WORDS.search(form.input):
         errors.append(issue('form_material_table_input', ['processing', 'input']))
     brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources)
@@ -478,6 +494,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     else:
         errors, notices, brief, candidate = deterministic_form_checks(form, catalog, resources,
             bundle=bundle, asset_errors=asset_errors, checks=checks)
+        errors += shape_gate_errors(form, revising=bool(old))
     if candidate and _needs_bundle(dict(candidate=candidate)):
         state, summary, external = freeze_form_assets(conn, form, generation, candidate, previous=previous,
             user_id=user_id, is_admin=is_admin, preserved=preserved)
@@ -580,8 +597,8 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         source.update(processing=form.processing, choices=form_choices(form), route=g['route'],
                       source_text=assemble_body(form), table_checks=g['checks'])
         if form.processing == 'document':
-            from app.services.document_section_organize import columns_from_text
-            source['declared_columns'] = columns_from_text(form.output)
+            from app.services.authoring_form_assembler import document_columns
+            source['declared_columns'] = document_columns(form)
     # CAS the saved revision before entering the formal session. No model/lease is held in PG.
     row = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s AND owner_user_id=%s FOR UPDATE', (form_draft_id, user_id))
     if row['revision'] != expected_revision or row['state'] == 'archived' or _generation(row, expected_revision)['prepared_hash'] != prepared_hash:

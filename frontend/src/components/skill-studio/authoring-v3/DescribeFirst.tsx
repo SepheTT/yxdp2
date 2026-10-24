@@ -9,7 +9,7 @@ import { formError } from "./use-authoring-form";
 
 /** First screen of a new ability: say it once in plain words, or go straight to the form. */
 export function DescribeFirst({ onFill, onSkip, disabled }: {
-  onFill: (draft: AuthoringFormTextDraft) => void; onSkip: (text: string) => void; disabled: boolean;
+  onFill: (draft: AuthoringFormTextDraft, text: string) => void; onSkip: (text: string) => void; disabled: boolean;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,7 +22,7 @@ export function DescribeFirst({ onFill, onSkip, disabled }: {
     setBusy(true); setError(null);
     try {
       const result = await draftAuthoringFormFromText(text);
-      if (alive.current) onFill(result);
+      if (alive.current) onFill(result, text);
     }
     // The text stays in the box; the form was not changed.
     catch (err) { if (alive.current) { setError(formError(err)); setBusy(false); } }

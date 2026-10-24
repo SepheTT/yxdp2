@@ -119,6 +119,35 @@ class TransportUsageTests(unittest.TestCase):
         import httpx
         return httpx.Response(200, request=httpx.Request('POST', self.target.url), **kwargs)
 
+    def test_a_bounded_call_stops_replaying_at_cancel_or_deadline(self):
+        import httpx
+        import time
+        self.cfg.llm_retry_attempts = 2  # three transport attempts when nothing stops them
+
+        def timed_out(*args, **kwargs):
+            sent.append(kwargs['timeout'])
+            time.sleep(delay)
+            raise httpx.ReadTimeout('slow')
+        for case in ('cancel', 'deadline'):
+            sent, asks, delay = [], [], (0 if case == 'cancel' else .6)
+            stop = (lambda: asks.append(1) or len(asks) > 1) if case == 'cancel' else (lambda: False)
+            with self.subTest(case=case), patch.object(self.svc, 'guarded_post', side_effect=timed_out):
+                with self.assertRaises(RuntimeError if case == 'cancel' else TimeoutError):
+                    self.svc._call_llm_with_tools(history(1), [], deadline=time.monotonic() + 2, should_stop=stop)
+                # Cancel: the replay after the first timeout is never sent. Deadline: the third would start
+                # with under a second left, so it is not sent; each sent one waits only for the time left.
+                self.assertEqual(len(sent), 1 if case == 'cancel' else 2)
+                self.assertLessEqual(sent[-1].read, 2 if case == 'cancel' else 1.4)
+
+    def test_a_request_admitted_too_late_for_the_deadline_is_not_sent(self):
+        import time
+        slow_admission = lambda *args, **kwargs: time.sleep(.6)
+        with patch('app.services.runtime_limits.reserve_pool', side_effect=slow_admission), \
+                patch.object(self.svc, 'guarded_post') as post:
+            with self.assertRaises(TimeoutError):
+                self.svc._call_llm_with_tools(history(1), [], deadline=time.monotonic() + 1.5)
+        post.assert_not_called()
+
     def test_loop_total_reconciles_to_billable_usage(self):
         budget = ToolLoopBudget(self.cfg)
         response = self.response(json=dict(choices=[dict(message=dict(content='完成'), finish_reason='stop')], usage=CACHED))

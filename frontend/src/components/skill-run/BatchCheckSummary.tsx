@@ -6,9 +6,10 @@ import { ReportNotes } from "./ReportNotes";
 import Link from 'next/link';
 import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
 import { Button } from '@/components/ui/button';
-import { getBatchCheckSummary, continueBatchCheck, downloadBatchCheck } from '@/lib/api';
+import { getBatchCheckSummary, continueBatchCheck, downloadBatchCheck, downloadResultView } from '@/lib/api';
+import { BatchResultTable } from '@/components/result-view/BatchResultTable';
 import { downloadBlob } from '@/lib/artifact-export';
-import { type BatchSummary, batchStatusLabel, verificationLabel } from './batch-check-types';
+import { type BatchItem, type BatchSummary, batchStatusLabel, verificationLabel } from './batch-check-types';
 
 export function BatchCheckSummary({ runId }: { runId: string }) {
   const { user } = useAuth();
@@ -29,7 +30,12 @@ export function BatchCheckSummary({ runId }: { runId: string }) {
     setBusy(true); setError('');
     try {
       if (kind === 'continue') { await continueBatchCheck(runId); await refresh(); }
-      else downloadBlob(await downloadBatchCheck(runId), '批量检查.xlsx');
+      else {
+        // Author-shaped results export the author's columns; older results keep their own workbook.
+        const author = await downloadResultView(runId).catch(() => null);
+        if (author) downloadBlob(author, author.downloadFilename || '批量检查.xlsx');
+        else downloadBlob(await downloadBatchCheck(runId), '批量检查.xlsx');
+      }
     } catch { setSummary(null); setError(kind === 'continue' ? '继续检查没成功，请刷新结果，确认当前账号有操作权限后重试。' : '下载 Excel 没成功，请稍后重试，或联系管理员核对下载权限。'); }
     finally { setBusy(false); }
   }
@@ -42,12 +48,16 @@ export function BatchCheckSummary({ runId }: { runId: string }) {
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取批次…</p> : null}
     {summary ? <>
-      <p className="text-sm">共 {summary.counts.total} 份 · {Object.entries(batchStatusLabel).map(([key, label]) => `${label} ${summary.counts[key] ?? 0}`).join(' · ')}</p>
-      <p className="text-sm text-muted-foreground">无相关用药/不适用：用药范围已确定、材料全部交付、台账全部不适用且无问题，检查已完成，无需继续检查。未完成检查：材料未交付或未形成检查结论。执行成功仅表示报告已保存。</p>
-      <p className="text-sm">问题提示 {summary.counts.issue_count} · 已阻断 {summary.counts.blocked_issue_count} · 已知未检查条目 {summary.counts.not_checked_count} · 需人工确认药物类别 {summary.counts.class_confirmation_count ?? 0} · 台账不适用 {summary.counts.ledger_not_applicable} 份 · 问题数未知 {summary.counts.counts_unknown} 份</p>
-      <p className="text-sm text-muted-foreground">{summary.unfinished ? '批次尚未完成，可刷新复看已保存报告。' : '报告已保存。'}继续仅处理失败或未运行项，已成功保存的部分完成、未完成检查报告也不会重跑。临床结论待药师审核。</p>
-      <h3 className="text-base font-semibold">逐份检查结果</h3>
-      {summary.items.map((item) => <article key={item.item_index} className="space-y-3 rounded-md border border-border p-4">
+      <p className="text-sm text-muted-foreground">{summary.unfinished ? '批次尚未完成，已保存的结果先显示。' : '报告已保存。'}继续检查只处理失败或未运行的病历，已保存的报告不会重跑。临床结论待药师审核。</p>
+      <BatchResultTable runId={runId} refreshKey={summary}
+        legacyDetail={row => { const item = summary.items.find(i => i.item_index === row.item_index);
+          return item ? <RecordItemReport item={item} /> : <p role="status">这一份还没有结果。</p>; }} />
+    </> : null}
+  </section>;
+}
+
+function RecordItemReport({ item }: { item: BatchItem }) {
+  return <article className="space-y-3">
         <div className="flex flex-wrap gap-2"><h3 className="font-medium">{item.item_index + 1}. {item.record_label}</h3>
           <span>{batchStatusLabel[item.status]}</span>
           {item.execution_status === 'running' ? <span>正在执行</span> : null}
@@ -65,7 +75,5 @@ export function BatchCheckSummary({ runId }: { runId: string }) {
           <ReportSources sources={issue.original_sources || []} encounterRef={item} />
         </div>)}
         <ReportNotes notes={item.summary_notes} collapsible />
-      </article>)}
-    </> : null}
-  </section>;
+  </article>;
 }

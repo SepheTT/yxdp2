@@ -281,7 +281,8 @@ class FormExportConsistencyPGTests(unittest.TestCase):
     def test_real_table_form_requires_published_batch_before_export(self):
         from functools import partial
         self.create = partial(self.create, 'table')
-        # Publishing a table form creates an unqualified/unpublished batch.
+        # A batch shell that is not exactly the platform's own stays unpublished on first publish.
         # Export must still wait for that exact batch's normal publish gate.
-        with self.assertRaisesRegex(deployments.ContentReleaseError,'skill_version_not_published'):
+        with patch('app.services.general_workflow_v2_service._first_table_shell_source', return_value=None), \
+                self.assertRaisesRegex(deployments.ContentReleaseError,'skill_version_not_published'):
             self.test_real_form_export_target_install_hashes_replay_and_business_drift()

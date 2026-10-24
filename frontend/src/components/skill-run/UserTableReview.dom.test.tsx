@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { JSDOM } from 'jsdom';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/'});
-for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver,File:dom.window.File,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)})) Object.defineProperty(globalThis,key,{value,configurable:true});
+for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,HTMLInputElement:dom.window.HTMLInputElement,Element:dom.window.Element,Node:dom.window.Node,NodeFilter:dom.window.NodeFilter,Event:dom.window.Event,CustomEvent:dom.window.CustomEvent,MutationObserver:dom.window.MutationObserver,File:dom.window.File,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)})) Object.defineProperty(globalThis,key,{value,configurable:true});
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
 function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 const previews:any[]=[];const prepared:any[]=[];const routes:string[]=[];let failure=false;let retries=0;
@@ -13,11 +13,15 @@ mock('@/lib/api',{
   previewTableReview:async(p:any)=>{previews.push(p);return {counts:{objects:1,rows:2,missing_group_keys:0},ready:true,material_hash:'hash',samples:[{rows:[2,3],fields:{分组键:'x'},gaps:[],medications:[],object_rows:[{row:2,fields:{分组:'x',名称:'1'}},{row:3,fields:{分组:'x',名称:'2'}}]}]};},
   startTableReview:async()=>{throw new Error('Studio preparation must not start production');},
   getTableReviewSummary:async()=>({kind:'user_table_review/v1',owner_user_id:'test-owner',status:'success',completion:{notice:'已给出结论 1/2 项（已核对 0，需人工 1，未检查 1）。未检查：结果 1 项——本次累计输入额度已用完。需人工：结果 1 项——依据未核实'},counts:{total:1,需人工:1,...(failure?{technical_failures:1}:{})},items:[{item_index:0,group_key:'x',row_indices:[2,3],status:'需人工',execution_status:failure?'failed':'success',attempt:1,result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'结果',basis:[{kind:'record',row:2,column_name:'名称',value:'1',quote:'1'},{kind:'kb',document_name:'通用标准',page_no:4,source_ref:'source-one',quote:'真实原文'}]}]},child_run:{run_id:'child-run',skill_id:'child-skill',skill_version_id:'child-pin',source_refs:[]},tool_calls:[{tool:'search_skill_kb'}],deliveries:[]}]}),
+  // The batch table row for the same object; a failed object shows as not checked.
+  getResultViewItems:async()=>{const row=failure ? {item_index:0,label:'x',child_run_id:'child-run',state:'not_checked',display:'没查成',reasons:['这一份没有完成'],view:null}
+    : {item_index:0,label:'x',child_run_id:'child-run',state:'legacy',display:'待人工判断',summary:'依据未核实',view:null};
+    return {schema:'result_view/v1',source:'batch',run_id:'run',total:1,counts:{[row.display]:1},filtered:1,offset:0,rows:[row],shape:null,unfinished:false};},
   downloadTableReview:async()=>new Blob(['test']),cancelSkillRun:async()=>({}),continueBatchCheck:async()=>{retries++;failure=false;return {status:'queued'};}
 });
 const { canExecuteOwnedRun } = require('@/lib/auth-context');
 mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'test-owner', role: 'member' } }), canExecuteOwnedRun });
-const {render,fireEvent,waitFor,cleanup}=require('@testing-library/react') as typeof import('@testing-library/react');
+const {render,fireEvent,waitFor,cleanup,screen,within}=require('@testing-library/react') as typeof import('@testing-library/react');
 const {TableReviewPrepare}=require('./TableReviewPrepare');
 const {UserTableReviewSummary}=require('./UserTableReviewSummary');
 void(async()=>{
@@ -75,22 +79,29 @@ void(async()=>{
   assert.equal(inactive.queryByText('平台能力需要的列'),null);
   cleanup();
   const summary=render(<UserTableReviewSummary runId="run"/>);
-  await waitFor(()=>assert.match(summary.container.textContent || '',/依据未核实/));
+  await waitFor(()=>assert.ok(summary.getByText('x')));
+  assert.equal(summary.getByText('x').closest('tr')?.textContent,'x待人工判断依据未核实');
   assert.match(summary.container.textContent || '',/已给出结论 1\/2 项/);
-  assert.match(summary.container.textContent || '',/结果/);
-  assert.match(summary.container.textContent || '',/原表第 2 行 · 名称/);
-  assert.match(summary.container.textContent || '',/资料原文 · 通用标准 第4页/);
-  assert.equal(summary.container.querySelector('blockquote p:nth-child(2)')?.textContent,'1');
-  assert.ok(summary.getByText('展开依据（2）'));
-  assert.match(summary.container.textContent || '',/资料原文/);
-  assert.match(summary.container.textContent || '',/审核对象原文/);
-  assert.match(summary.container.textContent || '',/search_skill_kb/);
-  assert.doesNotMatch(summary.container.textContent || '',/PPI/);
-  fireEvent.click(summary.getByText('技术详情（排查用）'));
-  assert.equal(summary.getByRole('link',{name:'child-run'}).getAttribute('href'),'/skill-runs/child-run');
+  // The object's full report opens in the side sheet.
+  fireEvent.click(summary.getByText('x'));
+  const sheet=await screen.findByRole('dialog');
+  const report=()=>sheet.textContent || '';
+  assert.match(report(),/依据未核实/);
+  assert.match(report(),/结果/);
+  assert.match(report(),/原表第 2 行 · 名称/);
+  assert.match(report(),/资料原文 · 通用标准 第4页/);
+  assert.equal(sheet.querySelector('blockquote p:nth-child(2)')?.textContent,'1');
+  assert.ok(within(sheet).getByText('展开依据（2）'));
+  assert.match(report(),/资料原文/);
+  assert.match(report(),/审核对象原文/);
+  assert.match(report(),/search_skill_kb/);
+  assert.doesNotMatch(document.body.textContent || '',/PPI/);
+  fireEvent.click(within(sheet).getByText('技术详情（排查用）'));
+  assert.equal(within(sheet).getByRole('link',{name:'child-run'}).getAttribute('href'),'/skill-runs/child-run');
   cleanup();failure=true;
   const failed=render(<UserTableReviewSummary runId="failed-run"/>);
   await waitFor(()=>assert.ok(failed.getByRole('button',{name:'重跑未完成对象'})));
+  await waitFor(()=>assert.ok(failed.getByRole('button',{name:'没查成 1'})));
   fireEvent.click(failed.getByRole('button',{name:'重跑未完成对象'}));
   await waitFor(()=>assert.equal(retries,1));
   await waitFor(()=>assert.equal(failed.queryByRole('button',{name:'重跑未完成对象'}),null));

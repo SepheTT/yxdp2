@@ -41,7 +41,7 @@ function isEncounterReport(value: unknown): boolean {
   return !!report && typeof report === "object" && !!report.encounter_ref && Array.isArray(report.facts) && Array.isArray(report.issues);
 }
 function resultDetail(detail: SavedVersionPreviewDetail): SkillRunDetail {
-  return { run_id: detail.run_id, runner_scope: "general", status: detail.status, events: [],
+  return { run_id: detail.run_id, runner_scope: "general", status: detail.status, events: [], result_view: detail.result_view,
     error: detail.error_text ? savedVersionPreviewErrorMessage(detail.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null,
     knowledge_grounding: detail.knowledge_grounding, warnings: detail.warnings,
     analysis_result: detail.output || detail.output_object || detail.artifacts.length ? {
@@ -73,12 +73,16 @@ export function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
   </div>;
 }
 
-export function TrialCompare({ version: singleVersion, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished }: {
+export function TrialCompare({ version: singleVersion, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished, onPublishedChange, checklist = [] }: {
   version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
   stale: boolean;
   /** The page's own next step towards a fresh draft (check, then generate); an expired trial offers it in place. */
   regenerate: { ready: boolean; blocked: boolean; run: () => Promise<unknown> };
   previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void; onPublished?: (versionId: string) => Promise<void>;
+  /** Whether this exact version is published, also when it was published before the page opened. */
+  onPublishedChange?: (published: boolean) => void;
+  /** What the author checked or left before publishing; listed, never blocking. */
+  checklist?: string[];
 }) {
   const documentEntry = form.processing === "document" ? singleVersion.document_batch_entry : undefined;
   const version = documentEntry || singleVersion;
@@ -96,6 +100,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
   const [publishWarnings, setPublishWarnings] = useState<string[]>([]);
+  useEffect(() => { onPublishedChange?.(published); }, [published]); // eslint-disable-line react-hooks/exhaustive-deps
   const [approval, setApproval] = useState<import('@/lib/api').EncounterTrialReadiness | null>(null);
   const [batchEntry, setBatchEntry] = useState<import('@/lib/api').RecordBatchEntry | null>(null);
   const [batchMessage, setBatchMessage] = useState<string | null>(null);
@@ -184,6 +189,11 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
       {obsolete && <p role="status" className="rounded-md border p-3 text-sm">{stale ? "草稿已过期，需重新生成后再试跑" : "试跑输入已改，结果已过期，请重新试跑"}</p>}
       {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}
       {published && publishWarnings.length > 0 && <p role="status" className="text-sm">{publishWarnings.join('；')}</p>}
+      {!published && checklist.length > 0 && <section aria-label="发布前" className="space-y-1 rounded-md border border-faint p-3 text-sm">
+        <h3 className="font-medium">发布前</h3>
+        {checklist.map(item => <p key={item} className={item.startsWith("!") ? "text-warning-fg" : ""}>{item.replace(/^[✓!]\s*/, "")}{item.startsWith("!") ? "（可以先发布，之后补）" : ""}</p>)}
+      </section>}
+      {published && <PublishHandoff skillId={version.skill_id} processing={form.processing || "material"} />}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
         {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onChange={value => changeInput(() => setEncounter(value))} />}
         <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
@@ -248,4 +258,19 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
       </div>
 
     </CardContent></Card>;
+}
+
+/** After publishing: where the published skill is actually used. */
+function PublishHandoff({ skillId, processing }: { skillId: string; processing: string }) {
+  const run = `/skills/${encodeURIComponent(skillId)}/run`;
+  const records = `/skill-runs?skill_id=${encodeURIComponent(skillId)}`;
+  return <section aria-label="发布后怎么用" className="space-y-1 rounded-md border border-faint p-3 text-sm">
+    <h3 className="font-medium">发布后怎么用</h3>
+    {processing === "encounter" ? <>
+      <p>· 打开一份病历 → “运行能力”：<a className="underline" href="/patient-records">去病历中心</a></p>
+      <p>· 病历中心勾选多份 → “批量检查”</p>
+    </> : processing === "table" ? <p>· 上传表格，一次跑多份：<a className="underline" href={run}>打开运行页</a></p>
+      : <p>· 填写输入后运行：<a className="underline" href={run}>打开运行页</a></p>}
+    <p>· 所有结果都在“运行记录”里查、改、导出：<a className="underline" href={records}>打开运行记录</a></p>
+  </section>;
 }

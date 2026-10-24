@@ -22,8 +22,10 @@ from app.services.table_review_result_contract import bind_guideline_delivery, T
 logger = logging.getLogger(__name__)
 
 PROFILE = 'user_table_review/v1'
+# The platform-written instruction of the table batch shell that calls one published single-object skill.
+FOLLOW_INSTRUCTIONS = '按单对象审核者的已发布版本检查以下对象。'
 ITERATION_ID = 'review_objects'
-MAX_ITEMS = 60
+from app.schemas.skill_runs import BATCH_OBJECT_MAX as MAX_ITEMS
 MAX_ITEM_ATTEMPTS = 3
 ATTEMPTS_EXHAUSTED_REASON = '该对象已尝试 3 次仍未完成，请核对后新建审核'
 DEFAULT_RESULT_FORMAT = {'conclusion_label': '总体结论',
@@ -187,7 +189,7 @@ def prepare(ctx, inputs):
     with ctx.conn_factory() as conn:
         material = read_material(conn, inputs, ctx.user_id)
         if not 1 <= len(material['objects']) <= MAX_ITEMS:
-            raise NodeFailure('workflow_iteration_limit_exceeded','表格支持1至60个审核对象')
+            raise NodeFailure('workflow_iteration_limit_exceeded',f'表格支持1至{MAX_ITEMS}个审核对象')
         expected = ctx.runtime_options.get('table_material_hash')
         if expected and expected != digest(material):
             raise NodeFailure('workflow_table_freeze_drift','表格已变化，请重新预览确认')

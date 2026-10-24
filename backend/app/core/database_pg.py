@@ -47,7 +47,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
 from app.core.config import get_settings, normalize_stored_path
 from app.core.storage import derive_storage_key_from_stored_path
-from app.schemas.skill_runs import ENCOUNTER_BATCH_MAX
+from app.schemas.skill_runs import BATCH_OBJECT_MAX
 
 metadata = MetaData()
 logger = logging.getLogger(__name__)
@@ -3292,8 +3292,9 @@ permission_grant_audit = Table(
 
 # One definition for fresh tables and the startup upgrade of existing ones.
 _WORKFLOW_ITERATION_PROFILE_CHECK = (
-    f"item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<{ENCOUNTER_BATCH_MAX} AND encounter_id IS NOT NULL AND version_id IS NOT NULL)"
-    " OR (profile IN ('user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
+    f"item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<{BATCH_OBJECT_MAX} AND encounter_id IS NOT NULL AND version_id IS NOT NULL)"
+    f" OR (profile='user_table_review/v1' AND item_index<{BATCH_OBJECT_MAX} AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
+    " OR (profile IN ('record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
     " OR (profile='per_check_packet/v1' AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
     " OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL))"
 )
@@ -3375,6 +3376,9 @@ general_runs = Table(
     Column("visibility_scope", String, server_default="user"),
     Column("external_run_id", String),
     Column("runtime_origin", Text, nullable=False, server_default="internal"),
+    # The run's result arranged into the author's confirmed shape; kept apart from
+    # the sealed output_object_json so the original result and its seal never change.
+    Column("author_result_json", Text),
     Index("idx_general_runs_status", "status"),
     Index("idx_general_runs_skill", "skill_id"),
     Index("idx_general_runs_parent_run_id", "parent_run_id"),
@@ -3384,6 +3388,25 @@ general_runs = Table(
         unique=True,
         postgresql_where=text("external_run_id IS NOT NULL"),
     ),
+)
+
+# Human edits over an author result; the result itself is never rewritten.
+result_edits = Table(
+    "result_edits",
+    metadata,
+    Column("edit_id", String, primary_key=True),
+    Column("run_id", String, ForeignKey("general_runs.run_id"), nullable=False),
+    Column("path", String, nullable=False),
+    Column("before_json", Text),
+    Column("after_json", Text),
+    Column("reason", Text),
+    Column("result_hash", String, nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("user_id", String, nullable=False),
+    Column("request_id", String, nullable=False, unique=True),
+    Column("created_at", String, nullable=False),
+    UniqueConstraint("run_id", "revision", name="uq_result_edits_run_revision"),
+    Index("idx_result_edits_run", "run_id"),
 )
 
 general_run_events = Table(
@@ -5005,7 +5028,8 @@ def _ensure_workflow_iteration_table_profile(conn):
     # pg_get_constraintdef normalizes to "(item_index < N)"; the parentheses keep
     # the batch bound from matching the packet profile's "< 10000".
     if old and ('ppi_table_review/' in old[0] or 'record_per_object/v1' not in old[0] or 'document_sections/v1' not in old[0] or 'object_scope/v1' not in old[0] or 'per_check_packet/v1' not in old[0]
-                or f'(item_index < {ENCOUNTER_BATCH_MAX})' not in old[0]):
+                or f'(item_index < {BATCH_OBJECT_MAX})' not in old[0]
+                or "profile)::text = 'user_table_review/v1'::text" not in old[0]):
         conn.execute(text('ALTER TABLE workflow_v2_iteration_items DROP CONSTRAINT workflow_iteration_profile_check'))
     _ensure_schema_ddl(conn, "ALTER TABLE workflow_v2_iteration_items ADD CONSTRAINT workflow_iteration_profile_check"
         f" CHECK ({_WORKFLOW_ITERATION_PROFILE_CHECK}) NOT VALID",
@@ -6070,6 +6094,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS skill_version_snapshot_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS inputs_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS output_object_json TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS author_result_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS output_file_id VARCHAR",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS output_file_name VARCHAR",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS output_file_size_bytes INTEGER",

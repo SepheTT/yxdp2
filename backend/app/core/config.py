@@ -282,7 +282,6 @@ class Settings:
     runtime_policy_enforcement: str  # off | shadow | enforce
     feature_product_shell_v1: bool
     feature_agent_catalog_v1: bool
-    feature_execution_view_v1: bool
     feature_launch_input_validator: bool
     feature_launch_contract_v2_infer: bool
     feature_selected_skill_snapshot_v1: bool
@@ -962,7 +961,6 @@ def _get_settings_cached() -> Settings:
         ),
         feature_product_shell_v1=os.getenv("FEATURE_PRODUCT_SHELL_V1", "true").lower() in {"1", "true", "yes", "on"},
         feature_agent_catalog_v1=os.getenv("FEATURE_AGENT_CATALOG_V1", "true").lower() in {"1", "true", "yes", "on"},
-        feature_execution_view_v1=os.getenv("FEATURE_EXECUTION_VIEW_V1", "false").lower() in {"1", "true", "yes", "on"},
         feature_launch_input_validator=os.getenv("FEATURE_LAUNCH_INPUT_VALIDATOR", "false").lower() in {"1", "true", "yes", "on"},
         feature_launch_contract_v2_infer=os.getenv("FEATURE_LAUNCH_CONTRACT_V2_INFER", "false").lower() in {"1", "true", "yes", "on"},
         feature_selected_skill_snapshot_v1=os.getenv("FEATURE_SELECTED_SKILL_SNAPSHOT_V1", "false").lower() in {"1", "true", "yes", "on"},

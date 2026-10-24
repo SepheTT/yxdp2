@@ -30,7 +30,6 @@ import {
   type SkillRunProgressEvent,
   createUnifiedSkillRun,
   getSkillRunConfigV2,
-  getFeatureFlagsResult,
   getUnifiedSkillRunDetail,
   getUnifiedSkillRunProgress,
   listSkillBindings,
@@ -83,7 +82,6 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { AlertTriangle, ChevronDown, ChevronRight, FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { PilotStatusBanner, isTableBatchPilotReport, isTableBatchPilotSchema } from "@/components/PilotStatusBanner";
-import { DocumentSectionResult } from "./DocumentSectionResult";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
 import { RunExecutionTimelinePanel } from "@/components/skill-run/RunExecutionTimelinePanel";
@@ -510,7 +508,6 @@ export function UnifiedSkillRunPage({
   const [runEvents, setRunEvents] = useState<SkillRunProgressEvent[]>([]);
   const [runEventCount, setRunEventCount] = useState(0);
   const [technicalAccess, setTechnicalAccess] = useState(false);
-  const [executionViewEnabled, setExecutionViewEnabled] = useState(false);
   const [runRecordsOpen, setRunRecordsOpen] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const maintenanceStatus = useSkillRunsMaintenanceStatus();
@@ -523,15 +520,6 @@ export function UnifiedSkillRunPage({
     [config, currentUserRole],
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    void getFeatureFlagsResult().then((result) => {
-      if (!cancelled) setExecutionViewEnabled(Boolean(result.flags.execution_view_v1));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Only a version the host actually resolved may be submitted. If the pin did
   // not resolve, `can_run` is already false and the page shows the host's block
@@ -1552,8 +1540,6 @@ export function UnifiedSkillRunPage({
 
   const analysisResult = asRecord(runDetail?.analysis_result);
   const generalOutput = analysisResult.output;
-  const documentSectionTable = asRecord(analysisResult.output_object);
-  const isDocumentSections = documentSectionTable.kind === "document_sections/v1";
   const hasGeneralOutput = generalOutput !== undefined && generalOutput !== null
     && (typeof generalOutput !== "string" || generalOutput.trim().length > 0);
   const generalArtifacts = Array.isArray(analysisResult.artifacts)
@@ -1701,7 +1687,7 @@ export function UnifiedSkillRunPage({
     ? "运行完成不等于证据成立；病例结论仍以 findings、evidence 和 blocked 状态为准。"
     : "通用运行成功只代表任务完成，不自动代表医学证据成立。";
 
-  if (activeRunId && executionViewEnabled && config.skill_scope === "general") {
+  if (activeRunId && config.skill_scope === "general") {
     const handleRunAgain = () => {
       setActiveRunId(null);
       setRunDetail(null);
@@ -1736,13 +1722,16 @@ export function UnifiedSkillRunPage({
             durationLabel={runDetail ? formatDuration(runDetail.duration_ms) : null}
             onRefresh={refreshRun}
             onRunAgain={handleRunAgain}
-            workspace={runDetail ? (
-              <RunResultRenderer detail={runDetail} />
-            ) : (
-              <div className="rounded-[12px] border border-dashed border-faint bg-surface px-5 py-12 text-center text-sm text-muted-foreground">
-                正在准备运行结果…
-              </div>
-            )}
+            workspace={<>
+              <RecordRefreshNotice results={refreshResults} />
+              {runDetail ? (
+                <RunResultRenderer detail={runDetail} />
+              ) : (
+                <div className="rounded-[12px] border border-dashed border-faint bg-surface px-5 py-12 text-center text-sm text-muted-foreground">
+                  正在准备运行结果…
+                </div>
+              )}
+            </>}
             records={(
               <RunExecutionLog
                 runId={activeRunId}

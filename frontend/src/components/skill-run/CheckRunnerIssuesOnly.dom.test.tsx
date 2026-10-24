@@ -4,13 +4,14 @@ import React from 'react';
 import {JSDOM} from 'jsdom';
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {url:'http://localhost/',pretendToBeVisual:true});
 for (const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,
-  HTMLElement:dom.window.HTMLElement,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver,
+  HTMLElement:dom.window.HTMLElement,HTMLInputElement:dom.window.HTMLInputElement,Element:dom.window.Element,Node:dom.window.Node,
+  NodeFilter:dom.window.NodeFilter,Event:dom.window.Event,CustomEvent:dom.window.CustomEvent,MutationObserver:dom.window.MutationObserver,
   getComputedStyle:dom.window.getComputedStyle.bind(dom.window)})) Object.defineProperty(globalThis,key,{value,configurable:true});
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,
   requestAnimationFrame:dom.window.requestAnimationFrame.bind(dom.window),cancelAnimationFrame:dom.window.cancelAnimationFrame.bind(dom.window)});
 function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 mock('@/components/knowledge-sources/KnowledgeSourcePreviewDialog',{KnowledgeSourcePreviewDialog:()=>null});
-const {render,fireEvent,cleanup,waitFor}=require('@testing-library/react');
+const {render,fireEvent,cleanup,waitFor,screen}=require('@testing-library/react');
 const {CheckRunnerReport}=require('./CheckRunnerReport');
 const {CheckRunnerSummary}=require('./CheckRunnerSummary');
 const {checkRunnerReportSummary}=require('@/lib/run-skill-artifacts');
@@ -68,14 +69,22 @@ cleanup();
 mock('@/lib/api',{getTableReviewSummary:async()=>({status:'success',owner_user_id:'owner',counts:{total:1},
  check_runner_summary:summary,items:[{item_index:0,group_key:'合成组',row_indices:[2],status:'success',execution_status:'success',
  result:{verdict:'不合理',findings:[],check_runner_report:report},tool_calls:[],deliveries:[]}]}),
+ // The batch table row for the same object, with its one-line problem summary.
+ getResultViewItems:async()=>({schema:'result_view/v1',source:'batch',run_id:'r1',total:1,counts:{不合理:1},filtered:1,offset:0,
+  rows:[{item_index:0,label:'合成组',child_run_id:null,state:'legacy',display:'不合理',summary:'合成问题：数量超出合成范围',view:null}],shape:null,unfinished:false}),
  downloadTableReview:async()=>new Blob(),cancelSkillRun:async()=>({}),continueBatchCheck:async()=>({})});
 mock('@/lib/auth-context',{useAuth:()=>({user:{user_id:'owner',role:'member'}}),canExecuteOwnedRun:()=>true});
 const {UserTableReviewSummary}=require('./UserTableReviewSummary');
 void(async()=>{
  const table=render(<UserTableReviewSummary runId="r1"/>);
- await waitFor(()=>assert.match(table.container.textContent || '',/数量超出合成范围/));
- assert.match(table.container.textContent || '',/缺少合成条件/);
+ await waitFor(()=>assert.ok(table.getByText('合成组')));
+ assert.match(table.getByText('合成组').closest('tr')?.textContent || '',/不合理合成问题：数量超出合成范围/);
  assert.match(table.container.textContent || '',/其余 2 项未见问题/);
- assert.doesNotMatch(table.container.textContent || '',/通过理由不显示|不适用理由不显示/);
+ // The object's full report opens in the side sheet and still lists issues only.
+ fireEvent.click(table.getByText('合成组'));
+ const sheet=await screen.findByRole('dialog');
+ assert.match(sheet.textContent || '',/数量超出合成范围/);
+ assert.match(sheet.textContent || '',/缺少合成条件/);
+ assert.doesNotMatch(document.body.textContent || '',/通过理由不显示|不适用理由不显示/);
  cleanup();console.log('F17 issues/all/legacy report, checklist, table summary and Chat summary passed');
 })().catch(error=>{console.error(error);process.exitCode=1});

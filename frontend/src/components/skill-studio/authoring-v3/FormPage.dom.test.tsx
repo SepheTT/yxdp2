@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, mock as nodeMock, test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
-import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest, LibraryFile } from "@/lib/api";
+import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest, LibraryFile } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/skill-studio/create", pretendToBeVisual: true });
 for (const key of ["self", "window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "Element", "Node", "NodeFilter", "DocumentFragment", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "FocusEvent", "localStorage"] as const) {
@@ -22,9 +22,14 @@ dom.window.HTMLElement.prototype.focus = () => undefined;
 dom.window.confirm = () => true;
 // No test can silently contact a service or model.
 globalThis.fetch = async () => { throw new Error("Unexpected real fetch in PR3 DOM tests"); };
+// jsdom cannot load another page; record where the page sends the browser instead.
+let assigned: string[] = [];
+const locationImpl = (dom.window.location as any)[Object.getOwnPropertySymbols(dom.window.location).find(s => String(s) === "Symbol(impl)")!];
+locationImpl.assign = (url: string) => { assigned.push(url); };
 
 const api = require("@/lib/api") as typeof import("@/lib/api");
 const { emptyForm, sections, assetRoles, assetPath, examples, exampleGroups, exampleNotice } = require("./form-content") as typeof import("./form-content");
+const { emptyWorkflowForm } = require("./workflow-cards/workflow-form-model") as typeof import("./workflow-cards/workflow-form-model");
 const calls: { name: string; args: any[] }[] = [];
 let stored = draft();
 let sourceOperations: { connection_id: string; operation_id: string; label: string }[] = [];
@@ -46,9 +51,11 @@ function annotation(field = "purpose", extra: Record<string, any> = {}) {
     problem: "请核对具体范围", advice: "请说明由谁核对", source: "model", cannot_do_id: null, rule_evidence: null,
     anchor: { status: "unique", start_utf16: 0, end_utf16: quote.length, matches: [] }, related_locations: [], ...extra };
 }
+// Per-section AI analysis now runs on workflow forms only: six prose columns (the steps are cards).
+const proseSections = sections.filter(s => s.key !== "steps");
 function analysisFixture() {
-  return { analysis_id: "analysis-one", form_draft_id: stored.form_draft_id, revision: stored.revision, mode: "ability", status: "ready",
-    full_scope: true, scope: sections.map(s => s.key), platform_issues: [], targets: sections.map(s => ({ target_id: s.key,
+  return { analysis_id: "analysis-one", form_draft_id: stored.form_draft_id, revision: stored.revision, mode: "workflow", status: "ready",
+    full_scope: true, scope: proseSections.map(s => s.key), platform_issues: [], targets: proseSections.map(s => ({ target_id: s.key,
       status: stored.form[s.key] ? "pending" : "completed", model_analyzed: false,
       envelope: { projection: { annotations: [] } } })) };
 }
@@ -79,12 +86,30 @@ let chatUploadReady = true;
 let publishFailure: Error | null = null;
 let previewFailure: Error | null = null;
 let publishDelay: (() => Promise<any>) | null = null;
+// Steps ② and ③ of the ability page: the assistant's one look, and the confirmed result shape.
+const gateHint = "生成前请先在“确认结果样子”里确认结果长什么样。";
+const confirmation = { shape_hash: "a".repeat(64), output_hash: "b".repeat(64) };
+function shape(): any {
+  // As the server's model_dump returns it: version and per-field defaults included.
+  return { version: 1, kind: "row", conclusion: { label: "结论", options: ["合理", "不合理"] },
+    fields: [{ key: "f1", label: "问题", type: "cited_text", options: [], multi: false, allow_empty: true }], sections: [], show: "problems_only" };
+}
+// The server validates the confirmed shape and stores it with every default filled in.
+function serverShape(value: any): any {
+  return { version: 1, show: "problems_only", ...clone(value),
+    fields: value.fields.map((f: any) => ({ options: [], multi: false, allow_empty: true, ...clone(f) })) };
+}
+function shaped<T extends AbilityAuthoringFormInput>(form: T): T {
+  return { ...form, author_shape: shape(), author_shape_confirmation: { ...confirmation } };
+}
+let reviewResult: any = null;
+let proposalResult: any = null;
 function trial(extra: Record<string, unknown> = {}): any {
   return { run_id: "preview-one", skill_id: "skill-one", skill_version_id: "version-one", status: "success", run_purpose: "studio_eval",
     output: "实际试跑答案", artifacts: [], warnings: [], runtime_mode: "deep_agent", ...extra };
 }
 function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)); }
-function draft(form: AbilityAuthoringFormInput = { ...emptyForm }): AuthoringFormDraft {
+function draft(form: AuthoringFormInput = { ...emptyForm }): AuthoringFormDraft {
   return { form_draft_id: "draft-one", schema_version: "authoring_form_v1", revision: 0, state: "editing",
     created_at: "2026-10-09T00:00:00Z", updated_at: "2026-10-09T00:00:00Z", form: clone(form) };
 }
@@ -114,6 +139,16 @@ mock("@/lib/api", { ...api,
     if (refreshFailure) throw refreshFailure; return clone(analysisResult); },
   cancelAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: "analysis-cancel", args }); return { ...clone(analysisResult), status: "cancelled" }; },
   getWorkflowV2ResourceCatalog: async () => ({ capabilities: [], documents: [], collections: [] }),
+  reviewAuthoringRequirement: async (...args: any[]) => { calls.push({ name: "review", args: clone(args) });
+    return { status: "done", elapsed_s: 1, job: { what: "核对材料", object: "一份材料" }, split: { needed: false, parts: [] },
+      questions: [], issues: [], documents: [], ...clone(reviewResult || {}), revision: args[1] }; },
+  proposeAuthoringShape: async (...args: any[]) => { calls.push({ name: "propose", args: clone(args) });
+    return clone(proposalResult || { status: "done", elapsed_s: 1, revision: args[1], shape: shape(), suggestions: [], notes: [] }); },
+  // Like the server: the confirmed shape is saved on the form as a new revision.
+  confirmAuthoringShape: async (...args: any[]) => { calls.push({ name: "confirm-shape", args: clone(args) });
+    stored = { ...stored, revision: stored.revision + 1, generation: undefined,
+      form: { ...stored.form, author_shape: serverShape(args[2]), author_shape_confirmation: { ...confirmation } } as AuthoringFormInput };
+    return clone(stored); },
   draftAuthoringFormFromText: async (...args: any[]) => { calls.push({ name: "describe", args: clone(args) });
     if (describeDelay) await describeDelay; if (describeError) throw describeError; return clone(describeResult); },
   createAuthoringForm: async (...args: any[]) => {
@@ -209,6 +244,8 @@ async function mount(saved = false) {
   if (!saved) { fireEvent.click(screen.getByRole("button", { name: "直接填表" })); await settle(); }
 }
 function input(key: string) { return document.getElementById(`form-${key}`) as HTMLTextAreaElement; }
+// The page's right column; the result-shape card has its own preview aside further up.
+function sidebar() { return Array.from(document.querySelectorAll("aside")).find(item => !item.closest('[data-testid="shape-confirm"]'))!; }
 function edit(key: string, value: string) { fireEvent.change(input(key), { target: { value } }); }
 function button(label: string) { return screen.getByRole("button", { name: label }); }
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
@@ -221,6 +258,7 @@ afterEach(() => {
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; encounterApproved = false; batchMissing = false;
   cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
+  reviewResult = null; proposalResult = null; assigned = []; window.sessionStorage.clear();
   nodeMock.timers.reset();
 });
 
@@ -476,7 +514,7 @@ test("six asset roles restore with the correct planned paths, without declaring 
   stored.form.assets.push({ file_id: "binary", role: "template" }); cleanup(); await mount(true);
   prepareResult = { ...prepared(), external_assets: [{ file_id: "binary", role: "template", name: "报告.xlsx", status: "library_only", message: "保存在文件库，尚未进入目录" }] };
   await click("SKILL.md"); assert.ok(screen.getAllByText("保存在文件库，尚未进入目录").length > 0);
-  const aside = document.querySelector("aside")!;
+  const aside = sidebar();
   assert.equal(within(aside).queryByRole("button", { name: "assets/templates/报告.xlsx" }), null);
 });
 test("upload goes through library then explicit role confirmation before saving", async () => {
@@ -591,8 +629,9 @@ test("dirty form warns on close and cancelling internal navigation keeps raw tex
   assert.equal(taskEvent.defaultPrevented, true); taskButton.remove();
 });
 
+// A complete new ability whose result shape is already confirmed (step ③), so it may be generated.
 function fullForm(extra: Partial<AbilityAuthoringFormInput> = {}): AbilityAuthoringFormInput {
-  return { ...emptyForm, name: "我的能力", purpose: "用途", input: "输入", output: "输出", ...extra };
+  return shaped({ ...emptyForm, name: "我的能力", purpose: "用途", input: "输入", output: "输出", ...extra });
 }
 async function generate(extra: Partial<AbilityAuthoringFormInput> = {}) {
   stored = draft(fullForm(extra)); await mount(true); await click("核对并准备草稿");
@@ -621,12 +660,12 @@ test("processing cards align left and resume identifies name, type and save time
 test("confirmed asset landing paths are consistent before save and after resume and truncate filenames", async () => {
   await mount(); fireEvent.change(screen.getByLabelText("上传随附文件"), { target: { files: [new dom.window.File(["text"], "sample.md")] } }); await settle();
   await click("确认用途");
-  const aside = document.querySelector("aside")!;
+  const aside = sidebar();
   const path = "assets/samples/input/sample.md";
   const entry = within(aside).getByRole("button", { name: path });
   assert.ok(entry.querySelector("span")?.className.includes("truncate")); assert.equal(entry.querySelector("span")?.getAttribute("title"), path);
   await click("保存草稿"); cleanup(); await mount(true);
-  assert.ok(within(document.querySelector("aside")!).getByRole("button", { name: "assets/samples/input/sample.md" }));
+  assert.ok(within(sidebar()).getByRole("button", { name: "assets/samples/input/sample.md" }));
   assert.equal(screen.queryByText("待确认的随附文件"), null);
 });
 test("generate uses confirmed hashes; trial sends real text and exact saved version then compares sample", async () => {
@@ -678,7 +717,10 @@ test("every raw field, processing choice, assets and basis changes expire prior 
     await click("保存草稿"); assert.ok(screen.getByText("草稿已过期，需重新生成后再试跑"));
     // The dead, disabled start button is gone; the trial card offers the real next step instead.
     assert.equal(screen.queryByRole("button", { name: "开始试跑" }) === null, true);
-    assert.equal((within(screen.getByTestId("authoring-trial")).getByRole("button", { name: "重新核对并准备草稿" }) as HTMLButtonElement).disabled, false);
+    // A changed output text drops the confirmed result shape: that next step waits for step ③ again.
+    const reshape = key === "output";
+    assert.equal((within(screen.getByTestId("authoring-trial")).getByRole("button", { name: "重新核对并准备草稿" }) as HTMLButtonElement).disabled, reshape);
+    assert.equal(!!screen.queryByText(gateHint), reshape);
   }
 });
 test("publish confirmation requires review and gate refusal preserves actual reason and original text", async () => {
@@ -818,8 +860,10 @@ test("return_to is sanitized and survives saved draft recovery alongside continu
   render(<FormPage />); await settle(); assert.equal(screen.getByRole("link", { name: "返回" }).getAttribute("href"), "/skill-studio");
 });
 
+// Per-section AI analysis (begin → one call per column → annotations) is kept for workflow forms;
+// an ability form shows the assistant's one look (step ②) instead, covered further below.
 async function analysisMount(fields: Record<string, string> = {}) {
-  stored = draft({ ...emptyForm, purpose: "用途原文", input: "输入原文", checks: "检查原文", steps: "步骤原文", output: "输出原文", basis: "依据原文", notes: "注意原文", ...fields });
+  stored = draft({ ...emptyWorkflowForm(), purpose: "用途原文", input: "输入原文", checks: "检查原文", output: "输出原文", basis: "依据原文", notes: "注意原文", ...fields });
   await mount(true);
 }
 function addNotes(...notes: any[]) {
@@ -827,32 +871,38 @@ function addNotes(...notes: any[]) {
   for (const note of notes) analysisResult.targets.find((t: any) => t.target_id === note.section).envelope.projection.annotations.push(note);
 }
 
-test("analysis sequentially drives seven saved targets with progress and no raw text edits", async () => {
+test("workflow analysis sequentially drives the six saved prose columns with progress and no raw text edits", async () => {
   await analysisMount(); const before = clone(stored.form); await click("开始分析");
-  assert.deepEqual(calls.filter(c => c.name === "analysis-target").map(c => c.args[2].target_id), sections.map(s => s.key));
+  assert.deepEqual(calls.filter(c => c.name === "analysis-target").map(c => c.args[2].target_id), proseSections.map(s => s.key));
   assert.equal(calls.find(c => c.name === "analysis-begin")!.args[1].expected_revision, 0);
-  assert.ok(screen.getByText("七栏分析已完成，请逐条核对批注。"));
-  assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 7);
+  assert.equal(calls.find(c => c.name === "analysis-begin")!.args[1].mode, "workflow");
+  assert.ok(screen.getByText("分析已完成，请逐条核对批注。"));
+  assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 6);
   assert.deepEqual(stored.form, before); assert.equal(calls.some(c => ["create", "update", "generate"].includes(c.name)), false);
 });
-test("unsaved draft has disabled analysis and explains save first", async () => {
-  await mount(); edit("purpose", "尚未保存");
+test("unsaved workflow draft has disabled analysis and explains save first", async () => {
+  window.history.replaceState(null, "", "/skill-studio/create?mode=workflow"); render(<FormPage />); await settle();
+  edit("purpose", "尚未保存");
   assert.equal((button("开始分析") as HTMLButtonElement).disabled, true); assert.ok(screen.getByText("请先保存原文，再开始分析。"));
 });
 test("workflow mode exposes saved-form analysis", async () => {
-  stored.form = require("./workflow-cards/workflow-form-model").emptyWorkflowForm(); await mount(true);
+  stored.form = emptyWorkflowForm(); await mount(true);
   assert.ok(screen.getByText("AI 辅助分析")); assert.ok(screen.getByRole("button", { name: "开始分析" }));
+  // The four ability steps do not apply to a workflow.
+  assert.equal(screen.queryByRole("list", { name: "创建步骤" }), null);
+  assert.equal(screen.queryByTestId("requirement-review"), null); assert.equal(screen.queryByTestId("shape-confirm"), null);
+  assert.equal(screen.queryByText(gateHint), null);
 });
 test("empty optional fields skip calls and never claim AI found no problems", async () => {
-  await analysisMount({ checks: "", steps: "", basis: "", notes: "" }); await click("开始分析");
+  await analysisMount({ checks: "", basis: "", notes: "" }); await click("开始分析");
   assert.equal(calls.filter(c => c.name === "analysis-target").length, 3);
-  assert.equal(screen.getAllByText("本栏没有填写文字，未调用 AI。").length, 4);
+  assert.equal(screen.getAllByText("本栏没有填写文字，未调用 AI。").length, 3);
 });
-test("empty required field shows deterministic must change and prohibits generation", async () => {
+test("empty required field shows the platform's deterministic must change", async () => {
   await analysisMount({ purpose: "" }); analysisResult = analysisFixture();
   analysisResult.platform_issues = [{ code: "AR_REQUIRED_FIELD", field_keys: ["purpose"], message_template: "请填写用途。", owner_ref: "validator" }];
   await click("开始分析"); assert.ok(screen.getAllByText(/请填写用途/).length); assert.ok(screen.getAllByText("必须修改").length);
-  assert.equal((button("核对并准备草稿") as HTMLButtonElement).disabled, true);
+  assert.ok(screen.getByText("平台目前做不到的要求还未解决，请修改并重新核对后生成。"));
 });
 test("unique emoji newline quote uses UTF16 and list and highlight locate each other", async () => {
   await analysisMount({ purpose: "前言😀\n具体范围\n结尾" });
@@ -896,17 +946,17 @@ test("model supplied must fix cannot become a platform hard block", async () => 
   await analysisMount(); addNotes(annotation("purpose", { kind: "must_fix" })); await click("开始分析");
   assert.equal(screen.queryByText("必须修改"), null); assert.ok(button("忽略建议"));
 });
-test("verified platform issue cannot be ignored and disables prepared generation", async () => {
-  await analysisMount({ checks: "" }); await click("核对并准备草稿");
+test("verified platform issue cannot be ignored", async () => {
+  await analysisMount({ checks: "" });
   addNotes(annotation("purpose", { kind: "must_fix", source: "platform", rule_evidence: { code: "x", owner_ref: "validator", fact_hash: "hash" } }));
   await click("开始分析"); assert.ok(screen.getByText("必须修改")); assert.equal(screen.queryByRole("button", { name: "忽略建议" }), null);
-  assert.equal((button("生成草稿") as HTMLButtonElement).disabled, true);
+  assert.ok(screen.getByText("平台目前做不到的要求还未解决，请修改并重新核对后生成。"));
 });
 test("partial transport failure continues remaining fields and retries only failed field", async () => {
   await analysisMount(); targetFailure = "input"; await click("开始分析");
-  assert.equal(calls.filter(c => c.name === "analysis-target").length, 7); assert.ok(screen.getByText("本栏分析未完成。分析未能完成，可重试。"));
-  assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 6);
-  targetFailure = null; await click("重试本栏"); assert.equal(calls.filter(c => c.name === "analysis-target").length, 8);
+  assert.equal(calls.filter(c => c.name === "analysis-target").length, 6); assert.ok(screen.getByText("本栏分析未完成。分析未能完成，可重试。"));
+  assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 5);
+  targetFailure = null; await click("重试本栏"); assert.equal(calls.filter(c => c.name === "analysis-target").length, 7);
   assert.equal(calls.filter(c => c.name === "analysis-target").at(-1)!.args[2].target_id, "input");
 });
 test("server target failure retains previous annotations and gets fresh retry attempt", async () => {
@@ -940,10 +990,6 @@ test("edit during target call rejects late output and stops further calls", asyn
   late.targets[0].envelope.projection.annotations = [annotation()]; await React.act(async () => resolve(late)); await settle();
   assert.equal(input("purpose").value, "新原文"); assert.equal(screen.queryByText("请核对具体范围"), null); assert.equal(calls.filter(c => c.name === "analysis-target").length, 1);
 });
-test("processing choice invalidates existing analysis", async () => {
-  await analysisMount(); addNotes(annotation()); await click("开始分析"); fireEvent.click(screen.getByRole("radio", { name: /表格逐行/ })); await settle();
-  assert.ok(screen.getByText(/待重新分析 · 填写内容/)); assert.equal(document.querySelectorAll("mark").length, 0);
-});
 test("expired server analysis on focus retains raw text and marks old annotations stale", async () => {
   await analysisMount(); addNotes(annotation()); await click("开始分析"); refreshFailure = new api.ApiRequestError(404, "expired", "analysis_expired");
   fireEvent.focus(window); await settle(); assert.ok(screen.getByText("分析已过期，请重新分析。已保存的原文仍保留。"));
@@ -954,7 +1000,7 @@ test("server dependency freshness change is reflected on focus", async () => {
   assert.ok(screen.getByText(/待重新分析 · 填写内容/)); assert.equal(document.querySelectorAll("mark").length, 0);
 });
 test("server rejects generate even when AI was unused and raw text stays intact", async () => {
-  await analysisMount({ checks: "" }); await click("核对并准备草稿"); generationFailure = new api.ApiRequestError(422, "blocked", "form_platform_issues");
+  stored = draft(fullForm({ purpose: "用途原文" })); await mount(true); await click("核对并准备草稿"); generationFailure = new api.ApiRequestError(422, "blocked", "form_platform_issues");
   await click("生成草稿"); assert.ok(screen.getByText(/平台目前做不到的要求还未解决，请重新核对/)); assert.equal(input("purpose").value, "用途原文");
   assert.ok(screen.getByText(/上一步没有完成，原因见页面顶部/)); assert.ok(screen.getByRole("button", { name: "查看原因" }));
   assert.equal(calls.filter(c => c.name === "analysis-begin").length, 0); assert.equal(screen.queryByRole("button", { name: "开始试跑" }), null);
@@ -970,7 +1016,7 @@ test("cancelled analysis may restart with new request ID and stale old result st
   await click("开始分析"); const old = clone(analysisResult); await click("取消分析");
   analysisDelay = null; analysisResult = null; await click("重新分析");
   old.targets[0].envelope.projection.annotations = [annotation()]; await React.act(async () => resolve(old)); await settle();
-  assert.ok(screen.getByText("七栏分析已完成，请逐条核对批注。")); assert.equal(screen.queryByText("请核对具体范围"), null);
+  assert.ok(screen.getByText("分析已完成，请逐条核对批注。")); assert.equal(screen.queryByText("请核对具体范围"), null);
   const starts = calls.filter(c => c.name === "analysis-begin"); assert.equal(starts.length, 2); assert.notEqual(starts[0].args[1].request_id, starts[1].args[1].request_id);
 });
 test("late initialization after edit is cancelled and cannot start model targets", async () => {
@@ -981,24 +1027,24 @@ test("late initialization after edit is cancelled and cannot start model targets
 });
 
 test("unknown data comparison is a limitation, not actionable advice or a clean analysis", async () => {
-  await analysisMount({ checks: "" }); await click("核对并准备草稿"); analysisResult = analysisFixture();
+  await analysisMount({ checks: "" }); analysisResult = analysisFixture();
   analysisResult.targets[0].envelope.dependencies = { comparisons: [{ label: "年龄", status: "unknown", message: "样例表头尚未确认，无法判断是否包含年龄。" }] };
   await click("开始分析"); assert.ok(screen.getByText("以下内容暂时无法自动核对：年龄。")); assert.equal(screen.queryByText("信息核对 · 年龄"), null);
-  assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 5);
-  assert.equal((button("生成草稿") as HTMLButtonElement).disabled, false); assert.equal(screen.queryByRole("button", {name:"忽略建议"}), null); assert.equal(input("purpose").value, "用途原文");
+  assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 4);
+  assert.equal(screen.queryByRole("button", {name:"忽略建议"}), null); assert.equal(input("purpose").value, "用途原文");
 });
 test("unavailable platform checks are explicitly unverified without claiming cannot do or clean", async () => {
   await analysisMount(); analysisResult = analysisFixture(); analysisResult.targets[0].envelope.projection.unavailable_checks = [{ code: "unavailable" }];
   await click("开始分析"); assert.ok(screen.getByText("平台还有项目暂时无法核对，请你再确认；这不代表平台做不到。"));
-  assert.equal(screen.queryByText("必须修改"), null); assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 6);
+  assert.equal(screen.queryByText("必须修改"), null); assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 5);
 });
 
 test("BIN-PR3 directory uses host binary manifest and does not offer binary text preview", async () => {
-  stored = draft({ ...emptyForm, name: "文件能力", purpose: "用途", input: "输入", output: "输出", assets: [{ file_id: "binary", role: "template" }] });
+  stored = draft(shaped({ ...emptyForm, name: "文件能力", purpose: "用途", input: "输入", output: "输出", assets: [{ file_id: "binary", role: "template" }] }));
   prepareResult = { ...prepared(), bundle_assets: { schema_version: "authoring_bundle_assets/v1", asset_revision: 1,
     files: [{ asset_ref: "host-ref", path: "assets/templates/报告.xlsx", size_bytes: 123, sha256: "a".repeat(64), editable: false, source_kind: "library_file", source_file_id: "binary" }] } };
   await mount(true); await click("核对并准备草稿");
-  const directory = within(document.querySelector("aside")!);
+  const directory = within(sidebar());
   assert.ok(directory.getByText(/123 bytes · SHA-256 aaaaaaaaaaaa/));
   assert.equal((directory.getByRole("button", { name: /assets\/templates\/报告.xlsx/ }) as HTMLButtonElement).disabled, true);
   assert.ok(screen.getByText("已核对落点：assets/templates/报告.xlsx"));
@@ -1070,7 +1116,7 @@ test("after generating in this session, file removal and replacement target what
 
 test("a delete the server still requires is listed and confirmed in place, then re-checked", async () => {
   const pending = { asset_ref: "pending-ref", path: "assets/samples/input/样例.csv", sha256: "e".repeat(64) };
-  stored = draft({ ...emptyForm, name: "文件能力", purpose: "用途", input: "输入", output: "输出" });
+  stored = draft(shaped({ ...emptyForm, name: "文件能力", purpose: "用途", input: "输入", output: "输出" }));
   delayedPrepare = () => Promise.reject(new api.ApiRequestError(409, "asset_delete_confirmation_required", "asset_delete_confirmation_required",
     "asset_delete_confirmation_required", { code: "asset_delete_confirmation_required", files: [pending] }));
   await mount(true); await click("核对并准备草稿");
@@ -1115,6 +1161,9 @@ test("no-basis notice is visible before and after generation without blocking cr
   edit("purpose", "整理文字"); edit("input", "文字"); edit("output", "文字");
   fireEvent.change(document.getElementById("ability-name")!, { target: { value: "普通能力" } });
   await click("保存草稿");
+  // A new ability is generated only after its result shape is confirmed (step ③).
+  await click("样子对了，确认");
+  assert.ok(screen.getByText(noBasisNotice));
   prepareResult = { ...prepared(), notices: [noBasisNotice] };
   await click("核对并准备草稿");
   assert.ok(screen.getByText(noBasisNotice));
@@ -1250,15 +1299,39 @@ test("organizing fills sections, type and name, lists empty sections and autosav
   const sent = calls.find(c => c.name === "create")!.args[0].form;
   assert.equal(sent.checks, "逐条看是否对得上"); assert.equal(sent.processing, "table");
 });
-test("multi-step suggestion offers the workflow link without switching", async () => {
+test("switching to the workflow tab the first time brings the ability's words along; switching back keeps both", async () => {
+  await mount(); edit("purpose", "先逐个看"); edit("checks", "再汇总");
+  const tab = screen.getByRole("tab", { name: "流程 · 串几个步骤" }); fireEvent.mouseDown(tab); fireEvent.click(tab); await settle();
+  assert.equal(input("purpose").value, "先逐个看\n\n再汇总");
+  edit("purpose", "流程自己的说明");
+  const back = screen.getByRole("tab", { name: "能力 · 做一件事" }); fireEvent.mouseDown(back); fireEvent.click(back); await settle();
+  assert.equal(input("purpose").value, "先逐个看");
+  const again = screen.getByRole("tab", { name: "流程 · 串几个步骤" }); fireEvent.mouseDown(again); fireEvent.click(again); await settle();
+  assert.equal(input("purpose").value, "流程自己的说明", "an existing workflow form keeps its own words");
+});
+test("multi-step suggestion carries the description to a fresh workflow form, which starts with it as its purpose", async () => {
+  fakeTimers();
   describeResult = described({ multi_step: true });
   await openNew();
   fireEvent.change(describeBox(), { target: { value: "先逐个看，再汇总" } });
-  await click("帮我整理成表单");
+  await click("帮我整理成表单"); await advance(50);
   const note = screen.getByRole("note", { name: "整理结果" });
-  assert.match(note.textContent || "", /像是要分几步做，可以改用流程模式/);
-  assert.equal(within(note).getByRole("link", { name: "改用流程模式" }).getAttribute("href"), "/skill-studio/create?mode=workflow");
+  assert.match(note.textContent || "", /像是要分几步做，可以改用流程模式（你写的描述会一起带过去）/);
+  assert.equal(within(note).queryByRole("link"), null);
+  assert.deepEqual(assigned, [], "nothing switches until the author chooses");
   assert.ok(screen.getByRole("heading", { name: "创建能力" }));
+  fireEvent.click(within(note).getByRole("button", { name: "改用流程模式" })); await settle();
+  assert.equal(window.sessionStorage.getItem("authoring:workflow-description"), "先逐个看，再汇总");
+  assert.deepEqual(assigned, ["/skill-studio/create?mode=workflow"]);
+  // The full page load of that address: a new workflow form whose purpose is the carried text, taken once.
+  cleanup(); calls.length = 0;
+  window.history.replaceState(null, "", assigned[0]); render(<FormPage />); await settle();
+  assert.ok(screen.getByRole("heading", { name: "把几个能力串成流程" }));
+  assert.equal(input("purpose").value, "先逐个看，再汇总");
+  assert.equal(window.sessionStorage.getItem("authoring:workflow-description"), null);
+  assert.equal(calls.some(c => c.name === "get" || c.name === "create"), false);
+  cleanup(); window.history.replaceState(null, "", "/skill-studio/create?mode=workflow"); render(<FormPage />); await settle();
+  assert.equal(input("purpose").value, "");
 });
 test("fallback says the text went to purpose, worded by why", async () => {
   for (const [reason, wording] of [["quote_unlocated", /没能自动分栏，原文已放进“用途”，请手动调整/],
@@ -1379,27 +1452,14 @@ test("preserved runtime hides external source controls", async () => {
 });
 
 
-test('check-result display checkbox is visible, saved and omitted when unchecked', async () => {
-  stored = draft({...emptyForm, processing:'table', purpose:'检查', input:'表格', checks:'核对', output:'报告'});
-  await mount(true);
-  const checkbox=screen.getByRole('checkbox',{name:'也逐条列出没问题的项'}) as HTMLInputElement;
-  assert.equal(checkbox.checked,false);
-  assert.ok(screen.getByText('结果只列有问题、需人工和没查成的；没问题的只计数'));
-  fireEvent.click(checkbox);await settle();await click('保存草稿');
-  assert.equal((stored.form as AbilityAuthoringFormInput).show_normal_items,true);
-  fireEvent.click(screen.getByRole('checkbox',{name:'也逐条列出没问题的项'}));await settle();await click('保存草稿');
-  assert.equal('show_normal_items' in stored.form,false);
-});
-test('display control appears for material checks and encounter, hides for plain prose and preserved runtime', async () => {
-  for(const fields of [{processing:'encounter'}, {processing:'material',checks:'检查一'}]) {
-    stored=draft({...emptyForm,...fields} as AbilityAuthoringFormInput);await mount(true);
-    assert.ok(screen.getByRole('checkbox',{name:'也逐条列出没问题的项'}));cleanup();
+test('the retired show-normal-items checkbox is gone; the result shape step asks whether fine aspects are written', async () => {
+  for (const fields of [{ processing: 'table', checks: '核对' }, { processing: 'encounter' }, { processing: 'material', checks: '检查一' }] as const) {
+    stored = draft({ ...emptyForm, purpose: '检查', input: '表格', output: '报告', ...fields }); await mount(true);
+    assert.equal(screen.queryByText('也逐条列出没问题的项'), null);
+    assert.equal(screen.queryByText('结果只列有问题、需人工和没查成的；没问题的只计数'), null);
+    assert.ok(within(screen.getByTestId('shape-confirm')).getByText('没问题的方面要写出来吗？'));
+    cleanup();
   }
-  stored=draft({...emptyForm,processing:'material',checks:''});await mount(true);
-  assert.equal(screen.queryByRole('checkbox',{name:'也逐条列出没问题的项'}),null);cleanup();
-  stored=draft({...emptyForm,processing:'table',checks:'检查一',body:'原正文'});
-  stored.preserved_runtime={runtime_mode:'deep_agent',files:[]};await mount(true);
-  assert.equal(screen.queryByRole('checkbox',{name:'也逐条列出没问题的项'}),null);
 });
 test("document type card persists, explains bound objects and columns, and supports keyboard", async () => {
   await mount();
@@ -1444,6 +1504,11 @@ test('encounter approval unlocks publication and the generated batch draft link 
   assert.equal(calls.filter(call=>call.name==='approve-record').length,1);
   assert.ok(screen.getByText(/已生成批量草稿，由管理员试跑后发布/));
   assert.equal(screen.getByRole('link',{name:'打开逐份病历检查草稿'}).getAttribute('href'),'/skill-studio/flow/batch?version=batch-v1');
+  // A record skill is used from the record centre, not from a run page.
+  const used = within(screen.getByRole('region', { name: '发布后怎么用' }));
+  assert.equal(used.getByRole('link', { name: '去病历中心' }).getAttribute('href'), '/patient-records');
+  assert.equal(used.queryByRole('link', { name: '打开运行页' }), null);
+  assert.equal(used.getByRole('link', { name: '打开运行记录' }).getAttribute('href'), '/skill-runs?skill_id=skill-one');
 });
 test('record availability explanation appears immediately on selection',async()=>{
   sourceRecordNote='病历检查模板尚在验收中，目前只能由管理员创建；验收通过后对所有成员开放。';
@@ -1467,7 +1532,7 @@ test('record publication stays successful with a readable batch failure and can 
   assert.equal(screen.queryByText(/批量草稿暂未生成/), null);
 });
 for(const status of ['organized','failed'] as const) test(`zero-item ${status} checklist still exposes explicit raw review`,async()=>{
-  stored=draft({...emptyForm,processing:'table',purpose:'用途',input:'输入',output:'输出',checks:'合成检查'});
+  stored=draft(shaped({...emptyForm,processing:'table',purpose:'用途',input:'输入',output:'输出',checks:'合成检查'}));
   prepareResult={...prepared(),checks_status:status,checks:[]};
   await mount(true);await click('核对并准备草稿');
   assert.equal((button('生成草稿') as HTMLButtonElement).disabled,true);
@@ -1487,4 +1552,190 @@ test("the tick-to-generate hint is gone once the draft is generated, also after 
   cleanup(); await mount(true);
   assert.ok(screen.getByText("草稿已生成。下一步：试跑与发布。"));
   assert.equal(screen.queryByText(hint), null);
+});
+
+// ---- The four-step ability page: ① 说需求 ② 助手看一遍 ③ 确认结果样子 ④ 试跑与发布 ----
+function review(extra: Record<string, unknown> = {}) {
+  return { job: { what: "逐条核对材料是否对得上", object: "一份材料" }, split: { needed: false, parts: [] }, issues: [],
+    questions: [
+      { id: "q-rule", gap: "判断标准", section: "checks", question: "按什么标准算对得上？", why: "不写标准，每次判断可能不一样。", suggestion: "以说明书写的剂量为准" },
+      { id: "q-reader", gap: "结果给谁", section: "output", question: "结果写给谁看？", why: "写清读者才知道写多细。", suggestion: "" },
+    ],
+    documents: [{ name: "药品说明书", status: "matched", candidates: [{ file_id: "label", name: "说明书.pdf", searchable: true, selected: false }] }], ...extra };
+}
+async function describeAndFill(extra: Record<string, unknown> = {}) {
+  describeResult = described({ processing: "material", ...extra });
+  await openNew();
+  fireEvent.change(describeBox(), { target: { value: "每天处理一份材料。逐条看是否对得上，结果给负责人看" } });
+  await click("帮我整理成表单");
+}
+function stepLabels() {
+  return within(screen.getByRole("list", { name: "创建步骤" })).getAllByRole("listitem").map(item => item.textContent!.replace("—", "").trim());
+}
+function checklist() {
+  return Array.from(screen.getByRole("region", { name: "发布前" }).querySelectorAll("p")).map(item => item.textContent);
+}
+
+test("four steps: an ability form shows the step bar and the assistant's look instead of per-section AI analysis", async () => {
+  await mount();
+  assert.deepEqual(stepLabels(), ["① 说需求", "② 助手看一遍", "③ 确认结果样子", "④ 试跑与发布"]);
+  cleanup(); stored = draft(fullForm()); await mount(true);
+  // ② is done only once a look has finished on this page; reopening alone does not count.
+  assert.deepEqual(stepLabels(), ["① 说需求 ✓", "② 助手看一遍", "③ 确认结果样子 ✓", "④ 试跑与发布"]);
+  assert.equal(screen.queryByText("AI 辅助分析"), null); assert.equal(screen.queryByRole("button", { name: "开始分析" }), null);
+  const panel = within(screen.getByTestId("requirement-review"));
+  assert.equal(calls.some(c => c.name === "review"), false, "a reopened draft is looked at on request only");
+  fireEvent.click(panel.getByRole("button", { name: "让助手看一遍" })); await settle();
+  assert.deepEqual(calls.filter(c => c.name === "review").map(c => c.args), [["draft-one", 0]]);
+  assert.ok(panel.getByText("没有要问你的。")); assert.ok(panel.getByRole("button", { name: "再看一遍" }));
+  assert.ok(stepLabels().includes("② 助手看一遍 ✓"));
+  assert.equal(calls.some(c => c.name.startsWith("analysis")), false);
+});
+test("four steps: describe-first saves at once and the assistant looks once; a suggestion is taken and taken back, one is left, a matched document is chosen", async () => {
+  fakeTimers(); reviewResult = review();
+  await describeAndFill();
+  assert.equal(calls.some(c => c.name === "create" || c.name === "review"), false, "the save is queued right after the fill");
+  await advance(50);
+  assert.equal(calls.filter(c => c.name === "create").length, 1, "saved without waiting for the autosave delay");
+  assert.equal(calls.find(c => c.name === "create")!.args[0].form.checks, "逐条看是否对得上");
+  assert.deepEqual(calls.filter(c => c.name === "review").map(c => c.args), [["draft-one", 0]]);
+  await advance(1600);
+  assert.equal(calls.filter(c => c.name === "review").length, 1, "the first look starts once, by itself");
+  assert.equal(calls.filter(c => c.name === "create" || c.name === "update").length, 1);
+  const box = screen.getByTestId("requirement-review"); const panel = within(box);
+  assert.match(box.textContent || "", /每次处理一份材料：逐条核对材料是否对得上/);
+  assert.ok(panel.getByText(/需要你定的 · 2 条没处理/));
+  const rule = panel.getByText("按什么标准算对得上？").closest("article")! as HTMLElement;
+  fireEvent.click(within(rule).getByRole("button", { name: "用这句" })); await settle();
+  assert.equal(input("checks").value, "逐条看是否对得上\n以说明书写的剂量为准");
+  assert.ok(within(rule).getByText(/已写进描述/));
+  fireEvent.click(within(rule).getByRole("button", { name: "撤回" })); await settle();
+  assert.equal(input("checks").value, "逐条看是否对得上");
+  assert.ok(within(rule).getByRole("button", { name: "用这句" }));
+  const reader = panel.getByText("结果写给谁看？").closest("article")! as HTMLElement;
+  assert.equal(within(reader).queryByRole("button", { name: "用这句" }), null, "no suggestion, nothing to take");
+  fireEvent.click(within(reader).getByRole("button", { name: "先不管" })); await settle();
+  assert.ok(within(reader).getByText(/先不管：运行时由模型自己把握，结果可能不稳/));
+  assert.ok(panel.getByText(/需要你定的 · 1 条没处理/));
+  assert.equal(input("output").value, "结果给负责人看");
+  fireEvent.click(panel.getByRole("button", { name: "选上" })); await settle();
+  assert.ok(screen.getByRole("button", { name: "移除依据 label.md" }));
+  await click("保存草稿");
+  const saved = calls.filter(c => c.name === "update").at(-1)!.args[1].form;
+  assert.deepEqual(saved.basis_file_ids, ["label"]); assert.equal(saved.checks, "逐条看是否对得上");
+  assert.ok(panel.getByText(/描述改过了，下面是改之前的意见/));
+  assert.equal(calls.filter(c => c.name === "review").length, 1, "a later look is on request");
+});
+test("four steps: a review that did not finish says so plainly and blocks nothing", async () => {
+  fakeTimers(); reviewResult = { status: "failed", reason: "model_failed" };
+  await describeAndFill({ sections: { ...described().sections, input: "一份材料" } });
+  await advance(50);
+  const panel = within(screen.getByTestId("requirement-review"));
+  assert.ok(panel.getByText("这次没检查成。你可以重试，也可以直接继续下一步。"));
+  assert.equal((panel.getByRole("button", { name: "再看一遍" }) as HTMLButtonElement).disabled, false);
+  await click("样子对了，确认"); await advance(50);
+  assert.equal(screen.queryByText(gateHint), null);
+  await click("核对并准备草稿"); await advance(50);
+  fireEvent.click(screen.getByRole("checkbox", { name: "我已核对检查项" })); await settle();
+  await click("生成草稿"); await advance(50);
+  assert.ok(calls.some(c => c.name === "generate"));
+  assert.ok(screen.getByText("草稿已生成。下一步：试跑与发布。"));
+});
+test("four steps: the result shape is laid out once after the first save, edited, confirmed, and gates generation until then", async () => {
+  await mount(); edit("purpose", "用途"); edit("input", "输入"); edit("output", "输出");
+  assert.ok(screen.getByText(gateHint));
+  assert.equal((button("核对并准备草稿") as HTMLButtonElement).disabled, true);
+  assert.equal(calls.some(c => c.name === "propose"), false, "nothing to lay out before the description is saved");
+  await click("保存草稿"); await settle();
+  assert.deepEqual(calls.filter(c => c.name === "propose").map(c => c.args), [["draft-one", 0, null]]);
+  const card = within(screen.getByTestId("shape-confirm"));
+  assert.equal((card.getByLabelText("结论叫什么") as HTMLInputElement).value, "结论");
+  fireEvent.click(card.getByRole("button", { name: "去掉选项 不合理" })); await settle();
+  fireEvent.change(card.getByLabelText("加一种结论"), { target: { value: "部分合理" } });
+  fireEvent.click(card.getByRole("button", { name: "加一种" })); await settle();
+  assert.equal(card.queryByRole("button", { name: "去掉选项 不合理" }), null);
+  assert.ok(card.getByRole("button", { name: "去掉选项 部分合理" }));
+  assert.ok(screen.getByText(gateHint)); assert.equal((button("核对并准备草稿") as HTMLButtonElement).disabled, true);
+  assert.equal(calls.some(c => c.name === "confirm-shape"), false, "editing the shape writes nothing by itself");
+  await click("样子对了，确认");
+  const [id, revision, sent] = calls.find(c => c.name === "confirm-shape")!.args;
+  assert.deepEqual([id, revision], ["draft-one", 0]);
+  assert.deepEqual(sent, { ...shape(), conclusion: { label: "结论", options: ["合理", "部分合理"] } });
+  assert.ok(calls.some(c => c.name === "get"), "the page reloads the confirmed draft");
+  assert.equal(calls.filter(c => c.name === "propose").length, 1);
+  assert.equal(screen.queryByText(gateHint), null);
+  assert.equal((button("核对并准备草稿") as HTMLButtonElement).disabled, false);
+  assert.ok(card.getByText("结果样子已确认。改动后要重新确认。"));
+  assert.ok(stepLabels().includes("③ 确认结果样子 ✓"));
+  // The confirmation belongs to the output text it was made with.
+  edit("output", "输出：改过的栏目"); await settle();
+  assert.ok(screen.getByText(gateHint)); assert.equal((button("核对并准备草稿") as HTMLButtonElement).disabled, true);
+  assert.equal(card.queryByText("结果样子已确认。改动后要重新确认。"), null);
+  assert.ok(stepLabels().includes("③ 确认结果样子"));
+  await click("保存草稿");
+  const form = calls.filter(c => c.name === "update").at(-1)!.args[1].form;
+  assert.equal("author_shape_confirmation" in form, false); assert.deepEqual(form.author_shape, sent);
+});
+test("four steps: a shape with an added item reads as confirmed once the server stores it with its defaults", async () => {
+  await mount(); edit("purpose", "用途"); edit("input", "输入"); edit("output", "输出");
+  await click("保存草稿"); await settle();
+  const card = within(screen.getByTestId("shape-confirm"));
+  fireEvent.click(card.getByRole("button", { name: "＋ 加一项" })); await settle();
+  fireEvent.change(card.getByLabelText("加一种结论"), { target: { value: "没查成" } });
+  assert.equal((card.getByRole("button", { name: "加一种" }) as HTMLButtonElement).disabled, true, "platform-only states are not author options");
+  await click("样子对了，确认");
+  assert.ok(card.getByText("结果样子已确认。改动后要重新确认。"));
+  assert.equal(card.queryByRole("button", { name: "样子对了，确认" }), null);
+});
+test("four steps: pressing the current form keeps the items, and a one-sentence change starts from the shape on screen", async () => {
+  await mount(); edit("purpose", "用途"); edit("input", "输入"); edit("output", "输出");
+  await click("保存草稿"); await settle();
+  const card = within(screen.getByTestId("shape-confirm"));
+  fireEvent.click(card.getByRole("button", { name: "一份对象一行（表格）" })); await settle();
+  assert.equal((card.getByLabelText("第1项名称") as HTMLInputElement).value, "问题");
+  fireEvent.change(card.getByLabelText("第1项名称"), { target: { value: "存在的问题" } }); await settle();
+  fireEvent.change(card.getByLabelText("或者用一句话改"), { target: { value: "再加一项建议" } });
+  fireEvent.click(card.getByRole("button", { name: "改" })); await settle();
+  const [, , change] = calls.filter(c => c.name === "propose").at(-1)!.args;
+  assert.equal(change.request, "再加一项建议");
+  assert.equal(change.shape.fields[0].label, "存在的问题", "the change is based on the author's own edit");
+});
+test("four steps: a version reopened without a result shape is not held back, but a started shape must be confirmed", async () => {
+  for (const started of [false, true]) {
+    stored = draft({ ...emptyForm, name: "原能力", purpose: "原用途", input: "原输入", output: "原输出", ...(started ? { author_shape: shape() } : {}) });
+    stored.last_applied_generation = { ...prepared(), apply_result: { skill_id: "skill-one", version_id: "published-version", editor_url: "/skills/skill-one/edit" } };
+    window.history.replaceState(null, "", "/skill-studio/create?skill_id=skill-one&version_id=published-version");
+    render(<FormPage />); await settle();
+    edit("notes", "新的原文"); await settle();
+    assert.equal(!!screen.queryByText(gateHint), started);
+    assert.equal((button("核对并准备草稿") as HTMLButtonElement).disabled, started);
+    cleanup(); calls.length = 0;
+  }
+});
+test("four steps: before publishing the trial lists what was confirmed or left; after publishing it says where the skill is used", async () => {
+  await generate(); await startTrial();
+  assert.deepEqual(checklist(), ["结果样子已确认", "没选依据资料：结果里引不到资料原文（可以先发布，之后补）"]);
+  assert.equal(screen.queryByRole("region", { name: "发布后怎么用" }), null);
+  await click("发布能力"); fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle();
+  await click("确认发布"); assert.ok(screen.getByText("已发布。可在能力页查看和使用。"));
+  assert.equal(screen.queryByRole("region", { name: "发布前" }), null);
+  const used = within(screen.getByRole("region", { name: "发布后怎么用" }));
+  assert.equal(used.getByRole("link", { name: "打开运行页" }).getAttribute("href"), "/skills/skill-one/run");
+  assert.equal(used.getByRole("link", { name: "打开运行记录" }).getAttribute("href"), "/skill-runs?skill_id=skill-one");
+  cleanup(); versionPublished = true; await mount(true);
+  assert.ok(screen.getByRole("region", { name: "发布后怎么用" })); assert.equal(screen.queryByRole("region", { name: "发布前" }), null);
+});
+test("four steps: a question left with 先不管 and a document chosen in the review are listed before publishing", async () => {
+  fakeTimers(); reviewResult = review();
+  await describeAndFill({ sections: { ...described().sections, input: "一份材料" } });
+  await advance(50);
+  const reader = screen.getByText("结果写给谁看？").closest("article")! as HTMLElement;
+  fireEvent.click(within(reader).getByRole("button", { name: "先不管" })); await settle();
+  fireEvent.click(within(screen.getByTestId("requirement-review")).getByRole("button", { name: "选上" })); await settle();
+  await click("样子对了，确认"); await advance(50);
+  assert.deepEqual(calls.find(c => c.name === "confirm-shape")!.args.slice(0, 2), ["draft-one", 1], "the unsaved choice is saved before confirming");
+  await click("核对并准备草稿"); await advance(50);
+  fireEvent.click(screen.getByRole("checkbox", { name: "我已核对检查项" })); await settle();
+  await click("生成草稿"); await advance(50);
+  assert.deepEqual(checklist(), ["结果样子已确认", "依据资料已选 1 份", "“结果给谁”你选了先不管：结果可能不稳（可以先发布，之后补）"]);
 });

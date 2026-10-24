@@ -1,0 +1,92 @@
+/** The author-shaped result as people see and correct it; the edit endpoint is faked, nothing else. */
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import React from "react";
+import { JSDOM } from "jsdom";
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
+for (const [key, value] of Object.entries({ window: dom.window, self: dom.window, document: dom.window.document,
+  navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Node: dom.window.Node,
+  NodeFilter: dom.window.NodeFilter, DocumentFragment: dom.window.DocumentFragment, MutationObserver: dom.window.MutationObserver,
+  Event: dom.window.Event, CustomEvent: dom.window.CustomEvent, localStorage: dom.window.localStorage,
+  requestAnimationFrame: (cb: FrameRequestCallback) => dom.window.setTimeout(() => cb(0), 0),
+  cancelAnimationFrame: (id: number) => dom.window.clearTimeout(id), getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+  IS_REACT_ACT_ENVIRONMENT: true, React })) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+const edits: any[] = [];
+const realApi = require("@/lib/api");
+const resolved = require.resolve("@/lib/api");
+require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports: { ...realApi,
+  editResultView: async (runId: string, body: any) => { edits.push({ runId, body }); return { ...view(), state: "done", state_label: "",
+    revision: 1, conclusion: { ...view().conclusion, value: body.value, display: body.value } }; },
+} } as never;
+const downloads: { blob: Blob; name: string }[] = [];
+const exportPath = require.resolve("@/lib/artifact-export");
+require.cache[exportPath] = { id: exportPath, filename: exportPath, loaded: true, exports: { ...require("@/lib/artifact-export"),
+  downloadBlob: (blob: Blob, name: string) => downloads.push({ blob, name }) } } as never;
+const { render, cleanup, fireEvent, screen, within, act } = require("@testing-library/react");
+const { AuthorResult } = require("@/components/result-view/AuthorResult");
+
+function view(): any {
+  return { schema: "result_view/v1", source: "author", kind: "row", show: "problems_only", state: "manual_required",
+    state_label: "待人工判断", reasons: ["有内容的出处没有对上本次已核对的依据"], notes: [],
+    conclusion: { label: "结论", options: ["合理", "不合理"], value: "不合理", display: "待人工判断" },
+    fields: [], sections: [], refs: {}, revision: 0, stale_edits: [], editable: true };
+}
+afterEach(() => { cleanup(); edits.length = 0; downloads.length = 0; });
+
+function written(): any {
+  return { ...view(), kind: "sections", state: "done", state_label: "", reasons: [],
+    conclusion: { label: "申诉结论", options: ["成立", "不成立"], value: "成立", display: "成立" },
+    sections: [{ key: "s1", title: "申诉理由", cited: true, text: "已行胃镜<检查>", sources: ["S1"], unverified: false }],
+    refs: { S1: { source_kind: "receipt", source_ref: "r_1", document_name: "诊疗规范.pdf", page_no: 7, quote: "胃镜检查适用于……" } } };
+}
+
+test("a text source names its document and page and shows the excerpt it was checked against", () => {
+  render(<AuthorResult runId="run-1" view={written()} />);
+  fireEvent.click(screen.getByRole("button", { name: "诊疗规范.pdf 第7页" }));
+  assert.ok(within(screen.getByRole("complementary", { name: "出处" })).getByText("胃镜检查适用于……"));
+});
+
+test("a written result exports as a Word document of what is shown", async () => {
+  render(<AuthorResult runId="run-1" view={written()} />);
+  fireEvent.click(screen.getByRole("button", { name: "导出 Word" }));
+  assert.deepEqual(downloads.map(d => [d.name, d.blob.type]), [["结果.doc", "application/msword"]]);
+  const html = await downloads[0].blob.text();
+  assert.match(html, /<b>申诉结论：<\/b>成立/);
+  assert.match(html, /<h2>申诉理由<\/h2>\s*<p>已行胃镜&lt;检查&gt;<\/p>/);
+  assert.match(html, /出处：诊疗规范.pdf 第7页：胃镜检查适用于……/);
+  // A record fact exports as what it is, with the record's own words it links to.
+  cleanup(); downloads.length = 0;
+  const record = written();
+  record.sections[0].sources = ["F1"];
+  record.refs = { F1: { source_kind: "record_fact", quote: "入院后行胃镜检查", refs: ["R1"] },
+    R1: { source_kind: "record", quote: "2026-10-01 胃镜：慢性非萎缩性胃炎" } };
+  render(<AuthorResult runId="run-1" view={record} />);
+  fireEvent.click(screen.getByRole("button", { name: "导出 Word" }));
+  const recordHtml = await downloads[0].blob.text();
+  assert.match(recordHtml, /出处：病历事实：入院后行胃镜检查（病历原文：2026-10-01 胃镜：慢性非萎缩性胃炎）/);
+  cleanup();
+  render(<AuthorResult runId="run-1" view={view()} />);
+  assert.equal(screen.queryByRole("button", { name: "导出 Word" }), null, "a table result exports as Excel elsewhere");
+});
+
+test("a manual result shows the platform state once and keeps the arranged conclusion beside it", () => {
+  render(<AuthorResult runId="run-1" view={view()} />);
+  const box = screen.getByTestId("author-result");
+  assert.equal((box.textContent!.match(/待人工判断/g) || []).length, 1);
+  assert.ok(within(box).getByText("整理时给的：不合理"));
+});
+
+test("confirming the arranged conclusion is a real edit that starts from what people see", async () => {
+  const changed: any[] = [];
+  render(<AuthorResult runId="run-1" view={view()} onChange={(next: any) => changed.push(next)} />);
+  fireEvent.click(screen.getByRole("button", { name: "改结论" }));
+  const group = screen.getByRole("group", { name: "选择" });
+  assert.equal(within(group).getByRole("button", { name: "待人工判断" }).className.includes("bg-primary"), true,
+    "the editor starts from the displayed value");
+  fireEvent.click(within(group).getByRole("button", { name: "不合理" }));
+  fireEvent.change(screen.getByLabelText("修改理由"), { target: { value: "药师确认" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "保存" })); });
+  assert.deepEqual(edits.map(e => [e.runId, e.body.path, e.body.value, e.body.reason, e.body.expected_revision]),
+    [["run-1", "conclusion", "不合理", "药师确认", 0]]);
+  assert.equal(changed.at(-1).conclusion.display, "不合理");
+});

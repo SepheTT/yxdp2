@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy import text
 
 from app.core import database_pg as db
-from app.schemas.skill_runs import ENCOUNTER_BATCH_MAX, BatchCheckCreateRequest
+from app.schemas.skill_runs import BATCH_OBJECT_MAX, BatchCheckCreateRequest
 from app.services import batch_check_service as batch, general_task_service as tasks
 from app.services import user_table_review as table, workflow_v2_iteration_store as store
 from app.services.general_workflow_v2_executors import NodeFailure, RuntimeValue, ValueResolver, exec_iteration
@@ -43,20 +43,20 @@ def _options(conn, run_id):
 
 
 class EncounterBatchLimitContracts(unittest.TestCase):
-    def test_single_constant_admits_one_hundred_and_rejects_more(self):
-        self.assertEqual(ENCOUNTER_BATCH_MAX, 100)
-        hundred = [{'encounter_id': f'e{n}', 'version_id': f'v{n}'} for n in range(ENCOUNTER_BATCH_MAX)]
+    def test_single_constant_admits_the_limit_and_rejects_more(self):
+        self.assertEqual(BATCH_OBJECT_MAX, 300)
+        hundred = [{'encounter_id': f'e{n}', 'version_id': f'v{n}'} for n in range(BATCH_OBJECT_MAX)]
         args = dict(skill_id='s', skill_version_id='v', encounters=hundred)
-        self.assertEqual(len(BatchCheckCreateRequest(**args).encounters), 100)
+        self.assertEqual(len(BatchCheckCreateRequest(**args).encounters), BATCH_OBJECT_MAX)
         with self.assertRaises(ValidationError):
-            BatchCheckCreateRequest(**{**args, 'encounters': hundred + [{'encounter_id': 'e100', 'version_id': 'v100'}]})
+            BatchCheckCreateRequest(**{**args, 'encounters': hundred + [{'encounter_id': 'over', 'version_id': 'over'}]})
         self.assertEqual(encounter_list(hundred), hundred)
         with self.assertRaises(ValueError):
-            encounter_list(hundred + [{'encounter_id': 'e100', 'version_id': 'v100'}])
-        self.assertGreater(batch.batch_budget(100, concurrency=4), batch.batch_budget(50, concurrency=4))
+            encounter_list(hundred + [{'encounter_id': 'over', 'version_id': 'over'}])
+        self.assertGreater(batch.batch_budget(BATCH_OBJECT_MAX, concurrency=4), batch.batch_budget(50, concurrency=4))
         with self.assertRaises(ValueError):
-            batch.batch_budget(101)
-        self.assertIn(f"item_index<{ENCOUNTER_BATCH_MAX}", db._WORKFLOW_ITERATION_PROFILE_CHECK)
+            batch.batch_budget(BATCH_OBJECT_MAX + 1)
+        self.assertIn(f"item_index<{BATCH_OBJECT_MAX}", db._WORKFLOW_ITERATION_PROFILE_CHECK)
 
     def test_ordinary_workflow_rejects_51_encounters_at_input_with_a_plain_reason(self):
         definition = {'format': 'general_workflow_v2', 'nodes': [{'id': 'start', 'type': 'start_input', 'config': {
@@ -71,8 +71,8 @@ class EncounterBatchLimitContracts(unittest.TestCase):
         self.assertEqual(error.detail['error'], 'workflow_encounter_batch_size_invalid')
         self.assertIn('普通工作流一次最多处理 50 次就诊', error.detail['message'])
         self.assertEqual(len(resource_start_inputs(definition, {'encounters': resources[:50]})['encounters']), 50)
-        hundred = [{'encounter_id': f'e{n}', 'version_id': f'v{n}'} for n in range(100)]
-        self.assertEqual(len(resource_start_inputs(definition, {'encounters': hundred}, fixed_batch=True)['encounters']), 100)
+        hundred = [{'encounter_id': f'e{n}', 'version_id': f'v{n}'} for n in range(BATCH_OBJECT_MAX)]
+        self.assertEqual(len(resource_start_inputs(definition, {'encounters': hundred}, fixed_batch=True)['encounters']), BATCH_OBJECT_MAX)
         with self.assertRaises(EncounterListTooLong):
             resource_start_inputs(definition, {'encounters': hundred + [{'encounter_id': 'x', 'version_id': 'y'}]}, fixed_batch=True)
 
@@ -86,8 +86,8 @@ class EncounterBatchLimitContracts(unittest.TestCase):
                                   run_iteration_body=lambda **kw: len(kw['items']))
             return exec_iteration(ctx, {**node, 'id': node_id}, resolver)
 
-        self.assertEqual(run(100, True), 100)
-        for count, active, node_id in ((101, True, 'check_records'), (51, False, 'check_records'), (51, True, 'other')):
+        self.assertEqual(run(BATCH_OBJECT_MAX, True), BATCH_OBJECT_MAX)
+        for count, active, node_id in ((BATCH_OBJECT_MAX + 1, True, 'check_records'), (51, False, 'check_records'), (51, True, 'other')):
             with self.subTest(count=count, active=active, node_id=node_id), self.assertRaises(NodeFailure):
                 run(count, active, node_id)
 
@@ -269,7 +269,7 @@ class RecordBatchResumePG(unittest.TestCase):
         self.assertEqual(len(values['encounters']), 100)
 
     def test_one_hundred_records_freeze_after_legacy_constraint_upgrade(self):
-        legacy = db._WORKFLOW_ITERATION_PROFILE_CHECK.replace(f"item_index<{ENCOUNTER_BATCH_MAX}", 'item_index<50')
+        legacy = db._WORKFLOW_ITERATION_PROFILE_CHECK.replace(f"item_index<{BATCH_OBJECT_MAX}", 'item_index<50')
         self.assertNotEqual(legacy, db._WORKFLOW_ITERATION_PROFILE_CHECK)
         with self.engine.begin() as conn:
             conn.execute(text('ALTER TABLE workflow_v2_iteration_items DROP CONSTRAINT workflow_iteration_profile_check'))
@@ -279,14 +279,14 @@ class RecordBatchResumePG(unittest.TestCase):
         with self.engine.begin() as conn:
             definition = conn.execute(text("""SELECT pg_get_constraintdef(oid) FROM pg_constraint
                 WHERE conrelid='workflow_v2_iteration_items'::regclass AND conname='workflow_iteration_profile_check'""")).scalar_one()
-        self.assertIn('(item_index < 100)', definition)
+        self.assertIn(f'(item_index < {BATCH_OBJECT_MAX})', definition)
         self.assertIn('(item_index < 10000)', definition)
         self.freeze(count=100)
         rows = self.rows()
         self.assertEqual([r['item_index'] for r in rows], list(range(100)))
         self.assertEqual({r['status'] for r in rows}, {'pending'})
         with self.connection() as conn, self.assertRaises(pg_errors.CheckViolation):
-            store.insert(conn, self.parent, 100, {'encounter_id': 'e', 'version_id': 'v'})
+            store.insert(conn, self.parent, BATCH_OBJECT_MAX, {'encounter_id': 'e', 'version_id': 'v'})
 
 
 class TableResumePG(unittest.TestCase):

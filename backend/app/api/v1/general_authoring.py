@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from typing import Optional
 from uuid import UUID
 
 from app.api.deps import get_db, require_role
@@ -50,6 +52,7 @@ from app.schemas.authoring_form import (CreateAuthoringFormRequest, UpdateAuthor
     BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest)
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
+from app.services import authoring_assist_service as assist
 from app.services import authoring_form_service as forms
 from app.services import workflow_form_service as workflow_forms
 
@@ -117,6 +120,53 @@ def archive_form_endpoint(form_draft_id: UUID, expected_revision: int = Query(..
                           current_user: CurrentUser = Depends(require_role("member"))):
     return _form_call(forms.archive_form, conn, current_user, form_draft_id=str(form_draft_id),
                       expected_revision=expected_revision)
+
+
+class RequirementReviewRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+
+
+class ShapeProposalRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    change_request: Optional[str] = Field(default=None, max_length=500)
+    # The shape the author is editing now; a one-sentence change starts from it.
+    shape: Optional[dict] = None
+
+
+class ShapeConfirmRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    shape: dict
+
+
+@router.post('/forms/{form_draft_id}/requirement-review')
+def requirement_review_endpoint(form_draft_id: UUID, payload: RequirementReviewRequest, conn=Depends(get_db),
+                                current_user: CurrentUser = Depends(require_role('member'))):
+    # Advice only: reads the saved form, writes nothing to it.
+    return _form_call(assist.review_form, conn, current_user, form_draft_id=str(form_draft_id),
+                      expected_revision=payload.expected_revision, is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/shape-proposal')
+def shape_proposal_endpoint(form_draft_id: UUID, payload: ShapeProposalRequest, conn=Depends(get_db),
+                            current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(assist.propose_form_shape, conn, current_user, form_draft_id=str(form_draft_id),
+                      expected_revision=payload.expected_revision, change_request=payload.change_request,
+                      shape=payload.shape, is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/shape-confirm')
+def shape_confirm_endpoint(form_draft_id: UUID, payload: ShapeConfirmRequest, conn=Depends(get_db),
+                           current_user: CurrentUser = Depends(require_role('member'))):
+    from pydantic import ValidationError
+    try:
+        return _form_call(assist.confirm_form_shape, conn, current_user, form_draft_id=str(form_draft_id),
+                          expected_revision=payload.expected_revision, shape=payload.shape,
+                          is_admin=current_user.role == 'admin')
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail='author_shape_invalid') from exc
 
 
 @router.post('/forms/{form_draft_id}/prepare')

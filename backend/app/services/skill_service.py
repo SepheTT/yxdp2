@@ -1920,6 +1920,9 @@ def create_skill_version(
     runtime_mode = payload.get("runtime_mode", "default")
     if runtime_mode not in ("default", "deep_agent", "workflow"):
         raise ValueError("invalid runtime_mode: must be 'default', 'deep_agent', or 'workflow'")
+    # Only the tool runtime's terminal writes arrange results into an author shape.
+    if (payload.get("output_schema") or {}).get("author_shape") is not None and runtime_mode != "deep_agent":
+        raise ValueError("author_shape_requires_deep_agent")
     if runtime_mode == "workflow" and not isinstance(payload.get("workflow_definition"), dict):
         raise ValueError("workflow_definition is required for runtime_mode=workflow")
     # Inherit execution_protocol, bundle_root_path, and package_id from previous
@@ -3273,7 +3276,8 @@ def publish_version(
                 )
                 if table_batch_follow_single_version_id and follow_source:
                     release_note = (f"跟随单张版本 {follow_source['single_version_id']} 自动发布"
-                                    f"（替换批量版本 {follow_source['replaced_batch_version_id']}）")
+                                    + (f"（替换批量版本 {follow_source['replaced_batch_version_id']}）"
+                                       if follow_source.get('replaced_batch_version_id') else "（首个批量版本）"))
         else:
             raise ValueError("workflow_format_unsupported")
         execute(

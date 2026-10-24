@@ -1,5 +1,6 @@
 """Bound-document form composition, coverage and parent delivery; no model calls."""
 from tests.support import test_env  # noqa: F401
+from tests.support.shape_gate import lift_shape_gate
 from copy import deepcopy
 from contextlib import ExitStack
 from io import BytesIO
@@ -29,6 +30,9 @@ def form(**extra):
 
 
 class DocumentFormContracts(unittest.TestCase):
+    def setUp(self):
+        lift_shape_gate(self)
+
     def test_shared_pure_candidate_is_equivalent_to_confirmed_brief_builder(self):
         ch = assembler.form_choices(form())
         b = brief.make_brief('栏目：条目、内容、出处', ch, catalog(), resources=[dict(file_id='file-one', role='reference')])

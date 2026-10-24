@@ -22,15 +22,15 @@ import { toast } from "sonner";
 import { useAuth, canExecuteOwnedRun } from "@/lib/auth-context";
 import {
   type ReviewListItem,
+  type ReviewListResponse,
   type ReviewQuery,
-  type ReviewType,
   type RunStatus,
-  REVIEW_TYPE_OPTIONS,
   cancelSkillRun,
+  downloadSkillRunsExport,
   listSkillRuns,
-  reviewTypeLabel,
   getFeatureFlagsResult,
 } from "@/lib/api";
+import { downloadBlob } from "@/lib/artifact-export";
 import { canAccessProductCapability, matchProductCapability, type ProductRole } from "@/lib/product-capabilities";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
@@ -41,6 +41,7 @@ import { Main } from "@/components/layout/main";
 import { PilotStatusBanner, isTableBatchPilotSchema } from "@/components/PilotStatusBanner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -107,7 +108,9 @@ function formatDateTime(value: string): string {
 function getActiveFilterCount(query: ReviewQuery): number {
   return [
     query.status,
-    query.review_type,
+    query.skill_id,
+    query.conclusion,
+    query.edited,
     query.keyword,
     query.date_from,
     query.date_to,
@@ -183,25 +186,18 @@ function SortHeaderButton({
   );
 }
 
-function ReviewTypeBadges({
-  record,
-  isTableBatchPilot,
-}: {
-  record: ReviewListItem;
-  isTableBatchPilot: boolean;
-}) {
+function RunConclusion({ record, className }: { record: ReviewListItem; className?: string }) {
+  const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
   return (
-    <div className="flex flex-wrap gap-1">
-      {record.review_types.length > 0 ? (
-        record.review_types.map((type) => (
-          <Badge key={type} variant="outline">
-            {reviewTypeLabel(type)}
-          </Badge>
-        ))
+    <div className={cn("flex flex-col items-start gap-1", className)}>
+      {outcomeMeta ? (
+        <Badge variant={outcomeMeta.badge}>{outcomeMeta.label}</Badge>
+      ) : record.final_outcome ? (
+        <Badge variant="outline">{record.final_outcome}</Badge>
       ) : (
-        <Badge variant="outline">{"通用运行"}</Badge>
+        <span className="text-caption-light text-muted-foreground">—</span>
       )}
-      {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
+      {record.edited ? <span className="text-xs text-warning-fg">已修改</span> : null}
     </div>
   );
 }
@@ -267,7 +263,12 @@ export function SkillRunsBoardPage(): JSX.Element {
   const [query, setQuery] = useState<ReviewQuery>({ page: 1, page_size: 10 });
   const [keywordInput, setKeywordInput] = useState("");
   const [statusInput, setStatusInput] = useState<string>(ALL_VALUE);
-  const [reviewTypeInput, setReviewTypeInput] = useState<string>(ALL_VALUE);
+  const [skillInput, setSkillInput] = useState<string>(ALL_VALUE);
+  const [conclusionInput, setConclusionInput] = useState<string>(ALL_VALUE);
+  const [editedInput, setEditedInput] = useState(false);
+  const [skillOptions, setSkillOptions] = useState<NonNullable<ReviewListResponse["skills"]>>([]);
+  const [conclusionOptions, setConclusionOptions] = useState<string[]>([]);
+  const [exporting, setExporting] = useState(false);
   const [dateFromInput, setDateFromInput] = useState("");
   const [dateToInput, setDateToInput] = useState("");
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
@@ -293,6 +294,8 @@ export function SkillRunsBoardPage(): JSX.Element {
       const result = await listSkillRuns(query);
       setItems(result.items);
       setTotal(result.total);
+      setSkillOptions(result.skills ?? []);
+      setConclusionOptions(result.conclusions ?? []);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载分析列表失败");
     } finally {
@@ -314,9 +317,9 @@ export function SkillRunsBoardPage(): JSX.Element {
     setQuery((prev) => ({
       ...prev,
       status: (statusInput === ALL_VALUE ? "" : statusInput) as RunStatus | "",
-      review_type: (reviewTypeInput === ALL_VALUE
-        ? ""
-        : reviewTypeInput) as ReviewType | "",
+      skill_id: skillInput === ALL_VALUE ? undefined : skillInput,
+      conclusion: conclusionInput === ALL_VALUE ? undefined : conclusionInput,
+      edited: editedInput || undefined,
       keyword: keywordInput.trim(),
       date_from: dateFromInput || undefined,
       date_to: dateToInput || undefined,
@@ -327,18 +330,43 @@ export function SkillRunsBoardPage(): JSX.Element {
   function resetFilters(): void {
     setKeywordInput("");
     setStatusInput(ALL_VALUE);
-    setReviewTypeInput(ALL_VALUE);
+    setSkillInput(ALL_VALUE);
+    setConclusionInput(ALL_VALUE);
+    setEditedInput(false);
     setDateFromInput("");
     setDateToInput("");
     setQuery((prev) => ({
       ...prev,
       status: "",
-      review_type: "",
+      skill_id: undefined,
+      conclusion: undefined,
+      edited: undefined,
       keyword: "",
       date_from: undefined,
       date_to: undefined,
       page: 1,
     }));
+  }
+
+  async function exportSkillResults(): Promise<void> {
+    if (!query.skill_id) return;
+    setExporting(true);
+    try {
+      const blob = await downloadSkillRunsExport({
+        skill_id: query.skill_id,
+        date_from: query.date_from,
+        date_to: query.date_to,
+      });
+      downloadBlob(blob, blob.downloadFilename || "运行记录结果.xlsx");
+    } catch (error) {
+      toast.error(
+        (error as { status?: number } | null)?.status === 404
+          ? "这个能力在所选时间内没有可导出的结果"
+          : "导出失败，请稍后重试",
+      );
+    } finally {
+      setExporting(false);
+    }
   }
 
   function toggleSort(nextKey: SortKey): void {
@@ -351,6 +379,11 @@ export function SkillRunsBoardPage(): JSX.Element {
   }
 
   const activeFilterCount = getActiveFilterCount(query);
+  // Keep a chosen conclusion selectable even when the latest list no longer offers it.
+  const conclusionChoices =
+    conclusionInput !== ALL_VALUE && !conclusionOptions.includes(conclusionInput)
+      ? [...conclusionOptions, conclusionInput]
+      : conclusionOptions;
   const visibleItems = sortItems(items, sortKey, sortDirection);
 
   return (
@@ -379,7 +412,7 @@ export function SkillRunsBoardPage(): JSX.Element {
           {authUser?.role !== "admin" ? <p className="text-sm text-muted-foreground">{authUser?.role === "viewer" ? "当前账号只能查看和下载运行结果，不能取消、重跑或创建定时任务。" : "只能取消或重跑自己的运行；其他运行可查看和下载。"}</p> : null}
           <PageSectionCard
             title="运行记录"
-            description="按状态、类型与时间范围筛选实际运行，并快速回到结果或导出报告。"
+            description="按能力、结论、状态与时间范围筛选实际运行；选定能力并查询后，可把这段时间的结果导出成 Excel。"
             action={
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <Badge variant="secondary">共 {total} 条</Badge>
@@ -401,6 +434,16 @@ export function SkillRunsBoardPage(): JSX.Element {
                     <Search className="size-4" />
                     查询
                   </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void exportSkillResults()}
+                    disabled={!query.skill_id || exporting}
+                    title={query.skill_id ? undefined : "先在“能力”里选一个能力并点查询"}
+                  >
+                    {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+                    导出这个能力的结果（Excel）
+                  </Button>
                 </>
               }
             >
@@ -420,21 +463,53 @@ export function SkillRunsBoardPage(): JSX.Element {
                 </Select>
               </ToolbarField>
 
-              <ToolbarField label="分析类型">
-                <Select value={reviewTypeInput} onValueChange={setReviewTypeInput}>
-                  <SelectTrigger className="w-[220px]">
-                    <SelectValue placeholder="全部分析类型" />
+              <ToolbarField label="能力">
+                <Select
+                  value={skillInput}
+                  onValueChange={(value) => {
+                    if (value !== skillInput) setConclusionInput(ALL_VALUE);
+                    setSkillInput(value);
+                  }}
+                >
+                  <SelectTrigger className="w-[220px]" aria-label="能力">
+                    <SelectValue placeholder="全部能力" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={ALL_VALUE}>全部分析类型</SelectItem>
-                    {REVIEW_TYPE_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
+                    <SelectItem value={ALL_VALUE}>全部能力</SelectItem>
+                    {skillOptions.map((skill) => (
+                      <SelectItem key={skill.skill_id} value={skill.skill_id}>
+                        {skill.skill_name || skill.skill_id}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </ToolbarField>
+
+              <ToolbarField label="结论">
+                <Select value={conclusionInput} onValueChange={setConclusionInput}>
+                  <SelectTrigger className="w-[180px]" aria-label="结论">
+                    <SelectValue placeholder="全部结论" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_VALUE}>全部结论</SelectItem>
+                    {conclusionChoices.map((conclusion) => (
+                      <SelectItem key={conclusion} value={conclusion}>
+                        {conclusion}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </ToolbarField>
+
+              <div className="flex items-end">
+                <label className="flex h-9 cursor-pointer items-center gap-2 text-sm text-foreground">
+                  <Checkbox
+                    checked={editedInput}
+                    onCheckedChange={(checked) => setEditedInput(checked === true)}
+                  />
+                  只看改过的
+                </label>
+              </div>
 
               <ToolbarField label="关键词" className="min-w-[240px] flex-1">
                 <Input
@@ -520,7 +595,6 @@ export function SkillRunsBoardPage(): JSX.Element {
                     const canCancel =
                       canExecuteOwnedRun(authUser, record.operator) &&
                       isCancellableSkillRunStatus(record.status);
-                    const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
                     const isTableBatchPilot = isTableBatchPilotSchema(record.result_schema_version);
 
                     return (
@@ -540,9 +614,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                               <Badge variant={getSkillRunStatusMeta(record.status).badge}>
                                 {getSkillRunStatusMeta(record.status).label}
                               </Badge>
-                              {outcomeMeta ? (
-                                <Badge variant={outcomeMeta.badge}>{outcomeMeta.label}</Badge>
-                              ) : null}
+                              {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
                             </div>
                           </div>
                           <RunActionsMenu
@@ -554,10 +626,10 @@ export function SkillRunsBoardPage(): JSX.Element {
                         </div>
 
                         <div className="mt-3 space-y-2">
-                          <ReviewTypeBadges
-                            record={record}
-                            isTableBatchPilot={isTableBatchPilot}
-                          />
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="font-medium text-foreground">结果：</span>
+                            <RunConclusion record={record} className="flex-row flex-wrap items-center gap-2" />
+                          </div>
                           <div className="grid grid-cols-1 gap-2 text-xs text-muted-foreground">
                             <div>
                               <span className="font-medium text-foreground">对象：</span>
@@ -595,7 +667,6 @@ export function SkillRunsBoardPage(): JSX.Element {
                           />
                         </TableHead>
                         <TableHead className="w-[170px]">对象</TableHead>
-                        <TableHead className="w-[240px]">分析类型</TableHead>
                         <TableHead className="w-[120px]">
                           <SortHeaderButton
                             label="状态"
@@ -604,7 +675,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                             onClick={() => toggleSort("status")}
                           />
                         </TableHead>
-                        <TableHead className="w-[140px]">结果</TableHead>
+                        <TableHead className="w-[160px]">结果</TableHead>
                         <TableHead className="w-[220px]">
                           <SortHeaderButton
                             label="创建时间"
@@ -623,7 +694,6 @@ export function SkillRunsBoardPage(): JSX.Element {
                         const canCancel =
                           canExecuteOwnedRun(authUser, record.operator) &&
                           isCancellableSkillRunStatus(record.status);
-                        const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
                         const isTableBatchPilot = isTableBatchPilotSchema(record.result_schema_version);
 
                         return (
@@ -639,16 +709,11 @@ export function SkillRunsBoardPage(): JSX.Element {
                                 <div className="text-badge text-muted-foreground">
                                   {"点击名称查看运行详情"}
                                 </div>
+                                {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
                               </div>
                             </TableCell>
                             <TableCell className="align-top text-caption-light text-muted-foreground">
                               {displaySubtitle}
-                            </TableCell>
-                            <TableCell className="align-top">
-                              <ReviewTypeBadges
-                                record={record}
-                                isTableBatchPilot={isTableBatchPilot}
-                              />
                             </TableCell>
                             <TableCell className="align-top">
                               <Badge variant={getSkillRunStatusMeta(record.status).badge}>
@@ -656,11 +721,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                               </Badge>
                             </TableCell>
                             <TableCell className="align-top">
-                              {outcomeMeta ? (
-                                <Badge variant={outcomeMeta.badge}>{outcomeMeta.label}</Badge>
-                              ) : (
-                                <span className="text-caption-light text-muted-foreground">-</span>
-                              )}
+                              <RunConclusion record={record} />
                             </TableCell>
                             <TableCell className="align-top">
                               <div className="space-y-1">

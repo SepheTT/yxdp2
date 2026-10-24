@@ -20,6 +20,11 @@ mock('@/lib/api',{
   getBatchCheckSummary:async()=>({owner_user_id:owner,status:'failed',counts:{total:0},items:[]}),
   cancelSkillRun:async()=>{cancelCalls++;await new Promise<void>(resolve=>releaseCancel=resolve);if(failCancel)throw Error('network');return {status:'running'};},
   continueBatchCheck:async()=>{retryCalls++;if(failRetry)throw Error('denied');return {status:'queued'};},
+  // The batch tables read their rows from the result view: the failed table object, and an empty record batch.
+  getResultViewItems:async(runId:string)=>{const rows=runId==='batch' ? [] : [{item_index:0,label:'组1',child_run_id:null,state:'not_checked',display:'没查成',reasons:['这一份没有完成'],view:null}];
+    return {schema:'result_view/v1',source:'batch',run_id:runId,total:rows.length,counts:rows.length ? {没查成:1} : {},filtered:rows.length,offset:0,rows,shape:null,unfinished:false};},
+  // Older results have no author export, so downloads fall back to the original workbook.
+  downloadResultView:async()=>{throw Error('no author shape');},
   downloadTableReview:async()=>{if(failDownload)throw Error('download');return new Blob(['synthetic']);},downloadBatchCheck:async()=>new Blob(['synthetic']),
 });
 mock('next/link',{__esModule:true,default:({children,href}:any)=><a href={href}>{children}</a>});
