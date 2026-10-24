@@ -127,6 +127,16 @@ class RecordFindingTests(unittest.TestCase):
                 self.assertFalse(result['ok'])
                 self.assertIn('请修正后重试', result['error'])
         self.assertFalse(reader.findings)
+        # not_found means looked up and not seen: reading pages, or searching for something else, does not earn it.
+        refused = reader.dispatch('record_finding', dict(label='抑酸药/胃黏膜保护剂使用', status='not_found')).payload
+        self.assertFalse(refused['ok'])
+        self.assertIn('按“抑酸药”“胃黏膜保护剂使用”等关键词', refused['error'])
+        reader.searched = ['甲泼尼龙', '冲击']
+        self.assertFalse(reader.dispatch('record_finding', dict(label='抑酸药/胃黏膜保护剂使用', status='not_found')).payload['ok'])
+        reader.searched.append('胃黏膜')
+        self.assertTrue(reader.dispatch('record_finding', dict(label='抑酸药/胃黏膜保护剂使用', status='not_found')).payload['ok'])
+        reader.findings.clear()
+        reader.searched = ['not_found']
         for status in ('not_found', 'out_of_record'):
             self.assertTrue(reader.dispatch('record_finding', dict(label=status, status=status)).payload['ok'])
 
@@ -280,7 +290,8 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
 
     @staticmethod
     def finding(**changes):
-        return ('record_finding', dict(label='线索', status='not_found', **changes))
+        # These rounds test the loop, not absence: out_of_record needs no search before it.
+        return ('record_finding', dict(label='线索', status='out_of_record', **changes))
 
     def run_rounds(self, rounds, **kwargs):
         return self.exercise(ledger=False, tool_rounds=rounds, **kwargs)
@@ -418,6 +429,7 @@ class QuestionScopedCompletionTests(unittest.TestCase):
         reader = self.pending_reader(12)
         reader.input_sent([reader.message()])
         if record:
+            reader.searched = ['线索']  # as after a patient_record_search for it
             self.assertIs(reader.tool_set.executors['record_finding'](
                 dict(label='线索', status='not_found')).payload['ok'], True)
         return reader.finish(self.empty_report())
@@ -466,6 +478,7 @@ class ScopedDefaultFieldGapTests(unittest.TestCase):
             material['originals'] = [o for o in material['originals'] if o['source']['source_ref'] in kept]
         reader.input_sent([reader.message()])
         if record:
+            reader.searched = ['线索']  # as after a patient_record_search for it
             reader.tool_set.executors['record_finding'](dict(label='线索', status='not_found'))
         return reader.finish(self.empty_report())
 

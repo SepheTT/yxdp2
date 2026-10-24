@@ -28,15 +28,15 @@ export function DescribeFirst({ onFill, onSkip, disabled }: {
     catch (err) { if (alive.current) { setError(formError(err)); setBusy(false); } }
   }
   return <Card className="min-w-0">
-    <CardHeader><CardTitle className="text-base"><label htmlFor="describe-text">用大白话说说你要做什么</label></CardTitle>
-      <p className="text-sm text-muted-foreground">写清要处理什么、查什么、按什么判断、结果给谁看，不用分栏。整理时只分你的原话，不替你补写。</p></CardHeader>
+    <CardHeader><CardTitle className="text-base"><label htmlFor="describe-text">把需求写下来，或者整段贴进来</label></CardTitle>
+      <p className="text-sm text-muted-foreground">写清楚查什么、凭什么判断、结果要什么样。写不全没关系，下一步助手会帮你看漏了什么；平台只按你的原话分段，不替你补写。</p></CardHeader>
     <CardContent className="space-y-3">
       <Textarea id="describe-text" rows={10} value={text} readOnly={busy || disabled} onChange={event => setText(event.target.value)}
         placeholder="例如：每次上传一份……，帮我逐条看……是否……，按……来判断，结果给……看，列出有问题的地方和原文位置。" />
       {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || disabled || !text.trim()} onClick={() => void organize()}>{busy ? "正在整理…" : "帮我整理成表单"}</Button>
-        <Button variant="outline" disabled={busy || disabled} onClick={() => onSkip(text)}>直接填表</Button>
+        <Button disabled={busy || disabled || !text.trim()} onClick={() => void organize()}>{busy ? "正在整理…" : "下一步：让助手看一遍"}</Button>
+        <Button variant="outline" disabled={busy || disabled} onClick={() => onSkip(text)}>先不贴，下一步分段写</Button>
       </div>
     </CardContent>
   </Card>;

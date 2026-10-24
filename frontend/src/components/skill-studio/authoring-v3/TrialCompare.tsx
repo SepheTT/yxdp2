@@ -73,7 +73,9 @@ export function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
   </div>;
 }
 
-export function TrialCompare({ version: singleVersion, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished, onPublishedChange, checklist = [] }: {
+export type StartedTrial = { runId: string; versionId: string; label: string; input: { inputs: Record<string, unknown>; input_files: string[] } };
+
+export function TrialCompare({ version: singleVersion, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished, onPublishedChange, checklist = [], onTrialStarted }: {
   version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
   stale: boolean;
   /** The page's own next step towards a fresh draft (check, then generate); an expired trial offers it in place. */
@@ -83,6 +85,8 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   onPublishedChange?: (published: boolean) => void;
   /** What the author checked or left before publishing; listed, never blocking. */
   checklist?: string[];
+  /** Each new trial, with the exact input it ran on, so a round can be run again on a later version. */
+  onTrialStarted?: (trial: StartedTrial) => void;
 }) {
   const documentEntry = form.processing === "document" ? singleVersion.document_batch_entry : undefined;
   const version = documentEntry || singleVersion;
@@ -91,6 +95,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const [uploadingInput, setUploadingInput] = useState(false);
   const [inputFile, setInputFile] = useState(form.assets.find(a => a.role === "input_sample")?.file_id || "");
   const [encounter, setEncounter] = useState<EncounterInput | null>(null);
+  const [encounterLabel, setEncounterLabel] = useState("");
   const [detail, setDetail] = useState<SavedVersionPreviewDetail | null>(null);
   const [linking, setLinking] = useState(false);
   const [running, setRunning] = useState(false);
@@ -112,10 +117,16 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const hasRun = useRef(false);
   const seenRun = useRef<string | null>(null);
   const record = useRef(recordPreview); record.current = recordPreview;
+  const started = useRef(onTrialStarted); started.current = onTrialStarted;
   const valid = !obsolete && !disabled && !active && !linking && trialCanPublish(detail, version);
   const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : form.processing === "document" ? { notes: input } : { input };
   // Only a material run reads a file; a table skill reads one object's text, so a file would be silently ignored.
   const inputFiles = form.processing === "material" && inputFile ? [inputFile] : [];
+  const runInput = useRef({ inputs, inputFiles, label: "" });
+  // Rows copied from a sheet often start with its header; a data row (it has numbers) names the trial better.
+  const firstLine = (form.processing === "table" ? input.split("\n").find(line => /\d/.test(line)) : undefined) ?? input.trim().split("\n")[0];
+  runInput.current = { inputs, inputFiles, label: form.processing === "encounter" ? encounterLabel
+    : (firstLine.trim().replace(/\s+/g, " ").slice(0, 24) || files[inputFile]?.original_name || uploadedInput?.original_name || "") };
   const outputSamples = form.assets.filter(a => a.role === "output_sample");
   // A trial with nothing to read only asks for material; its "success" must not become the publish evidence.
   const startTrial = () => {
@@ -172,6 +183,9 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
     if (!snapshot.running && !snapshot.detail && !snapshot.error) setError("未能读取完整试跑记录，请重新试跑；本次输出不能用于发布。");
     if (snapshot.runId && snapshot.runId !== seenRun.current && !current.current.obsolete) {
       seenRun.current = snapshot.runId; setLinking(true);
+      const { inputs: ran, inputFiles: ranFiles, label } = runInput.current;
+      started.current?.({ runId: snapshot.runId, versionId: version.version_id, label,
+        input: { inputs: JSON.parse(JSON.stringify(ran)), input_files: [...ranFiles] } });
       void record.current(snapshot.runId).catch(() => setError("试跑已保留，但未能关联到填写草稿，重新打开时可能无法恢复；当页仍可核对真实结果。"))
         .finally(() => setLinking(false));
     }
@@ -193,9 +207,9 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
         <h3 className="font-medium">发布前</h3>
         {checklist.map(item => <p key={item} className={item.startsWith("!") ? "text-warning-fg" : ""}>{item.replace(/^[✓!]\s*/, "")}{item.startsWith("!") ? "（可以先发布，之后补）" : ""}</p>)}
       </section>}
-      {published && <PublishHandoff skillId={version.skill_id} processing={form.processing || "material"} />}
+      {published && <PublishHandoff skillId={version.skill_id} versionId={version.version_id} processing={form.processing || "material"} />}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
-        {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onChange={value => changeInput(() => setEncounter(value))} />}
+        {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onLabel={setEncounterLabel} onChange={value => changeInput(() => setEncounter(value))} />}
         <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
           <Textarea ref={inputText} value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
         {form.processing === "table" && <p className="text-sm text-muted-foreground">这里只试跑一个对象：粘贴表格中的一行，或同一编号的几行。整张 Excel/CSV 请发布后用自动生成的“·表格批量”入口运行。</p>}
@@ -261,15 +275,29 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
 }
 
 /** After publishing: where the published skill is actually used. */
-function PublishHandoff({ skillId, processing }: { skillId: string; processing: string }) {
+function PublishHandoff({ skillId, versionId, processing }: { skillId: string; versionId: string; processing: string }) {
   const run = `/skills/${encodeURIComponent(skillId)}/run`;
   const records = `/skill-runs?skill_id=${encodeURIComponent(skillId)}`;
+  // A whole sheet runs through the table batch entry published with this version, not the single-sheet page.
+  const [batchRun, setBatchRun] = useState<string | null>(null);
+  useEffect(() => {
+    if (processing !== "table") return;
+    let live = true;
+    void listSkillVersions(skillId).then(versions => {
+      const entry = versions.find(item => item.skill_version_id === versionId)?.authoring_meta?.table_batch_entry as { skill_id?: string } | undefined;
+      if (live && entry?.skill_id) setBatchRun(`/skills/${encodeURIComponent(entry.skill_id)}/run`);
+    }).catch(() => { /* the single-sheet page still opens */ });
+    return () => { live = false; };
+  }, [skillId, versionId, processing]);
   return <section aria-label="发布后怎么用" className="space-y-1 rounded-md border border-faint p-3 text-sm">
     <h3 className="font-medium">发布后怎么用</h3>
     {processing === "encounter" ? <>
       <p>· 打开一份病历 → “运行能力”：<a className="underline" href="/patient-records">去病历中心</a></p>
       <p>· 病历中心勾选多份 → “批量检查”</p>
-    </> : processing === "table" ? <p>· 上传表格，一次跑多份：<a className="underline" href={run}>打开运行页</a></p>
+    </> : processing === "table" ? <>
+      <p>· 上传整张表格，逐张跑完再汇总：{batchRun ? <a className="underline" href={batchRun}>打开表格批量</a> : "表格批量入口正在生成，稍后在“我的能力”里找“·表格批量”"}</p>
+      <p>· 只看一张：<a className="underline" href={run}>打开运行页</a></p>
+    </>
       : <p>· 填写输入后运行：<a className="underline" href={run}>打开运行页</a></p>}
     <p>· 所有结果都在“运行记录”里查、改、导出：<a className="underline" href={records}>打开运行记录</a></p>
   </section>;

@@ -146,6 +146,62 @@ class OrganizeTests(unittest.TestCase):
         self.assertEqual(set(out['refs']), {'F1', 'R1', 'B1'})
         self.assertEqual(out['refs']['R1']['quote'], '药品名称: 雷贝拉唑钠肠溶片')
 
+    def test_record_report_keeps_the_platform_s_manual_marks_and_states_gaps_itself(self):
+        fact = dict(fact_id='f1', dimension='用药', assertion='甲泼尼龙 8mg qd', record_evidence_status='verified',
+                    record_refs=[dict(excerpt='注射用甲泼尼龙琥珀酸钠 8mg iv drip qd', locator=dict(unit_id='u1'))])
+        issues = [dict(problem='未注明停药时间', fact_ids=['f1'], basis_refs=[KB_BASIS], evidence_floor_verdict='需人工'),
+                  dict(problem='未见监测记录', fact_ids=['f1'], basis_refs=[KB_BASIS], evidence_floor_verdict='已核对依据')]
+        report = dict(facts=[fact], issues=issues, analysis_completion='completed',
+                      summary_notes=[dict(text='奥美拉唑已联用，符合要求', fact_ids=['f1'])],
+                      gaps=[dict(code='coverage_incomplete', fact_ids=[]), dict(code='record_evidence_missing', fact_ids=['f1'])])
+        shape = dict(kind='row', conclusion=dict(label='判断结论', options=['合理', '部分合理', '不合理']),
+                     fields=[dict(key='f1', label='存在问题', type='cited_text')], show='problems_only')
+        seen = {}
+
+        def model(messages, tools):
+            seen['system'], seen['user'] = messages[0]['content'], messages[1]['content']
+            return reply({'判断结论': '部分合理', '存在问题': '1. 未注明停药时间（需人工核对）\n2. 未见监测记录', '_sources': {'存在问题': ['F1', 'B1']}})
+        out = svc.organize(version(shape), dict(status='success', output_object=report), call_model=model)
+        self.assertIn('附注（补充说明，不是问题）：奥美拉唑已联用', seen['user'])
+        self.assertNotIn('coverage_incomplete', seen['user'])
+        self.assertIn('（需人工核对）', seen['system'])
+        # What the author confirmed in the shape wins over older prose about the layout.
+        self.assertIn('作者写的输出要求与它不一致时', seen['system'])
+        self.assertEqual((out['state'], out['conclusion']), ('done', '部分合理'))
+        self.assertEqual(out['notes'], ['有方面没查成，已查出的问题照常列出', '没查全的地方：有材料没读全、有病历事实没对上原文',
+                                        '经平台核对需人工确认的问题（1 条）：1. 未注明停药时间'])
+        # When every problem still waits for a person, no conclusion rests on checked evidence.
+        pending = dict(report, issues=[issues[0]], gaps=[])
+        out = svc.organize(version(shape), dict(status='success', output_object=pending), call_model=model)
+        self.assertEqual((out['state'], out['conclusion']), ('manual_required', None))
+        self.assertIn('查出的问题都需人工确认，结论待人工判断', out['reasons'])
+        # A record with nothing to check says so beside its clean conclusion.
+        unused = dict(report, issues=[], gaps=[], summary_notes=[dict(text='本次住院未使用糖皮质激素，各检查项不适用', fact_ids=['f1'])])
+        out = svc.organize(version(shape), dict(status='success', output_object=unused),
+                           call_model=lambda m, t: reply({'判断结论': '合理', '存在问题': '', '_sources': {}}))
+        self.assertEqual((out['state'], out['conclusion'], out['notes']), ('done', '合理', ['本次住院未使用糖皮质激素，各检查项不适用']))
+        # A gap of any kind keeps a result with nothing found from reading as clean.
+        uncertain = dict(report, issues=[], summary_notes=[], gaps=[dict(code='recognition_uncertain', fact_ids=['f1'])])
+        out = svc.organize(version(shape), dict(status='success', output_object=uncertain),
+                           call_model=lambda m, t: reply({'判断结论': '合理', '存在问题': '', '_sources': {}}))
+        self.assertEqual(out['state'], 'manual_required')
+        self.assertIn('没查全的地方：有内容识别不确定', out['notes'])
+        # Which problems wait for a person does not depend on the model writing the mark: the platform lists them.
+        unmarked = svc.organize(version(shape), dict(status='success', output_object=report), call_model=lambda m, t: reply(
+            {'判断结论': '部分合理', '存在问题': '1. 未注明停药时间\n2. 未见监测记录', '_sources': {'存在问题': ['F1', 'B1']}}))
+        self.assertIn('经平台核对需人工确认的问题（1 条）：1. 未注明停药时间', unmarked['notes'])
+        # Without a conclusion item the result still waits for a person when every problem does.
+        bare = dict(kind='sections', sections=[dict(key='problems', title='存在问题', cited=True)])
+        out = svc.organize(version(bare), dict(status='success', output_object=pending), call_model=lambda m, t: reply(
+            {'存在问题': '未注明停药时间（需人工核对）', '_sources': {'存在问题': ['F1', 'B1']}}))
+        self.assertEqual(out['state'], 'manual_required')
+        # Nothing found with material left unread is not a clean result.
+        clean = dict(report, issues=[], summary_notes=[])
+        out = svc.organize(version(shape), dict(status='success', output_object=clean),
+                           call_model=lambda m, t: reply({'判断结论': '合理', '存在问题': '', '_sources': {}}))
+        self.assertEqual(out['state'], 'manual_required')
+        self.assertIn('有方面没查成，不能下没有问题的结论', out['reasons'])
+
     def test_text_output_markers_become_citable_ids(self):
         shape = dict(kind='sections', sections=[dict(key='letter', title='申诉理由', cited=True)])
         seen = {}

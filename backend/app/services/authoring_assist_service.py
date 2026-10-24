@@ -18,7 +18,8 @@ from app.llm.client import LLMClient
 from app.schemas.author_shape import AuthorShape, RESERVED
 from app.schemas.authoring_assist import GAPS, ISSUE_KINDS, OBJECTS, OutputDefinitionDraft, RequirementReviewOutput
 from app.services import general_authoring_session_service as sessions
-from app.services.authoring_form_assembler import assemble_body
+from app.services.authoring_form_assembler import SECTIONS, assemble_body
+from app.services.authoring_assist_store import item_key
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,12 @@ REVIEW_INSTRUCTION = (
     '平台做不到：只有作者原文明确要求了 platform_capability“做不到”里的某项（如弹窗、开医嘱时触发、实时抓取、每天自动运行、读取上一次或另一个智能体的结果、联网查文献、上报或写回）才提，并给出替代办法；不要猜作者可能需要什么。'
     '需要病历以外的数据：作者要求用到病历里没有的数据（如医保结算、医师职称）。引用了没给出的内容：提到某张表、某个输出格式、某个知识库，却没有给出。'
     '6. documents：作者点名要依据的资料名称（指南、说明书原文、院内规定等需要上传的文件），逐字摘录；平台自带的药品说明书库、药物相互作用库不算，不要列；没有就留空。'
+    '7. 每条 issue 能直接改的，给出 edit：section 写栏名；op=replace 时 find 从那一栏逐字摘录要换掉的原文（越短越好，但在那一栏里只出现一次），text 写换上去的文字；'
+    'op=append 时在那一栏末尾加一句 text。改法拿不准、或要作者自己定口径时 edit 留空。'
+    '复制残留的改法：先看需求名称、用途和大部分内容在讲什么，那就是对的一边；和它对不上的少数字样才是残留（例如激素点评里冒出“PPI”）。'
+    'edit 只能把残留字样改成和整体一致（如把“PPI（质子泵抑制剂）”改成“糖皮质激素”），绝不能把和整体一致的内容改成残留的内容。'
+    '给出 edit 前自查：改完以后这一段和需求名称、用途说的是不是同一件事；不是就说明改反了，换一边改。'
+    '8. 每条 issue 和 question 都写 skip_effect：作者先不管的话，结果会怎样，一句大白话。'
     '不要替作者决定判断标准；可以给建议，但要写成“建议……，请确认”。平台能做的事不要说做不到。'
 )
 
@@ -97,9 +104,13 @@ DEFINITION_INSTRUCTION = (
     '（1）有固定选项的结论（一份材料一个，如合理/不合理、通过/退回）必须做成列，不能写成节。'
     '（2）同一内容只出现一次：不要既做列又做节，不要两张表放同样的内容；输入表格里本来就有的列不用再做成列，平台会把原表的列一起显示。'
     '（3）每一行要写的理由、建议、依据、计算过程都是这张表的列，不要拆出去做节；节只放整段成文的内容。'
-    '（4）作者列了固定的检查项或评分项、每项都要写结论和理由时，一项一行（列如：检查项、结论、理由）；'
-    'row_unit 必须和列对得上，列名是一个个检查项时，一行就是一个对象（如“本份材料”“一张处方”），不能写成“一个检查项”。'
+    '（4）一行只能是一个处理对象（如“本份材料”“一张处方”“一份病历”），不能是“一个检查项”。作者明确要求结果里逐项写出每个检查项的结论时，'
+    '每个检查项做成一列（列名用检查项名，options 用作者给的结论词）；没有这样要求时，检查项只是做事的方法，不做成列，查出的问题写进“存在问题”这类列。'
+    '不要做“检查项、结论、理由”这种一个检查项一行的表。'
+    '只处理一份材料或一份病历时，材料里的明细（如每种药一行、每个条款一行）也不是处理对象：写成成文的一节（节里可以逐条列出），不要做成表。'
     '（5）作者对平台的要求（截图、导出、汇总数量、正常的只计数、引用原文）不是列也不是节。'
+    '（6）结果有哪些项，以“输出要求”一段为准：只有输出要求里要的、或作者在别处明确说“结果/报告里写出”的才做成列或节。'
+    '“信息提取”“提取以下信息”“逐一校验以下维度”这类是做事的方法：提取的数据、逐项的判断过程都不做成列；查出的问题写进“存在问题”这类列。'
     '提醒②的例子：表格逐张点评，却要求每张输出包含摘要、分析、结论、建议的完整报告。'
     '提醒③的例子：同一种情况前面写“不符合”，后面又写“不满足”。'
 )
@@ -134,8 +145,35 @@ def _call(conn, output_model, context, *, user_id, purpose, llm_client=None):
     return None, last
 
 
-def _filtered(out, text):
+# A suggested change names its section by title (as the model saw it) or by key.
+SECTION_NAMES = {**{key: key for key, _ in SECTIONS}, **{_norm(title): key for key, title in SECTIONS},
+                 **{_norm(title.split('·')[0]): key for key, title in SECTIONS}}
+MAX_EDIT_TEXT = 2000
+
+
+def valid_edit(form, edit) -> dict | None:
+    """A suggested change the author can take as shown: its section exists, and a replacement's
+    text to find appears exactly once, word for word, in that section. Anything else is advice only."""
+    if not isinstance(edit, dict):
+        return None
+    section = SECTION_NAMES.get(_norm(edit.get('section')))
+    op, find, text = edit.get('op'), str(edit.get('find') or ''), str(edit.get('text') or '').strip()
+    if section is None or op not in ('replace', 'append') or not text or len(text) > MAX_EDIT_TEXT:
+        return None
+    if op == 'replace':
+        current = getattr(form, section, '') or ''
+        at = current.find(find) if find.strip() else -1
+        # One starting place only, counting overlapping ones (“aa” in “aaa” starts twice).
+        if at < 0 or find == text or current.find(find, at + 1) >= 0:
+            return None
+    else:
+        find = ''
+    return dict(section=section, op=op, find=find, text=text)
+
+
+def _filtered(out, form):
     """Keep only what is grounded in the author's words; never ask about what is already written."""
+    text = assemble_body(form)
     body = _norm(text)
     out['job']['object'] = out['job']['object'] if out['job']['object'] in OBJECTS else '其他'
     for key, item in out['written'].items():
@@ -148,13 +186,19 @@ def _filtered(out, text):
         if not q1 or q1 not in body or (issue['kind'] == '前后矛盾' and (not q2 or q2 not in body or q2 == q1)):
             continue
         issue['kind'] = issue['kind'] if issue['kind'] in ISSUE_KINDS else '其他'
-        issues.append(dict(issue, id=f'issue_{n + 1}'))
+        edit = valid_edit(form, issue.get('edit'))
+        proposal = (edit['section'], edit['op'], edit['find'], edit['text']) if edit else (issue.get('suggestion'),)
+        issues.append(dict(issue, id=f'issue_{n + 1}', edit=edit,
+                           key=item_key('issue', issue['kind'], issue.get('quote'), issue.get('quote2'), *proposal)))
     questions = []
     for n, question in enumerate(out['questions']):
         gap = question['gap'] if question['gap'] in GAPS else '其他'
         if gap in SHAPE_GAPS or (out['written'].get(gap) or {}).get('status') == '写了':
             continue
-        questions.append(dict(question, gap=gap, id=f'question_{n + 1}', section=GAP_SECTION[gap]))
+        # An answer goes at the end of the section the gap belongs to; the suggested sentence is only a start.
+        edit = valid_edit(form, dict(section=GAP_SECTION[gap], op='append', text=question.get('suggestion')))
+        questions.append(dict(question, gap=gap, id=f'question_{n + 1}', section=GAP_SECTION[gap], edit=edit,
+                              key=item_key('question', gap, GAP_SECTION[gap], question.get('question'), question.get('suggestion'))))
     out['issues'], out['questions'] = issues, questions[:MAX_QUESTIONS]
     return out
 
@@ -209,7 +253,7 @@ def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dic
     if out is None:
         reason = 'output_invalid' if isinstance(error, ValidationError) else 'model_failed'
         return dict(status='failed', reason=reason, elapsed_s=elapsed)
-    out = _filtered(out, text)
+    out = _filtered(out, form)
     out['documents'] = match_documents(conn, out.get('documents') or [], user_id=user_id, is_admin=is_admin,
                                        selected_file_ids=form.basis_file_ids)
     return dict(status='done', elapsed_s=elapsed, **out)
@@ -221,6 +265,12 @@ def _single(table) -> bool:
 
 
 CONCLUSION_WORDS = re.compile(r'结论|是否|判定|评价|定性|等级|结果|合理')
+# A text item that only restates the conclusion (“点评结论”, “总体结论”).
+DUPLICATE_CONCLUSION = re.compile(r'^(点评|总体|最终|综合|判断|评价|审核)?结论$')
+# A column naming the check itself means the table lists one check per row.
+PER_CHECK_COLUMN = re.compile(r'^(检查项|检查维度|维度|方面|检查方面|检查内容|评价项|点评项)$')
+PER_CHECK_UNIT = re.compile(r'检查项|维度|方面|评价项|点评项')
+PER_CHECK_REASON = re.compile(r'^(理由|说明|原因|依据|判断理由|判定理由)$')
 CITED_WORDS = re.compile(r'问题|原因|理由|依据|分析|说明|事实')
 PLATFORM_WORDS = ('截图', '红框', '导出', '汇总表', '仅计数', '只计数', '已核实原文事实', 'facts')
 
@@ -254,48 +304,82 @@ def _keep_author_choices(shape: AuthorShape, base: AuthorShape) -> AuthorShape:
                                            sections=[s.model_dump() for s in sections], show=base.show))
 
 
-def shape_from_definition(definition: dict, *, marked: bool = False) -> tuple[AuthorShape, list[str]]:
-    """The author shape a definition proposes, plus plain notes about what this batch cannot hold.
+def shape_from_definition(definition: dict, *, marked: bool = False, one_object: bool = False) -> tuple[AuthorShape, list[str], dict]:
+    """The author shape a definition proposes, plain notes about what this batch cannot hold, and an
+    example value per item for the preview (labelled as an example, never a result).
 
     marked: a change of an existing shape, where the conclusion is the column carrying the conclusion
     mark (renamed or not), and no other column becomes one by its wording.
+    one_object: each run handles one material or one record, so a table listing items inside it is a
+    part of the written result, not one row per object.
     """
     notes, used = [], set()
     tables = [t for t in definition.get('tables') or [] if t.get('columns')]
     sections = [s for s in definition.get('sections') or [] if not any(w in s.get('title', '') for w in PLATFORM_WORDS)]
+    if one_object:
+        # A plain list (no fixed choices, no conclusion) of items inside the one material; the result's own
+        # table always carries a conclusion or choices, and stays a table.
+        details = [t for t in tables if not _single(t) and not any(c.get('options') or c.get('conclusion') for c in t['columns'])]
+        tables = [t for t in tables if t not in details]
+        sections = [dict(title=t.get('title') or t.get('row_unit') or '明细', example='；'.join(
+            f"{c['name']}：{c['example']}" for c in t['columns'] if c.get('name') and c.get('example'))) for t in details] + sections
     if len(tables) > 1:
-        notes.append('描述里有不止一张表，这里先按第一张表出结果；其余的表可以用一句话合并进来。')
+        notes.append('助手按描述排出了不止一张表，这里先按第一张出结果；其余的可以用一句话合并进来。')
     columns = [c for c in (tables[0]['columns'] if tables else []) if not any(w in c.get('name', '') for w in PLATFORM_WORDS)]
 
     def clean(options):
         return [o for o in dict.fromkeys(str(x).strip() for x in options or []) if o and o not in RESERVED and '人工' not in o][:30]
 
+    table = tables[0] if tables else {}
+    if (not marked and any(PER_CHECK_COLUMN.match(c.get('name', '')) for c in columns)
+            and any(clean(c.get('options')) and not c.get('multi') and CONCLUSION_WORDS.search(c.get('name', ''))
+                    and not PER_CHECK_COLUMN.match(c.get('name', '')) for c in columns)
+            and (_single(table) or PER_CHECK_UNIT.search(table.get('row_unit') or ''))):
+        # A first layout listing one check per row (check, verdict, reason) cannot be one object per row:
+        # the verdict stays the conclusion, the per-check lines become one cited item of problems.
+        columns = [c for c in columns if not PER_CHECK_COLUMN.match(c.get('name', ''))
+                   and not (not c.get('options') and PER_CHECK_REASON.match(c.get('name', '')))]
+        if not any(CITED_WORDS.search(c.get('name', '')) for c in columns):
+            columns.append(dict(name='存在问题', options=[], multi=False, example=''))
+
     conclusion = None
     for c in columns:
         if marked and not c.get('conclusion'):
             continue
-        if clean(c.get('options')) and not c.get('multi') and (marked or CONCLUSION_WORDS.search(c.get('name', ''))):
+        # A column naming the checks themselves lists them; it is never the conclusion.
+        if (clean(c.get('options')) and not c.get('multi') and not PER_CHECK_COLUMN.match(c.get('name', ''))
+                and (marked or CONCLUSION_WORDS.search(c.get('name', '')))):
             conclusion = dict(label=c['name'][:40], options=clean(c['options'])[:12])
             columns = [x for x in columns if x is not c]
             break
+    if conclusion:
+        # The conclusion is already the shape's own; an item that only repeats it would say it twice.
+        columns = [c for c in columns if not DUPLICATE_CONCLUSION.match(_norm(c.get('name')))]
+        sections = [x for x in sections if not DUPLICATE_CONCLUSION.match(_norm(x.get('title')))]
+    examples = {}
     fields = []
     for c in columns:
         options = clean(c.get('options'))
         kind = 'choice' if options else ('cited_text' if CITED_WORDS.search(c.get('name', '')) else 'text')
         fields.append(dict(key=_key(len(fields) + 1, used), label=c['name'][:40], type=kind, options=options if options else [],
                            multi=bool(c.get('multi')) and bool(options)))
+        examples[fields[-1]['key']] = str(c.get('example') or '')[:200]
     single = bool(tables) and _single(tables[0])
     if sections and (single or not tables):
-        parts = [dict(key=_key(len(used) + 1, used), title=f['label'], cited=f['type'] != 'text') for f in fields]
-        parts += [dict(key=_key(len(used) + 1, used), title=s['title'][:40], cited=True) for s in sections]
+        parts = [dict(key=f['key'], title=f['label'], cited=f['type'] != 'text') for f in fields]
+        for s in sections:
+            parts.append(dict(key=_key(len(used) + 1, used), title=s['title'][:40], cited=True))
+            examples[parts[-1]['key']] = str(s.get('example') or '')[:200]
         shape = dict(kind='sections', conclusion=conclusion, sections=parts[:20])
     else:
         if sections:
             notes.append('一次处理很多份时结果是一行一份，描述里成段的内容已改成表格的列。')
-        fields += [dict(key=_key(len(used) + 1, used), label=s['title'][:40], type='cited_text') for s in sections]
+        for s in sections:
+            fields.append(dict(key=_key(len(used) + 1, used), label=s['title'][:40], type='cited_text'))
+            examples[fields[-1]['key']] = str(s.get('example') or '')[:200]
         shape = dict(kind='row', conclusion=conclusion, fields=fields[:20])
     try:
-        return AuthorShape.model_validate(shape), notes
+        return AuthorShape.model_validate(shape), notes, {k: v for k, v in examples.items() if v}
     except ValidationError as exc:
         raise AssistError('shape_proposal_invalid', 422) from exc
 
@@ -303,10 +387,16 @@ def shape_from_definition(definition: dict, *, marked: bool = False) -> tuple[Au
 def propose_shape(conn, form, *, user_id, change_request=None, base=None, llm_client=None) -> dict:
     """Draft the result shape from the author's description, or change the shape the author is looking at
     (base) by one sentence."""
-    context = dict(object_type='output_definition', author_text=assemble_body(form), instruction=DEFINITION_INSTRUCTION)
+    # The result's items come from what the author asked the result to hold; the rest of the description
+    # (what to extract, which aspects to check, the steps) is how the work is done, read only as background.
+    instruction = DEFINITION_INSTRUCTION + (
+        '结果的项只从 output_requirement（作者写的“输出要求”）里来；author_text 是整篇说明，只用来理解背景和用词，'
+        '其中要提取的信息、要校验的维度、处理步骤都不是结果的项。' if form.output.strip() else '')
+    context = dict(object_type='output_definition', author_text=assemble_body(form), instruction=instruction,
+                   **({'output_requirement': form.output} if form.output.strip() else {}))
     if change_request:
         context.update(previous_definition=definition_from_shape(base) if base else {}, author_change_request=change_request,
-                       instruction=DEFINITION_INSTRUCTION + '作者看了 previous_definition 后提出 author_change_request。'
+                       instruction=instruction + '作者看了 previous_definition 后提出 author_change_request。'
                        '只按这句话修改，其余表、列、节保持不变，返回完整定义；suggestions 留空。'
                        'previous_definition 里 conclusion=true 的列是结论：改名、改选项时保持 true；作者没要求就不要把别的列标成结论，也不要去掉这个标记。')
     started = time.monotonic()
@@ -315,11 +405,14 @@ def propose_shape(conn, form, *, user_id, change_request=None, base=None, llm_cl
     if out is None or not (out.get('tables') or out.get('sections')):
         return dict(status='failed', reason='model_failed' if out is None else 'empty_definition',
                     elapsed_s=round(time.monotonic() - started, 1))
-    shape, notes = shape_from_definition(out, marked=bool(change_request and base))
+    shape, notes, examples = shape_from_definition(out, marked=bool(change_request and base),
+                                                   one_object=form.processing in ('material', 'encounter'))
     if change_request and base:
         shape = _keep_author_choices(shape, base)
+    keys = {item.key for item in [*shape.fields, *shape.sections]}
     return dict(status='done', elapsed_s=round(time.monotonic() - started, 1), shape=shape.model_dump(),
-                suggestions=list(out.get('suggestions') or [])[:3], notes=notes)
+                suggestions=list(out.get('suggestions') or [])[:3], notes=notes,
+                examples={k: v for k, v in examples.items() if k in keys})
 
 
 def _current_form(conn, *, form_draft_id, expected_revision, user_id):
@@ -335,9 +428,13 @@ def _current_form(conn, *, form_draft_id, expected_revision, user_id):
 
 
 def review_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False, llm_client=None):
+    from app.services import authoring_assist_store as store
     form = _current_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id)
-    return dict(review_requirement(conn, form, user_id=user_id, is_admin=is_admin, llm_client=llm_client),
-                revision=expected_revision)
+    result = dict(review_requirement(conn, form, user_id=user_id, is_admin=is_admin, llm_client=llm_client),
+                  revision=expected_revision)
+    # Kept beside the draft, so a reload, another device or a later visit sees the same look.
+    assist = store.save_review(conn, form_draft_id=form_draft_id, user_id=user_id, revision=expected_revision, review=result)
+    return dict(result, assist=assist)
 
 
 def propose_form_shape(conn, *, form_draft_id, expected_revision, user_id, change_request=None, shape=None,
@@ -348,8 +445,14 @@ def propose_form_shape(conn, *, form_draft_id, expected_revision, user_id, chang
         base = AuthorShape.model_validate(shape) if shape is not None else form.author_shape
     except ValidationError as exc:
         raise AssistError('author_shape_invalid', 422) from exc
-    return dict(propose_shape(conn, form, user_id=user_id, change_request=change_request, base=base,
-                              llm_client=llm_client), revision=expected_revision)
+    result = dict(propose_shape(conn, form, user_id=user_id, change_request=change_request, base=base,
+                                llm_client=llm_client), revision=expected_revision)
+    if result['status'] == 'done':
+        from app.services import authoring_assist_store as store
+        # The latest layout is kept beside the draft, so step ③ reopens on it instead of asking again.
+        result['assist'] = store.save_shape_proposal(conn, form_draft_id=form_draft_id, user_id=user_id,
+                                                     revision=expected_revision, proposal=result)
+    return result
 
 
 def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id, is_admin=False):

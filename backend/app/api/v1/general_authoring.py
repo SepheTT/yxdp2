@@ -141,10 +141,107 @@ class ShapeConfirmRequest(BaseModel):
     shape: dict
 
 
+class AssistChoiceRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    key: str = Field(min_length=1, max_length=64)
+    # apply / self / skip; null takes the choice back.
+    choice: Optional[str] = None
+    # Which look the choice answers (its "at"); a newer look in between refuses it.
+    review_at: str = Field(min_length=1, max_length=40)
+
+
+class AssistUnderstandingRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+
+
+class AssistTrialRoundsRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    rounds: list[dict]
+
+
+def _assist_call(fn, conn, current_user, **kwargs):
+    try:
+        return ok({'assist': fn(conn, user_id=current_user.user_id, **kwargs)})
+    except forms.AuthoringFormError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=getattr(exc, 'detail', exc.code)) from exc
+
+
+@router.put('/forms/{form_draft_id}/assist/choice')
+def assist_choice_endpoint(form_draft_id: UUID, payload: AssistChoiceRequest, conn=Depends(get_db),
+                           current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services import authoring_assist_store as store
+    return _assist_call(store.set_choice, conn, current_user, form_draft_id=str(form_draft_id),
+                        key=payload.key, choice=payload.choice, review_at=payload.review_at)
+
+
+@router.put('/forms/{form_draft_id}/assist/understanding')
+def assist_understanding_endpoint(form_draft_id: UUID, payload: AssistUnderstandingRequest, conn=Depends(get_db),
+                                  current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services import authoring_assist_store as store
+    return _assist_call(store.confirm_understanding, conn, current_user, form_draft_id=str(form_draft_id),
+                        revision=payload.expected_revision)
+
+
+@router.put('/forms/{form_draft_id}/assist/trial-rounds')
+def assist_trial_rounds_endpoint(form_draft_id: UUID, payload: AssistTrialRoundsRequest, conn=Depends(get_db),
+                                 current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services import authoring_assist_store as store
+    return _assist_call(store.save_trial_rounds, conn, current_user, form_draft_id=str(form_draft_id),
+                        rounds=payload.rounds, is_admin=current_user.role == 'admin')
+
+
+class TrialDiagnoseRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    run_id: str = Field(min_length=8, max_length=64)
+    kind: str = Field(min_length=1, max_length=40)
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@router.post('/forms/{form_draft_id}/trial-diagnose')
+def trial_diagnose_endpoint(form_draft_id: UUID, payload: TrialDiagnoseRequest, conn=Depends(get_db),
+                            current_user: CurrentUser = Depends(require_role('member'))):
+    # Advice only: names a likely cause and a change; the author decides and reruns.
+    from app.services import authoring_trial_diagnose_service as diagnosis
+    return _form_call(diagnosis.diagnose, conn, current_user, form_draft_id=str(form_draft_id), run_id=payload.run_id,
+                      feedback_kind=payload.kind, feedback_text=payload.text, is_admin=current_user.role == 'admin')
+
+
+class ExampleRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    run_id: str = Field(min_length=8, max_length=64)
+    label: str = Field(min_length=1, max_length=200)
+    input: dict
+    conclusion: str = Field(default='', max_length=100)
+    note: str = Field(default='', max_length=1000)
+
+
+@router.get('/forms/{form_draft_id}/examples')
+def list_examples_endpoint(form_draft_id: UUID, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services import authoring_examples_service as examples
+    return _form_call(examples.list_examples, conn, current_user, form_draft_id=str(form_draft_id))
+
+
+@router.post('/forms/{form_draft_id}/examples')
+def save_example_endpoint(form_draft_id: UUID, payload: ExampleRequest, conn=Depends(get_db),
+                          current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services import authoring_examples_service as examples
+    return _form_call(examples.save_example, conn, current_user, form_draft_id=str(form_draft_id), run_id=payload.run_id,
+                      label=payload.label, input=payload.input, conclusion=payload.conclusion, note=payload.note,
+                      is_admin=current_user.role == 'admin')
+
+
+@router.delete('/forms/{form_draft_id}/examples/{example_id}')
+def archive_example_endpoint(form_draft_id: UUID, example_id: UUID, conn=Depends(get_db),
+                             current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services import authoring_examples_service as examples
+    return _form_call(examples.archive_example, conn, current_user, form_draft_id=str(form_draft_id), example_id=str(example_id))
+
+
 @router.post('/forms/{form_draft_id}/requirement-review')
 def requirement_review_endpoint(form_draft_id: UUID, payload: RequirementReviewRequest, conn=Depends(get_db),
                                 current_user: CurrentUser = Depends(require_role('member'))):
-    # Advice only: reads the saved form, writes nothing to it.
+    # Advice only: writes nothing to the form; the look is kept beside it with the revision it saw.
     return _form_call(assist.review_form, conn, current_user, form_draft_id=str(form_draft_id),
                       expected_revision=payload.expected_revision, is_admin=current_user.role == 'admin')
 

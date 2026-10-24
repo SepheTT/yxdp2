@@ -385,6 +385,42 @@ class FormCompilePGTests(unittest.TestCase):
         self.assertEqual(json.loads(self.row(result)['authoring_meta_json'])['form_source']['checks_source'], 'raw_only')
         self.assertIn('核对年龄', self.row(result)['logic_notes'])
 
+    def test_an_unchanged_checklist_is_not_organized_again_so_its_confirmation_holds(self):
+        created = self.create()
+        form = AuthoringFormInput(**created['form'])
+        form.checks = '核对年龄'
+        with self.connection() as conn:
+            draft = forms.update_form(conn, form_draft_id=created['form_draft_id'], expected_revision=created['revision'], form=form, user_id=self.user)
+        first = self.prepare(draft)
+        calls = self.model.call_structured_exact.call_count
+        form.purpose = '换了用途的说法'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'], form=form, user_id=self.user)
+        again = self.prepare(updated)
+        self.assertEqual(self.model.call_structured_exact.call_count, calls)
+        self.assertEqual((again['checks'], again['checks_review_hash']), (first['checks'], first['checks_review_hash']))
+        form.checks = '核对年龄和体重'
+        with self.connection() as conn:
+            changed = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=updated['revision'], form=form, user_id=self.user)
+        self.prepare(changed)
+        self.assertGreater(self.model.call_structured_exact.call_count, calls)
+
+    def test_a_table_checklist_is_reused_too_while_the_checker_does_not_scope_it(self):
+        created = self.create()
+        form = AuthoringFormInput(**created['form'])
+        form.processing, form.checks = 'table', '核对年龄'
+        with self.connection() as conn:
+            draft = forms.update_form(conn, form_draft_id=created['form_draft_id'], expected_revision=created['revision'], form=form, user_id=self.user)
+        first = self.prepare(draft)
+        self.assertEqual(first['checks_status'], 'organized')
+        calls = self.model.call_structured_exact.call_count
+        form.purpose = '换了用途的说法'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'], form=form, user_id=self.user)
+        again = self.prepare(updated)
+        self.assertEqual(self.model.call_structured_exact.call_count, calls)
+        self.assertEqual(again['checks_review_hash'], first['checks_review_hash'])
+
     def test_prepared_catalog_drift_and_live_resource_acl_are_rechecked(self):
         draft = self.create()
         prepared = self.prepare(draft)
@@ -610,9 +646,9 @@ class FormCompilePGTests(unittest.TestCase):
                 WHERE b.skill_id=%s AND b.enabled''', (first['skill_id'],)).fetchall()
         self.assertEqual([r['source_file_id'] for r in bound], [fid])
 
-    def test_reference_switch_after_applied_requires_professional_binding_owner(self):
+    def switch_basis_after_first_generation(self):
         draft = self.create()
-        self.generate(draft, self.prepare(draft))
+        first = self.generate(draft, self.prepare(draft))
         fid = self.asset('guide.md', b'guideline')
         with self.connection() as conn:
             conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
@@ -621,6 +657,29 @@ class FormCompilePGTests(unittest.TestCase):
             form = AuthoringFormInput(**draft['form'])
             form.basis_file_ids = [fid]
             updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
+        return first, updated, fid
+
+    def test_a_skill_never_released_takes_the_basis_added_during_trials(self):
+        first, updated, fid = self.switch_basis_after_first_generation()
+        revised = self.generate(updated, self.prepare(updated))
+        self.assertEqual(revised['skill_id'], first['skill_id'])
+        with self.connection() as conn:
+            self.assertEqual(forms.bound_basis_file_ids(conn, first['skill_id']), [fid])
+
+    def test_a_document_bound_for_another_use_does_not_pass_for_the_basis(self):
+        from app.services.file_binding_service import create_file_binding
+        first, updated, fid = self.switch_basis_after_first_generation()
+        prepared = self.prepare(updated)
+        with self.connection() as conn:
+            create_file_binding(conn, skill_id=first['skill_id'], file_id=fid, user_id=self.user, is_admin=True, binding_role='sample')
+            conn.commit()
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'basis_bound_with_other_role'):
+            self.generate(updated, prepared)
+
+    def test_a_released_skill_keeps_its_bindings_for_the_professional_binding_owner(self):
+        first, updated, _ = self.switch_basis_after_first_generation()
+        with self.connection() as conn:
+            conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s', (first['version_id'],))
         with self.assertRaisesRegex(forms.AuthoringFormError, 'resource_change_requires_new_object'):
             self.prepare(updated)
 

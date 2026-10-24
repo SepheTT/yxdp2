@@ -62,6 +62,7 @@ export function sectionsWordHtml(view: AuthorResultView): string {
     if (cited.length) parts.push(`<p style="font-size:12px;color:#555">出处：${cited.map(escapeHtml).join("；")}</p>`);
   }
   if (view.state !== "done" && view.reasons.length) parts.push(`<p style="color:#8a5a00">${view.reasons.map(escapeHtml).join("；")}</p>`);
+  if (view.notes.length) parts.push(`<p style="color:#8a5a00">${view.notes.map(escapeHtml).join("；")}</p>`);
   return parts.join("\n");
 }
 
@@ -137,7 +138,7 @@ export function AuthorResult({ runId, view, onChange }: { runId: string; view: A
       </div> : stateBadge}
       {view.state !== "done" && view.reasons.length ? <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-sm">
         {view.reasons.map(reason => <p key={reason}>{reason}</p>)}</div> : null}
-      {view.notes.length ? <div className="text-sm text-muted-foreground">{view.notes.map(note => <p key={note}>{note}</p>)}</div> : null}
+      {view.notes.length ? <div className="text-sm text-warning-fg">{view.notes.map(note => <p key={note}>{note}</p>)}</div> : null}
       {view.fields.map(field => {
         const path = `values.${field.key}`;
         const value = Array.isArray(field.value) ? field.value : field.value ? [field.value] : [];

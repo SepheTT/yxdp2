@@ -49,7 +49,7 @@ def version_fingerprint(version):
     return hashlib.sha256(json.dumps(content, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
-def trial_proof(conn, skill_id, version_id, run_id):
+def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                         (skill_id, version_id))
     if not version or not has_encounter_input(version):
@@ -87,7 +87,7 @@ def trial_proof(conn, skill_id, version_id, run_id):
         raise ValueError('encounter_trial_real_model_required')
     from app.services.patient_record_run_context import start_run_context
     try:
-        context, _, _ = start_run_context(conn, run_id, lock=True)
+        context, _, _ = start_run_context(conn, run_id, lock=lock)
     except Exception as exc:
         raise ValueError('encounter_trial_active_record_required') from exc
     report = loads_json(run.get('output_object_json'), None)
@@ -140,11 +140,11 @@ def _timestamp(value):
         return None
 
 
-def encounter_publish_readiness(conn, skill_id, version_id, version):
+def encounter_publish_readiness(conn, skill_id, version_id, version, *, lock=True):
     """Return a reason on failure, else None. Called at every promotion boundary."""
     run_id = version.get('last_dryrun_run_id')
     try:
-        live_version, proof = trial_proof(conn, skill_id, version_id, run_id)
+        live_version, proof = trial_proof(conn, skill_id, version_id, run_id, lock=lock)
     except ValueError as exc:
         return str(exc)
     meta = loads_json(live_version.get('authoring_meta_json'), {}) or {}
@@ -217,10 +217,11 @@ def encounter_trial_readiness(conn, *, skill_id, version_id, version, role, run_
         run_id = (latest or {}).get('run_id')
     reason = None
     try:
-        trial_proof(conn, skill_id, version_id, run_id)
+        # A read-only projection: it must not hold the record row a trial start is about to bind.
+        trial_proof(conn, skill_id, version_id, run_id, lock=False)
     except ValueError as exc:
         reason = str(exc)
-    publish_reason = encounter_publish_readiness(conn, skill_id, version_id, version)
+    publish_reason = encounter_publish_readiness(conn, skill_id, version_id, version, lock=False)
     return dict(run_id=run_id, trial_valid=reason is None, reason=reason,
         message_zh=readiness_for_publish_gate_error(ValueError(reason))['message_zh'] if reason else None,
         publish_reason=publish_reason,

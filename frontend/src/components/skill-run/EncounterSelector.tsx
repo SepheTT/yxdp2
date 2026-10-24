@@ -10,9 +10,11 @@ import { patientRecordDisplay, patientRecordError, patientRecordRunReady, PATIEN
 export type EncounterInput = { encounter_id: string; version_id: string };
 const selectClass = "h-10 w-full rounded-md border border-border bg-background px-3 text-sm";
 
-export function EncounterSelector({ id, value, onChange, fixed, onReadinessChange }: {
+export function EncounterSelector({ id, value, onChange, fixed, onReadinessChange, onLabel }: {
   id: string; value: EncounterInput | null; onChange: (value: EncounterInput | null) => void;
   fixed?: EncounterInput | null; onReadinessChange?: (ready: boolean) => void;
+  /** The chosen record as the list shows it, for naming a trial. */
+  onLabel?: (label: string) => void;
 }) {
   const [encounters, setEncounters] = useState<PatientRecordEncounter[]>([]);
   const [versions, setVersions] = useState<PatientRecordVersion[]>([]);
@@ -25,6 +27,10 @@ export function EncounterSelector({ id, value, onChange, fixed, onReadinessChang
   const [error, setError] = useState("");
   const changed = useRef(onChange);
   changed.current = onChange;
+  const labelled = useRef(onLabel);
+  labelled.current = onLabel;
+  const listed = useRef(encounters);
+  listed.current = encounters;
   const fixedEncounter = fixed?.encounter_id;
   const fixedVersion = fixed?.version_id;
 
@@ -42,6 +48,15 @@ export function EncounterSelector({ id, value, onChange, fixed, onReadinessChang
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [fixedEncounter]);
+
+  function pick(versionId: string, among: PatientRecordVersion[]) {
+    setSelectedVersion(versionId);
+    const ready = patientRecordRunReady(among.find((v) => v.version_id === versionId));
+    readinessChanged.current?.(ready);
+    changed.current(ready ? { encounter_id: encounterId, version_id: versionId } : null);
+    const chosen = listed.current.find((item) => item.encounter_id === encounterId);
+    if (ready && chosen) labelled.current?.(patientRecordDisplay(chosen).title);
+  }
 
   useEffect(() => {
     let live = true;
@@ -61,7 +76,7 @@ export function EncounterSelector({ id, value, onChange, fixed, onReadinessChang
           readinessChanged.current?.(ready);
           if (ready) changed.current({ encounter_id: encounterId, version_id: fixedVersion });
         } else setError("当前病历版本不可运行，请返回病历详情核对。");
-      }
+      } else if (active.length === 1) pick(active[0].version_id, active); // nothing to choose between
     }).catch((reason) => { if (live) setError(patientRecordError(reason)); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
@@ -89,13 +104,7 @@ export function EncounterSelector({ id, value, onChange, fixed, onReadinessChang
     <label htmlFor={`${id}-version`} className="block text-sm font-medium">病历版本</label>
     <select id={`${id}-version`} aria-label="病历版本" className={selectClass}
       value={selectedVersion} disabled={Boolean(fixed) || !encounterId || loading}
-      onChange={(event) => {
-        const versionId = event.target.value;
-        setSelectedVersion(versionId);
-        const ready = patientRecordRunReady(versions.find((v) => v.version_id === versionId));
-        readinessChanged.current?.(ready);
-        changed.current(ready ? { encounter_id: encounterId, version_id: versionId } : null);
-      }}>
+      onChange={(event) => pick(event.target.value, versions)}>
       <option value="">请选择一个固定版本</option>
       {versions.map((v) => <option key={v.version_id} value={v.version_id}>第 {v.upload_sequence} 版 · {localTime(v.created_at)}</option>)}
     </select>

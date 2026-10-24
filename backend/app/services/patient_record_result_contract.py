@@ -498,11 +498,12 @@ def _normalize_issue_references(issue, path, audit):
 
 
 def _check_prose(issue, facts, refs, matcher, names, computed=()):
-    patient = set()
+    patient, record_text = set(), []
     for fact in facts:
         for text in [ref['excerpt'] for ref in fact['record_refs']]:
             patient.update((m['type'], m['normalised']) for m in _mentions(text, matcher, names))
             patient.update(('grade', _roman(n)) for n in _NUMERAL.findall(text))
+            record_text.append(_compact(text)[0])
     # Durations and per-kg doses the host computed from delivered values.
     host_texts, legacy_texts = [], []
     for result in computed:
@@ -528,8 +529,12 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
                 # Keep patient medication on the existing fact path. Guideline
                 # drugs require this issue's accepted delivered literal spelling;
                 # normalised aliases and same-class names grant no authority.
+                # A name spelled out in the delivered record itself (地塞米松 in
+                # 地塞米松磷酸钠注射液) is the patient's, whatever the dictionary
+                # takes as the longest name there.
                 literal = issue[field][mention['start']:mention['end']]
-                source = 'fact' if key in patient else 'basis' if any(
+                spelled = _compact(literal)[0]
+                source = 'fact' if key in patient or any(spelled in text for text in record_text) else 'basis' if any(
                     literal in ref['excerpt'] for ref in refs) else None
             else:
                 literal = issue[field][mention['start']:mention['end']]

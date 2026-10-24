@@ -44,6 +44,14 @@ class FormAssemblerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.table_candidate([])
 
+    def test_a_material_skill_may_read_labels_and_interactions_too(self):
+        # A discharge list or a prescription text needs the same generic reference data as a table row.
+        form = AuthoringFormInput(name='用药教育', purpose='给出院带药写用药指导', input='出院带药清单', output='指导单',
+                                  processing='material')
+        spec = assembler.assemble_form_candidate(form, checks=[], bundle_files=[dict(path='README.md', content='说明')],
+                                                 resources=[])['skill_spec']
+        self.assertLessEqual({'search_skill_kb', 'check_drug_interactions', 'read_drug_label'}, set(spec['tool_runtime_tools']))
+
     def test_organizer_and_schema_preserve_required_reference_tools(self):
         from app.schemas.general_authoring import TableChecksOrganizeOutput, OrganizedTableCheck
         model = MagicMock()

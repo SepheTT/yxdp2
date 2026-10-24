@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { confirmAuthoringShape, proposeAuthoringShape, type AuthorShapeValue, type AuthoringFormDraft } from "@/lib/api";
+import { confirmAuthoringShape, proposeAuthoringShape, type AuthorShapeValue, type AuthoringAssist, type AuthoringFormDraft, type ShapeProposal } from "@/lib/api";
 import { formError } from "./use-authoring-form";
 
 type Field = AuthorShapeValue["fields"][number] & { allow_empty?: boolean };
@@ -25,13 +25,16 @@ const sameShape = (a?: AuthorShapeValue | null, b?: AuthorShapeValue | null) =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** Step ③: the result's look, drafted from the description; the author edits and confirms it. */
-export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, confirmed, document, onSave, onConfirmed }: {
+export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, confirmed, document, proposal, onProposal, onSave, onConfirmed }: {
   formDraftId: string | null; revision: number; dirty: boolean; disabled: boolean;
   saved: AuthorShapeValue | undefined; confirmed: boolean; document: boolean;
+  /** The last layout kept beside the draft; the card opens on it instead of asking again. */
+  proposal?: ShapeProposal | null; onProposal?: (assist: AuthoringAssist) => void;
   onSave: () => Promise<AuthoringFormDraft | undefined>; onConfirmed: (draft: AuthoringFormDraft) => Promise<void> | void;
 }) {
-  const [shape, setShape] = useState<AuthorShapeValue | null>(saved || null);
-  const [hints, setHints] = useState<string[]>([]);
+  const [shape, setShape] = useState<AuthorShapeValue | null>(saved || proposal?.shape || null);
+  const [hints, setHints] = useState<string[]>(saved ? [] : [...(proposal?.notes || []), ...(proposal?.suggestions || [])]);
+  const [examples, setExamples] = useState<Record<string, string>>(proposal?.examples || {});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [request, setRequest] = useState("");
@@ -49,6 +52,8 @@ export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, co
       if (value.status !== "done" || !value.shape) { setError("这次没排出来，可以重试，也可以自己加项。"); return; }
       setShape(value.shape);
       setHints([...(value.notes || []), ...(value.suggestions || [])]);
+      setExamples(value.examples || {});
+      if (value.assist) onProposal?.(value.assist);
       if (change) setRequest("");
     } catch (err) { setError(formError(err)); }
     finally { setBusy(null); }
@@ -81,8 +86,9 @@ export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, co
   const conclusion = shape?.conclusion || null;
   return <Card className="min-w-0" data-testid="shape-confirm"><CardHeader>
     <CardTitle className="text-base">确认结果样子</CardTitle>
-    <p className="text-sm text-muted-foreground">助手按你的描述先排好了，你只需看一眼、改不对的地方。确认后才能生成。</p>
+    <p className="text-sm text-muted-foreground">以后每跑完一份，结果就长这样。这是按 ② 改好的描述排的，你只需看一眼、改掉不对的地方；确认后才能生成和试跑。</p>
   </CardHeader><CardContent className="min-w-0 space-y-5 text-sm">
+    {saved && !confirmed ? <p role="status" className="rounded-md border border-warning-border bg-warning-bg p-3 text-warning-fg">描述里的输出要求改过了，结果样子要再看一眼、再确认一次。</p> : null}
     {busy === "propose" ? <p role="status">正在按描述排结果样子…</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     {!shape && !busy ? <Button variant="outline" disabled={disabled || !formDraftId || dirty} onClick={() => void propose()}>按描述排结果样子</Button> : null}
@@ -167,7 +173,7 @@ export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, co
             {(shape.kind === "row" ? shape.fields.map(f => ({ key: f.key, title: f.label, cited: f.type === "cited_text", choice: f.type === "choice" ? f.options[0] : null }))
               : shape.sections.map(s => ({ key: s.key, title: s.title, cited: s.cited, choice: null }))).map(part =>
               <div key={part.key}><p className="text-xs text-muted-foreground">{part.title}</p>
-                <p>{part.choice ?? "这里是按你的规则写出的内容……"}{part.cited ? <span className="ml-1 rounded bg-secondary px-1 text-xs text-primary">出处</span> : null}</p></div>)}
+                <p>{part.choice ?? (examples[part.key] || "这里是按你的规则写出的内容……")}{part.cited ? <span className="ml-1 rounded bg-secondary px-1 text-xs text-primary">出处</span> : null}</p></div>)}
           </div>}
       </aside>
     </div> : null}

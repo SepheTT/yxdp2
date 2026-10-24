@@ -57,6 +57,17 @@ class DescribeTests(unittest.TestCase):
         rewritten, _ = self.run_describe(raw, [reply(checks=['审查抑酸药合理性'])])
         self.assertEqual(rewritten['fallback_reason'], 'quote_unlocated')
 
+    def test_headings_and_list_markers_go_with_the_text_they_head(self):
+        # A prompt pasted from another tool: headings and "- " markers are not part of any quote.
+        raw = '# Role\n你是一位药师。\n**核心身份定位**\n- 熟练掌握指南。\n- 熟悉流程。\n其他说明一句。\n# Workflow\n1. **解析药物**：识别药名。'
+        result, _ = self.run_describe(raw, [reply(purpose=['你是一位药师。', '熟练掌握指南。', '熟悉流程。'],
+                                                 steps=['**解析药物**：识别药名。'])])
+        sections = result['sections']
+        self.assertEqual(sections['purpose'], '# Role\n你是一位药师。\n**核心身份定位**\n- 熟练掌握指南。\n- 熟悉流程。')
+        self.assertEqual(sections['steps'], '# Workflow\n1. **解析药物**：识别药名。')
+        # Only real leftover words reach notes, not bare headings or "- -" lines.
+        self.assertEqual(sections['notes'], '其他说明一句。')
+
     def test_sections_are_verbatim_spans_in_source_order(self):
         result, contexts = self.run_describe(RAW, [reply(
             purpose=['每天处理一份出院小结'], checks=['逐条看诊断和用药是否对得上'],
