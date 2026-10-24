@@ -1485,7 +1485,7 @@ test('encounter approval unlocks publication and the generated batch draft link 
   await click('确认发布');
   assert.equal(calls.filter(call=>call.name==='approve-record').length,1);
   assert.ok(screen.getByText(/已生成批量草稿，由管理员试跑后发布/));
-  assert.equal(screen.getByRole('link',{name:'打开逐份病历检查草稿'}).getAttribute('href'),'/skill-studio/flow/batch?version=batch-v1');
+  assert.equal(screen.getByRole('link',{name:'打开病历批量草稿'}).getAttribute('href'),'/skill-studio/flow/batch?version=batch-v1');
   // A record skill is used from the record centre, not from a run page.
   const used = within(screen.getByRole('region', { name: '发布后怎么用' }));
   assert.equal(used.getByRole('link', { name: '去病历中心' }).getAttribute('href'), '/patient-records');
@@ -1510,7 +1510,7 @@ test('record publication stays successful with a readable batch failure and can 
   await click('生成批量草稿');
   assert.deepEqual(calls.find(call => call.name === 'batch-retry')?.args, ['skill-one','version-one']);
   assert.equal(calls.filter(call => call.name === 'publish').length, 1);
-  assert.ok(screen.getByRole('link', {name:'打开逐份病历检查草稿'}));
+  assert.ok(screen.getByRole('link', {name:'打开病历批量草稿'}));
   assert.equal(screen.queryByText(/批量草稿暂未生成/), null);
 });
 

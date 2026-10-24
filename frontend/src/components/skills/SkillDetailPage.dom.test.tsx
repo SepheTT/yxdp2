@@ -372,15 +372,15 @@ test('published record detail retries without republishing and displays the exis
   batchRetryFailure = false;
   fireEvent.click(screen.getByRole('button', {name:'生成批量草稿'})); await act(async () => {});
   assert.deepEqual(calls.filter(c => c[0] === 'batch-retry'), [['batch-retry','s','v1'],['batch-retry','s','v1']]);
-  assert.equal(screen.getByRole('link', {name:'打开逐份病历检查草稿'}).getAttribute('href'), '/skill-studio/flow/batch?version_id=bv1');
+  assert.equal(screen.getByRole('link', {name:'打开病历批量草稿'}).getAttribute('href'), '/skill-studio/flow/batch?version_id=bv1');
   select('v2'); await act(async () => {});
   assert.equal(screen.queryByRole('button', {name:'生成批量草稿'}), null);
-  assert.equal(screen.queryByRole('link', {name:'打开逐份病历检查草稿'}), null);
+  assert.equal(screen.queryByRole('link', {name:'打开病历批量草稿'}), null);
   cleanup(); reset();
   versions[0].input_schema = {fields:[{key:'record',type:'encounter'}]};
   versions[0].authoring_meta.record_batch_entry = {skill_id:'existing',version_id:'old',editor_url:'/existing-draft'};
   await mount();
-  assert.equal(screen.getByRole('link', {name:'打开逐份病历检查草稿'}).getAttribute('href'), '/existing-draft');
+  assert.equal(screen.getByRole('link', {name:'打开病历批量草稿'}).getAttribute('href'), '/existing-draft');
   assert.equal(screen.queryByRole('button', {name:'生成批量草稿'}), null);
   assert.equal(calls.some(c => c[0] === 'batch-retry'), false);
 });

@@ -30,7 +30,7 @@ export function RecordBatchDraft({ skillId, versionId, entry: initialEntry, mess
   }
 
   return <div className="space-y-2 text-sm">
-    {entry ? <p role="status">已生成批量草稿，由管理员试跑后发布。<a className="underline" href={entry.editor_url}>打开逐份病历检查草稿</a></p>
+    {entry ? <p role="status">已生成批量草稿，由管理员试跑后发布。<a className="underline" href={entry.editor_url}>打开病历批量草稿</a></p>
       : <>{message && <p role="status">{message}</p>}
         <Button variant="outline" disabled={disabled || busy} onClick={() => void generate()}>{busy ? '正在生成批量草稿…' : '生成批量草稿'}</Button></>}
   </div>;
