@@ -1,0 +1,9 @@
+[
+  {
+    "run_id": "241ce996-2888-4a41-902a-b8b483b89b15",
+    "code": "record_tool_arguments_invalid",
+    "reason": "PATIENT_RECORD_REPRESENTATION_INVALID",
+    "retryable": null,
+    "citation_eligible": null
+  }
+]
