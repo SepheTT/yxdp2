@@ -90,7 +90,12 @@ class S3RecordIndexPartialTests(unittest.TestCase):
         result = reader.finish(raw)
         self.assertEqual(result['status'], 'success', result['audit'])
         self.assertEqual(len(result['output_object']['facts']), 1)
-        self.assertEqual(len(result['output_object']['issues']), 1)
+        # The copy's text still cites the delivered basis, so it keeps that
+        # claim; only the fake declaration is stripped and flagged as manual.
+        kept, copied = result['output_object']['issues']
+        self.assertEqual(copied['basis_refs'], kept['basis_refs'])
+        self.assertEqual([r['claim']['source_ref'] for r in copied['basis_rejections']], ['fake-kb'])
+        self.assertEqual(copied['record_evidence_status'], 'partial')
         self.assertTrue(result['audit']['degraded_items_to_manual'])
 
     def test_removed_issue_does_not_renumber_surviving_issue_or_allow_ledger_completion(self):
