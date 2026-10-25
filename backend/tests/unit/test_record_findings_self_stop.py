@@ -1,8 +1,10 @@
 """Synthetic working findings and rotating-call closeout; no model or DB."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
+import hashlib
 import json
 import unittest
+from unittest.mock import patch
 
 from app.services.material_blocks.skill_input import FINDING_INSTRUCTION, skill_report_prompt
 from app.services.patient_record_output_budget import encoded
@@ -330,6 +332,171 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
     def reminders(self, result):
         return [s for s in result['trace']['steps'] if s.get('step') == 'record_finding_reminder']
 
+    def blocked_payloads(self, requests):
+        # The last request includes the full tool history, without counting
+        # the same response again each time the model receives that history.
+        return [p for m in requests[-1][0] if m.get('role') == 'tool'
+                for p in [json.loads(m['content'])]
+                if p.get('error_code') == 'RECORD_FINDING_REQUIRED_BEFORE_MORE_READS']
+
+    def test_seventh_original_read_is_blocked_before_dispatch_and_delivery(self):
+        from app.services.material_blocks.skill_input import RecordSkillInput
+        returned = RecordSkillInput.returned
+        deliveries = []
+        def observe(reader, name, payload, args=None):
+            if name == 'patient_record_read_original':
+                deliveries.append(deepcopy(payload))
+            return returned(reader, name, payload, args)
+        with patch.object(RecordSkillInput, 'returned', observe):
+            result, requests, _, state = self.run_rounds(
+                [[self.read(n) for n in range(6)], [self.read(6)]])
+        self.assertEqual([a['start'] for n, a in self.calls if n == 'patient_record_read_original'], list(range(6)))
+        self.assertEqual(len(deliveries), 6)
+        payloads = self.blocked_payloads(requests)
+        self.assertEqual(payloads, [dict(ok=False, error_code='RECORD_FINDING_REQUIRED_BEFORE_MORE_READS',
+            notice='已连续读取原文6次未记录发现。先用 record_finding 记下已读原文中与检查条件相关的已核实事实（没有相关内容的条件记 not_found），记录成功后再继续读取。')])
+        self.assertEqual(state['closing'], 0)
+        self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6])
+
+    def test_blocked_reads_do_not_enter_incomplete_or_completed_repeat_counts(self):
+        # A signature with three prior successes must not hit its fourth-success
+        # stop; a signature with four failures must not hit its fifth-failure stop.
+        for failed in (False, True):
+            with self.subTest(failed=failed):
+                self.calls.clear()
+                target = self.read(0, **({'synthetic_failure': True} if failed else {}))
+                rounds = [[target, self.read(n)] for n in range(1, 5 if failed else 4)]
+                if failed:
+                    rounds.append([self.read(4), self.read(5)])
+                rounds.append([target, target])
+                result, requests, _, state = self.run_rounds(rounds)
+                self.assertEqual(len(self.blocked_payloads(requests)), 2)
+                self.assertEqual(state['closing'], 0)
+                self.assertFalse(any(s.get('tool') == 'tool_call_repeat_stop'
+                    for s in result['trace']['steps']))
+                self.assertEqual([s['repeat_count'] for s in result['trace']['steps']
+                    if s.get('tool') == 'tool_call_repeat_warning'], [] if failed else [3])
+                self.assertEqual(len({p['notice'] for p in self.blocked_payloads(requests)}), 1)
+
+    def test_successful_finding_resets_read_and_block_counts(self):
+        rounds = [[self.read(n) for n in range(6)], [self.read(6), self.read(6)],
+                  [self.finding()], [self.read(n) for n in range(6, 12)], [self.read(12), self.read(12)]]
+        result, requests, _, state = self.run_rounds(rounds)
+        self.assertEqual(len([n for n, _ in self.calls if n == 'patient_record_read_original']), 12)
+        self.assertEqual(len(self.blocked_payloads(requests)), 4)
+        self.assertEqual([s['blocked_count'] for s in result['trace']['steps']
+            if s.get('phase') == 'record_finding_required'], [1, 2, 1, 2])
+        self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6, 6])
+        self.assertEqual(state['closing'], 0)
+
+    def test_third_block_finalizes_with_findings_required_and_preserves_unread_coverage(self):
+        rounds = [[self.read(n) for n in range(6)], [self.read(6)],
+                  [('record_finding', dict(label='错误', status='supported'))],
+                  [('read_skill_kb_section', dict(section='合成资料'))], [self.read(6)], [self.read(6)],
+                  [self.read(7)]]
+        result, requests, _, state = self.run_rounds(rounds)
+        self.assertEqual(len(self.blocked_payloads(requests)), 3)
+        self.assertEqual(state['closing'], 1)
+        self.assertEqual(requests[-1][1], [])
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(next(s for s in result['trace']['steps']
+            if s.get('tool') == 'tool_loop_finalize')['reason'], 'findings_required')
+        stop = next(s for s in result['trace']['steps'] if s.get('tool') == 'record_finding_required_stop')
+        self.assertEqual((stop['blocked_count'], stop['disposition']), (3, 'submit_only_finalize'))
+        self.assertIn('tool_loop_findings_required_reached', result['warnings'])
+        report = result['output_object']
+        self.assertEqual(report['analysis_completion'], 'not_completed')
+        self.assertGreater(report['material_coverage']['pending_count'], 0)
+        self.assertTrue(all(o['check_status'] == 'not_checked' for o in report['material_coverage']['objects']
+            if o['delivery_status'] == 'not_delivered'))
+        self.assertIn('连续读取原文后未记录发现，已停止继续读取', result['output'])
+        self.assertFalse(any(s.get('tool') == 'tool_call_repeat_stop' for s in result['trace']['steps']))
+
+    def test_findings_required_completion_follows_real_coverage_like_repeat_stop(self):
+        result, _, _, _ = self.run_rounds([[self.read(n) for n in range(6)],
+            [self.read(6)] * 3], complete_report=True)
+        self.assertEqual(result['output_object']['analysis_completion'], 'completed')
+        self.assertEqual(result['output_object']['material_coverage']['pending_count'], 0)
+
+    def test_findings_disabled_does_not_gate_original_reads(self):
+        # Isolate N1 from the check-items path's independent two-read submit gate.
+        with patch('app.services.structured_table_result_service.TableRowAccumulator.before_read', return_value=None):
+            result, requests, _, _ = self.exercise(ledger=True,
+                tool_rounds=[[self.read(n) for n in range(start, min(start + 4, 10))] for start in (0, 4, 8)])
+        self.assertEqual(len([n for n, _ in self.calls if n == 'patient_record_read_original']), 10)
+        self.assertEqual(self.blocked_payloads(requests), [])
+        self.assertNotIn('findings_required', str(result['trace']['steps']))
+
+    def test_search_and_reference_reads_are_not_gated_or_reset_blocks(self):
+        searches = [('patient_record_search', dict(keywords=['合成线索'])),
+                    ('search_skill_kb', dict(query='合成资料')),
+                    ('read_skill_kb_section', dict(section='合成章节'))]
+        result, requests, _, state = self.run_rounds([[self.read(n) for n in range(6)],
+            [self.read(6)], searches, [self.read(6)]])
+        self.assertTrue(all((name, dict(args, page_size=20) if name == 'patient_record_search' else args)
+                            in self.calls for name, args in searches))
+        self.assertEqual(len(self.blocked_payloads(requests)), 2)
+        self.assertEqual(state['closing'], 0)
+
+    def test_same_round_reads_gate_sequentially_and_successful_finding_reopens(self):
+        result, requests, _, _ = self.run_rounds([[self.read(n) for n in range(5)],
+            [self.read(5), self.read(6), self.finding(), self.read(7)]])
+        self.assertEqual([a['start'] for n, a in self.calls if n == 'patient_record_read_original'], [0, 1, 2, 3, 4, 5, 7])
+        self.assertEqual(len(self.blocked_payloads(requests)), 1)
+        self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6])
+
+    def test_finalize_sees_all_saved_findings_after_repeated_compaction(self):
+        from app.services.material_blocks.skill_input import RecordSkillInput
+        compact = RecordSkillInput.compact_history
+        compactions, readers = [], []
+        rounds, expected = [], []
+        for n in range(9):
+            ref, quote = f'synthetic-page-{n + 2}', f'第{n + 2}页合成已核实线索'
+            text = (quote + '。') * 100
+            self.sources[ref] = dict(self.source, source_ref=ref, page_no=n + 2,
+                unit_id=f'unit-{n + 2}', excerpt=text, start=0, end=len(text), unit_length=len(text),
+                content_hash=fixtures.digest(text))
+            expected.append(dict(label=f'条件{n}', status='supported', source_ref=ref, quote=quote))
+        for start in (0, 3, 6):
+            rounds.extend([[('patient_record_read_original', dict(page_no=n + 2)) for n in range(start, start + 3)],
+                           [('record_finding', f) for f in expected[start:start + 3]]])
+        sources = deepcopy(self.sources)
+        def compact_twice(reader, messages, tools, kwargs, force=False):
+            readers[:] = [reader]
+            count = len(reader.findings)
+            latest_sent = any(m.get('role') == 'tool' and
+                hashlib.sha256(encoded(json.loads(m['content'])).encode()).hexdigest() in reader.sent_hashes
+                and len(json.loads(m['content']).get('findings', [])) == count for m in messages)
+            compress = count in (3, 6) and count not in compactions and latest_sent
+            ranges, materials = deepcopy(reader.delivery.ranges), deepcopy(reader.materials)
+            before = deepcopy(messages) if compress else None
+            compact(reader, messages, tools, kwargs, force=force or compress)
+            self.assertEqual(reader.delivery.ranges, ranges)
+            self.assertEqual(reader.materials, materials)
+            self.assertEqual(self.sources, sources)
+            if compress:
+                self.assertNotEqual(messages, before)
+                self.assertTrue(any(json.loads(m['content']) ==
+                    dict(ok=True, tool='record_finding', notice='见最新发现清单')
+                    for m in messages if m.get('role') == 'tool'))
+                compactions.append(count)
+        with patch.object(RecordSkillInput, 'compact_history', compact_twice):
+            result, requests, _, state = self.run_rounds(rounds + [[('finish_findings', {})]])
+        self.assertEqual(compactions, [3, 6])
+        self.assertEqual(state['closing'], 1)
+        final_messages, tools = requests[-1]
+        self.assertEqual(tools, [])
+        payloads = [json.loads(m['content']) for m in final_messages if m.get('role') == 'tool']
+        snapshots = [p for p in payloads if p.get('tool') == 'record_finding']
+        self.assertEqual(snapshots[-1]['findings'], [dict(f, page_no=n + 2) for n, f in enumerate(expected)])
+        self.assertTrue(all(p == dict(ok=True, tool='record_finding', notice='见最新发现清单')
+            for p in snapshots[:-1]))
+        self.assertEqual(len(readers[0].findings), 9)
+        for finding in expected:
+            source = sources[finding['source_ref']]
+            self.assertEqual(readers[0].delivery.ranges[finding['source_ref']], [(0, source['end'])])
+        self.assertTrue(any(p.get('compacted') == 'previously_delivered_original' for p in payloads))
+
     def test_six_reads_remind_once_successful_finding_resets_then_six_remind_again(self):
         rounds = [[self.read(n) for n in range(5)], [self.read(5)], [self.read(6)], [self.finding()],
                   [self.read(n) for n in range(7, 12)], [self.read(12)]]
@@ -341,8 +508,8 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
 
     def test_each_read_in_one_round_counts_and_every_six_remind_again(self):
         # Identical parallel reads each count, independent of the repeat guard's deduplication.
-        result, requests, _, _ = self.run_rounds([[self.read()] * 6, [self.read(1)] * 6])
-        self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6, 12])
+        result, requests, _, _ = self.run_rounds([[self.read()] * 6, [self.finding()], [self.read(1)] * 6])
+        self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6, 6])
         self.assertEqual(sum('[宿主边查边存提醒]' in str(m.get('content')) for m in requests[-1][0]), 2)
 
     def test_failed_reads_do_not_count_and_failed_finding_does_not_reset(self):
