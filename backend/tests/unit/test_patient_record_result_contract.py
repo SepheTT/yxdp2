@@ -71,6 +71,17 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertNotEqual(rejected['status'], 'success')
         self.assertEqual(rejected['output_object']['issues'], [])
 
+    def test_missing_gaps_is_filled_by_host_but_missing_issues_still_rejected(self):
+        # An omitted gaps array declares no model gaps; it must not discard verified facts and issues.
+        self.report.pop('gaps')
+        result = self.validate()
+        self.assertEqual(result['status'], 'success', result['audit'])
+        self.assertEqual(len(result['output_object']['issues']), 1)
+        self.assertIn('gaps_filled_by_host', result['audit']['warnings'])
+        self.report.pop('issues')
+        rejected = self.validate()
+        self.assertNotEqual(rejected['status'], 'success')
+
     def test_notes_are_visible_without_counting_as_issues_or_changing_ledger(self):
         self.report['notes'] = [dict(text='未使用目标药，无法开展专项检查'),
             dict(text='体重未记录，剂量无法核对', fact_ids=['f1'])]
