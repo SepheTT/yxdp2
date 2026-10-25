@@ -153,3 +153,19 @@ class DateTrace(unittest.TestCase):
                       if s['function']['name'] == 'calculate_record_values')
         description = schema['parameters']['properties']['inputs']['items']['properties']['value']['description']
         self.assertEqual(description, '照原文字面写，不补年份、不补时刻、不改写格式。')
+
+
+class WrittenDatetimes(unittest.TestCase):
+    # Printed order sheets glue the stop date to its clock: "08-1808:30".
+    ORDER = '注射用奥美拉唑钠 40 mg 静脉滴 08-09 08:59 bid 08-1808:30 2025-08-12 09:45'
+
+    def test_glued_or_spaced_date_and_clock_are_literal(self):
+        for value in ('08-09 08:59', '08-0908:59', '08-18 08:30', '08-1808:30', '08-18', '08-09',
+                      '2025-08-12 09:45', '2025-08-12'):
+            with self.subTest(value=value):
+                self.assertTrue(compute.datetime_written_in(value, self.ORDER))
+
+    def test_digits_are_never_borrowed(self):
+        for value in ('08-1', '8-18', '08-18 08:3', '08-18 8:30', '08-19', '08-12 09:45:00', '', '2025-08-1'):
+            with self.subTest(value=value):
+                self.assertFalse(compute.datetime_written_in(value, self.ORDER))

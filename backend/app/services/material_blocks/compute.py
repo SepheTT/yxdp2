@@ -42,6 +42,23 @@ def _date_literal(value):
     return None
 
 
+def datetime_written_in(value, excerpt):
+    """Whether a date/time input appears as written in the cited original.
+
+    Printed orders often glue the stop date to its clock ("08-1808:30") or
+    space them differently, so the date and clock may be joined by any or no
+    whitespace, and a date alone may run straight into its clock. Digits are
+    never borrowed: "08-1" does not match inside "08-18".
+    """
+    text = str(value or '').strip()
+    split = re.fullmatch(r'(.*?\S)\s*([0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)', text) if _date_literal(text) else None
+    if split:
+        body, right = re.escape(split.group(1)) + r'\s*' + re.escape(split.group(2)), r'(?![0-9:])'
+    else:
+        body, right = re.escape(text), r'(?:(?![0-9])|(?=[0-9]{1,2}:[0-9]{2}))'
+    return bool(text) and re.search(r'(?<![a-zA-Z0-9.])' + body + right, excerpt) is not None
+
+
 def time_value_format(value):
     """Trace only fixed format labels, never any part of the literal value."""
     literal = _date_literal(value)

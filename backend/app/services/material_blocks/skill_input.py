@@ -901,7 +901,11 @@ class RecordSkillInput:
             if not ref or not self.delivery.allows(value['source_ref'], **value['subrange']):
                 gaps.append(reason or 'input_not_delivered'); continue
             raw, unit, text = str(value['value']), value['unit'], ref['excerpt']
-            present = (_literal_field(raw, text) and (not unit or unit == 'datetime' or _literal_field(unit, text)))
+            if unit == 'datetime':
+                from app.services.material_blocks.compute import datetime_written_in
+                present = datetime_written_in(raw, text)
+            else:
+                present = _literal_field(raw, text) and (not unit or _literal_field(unit, text))
             if unit and unit != 'datetime':
                 present |= _literal_field(raw + unit, text) or _literal_field(raw + ' ' + unit, text)
             if unit == DAILY_COUNT_UNIT and not present:
