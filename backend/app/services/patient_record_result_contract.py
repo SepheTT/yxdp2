@@ -1019,13 +1019,17 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             draft = json.loads(raw, object_pairs_hook=object_pairs) if isinstance(raw, str) else raw
         def report_like(value):
             # The host knows which encounter it delivered: an omitted echo is filled, a different one still fails below.
-            return isinstance(value, dict) and _report_shape({'encounter_ref': None, **value})
+            # Omitted gaps only means the model declared none; host coverage gaps are computed independently.
+            return isinstance(value, dict) and _report_shape({'encounter_ref': None, 'gaps': [], **value})
         if isinstance(draft, dict) and len(draft) == 1 and report_like(next(iter(draft.values()))):
             draft = next(iter(draft.values()))
             audit['warnings'].append('wrapped_output_unwrapped')
         if report_like(draft) and 'encounter_ref' not in draft:
             draft = {**draft, 'encounter_ref': report['encounter_ref']}
             audit['warnings'].append('encounter_ref_filled_by_host')
+        if report_like(draft) and 'gaps' not in draft:
+            draft = {**draft, 'gaps': []}
+            audit['warnings'].append('gaps_filled_by_host')
         if not _report_shape(draft):
             raise ValueError('report_shape_invalid')
         if draft['encounter_ref'] != report['encounter_ref']:
