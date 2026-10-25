@@ -12,6 +12,7 @@ QWEN_CAPACITY = dict(accepted_input_tokens=191239, effective_input_tokens=100000
                      output_tokens=16384, source='runtime-limits-audit:2026-10-09:5.1; L7 56643 pass/113242 fail')
 STOP_LABELS = dict(input_cap='单次输入已达到模型的有效容量',
     findings_complete='核查完成，已转为提交报告',
+    findings_required='连续读取原文后未记录发现，已停止继续读取',
     cumulative_input_cap='本次累计输入额度已用完', time_cap='本次检查时间已用完',
     max_steps='本次工具次数已用完', max_rounds='本次模型轮次已用完',
     model_attempt_cap='本次模型调用次数已用完', cancelled='用户已停止本次检查',

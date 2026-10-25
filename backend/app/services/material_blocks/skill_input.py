@@ -1213,11 +1213,10 @@ class RecordSkillInput:
             check_status=rows.get(o.get('entry_id'), {}).get('verdict', 'not_checked'))
             for o in self.preparation.enumerated_objects.values()]
         expected_complete = self.delivery.expected_complete and all(self.preparation.enumeration_complete.values())
-        # A repeat stop withholds only a call that already returned the same
-        # result, so it alone cuts nothing short: completion then follows the
-        # real per-item and delivery coverage below. Other stops interrupt work
-        # that was still making progress and keep counting as incomplete.
-        cut_short = bounded and stop_reason != 'tool_call_repeated'
+        # Repeat/unsaved-finding guards close with the evidence already delivered;
+        # completion follows actual item and delivery coverage below. Budget
+        # stops still count as interrupted work.
+        cut_short = bounded and stop_reason not in ('tool_call_repeated', 'findings_required')
         # A question-scoped run (no per-item ledger) owes a conclusion for each
         # check it recorded, not a reading of every prepared object; unread
         # objects are counted in the report instead. Without findings the

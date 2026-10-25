@@ -4439,6 +4439,7 @@ def run_tool_runtime_agent(
             completed_tool_calls = set()
             completed_record_call_counts = {}
             original_reads_since_finding = 0
+            finding_required_blocks = 0
             unchanged_findings_count = 0
             table_output_stop_reason = None
             capability_decision_retries = 0
@@ -5489,7 +5490,9 @@ def run_tool_runtime_agent(
                 repeat_notice = None
                 finding_notices = []
                 if len(tool_calls) == 1 and not (record_findings_active
-                        and tool_calls[0].get('function', {}).get('name') == 'record_finding'):
+                        and (tool_calls[0].get('function', {}).get('name') == 'record_finding'
+                             or tool_calls[0].get('function', {}).get('name') == 'patient_record_read_original'
+                             and original_reads_since_finding >= 6)):
                     _tc_sig = json.dumps(
                         {"n": tool_calls[0].get("function", {}).get("name"),
                          "a": (response.get("parsed_tool_args") or
@@ -5571,6 +5574,25 @@ def run_tool_runtime_agent(
                         batch_stop = None
                     function = tool_call.get('function', {})
                     tool_name = function.get('name', '')
+                    # Gate before repeat accounting, dispatch and source delivery.
+                    # Reads in one model response use the count left by each prior call.
+                    if (record_findings_active and tool_name == 'patient_record_read_original'
+                            and original_reads_since_finding >= 6
+                            and not (budget_stop_reason or batch_stop)):
+                        finding_required_blocks += 1
+                        tool_payload = dict(ok=False, error_code='RECORD_FINDING_REQUIRED_BEFORE_MORE_READS',
+                            notice='已连续读取原文6次未记录发现。先用 record_finding 记下已读原文中与检查条件相关的已核实事实（没有相关内容的条件记 not_found），记录成功后再继续读取。')
+                        messages.append(dict(role='tool', tool_call_id=tool_call.get('id'),
+                            content=json.dumps(tool_payload, ensure_ascii=False)))
+                        trace_steps.append(dict(tool=tool_name, phase='record_finding_required',
+                            blocked_count=finding_required_blocks,
+                            result_preview=json.dumps(tool_payload, ensure_ascii=False)))
+                        if finding_required_blocks == 3:
+                            budget_stop_reason = 'findings_required'
+                            trace_steps.append(dict(tool='record_finding_required_stop',
+                                blocked_count=finding_required_blocks, stop_reason=budget_stop_reason,
+                                disposition='submit_only_finalize'))
+                        continue
                     call_signature = json.dumps(dict(name=tool_name, args=tool_args), sort_keys=True)
                     # Repeats are counted across rounds; identical parallel calls in one
                     # round are one attempt, not a loop.
@@ -5687,6 +5709,7 @@ def run_tool_runtime_agent(
                                     stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
                         elif tool_name == 'record_finding' and tool_payload.get('ok') is True:
                             original_reads_since_finding = 0
+                            finding_required_blocks = 0
                             unchanged_findings_count = (unchanged_findings_count + 1
                                 if tool_payload.get('unchanged') is True else 0)
                             if unchanged_findings_count == 3 and not budget_stop_reason:
@@ -6052,7 +6075,7 @@ def run_tool_runtime_agent(
 
             if section_active and budget_stop_reason:
                 table_output_stop_reason = budget_stop_reason
-            if (budget_stop_reason and (not section_active or budget_stop_reason == 'tool_call_repeated')
+            if (budget_stop_reason and (not section_active or budget_stop_reason in ('tool_call_repeated', 'findings_required'))
                     and (not patient_report_bound or record_skill_loop)):
                 def submit_closing_rows(args):
                     if _general_run_cancel_requested(host_conn, run_id):

@@ -273,7 +273,8 @@ class RecordRepeatTests(unittest.TestCase):
                 if kb_absent:
                     dispatch_ctx.warnings.append('tool_runtime_search_skill_kb_no_readable_docs')
                 names = ['patient_record_medication_list', 'patient_record_list_records',
-                         'patient_record_read_original', 'read_skill_kb_section', 'search_skill_kb']
+                         'patient_record_read_original', 'patient_record_search',
+                         'read_skill_kb_section', 'search_skill_kb']
                 tools = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n,
                     parameters=dict(type='object', properties={}))) for n in names],
                     executors={n:(lambda a, n=n: self.dispatch(n, a)) for n in names})
