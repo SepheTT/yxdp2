@@ -1,0 +1,9 @@
+{
+  "pids": [
+    69985,
+    69991
+  ],
+  "port": 8000,
+  "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+  "method": "lsof -nP -iTCP:8000 -sTCP:LISTEN；lsof -a -p 69985,69991 -d cwd"
+}
