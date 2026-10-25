@@ -5,6 +5,7 @@ Only persisted denominators can prove coverage; stopping is never that proof.
 """
 from __future__ import annotations
 import json
+import re
 
 from app.services.runtime_limits import stop_label, pending_reason
 
@@ -25,6 +26,13 @@ def _pending(label, reason, *, manual=False):
         else '补资料' if any(s in why for s in ('资料', '未交付', '原文', '结构缺口', '边界')) else '重试')
     return dict(label=str(label or '检查项'), reason=str(reason or '尚未交付结论'),
         next_step=action)
+
+
+def _title(problem):
+    # A short handle: the full issue (and its fact markers) is listed in the report itself.
+    text = re.sub(r'[（(]?\{fact:[^}]*\}[）)]?', '', str(problem or '')).strip()
+    head = re.split(r'[：:，,。；;]', text, maxsplit=1)[0] or text
+    return (head[:30] + '…') if len(head) > 30 else (head or '问题提示')
 
 
 def _object(raw):
@@ -200,7 +208,7 @@ def derive(report=None, *, status=None, trace=None, reason=None):
             if i.get('record_evidence_status') == 'blocked':
                 continue
             if i.get('evidence_floor_verdict') == '需人工' or i.get('record_evidence_status') != 'verified' or i.get('basis_status') not in ('verified', 'source_verified'):
-                manual.append(_pending(i.get('problem') or '问题提示', '；'.join(i.get('evidence_floor_reasons') or []) or '问题的部分出处尚未核实', manual=True))
+                manual.append(_pending(_title(i.get('problem')), '；'.join(i.get('evidence_floor_reasons') or []) or '问题的部分出处尚未核实', manual=True))
             else:
                 issue_count += 1
         # Causes that mean "every item concluded, some on short evidence".
@@ -237,9 +245,9 @@ def derive(report=None, *, status=None, trace=None, reason=None):
     else:
         state = 'complete'
         label = f'已完成，需人工 {len(manual)} 项' if manual else '已完成'
-    if not known:
-        pending.append(_pending('检查范围', '没有可逐项对照的检查清单，平台无法确认是否全部查完', manual=True))
-    return dict(state=state, label=label, coverage_known=known, expected=expected,
+    # Not an unchecked item: a statement about what the platform can prove.
+    scope_note = None if known else '这个技能没有可逐项对照的检查清单，平台无法确认是否全部查完，请人工核对覆盖范围'
+    return dict(state=state, label=label, coverage_known=known, expected=expected, scope_note=scope_note,
         checked=done, manual_count=len(manual), issue_count=issue_count,
         pending=pending, manual=manual, stop_reasons=[stop_label(c) for c in stops if c != 'findings_complete'],
         can_claim_clear=state == 'complete' and not manual and issue_count == 0)
@@ -264,8 +272,8 @@ def batch_counts(completions):
 
 
 def explanation(c):
-    return '；'.join([c['label'], *[f"{i['label']}：{i['reason']}；下一步：{i['next_step']}"
-        for i in [*c['pending'], *c['manual']]]])
+    return '；'.join([c['label'], *([c['scope_note']] if c.get('scope_note') else []),
+        *[f"{i['label']}：{i['reason']}；下一步：{i['next_step']}" for i in [*c['pending'], *c['manual']]]])
 
 
 def list_summary(c):

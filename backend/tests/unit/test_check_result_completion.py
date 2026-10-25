@@ -92,6 +92,15 @@ class CompletionTests(unittest.TestCase):
         legacy = dict(code='coverage_incomplete', fact_ids=[], detail='存在未交付原文、未完成检查或预算收尾，需人工复核')
         self.assertEqual(derive(record(legacy))['state'], 'incomplete')
 
+    def test_manual_issue_label_is_a_short_title_and_scope_note_is_not_unchecked(self):
+        issue = dict(problem='儿童单次剂量未按体重核对：患者体重（{fact:f6}），实际单次用量（{fact:f4}、{fact:f5}）偏高',
+            record_evidence_status='partial', basis_status='verified', evidence_floor_verdict='需人工')
+        c = derive(dict(encounter_ref='e', facts=[], issues=[issue], gaps=[]))
+        self.assertEqual(c['manual'][0]['label'], '儿童单次剂量未按体重核对')
+        self.assertEqual(c['pending'], [])
+        self.assertIn('没有可逐项对照的检查清单', c['scope_note'])
+        self.assertIn(c['scope_note'], explanation(c))
+
     def test_normal_finish_is_not_listed_as_a_stop(self):
         r = check_report(['no_concern'])
         r['completion']['stop_reason'] = 'findings_complete'
