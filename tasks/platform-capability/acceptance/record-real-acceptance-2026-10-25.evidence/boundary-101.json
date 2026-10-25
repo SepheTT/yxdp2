@@ -1,0 +1,27 @@
+{
+  "run_id": "18c18d53-5b8e-4862-aa09-e98af8970a5b",
+  "status": "success",
+  "counts": {
+    "success": 0,
+    "not_applicable": 0,
+    "partial": 0,
+    "not_completed": 0,
+    "failed": 101,
+    "not_run": 0,
+    "total": 101,
+    "records_with_issues": 0,
+    "issue_count": 0,
+    "blocked_issue_count": 0,
+    "not_checked_count": 0,
+    "class_confirmation_count": 0,
+    "not_applicable_count": 0,
+    "checked_ok_count": 0,
+    "ledger_not_applicable": 0,
+    "counts_unknown": 101,
+    "scope_undetermined": 0
+  },
+  "items_count": 101,
+  "all_failed": true,
+  "all_input_matching": true,
+  "child_run_count": 0
+}
