@@ -103,7 +103,7 @@ class BatchSummaryPG(unittest.TestCase):
             self.assertEqual(sum(result['counts'][key] for key in ('success', 'not_applicable', 'partial', 'not_completed', 'failed', 'not_run')), 3)
             excel = load_workbook(BytesIO(export_batch(conn, self.parent, user_id=self.owner)))
             self.assertEqual(excel['逐份汇总']['E2'].value, '无相关用药/不适用（检查已完成）')
-            self.assertEqual(excel['逐份汇总']['E4'].value, '未完成检查')
+            self.assertEqual(excel['逐份汇总']['E4'].value, '未完成')
             self.assertEqual(excel['逐份汇总']['J4'].value, 16)
 
     def test_missing_kb_warning_checks_reviewers_and_publish_requires_admin(self):

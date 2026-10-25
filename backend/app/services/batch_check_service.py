@@ -485,19 +485,24 @@ def all_medications_not_applicable(report):
     counted only therapeutic judgements. Preserve that saved field and all gaps.
     Unrelated material gaps do not negate a fully delivered medication ledger.
     """
-    ledger = report.get('ledger') or []
-    coverage = report.get('material_coverage') or {}
-    identities = {row.get('entry_id') for row in ledger}
-    return bool(ledger and None not in identities and len(identities) == len(ledger)
-        and all(row.get('verdict') == 'not_applicable' for row in ledger)
-        and report.get('ledger_status') == 'complete' and not report.get('issues')
-        and not report.get('ledger_missing_entries')
-        and coverage.get('expected_complete') is True
-        and coverage.get('pending_count') == 0
-        and coverage.get('expected_count') == coverage.get('delivered_count') == len(ledger))
+    from app.services.check_result_completion import ledger_scope_closed
+    return ledger_scope_closed(report)
 
 
 def project_item(item, child, report, *, record_label=None):
+    from app.services.check_result_completion import derive, saved_trace as completion_trace
+    result = _project_item(item, child, report, record_label=record_label)
+    available = bool(result.get('report_url'))
+    result['result_completion'] = derive(report if available else None,
+        status=(child or {}).get('status') or item['status'],
+        trace=completion_trace(child or {}) if available else None,
+        reason=None if available else result.get('safe_reason') or '尚未取得可核验报告')
+    result['retry_available'] = (item['status'] in ('failed', 'pending')
+        and (child or {}).get('status') not in ('success', 'queued', 'running'))
+    return result
+
+
+def _project_item(item, child, report, *, record_label=None):
     """One deterministic projection; missing reports have unknown counts."""
     result = {key: item[key] for key in ('item_index', 'encounter_id', 'version_id', 'child_run_id')}
     result.update(execution_status=item['status'], status='not_run', record_label=record_label,
@@ -610,13 +615,15 @@ def summary(conn, run_id, *, user_id):
             # Listed, never skipped; no child report, label or identity of that record.
             hidden = project_item({**item, 'status': 'failed'}, None, None, record_label='病历不可查看')
             hidden.update(execution_status=item['status'], error_code=RECORD_UNAVAILABLE_CODE,
-                          safe_reason=RECORD_UNAVAILABLE_REASON, record_identity={})
+                          safe_reason=RECORD_UNAVAILABLE_REASON, record_identity={}, retry_available=False)
             projected.append(hidden)
             continue
         identity = record_identity(conn, item['version_id'])
         projected.append(project_item(item, child, loads_json((child or {}).get('output_object_json'), None),
                                       record_label=identity['label']))
         projected[-1]['record_identity'] = identity
+    from app.services.check_result_completion import batch_counts
+    completion_counts = batch_counts([i['result_completion'] for i in projected])
     counts = {status: sum(item['status'] == status for item in projected)
               for status in ('success', 'not_applicable', 'partial', 'not_completed', 'failed', 'not_run')}
     counts.update(total=len(projected), records_with_issues=sum(bool(i['issue_count']) for i in projected),
@@ -632,6 +639,8 @@ def summary(conn, run_id, *, user_id):
     return {'kind': 'encounter_batch_summary_v1', 'run_id': run_id, 'status': row['status'],
             'owner_user_id': row['user_id'],
             'wrapper_version_id': marker['wrapper_version_id'], 'counts': counts, 'items': projected,
+            'completion_counts': completion_counts,
+            'can_continue': row['status'] not in ('queued', 'running') and any(i.get('retry_available') for i in projected),
             'unfinished': row['status'] in ('queued', 'running') or bool(counts['not_run'])
                           or any(i.get('error_code') == CHILD_TIMEOUT_CODE for i in projected)}
 

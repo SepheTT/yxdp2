@@ -88,7 +88,7 @@ class ResultViewTests(unittest.TestCase):
             rows, shape = views.batch_rows(conn, self.parent, user_id='u1', role='reviewer')
         sheet = load_workbook(BytesIO(views.author_rows_xlsx(shape, rows))).active
         values = [[c.value for c in row] for row in sheet.iter_rows()]
-        self.assertEqual(values[0], ['对象', '点评结论', '存在问题', '说明', '出处', '人工修改'])
+        self.assertEqual(values[0], ['对象', '点评结论', '存在问题', '说明', '出处', '人工修改', '检查完成情况'])
         self.assertEqual(values[1][:3], ['处方1', '不适宜处方', '剂量：40mg 超过说明书'])
         self.assertIn('指导原则.pdf第3页', values[1][4])
         self.assertEqual(values[1][5], '存在问题')

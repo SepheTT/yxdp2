@@ -60,7 +60,7 @@ class RecordFindingTests(unittest.TestCase):
         self.assertFalse(trace[2]['ok'])
         observed = reader.tool_set.observability_args('record_finding', dict(label='用药线索',
             status='supported', source_ref='record', quote='未使用阿司匹林', note='内部笔记'))
-        self.assertEqual(observed, dict(label='用药线索', status='supported', source_ref='record'))
+        self.assertEqual(observed, dict(status='supported', source_ref='record'))
         self.assertNotIn('未使用阿司匹林', encoded(trace))
         self.assertNotIn('findings', reader.tool_set.result_trace_preview('record_finding', first))
 
@@ -412,10 +412,10 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         self.assertIn('连续读取原文后未记录发现，已停止继续读取', result['output'])
         self.assertFalse(any(s.get('tool') == 'tool_call_repeat_stop' for s in result['trace']['steps']))
 
-    def test_findings_required_completion_follows_real_coverage_like_repeat_stop(self):
+    def test_findings_required_is_incomplete_even_when_material_was_delivered(self):
         result, _, _, _ = self.run_rounds([[self.read(n) for n in range(6)],
             [self.read(6)] * 3], complete_report=True)
-        self.assertEqual(result['output_object']['analysis_completion'], 'completed')
+        self.assertEqual(result['output_object']['analysis_completion'], 'partial')
         self.assertEqual(result['output_object']['material_coverage']['pending_count'], 0)
 
     def test_findings_disabled_does_not_gate_original_reads(self):
@@ -520,6 +520,21 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6])
         self.assertNotIn('[宿主边查边存提醒]', str(requests[-2][0]))
 
+    def test_four_quote_rejections_then_fifth_failure_closeout_is_not_completed(self):
+        from app.services.check_result_completion import derive
+        rejected = ('record_finding', dict(label='线索', status='supported', source_ref='record', quote='合成不存在片段'))
+        result, requests, _, state = self.run_rounds([[self.read()], *[[rejected]] * 5], complete_report=True)
+        self.assertEqual(state['closing'], 1)
+        self.assertEqual(requests[-1][1], [])
+        previews = [json.loads(s['result_preview']) for s in result['trace']['steps']
+            if s.get('tool') == 'record_finding' and s.get('result_preview')]
+        self.assertEqual(len(previews), 4)
+        self.assertTrue(all(p['error_code'] == 'finding_quote_not_literal' for p in previews))
+        self.assertTrue(previews[-1]['repeated_rejection'])
+        self.assertNotIn('合成不存在片段', str(result['trace']))
+        self.assertEqual(next(s for s in result['trace']['steps'] if s.get('tool') == 'tool_loop_finalize')['reason'], 'tool_call_repeated')
+        self.assertEqual(derive(result['output_object'], trace=result['trace'])['state'], 'incomplete')
+
     def test_third_unchanged_finalizes_without_tools_or_budget_degradation(self):
         result, requests, _, state = self.run_rounds(
             [[self.read()], *[[self.finding()]] * 4], complete_report=True)
@@ -535,6 +550,8 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         self.assertNotIn('failure', closing)
         self.assertFalse(any(s.get('tool') in ('tool_call_repeat_stop', 'tool_call_repeat_warning') for s in steps))
         self.assertEqual(result['status'], 'success')
+        # A normal closeout like explicit finish: the report is not degraded;
+        # coverage is judged from the saved denominator at display time.
         self.assertEqual(result['output_object']['analysis_completion'], 'completed')
         self.assertNotIn('coverage_incomplete', [g['code'] for g in result['output_object']['gaps']])
         for text in ('未能形成完整结果', '预算收尾', '需人工复核'):

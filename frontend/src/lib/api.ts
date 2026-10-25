@@ -207,6 +207,7 @@ export function getPublishGateReadinessFromError(error: unknown): PublishGateRea
 }
 
 export type ReviewListItem = {
+  result_completion?: import("./check-result-completion").CheckCompletionValue;
   run_id: string;
   runner_scope?: SkillScope | null;
   primary_skill_id?: string | null;
@@ -1164,6 +1165,7 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  result_completion?: import("./check-result-completion").CheckCompletionValue;
   /** The run's result in the author's confirmed shape, when the version has one. */
   result_view?: AuthorResultView | null;
   skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
@@ -2665,6 +2667,7 @@ export function listPatientRecordEncounterVersions(id: string) {
   return requestJson<{ items: PatientRecordVersion[]; total: number }>(patientRecordPath(`encounters/${recordId(id)}/versions`));
 }
 export type PatientRecordRun = {
+  result_completion?: import("./check-result-completion").CheckCompletionValue;
   record_version_status: "active" | "voided";
   run_id: string; skill_id: string; skill_version_id: string; skill_name: string;
   version_label: string; encounter_id: string; version_id: string; upload_sequence: number;
@@ -11265,7 +11268,7 @@ export type ResultFieldView = { key: string; label: string; type: 'choice' | 'te
   multi: boolean; value: string | string[]; sources: string[]; unverified: boolean; edit?: ResultEditMark | null };
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
   unverified: boolean; edit?: ResultEditMark | null };
-export type AuthorResultView = { schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
+export type AuthorResultView = { result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
   state: 'done' | 'manual_required' | 'not_checked'; state_label: string; reasons: string[]; notes: string[];
   conclusion: { label: string; options: string[]; value: string | null; display: string; edit?: ResultEditMark | null } | null;
   fields: ResultFieldView[]; sections: ResultSectionView[]; refs: Record<string, ResultSource>; revision: number;
@@ -11277,10 +11280,10 @@ export type ResultView = AuthorResultView | LegacyResultView;
 export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: string; options: string[] } | null;
   fields: { key: string; label: string; type: string; options: string[]; multi: boolean }[];
   sections: { key: string; title: string; cited: boolean }[]; show: string };
-export type BatchResultRow = { item_index: number; label: string; child_run_id: string | null;
+export type BatchResultRow = { result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };
-export type BatchResultView = { schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
+export type BatchResultView = { completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
   counts: Record<string, number>; filtered: number; offset: number; rows: BatchResultRow[];
   shape: AuthorShapeValue | null; unfinished: boolean };
 export type ResultEditRequest = { path: string; value: string | string[]; reason?: string | null;

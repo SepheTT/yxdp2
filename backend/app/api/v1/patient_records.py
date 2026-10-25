@@ -414,7 +414,7 @@ def encounter_runs(encounter_id: str, version_id: str | None = None, skill_id: s
     from app.services.skill_run_router_service import RUN_CONCLUSION_SQL
     columns = f'''gr.run_id,gr.status,gr.created_at,gr.ended_at,
         gr.skill_id,gr.skill_version_id,s.skill_name,sv.version_label,
-        b.encounter_id,b.version_id,v.upload_sequence,v.status AS record_version_status,gr.output_object_json,
+        b.encounter_id,b.version_id,v.upload_sequence,v.status AS record_version_status,gr.output_object_json,gr.options_json,gr.skill_version_snapshot_json,
         ({RUN_CONCLUSION_SQL}) AS conclusion'''
     if latest:
         # Newest run per skill, paged by skill; the rest stays behind "历史 N 次".
@@ -433,6 +433,10 @@ def encounter_runs(encounter_id: str, version_id: str | None = None, skill_id: s
             tuple([*params, limit, offset]))
     for row in rows:
         report = json.loads(row.pop('output_object_json') or '{}')
+        from app.services.check_result_completion import for_saved_run, list_summary
+        c = for_saved_run(dict(row, output_object=report))
+        row.pop('options_json', None)
+        row.pop('skill_version_snapshot_json', None)
         if not isinstance(report, dict):
             report = {}
         for key in ('record_evidence_status', 'basis_status'):
@@ -441,6 +445,8 @@ def encounter_runs(encounter_id: str, version_id: str | None = None, skill_id: s
         row['issue_count'] = issue_count(report) if report else None
         row['clinical_review_status'] = report.get('clinical_review_status')
         row['report_status'] = 'partial' if report.get('record_evidence_status') == 'partial' else row['status']
+        if c:
+            row['result_completion'] = list_summary(c)
     return ok({'items': rows, 'total': total})
 
 

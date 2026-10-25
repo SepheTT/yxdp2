@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { getResultView, getResultViewItems, type AuthorResultView, type BatchResultRow, type BatchResultView } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import {CheckCompletion} from "@/components/skill-run/CheckCompletion";
 import { AuthorResult } from "./AuthorResult";
 
 const PAGE = 50;
@@ -62,11 +63,12 @@ export function BatchResultTable({ runId, legacyDetail, refreshKey }: {
   const shape = data.shape;
   const columns = shape ? (shape.kind === "row" ? shape.fields.map(f => ({ key: f.key, label: f.label })) : shape.sections.map(s => ({ key: s.key, label: s.title })))
     : [{ key: "summary", label: "问题摘要" }];
-  const done = data.total - (data.counts["运行中"] || 0);
+  const done = data.completion_counts?.completed ?? data.total - (data.counts["运行中"] || 0);
   const pick = (value: string | null) => { setDisplay(value); setOffset(0); };
   return <section className="space-y-3" data-testid="batch-result-table">
+    {data.completion_counts && <p role="status">{data.completion_counts.label}</p>}
     <div className="space-y-1">
-      <div className="flex justify-between text-sm"><span>已完成 {done} / {data.total}{data.unfinished ? " · 已出的结果先显示" : ""}</span>
+      <div className="flex justify-between text-sm"><span>{data.completion_counts ? "已完成" : "已保存"} {done} / {data.total}{data.unfinished ? " · 已出的结果先显示" : ""}</span>
         {data.unfinished ? <span className="text-muted-foreground">可以离开，回来在运行记录里查看</span> : null}</div>
       <div className="h-2 overflow-hidden rounded-full bg-secondary"><div className="h-2 bg-primary" style={{ width: `${data.total ? Math.round(done * 100 / data.total) : 0}%` }} /></div>
     </div>
@@ -102,7 +104,7 @@ export function BatchResultTable({ runId, legacyDetail, refreshKey }: {
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
         <SheetHeader><SheetTitle>{open?.label} 的完整结果</SheetTitle>
           <SheetDescription>{open?.display}</SheetDescription></SheetHeader>
-        <div className="px-4 pb-6">{open ? (open.view && open.child_run_id ? <ChildAuthorResult runId={open.child_run_id} /> : legacyDetail(open)) : null}</div>
+        <div className="px-4 pb-6">{open?.result_completion && <CheckCompletion value={open.result_completion} />}{open ? (open.view && open.child_run_id ? <ChildAuthorResult runId={open.child_run_id} /> : legacyDetail(open)) : null}</div>
       </SheetContent>
     </Sheet>
   </section>;

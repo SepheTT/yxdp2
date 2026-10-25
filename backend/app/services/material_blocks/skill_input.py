@@ -778,12 +778,15 @@ class RecordSkillInput:
                     Draft202012Validator(schema).validate(args)
                 except ValidationError:
                     if tool_name != 'record_finding': raise
-                    result = dict(ok=False, tool=tool_name, error='发现参数不正确：label须为1–60字，status须为规定枚举；quote最多120字，note最多120字，请修正后重试。')
+                    result = dict(ok=False, tool=tool_name, error_code='finding_arguments_invalid',
+                        diagnostic='发现参数格式不正确；请按工具参数要求修正。',
+                        error='发现参数不正确：label须为1–60字，status须为规定枚举；quote最多120字，note最多120字，请修正后重试。')
                 else:
                     result = execute(args)
                 if tool_name == 'record_finding':
                     self.steps.append(dict(step='record_finding', ok=result['ok'],
-                        **{k:args.get(k) for k in ('label','status','source_ref')}))
+                        **{k:result[k] for k in ('error_code','source_error_code','diagnostic') if k in result},
+                        **{k:args.get(k) for k in ('status','source_ref')}))
                 return ToolDispatchResult(result)
             self.tool_set.schemas.append(dict(type='function', function=dict(name=name, description=description, parameters=schema)))
             self.tool_set.executors[name] = dispatch
@@ -804,32 +807,54 @@ class RecordSkillInput:
                 for i in args.get('inputs') or [] if isinstance(i, dict)])
         if self.findings_enabled:
             self.tool_set.redact_args_table['record_finding'] = lambda args: {
-                k:args[k] for k in ('label','status','source_ref') if k in args}
+                k:args[k] for k in ('status','source_ref') if k in args}
+            self.tool_set.redact_result_table['record_finding'] = lambda result: {
+                k:result[k] for k in ('ok','error_code','source_error_code','diagnostic','repeated_rejection') if k in result}
 
     def record_finding(self, args):
         from app.services.patient_record_result_contract import _record_ref
-        def rejected(error):
-            return dict(ok=False, tool='record_finding', error=error + '，请修正后重试。')
+        def rejected(code, diagnostic, hint):
+            # Hash only for run-local repeat detection; neither literal arguments
+            # nor the digest are persisted in observability.
+            key = hashlib.sha256(encoded(args).encode()).hexdigest()
+            failures = getattr(self, '_finding_rejections', {})
+            failures[key] = failures.get(key, 0) + 1
+            self._finding_rejections = failures
+            repeated = failures[key] > 1
+            if repeated:
+                hint += ' 同一参数已再次被拒绝，请换做法：重新读取该页；仍不能核验时在最终报告附注中记为需人工，不要反复提交或改写原文。'
+            return dict(ok=False, tool='record_finding', error_code=code,
+                diagnostic=diagnostic, repeated_rejection=repeated,
+                error=diagnostic + '；' + hint + '。请修正后重试。')
         label, status = args['label'].strip(), args['status']
         ref, quote = args.get('source_ref'), args.get('quote')
         if not label:
-            return rejected('label不能为空白')
+            return rejected('finding_label_empty', '检查项名称不能为空白', '请填写要核对的条件名称')
         if status in ('supported','contradicted') and (not ref or not quote):
-            return rejected('supported/contradicted必须同时提供source_ref和quote')
+            return rejected('finding_source_quote_required', 'supported/contradicted必须同时提供source_ref和quote', '请先读取原页，再引用连续短片段')
         if quote and not ref:
-            return rejected('quote必须同时提供source_ref')
+            return rejected('finding_source_required', 'quote必须同时提供source_ref', '请使用读取回执中的source_ref')
         if status == 'not_found' and not looked_for(label, self.searched):
             hint = '”“'.join(label_terms(label)[:3]) or label
-            return rejected(f'not_found表示按这条要找的内容查过仍未见：请先用patient_record_search按“{hint}”等关键词查一次再记')
+            return rejected('finding_not_searched', 'not_found未完成相关关键词查找',
+                f'请先用patient_record_search按“{hint}”等关键词查找，再记not_found')
         page_no = None
         if ref:
             if not self.delivery.ranges.get(ref):
-                return rejected('source_ref未在本次运行实际交付')
+                return rejected('finding_source_not_delivered', 'source_ref未在本次运行实际交付',
+                    '请重新读取该页，使用实际读取回执中的source_ref及原文')
             # Resolve the server-registered original, never the message history
             # or the model's note. Check the quote's exact absolute interval.
-            source, _ = _record_ref(self.conn, self.run_id, dict(source_ref=ref))
+            source, source_error = _record_ref(self.conn, self.run_id, dict(source_ref=ref))
             if source is None:
-                return rejected('source_ref无法核验为本次病历原文')
+                reasons = dict(ref_not_delivered='没有本次读取回执', locator_or_quality_missing='来源定位或识别质量信息缺失',
+                    candidate_not_citable='该来源不符合可引用条件', frozen_identity_mismatch='来源与冻结病历版本不符',
+                    frozen_document_mismatch='来源与冻结文档不符', snapshot_locator_changed='来源定位已变化',
+                    receipt_shape_invalid='读取回执格式不完整', PATIENT_RECORD_SOURCE_INVALID='来源不属于本次可读病历')
+                result = rejected('finding_source_unverifiable', 'source_ref无法核验为本次病历原文：' + reasons.get(source_error, '来源或权限校验未通过'),
+                    '请重新读取该页，使用本次读取回执的source_ref；仍被拒绝时在报告附注中记为需人工')
+                result['source_error_code'] = source_error if source_error in reasons else 'source_validation_failed'
+                return result
             page_no = source.get('page_no')
             if quote:
                 text, offset = source['excerpt'], source['start']
@@ -837,7 +862,13 @@ class RecordSkillInput:
                 while position >= 0 and not self.delivery.allows(ref, offset + position, offset + position + len(quote)):
                     position = text.find(quote, position + 1)
                 if position < 0:
-                    return rejected('quote不是该source_ref已交付原文中的逐字片段')
+                    intervals = self.delivery.ranges.get(ref) or []
+                    ranges = '、'.join(f'[{start},{end})' for start,end in intervals)
+                    where = (f'第{page_no}页；' if type(page_no) is int else '') + f'已交付字符区间：{ranges}'
+                    literal = text.find(quote) >= 0
+                    return rejected('finding_quote_not_delivered' if literal else 'finding_quote_not_literal',
+                        'quote逐字片段在原文中存在但跨出已交付区间' if literal else 'quote不是该source_ref原文中的逐字片段',
+                        where + '。请缩短为已交付区间内连续的一小段；保留原文空白与标点，不拼接跨段或不同source_ref的文字；同页续读也可能返回新的source_ref，请使用对应回执；或重新读取该页/续读未交付部分')
         previous = self.findings.get(label)
         unchanged = previous is not None and all(previous.get(key) == args.get(key)
             for key in ('status', 'source_ref', 'quote', 'note'))
@@ -1227,14 +1258,11 @@ class RecordSkillInput:
             check_status=rows.get(o.get('entry_id'), {}).get('verdict', 'not_checked'))
             for o in self.preparation.enumerated_objects.values()]
         expected_complete = self.delivery.expected_complete and all(self.preparation.enumeration_complete.values())
-        # Repeat/unsaved-finding guards close with the evidence already delivered;
-        # completion follows actual item and delivery coverage below. Budget
-        # stops still count as interrupted work.
-        cut_short = bounded and stop_reason not in ('tool_call_repeated', 'findings_required')
-        # A question-scoped run (no per-item ledger) owes a conclusion for each
-        # check it recorded, not a reading of every prepared object; unread
-        # objects are counted in the report instead. Without findings the
-        # delivery rule still applies.
+        # All protective closeouts are interruptions, never proof of coverage.
+        cut_short = bounded
+        # Question-scoped work need not read every prepared object. Its saved
+        # findings still cannot prove a full skill checklist: the read-only
+        # presentation labels that denominator unknown.
         scoped = self.findings_enabled and bool(self.findings)
         incomplete = failed or cut_short or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or (
             not scoped and any(c['delivery_status'] != 'delivered' for c in coverage))

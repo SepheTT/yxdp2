@@ -1,0 +1,249 @@
+[
+  {
+    "name": "manual",
+    "report": {
+      "schema_version": "check_items/v1",
+      "items": [
+        {
+          "object_id": "o",
+          "check_id": "0",
+          "object_name": "合成对象",
+          "check_label": "检查0",
+          "conclusion_code": "manual_required",
+          "conclusion": "合成结论",
+          "reason": "合成原因",
+          "recommendation": "人工核对",
+          "gap_reasons": [
+            "依据不足"
+          ],
+          "basis": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_found"
+          },
+          "evidence_floor_verdict": "需人工",
+          "clinical_review_status": "pending_pharmacist_review"
+        },
+        {
+          "object_id": "o",
+          "check_id": "1",
+          "object_name": "合成对象",
+          "check_label": "检查1",
+          "conclusion_code": "manual_required",
+          "conclusion": "合成结论",
+          "reason": "合成原因",
+          "recommendation": "人工核对",
+          "gap_reasons": [
+            "依据不足"
+          ],
+          "basis": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_found"
+          },
+          "evidence_floor_verdict": "需人工",
+          "clinical_review_status": "pending_pharmacist_review"
+        }
+      ],
+      "clinical_review_status": "pending_pharmacist_review",
+      "completion": {
+        "expected_pairs": 2,
+        "addressed_pairs": 2,
+        "resolved_pairs": 0,
+        "model_submitted_pairs": 2,
+        "host_missing_pairs": 0,
+        "stop_reason": null,
+        "status": "not_completed",
+        "counts": {}
+      }
+    },
+    "status": "success",
+    "completion": {
+      "state": "complete",
+      "label": "已完成，需人工 2 项",
+      "coverage_known": true,
+      "expected": 2,
+      "checked": 0,
+      "manual_count": 2,
+      "issue_count": 0,
+      "pending": [],
+      "manual": [
+        {
+          "label": "合成对象 · 检查0",
+          "reason": "依据不足",
+          "next_step": "人工核对"
+        },
+        {
+          "label": "合成对象 · 检查1",
+          "reason": "依据不足",
+          "next_step": "人工核对"
+        }
+      ],
+      "stop_reasons": [],
+      "can_claim_clear": false
+    }
+  },
+  {
+    "name": "incomplete",
+    "report": {
+      "schema_version": "check_items/v1",
+      "items": [
+        {
+          "object_id": "o",
+          "check_id": "0",
+          "object_name": "合成对象",
+          "check_label": "检查0",
+          "conclusion_code": "issue",
+          "conclusion": "合成结论",
+          "reason": "合成原因",
+          "recommendation": "人工核对",
+          "gap_reasons": [],
+          "basis": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_found"
+          },
+          "evidence_floor_verdict": "需人工",
+          "clinical_review_status": "pending_pharmacist_review"
+        },
+        {
+          "object_id": "o",
+          "check_id": "1",
+          "object_name": "合成对象",
+          "check_label": "检查1",
+          "conclusion_code": "not_checked",
+          "conclusion": "合成结论",
+          "reason": "合成原因",
+          "recommendation": "人工核对",
+          "gap_reasons": [],
+          "basis": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_found"
+          },
+          "evidence_floor_verdict": "需人工",
+          "clinical_review_status": "pending_pharmacist_review"
+        }
+      ],
+      "clinical_review_status": "pending_pharmacist_review",
+      "completion": {
+        "expected_pairs": 2,
+        "addressed_pairs": 2,
+        "resolved_pairs": 0,
+        "model_submitted_pairs": 2,
+        "host_missing_pairs": 0,
+        "stop_reason": null,
+        "status": "not_completed",
+        "counts": {}
+      }
+    },
+    "status": "success",
+    "completion": {
+      "state": "incomplete",
+      "label": "未完成",
+      "coverage_known": true,
+      "expected": 2,
+      "checked": 1,
+      "manual_count": 0,
+      "issue_count": 1,
+      "pending": [
+        {
+          "label": "合成对象 · 检查1",
+          "reason": "合成原因",
+          "next_step": "重试"
+        }
+      ],
+      "manual": [],
+      "stop_reasons": [],
+      "can_claim_clear": false
+    }
+  },
+  {
+    "name": "complete",
+    "report": {
+      "schema_version": "check_items/v1",
+      "items": [
+        {
+          "object_id": "o",
+          "check_id": "0",
+          "object_name": "合成对象",
+          "check_label": "检查0",
+          "conclusion_code": "no_concern",
+          "conclusion": "合成结论",
+          "reason": "合成原因",
+          "recommendation": "人工核对",
+          "gap_reasons": [],
+          "basis": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_found"
+          },
+          "evidence_floor_verdict": "需人工",
+          "clinical_review_status": "pending_pharmacist_review"
+        }
+      ],
+      "clinical_review_status": "pending_pharmacist_review",
+      "completion": {
+        "expected_pairs": 1,
+        "addressed_pairs": 1,
+        "resolved_pairs": 0,
+        "model_submitted_pairs": 1,
+        "host_missing_pairs": 0,
+        "stop_reason": null,
+        "status": "not_completed",
+        "counts": {}
+      }
+    },
+    "status": "success",
+    "completion": {
+      "state": "complete",
+      "label": "已完成",
+      "coverage_known": true,
+      "expected": 1,
+      "checked": 1,
+      "manual_count": 0,
+      "issue_count": 0,
+      "pending": [],
+      "manual": [],
+      "stop_reasons": [],
+      "can_claim_clear": true
+    }
+  },
+  {
+    "name": "unknown",
+    "report": {
+      "encounter_ref": {
+        "encounter_id": "synthetic",
+        "version_id": "synthetic"
+      },
+      "facts": [],
+      "issues": [],
+      "gaps": [],
+      "ledger_status": "not_applicable",
+      "analysis_completion": "completed",
+      "record_evidence_status": "verified",
+      "basis_status": "verified",
+      "clinical_review_status": "pending_pharmacist_review"
+    },
+    "status": "success",
+    "completion": {
+      "state": "coverage_unknown",
+      "label": "结果已生成，覆盖范围待核对",
+      "coverage_known": false,
+      "expected": null,
+      "checked": 0,
+      "manual_count": 0,
+      "issue_count": 0,
+      "pending": [
+        {
+          "label": "检查范围",
+          "reason": "没有可逐项对照的检查清单，平台无法确认是否全部查完",
+          "next_step": "人工核对"
+        }
+      ],
+      "manual": [],
+      "stop_reasons": [],
+      "can_claim_clear": false
+    }
+  }
+]

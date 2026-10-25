@@ -213,7 +213,8 @@ class RuntimeLimitsTests(unittest.TestCase):
                 self.assertTrue(all(i['completion_state']=='not_checked' for i in report['items'][1:]))
                 self.assertIn('已给出结论 1/6 项',completion_summary(report))
                 book=load_workbook(BytesIO(check_items_workbook_bytes(report)))
-                self.assertIn('已给出结论 1/6 项',book.worksheets[0]['A1'].value)
+                self.assertIn('未完成',book.worksheets[0]['A1'].value)
+                self.assertIn('已给出结论 1/6 项',str(list(book.worksheets[0].values)))
             finally: fixture.doCleanups()
 
     def test_pi_whole_workflow_uses_the_same_graph_budget_and_existing_grant(self):

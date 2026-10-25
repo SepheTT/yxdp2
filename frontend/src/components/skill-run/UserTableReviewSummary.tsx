@@ -14,7 +14,7 @@ import { CheckRunnerSummary, type CheckRunnerSummaryValue } from './CheckRunnerS
 type Basis = { kind: 'record'; row: number; column_name: string; value: string; quote: string } | { kind?: 'kb'; source_ref: string; document_name: string; page_no: number; quote: string };
 type Finding = { verdict: string; reason: string; basis?: Basis[]; [key: string]: unknown };
 type Item = { verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
-type Summary = { owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[] };
+type Summary = { completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts; owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[] };
 // Mirrors the backend: an unfinished object (failed or still queued) may run again until its third attempt.
 const MAX_OBJECT_ATTEMPTS = 3;
 function rerunnable(item: Item) {
@@ -106,6 +106,7 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
     {stopPhase === 'waiting' ? <p role="status">已请求停止，正在等待审核结束；结果会自动刷新。</p> : null}
     {active && <p className="text-sm" role="status">自动刷新中 · {updatedAt ? `上次更新 ${updatedAt.toLocaleTimeString('zh-CN',{hour12:false})}` : '正在读取首个结果'}</p>}
     {summary?.check_runner_summary && <CheckRunnerSummary summary={summary.check_runner_summary}/>}
+    {summary?.completion_counts && <p role="status">{summary.completion_counts.label}</p>}
     {summary && !active && summary.completion ? <p role="status" className="text-sm">{summary.completion.notice}</p> : null}
     {/* The table reads its rows at once, alongside the summary; later summary refreshes reload it. */}
     <BatchResultTable runId={runId} refreshKey={refreshes > 1 ? refreshes : 0}

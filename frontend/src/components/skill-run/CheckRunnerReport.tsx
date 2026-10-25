@@ -1,4 +1,6 @@
 "use client";
+import {CheckCompletion} from "./CheckCompletion";
+import type {CheckCompletionValue} from "@/lib/check-result-completion";
 import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
 
 import {useState} from 'react';
@@ -21,6 +23,7 @@ type Cell = {check_id: string; target_id: string; target_label: string; code: st
   explanation: string; gap?: string | null; gap_label?: string; unit_ids: string[]; basis_ids: string[]; pair_ids: string[]};
 export type BasisGap = {module_label: string; unit_id: string; reason_code: string; reason_label: string};
 export type CheckRunnerReportValue = {
+  result_completion?: CheckCompletionValue;
   schema_version: 'check_runner/v1'; kind: 'object';
   result_scope?: 'issues' | 'all';
   display?: ResultDisplay;
@@ -47,7 +50,7 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
   const checks=Object.fromEntries(report.checks.map(c=>[c.check_id,c.label]));
   const units=Object.fromEntries(report.units.map(u=>[u.unit_id,u]));
   const {shown: cells, counts} = resultVisibility(report.cells, report.display);
-  const notice = report.completion.technical_incomplete && !counts.not_checked ? "" : resultVisibilityNotice(counts, report.cells.length);
+  const notice = !report.result_completion?.can_claim_clear && !counts.issue && !counts.manual_required && !counts.not_checked ? "" : resultVisibilityNotice(counts, report.cells.length);
   function gaps(cell: Cell) {
     return (report.basis_gap_details || []).filter(g=>g.unit_id===cell.target_id || cell.unit_ids.includes(g.unit_id)
       || !units[cell.target_id]);
@@ -71,6 +74,7 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
     </details>;
   }
   return <div className="space-y-4" data-testid="check-runner-report">
+    <CheckCompletion value={report.result_completion} />
     {notice && <p role="status">{notice}</p>}
     <p>未见问题 {counts.no_concern || 0} 项 · 不适用/范围外 {(counts.not_applicable || 0) + (counts.out_of_scope || 0)} 项</p>
     {report.completion.technical_incomplete && <p role="status">部分检查未完成，请核对核查清单。</p>}
