@@ -752,7 +752,7 @@ class RecordSkillInput:
                   inputs=dict(type='array', minItems=1, maxItems=2, items=dict(type='object', additionalProperties=False,
                       properties=dict(source_ref=dict(type='string'), subrange=dict(type='object', additionalProperties=False,
                           properties=dict(start=dict(type='integer'), end=dict(type='integer')), required=['start','end']),
-                          value=dict(type=['string','number'], description='原文字面值，不改写格式、不补时刻；日期写 YYYY-MM-DD 或 YYYY-MM-DD HH:MM。'),
+                          value=dict(type=['string','number'], description='照原文字面写，不补年份、不补时刻、不改写格式。'),
                           unit=dict(type='string', description='数值写原文单位；原文给药频次表示的每日次数写 次/日；hours_between/days_between 的日期或时刻固定写 datetime。')),
                       required=['source_ref','subrange','value','unit'])),
                   output_unit=dict(type='string')), ['operation','inputs','output_unit'], self.calculate),
@@ -792,9 +792,16 @@ class RecordSkillInput:
             self.tool_set.redact_args_table[name] = lambda args: dict(parameter_names=sorted(args))
             # Reason codes and operation shape only; literal values stay out of the trace.
             self.tool_set.redact_result_table[name] = lambda result: {k:result[k] for k in ('ok','reason_codes','status','missing') if k in result}
+        from app.services.material_blocks.compute import time_value_format
         self.tool_set.redact_args_table['calculate_record_values'] = lambda args: dict(parameter_names=sorted(args),
             operation=args.get('operation'), output_unit=args.get('output_unit'),
-            input_units=[i.get('unit') for i in args.get('inputs') or [] if isinstance(i, dict)])
+            input_units=[i.get('unit') for i in args.get('inputs') or [] if isinstance(i, dict)],
+            input_formats=[dict(source_ref=i.get('source_ref'),
+                subrange={k:v for k,v in (i.get('subrange') or {}).items()
+                          if k in ('start', 'end') and type(v) is int}
+                    if isinstance(i.get('subrange'), dict) else None,
+                value_format=time_value_format(i.get('value')))
+                for i in args.get('inputs') or [] if isinstance(i, dict)])
         if self.findings_enabled:
             self.tool_set.redact_args_table['record_finding'] = lambda args: {
                 k:args[k] for k in ('label','status','source_ref') if k in args}
@@ -913,6 +920,9 @@ class RecordSkillInput:
                 'input_value_or_unit_not_in_original': '输入数值或单位未在所指原文范围内出现，请核对原文并修正数值、单位或范围；不得猜测补值。',
                 'unit_mismatch': '输入单位、输出单位或输入数量不符合本运算要求，请按工具声明核对并修正；不能换算时改用其它依据。',
                 'date_precision_requires_days': '原文只有日期没有时刻，无法按小时计算，请改用 days_between（输出单位 天）计算日期差，不要补成零点时刻。',
+                '起止一个有年份一个没有，需人工核对': '起止一个有年份一个没有，需人工核对；不得从别处借年份或删除原文年份。',
+                '原文无年份，可能跨年，需人工核对年份': '原文无年份，可能跨年，需人工核对年份；不得猜测补年份。',
+                '原文无年份，区间跨 2 月底，需人工核对年份': '原文无年份，区间跨 2 月底，需人工核对年份；不得假定是否闰年。',
                 'input_count': '本运算需要两个输入，请从已交付原文补齐第二个输入；原文没有时无法计算。',
                 'non_finite': '计算结果不是有限数值，请核对输入数值及数量级，无法获得有效数值时停止本项计算。',
             }
