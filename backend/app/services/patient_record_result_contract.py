@@ -1069,8 +1069,13 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                         # ordinary facts' wrong refs are checked as written.
                         if key not in fact or (key == 'record_refs' and fact[key] == []):
                             fact[key] = deepcopy(delivered[key])
-        ids, invalid_facts = [], set()
+        ids, invalid_facts, sourceless_facts = [], set(), set()
         for index, fact in enumerate(draft['facts']):
+            # Missing and empty refs both mean no source was claimed. Actually
+            # delivered facts/calculations still use their existing gates.
+            if (getattr(model_delivery, 'skill_defined_scope', False) and isinstance(fact, dict)
+                    and 'record_refs' not in fact):
+                fact = {**fact, 'record_refs': []}
             if (isinstance(fact, dict) and isinstance(fact.get('fact_id'), str)
                     and getattr(model_delivery, 'computations', {}).get(fact['fact_id'])):
                 # A host-issued calculation ID names immutable inputs and text.
@@ -1104,6 +1109,14 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                     detail=f'第 {index+1} 条事实格式不合格，已移除，需人工复核'))
                 continue
             ids.append(fact['fact_id'])
+            if (not fact['record_refs']
+                    and fact['fact_id'] not in getattr(model_delivery, 'facts', {})
+                    and fact['fact_id'] not in getattr(model_delivery, 'computations', {})):
+                sourceless_facts.add(fact['fact_id'])
+            # Keep omitted refs normalized locally without changing the draft.
+            if 'record_refs' not in draft['facts'][index]:
+                draft = {**draft, 'facts': list(draft['facts'])}
+                draft['facts'][index] = fact
         for index, fact in enumerate(draft['facts']):
             if index in invalid_facts:
                 continue
@@ -1182,6 +1195,17 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                             reason=_evidence_reason(reason)))
                 else: refs.append(ref)
             basis_ids = [c.get('source_ref') for c in claims if isinstance(c, dict)]
+            missing_facts = set(issue['fact_ids']) - verified
+            stripped_facts = (missing_facts if getattr(model_delivery, 'skill_defined_scope', False)
+                and set(issue['fact_ids']) & verified and missing_facts <= sourceless_facts
+                and all(_issue_text(issue[k], issue['fact_ids'], basis_ids) for k in ISSUE_FIELDS) else set())
+            if stripped_facts:
+                issue = deepcopy(issue)
+                issue['fact_ids'] = [fid for fid in issue['fact_ids'] if fid not in stripped_facts]
+                for field in ISSUE_FIELDS:
+                    if isinstance(issue[field], str):
+                        issue[field] = TOKEN.sub(lambda m: '【未核实，需人工】'
+                            if m[1] == 'fact' and m[2] in stripped_facts else m[0], issue[field])
             if not issue['fact_ids'] or not set(issue['fact_ids']) <= verified:
                 reasons.append('issue_fact_not_verified')
             if not all(_issue_text(issue[k], issue['fact_ids'], basis_ids) for k in ISSUE_FIELDS):
@@ -1194,6 +1218,11 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                         + '；原问题：' + str(issue['problem'])))
                 continue
             issue = deepcopy(issue)
+            if stripped_facts:
+                audit['warnings'].append('issue_kept_without_sourceless_fact')
+                report['gaps'].append(dict(code='coverage_incomplete', fact_ids=list(issue['fact_ids']),
+                    detail=f'问题 I{index+1} 已剔除无原文来源的事实 ' + '、'.join(sorted(stripped_facts))
+                        + '，保留已核实事实支持的问题，需人工核对；未见记载不作为已核实事实。'))
             if basis_rejections:
                 good_ids = {ref['source_ref'] for ref in refs}
                 for field in ISSUE_FIELDS:
@@ -1211,11 +1240,13 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                           else getattr(model_delivery, 'computed_texts', ())))
             # Preserve unmatched prose for pharmacist review; only structure blocks.
             report['issues'].append({**issue, 'issue_id': f'I{index+1}', **({k: '' for k in ISSUE_FIELDS} if reasons else {}),
-                'basis_refs': refs, 'record_evidence_status': 'blocked' if reasons else 'partial' if unmatched or basis_rejections else 'verified',
+                'basis_refs': refs, 'record_evidence_status': 'blocked' if reasons else 'partial' if unmatched or basis_rejections or stripped_facts else 'verified',
                 'prose_check': 'blocked' if reasons else 'unreferenced_mentions' if unmatched else 'matched',
                 'prose_mentions': mentions, 'unreferenced_mentions': unmatched,
                 'basis_status': 'not_found' if not claims else ('source_verified' if len(refs) == len(claims) else 'unverified'),
                 'clinical_review_status': CLINICAL_STATUS,
+                **(dict(evidence_floor_verdict='需人工',
+                        evidence_floor_reasons=['已剔除无原文来源的事实，未见记载需人工核对']) if stripped_facts else {}),
                 **(dict(basis_rejections=basis_rejections, basis_review_reason='依据未核实，需人工',
                         evidence_floor_verdict='需人工') if basis_rejections else {})})
         _validate_notes(draft, report, audit)
