@@ -50,7 +50,6 @@ export function BatchCheckSummary({ runId }: { runId: string }) {
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取批次…</p> : null}
     {summary ? <>
-      {summary.completion_counts && <p role="status">{summary.completion_counts.label}</p>}
       <p className="text-sm text-muted-foreground">{summary.unfinished ? '批次尚未完成，已保存的结果先显示。' : '报告已保存。'}继续检查只处理失败或未运行的病历，已保存的报告不会重跑。临床结论待药师审核。</p>
       {summary.can_continue === false && (summary.completion_counts?.incomplete || summary.completion_counts?.coverage_unknown) ? <p>已保存的未完成或覆盖待核对报告不会自动补跑。请查看各份原因，补资料、人工核对，或从技能运行页重新发起检查。</p> : null}
       <BatchResultTable runId={runId} refreshKey={summary}

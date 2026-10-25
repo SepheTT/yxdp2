@@ -106,7 +106,6 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
     {stopPhase === 'waiting' ? <p role="status">已请求停止，正在等待审核结束；结果会自动刷新。</p> : null}
     {active && <p className="text-sm" role="status">自动刷新中 · {updatedAt ? `上次更新 ${updatedAt.toLocaleTimeString('zh-CN',{hour12:false})}` : '正在读取首个结果'}</p>}
     {summary?.check_runner_summary && <CheckRunnerSummary summary={summary.check_runner_summary}/>}
-    {summary?.completion_counts && <p role="status">{summary.completion_counts.label}</p>}
     {summary && !active && summary.completion ? <p role="status" className="text-sm">{summary.completion.notice}</p> : null}
     {/* The table reads its rows at once, alongside the summary; later summary refreshes reload it. */}
     <BatchResultTable runId={runId} refreshKey={refreshes > 1 ? refreshes : 0}
