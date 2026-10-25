@@ -76,7 +76,7 @@ class BatchSummaryContracts(unittest.TestCase):
         self.assertEqual((result['not_checked_count'], result['issue_count'], result['not_applicable_count']), (0, 0, 21))
         excel = load_workbook(BytesIO(workbook_bytes(dict(items=[result], counts=dict(not_applicable=1,
             not_completed=0), status='success', unfinished=False))))
-        self.assertEqual(excel['逐份汇总']['E2'].value, result['result_completion']['label'])
+        self.assertEqual(excel['逐份汇总']['E2'].value, '无相关用药/不适用（检查已完成）')
         self.assertEqual(result['result_completion']['state'], 'complete')
         self.assertEqual(excel['总体计数']['B2'].value, 1)
         for mutate in (
@@ -142,7 +142,7 @@ class BatchSummaryContracts(unittest.TestCase):
         rows = [project_item(item(), {'run_id': 'c', 'status': 'success'}, report(), record_label=' =1+1'),
                 project_item({**item('pending'), 'item_index': 1}, None, None)]
         book = load_workbook(BytesIO(workbook_bytes({'items': rows, 'counts': {'total': 2, 'not_run': 1}, 'status': 'running', 'unfinished': True})))
-        self.assertEqual(book.sheetnames, ['检查完成情况', '逐份汇总', '总体计数', '未完成范围', '工具与引用'])
+        self.assertEqual(book.sheetnames, ['逐份汇总', '总体计数', '未完成范围', '工具与引用', '检查完成情况'])
         sheet = book['逐份汇总']
         self.assertEqual(sheet.max_row, 3)
         self.assertEqual(sheet['B2'].value, "' =1+1")

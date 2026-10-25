@@ -109,7 +109,7 @@ class SummaryExportTests(unittest.TestCase):
         p = dict(kind='user_table_review/v1', items=[item(0, value=value), item(1, 'pending')])
         book = load_workbook(BytesIO(workbook_bytes(p)))
         module_label = REGISTRY['drug_interaction_db'].label
-        self.assertEqual(book.sheetnames, ['检查完成情况', '检查结果', '核查清单', module_label])
+        self.assertEqual(book.sheetnames, ['检查结果', '核查清单', module_label, '检查完成情况'])
         self.assertEqual(book['检查结果'].max_row, 3)
         self.assertEqual(book['核查清单'].max_row, 2)
         self.assertEqual(book[module_label].max_row, 2)
@@ -126,7 +126,7 @@ class SummaryExportTests(unittest.TestCase):
     def test_legacy_export_dispatch_is_unchanged(self):
         from app.services import user_table_review_export_service as exports
         book = load_workbook(BytesIO(exports.render_workbook(dict(items=[], counts={}, status='success'))))
-        self.assertEqual(book.sheetnames, ['检查完成情况', '点评结果', '逐对象汇总', '技术明细'])
+        self.assertEqual(book.sheetnames, ['点评结果', '逐对象汇总', '检查完成情况', '技术明细'])
 
     def test_source_coordinates_and_hash_must_match_before_showing_rows(self):
         value = sample()

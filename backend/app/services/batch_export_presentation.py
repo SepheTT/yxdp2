@@ -8,7 +8,7 @@ from openpyxl.styles import Alignment, Font
 def append_check_completion(book, projection):
     """The same derived contract as the page, with actionable per-item gaps."""
     from app.services.check_result_completion import derive, explanation, batch_counts
-    sheet = book.create_sheet('检查完成情况', 0)
+    sheet = book.create_sheet('检查完成情况')
     counts = projection.get('completion_counts')
     objects = projection.get('items') if not projection.get('schema_version') else None
     values = []

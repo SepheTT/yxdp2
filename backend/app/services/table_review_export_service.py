@@ -42,12 +42,17 @@ def structured_workbook_bytes(table):
             *([', '.join(o['item_key'] for o in row.get('origins',[])), ', '.join(o['child_run_id'] for o in row.get('origins',[]))] if table.get('sections') else [])])
     if table.get('completion'):
         completion = table['completion']
-        from app.services.check_result_completion import derive, explanation
-        derived = derive(table)
         status = book.create_sheet('整理状态')
         append_row(status, ['整理状态', '已保存行数', '最后已核对依据页', '说明'])
-        append_row(status, [derived['label'],
-            completion['row_count'], completion['last_basis_page_no'], explanation(derived)])
+        if table.get('sections'):
+            # Sectioned document results are checks with a section denominator.
+            from app.services.check_result_completion import derive, explanation
+            derived = derive(table)
+            append_row(status, [derived['label'],
+                completion['row_count'], completion['last_basis_page_no'], explanation(derived)])
+        else:
+            append_row(status, ['未完成，需人工' if completion['status'] != 'complete' else '已完成整理',
+                completion['row_count'], completion['last_basis_page_no'], completion['notice']])
     if table.get('sections'):
         segments=book.create_sheet('逐段完成')
         append_row(segments,['来源段','章节','页段','状态','行数','原因与缺口','子运行','尝试','修复原子运行','补读交付','按投影策略排除的单元','来源文档'])

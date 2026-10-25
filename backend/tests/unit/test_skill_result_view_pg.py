@@ -72,12 +72,12 @@ class ResultViewTests(unittest.TestCase):
                               value='合理', expected_revision=0, request_id=str(uuid.uuid4()))
             conn.commit()
             view = views.batch_view(conn, self.parent, user_id='u1', role='reviewer')
-            only = views.batch_view(conn, self.parent, user_id='u1', role='reviewer', display='结果已生成，覆盖范围待核对')
-        self.assertEqual(view['counts'], {'结果已生成，覆盖范围待核对': 3, '处理中': 1})
+            only = views.batch_view(conn, self.parent, user_id='u1', role='reviewer', display='合理')
+        self.assertEqual(view['counts'], {'不适宜处方': 1, '合理': 2, '运行中': 1})
         self.assertTrue(view['unfinished'])
         self.assertEqual([r['label'] for r in view['rows']], ['处方1', '处方2', '处方3', '处方4'])
         self.assertEqual(view['rows'][2]['view']['conclusion']['edit']['original'], '待人工判断')
-        self.assertEqual([r['label'] for r in only['rows']], ['处方1', '处方2', '处方3'])
+        self.assertEqual([r['label'] for r in only['rows']], ['处方2', '处方3'])
         self.assertEqual(view['shape']['conclusion']['label'], '点评结论')
 
     def test_export_uses_author_columns_and_edited_values(self):
@@ -89,11 +89,11 @@ class ResultViewTests(unittest.TestCase):
         sheet = load_workbook(BytesIO(views.author_rows_xlsx(shape, rows))).active
         values = [[c.value for c in row] for row in sheet.iter_rows()]
         self.assertEqual(values[0], ['对象', '点评结论', '存在问题', '说明', '出处', '人工修改', '检查完成情况'])
-        self.assertEqual(values[1][:3], ['处方1', '结果已生成，覆盖范围待核对', '剂量：40mg 超过说明书'])
+        self.assertEqual(values[1][:3], ['处方1', '不适宜处方', '剂量：40mg 超过说明书'])
         self.assertIn('指导原则.pdf第3页', values[1][4])
         self.assertEqual(values[1][5], '存在问题')
-        self.assertEqual(values[3][1:4], ['结果已生成，覆盖范围待核对', '缺体重', '按记录或规则需人工判断'])
-        self.assertEqual(values[4][1], '处理中')
+        self.assertEqual(values[3][1:4], ['待人工判断', '缺体重', '按记录或规则需人工判断'])
+        self.assertEqual(values[4][1], '运行中')
 
     def test_platform_state_wins_display_counts_and_export(self):
         unverified = arranged('合理', '无出处的说法', state='manual_required', reasons=['有内容的出处没有对上本次已核对的依据'])
@@ -103,8 +103,8 @@ class ResultViewTests(unittest.TestCase):
             conn.commit()
             view = views.batch_view(conn, self.parent, user_id='u1', role='reviewer')
             single = views.run_view(conn, self.children[1], user_id='u1', role='reviewer')
-        self.assertEqual(view['counts'], {'结果已生成，覆盖范围待核对': 3, '处理中': 1})
-        self.assertEqual((single['conclusion']['display'], single['conclusion']['value']), ('结果已生成，覆盖范围待核对', '合理'))
+        self.assertEqual(view['counts'], {'不适宜处方': 1, '待人工判断': 2, '运行中': 1})
+        self.assertEqual((single['conclusion']['display'], single['conclusion']['value']), ('待人工判断', '合理'))
 
     def test_a_row_never_shows_another_objects_child(self):
         # Another object's child; this object's key only mentioned in the input text; another skill version.

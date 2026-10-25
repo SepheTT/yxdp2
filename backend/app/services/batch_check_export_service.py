@@ -12,6 +12,12 @@ from app.services.batch_export_presentation import (EXCEL_CELL_LIMIT, TRUNCATED_
     finish_workbook, append_audit_scope, state_label, append_row)
 
 
+def completion_label(item):
+    # A clean completion keeps its more specific saved wording (e.g. 不适用).
+    c = item.get('result_completion')
+    return STATUS_LABELS[item['status']] if not c or (c['state'] == 'complete' and not c['manual_count']) else c['label']
+
+
 def workbook_bytes(projection):
     book = Workbook()
     from app.services.table_review_export_service import append_check_items_sheets
@@ -29,7 +35,7 @@ def workbook_bytes(projection):
             return '\n\n'.join(f"{i['issue_id']} [{state_label(i['record_evidence_status'])} / {state_label(i['basis_status'])}]\n{i.get(key) or ''}"
                                for i in item['issues'])
         values = [item['item_index'] + 1, item['record_label'], (item.get('record_identity') or {}).get('admission_date'), (item.get('record_identity') or {}).get('hospital'),
-            (item.get('result_completion') or {}).get('label') or STATUS_LABELS[item['status']], state_label(item['execution_status']), item['report_url'],
+            completion_label(item), state_label(item['execution_status']), item['report_url'],
             item['issue_count'], item['blocked_issue_count'],
             '不适用' if item['ledger_status'] == 'not_applicable' else item['not_checked_count'],
             state_label(item['ledger_status']), {True: '是', False: '范围未全确定', None: '未知'}[item['expected_complete']],

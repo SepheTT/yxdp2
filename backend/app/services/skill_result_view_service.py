@@ -22,7 +22,8 @@ def completion_view(view, report, *, status=None, trace=None, completion=None):
         return view
     c = completion or derive(report, status=status, trace=trace)
     view = {**view, 'result_completion': c}
-    if view.get('conclusion') and (c['state'] != 'complete' or c['manual_count']):
+    # The author's conclusion stays; only an unfinished check may not wear it.
+    if view.get('conclusion') and c['state'] == 'incomplete':
         view['conclusion'] = {**view['conclusion'], 'display': c['label']}
     return view
 
@@ -139,7 +140,7 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
             c = table_item_completion(dict(item, result=nested, gaps=frozen.get('gaps') or []),
                 parent_status=parent_status, fallback_report=report, trace=completion_trace(child or {}))
         row['result_completion'] = c
-        if c['state'] != 'complete' or c['manual_count']:
+        if c['state'] == 'incomplete':
             row['display'] = c['label']
         if row.get('view'):
             row['view'] = completion_view(row['view'], report,
