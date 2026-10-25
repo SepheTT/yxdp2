@@ -1,0 +1,65 @@
+[
+  {
+    "name": "当前单跑-975afb2d",
+    "http": 200,
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "run_id": "3b9902bc-5849-467e-8203-06b1561b0b0a"
+  },
+  {
+    "name": "当前单跑-4459ee6d",
+    "http": 200,
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "run_id": "4ab0715a-a2d3-405c-8670-f26f9afb63df"
+  },
+  {
+    "name": "材料计算-7e68b798",
+    "http": 200,
+    "run_id": "5675970a-5f6e-439d-89a4-5a87d19aa158",
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "purpose": "studio_eval"
+  },
+  {
+    "name": "材料计算-ddacf3e9",
+    "http": 200,
+    "run_id": "62c65664-059c-4dac-81c5-a70ca670bd5c",
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "purpose": "studio_eval"
+  },
+  {
+    "name": "正式批量-975afb2d-不存在-4459ee6d",
+    "run_id": "bfc70e88-afc9-4b69-88cc-2a3cd413d56e",
+    "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+    "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1"
+  },
+  {
+    "name": "批量子项-0",
+    "run_id": "9f306724-996b-4e63-931c-e238bac3b5ae",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a"
+  },
+  {
+    "name": "批量子项-2",
+    "run_id": "3753d8d1-a1d6-4c8b-98e9-1d3d8b4397bf",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a"
+  },
+  {
+    "name": "原版单跑-4459ee6d",
+    "http": 200,
+    "run_id": "8c351900-5291-4858-89c0-97619a988442",
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "purpose": "studio_eval"
+  },
+  {
+    "name": "长页续读-ddacf3e9",
+    "http": 200,
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "43a8eb7b-68d1-46a7-b6cf-1986d2c5829e",
+    "run_id": "ee6e44f1-eb1f-43f7-9d57-d5d6f44cf6e6"
+  }
+]

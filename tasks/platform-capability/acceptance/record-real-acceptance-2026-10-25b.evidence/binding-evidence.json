@@ -1,0 +1,76 @@
+[
+  {
+    "binding_ref": "input.encounter:authoring",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "3b9902bc-5849-467e-8203-06b1561b0b0a",
+      "5675970a-5f6e-439d-89a4-5a87d19aa158",
+      "3753d8d1-a1d6-4c8b-98e9-1d3d8b4397bf",
+      "8c351900-5291-4858-89c0-97619a988442",
+      "ee6e44f1-eb1f-43f7-9d57-d5d6f44cf6e6"
+    ],
+    "reason": "8/8 份报告与冻结绑定一致；至少 5 份完整成功。"
+  },
+  {
+    "binding_ref": "input.list<encounter>:workflow_v2",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "bfc70e88-afc9-4b69-88cc-2a3cd413d56e"
+    ],
+    "reason": "三项顺序保留；两子运行 status=success，条目计数 1 success / 1 partial / 1 failed。"
+  },
+  {
+    "binding_ref": "material.compute.medication_math:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "62c65664-059c-4dac-81c5-a70ca670bd5c"
+    ],
+    "reason": "8 项 computed 均回到已交付来源并独立复算；缺输入仍显式 missing。"
+  },
+  {
+    "binding_ref": "material.record.basics:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "8c351900-5291-4858-89c0-97619a988442"
+    ],
+    "reason": "原版首包 4/4 完整交付，报告 completed。"
+  },
+  {
+    "binding_ref": "material.record.diagnoses:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "8c351900-5291-4858-89c0-97619a988442"
+    ],
+    "reason": "原版首包 7/7 完整交付，报告 completed。"
+  },
+  {
+    "binding_ref": "material.record.medications:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "5675970a-5f6e-439d-89a4-5a87d19aa158"
+    ],
+    "reason": "两份预取台账与全部预期条目一致，缺失/多余/重复均为 0；有完整成功。"
+  },
+  {
+    "binding_ref": "template.check_one_record:v1:general_record_check",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "3b9902bc-5849-467e-8203-06b1561b0b0a",
+      "3753d8d1-a1d6-4c8b-98e9-1d3d8b4397bf",
+      "8c351900-5291-4858-89c0-97619a988442",
+      "ee6e44f1-eb1f-43f7-9d57-d5d6f44cf6e6"
+    ],
+    "reason": "精确模板 4/6 次 completed；partial 单列，不计完整成功。"
+  },
+  {
+    "binding_ref": "tool.patient_record_read_original:deep_agent",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "3b9902bc-5849-467e-8203-06b1561b0b0a",
+      "3753d8d1-a1d6-4c8b-98e9-1d3d8b4397bf",
+      "8c351900-5291-4858-89c0-97619a988442",
+      "ee6e44f1-eb1f-43f7-9d57-d5d6f44cf6e6"
+    ],
+    "reason": "至少 4 个 completed 运行真实读取成功且引用通过；另有长页续读引用。"
+  }
+]

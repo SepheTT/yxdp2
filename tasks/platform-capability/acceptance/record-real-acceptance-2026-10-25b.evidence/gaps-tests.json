@@ -1,0 +1,23 @@
+{
+  "source": "backend/tests/unit/test_patient_record_result_contract.py",
+  "source_sha256": "9299f8897c33f595d42513b5bdd25e56089afe905bfa8fcefa2a7912bb81d164",
+  "method": "现有合成单测，跳过会启动 Redis/PG 的统一 bootstrap；拒绝全部网络；合成临时文件仅在本工作区；未修改后端或测试源文件",
+  "tests": [
+    "test_missing_gaps_is_filled_by_host_but_missing_issues_still_rejected",
+    "test_missing_encounter_ref_is_filled_by_host_but_a_different_one_is_rejected",
+    "test_structural_errors_still_block",
+    "test_other_report_shapes_remain_strict_with_malformed_gaps",
+    "test_invalid_foreign_and_not_delivered",
+    "test_mixed_receipts_negative_and_annotations_preserved",
+    "GapBoundaryTests.test_missing_facts_rejected",
+    "GapBoundaryTests.test_missing_gaps_matches_explicit_empty"
+  ],
+  "tests_run": 8,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "passed": true,
+  "real_model_calls": 0,
+  "real_database_calls": 0,
+  "failed_tests": []
+}
