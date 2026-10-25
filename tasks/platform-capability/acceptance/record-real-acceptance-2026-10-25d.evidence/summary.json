@@ -1,0 +1,190 @@
+{
+  "date": "2026-10-25",
+  "run_count": 11,
+  "report_count": 8,
+  "bindings_ok": 8,
+  "report_completions": {
+    "completed": 7,
+    "partial": 1
+  },
+  "citations": {
+    "total": 39,
+    "same_record_ok": 39,
+    "verbatim_ok": 39,
+    "delivered_ok": 39,
+    "eligible_ok": 39,
+    "passed": 39,
+    "read_original_citations": 30,
+    "continuation_citations": 4
+  },
+  "basis": {
+    "total": 15,
+    "passed": 15,
+    "skill_rule_whitespace_normalized": 1,
+    "skill_rule_total": 1,
+    "skill_rule_passed": 1
+  },
+  "tools": {
+    "patient_record_medication_list": 3,
+    "search_skill_kb": 13,
+    "patient_record_read_original": 16,
+    "calculate_record_values": 8,
+    "record_finding": 33,
+    "patient_record_search": 6,
+    "finish_findings": 6,
+    "patient_record_overview": 4,
+    "prepare_record_materials": 2,
+    "read_skill_rules": 2
+  },
+  "material_blocks": 17,
+  "consistent_blocks": 17,
+  "model_audit": [
+    {
+      "run_id": "0e01933b-0f36-4dae-8fd3-67344586e504",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 14,
+      "prompt_tokens": 211236,
+      "completion_tokens": 3046
+    },
+    {
+      "run_id": "38545fcb-e3c0-4c13-872b-70e0c07e8ba5",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 16,
+      "prompt_tokens": 282213,
+      "completion_tokens": 2831
+    },
+    {
+      "run_id": "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 18,
+      "prompt_tokens": 471585,
+      "completion_tokens": 2903
+    },
+    {
+      "run_id": "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 1,
+      "prompt_tokens": 64471,
+      "completion_tokens": 3010
+    },
+    {
+      "run_id": "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 12,
+      "prompt_tokens": 188413,
+      "completion_tokens": 3226
+    },
+    {
+      "run_id": "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 1,
+      "prompt_tokens": 44393,
+      "completion_tokens": 3462
+    },
+    {
+      "run_id": "cea4e5df-4d05-48e1-a488-78d5be605fde",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 7,
+      "prompt_tokens": 95400,
+      "completion_tokens": 845
+    },
+    {
+      "run_id": "f168499e-c940-4061-93ef-ba6fd3b184db",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 13,
+      "prompt_tokens": 257964,
+      "completion_tokens": 1650
+    }
+  ],
+  "model_totals": {
+    "minimax_calls": 0,
+    "non_qwen_calls": 0,
+    "missing_raw_endpoint": 0,
+    "calls": 82
+  },
+  "window_audit": [],
+  "new_runs": [
+    {
+      "run_id": "dc7577c5-34c4-499f-a06d-3bd079354452",
+      "parent_run_id": null,
+      "status": "success"
+    },
+    {
+      "run_id": "0e01933b-0f36-4dae-8fd3-67344586e504",
+      "parent_run_id": "dc7577c5-34c4-499f-a06d-3bd079354452",
+      "status": "success"
+    },
+    {
+      "run_id": "2509e30e-baea-4a63-910e-fb47767f032d",
+      "parent_run_id": "dc7577c5-34c4-499f-a06d-3bd079354452",
+      "status": "failed"
+    },
+    {
+      "run_id": "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+      "parent_run_id": null,
+      "status": "success"
+    },
+    {
+      "run_id": "f168499e-c940-4061-93ef-ba6fd3b184db",
+      "parent_run_id": null,
+      "status": "success"
+    },
+    {
+      "run_id": "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+      "parent_run_id": null,
+      "status": "success"
+    },
+    {
+      "run_id": "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+      "parent_run_id": null,
+      "status": "success"
+    },
+    {
+      "run_id": "cc4d04d4-4991-4daa-b537-e8af464b812a",
+      "parent_run_id": null,
+      "status": "success"
+    },
+    {
+      "run_id": "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+      "parent_run_id": "cc4d04d4-4991-4daa-b537-e8af464b812a",
+      "status": "success"
+    },
+    {
+      "run_id": "38545fcb-e3c0-4c13-872b-70e0c07e8ba5",
+      "parent_run_id": "cc4d04d4-4991-4daa-b537-e8af464b812a",
+      "status": "success"
+    },
+    {
+      "run_id": "cea4e5df-4d05-48e1-a488-78d5be605fde",
+      "parent_run_id": null,
+      "status": "success"
+    }
+  ],
+  "new_objects": {
+    "skills": 0,
+    "skill_versions": 0,
+    "encounter_run_bindings": 9,
+    "qa_contexts": 151,
+    "returned_sources": 566,
+    "output_files": 0
+  },
+  "closing_retries": 0,
+  "closing_failures": 0,
+  "window_audit_note": "本轮未查询无关窗口模型活动，window_audit 留空；model_audit/model_totals/new_runs 仅按本轮显式 run_id 关联。"
+}

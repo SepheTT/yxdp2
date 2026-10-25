@@ -11,8 +11,8 @@
       },
       "binding_ref": "template.check_one_record:v1:general_record_check",
       "status": "passed",
-      "code_revision": "779a3f2e3a2635be4af210d1ba811d8304cc62b6",
-      "implementation_hash": "6090b6fc7fc66fe97d7a266b184993cb0af86ade87692aa9f54450747c206dcc",
+      "code_revision": "a6b2125237bb48de04596c50fa67473ebb97a2f3",
+      "implementation_hash": "48162e0ceaab311b0468f464ee160548277922c1eb9c96ac6510461adc8c76b8",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
         "tool_runtime/patient_record_tool_catalog.py": "f59e3a199f14328ac37488a74b62af9d4f839bb3c1cae831491621e51d1fa223",
@@ -30,7 +30,7 @@
         "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
         "material_blocks/templates.py": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
         "material_blocks/assembly.py": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
-        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/compute.py": "752fc5c60d114f7eac079fa3774e6c2b0c151114ec42b14ba6f7ddd963f3b6d5",
         "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
         "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
         "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
@@ -44,67 +44,66 @@
         "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
         "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
       },
-      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md#数据集",
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md",
-      "result_hash": "a1b6b43709e4b75443d2a2c26f19c2e2b178a816937a5ff4606e0ebe9898f23a",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md",
+      "result_hash": "a12a1e59360c744e908a8285dc31de217845cf7c951b701c15c3d180fb94fd28",
       "metrics": {
         "acceptance_date": "2026-10-25",
-        "acceptance_round": "2026-10-25c",
-        "dataset_hash": "24edfcdd54c6261be8ad4cdf0b76ba02ee84b6503161e61cb952eb96bd481f49",
+        "acceptance_round": "2026-10-25d",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
         "base_dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
-        "catalog_revision": "a845d35e6446ad2c717aff33d29fbdc83edcea1ffaf3309dd0c9940efad1cc6b",
-        "dependencies_hash": "8f6b8f9ab42504caeb5a6d65c0e9b032019384e3a39d7c7c520427cface7612a",
-        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/summary.json",
-        "model_calls": 120,
+        "catalog_revision": "48ba301985359fbd4f71458be9b3f2d788029f221b017d56e79280099aeaa050",
+        "dependencies_hash": "aade663c20ab86cd8b50acdb2dc0f87616bce2425d895971db6d2eba6f24e4f2",
+        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/summary.json",
+        "model_calls": 82,
         "model_name": "qwen3.8-27b",
         "minimax_calls": 0,
-        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/reused-evidence.json",
-        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation-proof.json",
-        "calculation_tests_passed": 16,
-        "gaps_tests_passed": 8,
-        "adopted_current_run_ids": [
-          "0b8298a4-f7e6-427a-9af9-01f502cc80af",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440"
-        ],
+        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/reused-evidence.json",
+        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/calculation-proof.json",
+        "prefetch_consistency_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/prefetch-consistency.json",
+        "calculation_tests_passed": 29,
+        "adopted_current_run_ids": [],
         "created_run_ids": [
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "6283f963-937b-4e30-921f-bc2e4d7ef008",
-          "e306888f-b1ad-480e-8101-da4d7e6c0ee4",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "dc7577c5-34c4-499f-a06d-3bd079354452",
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "2509e30e-baea-4a63-910e-fb47767f032d",
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+          "cc4d04d4-4991-4daa-b537-e8af464b812a",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
         "run_ids": [
-          "0b8298a4-f7e6-427a-9af9-01f502cc80af",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
-        "check_runs": 7,
+        "check_runs": 6,
         "completed": 6,
         "clinical_review": "待药师",
         "fresh_success_run_ids": [
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ]
       },
       "limitations": [
-        "completed 按问题范围完成，不等于全文已读或临床认可；partial 单列。",
-        "本轮为增量取证；未变局部负例复用旧证据，不视为所有分支新 revision 重跑。",
-        "用户既有复跑先于首张指纹快照；部署代码为外部关联，非逐调用内嵌指纹。"
+        "completed按问题范围完成，不等于全文已读或临床认可；partial和failed单列。",
+        "本轮增量取证；旧局部证据不等于所有分支当前revision重跑。",
+        "部署代码以重启说明、监听、revision和字节外部关联，非逐调用内嵌代码hash。"
       ],
       "approved_by": "Ryan（Claude 代审，10-25 用户授权）",
-      "approved_at": "2026-10-25T05:10:00Z"
+      "approved_at": "2026-10-25T07:30:00Z"
     },
     {
       "record_id": "acceptance:template.check_one_record:v1:medication_review",
@@ -164,8 +163,8 @@
       },
       "binding_ref": "material.compute.medication_math:material_plan",
       "status": "passed",
-      "code_revision": "779a3f2e3a2635be4af210d1ba811d8304cc62b6",
-      "implementation_hash": "0975a7ec460f9418fc6057b3d9613c0b03824c70dfc1f5762b17a0333124f8b5",
+      "code_revision": "a6b2125237bb48de04596c50fa67473ebb97a2f3",
+      "implementation_hash": "cab3152062d2d42162f4584b5e6fafbf9c391fe909d890f6562e04e241d22436",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
         "tool_runtime/patient_record_tool_catalog.py": "f59e3a199f14328ac37488a74b62af9d4f839bb3c1cae831491621e51d1fa223",
@@ -183,7 +182,7 @@
         "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
         "material_blocks/templates.py": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
         "material_blocks/assembly.py": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
-        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/compute.py": "752fc5c60d114f7eac079fa3774e6c2b0c151114ec42b14ba6f7ddd963f3b6d5",
         "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
         "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
         "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
@@ -197,69 +196,86 @@
         "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
         "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
       },
-      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md#数据集",
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md",
-      "result_hash": "a1b6b43709e4b75443d2a2c26f19c2e2b178a816937a5ff4606e0ebe9898f23a",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md",
+      "result_hash": "a12a1e59360c744e908a8285dc31de217845cf7c951b701c15c3d180fb94fd28",
       "metrics": {
         "acceptance_date": "2026-10-25",
-        "acceptance_round": "2026-10-25c",
-        "dataset_hash": "24edfcdd54c6261be8ad4cdf0b76ba02ee84b6503161e61cb952eb96bd481f49",
+        "acceptance_round": "2026-10-25d",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
         "base_dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
-        "catalog_revision": "a845d35e6446ad2c717aff33d29fbdc83edcea1ffaf3309dd0c9940efad1cc6b",
-        "dependencies_hash": "8f6b8f9ab42504caeb5a6d65c0e9b032019384e3a39d7c7c520427cface7612a",
-        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/summary.json",
-        "model_calls": 120,
+        "catalog_revision": "48ba301985359fbd4f71458be9b3f2d788029f221b017d56e79280099aeaa050",
+        "dependencies_hash": "aade663c20ab86cd8b50acdb2dc0f87616bce2425d895971db6d2eba6f24e4f2",
+        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/summary.json",
+        "model_calls": 82,
         "model_name": "qwen3.8-27b",
         "minimax_calls": 0,
-        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/reused-evidence.json",
-        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation-proof.json",
-        "calculation_tests_passed": 16,
-        "gaps_tests_passed": 8,
-        "adopted_current_run_ids": [
-          "0b8298a4-f7e6-427a-9af9-01f502cc80af",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440"
-        ],
+        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/reused-evidence.json",
+        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/calculation-proof.json",
+        "prefetch_consistency_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/prefetch-consistency.json",
+        "calculation_tests_passed": 29,
+        "adopted_current_run_ids": [],
         "created_run_ids": [
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "6283f963-937b-4e30-921f-bc2e4d7ef008",
-          "e306888f-b1ad-480e-8101-da4d7e6c0ee4",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "dc7577c5-34c4-499f-a06d-3bd079354452",
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "2509e30e-baea-4a63-910e-fb47767f032d",
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+          "cc4d04d4-4991-4daa-b537-e8af464b812a",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
         "run_ids": [
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "6283f963-937b-4e30-921f-bc2e4d7ef008",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada"
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde"
         ],
         "computed": 8,
         "computed_verified": 8,
-        "model_selected_calculations": 3,
-        "calculation_facts_retained": 3,
+        "prefetch_same_input_same_result": true,
+        "dynamic_calls": 8,
+        "computed_tool_returns": 4,
+        "missing_tool_returns": 4,
+        "missing_reason_occurrences": {
+          "input_value_or_unit_not_in_original": 8
+        },
+        "input_format_labels": [
+          "MM-DD",
+          "YYYY-MM-DD",
+          "other"
+        ],
+        "time_difference_computed": 4,
+        "yearless_computed": 1,
+        "yearless_success_run_id": "cea4e5df-4d05-48e1-a488-78d5be605fde",
+        "model_selected_calculations": 2,
+        "calculation_facts_retained": 2,
         "all_model_selected_calculations_retained": true,
-        "computed_tool_returns": 6,
         "all_tool_calculations_in_final_facts": false,
-        "successful_tool_calculations_not_selected": 3,
+        "successful_tool_calculations_not_selected": 2,
         "calculation_refs_from_host": 0,
         "calculation_rejections": 0,
         "calculation_source_binding_mismatch": 0,
         "fresh_success_run_ids": [
-          "6283f963-937b-4e30-921f-bc2e4d7ef008"
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde"
         ]
       },
       "limitations": [
-        "预取计算所在报告 partial，能力成功仅指算术和来源。",
-        "6 次成功动态计算中 3 次未被模型选入最终报告；模型选入的 3/3 条保留。",
-        "真实模型没有显式不同来源，calculation_refs_from_host=0；替换分支以定向合成测试补证。",
-        "本轮为增量取证；未变局部负例复用旧证据，不视为所有分支新 revision 重跑。",
-        "用户既有复跑先于首张指纹快照；部署代码为外部关联，非逐调用内嵌指纹。"
+        "预取计算所在报告 partial；算术和来源成功不抹去报告缺口。",
+        "4次 computed 中2次未选入报告；只保证模型选入的2/2保留。",
+        "真实无年份成功仅覆盖MM-DD的days_between；其它新格式及歧义分支由定向合成测试补证。",
+        "input_formats被通用轨迹转字符串截至200字符，未完整持久化全部输入定位。",
+        "本轮增量取证；旧局部证据不等于所有分支当前revision重跑。",
+        "部署代码以重启说明、监听、revision和字节外部关联，非逐调用内嵌代码hash。"
       ],
       "approved_by": "Ryan（Claude 代审，10-25 用户授权）",
-      "approved_at": "2026-10-25T05:10:00Z"
+      "approved_at": "2026-10-25T07:30:00Z"
     },
     {
       "record_id": "acceptance:workflow.condition:v1",
@@ -911,8 +927,8 @@
       },
       "binding_ref": "input.encounter:authoring",
       "status": "passed",
-      "code_revision": "779a3f2e3a2635be4af210d1ba811d8304cc62b6",
-      "implementation_hash": "01635eb514af9c59d6ca92b6a470af0491e704b9c7c410d56a6896a4c1034b7a",
+      "code_revision": "a6b2125237bb48de04596c50fa67473ebb97a2f3",
+      "implementation_hash": "197260bce9d9950536dabe38657cf331044ec48969c32ccb9da3e6275719ca35",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
         "tool_runtime/patient_record_tool_catalog.py": "f59e3a199f14328ac37488a74b62af9d4f839bb3c1cae831491621e51d1fa223",
@@ -930,7 +946,7 @@
         "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
         "material_blocks/templates.py": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
         "material_blocks/assembly.py": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
-        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/compute.py": "752fc5c60d114f7eac079fa3774e6c2b0c151114ec42b14ba6f7ddd963f3b6d5",
         "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
         "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
         "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
@@ -944,69 +960,68 @@
         "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
         "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
       },
-      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md#数据集",
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md",
-      "result_hash": "a1b6b43709e4b75443d2a2c26f19c2e2b178a816937a5ff4606e0ebe9898f23a",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md",
+      "result_hash": "a12a1e59360c744e908a8285dc31de217845cf7c951b701c15c3d180fb94fd28",
       "metrics": {
         "acceptance_date": "2026-10-25",
-        "acceptance_round": "2026-10-25c",
-        "dataset_hash": "24edfcdd54c6261be8ad4cdf0b76ba02ee84b6503161e61cb952eb96bd481f49",
+        "acceptance_round": "2026-10-25d",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
         "base_dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
-        "catalog_revision": "a845d35e6446ad2c717aff33d29fbdc83edcea1ffaf3309dd0c9940efad1cc6b",
-        "dependencies_hash": "8f6b8f9ab42504caeb5a6d65c0e9b032019384e3a39d7c7c520427cface7612a",
-        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/summary.json",
-        "model_calls": 120,
+        "catalog_revision": "48ba301985359fbd4f71458be9b3f2d788029f221b017d56e79280099aeaa050",
+        "dependencies_hash": "aade663c20ab86cd8b50acdb2dc0f87616bce2425d895971db6d2eba6f24e4f2",
+        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/summary.json",
+        "model_calls": 82,
         "model_name": "qwen3.8-27b",
         "minimax_calls": 0,
-        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/reused-evidence.json",
-        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation-proof.json",
-        "calculation_tests_passed": 16,
-        "gaps_tests_passed": 8,
-        "adopted_current_run_ids": [
-          "0b8298a4-f7e6-427a-9af9-01f502cc80af",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440"
-        ],
+        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/reused-evidence.json",
+        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/calculation-proof.json",
+        "prefetch_consistency_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/prefetch-consistency.json",
+        "calculation_tests_passed": 29,
+        "adopted_current_run_ids": [],
         "created_run_ids": [
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "6283f963-937b-4e30-921f-bc2e4d7ef008",
-          "e306888f-b1ad-480e-8101-da4d7e6c0ee4",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "dc7577c5-34c4-499f-a06d-3bd079354452",
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "2509e30e-baea-4a63-910e-fb47767f032d",
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+          "cc4d04d4-4991-4daa-b537-e8af464b812a",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
         "run_ids": [
-          "0b8298a4-f7e6-427a-9af9-01f502cc80af",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440",
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "6283f963-937b-4e30-921f-bc2e4d7ef008",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
-        "reports": 9,
-        "binding_matches_output": 9,
+        "reports": 8,
+        "binding_matches_output": 8,
         "fresh_success_run_ids": [
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440",
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ]
       },
       "limitations": [
-        "硬判范围只含冻结 encounter 输入身份，不批准临床判断。",
-        "本轮为增量取证；未变局部负例复用旧证据，不视为所有分支新 revision 重跑。",
-        "用户既有复跑先于首张指纹快照；部署代码为外部关联，非逐调用内嵌指纹。"
+        "仅验冻结 encounter 输入身份，不批准临床判断。",
+        "本轮增量取证；旧局部证据不等于所有分支当前revision重跑。",
+        "部署代码以重启说明、监听、revision和字节外部关联，非逐调用内嵌代码hash。"
       ],
       "approved_by": "Ryan（Claude 代审，10-25 用户授权）",
-      "approved_at": "2026-10-25T05:10:00Z"
+      "approved_at": "2026-10-25T07:30:00Z"
     },
     {
       "record_id": "acceptance:input.number:authoring",
@@ -1501,8 +1516,8 @@
       },
       "binding_ref": "tool.patient_record_read_original:deep_agent",
       "status": "passed",
-      "code_revision": "779a3f2e3a2635be4af210d1ba811d8304cc62b6",
-      "implementation_hash": "9e43ca1ea4e9679d282733f334c7336a44e2be34a20127e2f9b1287b0089974b",
+      "code_revision": "a6b2125237bb48de04596c50fa67473ebb97a2f3",
+      "implementation_hash": "9f24d4974105ef53d155f24cac1e53707431d5da83fc428fc7e6dbb841c77313",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
         "tool_runtime/patient_record_tool_catalog.py": "f59e3a199f14328ac37488a74b62af9d4f839bb3c1cae831491621e51d1fa223",
@@ -1520,7 +1535,7 @@
         "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
         "material_blocks/templates.py": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
         "material_blocks/assembly.py": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
-        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/compute.py": "752fc5c60d114f7eac079fa3774e6c2b0c151114ec42b14ba6f7ddd963f3b6d5",
         "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
         "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
         "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
@@ -1534,69 +1549,68 @@
         "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
         "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
       },
-      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md#数据集",
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md",
-      "result_hash": "a1b6b43709e4b75443d2a2c26f19c2e2b178a816937a5ff4606e0ebe9898f23a",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md",
+      "result_hash": "a12a1e59360c744e908a8285dc31de217845cf7c951b701c15c3d180fb94fd28",
       "metrics": {
         "acceptance_date": "2026-10-25",
-        "acceptance_round": "2026-10-25c",
-        "dataset_hash": "24edfcdd54c6261be8ad4cdf0b76ba02ee84b6503161e61cb952eb96bd481f49",
+        "acceptance_round": "2026-10-25d",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
         "base_dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
-        "catalog_revision": "a845d35e6446ad2c717aff33d29fbdc83edcea1ffaf3309dd0c9940efad1cc6b",
-        "dependencies_hash": "8f6b8f9ab42504caeb5a6d65c0e9b032019384e3a39d7c7c520427cface7612a",
-        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/summary.json",
-        "model_calls": 120,
+        "catalog_revision": "48ba301985359fbd4f71458be9b3f2d788029f221b017d56e79280099aeaa050",
+        "dependencies_hash": "aade663c20ab86cd8b50acdb2dc0f87616bce2425d895971db6d2eba6f24e4f2",
+        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/summary.json",
+        "model_calls": 82,
         "model_name": "qwen3.8-27b",
         "minimax_calls": 0,
-        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/reused-evidence.json",
-        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation-proof.json",
-        "calculation_tests_passed": 16,
-        "gaps_tests_passed": 8,
-        "adopted_current_run_ids": [
-          "0b8298a4-f7e6-427a-9af9-01f502cc80af",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440"
-        ],
+        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/reused-evidence.json",
+        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/calculation-proof.json",
+        "prefetch_consistency_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/prefetch-consistency.json",
+        "calculation_tests_passed": 29,
+        "adopted_current_run_ids": [],
         "created_run_ids": [
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "6283f963-937b-4e30-921f-bc2e4d7ef008",
-          "e306888f-b1ad-480e-8101-da4d7e6c0ee4",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "dc7577c5-34c4-499f-a06d-3bd079354452",
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "2509e30e-baea-4a63-910e-fb47767f032d",
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+          "cc4d04d4-4991-4daa-b537-e8af464b812a",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
         "run_ids": [
-          "0b8298a4-f7e6-427a-9af9-01f502cc80af",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
         "successful_completed_runs": 6,
-        "calls": 39,
-        "citations_verified": 49,
-        "continuation_citations_verified": 9,
+        "calls": 16,
+        "citations_verified": 30,
+        "continuation_citations_verified": 4,
         "fresh_success_run_ids": [
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ]
       },
       "limitations": [
-        "未知/过期 cursor、院内 unit 定位及部分异常收尾未专项端到端验证。",
-        "长页有续读引用，不宣称最终 has_more=false。",
-        "本轮为增量取证；未变局部负例复用旧证据，不视为所有分支新 revision 重跑。",
-        "用户既有复跑先于首张指纹快照；部署代码为外部关联，非逐调用内嵌指纹。"
+        "未知/过期cursor、院内unit定位及部分异常收尾未专项实测。",
+        "有续读引用，不宣称最终has_more=false。",
+        "本轮增量取证；旧局部证据不等于所有分支当前revision重跑。",
+        "部署代码以重启说明、监听、revision和字节外部关联，非逐调用内嵌代码hash。"
       ],
       "approved_by": "Ryan（Claude 代审，10-25 用户授权）",
-      "approved_at": "2026-10-25T05:10:00Z"
+      "approved_at": "2026-10-25T07:30:00Z"
     },
     {
       "record_id": "acceptance:tool.patient_record_search:deep_agent",
@@ -1630,8 +1644,8 @@
       },
       "binding_ref": "material.record.basics:material_plan",
       "status": "passed",
-      "code_revision": "779a3f2e3a2635be4af210d1ba811d8304cc62b6",
-      "implementation_hash": "2e59ff6af20107ccb8ee56676de05bb1d5591d5407af211ec7574faf3bb9c4d6",
+      "code_revision": "a6b2125237bb48de04596c50fa67473ebb97a2f3",
+      "implementation_hash": "33b2b60fb626c0d2cc8d2dabf44a4c5f7a676a361122584bdcbaf8b405066ebb",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
         "tool_runtime/patient_record_tool_catalog.py": "f59e3a199f14328ac37488a74b62af9d4f839bb3c1cae831491621e51d1fa223",
@@ -1649,7 +1663,7 @@
         "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
         "material_blocks/templates.py": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
         "material_blocks/assembly.py": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
-        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/compute.py": "752fc5c60d114f7eac079fa3774e6c2b0c151114ec42b14ba6f7ddd963f3b6d5",
         "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
         "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
         "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
@@ -1663,41 +1677,41 @@
         "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
         "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
       },
-      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md#数据集",
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md",
-      "result_hash": "a1b6b43709e4b75443d2a2c26f19c2e2b178a816937a5ff4606e0ebe9898f23a",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md",
+      "result_hash": "a12a1e59360c744e908a8285dc31de217845cf7c951b701c15c3d180fb94fd28",
       "metrics": {
         "acceptance_date": "2026-10-25",
-        "acceptance_round": "2026-10-25c",
-        "dataset_hash": "24edfcdd54c6261be8ad4cdf0b76ba02ee84b6503161e61cb952eb96bd481f49",
+        "acceptance_round": "2026-10-25d",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
         "base_dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
-        "catalog_revision": "a845d35e6446ad2c717aff33d29fbdc83edcea1ffaf3309dd0c9940efad1cc6b",
-        "dependencies_hash": "8f6b8f9ab42504caeb5a6d65c0e9b032019384e3a39d7c7c520427cface7612a",
-        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/summary.json",
-        "model_calls": 120,
+        "catalog_revision": "48ba301985359fbd4f71458be9b3f2d788029f221b017d56e79280099aeaa050",
+        "dependencies_hash": "aade663c20ab86cd8b50acdb2dc0f87616bce2425d895971db6d2eba6f24e4f2",
+        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/summary.json",
+        "model_calls": 82,
         "model_name": "qwen3.8-27b",
         "minimax_calls": 0,
-        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/reused-evidence.json",
-        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation-proof.json",
-        "calculation_tests_passed": 16,
-        "gaps_tests_passed": 8,
-        "adopted_current_run_ids": [
-          "0b8298a4-f7e6-427a-9af9-01f502cc80af",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440"
-        ],
+        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/reused-evidence.json",
+        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/calculation-proof.json",
+        "prefetch_consistency_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/prefetch-consistency.json",
+        "calculation_tests_passed": 29,
+        "adopted_current_run_ids": [],
         "created_run_ids": [
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "6283f963-937b-4e30-921f-bc2e4d7ef008",
-          "e306888f-b1ad-480e-8101-da4d7e6c0ee4",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "dc7577c5-34c4-499f-a06d-3bd079354452",
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "2509e30e-baea-4a63-910e-fb47767f032d",
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+          "cc4d04d4-4991-4daa-b537-e8af464b812a",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
         "run_ids": [
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada"
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb"
         ],
         "original_coverage": {
           "expected_count": 4,
@@ -1705,16 +1719,16 @@
           "pending_count": 0
         },
         "fresh_success_run_ids": [
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada"
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb"
         ]
       },
       "limitations": [
-        "完整交付只证明基本信息首包，不代表全文覆盖。",
-        "本轮为增量取证；未变局部负例复用旧证据，不视为所有分支新 revision 重跑。",
-        "用户既有复跑先于首张指纹快照；部署代码为外部关联，非逐调用内嵌指纹。"
+        "首包完整交付不代表全文覆盖。",
+        "本轮增量取证；旧局部证据不等于所有分支当前revision重跑。",
+        "部署代码以重启说明、监听、revision和字节外部关联，非逐调用内嵌代码hash。"
       ],
       "approved_by": "Ryan（Claude 代审，10-25 用户授权）",
-      "approved_at": "2026-10-25T05:10:00Z"
+      "approved_at": "2026-10-25T07:30:00Z"
     },
     {
       "record_id": "acceptance:material.record.diagnoses:material_plan",
@@ -1726,8 +1740,8 @@
       },
       "binding_ref": "material.record.diagnoses:material_plan",
       "status": "passed",
-      "code_revision": "779a3f2e3a2635be4af210d1ba811d8304cc62b6",
-      "implementation_hash": "15f858eb8aa60983138609c39503eb183f6cb327f914b31fe2da594981f8a2a7",
+      "code_revision": "a6b2125237bb48de04596c50fa67473ebb97a2f3",
+      "implementation_hash": "e20af871f51641e4486311723a7e63ad506245fb717beedcac134079da9dea73",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
         "tool_runtime/patient_record_tool_catalog.py": "f59e3a199f14328ac37488a74b62af9d4f839bb3c1cae831491621e51d1fa223",
@@ -1745,7 +1759,7 @@
         "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
         "material_blocks/templates.py": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
         "material_blocks/assembly.py": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
-        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/compute.py": "752fc5c60d114f7eac079fa3774e6c2b0c151114ec42b14ba6f7ddd963f3b6d5",
         "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
         "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
         "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
@@ -1759,41 +1773,41 @@
         "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
         "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
       },
-      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md#数据集",
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md",
-      "result_hash": "a1b6b43709e4b75443d2a2c26f19c2e2b178a816937a5ff4606e0ebe9898f23a",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md",
+      "result_hash": "a12a1e59360c744e908a8285dc31de217845cf7c951b701c15c3d180fb94fd28",
       "metrics": {
         "acceptance_date": "2026-10-25",
-        "acceptance_round": "2026-10-25c",
-        "dataset_hash": "24edfcdd54c6261be8ad4cdf0b76ba02ee84b6503161e61cb952eb96bd481f49",
+        "acceptance_round": "2026-10-25d",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
         "base_dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
-        "catalog_revision": "a845d35e6446ad2c717aff33d29fbdc83edcea1ffaf3309dd0c9940efad1cc6b",
-        "dependencies_hash": "8f6b8f9ab42504caeb5a6d65c0e9b032019384e3a39d7c7c520427cface7612a",
-        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/summary.json",
-        "model_calls": 120,
+        "catalog_revision": "48ba301985359fbd4f71458be9b3f2d788029f221b017d56e79280099aeaa050",
+        "dependencies_hash": "aade663c20ab86cd8b50acdb2dc0f87616bce2425d895971db6d2eba6f24e4f2",
+        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/summary.json",
+        "model_calls": 82,
         "model_name": "qwen3.8-27b",
         "minimax_calls": 0,
-        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/reused-evidence.json",
-        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation-proof.json",
-        "calculation_tests_passed": 16,
-        "gaps_tests_passed": 8,
-        "adopted_current_run_ids": [
-          "0b8298a4-f7e6-427a-9af9-01f502cc80af",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440"
-        ],
+        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/reused-evidence.json",
+        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/calculation-proof.json",
+        "prefetch_consistency_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/prefetch-consistency.json",
+        "calculation_tests_passed": 29,
+        "adopted_current_run_ids": [],
         "created_run_ids": [
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "6283f963-937b-4e30-921f-bc2e4d7ef008",
-          "e306888f-b1ad-480e-8101-da4d7e6c0ee4",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "dc7577c5-34c4-499f-a06d-3bd079354452",
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "2509e30e-baea-4a63-910e-fb47767f032d",
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+          "cc4d04d4-4991-4daa-b537-e8af464b812a",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
         "run_ids": [
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada"
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb"
         ],
         "original_coverage": {
           "expected_count": 7,
@@ -1801,16 +1815,16 @@
           "pending_count": 0
         },
         "fresh_success_run_ids": [
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada"
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb"
         ]
       },
       "limitations": [
-        "完整交付只证明诊断首包，不批准临床判断。",
-        "本轮为增量取证；未变局部负例复用旧证据，不视为所有分支新 revision 重跑。",
-        "用户既有复跑先于首张指纹快照；部署代码为外部关联，非逐调用内嵌指纹。"
+        "首包完整交付不批准临床判断。",
+        "本轮增量取证；旧局部证据不等于所有分支当前revision重跑。",
+        "部署代码以重启说明、监听、revision和字节外部关联，非逐调用内嵌代码hash。"
       ],
       "approved_by": "Ryan（Claude 代审，10-25 用户授权）",
-      "approved_at": "2026-10-25T05:10:00Z"
+      "approved_at": "2026-10-25T07:30:00Z"
     },
     {
       "record_id": "acceptance:material.record.key_labs:material_plan",
@@ -1863,8 +1877,8 @@
       },
       "binding_ref": "material.record.medications:material_plan",
       "status": "passed",
-      "code_revision": "779a3f2e3a2635be4af210d1ba811d8304cc62b6",
-      "implementation_hash": "deede360afbcf0f8df8dc3c518d7d95773e79a5f0f673988fe16a28f5d0abdb1",
+      "code_revision": "a6b2125237bb48de04596c50fa67473ebb97a2f3",
+      "implementation_hash": "31abb06df2dad54cd378b3819dceb1eccaef4bdb1136a629dedb70997ea5ae15",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
         "tool_runtime/patient_record_tool_catalog.py": "f59e3a199f14328ac37488a74b62af9d4f839bb3c1cae831491621e51d1fa223",
@@ -1882,7 +1896,7 @@
         "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
         "material_blocks/templates.py": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
         "material_blocks/assembly.py": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
-        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/compute.py": "752fc5c60d114f7eac079fa3774e6c2b0c151114ec42b14ba6f7ddd963f3b6d5",
         "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
         "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
         "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
@@ -1896,42 +1910,42 @@
         "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
         "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
       },
-      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md#数据集",
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md",
-      "result_hash": "a1b6b43709e4b75443d2a2c26f19c2e2b178a816937a5ff4606e0ebe9898f23a",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md",
+      "result_hash": "a12a1e59360c744e908a8285dc31de217845cf7c951b701c15c3d180fb94fd28",
       "metrics": {
         "acceptance_date": "2026-10-25",
-        "acceptance_round": "2026-10-25c",
-        "dataset_hash": "24edfcdd54c6261be8ad4cdf0b76ba02ee84b6503161e61cb952eb96bd481f49",
+        "acceptance_round": "2026-10-25d",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
         "base_dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
-        "catalog_revision": "a845d35e6446ad2c717aff33d29fbdc83edcea1ffaf3309dd0c9940efad1cc6b",
-        "dependencies_hash": "8f6b8f9ab42504caeb5a6d65c0e9b032019384e3a39d7c7c520427cface7612a",
-        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/summary.json",
-        "model_calls": 120,
+        "catalog_revision": "48ba301985359fbd4f71458be9b3f2d788029f221b017d56e79280099aeaa050",
+        "dependencies_hash": "aade663c20ab86cd8b50acdb2dc0f87616bce2425d895971db6d2eba6f24e4f2",
+        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/summary.json",
+        "model_calls": 82,
         "model_name": "qwen3.8-27b",
         "minimax_calls": 0,
-        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/reused-evidence.json",
-        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation-proof.json",
-        "calculation_tests_passed": 16,
-        "gaps_tests_passed": 8,
-        "adopted_current_run_ids": [
-          "0b8298a4-f7e6-427a-9af9-01f502cc80af",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440"
-        ],
+        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/reused-evidence.json",
+        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/calculation-proof.json",
+        "prefetch_consistency_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/prefetch-consistency.json",
+        "calculation_tests_passed": 29,
+        "adopted_current_run_ids": [],
         "created_run_ids": [
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "6283f963-937b-4e30-921f-bc2e4d7ef008",
-          "e306888f-b1ad-480e-8101-da4d7e6c0ee4",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "dc7577c5-34c4-499f-a06d-3bd079354452",
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "2509e30e-baea-4a63-910e-fb47767f032d",
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+          "cc4d04d4-4991-4daa-b537-e8af464b812a",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
         "run_ids": [
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "6283f963-937b-4e30-921f-bc2e4d7ef008"
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978"
         ],
         "ledger_expected": 37,
         "ledger_actual": 37,
@@ -1943,16 +1957,16 @@
         "extra": 0,
         "duplicates": 0,
         "fresh_success_run_ids": [
-          "833a9783-73b9-4627-9cda-2754f32a4ae2"
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2"
         ]
       },
       "limitations": [
-        "台账齐全不等于各检查维度完成或 not_applicable 分类正确。",
-        "本轮为增量取证；未变局部负例复用旧证据，不视为所有分支新 revision 重跑。",
-        "用户既有复跑先于首张指纹快照；部署代码为外部关联，非逐调用内嵌指纹。"
+        "台账齐全不证明各维度完成或not_applicable分类正确。",
+        "本轮增量取证；旧局部证据不等于所有分支当前revision重跑。",
+        "部署代码以重启说明、监听、revision和字节外部关联，非逐调用内嵌代码hash。"
       ],
       "approved_by": "Ryan（Claude 代审，10-25 用户授权）",
-      "approved_at": "2026-10-25T05:10:00Z"
+      "approved_at": "2026-10-25T07:30:00Z"
     },
     {
       "record_id": "acceptance:material.record.original_pages:material_plan",
@@ -2219,8 +2233,8 @@
       },
       "binding_ref": "input.list<encounter>:workflow_v2",
       "status": "passed",
-      "code_revision": "779a3f2e3a2635be4af210d1ba811d8304cc62b6",
-      "implementation_hash": "3f8113e85027534ad81ee3bac1593b934965be697b1c258833c9db01ced41c9c",
+      "code_revision": "a6b2125237bb48de04596c50fa67473ebb97a2f3",
+      "implementation_hash": "2b34316a155d997230a406cf91c9e6c8db374cc820a7faaead256ab5671aa154",
       "dependencies": {
         "runtime_capability_catalog_sources.py": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
         "tool_runtime/patient_record_tool_catalog.py": "f59e3a199f14328ac37488a74b62af9d4f839bb3c1cae831491621e51d1fa223",
@@ -2238,7 +2252,7 @@
         "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
         "material_blocks/templates.py": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
         "material_blocks/assembly.py": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
-        "material_blocks/compute.py": "530a9e008f90b1e89fe3c16e36b9cfcc06e1fea29b30f45fcdfbd28a11225854",
+        "material_blocks/compute.py": "752fc5c60d114f7eac079fa3774e6c2b0c151114ec42b14ba6f7ddd963f3b6d5",
         "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
         "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
         "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
@@ -2252,64 +2266,65 @@
         "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
         "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
       },
-      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md#数据集",
+      "dataset_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md#数据集",
       "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
-      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md",
-      "result_hash": "a1b6b43709e4b75443d2a2c26f19c2e2b178a816937a5ff4606e0ebe9898f23a",
+      "result_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.md",
+      "result_hash": "a12a1e59360c744e908a8285dc31de217845cf7c951b701c15c3d180fb94fd28",
       "metrics": {
         "acceptance_date": "2026-10-25",
-        "acceptance_round": "2026-10-25c",
-        "dataset_hash": "24edfcdd54c6261be8ad4cdf0b76ba02ee84b6503161e61cb952eb96bd481f49",
+        "acceptance_round": "2026-10-25d",
+        "dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
         "base_dataset_hash": "e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe",
-        "catalog_revision": "a845d35e6446ad2c717aff33d29fbdc83edcea1ffaf3309dd0c9940efad1cc6b",
-        "dependencies_hash": "8f6b8f9ab42504caeb5a6d65c0e9b032019384e3a39d7c7c520427cface7612a",
-        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/summary.json",
-        "model_calls": 120,
+        "catalog_revision": "48ba301985359fbd4f71458be9b3f2d788029f221b017d56e79280099aeaa050",
+        "dependencies_hash": "aade663c20ab86cd8b50acdb2dc0f87616bce2425d895971db6d2eba6f24e4f2",
+        "evidence_summary_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/summary.json",
+        "model_calls": 82,
         "model_name": "qwen3.8-27b",
         "minimax_calls": 0,
-        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/reused-evidence.json",
-        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation-proof.json",
-        "calculation_tests_passed": 16,
-        "gaps_tests_passed": 8,
-        "adopted_current_run_ids": [
-          "0b8298a4-f7e6-427a-9af9-01f502cc80af",
-          "b93a4770-fb96-4a93-9e52-25f0ac9226f0",
-          "18456429-1a84-4900-a76a-be460c876791",
-          "7ded0289-4b89-4948-b3fe-f43fa7a99440"
-        ],
+        "reused_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/reused-evidence.json",
+        "calculation_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/calculation-proof.json",
+        "prefetch_consistency_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/prefetch-consistency.json",
+        "calculation_tests_passed": 29,
+        "adopted_current_run_ids": [],
         "created_run_ids": [
-          "833a9783-73b9-4627-9cda-2754f32a4ae2",
-          "15e0c6a0-13af-432c-9695-c8224f1b0ada",
-          "6283f963-937b-4e30-921f-bc2e4d7ef008",
-          "e306888f-b1ad-480e-8101-da4d7e6c0ee4",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "dc7577c5-34c4-499f-a06d-3bd079354452",
+          "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+          "f168499e-c940-4061-93ef-ba6fd3b184db",
+          "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+          "0e01933b-0f36-4dae-8fd3-67344586e504",
+          "2509e30e-baea-4a63-910e-fb47767f032d",
+          "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+          "cc4d04d4-4991-4daa-b537-e8af464b812a",
+          "cea4e5df-4d05-48e1-a488-78d5be605fde",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
         "run_ids": [
-          "e306888f-b1ad-480e-8101-da4d7e6c0ee4",
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "cc4d04d4-4991-4daa-b537-e8af464b812a",
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
-        "parent_run_id": "e306888f-b1ad-480e-8101-da4d7e6c0ee4",
+        "parent_run_id": "cc4d04d4-4991-4daa-b537-e8af464b812a",
         "child_run_ids": [
-          "ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f",
-          "0eb93b46-3ca8-433a-9c4a-2fadd5c040d7"
+          "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+          "38545fcb-e3c0-4c13-872b-70e0c07e8ba5"
         ],
         "ordered_items_matching": 3,
         "unavailable_items_failed": 1,
         "configured_concurrency": 3,
-        "batch_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/batch.json",
+        "batch_evidence_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25d.evidence/batch.json",
         "fresh_success_run_ids": [
-          "e306888f-b1ad-480e-8101-da4d7e6c0ee4"
+          "cc4d04d4-4991-4daa-b537-e8af464b812a"
         ]
       },
       "limitations": [
-        "父运行 success 不代表每项成功；不存在项按预期 failed。",
-        "本轮为增量取证；未变局部负例复用旧证据，不视为所有分支新 revision 重跑。",
-        "用户既有复跑先于首张指纹快照；部署代码为外部关联，非逐调用内嵌指纹。"
+        "首轮一子项材料锁超时，保留失败；消除同病历并发重叠后第二轮两个有效子项完整成功。",
+        "父 success 不代表各项成功；不存在项按预期 failed。",
+        "本轮增量取证；旧局部证据不等于所有分支当前revision重跑。",
+        "部署代码以重启说明、监听、revision和字节外部关联，非逐调用内嵌代码hash。"
       ],
       "approved_by": "Ryan（Claude 代审，10-25 用户授权）",
-      "approved_at": "2026-10-25T05:10:00Z"
+      "approved_at": "2026-10-25T07:30:00Z"
     },
     {
       "record_id": "acceptance:workflow.table_prepare:v1",
