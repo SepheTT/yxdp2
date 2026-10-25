@@ -1,0 +1,76 @@
+[
+  {
+    "binding_ref": "input.encounter:authoring",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "67498e65-3355-47bd-8710-d94a205f55aa",
+      "94e70011-a422-4a7e-9fa9-1a634745c71c",
+      "de8da807-7fa1-4897-88e2-e4075dcc57ab",
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "reason": "8/8 报告绑定一致；4 份 completed。"
+  },
+  {
+    "binding_ref": "input.list<encounter>:workflow_v2",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "94dbe293-71de-4d29-8f47-e2009fbbf19c"
+    ],
+    "reason": "三项输入/顺序一致；两个有效子项 success/completed，不存在项 failed。"
+  },
+  {
+    "binding_ref": "material.compute.medication_math:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "67498e65-3355-47bd-8710-d94a205f55aa",
+      "94e70011-a422-4a7e-9fa9-1a634745c71c",
+      "de8da807-7fa1-4897-88e2-e4075dcc57ab",
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "reason": "预取8项computed来源及独立复算通过；同输入同结果；动态选入6条，保留6条。"
+  },
+  {
+    "binding_ref": "material.record.basics:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "reason": "原版基本信息首包4/4，pending=0；报告completed。"
+  },
+  {
+    "binding_ref": "material.record.diagnoses:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "reason": "原版诊断首包7/7，pending=0；报告completed。"
+  },
+  {
+    "binding_ref": "material.record.medications:material_plan",
+    "conclusion": "pending",
+    "fresh_success_run_ids": [],
+    "reason": "3份台账完整，expected/actual分别为[(29, 29), (8, 8), (29, 29)]；0份completed。"
+  },
+  {
+    "binding_ref": "template.check_one_record:v1:general_record_check",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "67498e65-3355-47bd-8710-d94a205f55aa",
+      "94e70011-a422-4a7e-9fa9-1a634745c71c",
+      "de8da807-7fa1-4897-88e2-e4075dcc57ab",
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "reason": "精确模板5例；4例完整成功。"
+  },
+  {
+    "binding_ref": "tool.patient_record_read_original:deep_agent",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "67498e65-3355-47bd-8710-d94a205f55aa",
+      "94e70011-a422-4a7e-9fa9-1a634745c71c",
+      "de8da807-7fa1-4897-88e2-e4075dcc57ab",
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "reason": "4例completed报告有成功原文读取和已核对引用。"
+  }
+]

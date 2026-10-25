@@ -1,0 +1,17 @@
+[
+  {
+    "case": "第 7 次读取前守卫及三次拦截收尾",
+    "source": "record-real-acceptance-2026-10-25.evidence/guard-tests.json",
+    "reason": "本轮结果合同/finish完成度语义已变，不复用其当前结果结论"
+  },
+  {
+    "case": "纯文本收尾重试",
+    "source": "record-real-acceptance-2026-10-25.evidence/check-4de58396-a5e0-4085-a867-83533e81509a.json",
+    "reason": "本轮结果合同/finish完成度语义已变，不复用其当前结果结论"
+  },
+  {
+    "case": "缺 gaps 相邻边界",
+    "source": "record-real-acceptance-2026-10-25c.evidence/gaps-tests.json",
+    "reason": "本轮结果合同/finish完成度语义已变，不复用其当前结果结论"
+  }
+]

@@ -1,0 +1,285 @@
+[
+  {
+    "run_id": "94dbe293-71de-4d29-8f47-e2009fbbf19c",
+    "status": "success",
+    "completion": null,
+    "record_finding": {
+      "calls": 0,
+      "rejections": 0,
+      "error_codes": {},
+      "repeated_rejection_count": 0,
+      "repeated_rejection": false,
+      "unknown_result_count": 0,
+      "dispatch_rejections": 0
+    },
+    "stop_reasons": [],
+    "coverage_incomplete_gaps": [],
+    "coverage_incomplete_reasons": {},
+    "result_completion_http": 200,
+    "result_completion": null,
+    "result_completion_unavailable_reason": null,
+    "get_report_unchanged": true,
+    "result_completion_not_persisted": true
+  },
+  {
+    "run_id": "d029f1e3-40ef-49aa-9406-23f0985b1b6d",
+    "status": "success",
+    "completion": "partial",
+    "record_finding": {
+      "calls": 0,
+      "rejections": 0,
+      "error_codes": {},
+      "repeated_rejection_count": 0,
+      "repeated_rejection": false,
+      "unknown_result_count": 0,
+      "dispatch_rejections": 0
+    },
+    "stop_reasons": [],
+    "coverage_incomplete_gaps": [
+      {
+        "reasons": [],
+        "has_reasons": false,
+        "manual_only_text_matches": false
+      },
+      {
+        "reasons": [],
+        "has_reasons": false,
+        "manual_only_text_matches": false
+      }
+    ],
+    "coverage_incomplete_reasons": {},
+    "result_completion_http": 404,
+    "result_completion": null,
+    "result_completion_unavailable_reason": "studio_eval_excluded_from_production_detail",
+    "get_report_unchanged": true,
+    "result_completion_not_persisted": true
+  },
+  {
+    "run_id": "8bdf8e90-6360-45be-8539-8b82e1fddf2b",
+    "status": "success",
+    "completion": "partial",
+    "record_finding": {
+      "calls": 0,
+      "rejections": 0,
+      "error_codes": {},
+      "repeated_rejection_count": 0,
+      "repeated_rejection": false,
+      "unknown_result_count": 0,
+      "dispatch_rejections": 0
+    },
+    "stop_reasons": [],
+    "coverage_incomplete_gaps": [
+      {
+        "reasons": [],
+        "has_reasons": false,
+        "manual_only_text_matches": false
+      },
+      {
+        "reasons": [],
+        "has_reasons": false,
+        "manual_only_text_matches": false
+      }
+    ],
+    "coverage_incomplete_reasons": {},
+    "result_completion_http": 404,
+    "result_completion": null,
+    "result_completion_unavailable_reason": "studio_eval_excluded_from_production_detail",
+    "get_report_unchanged": true,
+    "result_completion_not_persisted": true
+  },
+  {
+    "run_id": "e533246b-8006-4ae2-83f7-1bdd560f9769",
+    "status": "success",
+    "completion": "not_completed",
+    "record_finding": {
+      "calls": 5,
+      "rejections": 1,
+      "error_codes": {
+        "finding_not_searched": 1
+      },
+      "repeated_rejection_count": 0,
+      "repeated_rejection": false,
+      "unknown_result_count": 0,
+      "dispatch_rejections": 1
+    },
+    "stop_reasons": [
+      "findings_complete"
+    ],
+    "coverage_incomplete_gaps": [
+      {
+        "reasons": [],
+        "has_reasons": false,
+        "manual_only_text_matches": false
+      },
+      {
+        "reasons": [
+          "interrupted"
+        ],
+        "has_reasons": true,
+        "manual_only_text_matches": false
+      }
+    ],
+    "coverage_incomplete_reasons": {
+      "interrupted": 1
+    },
+    "result_completion_http": 404,
+    "result_completion": null,
+    "result_completion_unavailable_reason": "studio_eval_excluded_from_production_detail",
+    "get_report_unchanged": true,
+    "result_completion_not_persisted": true
+  },
+  {
+    "run_id": "67498e65-3355-47bd-8710-d94a205f55aa",
+    "status": "success",
+    "completion": "completed",
+    "record_finding": {
+      "calls": 2,
+      "rejections": 1,
+      "error_codes": {
+        "finding_quote_not_literal": 1
+      },
+      "repeated_rejection_count": 0,
+      "repeated_rejection": false,
+      "unknown_result_count": 0,
+      "dispatch_rejections": 1
+    },
+    "stop_reasons": [
+      "findings_complete"
+    ],
+    "coverage_incomplete_gaps": [],
+    "coverage_incomplete_reasons": {},
+    "result_completion_http": 200,
+    "result_completion": {
+      "state": "coverage_unknown",
+      "label": "结果已生成，覆盖范围待核对"
+    },
+    "result_completion_unavailable_reason": null,
+    "get_report_unchanged": true,
+    "result_completion_not_persisted": true
+  },
+  {
+    "run_id": "94e70011-a422-4a7e-9fa9-1a634745c71c",
+    "status": "success",
+    "completion": "completed",
+    "record_finding": {
+      "calls": 12,
+      "rejections": 2,
+      "error_codes": {
+        "finding_not_searched": 2
+      },
+      "repeated_rejection_count": 0,
+      "repeated_rejection": false,
+      "unknown_result_count": 0,
+      "dispatch_rejections": 2
+    },
+    "stop_reasons": [
+      "findings_complete"
+    ],
+    "coverage_incomplete_gaps": [
+      {
+        "reasons": [],
+        "has_reasons": false,
+        "manual_only_text_matches": false
+      }
+    ],
+    "coverage_incomplete_reasons": {},
+    "result_completion_http": 200,
+    "result_completion": {
+      "state": "incomplete",
+      "label": "未完成"
+    },
+    "result_completion_unavailable_reason": null,
+    "get_report_unchanged": true,
+    "result_completion_not_persisted": true
+  },
+  {
+    "run_id": "de8da807-7fa1-4897-88e2-e4075dcc57ab",
+    "status": "success",
+    "completion": "completed",
+    "record_finding": {
+      "calls": 7,
+      "rejections": 0,
+      "error_codes": {},
+      "repeated_rejection_count": 0,
+      "repeated_rejection": false,
+      "unknown_result_count": 0,
+      "dispatch_rejections": 0
+    },
+    "stop_reasons": [
+      "findings_complete"
+    ],
+    "coverage_incomplete_gaps": [],
+    "coverage_incomplete_reasons": {},
+    "result_completion_http": 200,
+    "result_completion": {
+      "state": "coverage_unknown",
+      "label": "结果已生成，覆盖范围待核对"
+    },
+    "result_completion_unavailable_reason": null,
+    "get_report_unchanged": true,
+    "result_completion_not_persisted": true
+  },
+  {
+    "run_id": "06d62e32-63e0-4228-a358-5b96c3975bfa",
+    "status": "success",
+    "completion": "partial",
+    "record_finding": {
+      "calls": 0,
+      "rejections": 0,
+      "error_codes": {},
+      "repeated_rejection_count": 0,
+      "repeated_rejection": false,
+      "unknown_result_count": 0,
+      "dispatch_rejections": 0
+    },
+    "stop_reasons": [],
+    "coverage_incomplete_gaps": [
+      {
+        "reasons": [],
+        "has_reasons": false,
+        "manual_only_text_matches": false
+      },
+      {
+        "reasons": [],
+        "has_reasons": false,
+        "manual_only_text_matches": false
+      }
+    ],
+    "coverage_incomplete_reasons": {},
+    "result_completion_http": 404,
+    "result_completion": null,
+    "result_completion_unavailable_reason": "studio_eval_excluded_from_production_detail",
+    "get_report_unchanged": true,
+    "result_completion_not_persisted": true
+  },
+  {
+    "run_id": "0bec5500-62d3-4d22-8143-0794cc220fea",
+    "status": "success",
+    "completion": "completed",
+    "record_finding": {
+      "calls": 5,
+      "rejections": 0,
+      "error_codes": {},
+      "repeated_rejection_count": 0,
+      "repeated_rejection": false,
+      "unknown_result_count": 0,
+      "dispatch_rejections": 0
+    },
+    "stop_reasons": [
+      "findings_complete"
+    ],
+    "coverage_incomplete_gaps": [
+      {
+        "reasons": [],
+        "has_reasons": false,
+        "manual_only_text_matches": false
+      }
+    ],
+    "coverage_incomplete_reasons": {},
+    "result_completion_http": 404,
+    "result_completion": null,
+    "result_completion_unavailable_reason": "studio_eval_excluded_from_production_detail",
+    "get_report_unchanged": true,
+    "result_completion_not_persisted": true
+  }
+]

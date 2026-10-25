@@ -1,0 +1,14 @@
+{
+  "deep_agent_tool_runtime_service.py": "50d0403a48fd9b0db22a62396715615884dfe0e212ed44c825e664331890faab",
+  "material_blocks/skill_input.py": "9277e4c6cfc7f106a0f905629c25f0a0a903a9b165371782ad8a066da92e588f",
+  "material_blocks/runtime.py": "a2a55b8efcfe5848de702c503c852b2941a7875ab596dc3220c83738ef97acc6",
+  "tool_loop_budget.py": "f19812463267ae48b4d1d7bdd6f3135f2ce41fd1811845884dc688e9fa2fca11",
+  "runtime_limits.py": "6936d98588375136c3466cd5623c1836f44dc4c59ef6205a91fb68bbc96c2b95",
+  "tool_runtime/bound_document_input.py": "0655f640d859e1e7a82ca8856aa90b4dbfd87e88781b1f873f498795ffc645b7",
+  "encounter_skill_run_launch.py": "c4c4c2a964d3d49bb07ad85ecaa6ea64594c56a73df053bb1d9c2e33b63d09a4",
+  "patient_record_result_contract.py": "f8a87645837c797dcf9f488da4a3b004328e06061d8ad0cbdf0860e3b3f38076",
+  "check_result_completion.py": "79a7f90cea3d424ca1a4aeb56231248cfbba6e77d861ebf15eaf193ff8599379",
+  "skill_run_router_service.py": "44e9b485cedb3cb1c1a5241e4895ef09488080783552bff31459cde64e44764e",
+  "skill_result_view_service.py": "1d4e5109f29db589aaa0b8b05f30ae344a01e4883fffe18c3f2a4bfc0ba6cc60",
+  "batch_check_service.py": "5956c2fa740d912346f536a71a65459f2320df9c49dfb5d054b215c2553655a2"
+}

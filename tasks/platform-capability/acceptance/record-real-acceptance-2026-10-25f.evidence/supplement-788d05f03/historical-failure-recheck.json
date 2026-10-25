@@ -1,0 +1,26 @@
+[
+  {
+    "run_id": "d029f1e3-40ef-49aa-9406-23f0985b1b6d",
+    "completion": "partial",
+    "omission_reasons": {
+      "retrieval_deadline_exceeded": 1
+    },
+    "json_parse_errors": 0,
+    "scope_repairs": {
+      "not_applicable": 28,
+      "not_checked": 1
+    },
+    "not_checked_rows": 1
+  },
+  {
+    "run_id": "06d62e32-63e0-4228-a358-5b96c3975bfa",
+    "completion": "partial",
+    "omission_reasons": {},
+    "json_parse_errors": 1,
+    "scope_repairs": {
+      "not_applicable": 28,
+      "not_checked": 1
+    },
+    "not_checked_rows": 1
+  }
+]

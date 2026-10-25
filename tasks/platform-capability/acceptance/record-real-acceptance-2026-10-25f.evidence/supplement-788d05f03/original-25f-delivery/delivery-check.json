@@ -1,0 +1,18 @@
+{
+  "report_sha256": "060c43f1fa1f4969f941b888e7172d3765687c7b863aceb18118037ceb378150",
+  "draft_records": 8,
+  "passed_records": 7,
+  "pending_records": 1,
+  "approved_by_empty": true,
+  "approved_at_empty": true,
+  "result_hashes_match": true,
+  "front_back_snapshot_equal": true,
+  "all_binding_implementation_hashes_match": true,
+  "full_record_identifier_scan_passed": true,
+  "formal_acceptance_unchanged": true,
+  "formal_acceptance_sha256": "5b74f87d64cf7a9d86bfd9e419769ffcff5ec8ce2e3d8db8349b089ac89356a9",
+  "tracked_diff_empty": true,
+  "untracked_files_confined_to_task": true,
+  "model_calls": 81,
+  "minimax_calls": 0
+}
