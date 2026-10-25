@@ -69,7 +69,7 @@ void(async()=>{
  const view=render(<UserTableReviewSummary runId="run"/>);
  await waitFor(()=>assert.match(view.container.textContent || '',/自动刷新中 · 上次更新 \d\d:\d\d:\d\d/));
  assert.deepEqual(delays,[5000]); assert.equal(timers.size,1);
- await waitFor(()=>assert.match(view.container.textContent || '',/已完成 1 \/ 3 · 已出的结果先显示/));
+ await waitFor(()=>assert.match(view.container.textContent || '',/已保存 1 \/ 3 · 已出的结果先显示/));
  for(const name of ['全部 3','合理 1','运行中 2']) assert.ok(view.getByRole('button',{name}));
  assert.equal(view.getByText('第4行').closest('tr')?.textContent,'第4行运行中');
  assert.match(view.container.textContent || '',/可以离开，回来在运行记录里查看/);
@@ -80,7 +80,7 @@ void(async()=>{
  await waitFor(()=>assert.equal(reads,2)); assert.equal(timers.size,1);
  await waitFor(()=>assert.ok(viewReads>viewReadsBefore));
  failRead=true; await act(async()=>{timers.values().next().value!();});
- await waitFor(()=>assert.ok(view.getByRole('alert')));assert.equal(timers.size,1);assert.match(view.container.textContent || '',/已完成 1 \/ 3/);
+ await waitFor(()=>assert.ok(view.getByRole('alert')));assert.equal(timers.size,1);assert.match(view.container.textContent || '',/已保存 1 \/ 3/);
  failRead=false; slowRead=true;
  await act(async()=>{timers.values().next().value!();});
  const beforeSlowTick=reads; await act(async()=>{timers.values().next().value!();});

@@ -63,12 +63,13 @@ export function BatchResultTable({ runId, legacyDetail, refreshKey }: {
   const shape = data.shape;
   const columns = shape ? (shape.kind === "row" ? shape.fields.map(f => ({ key: f.key, label: f.label })) : shape.sections.map(s => ({ key: s.key, label: s.title })))
     : [{ key: "summary", label: "问题摘要" }];
-  const done = data.completion_counts?.completed ?? data.total - (data.counts["运行中"] || 0);
+  // Progress is processing, not checking: the completion line above says how far each check got.
+  const done = data.completion_counts ? data.total - data.completion_counts.processing : data.total - (data.counts["运行中"] || 0);
   const pick = (value: string | null) => { setDisplay(value); setOffset(0); };
   return <section className="space-y-3" data-testid="batch-result-table">
     {data.completion_counts && <p role="status">{data.completion_counts.label}</p>}
     <div className="space-y-1">
-      <div className="flex justify-between text-sm"><span>{data.completion_counts ? "已完成" : "已保存"} {done} / {data.total}{data.unfinished ? " · 已出的结果先显示" : ""}</span>
+      <div className="flex justify-between text-sm"><span>{data.completion_counts ? "已处理" : "已保存"} {done} / {data.total}{data.unfinished ? " · 已出的结果先显示" : ""}</span>
         {data.unfinished ? <span className="text-muted-foreground">可以离开，回来在运行记录里查看</span> : null}</div>
       <div className="h-2 overflow-hidden rounded-full bg-secondary"><div className="h-2 bg-primary" style={{ width: `${data.total ? Math.round(done * 100 / data.total) : 0}%` }} /></div>
     </div>
