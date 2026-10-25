@@ -477,8 +477,8 @@ def _issue_text(text, fact_ids, basis_refs):
     return '{' not in residue and '}' not in residue
 
 
-def _normalize_issue_references(issue, path, audit):
-    """Translate reference spelling only; all claims still pass _delivered_basis.
+def _normalize_issue_references(issue, path, audit, *, delivered_basis):
+    """Normalize reference spelling/declarations through _delivered_basis.
 
     Limited to skill-defined record reports. Never infer refs from titles/quotes
     or repair unknown placeholders, and never mutate the model's draft.
@@ -487,6 +487,7 @@ def _normalize_issue_references(issue, path, audit):
     issue = deepcopy(issue)
     claims = issue['basis_refs']
     known = {c.get('source_ref') for c in claims if isinstance(c, dict) and isinstance(c.get('source_ref'), str)}
+    filled_fields = set()
     for field in ISSUE_FIELDS:
         text = issue[field]
         if not isinstance(text, str):
@@ -497,6 +498,17 @@ def _normalize_issue_references(issue, path, audit):
                 claims.append({'source_ref': ref})
                 known.add(ref)
         issue[field] = clean
+        # A literal single-source token can supply its own missing declaration,
+        # but only after the same actual-delivery gate used by final validation.
+        for kind, ref in TOKEN.findall(clean):
+            if kind != 'basis' or ref in known or ',' in ref:
+                continue
+            claim = {'source_ref': ref}
+            resolved, reason = delivered_basis(claim)
+            if resolved and reason is None:
+                claims.append(claim)
+                known.add(ref)
+                filled_fields.add(field)
     def split_basis(match):
         refs = [ref.strip() for ref in match[1].split(',')]
         if not all(ref in known and TOKEN.fullmatch('{basis:' + ref + '}') for ref in refs):
@@ -506,7 +518,7 @@ def _normalize_issue_references(issue, path, audit):
         if not isinstance(issue[field], str):
             continue
         issue[field] = re.sub(r'\{basis:([^{}]+,[^{}]+)\}', split_basis, issue[field])
-        if issue[field] != text_by_field[field]:
+        if issue[field] != text_by_field[field] or field in filled_fields:
             audit.setdefault('reference_normalizations', []).append({'path': path + '.' + field,
                 'action': 'structured_basis_refs'})
     return issue
@@ -1147,7 +1159,8 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 continue
             path = f'issues[{index}]'
             if getattr(model_delivery, 'skill_defined_scope', False):
-                issue = _normalize_issue_references(issue, path, audit)
+                issue = _normalize_issue_references(issue, path, audit,
+                    delivered_basis=lambda claim: _delivered_basis(conn, run_id, registry, claim, model_delivery))
             claims = issue['basis_refs']
             refs, reasons, basis_rejections = [], [], []
             for claim in claims:
