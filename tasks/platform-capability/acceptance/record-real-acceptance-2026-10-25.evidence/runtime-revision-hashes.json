@@ -1,0 +1,32 @@
+{
+  "deep_agent_tool_runtime_service.py": {
+    "workspace_sha256": "50d0403a48fd9b0db22a62396715615884dfe0e212ed44c825e664331890faab",
+    "revision_blob_sha256": "50d0403a48fd9b0db22a62396715615884dfe0e212ed44c825e664331890faab",
+    "matches": true
+  },
+  "material_blocks/skill_input.py": {
+    "workspace_sha256": "2b3f246b67bd4544f4b6d31a2ade8568738619d40e99d6975982fb045843cd10",
+    "revision_blob_sha256": "2b3f246b67bd4544f4b6d31a2ade8568738619d40e99d6975982fb045843cd10",
+    "matches": true
+  },
+  "tool_loop_budget.py": {
+    "workspace_sha256": "e9046a22fb4eb55eba7655631fa9470620ae1591a5d9225ee3531bab989dc154",
+    "revision_blob_sha256": "e9046a22fb4eb55eba7655631fa9470620ae1591a5d9225ee3531bab989dc154",
+    "matches": true
+  },
+  "runtime_limits.py": {
+    "workspace_sha256": "7d0d10cf395192f7f0e33aa46b9eb24bcec50d89bd60537facce55415bd71a4e",
+    "revision_blob_sha256": "7d0d10cf395192f7f0e33aa46b9eb24bcec50d89bd60537facce55415bd71a4e",
+    "matches": true
+  },
+  "tool_runtime/bound_document_input.py": {
+    "workspace_sha256": "0655f640d859e1e7a82ca8856aa90b4dbfd87e88781b1f873f498795ffc645b7",
+    "revision_blob_sha256": "0655f640d859e1e7a82ca8856aa90b4dbfd87e88781b1f873f498795ffc645b7",
+    "matches": true
+  },
+  "encounter_skill_run_launch.py": {
+    "workspace_sha256": "c4c4c2a964d3d49bb07ad85ecaa6ea64594c56a73df053bb1d9c2e33b63d09a4",
+    "revision_blob_sha256": "c4c4c2a964d3d49bb07ad85ecaa6ea64594c56a73df053bb1d9c2e33b63d09a4",
+    "matches": true
+  }
+}
