@@ -34,20 +34,20 @@ def report_shape(context):
     return {
         'encounter_ref': {k: context[k] for k in ('encounter_id', 'version_id')},
         'facts': [{'fact_id': 'f1', 'dimension': 'medication',
-                   'record_refs': [{'source_ref': '本运行已交付的可引用原文回执'}]}],
+                   'record_refs': [{'source_ref': '<source_ref>'}]}],
         'issues': [{'problem': '请核对 {fact:f1}', 'trigger': '{fact:f1}',
                     'reasoning': '参考 {basis:本运行KB的source_ref}', 'fact_ids': ['f1'],
                     'basis_refs': [{'source_ref': '本运行KB的source_ref'}], 'recommendation': '请药师审核'}],
-        'notes': [{'text': '缺少检查所需材料，需补充后检查', 'fact_ids': []}],
+        'notes': [{'text': '已按目标内容查找，本次病历未见相应记载，需补充材料后核对', 'fact_ids': []}],
         'ledger': [{'entry_id': '本次用药清单实际返回的entry_id', 'verdict': 'not_checked', 'reason': '未完成检查',
                     'dimensions': {'route': {'verdict': 'checked', 'reason': '途径已查'}}}],
-        'gaps': [{'code': 'coverage_incomplete', 'fact_ids': []}],
+        'gaps': [{'code': 'record_evidence_missing', 'fact_ids': []}],
     }
 
 
 def authoring_format_statement():
     fields = '/'.join(report_shape({'encounter_id': '', 'version_id': ''}))
-    return f'绑定一次就诊的 skill，其最终输出由宿主报告契约规定（{fields}），skill 不自定义顶层输出字段；真实用药问题写在 issues，范围与无法检查的说明写在 notes，不计问题。逐药台账支持 not_applicable，必须给固定 category_code 和短 reason，单列不适用，不计已查或未查'
+    return f'绑定一次就诊的 skill，其最终输出由宿主报告契约规定（{fields}），skill 不自定义顶层输出字段；真实用药问题写在 issues，范围与无法检查的说明写在 notes，不计问题。已查未见且无原文的说明写 notes，fact_ids 为空，不自建 fact；缺病历材料时写 gaps 的 record_evidence_missing。逐药台账支持 not_applicable，必须给固定 category_code 和短 reason，单列不适用，不计已查或未查'
 
 
 def report_json_schema():
@@ -67,7 +67,7 @@ def report_json_schema():
         raise TypeError('unsupported_report_shape_type')
     schema = shape(report_shape({'encounter_id': '', 'version_id': ''}))
     schema['required'].remove('notes')  # Additive: old output remains syntactically valid too.
-    schema['properties']['notes']['description'] = '说明，不计问题：无目标药/无检查对象、因缺材料或依据无法检查、范围解释。真实用药问题及有指征却漏用的指控必须写issues。'
+    schema['properties']['notes']['description'] = '说明，不计问题：无目标药/无检查对象、因缺材料或依据无法检查、范围解释；已查未见且无原文时fact_ids为空，不自建fact。真实用药问题及有指征却漏用的指控必须写issues。'
     schema['properties']['notes']['items']['required'] = ['text']
     schema['properties']['notes']['items']['properties']['text']['minLength'] = 1
     schema['properties']['issues']['description'] = '具体用药或治疗的真实问题，包括有指征却漏用的遗漏指控；无法检查和范围解释写notes。'
@@ -111,10 +111,12 @@ def report_prompt(context, *, ledger=True):
     return '\n[病历报告宿主契约]\n' + json.dumps(report_shape(context), ensure_ascii=False) + (
         '\n最终答复必须仅为严格 JSON，最外层直接是报告字段，不套示例名、report 或其他外壳，不写 Markdown、摘要、状态或文件。'
         'facts 只需 fact_id/dimension/record_refs；record_ref 只需 source_ref，可选 subrange:{start,end}（原文回执的绝对字符范围）。'
+        '示例中的 <source_ref> 仅为格式占位，须替换为本运行实际交付的原文回执。引用计算结果只需写 fact_id，record_refs 由宿主绑定。'
         '宿主补齐字面原文、页码、unit、质量、扫描/手写标记及原页链接。不得引用分类、搜索候选或用药清单导航ID。'
         'raw_fields/assertion 可省略；若提供仍按原文字面检查，不匹配会标未核实。'
         'notes 写说明，不计问题：没有目标药/无检查对象、因缺材料或依据导致某项无法检查、对检查范围的解释。'
         '每项为 {text, fact_ids?}，text 非空纯文本，不用引用占位符；fact_ids 可省略，无事实引用时用空数组。无说明用 notes:[]。'
+        '已查未见（not_found）且无原文时，说明写 notes，fact_ids:[]，不自建 fact 或编造 source_ref；缺病历材料可写 gaps:{code:record_evidence_missing,fact_ids:[]}。'
         'issues 只写对具体用药或治疗的真实问题；有指征却漏用、应给予却未给予等遗漏指控仍是问题，必须写 issues。'
         'notes 不代替逐药台账，未检查维度仍写 not_checked 和原因，不得把已发现的问题藏入 notes。'
         'issues 正文仅写结论性描述，禁止粘贴原文片段、表格或内部引用标记；原文出处只通过 fact_ids/basis_refs 列出。'
@@ -155,10 +157,12 @@ def general_report_prompt(context):
         '\n最终答复必须仅为严格 JSON，最外层直接是报告字段，不套示例名、report 或其他外壳，不写 Markdown、摘要、状态或文件。'
         '本技能不逐药，不输出 ledger。'
         'facts 只需 fact_id/dimension/record_refs；record_ref 只需 source_ref，可选 subrange:{start,end}（原文回执的绝对字符范围）。'
+        '示例中的 <source_ref> 仅为格式占位，须替换为本运行实际交付的原文回执。引用计算结果只需写 fact_id，record_refs 由宿主绑定。'
         '宿主补齐字面原文、页码、unit、质量、扫描/手写标记及原页链接。不得引用分类、搜索候选或导航ID。'
         'raw_fields/assertion 可省略；若提供仍按原文字面检查，不匹配会标未核实。'
         'notes 写说明，不计问题：因缺材料或依据导致某项无法检查、对检查范围的解释。'
         '每项为 {text, fact_ids?}，text 非空纯文本，不用引用占位符；无说明用 notes:[]。'
+        '已查未见（not_found）且无原文时，说明写 notes，fact_ids:[]，不自建 fact 或编造 source_ref；缺病历材料可写 gaps:{code:record_evidence_missing,fact_ids:[]}。'
         'issues 写技能要求检查出的真实问题；应有却缺失、应做却未做、超出时限等遗漏也是问题，必须写 issues，不得藏入 notes。'
         'issues 正文仅写结论性描述，禁止粘贴原文片段、表格或内部引用标记；原文出处只通过 fact_ids/basis_refs 列出。'
         'issues 四个正文允许自由分析，也可使用 {fact:ID}/{basis:source_ref} 占位符。'
@@ -1038,7 +1042,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             raise ValueError('report_arrays_required')
         if getattr(model_delivery, 'facts_first', False):
             # The observer populates this map only from the actual model request.
-            # Omitted refs can expand; explicit refs, even wrong ones, never do.
+            # Ordinary facts expand omitted refs only. Calculations bind below.
             draft = deepcopy(draft)
             declared = {f.get('fact_id') for f in draft['facts'] if isinstance(f, dict) and isinstance(f.get('fact_id'), str)}
             # A direct fact_id reference is the compact form, not an evidence
@@ -1059,14 +1063,25 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 if not isinstance(fact, dict):
                     continue
                 delivered = model_delivery.facts.get(fact.get('fact_id'))
-                if delivered:
+                if delivered and not getattr(model_delivery, 'computations', {}).get(fact.get('fact_id')):
                     for key in ('dimension', 'record_refs'):
                         # An empty list names no source, same as leaving it out;
-                        # wrong refs are still checked as written, never repaired.
+                        # ordinary facts' wrong refs are checked as written.
                         if key not in fact or (key == 'record_refs' and fact[key] == []):
                             fact[key] = deepcopy(delivered[key])
         ids, invalid_facts = [], set()
         for index, fact in enumerate(draft['facts']):
+            if (isinstance(fact, dict) and isinstance(fact.get('fact_id'), str)
+                    and getattr(model_delivery, 'computations', {}).get(fact['fact_id'])):
+                # A host-issued calculation ID names immutable inputs and text.
+                # Validate those inputs through the usual receipt/actual-send
+                # gates below; model-authored refs cannot redefine the result.
+                delivered = model_delivery.facts[fact['fact_id']]
+                if fact.get('record_refs') not in (None, [], delivered['record_refs']):
+                    audit['warnings'].append('calculation_refs_from_host')
+                fact = draft['facts'][index] = deepcopy(fact)
+                fact['record_refs'] = deepcopy(delivered['record_refs'])
+                fact.setdefault('dimension', delivered['dimension'])
             # The label only groups a fact; its record_refs are what is checked.
             # An unknown label (e.g. the record tools' own basic_info) must not drop cited evidence.
             if isinstance(fact, dict) and isinstance(fact.get('dimension'), str) and fact['dimension'] not in DIMENSIONS:
@@ -1111,15 +1126,6 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                     reject(path, reason, claim.get('source_ref') if isinstance(claim, dict) else None)
                 else: refs.append(ref)
             ref_error_count = len(errors)
-            if calculation:
-                # Compare resolved delivered ranges, after the unchanged receipt,
-                # identity, literal and actual-send gates. Never repair bad refs.
-                expected = model_delivery.facts[fact['fact_id']]['record_refs']
-                bound = {(r['source_ref'], r['subrange']['start'], r['subrange']['end'])
-                         for r in expected}
-                actual = {(r['source_ref'], r['start'], r['end']) for r in refs}
-                if actual != bound:
-                    errors.append('calculation_source_binding_mismatch')
             source_types = {r.get('channel') == 'supplemental_patient_data' for r in refs}
             if len(source_types) > 1: errors.append('supplement_role_mixed_fact')
             if not refs: errors.append('record_evidence_missing')
@@ -1299,7 +1305,6 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             'incorrect_explicit_range', 'excerpt_not_literal', 'ambiguous_excerpt',
             'resolved_range_invalid', 'candidate_not_citable', 'receipt_shape_invalid',
             'fact_shape_invalid', 'issue_shape_invalid',
-            'calculation_source_binding_mismatch',
             'locator_or_quality_missing', 'record_evidence_missing',
             'supplement_role_mixed_fact', 'supplement_ref_invalid',
             'supplement_ref_not_delivered', 'supplement_range_not_delivered',

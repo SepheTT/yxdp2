@@ -151,14 +151,25 @@ class DateOnlyRecordCalculationTests(unittest.TestCase):
         self.assertNotIn('calculation_source_binding_mismatch',
                          [r['reason'] for r in result['audit']['rejections']])
 
-    def test_wrong_record_refs_still_fail_the_binding(self):
+    def test_wrong_record_refs_use_host_binding_with_warning(self):
         def shifted(p):
             r = p['record_refs'][0]
             return dict(fact_id=p['fact_id'], dimension='other', record_refs=[
                 dict(source_ref=r['source_ref'], subrange=dict(start=r['start'], end=r['end'] - 1))])
-        _, result = self.computed_report(shifted)
-        self.assertIn('calculation_source_binding_mismatch', [r['reason'] for r in result['audit']['rejections']])
-        self.assertFalse(result['output_object']['issues'])
+        payload, result = self.computed_report(shifted)
+        self.assertEqual(result['audit']['rejections'], [])
+        self.assertIn('calculation_refs_from_host', result['audit']['warnings'])
+        fact = result['output_object']['facts'][0]
+        self.assertEqual(fact['record_evidence_status'], 'verified')
+        self.assertEqual([(r['source_ref'], r['start'], r['end']) for r in fact['record_refs']],
+                         [(r['source_ref'], r['start'], r['end']) for r in payload['record_refs']])
+        self.assertEqual(len(result['output_object']['issues']), 1)
+
+    def test_fact_id_alone_keeps_the_calculation(self):
+        payload, result = self.computed_report(lambda p: dict(fact_id=p['fact_id']))
+        self.assertEqual(result['audit']['rejections'], [])
+        self.assertEqual(result['output_object']['facts'][0]['assertion'], payload['text'])
+        self.assertEqual(result['output_object']['issues'][0]['record_evidence_status'], 'verified')
 
     def test_hours_on_dates_points_to_the_date_operation_and_reason_is_persisted(self):
         reader, inputs = self.deliver()
