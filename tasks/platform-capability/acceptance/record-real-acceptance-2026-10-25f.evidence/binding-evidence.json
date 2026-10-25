@@ -1,0 +1,110 @@
+[
+  {
+    "binding_ref": "input.encounter:authoring",
+    "conclusion": "passed",
+    "reason": "8/8 报告绑定一致；4 份 completed。",
+    "fresh_success_run_ids": [],
+    "reused_success_run_ids": [
+      "67498e65-3355-47bd-8710-d94a205f55aa",
+      "94e70011-a422-4a7e-9fa9-1a634745c71c",
+      "de8da807-7fa1-4897-88e2-e4075dcc57ab",
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "evidence_revision": "1a473bae3332c30c44df0605b1e5d2d9eb5f07f5",
+    "baseline_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+    "fingerprints_unchanged": true
+  },
+  {
+    "binding_ref": "input.list<encounter>:workflow_v2",
+    "conclusion": "passed",
+    "reason": "三项输入/顺序一致；两个有效子项 success/completed，不存在项 failed。",
+    "fresh_success_run_ids": [],
+    "reused_success_run_ids": [
+      "94dbe293-71de-4d29-8f47-e2009fbbf19c"
+    ],
+    "evidence_revision": "1a473bae3332c30c44df0605b1e5d2d9eb5f07f5",
+    "baseline_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+    "fingerprints_unchanged": true
+  },
+  {
+    "binding_ref": "material.compute.medication_math:material_plan",
+    "conclusion": "passed",
+    "reason": "预取8项computed来源及独立复算通过；同输入同结果；动态选入6条，保留6条。",
+    "fresh_success_run_ids": [],
+    "reused_success_run_ids": [
+      "67498e65-3355-47bd-8710-d94a205f55aa",
+      "94e70011-a422-4a7e-9fa9-1a634745c71c",
+      "de8da807-7fa1-4897-88e2-e4075dcc57ab",
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "evidence_revision": "1a473bae3332c30c44df0605b1e5d2d9eb5f07f5",
+    "baseline_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+    "fingerprints_unchanged": true
+  },
+  {
+    "binding_ref": "material.record.basics:material_plan",
+    "conclusion": "passed",
+    "reason": "原版基本信息首包4/4，pending=0；报告completed。",
+    "fresh_success_run_ids": [],
+    "reused_success_run_ids": [
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "evidence_revision": "1a473bae3332c30c44df0605b1e5d2d9eb5f07f5",
+    "baseline_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+    "fingerprints_unchanged": true
+  },
+  {
+    "binding_ref": "material.record.diagnoses:material_plan",
+    "conclusion": "passed",
+    "reason": "原版诊断首包7/7，pending=0；报告completed。",
+    "fresh_success_run_ids": [],
+    "reused_success_run_ids": [
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "evidence_revision": "1a473bae3332c30c44df0605b1e5d2d9eb5f07f5",
+    "baseline_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+    "fingerprints_unchanged": true
+  },
+  {
+    "binding_ref": "material.record.medications:material_plan",
+    "conclusion": "passed",
+    "reason": "当前29项首轮success/completed；台账29/29 complete，无缺失/多余/重复，行级与维度级not_checked均0；29项均not_applicable。",
+    "fresh_success_run_ids": [
+      "cddd603e-db9b-44c5-8e6e-186d42b443e4"
+    ],
+    "reused_success_run_ids": [],
+    "evidence_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+    "baseline_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+    "fingerprints_unchanged": true
+  },
+  {
+    "binding_ref": "template.check_one_record:v1:general_record_check",
+    "conclusion": "passed",
+    "reason": "精确模板5例；4例完整成功。",
+    "fresh_success_run_ids": [],
+    "reused_success_run_ids": [
+      "67498e65-3355-47bd-8710-d94a205f55aa",
+      "94e70011-a422-4a7e-9fa9-1a634745c71c",
+      "de8da807-7fa1-4897-88e2-e4075dcc57ab",
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "evidence_revision": "1a473bae3332c30c44df0605b1e5d2d9eb5f07f5",
+    "baseline_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+    "fingerprints_unchanged": true
+  },
+  {
+    "binding_ref": "tool.patient_record_read_original:deep_agent",
+    "conclusion": "passed",
+    "reason": "4例completed报告有成功原文读取和已核对引用。",
+    "fresh_success_run_ids": [],
+    "reused_success_run_ids": [
+      "67498e65-3355-47bd-8710-d94a205f55aa",
+      "94e70011-a422-4a7e-9fa9-1a634745c71c",
+      "de8da807-7fa1-4897-88e2-e4075dcc57ab",
+      "0bec5500-62d3-4d22-8143-0794cc220fea"
+    ],
+    "evidence_revision": "1a473bae3332c30c44df0605b1e5d2d9eb5f07f5",
+    "baseline_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+    "fingerprints_unchanged": true
+  }
+]

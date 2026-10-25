@@ -1,0 +1,33 @@
+{
+  "source": "backend/tests/unit/test_s3_record_index_partial.py",
+  "source_sha256": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+  "method": "现有合成单测，跳过会启动 Redis/PG 的统一 bootstrap；拒绝全部网络；合成临时文件仅在本工作区；未修改后端或测试源文件",
+  "source_hashes": {
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_sourceless_fact_keeps_issue_with_verified_support_as_manual": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_sourceless_fact_does_not_exempt_remaining_prose_from_mention_check": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_four_verified_facts_survive_sourceless_f10": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_delivered_fact_with_empty_model_refs_uses_existing_source_gate": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_wrong_or_undeclared_fact_still_removes_mixed_issue": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_all_sourceless_facts_still_remove_issue": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_stripped_fact_does_not_repair_other_invalid_placeholders": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_delivered_fact_with_unread_sources_is_not_a_sourceless_fact": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75"
+  },
+  "tests": [
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_sourceless_fact_keeps_issue_with_verified_support_as_manual",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_sourceless_fact_does_not_exempt_remaining_prose_from_mention_check",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_four_verified_facts_survive_sourceless_f10",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_delivered_fact_with_empty_model_refs_uses_existing_source_gate",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_wrong_or_undeclared_fact_still_removes_mixed_issue",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_all_sourceless_facts_still_remove_issue",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_stripped_fact_does_not_repair_other_invalid_placeholders",
+    "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_delivered_fact_with_unread_sources_is_not_a_sourceless_fact"
+  ],
+  "tests_run": 8,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "passed": true,
+  "real_model_calls": 0,
+  "real_database_calls": 0,
+  "failed_tests": []
+}

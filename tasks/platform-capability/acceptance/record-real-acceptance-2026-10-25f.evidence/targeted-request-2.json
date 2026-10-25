@@ -1,0 +1,13 @@
+{
+  "name": "粘连日期时刻-单元定位-7e68b798",
+  "version_prefix": "7e68b798",
+  "order_index": 162,
+  "unit_sha256": "6ce55d7fff59d42a7ec3b881c696e2c81af2db28261c9df865e0c617a44d4bf4",
+  "source_text_sha256": "1566d6b81195609e1c7bff1c694a4fb674c48091786939c957ee0aca98f7c357",
+  "source_characters": 158,
+  "complete_year_glued_datetimes": 2,
+  "focus_scope": "本次仅核对此单元中的两项完整原文日期时刻的时间差，不判断临床适当性。直接调用 patient_record_read_original(unit_id=\"<本地单元定位符仅在内存>\"); 不用overview/search，不读别的页或单元。该单元两个日期时刻都是完整年份，日期与时刻粘连(YYYY-MM-DDHH:MM)，有两个实际时刻。按原文数字直接写value，可仅在日期和时刻间加一个空格，不补秒不改数字。先后顺序按原文时间。两输入unit均datetime；subrange使用工具实际返回的该source_ref整段已交付start/end绝对范围，不手数日期偏移。分别调用一次calculate_record_values(operation=hours_between,output_unit=\"h\")和一次calculate_record_values(operation=days_between,output_unit=\"天\")，两个调用复用完全相同输入。computed时把两条返回fact_id与完整calculation原样放最终facts，assertion用宿主text，可省略record_refs由宿主补。missing最多核对范围修正一次，之后如实说明。只输出两项算术事实，不扩大临床审查。",
+  "actual_focus_sha256": "f562502fad9cf21594ddc6a399bb2d8636a1b87e7786f6dc332a2d62a7e4fc9f",
+  "asset_source_run_id": "cea4e5df-4d05-48e1-a488-78d5be605fde",
+  "reason": "首个PDF聚焦计算未成功；改用原四例中同单元两项完整年份粘连原文，不修改资产"
+}
