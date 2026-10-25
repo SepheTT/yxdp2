@@ -13,14 +13,62 @@ FREQ_PER_DAY = {'qd': 1, 'bid': 2, 'tid': 3, 'qid': 4, 'q12h': 2, 'q8h': 3, 'q6h
 MASS_TO_MG = {'g': 1000.0, 'mg': 1.0, 'ug': 0.001, 'μg': 0.001, 'µg': 0.001, 'mcg': 0.001}
 NOTE = 'computed 是系统按本次原文数值算好的时长和每公斤剂量，直接引用，不要自己重算。'
 
+# These are literal date families present in local record originals. The
+# internal leap-year anchor is only a coordinate for yearless arithmetic; it
+# must never become a record year or bypass time_difference's ambiguity checks.
+_DATE_FAMILIES = [
+    (r'(?P<year>[0-9]{4})' + re.escape(sep) + r'(?P<month>[0-9]{1,2})' +
+     re.escape(sep) + r'(?P<day>[0-9]{1,2})', f'YYYY{sep}MM{sep}DD', True)
+    for sep in ('-', '/', '.')
+] + [
+    (r'(?P<year>[0-9]{4})年(?P<month>[0-9]{1,2})月(?P<day>[0-9]{1,2})日', 'YYYY年M月D日', True),
+    (r'(?P<month>[0-9]{1,2})-(?P<day>[0-9]{1,2})', 'MM-DD', False),
+    (r'(?P<month>[0-9]{1,2})/(?P<day>[0-9]{1,2})', 'MM/DD', False),
+    (r'(?P<month>[0-9]{1,2})月(?P<day>[0-9]{1,2})日', 'M月D日', False),
+]
+_DATE_PATTERNS = [
+    (re.compile(date + r'(?:\s*(?P<hour>[0-9]{1,2}):(?P<minute>[0-9]{2})' +
+                (r'(?::(?P<second>[0-9]{2}))?' if has_year else '') + r')?'), shape, has_year)
+    for date, shape, has_year in _DATE_FAMILIES
+]
 
-def _time(value):
+
+def _date_literal(value):
     text = str(value or '').strip()
-    for fmt in ('%Y-%m-%d %H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d'):
+    for pattern, shape, has_year in _DATE_PATTERNS:
+        match = pattern.fullmatch(text)
+        if match:
+            return match.groupdict(), shape, has_year
+    return None
+
+
+def time_value_format(value):
+    """Trace only fixed format labels, never any part of the literal value."""
+    literal = _date_literal(value)
+    if literal:
+        parts, shape, _ = literal
+        return shape + (' HH:MM' + (':SS' if parts.get('second') is not None else '')
+                        if parts.get('hour') is not None else '')
+    if re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}.*', str(value or '').strip()):
+        # Existing ISO spellings (including offsets) remain supported. Do not
+        # echo their suffix, even when the supplied value is malformed.
+        return 'ISO datetime'
+    return 'number' if isinstance(value, (int, float)) else 'other'
+
+
+def _time(value, *, allow_yearless=False):
+    text = str(value or '').strip()
+    literal = _date_literal(value)
+    if literal:
+        parts, _, has_year = literal
+        if not has_year and not allow_yearless:
+            return None
         try:
-            return datetime.strptime(text, fmt)
+            return datetime(int(parts['year']) if has_year else 2000,
+                int(parts['month']), int(parts['day']), int(parts.get('hour') or 0),
+                int(parts.get('minute') or 0), int(parts.get('second') or 0))
         except ValueError:
-            pass
+            return None
     if re.match(r'^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}', text):
         try:
             return datetime.fromisoformat(text)
@@ -48,12 +96,22 @@ def calculation_display(value, unit, *, crossed_date_days=None):
 
 def time_difference(start, stop, *, allow_negative=False):
     """Shared arithmetic, preserving written precision; never infer midnight."""
-    first, last = _time(start), _time(stop)
+    literals = [_date_literal(v) for v in (start, stop)]
+    yearless = [literal is not None and not literal[2] for literal in literals]
+    first, last = _time(start, allow_yearless=True), _time(stop, allow_yearless=True)
     if first is None or last is None:
         raise ValueError('日期或时刻格式无法核对')
-    date_only = [bool(re.fullmatch(r'\d{4}-\d{1,2}-\d{1,2}', str(v))) for v in (start, stop)]
+    if yearless[0] != yearless[1]:
+        raise ValueError('起止一个有年份一个没有，需人工核对')
+    date_only = [literal is not None and literal[0].get('hour') is None for literal in literals]
     if date_only[0] != date_only[1]:
         raise ValueError('起止精度不一致，不能把日期当零点时刻')
+    if all(yearless):
+        first_md, last_md = (first.month, first.day), (last.month, last.day)
+        if last_md < first_md:
+            raise ValueError('原文无年份，可能跨年，需人工核对年份')
+        if first_md == (2, 29) or last_md == (2, 29) or first_md <= (2, 28) and last_md >= (3, 1):
+            raise ValueError('原文无年份，区间跨 2 月底，需人工核对年份')
     if (first.tzinfo is None) != (last.tzinfo is None):
         raise ValueError('起止时区不一致')
     if last < first and not allow_negative:
