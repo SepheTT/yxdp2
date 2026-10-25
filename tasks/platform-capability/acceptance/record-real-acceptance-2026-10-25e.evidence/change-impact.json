@@ -1,0 +1,14 @@
+{
+  "previous_revision": "a6b2125237bb48de04596c50fa67473ebb97a2f3",
+  "current_revision": "6f3b8b8aba28323df009969dd213e4b42dcfd85c",
+  "relative_user_base": "c1fe1ceea",
+  "changed_dependencies": [
+    "material_blocks/compute.py"
+  ],
+  "backend_changes": [
+    "backend/app/services/material_blocks/compute.py",
+    "backend/app/services/material_blocks/skill_input.py",
+    "backend/app/services/runtime_capability_acceptance.json",
+    "backend/tests/unit/test_record_calc_yearless_dates.py"
+  ]
+}
