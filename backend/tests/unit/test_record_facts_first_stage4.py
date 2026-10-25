@@ -121,6 +121,23 @@ class CalculationBindings(unittest.TestCase):
         self.assertFalse(result['output_object']['issues'])
         self.assertIn('ref_not_delivered_to_model', [r['reason'] for r in result['audit']['rejections']])
 
+    def test_unread_calculation_is_not_stripped_from_mixed_issue_as_sourceless(self):
+        reader, calc, draft = self.calculation_report()
+        good = copy.deepcopy(draft['facts'][0])
+        good['fact_id'] = 'good'
+        good['record_refs'] = good['record_refs'][:1]
+        draft['facts'].append(good)
+        draft['facts'][0]['record_refs'] = []
+        draft['issues'][0]['fact_ids'].append('good')
+        # The ordinary fact keeps its delivered input, the calculation loses
+        # its other required input. Its empty model refs are still host-bound.
+        reader.delivery.ranges.pop(calc['record_refs'][1]['source_ref'])
+        result = reader.finish(draft)
+        self.assertIn('good', [f['fact_id'] for f in result['output_object']['facts']])
+        self.assertEqual(result['output_object']['issues'], [])
+        self.assertIn('issue_fact_not_verified', str(result['audit']['rejections']))
+        self.assertNotIn('issue_kept_without_sourceless_fact', result['audit']['warnings'])
+
     def test_calculation_id_does_not_authorize_new_prose_or_assertion(self):
         reader, calc, draft = self.calculation_report()
         draft['facts'][0]['assertion'] = '虚构用药99999mg'
