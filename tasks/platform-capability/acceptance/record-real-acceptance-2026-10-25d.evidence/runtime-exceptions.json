@@ -1,0 +1,30 @@
+{
+  "material_lock": {
+    "run_id": "2509e30e-baea-4a63-910e-fb47767f032d",
+    "error_stage": "execution",
+    "error_code": "PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT",
+    "exact_code_present": true,
+    "model_calls": 0,
+    "same_record_as_overlapping_preview": true,
+    "created_at": "2026-10-25T04:31:45.812840+00:00",
+    "started_at": "2026-10-25T04:31:45.862344+00:00",
+    "ended_at": "2026-10-25T04:31:47.888735+00:00",
+    "overlapping_preview_created_at": "2026-10-25T04:31:45.857114+00:00",
+    "overlapping_preview_ended_at": "2026-10-25T04:33:08.998644+00:00",
+    "diagnosis": "已证实同病历并发窗口重叠且材料锁超时；未抓实时锁持有者，不能确定锁持有进程。消除重叠后同输入重跑成功。",
+    "excluded_from_success": true
+  },
+  "basis_check_correction": {
+    "run_id": "38545fcb-e3c0-4c13-872b-70e0c07e8ba5",
+    "original_checker": "旧脚本将全部依据当 retrieval_chunks，误报1条技能规则依据失败",
+    "correction": "仅本轮取证脚本支持已有 read_skill_rules 依据；绑定技能版本的 logic_notes 独立切片，空白规范化后完整摘录及原文hash、本运行origin和actual-send核对通过",
+    "backend_changed": false
+  },
+  "targeted_missing": {
+    "run_id": "f168499e-c940-4061-93ef-ba6fd3b184db",
+    "calls": 2,
+    "input_value_or_unit_not_in_original_occurrences": 4,
+    "first_input_span_not_date_and_contains_no_digits": true,
+    "diagnosis": "两次缺口的已持久化首输入区间均无数字；完整第二定位被200字符截断，不推断其内容。修正要求采用工具给出的已交付绝对范围后成功。"
+  }
+}

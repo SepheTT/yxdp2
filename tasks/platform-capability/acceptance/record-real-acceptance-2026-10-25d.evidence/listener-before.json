@@ -1,0 +1,4 @@
+{
+  "listen": "COMMAND     PID USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME\npython3.1 12149 ryan    3u  IPv4 0xf115df14a2d7afd7      0t0  TCP 127.0.0.1:8000 (LISTEN)\npython3.1 12155 ryan    3u  IPv4 0xf115df14a2d7afd7      0t0  TCP 127.0.0.1:8000 (LISTEN)\n",
+  "cwd": "p12149\nfcwd\nn/Users/ryan/Documents/dev/vscodeprjs/yxdp2\np12155\nfcwd\nn/Users/ryan/Documents/dev/vscodeprjs/yxdp2\n"
+}
