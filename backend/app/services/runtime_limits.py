@@ -11,7 +11,12 @@ import math
 QWEN_CAPACITY = dict(accepted_input_tokens=191239, effective_input_tokens=100000,
                      output_tokens=16384, source='runtime-limits-audit:2026-10-09:5.1; L7 56643 pass/113242 fail')
 STOP_LABELS = dict(input_cap='单次输入已达到模型的有效容量',
-    findings_complete='核查完成，已转为提交报告',
+    findings_complete='已转为提交报告，检查覆盖范围仍需核对',
+    tool_call_repeated='工具和参数连续重复，已停止继续读取',
+    tool_call_incomplete='工具连续执行失败，已转为提交已保存结果',
+    repeated_empty_search='重复检索未取得新资料，已停止继续读取',
+    report_output_truncated='报告输出被截断，尚未完整提交',
+    item_submission_correction='部分检查结果提交不合格，已转为收尾',
     findings_required='连续读取原文后未记录发现，已停止继续读取',
     cumulative_input_cap='本次累计输入额度已用完', time_cap='本次检查时间已用完',
     max_steps='本次工具次数已用完', max_rounds='本次模型轮次已用完',

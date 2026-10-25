@@ -54,7 +54,8 @@ for (const [mode,display] of [['issues',undefined],['all',undefined],[undefined,
 }
 const clearReport={...report,cells:report.cells.slice(2,3),completion:{technical_incomplete:false},verdict:'合理'};
 const clearView=render(<CheckRunnerReport report={clearReport}/>);
-assert.match(clearView.container.textContent || '',/未发现问题（共 1 项）/);
+assert.match(clearView.container.textContent || '',/覆盖未确认\/历史结果/);
+assert.doesNotMatch(clearView.container.textContent || '',/未发现问题（共 1 项）/);
 assert.equal(clearView.container.querySelectorAll('article').length,0);
 assert.doesNotMatch(clearView.container.textContent || '',/尚无应查格/);
 cleanup();

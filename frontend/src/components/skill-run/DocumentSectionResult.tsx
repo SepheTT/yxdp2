@@ -1,4 +1,6 @@
 import React from "react";
+import {CheckCompletion} from "./CheckCompletion";
+import type {CheckCompletionValue} from "@/lib/check-result-completion";
 
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
@@ -29,7 +31,8 @@ export function DocumentSectionResult({ value }: { value: unknown }) {
   const completion = record(table.completion);
   const columns = list(table.columns).map(String);
   return <div className="space-y-4">
-    <p role="status" className="text-sm">{completion.status === "complete" ? "逐段交付完成" : "已汇总，部分段需人工核对"} · {list(table.rows).length} 行</p>
+    <CheckCompletion value={table.result_completion as CheckCompletionValue | undefined} />
+    <p className="text-sm">已保存 {list(table.rows).length} 行</p>
     <p className="text-sm text-muted-foreground">逐段完成与依据核对不证明条目已穷尽；无条目声明须对照原文。</p>
     <div className="overflow-auto"><table className="w-full text-sm"><caption className="text-left font-medium">整理结果</caption><thead><tr>{[...columns, "依据核对", "需人工原因", "原文依据", "来源段"].map(c => <th key={c} className="p-2 text-left">{c}</th>)}</tr></thead>
       <tbody>{list(table.rows).map((item, index) => { const row = record(item); const cells = record(row.cells); return <tr key={index} className="border-t">{columns.map(c => <td key={c} className="p-2 align-top whitespace-pre-wrap">{String(cells[c] ?? "")}</td>)}<td className="p-2 align-top">{String(row.status ?? "需人工")}</td><td className="p-2 align-top whitespace-pre-wrap">{list(row.review_reasons).map(String).join("；")}</td><td className="p-2 align-top whitespace-pre-wrap">{list(row.basis).map(b => { const basis = record(b); return `《${String(basis.document_name ?? "资料")}》第${String(basis.page_no ?? "?")}页：${String(basis.quote ?? "")}`; }).join("\n")}</td><td className="p-2 align-top">{list(row.origins).map(o => String(record(o).item_key ?? "")).join(", ")}</td></tr>; })}</tbody></table></div>

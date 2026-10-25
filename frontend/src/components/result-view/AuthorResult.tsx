@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import {CheckCompletion} from "@/components/skill-run/CheckCompletion";
+import {completionText} from "@/lib/check-result-completion";
 import { ApiRequestError, editResultView, type AuthorResultView, type ResultEditMark, type ResultSource } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,7 +49,11 @@ const escapeHtml = (text: string) => text.replace(/[&<>"]/g, c => ({ "&": "&amp;
 /** A written result as a Word document: what is shown, edits included, sources listed under each section. */
 export function sectionsWordHtml(view: AuthorResultView): string {
   const parts: string[] = [];
+  if (view.result_completion) parts.push(`<p>${escapeHtml(completionText(view.result_completion))}</p>`);
   if (view.conclusion) parts.push(`<p><b>${escapeHtml(view.conclusion.label)}：</b>${escapeHtml(view.conclusion.display)}</p>`);
+  if (view.conclusion?.edit && view.conclusion.value !== view.conclusion.display) {
+    parts.push(`<p>人工修改结论：${escapeHtml(view.conclusion.value || '')}（检查覆盖情况另列）</p>`);
+  }
   for (const section of view.sections) {
     parts.push(`<h2>${escapeHtml(section.title)}</h2>`,
       `<p>${escapeHtml(section.text || "—").replace(/\n/g, "<br>")}</p>`);
@@ -123,13 +129,15 @@ export function AuthorResult({ runId, view, onChange }: { runId: string; view: A
     : <Badge variant={view.state === "not_checked" ? "danger" : "warning"}>{view.state_label || PENDING}</Badge>;
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
     <div className="min-w-0 flex-[999_1_560px] space-y-5">
+      {view.result_completion && <CheckCompletion value={view.result_completion} />}
       {view.stale_edits.length ? <p role="status" className="text-sm text-warning-fg">原结果已重新生成，之前的 {view.stale_edits.length} 处修改没有带过来。</p> : null}
       {view.conclusion ? <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-sm text-muted-foreground">{view.conclusion.label}</span>
           <span className="rounded-full bg-secondary px-4 py-1 text-lg font-semibold">{view.conclusion.display}</span>
           {/* The platform state is what counts; the arranged conclusion stays visible beside it for whoever decides. */}
-          {view.state !== "done" && view.conclusion.value ? <span className="text-sm text-muted-foreground">整理时给的：{view.conclusion.value}</span> : null}
+          {view.conclusion.edit && view.conclusion.value !== view.conclusion.display ? <span className="text-sm text-muted-foreground">人工修改结论：{view.conclusion.value}（检查覆盖情况另列）</span>
+            : !view.result_completion && view.state !== "done" && view.conclusion.value ? <span className="text-sm text-muted-foreground">整理时给的：{view.conclusion.value}</span> : null}
           {view.editable && editing?.path !== "conclusion" ? <Button size="sm" variant="outline" onClick={() =>
             setEditing({ path: "conclusion", value: view.state === "done" ? view.conclusion!.value || PENDING : PENDING, reason: "" })}>改结论</Button> : null}
         </div>

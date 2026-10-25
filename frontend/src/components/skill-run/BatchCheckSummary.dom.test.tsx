@@ -58,7 +58,7 @@ void (async () => {
   }
   await waitFor(() => assert.equal(rows(), 2));
   const text = view.container.textContent ?? "";
-  assert.match(text, /已完成 2 \/ 2/);
+  assert.match(text, /已保存 2 \/ 2/);
   assert.ok(view.getByRole("button", { name: "未见问题 1" }));
   assert.ok(view.getByRole("button", { name: "没查成 1" }));
   assert.match(text, /报告已保存。继续检查只处理失败或未运行的病历/);

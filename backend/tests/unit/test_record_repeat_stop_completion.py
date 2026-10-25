@@ -103,12 +103,12 @@ class RepeatStopCompletionTests(unittest.TestCase):
         self.assertEqual(result['status'], 'success')
         return result['output_object'], result['output']
 
-    def test_every_item_concluded_is_completed_and_keeps_needs_manual(self):
+    def test_repeat_stop_never_proves_completion_and_keeps_needs_manual(self):
         report, output = self.finish(['drug0', 'drug1'])
-        self.assertEqual(report['analysis_completion'], 'completed')
-        self.assertEqual(report['ledger_status'], 'complete')
+        self.assertEqual(report['analysis_completion'], 'partial')
+        self.assertEqual(report['ledger_status'], 'partial')
         self.assertEqual([r['verdict'] for r in report['ledger']], ['no_concern', 'no_concern'])
-        self.assertEqual([g['code'] for g in report['gaps']], ['basis_not_found'])
+        self.assertEqual([g['code'] for g in report['gaps']], ['basis_not_found', 'coverage_incomplete'])
         self.assertIn('信息缺口：模型标注：未找到可核对的依据，需人工核实', output)
         self.assertNotIn('信息缺口：basis_not_found', output)
         self.assertEqual(report['material_coverage']['pending_count'], 0)

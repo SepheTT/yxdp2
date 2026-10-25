@@ -58,7 +58,9 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
     ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue | CheckItemsReportValue : null;
 
   const original = <>
-      {documentSections ? <DocumentSectionResult value={documentSections} /> : runnerReport ? <CheckRunnerReport report={runnerReport}/> : patientReport ? <PatientRecordReport report={patientReport} /> : hasOutput ? (
+      {documentSections ? <DocumentSectionResult value={{...(documentSections as Record<string, unknown>),result_completion:detail.result_completion}} />
+        : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
+        : patientReport ? <PatientRecordReport report={{...patientReport,result_completion:detail.result_completion || patientReport.result_completion}} /> : hasOutput ? (
         <section className="space-y-3" aria-labelledby="run-result-output-heading">
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
           {typeof output === "string" ? (

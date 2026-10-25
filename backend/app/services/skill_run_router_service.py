@@ -653,6 +653,19 @@ def list_skill_runs(
         tuple([*params,page_size,max(page-1,0)*page_size]))
     for row in rows:
         row['review_types'] = loads_json(row.pop('review_types_json'), [])
+    # Select saved result inputs separately; never return raw reports on a list.
+    # Traces can be tens of MB: a list judges from the saved report alone (an
+    # interrupted record report already carries its coverage gap).
+    if rows:
+        from app.services.check_result_completion import list_summary, for_saved_run
+        saved = {r['run_id']: r for r in fetch_all(conn,
+            'SELECT run_id,status,output_object_json,options_json,skill_version_snapshot_json FROM general_runs WHERE run_id=ANY(%s)',
+            ([r['run_id'] for r in rows],))}
+        for row in rows:
+            source = saved.get(row['run_id']) or {}
+            c = for_saved_run(dict(source, status=row['status']))
+            if c:
+                row['result_completion'] = list_summary(c)
     # Filter choices follow the data the reader can see: skills over every visible run, conclusions
     # over the runs of the chosen skill (an author's options differ from skill to skill).
     every, every_params = _run_list_where(conn, user_id=user_id, role=role, department=department)
@@ -937,18 +950,32 @@ def get_skill_run_detail(
             # Each object's findings are already in its own report; the parent copy is megabytes the page never shows.
             normalized['trace'] = {**normalized['trace'], 'evidence_floor': {k: v for k, v in floor.items() if k != 'findings'}}
     # The author-shaped result travels with the detail so a page decides how to show it in one read.
-    author = fetch_one(conn, 'SELECT user_id, author_result_json FROM general_runs WHERE run_id=%s', (run_id,)) or {}
+    author = fetch_one(conn, 'SELECT user_id, author_result_json,options_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s', (run_id,)) or {}
     author_result = loads_json(author.get('author_result_json'), None)
     if isinstance(author_result, dict) and author_result.get('shape'):
         from app.services.author_result_edits import run_edits
         from app.services.skill_result_view_service import author_view
-        normalized['result_view'] = author_view(author_result, run_edits(conn, run_id),
-                                                editable=role == 'admin' or author.get('user_id') == user_id)
+        from app.services.skill_result_view_service import completion_view
+        from app.services.check_result_completion import for_saved_run
+        normalized['result_view'] = completion_view(author_view(author_result, run_edits(conn, run_id),
+                                                editable=role == 'admin' or author.get('user_id') == user_id),
+            detail.get('output_object'), completion=for_saved_run({**detail, **author}))
     from app.services.patient_record_run_access import bound_run_version_status
     version_status = bound_run_version_status(conn, run_id)
     if version_status:
         # A live label beside the result, never part of it: a result view lists the result's fields.
         normalized['record_version_status'] = version_status
+    from app.services.check_result_completion import list_summary, for_saved_run
+    c = for_saved_run({**detail, **author})
+    if c:
+        normalized['result_completion'] = c
+        # Keep output_object byte-equivalent to its sealed saved payload. Only
+        # the explicit presentation copy carries display-only annotations.
+        analysis = normalized['analysis_result']
+        if isinstance(analysis.get('patient_record_report_view'), dict):
+            analysis['patient_record_report_view'] = {**analysis['patient_record_report_view'], 'result_completion': c}
+        if normalized.get('result_view'):
+            normalized['result_view']['result_completion'] = c
     return normalized
 
 
@@ -1302,6 +1329,7 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
     if not ids:
         raise SkillRunRouteError(404, 'no_runs_to_export')
     runs = fetch_all(conn, """SELECT gr.run_id, gr.parent_run_id, gr.created_at, gr.skill_version_id, gr.author_result_json,
+        gr.output_object_json, gr.status, gr.options_json, gr.skill_version_snapshot_json,
         COALESCE(sv.version_label, gr.skill_version_id) AS version_label
         FROM general_runs gr LEFT JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
         WHERE (gr.run_id = ANY(%s) OR gr.parent_run_id = ANY(%s)) AND gr.author_result_json IS NOT NULL
@@ -1329,5 +1357,6 @@ def _batch_children_as_shown(conn, runs, *, user_id, role) -> list[dict]:
         row = shown.get(run['run_id'])
         if row is None:
             continue  # a run under this parent that is not one of its objects
-        kept.append(dict(run, object_label=row['label'], **({} if row['view'] else dict(hidden_reasons=row.get('reasons') or []))))
+        kept.append(dict(run, object_label=row['label'], result_completion=row.get('result_completion'),
+            **({} if row['view'] else dict(hidden_reasons=row.get('reasons') or []))))
     return kept

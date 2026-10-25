@@ -55,7 +55,7 @@ export function RecordRunEntry({ encounterId, versionId, disabled, unavailableRe
 
 function RunLine({ run }: { run: PatientRecordRun }) {
   return <div className="flex flex-wrap items-center gap-3">
-    <span>{run.conclusion ? <Badge variant="outline">{run.conclusion}</Badge> : <span>{getSkillRunStatusMeta(run.status).label}{run.report_status === "partial" ? " · 部分结果" : ""}</span>}</span>
+    <span>{run.result_completion ? <Badge variant="outline">{run.result_completion.label}</Badge> : run.conclusion ? <Badge variant="outline">{run.conclusion}</Badge> : <span>{getSkillRunStatusMeta(run.status).label}{run.report_status === "partial" ? " · 部分结果" : ""}</span>}</span>
     <span className="text-muted-foreground">{run.version_label} · 病历第 {run.upload_sequence} 版</span>
     {run.record_version_status === "voided" ? <span className="text-warning-fg">引用的病历版本已作废</span> : null}
     <time dateTime={run.created_at}>{localTime(run.created_at)}</time>

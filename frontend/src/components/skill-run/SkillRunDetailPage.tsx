@@ -75,11 +75,11 @@ function GeneralRunWorkbenchView({
   const statusMeta = detail.error_stage === "provider_quota_exhausted" ? { ...baseStatusMeta, label: "已暂停" } : baseStatusMeta;
   const capabilityType = String(detail.capability_type || "").toLowerCase();
   const isWorkflow = detail.ability_kind === "workflow" || capabilityType.includes("workflow") || capabilityType.includes("flow");
-  const statusSummary = detail.error
+  const statusSummary = detail.result_completion?.label || (detail.error
     ? "本次运行未完成"
     : isTerminalSkillRunStatus(detail.status)
       ? "结果已生成"
-      : "正在处理，请稍候";
+      : "正在处理，请稍候");
 
   return (
     <>

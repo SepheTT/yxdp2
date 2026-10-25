@@ -42,10 +42,12 @@ def structured_workbook_bytes(table):
             *([', '.join(o['item_key'] for o in row.get('origins',[])), ', '.join(o['child_run_id'] for o in row.get('origins',[]))] if table.get('sections') else [])])
     if table.get('completion'):
         completion = table['completion']
+        from app.services.check_result_completion import derive, explanation
+        derived = derive(table)
         status = book.create_sheet('整理状态')
         append_row(status, ['整理状态', '已保存行数', '最后已核对依据页', '说明'])
-        append_row(status, ['未完成，需人工' if completion['status'] != 'complete' else '已完成整理',
-            completion['row_count'], completion['last_basis_page_no'], completion['notice']])
+        append_row(status, [derived['label'],
+            completion['row_count'], completion['last_basis_page_no'], explanation(derived)])
     if table.get('sections'):
         segments=book.create_sheet('逐段完成')
         append_row(segments,['来源段','章节','页段','状态','行数','原因与缺口','子运行','尝试','修复原子运行','补读交付','按投影策略排除的单元','来源文档'])
@@ -154,6 +156,8 @@ def append_completion_sheet(book,projection):
 def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     from app.services.check_items_contract import LABELS
     from app.services.runtime_limits import completion_summary, pending_reason, stop_label
+    from app.services.check_result_completion import derive, explanation
+    derived = report.get('result_completion') or derive({**report, 'schema_version':'check_items/v1'})
     table = report.get('table_review_contract') == 'frozen_table_items_v1'
     local = bool(report.get('coverage_snapshot', {}).get('local_rule_snapshot'))
     sheet = book.create_sheet(prefix+'逐项明细')
@@ -191,6 +195,7 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
             append_row(scope,['范围调用',usage['http_attempts'],'累计已知输入',usage['prompt_tokens'],'未知用量次数',usage['unknown_usage_attempts']])
         append_row(state,['范围已核对',c.get('scope_checked_pairs',0),'检查已执行',c.get('assessed_pairs',0),report.get('overall_verdict')])
     overview=book.create_sheet(prefix+'完成度', 0)
+    append_row(overview, [explanation(derived)])
     if report.get('object_scope'):
         append_row(overview,[report.get('overall_verdict') or '范围判断待药师核对'])
     append_row(overview,[completion_summary(report)])
@@ -198,7 +203,7 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     for item in report['items']:
         completion_state = item.get('completion_state') or ('not_checked' if item['conclusion_code']=='not_checked' else 'manual_required' if item['conclusion_code']=='manual_required' else 'done')
         append_row(overview,[item['object_name'],item['check_label'],{'done':'已完成','manual_required':'需人工','not_checked':'未检查'}[completion_state],pending_reason(item) if completion_state!='done' else ''])
-    append_row(state,[record_label,*[c[k] for k in ('status','expected_pairs','addressed_pairs','resolved_pairs','model_submitted_pairs','host_missing_pairs','stop_reason')],'待药师审核'])
+    append_row(state,[record_label,derived['label'],*[c[k] for k in ('expected_pairs','addressed_pairs','resolved_pairs','model_submitted_pairs','host_missing_pairs','stop_reason')],'待药师审核'])
 
 
 def check_items_workbook_bytes(report):

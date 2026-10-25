@@ -32,7 +32,7 @@ void(async()=>{
  const view=render(<UserTableReviewSummary runId="run1"/>);
  await waitFor(()=>assert.ok(view.getByRole('button',{name:'重跑未完成对象'})));
  await waitFor(()=>assert.ok(view.getByRole('button',{name:'没查成 1'})));
- assert.match(view.container.textContent || '',/已完成 1 \/ 1/);
+ assert.match(view.container.textContent || '',/已保存 1 \/ 1/);
  fireEvent.click(view.getByRole('button',{name:'重跑未完成对象'}));
  await waitFor(()=>assert.equal(retries,1));
  const report=(await openObject('组1')).textContent || '';
@@ -59,7 +59,7 @@ void(async()=>{
   const queued=render(<UserTableReviewSummary runId="run-queued"/>);
   await waitFor(()=>assert.ok(queued.getByRole('button',{name:'重跑未完成对象'})));
   await waitFor(()=>assert.ok(queued.getByRole('button',{name:'运行中 1'})));
-  assert.match(queued.container.textContent || '',/已完成 1 \/ 2/);
+  assert.match(queued.container.textContent || '',/已保存 1 \/ 2/);
   fireEvent.click(queued.getByRole('button',{name:'重跑未完成对象'}));
   await waitFor(()=>assert.equal(retries,2));
   cleanup();
@@ -78,7 +78,7 @@ void(async()=>{
   // No failed group, or a batch still running: no failed-only rerun.
   itemsOverride=[{item_index:0,group_key:'组1',row_indices:[2],status:'合理',execution_status:'success',attempt:1,result:{verdict:'合理',findings:[]},tool_calls:[],deliveries:[]}];
   const clean=render(<UserTableReviewSummary runId="run-clean"/>);
-  await waitFor(()=>assert.match(clean.container.textContent || '',/已完成 1 \/ 1/));
+  await waitFor(()=>assert.match(clean.container.textContent || '',/已保存 1 \/ 1/));
   assert.ok(clean.getByRole('button',{name:'合理 1'}));
   assert.equal(clean.queryByRole('button',{name:/只重审失败组/}),null);cleanup();
   parentStatus='running';itemsOverride=[{item_index:0,group_key:'组1',row_indices:[2],status:'technical_failures',execution_status:'failed',attempt:3,tool_calls:[],deliveries:[]}];

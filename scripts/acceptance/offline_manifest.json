@@ -76,6 +76,8 @@
     "tests.unit.test_record_skill_kb_delivery",
     "tests.unit.test_s3_record_budget_report",
     "tests.unit.test_s3_record_index_partial",
+    "tests.unit.test_check_result_completion",
+    "tests.unit.test_record_finding_rejection_diagnostics",
     "tests.unit.test_s3_record_trial_json",
     "tests.unit.test_record_skill_input",
     "tests.unit.test_patient_record_tool_catalog",

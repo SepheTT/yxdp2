@@ -4,6 +4,32 @@ import json
 import re
 from openpyxl.styles import Alignment, Font
 
+
+def append_check_completion(book, projection):
+    """The same derived contract as the page, with actionable per-item gaps."""
+    from app.services.check_result_completion import derive, explanation, batch_counts
+    sheet = book.create_sheet('检查完成情况', 0)
+    counts = projection.get('completion_counts')
+    objects = projection.get('items') if not projection.get('schema_version') else None
+    values = []
+    if objects is not None:
+        for item in objects:
+            result = item.get('result') or {}
+            report = result.get('check_items_report') or result.get('check_runner_report')
+            values.append(item.get('result_completion') or derive(report,
+                status=item.get('execution_status') or item.get('status'), reason=item.get('safe_reason')))
+        counts = counts or batch_counts(values)
+    if counts:
+        append_row(sheet, [counts['label']])
+    append_row(sheet, ['对象', '检查完成情况', '原因与下一步'])
+    if objects is not None:
+        for item, c in zip(objects, values):
+            append_row(sheet, [item.get('record_label') or item.get('group_key') or str(item.get('item_index', 0) + 1), c['label'], explanation(c)])
+    else:
+        c = projection.get('result_completion') or derive(projection)
+        append_row(sheet, ['', c['label'], explanation(c)])
+    return sheet
+
 EXCEL_CELL_LIMIT = 32767
 TRUNCATED_NOTE = '……（内容过长已截断，完整内容见运行详情）'
 STATE_LABELS = {

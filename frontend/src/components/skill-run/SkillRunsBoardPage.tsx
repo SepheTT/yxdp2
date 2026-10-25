@@ -190,7 +190,9 @@ function RunConclusion({ record, className }: { record: ReviewListItem; classNam
   const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
   return (
     <div className={cn("flex flex-col items-start gap-1", className)}>
-      {outcomeMeta ? (
+      {record.result_completion ? (
+        <Badge variant="outline">{record.result_completion.label}</Badge>
+      ) : outcomeMeta ? (
         <Badge variant={outcomeMeta.badge}>{outcomeMeta.label}</Badge>
       ) : record.final_outcome ? (
         <Badge variant="outline">{record.final_outcome}</Badge>

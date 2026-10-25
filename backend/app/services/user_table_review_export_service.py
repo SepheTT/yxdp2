@@ -157,6 +157,8 @@ def render_workbook(projection):
     for sheet in (sources, checks, completion):
         if sheet.max_row == 1:
             book.remove(sheet)
+    from app.services.batch_export_presentation import append_check_completion
+    append_check_completion(book, projection)
     return finish_workbook(book, last_sheet='技术明细')
 
 
@@ -223,4 +225,6 @@ def render_check_runner_workbook(projection):
                     units.get(pair['unit_a'], {}).get('text', pair['unit_a']),
                     units.get(pair['unit_b'], {}).get('text', pair['unit_b']), pair['status_label'],
                     pair['level_label'], pair.get('mechanism'), pair.get('source')])
+    from app.services.batch_export_presentation import append_check_completion
+    append_check_completion(book, projection)
     return finish_workbook(book)

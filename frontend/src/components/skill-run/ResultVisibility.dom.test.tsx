@@ -33,9 +33,16 @@ for(const [format,Component] of Object.entries(components)) {
   assert.ok(view.getAllByText('查看出处').some((e:HTMLElement)=>e.tagName==='SUMMARY'));
  });
  test(format+' all normal notice',()=>{
-  const view=render(<Component report={report(format,['no_concern'])}/>);
+  const saved=report(format,['no_concern']);
+  saved.result_completion=require('../../../../backend/tests/fixtures/check_result_completion.json').find((c:any)=>c.name==='complete').completion;
+  const view=render(<Component report={saved}/>);
   assert.ok(view.getByText('未发现问题（共 1 项）'));
   assert.equal(view.queryByText('项目_no_concern'),null);
+ });
+ test(format+' missing completion projection never claims all clear',()=>{
+  const view=render(<Component report={report(format,['no_concern'])}/>);
+  assert.equal(view.queryByText('未发现问题（共 1 项）'),null);
+  assert.ok(view.getByText('覆盖未确认/历史结果'));
  });
  test(format+' explicit policy lists normal items',()=>{
   const view=render(<Component report={report(format,['no_concern'],true)}/>);

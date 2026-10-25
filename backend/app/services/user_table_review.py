@@ -828,7 +828,8 @@ def summary(conn,run_id,*,user_id):
                 item['result']['check_runner_report']['basis_gap_details'] = basis_gap_details(value)
     from app.services.runtime_limits import table_completion
     projection['completion']=table_completion(projection,marker)
-    return projection
+    from app.services.check_result_completion import table_projection
+    return table_projection(projection)
 
 
 def continue_table(conn, run_id, *, user_id, janitor_claimed=False):

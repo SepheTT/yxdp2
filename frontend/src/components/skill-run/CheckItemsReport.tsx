@@ -1,4 +1,6 @@
 "use client";
+import {CheckCompletion} from "./CheckCompletion";
+import type {CheckCompletionValue} from "@/lib/check-result-completion";
 import { MarkedText } from "@/components/result-view/MarkedText";
 import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
 
@@ -20,6 +22,7 @@ export type CheckItem = {
   gap_reasons: string[]; review_reasons?: string[]; rejected_citations?: { code: string }[]; clinical_review_status: string;
 };
 export type CheckItemsReportValue = {
+  result_completion?: CheckCompletionValue;
   display?: ResultDisplay;
   schema_version: 'check_items/v1'; record_reading_contract?: 'bound_document_items_v1';
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
@@ -76,7 +79,8 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
     : item.conclusion_code === 'not_checked' || item.completion_state === 'not_checked' ? 2 : 3;
   const {shown, counts} = resultVisibility(report.items, report.display);
   const visibleItems = shown.sort((a, b) => priority(a) - priority(b));
-  const notice = inProgress ? "" : resultVisibilityNotice(counts, report.items.length);
+  const notice = inProgress || (!report.result_completion?.can_claim_clear && !counts.issue && !counts.manual_required && !counts.not_checked)
+    ? "" : resultVisibilityNotice(counts, report.items.length);
   const table = report.table_review_contract === 'frozen_table_items_v1';
   const local = Boolean(report.coverage_snapshot?.local_rule_snapshot) || report.items.some(i=>i.basis_status.local_rule_original !== undefined);
   return <div className="space-y-4" data-testid="patient-record-report">
@@ -84,6 +88,7 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
       <p>{report.overall_verdict || '范围判断待药师核对'}</p>
       <p>范围外对象 {report.object_scope.excluded_objects} 个 · 范围已核对 {c.scope_checked_pairs ?? 0} 项 · 检查已执行 {c.assessed_pairs ?? 0} 项</p>
     </section>}
+    {!inProgress && <CheckCompletion value={report.result_completion} />}
     {!inProgress && <p role="status">{conclusionNotice(report.items)}</p>}
     <p className="font-medium">{table ? `表格对象 · ${report.table_ref?.sheet} · 原行 ${report.table_ref?.row_indices.join('、')}` : report.record_identity?.label || '病案号未确认'}</p>
     {table && <p>总体结论：{report.overall_verdict}</p>}
