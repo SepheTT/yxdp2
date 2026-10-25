@@ -103,6 +103,17 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(saved['issues'], [])
         self.assertEqual(saved['summary_notes'][0]['text'], '缺少材料，无法检查')
 
+    def test_not_found_note_needs_no_fact_and_does_not_degrade_valid_evidence(self):
+        self.report['notes'] = [dict(text='已查未见目标记录，需补充材料后核对', fact_ids=[])]
+        self.report['gaps'] = [dict(code='record_evidence_missing', fact_ids=[])]
+        result = self.validate()
+        self.assertEqual(result['audit']['rejections'], [])
+        self.assertEqual(result['output_object']['record_evidence_status'], 'verified')
+        self.assertEqual(len(result['output_object']['facts']), 1)
+        note = result['output_object']['summary_notes'][0]
+        self.assertEqual(note['fact_ids'], [])
+        self.assertEqual(note['record_evidence_status'], 'not_found')
+
     def test_unresolved_note_facts_warn_without_losing_explanation_or_issue(self):
         self.report['notes'] = [dict(text='部分材料缺失，无法检查', fact_ids=['f2', 'f3'])]
         result = self.validate()

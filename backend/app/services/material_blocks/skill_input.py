@@ -133,7 +133,7 @@ def skill_report_prompt(context, *, facts_first=True, ledger=True, findings_enab
     if not ledger:
         return base + (
             '\n[事实优先交付] facts可只写{fact_id}：宿主仅展开本轮实际交付事实的dimension和record_refs；'
-            '显式填写的来源/区间仍严格校验，错误不自动修复。issues全部正文用到的事实均须在fact_ids里。'
+            '非计算事实显式填写的来源/区间仍严格校验，错误不自动修复；引用计算结果只需写 fact_id，来源由宿主绑定。issues全部正文用到的事实均须在fact_ids里。'
             'fields是整理候选，只有已交付原文出处经核对才是病历事实；quality、否认与时序不得忽略。'
             '字面分类必须保留原文，不得用模型推断改写；冲突并列交人工，不自行裁决。'
             '时长/间隔等算术只用calculate_record_values返回的来源绑定结果；未取得确定性结果不出计算的硬结论。'
@@ -144,7 +144,7 @@ def skill_report_prompt(context, *, facts_first=True, ledger=True, findings_enab
             '输出紧凑JSON，不重复原文、出处元数据或无关叙述；已形成的问题和人工缺口必须保留。')
     return base + (
         '\n[事实优先交付] facts可只写{fact_id}：宿主仅展开本轮实际交付事实的dimension和record_refs；'
-        '显式填写的来源/区间仍严格校验，错误不自动修复。ledger使用entry_id，m_是fact_id，不是entry_id，禁止互换。'
+        '非计算事实显式填写的来源/区间仍严格校验，错误不自动修复；引用计算结果只需写 fact_id，来源由宿主绑定。ledger使用entry_id，m_是fact_id，不是entry_id，禁止互换。'
         'ledger每行（包括整药不适用）都须填fact_ids/basis_refs，fact_ids列出该entry的已交付事实；有问题时还引用issue相关事实与指南。'
         '例如ledger:{entry_id:药表entry_id,fact_ids:[该药的fact_id],basis_refs:[{source_ref:实际交付的指南source_ref}]}；出处不是dimensions的字段。'
         'ledger只允许entry_id/verdict/reason/category_code/dimensions/drug_classification/fact_ids/basis_refs；scope_screen等输入导航字段不得复制到输出。'
@@ -747,7 +747,7 @@ class RecordSkillInput:
             ('calculate_record_values', '只做显式单位换算/乘除/时刻差/日期差；每个输入必须含已交付原文范围、字面值和单位。'
              'hours_between 要求原文写有时刻，输出单位 h；days_between 计算日期差（不含首日），输出单位 天，原文只有日期时用它。'
              '原文写给药频次（如 bid、q8h、每日两次）时，它表示的每日次数可作输入，单位写 次/日（如 20 mg 乘 2 次/日，输出单位 mg*次/日）。'
-             '返回公式、来源或缺口，不判断合理性。',
+             '返回公式、来源或缺口，不判断合理性。引用计算结果只需写 fact_id，来源由宿主绑定。',
              dict(operation=dict(type='string', enum=['convert_mass', 'multiply', 'divide', 'hours_between', 'days_between']),
                   inputs=dict(type='array', minItems=1, maxItems=2, items=dict(type='object', additionalProperties=False,
                       properties=dict(source_ref=dict(type='string'), subrange=dict(type='object', additionalProperties=False,

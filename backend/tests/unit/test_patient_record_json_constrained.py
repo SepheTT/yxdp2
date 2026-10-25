@@ -55,6 +55,24 @@ class SyntaxTests(unittest.TestCase):
         with self.assertRaises(jsonschema.ValidationError):
             jsonschema.validate(example, schema)
 
+    def test_absence_example_keeps_reference_objects_and_empty_id_lists(self):
+        example = gate.report_shape({'encounter_id': 'e', 'version_id': 'v'})
+        schema = gate.report_json_schema()
+        jsonschema.Draft202012Validator.check_schema(schema)
+        jsonschema.validate(example, schema)
+        self.assertEqual(example['facts'][0]['record_refs'], [dict(source_ref='<source_ref>')])
+        self.assertIn('未见相应记载', example['notes'][0]['text'])
+        self.assertEqual(example['notes'][0]['fact_ids'], [])
+        self.assertEqual(example['gaps'][0], dict(code='record_evidence_missing', fact_ids=[]))
+        self.assertEqual(schema['properties']['facts']['items']['properties']['record_refs']['items']['type'], 'object')
+        for name in ('notes', 'gaps'):
+            self.assertEqual(schema['properties'][name]['items']['properties']['fact_ids']['items'], dict(type='string'))
+        for ledger in (True, False):
+            prompt = gate.report_prompt({'encounter_id': 'e', 'version_id': 'v'}, ledger=ledger)
+            self.assertIn('已查未见（not_found）', prompt)
+            self.assertIn('不自建 fact 或编造 source_ref', prompt)
+            self.assertIn('引用计算结果只需写 fact_id', prompt)
+
     def test_two_bounded_repairs_preserve_value_text(self):
         samples = {
             '{"a":[{"x":1} {"x":2}]}': {'a': [{'x': 1}, {'x': 2}]},
