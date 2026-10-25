@@ -1264,9 +1264,13 @@ class RecordSkillInput:
         # findings still cannot prove a full skill checklist: the read-only
         # presentation labels that denominator unknown.
         scoped = self.findings_enabled and bool(self.findings)
-        incomplete = failed or cut_short or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or (
-            not scoped and any(c['delivery_status'] != 'delivered' for c in coverage))
-        incomplete |= any(r['verdict'] in ('not_checked', 'partial_checked', 'class_confirmation_required') for r in rows.values())
+        # Name each cause, so a display can tell "checked, evidence short" from "not checked".
+        causes = dict(interrupted=failed or cut_short,
+            degraded_to_manual=checked['audit'].get('degraded_items_to_manual', False),
+            material_incomplete=not expected_complete or (
+                not scoped and any(c['delivery_status'] != 'delivered' for c in coverage)),
+            items_not_checked=any(r['verdict'] in ('not_checked', 'partial_checked') for r in rows.values()),
+            class_confirmation=any(r['verdict'] == 'class_confirmation_required' for r in rows.values()))
         from app.services.material_blocks.registry import BLOCKS
         # Withheld blocks were prepared but not sent; their gaps still count.
         withheld = getattr(self, 'withheld_materials', [])
@@ -1276,7 +1280,7 @@ class RecordSkillInput:
         settled = {m['block_id'] for m in self.materials if self._absence_settled(m, coverage)}
         # A question-scoped run never asked for the default fields; a missing
         # one the question needs is the model's own finding or gap.
-        incomplete |= any((g['code'] == 'field_not_found' and m['block_id'] not in settled and not scoped)
+        causes['material_gap'] = any((g['code'] == 'field_not_found' and m['block_id'] not in settled and not scoped)
             or g['code'] in ('projection_partial', 'classification_unavailable', 'basis_retrieval_failed')
             or g['code'].startswith('prefetch_') for m in prepared for g in m['gaps'])
         for material in self.materials:
@@ -1308,7 +1312,8 @@ class RecordSkillInput:
                 report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
                     detail=f'{label}未随首条交付' + (f'，准备时有缺口（{"、".join(codes)}）' if codes else '，本次未交给模型')
                         + '，已计入未完成，需按需补读或人工复核'))
-                incomplete = True
+                causes['material_gap'] = True
+        incomplete = any(causes.values())
         report['material_coverage'] = dict(expected_count=len(coverage),
             delivered_count=sum(c['delivery_status'] == 'delivered' for c in coverage),
             pending_count=sum(c['delivery_status'] != 'delivered' for c in coverage),
@@ -1321,7 +1326,10 @@ class RecordSkillInput:
         if failed:
             report['analysis_completion'] = 'not_completed'
         if incomplete:
-            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], detail='存在未交付原文、未完成检查或预算收尾，需人工复核' + stopped))
+            reasons = [k for k, hit in causes.items() if hit]
+            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], reasons=reasons,
+                detail=('部分结论依据不足，已逐条降为需人工核对' if set(reasons) <= {'degraded_to_manual', 'class_confirmation'}
+                    else '存在未交付原文、未完成检查或预算收尾，需人工复核') + stopped))
         from app.services.patient_record_result_contract import render_report
         from app.services.material_blocks import supplements
         if supplements.frozen_inputs(self.conn, self.run_id):

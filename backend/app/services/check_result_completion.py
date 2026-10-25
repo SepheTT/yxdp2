@@ -203,8 +203,17 @@ def derive(report=None, *, status=None, trace=None, reason=None):
                 manual.append(_pending(i.get('problem') or '问题提示', '；'.join(i.get('evidence_floor_reasons') or []) or '问题的部分出处尚未核实', manual=True))
             else:
                 issue_count += 1
+        # Causes that mean "every item concluded, some on short evidence".
+        manual_only = {'degraded_to_manual', 'class_confirmation'}
         for g in report.get('gaps') or []:
-            if g.get('code') == 'coverage_incomplete':
+            detail = g.get('detail') or ''
+            if g.get('code') == 'coverage_incomplete' and g.get('reasons') is not None and set(g['reasons']) <= manual_only:
+                continue  # the degraded items are listed one by one below
+            if g.get('code') == 'coverage_incomplete' and (g.get('removed_issue') or '已移除，需人工复核' in detail
+                    or '保留已核实事实支持的问题，需人工核对' in detail):
+                # A conclusion that failed its citation check: checked, evidence short.
+                manual.append(_pending('依据缺口', detail, manual=True))
+            elif g.get('code') == 'coverage_incomplete':
                 # This exact old host annotation counted therapeutic judgements,
                 # even when every item had been checked and excluded. Do not
                 # suppress any other saved gap, interruption or stop reason.
@@ -232,7 +241,7 @@ def derive(report=None, *, status=None, trace=None, reason=None):
         pending.append(_pending('检查范围', '没有可逐项对照的检查清单，平台无法确认是否全部查完', manual=True))
     return dict(state=state, label=label, coverage_known=known, expected=expected,
         checked=done, manual_count=len(manual), issue_count=issue_count,
-        pending=pending, manual=manual, stop_reasons=[stop_label(c) for c in stops],
+        pending=pending, manual=manual, stop_reasons=[stop_label(c) for c in stops if c != 'findings_complete'],
         can_claim_clear=state == 'complete' and not manual and issue_count == 0)
 
 
