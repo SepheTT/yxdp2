@@ -78,6 +78,25 @@ class CompletionTests(unittest.TestCase):
         self.assertEqual(derive(dict(encounter_ref='e', facts=[], issues=[]), trace=dict(agent_trace=dict(
             steps=[dict(step='findings_complete_submit', trigger='unchanged_findings')])))['state'], 'coverage_unknown')
 
+    def test_citation_downgrade_is_manual_not_unchecked_but_unnamed_history_stays_unfinished(self):
+        removed = dict(code='coverage_incomplete', fact_ids=[], removed_issue=dict(problem='合成问题'),
+            detail='问题 I1 已移除，需人工复核；原因：问题正文或引用写法不对')
+        def record(generic):
+            return dict(encounter_ref='e', facts=[], issues=[], gaps=[removed, generic])
+        named = dict(code='coverage_incomplete', fact_ids=[], reasons=['degraded_to_manual'], detail='部分结论依据不足，已逐条降为需人工核对')
+        c = derive(record(named))
+        self.assertEqual(c['state'], 'coverage_unknown')
+        self.assertEqual(c['manual_count'], 1)
+        self.assertIn('问题 I1 已移除', explanation(c))
+        self.assertEqual(derive(record(dict(named, reasons=['degraded_to_manual', 'interrupted'])))['state'], 'incomplete')
+        legacy = dict(code='coverage_incomplete', fact_ids=[], detail='存在未交付原文、未完成检查或预算收尾，需人工复核')
+        self.assertEqual(derive(record(legacy))['state'], 'incomplete')
+
+    def test_normal_finish_is_not_listed_as_a_stop(self):
+        r = check_report(['no_concern'])
+        r['completion']['stop_reason'] = 'findings_complete'
+        self.assertEqual(derive(r)['stop_reasons'], [])
+
     def test_legacy_agent_trace_column_is_used_without_rewriting_the_unified_trace(self):
         row = dict(trace_json='{"result_submission":{"seal":"synthetic"}}',
             agent_trace_json=json.dumps(dict(steps=[dict(tool='tool_loop_finalize', reason='tool_call_repeated')])))
