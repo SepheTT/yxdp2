@@ -159,6 +159,8 @@ class SandboxDispatchContext:
     linearrag_trace: list[dict[str, Any]] = field(default_factory=list)
     kb_search_audit: list[dict[str, Any]] = field(default_factory=list)
     coverage_events: list[dict[str, Any]] = field(default_factory=list)
+    reference_tool_gaps: dict[str, dict[str, Any]] = field(default_factory=dict)
+    reference_tool_short_circuits: dict[str, int] = field(default_factory=dict)
     counters: ToolRuntimeCounters = field(default_factory=ToolRuntimeCounters)
     task_state: RuntimeTaskState = field(default_factory=RuntimeTaskState)
     orchestration_state: OrchestrationState = field(default_factory=OrchestrationState)

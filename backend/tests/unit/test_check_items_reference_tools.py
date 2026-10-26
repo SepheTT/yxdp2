@@ -128,7 +128,7 @@ class ReferenceToolItems(unittest.TestCase):
         self.append([self.row(code='no_concern')])
         item = self.item()
         self.assertEqual(item['conclusion_code'], 'manual_required')
-        self.assertTrue(any('泮托拉唑：说明书库不可用' in r for r in item['review_reasons']))
+        self.assertTrue(any('泮托拉唑：说明书库未安装或不可用' in r for r in item['review_reasons']))
 
     def test_partial_tool_success_cannot_hide_an_unverified_pair(self):
         self.checked_receipt()

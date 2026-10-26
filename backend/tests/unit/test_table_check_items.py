@@ -389,7 +389,11 @@ class TableItemsRuntimePG(unittest.TestCase):
         return results
 
     def test_strict_no_concern_without_reference_seals_manual(self):self.run_items(strict=True)
-    def test_items_run_exposes_enabled_reference_tools(self):self.run_items(reference_tools=True)
+    def test_items_run_exposes_enabled_reference_tools(self):
+        # This test exercises declared-tool exposure with available libraries.
+        # Host package absence is covered by test_reference_tool_availability.
+        with patch('app.services.tool_runtime.reference_data_tools.unavailable_reference_tools', return_value={}):
+            self.run_items(reference_tools=True)
     def test_reason_missing_and_mismatch_seal_manual(self):
         for mode in ('missing','mismatch'):
             with self.subTest(mode=mode): self.run_items(label_mode=mode)

@@ -672,14 +672,18 @@ def reference_tool_gaps(item, check, basis):
     return list(dict.fromkeys(gaps))
 
 
+REFERENCE_REASON_LABELS = {
+    'ddi_package_not_installed': '相互作用库未安装',
+    'ddi_package_unavailable': '相互作用库不可用', 'ddi_package_hash_mismatch': '相互作用库哈希不符',
+    'label_package_unavailable': '说明书库未安装或不可用', 'label_package_hash_mismatch': '说明书库哈希不符',
+    'no_drug_label': '未找到说明书', 'section_heading_missing': '未找到说明书章节',
+}
+
+
 def reference_review_reason(gap, item):
     if gap != 'reference_tool_unverified':
         return ITEM_REASONS[gap]
     from app.services.ddi_library import STATUS_NOTES
-    labels = {'ddi_package_not_installed': '相互作用库不可用',
-        'ddi_package_unavailable': '相互作用库不可用', 'ddi_package_hash_mismatch': '相互作用库哈希不符',
-        'label_package_unavailable': '说明书库不可用', 'label_package_hash_mismatch': '说明书库哈希不符',
-        'no_drug_label': '未找到说明书', 'section_heading_missing': '未找到说明书章节'}
     details = []
     for state in item.get('host_reference_checks', {}).values():
         for entry in state['unverified']:
@@ -687,7 +691,7 @@ def reference_review_reason(gap, item):
                 text = f"{entry['a']}+{entry['b']}：" + STATUS_NOTES.get(entry['status'], entry.get('note') or '未能核对')
             else:
                 text = (entry.get('name') or '参考资料') + '：' + '、'.join(
-                    labels.get(r, '资料未能核对（'+r+'）') for r in entry.get('reason_codes', []))
+                    REFERENCE_REASON_LABELS.get(r, '资料未能核对（'+r+'）') for r in entry.get('reason_codes', []))
             if text not in details:
                 details.append(text)
     return ITEM_REASONS[gap] + '：' + '；'.join(details[:10]) + (f'；等 {len(details)-10} 对' if len(details) > 10 else '')
