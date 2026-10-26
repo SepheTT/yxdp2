@@ -455,6 +455,7 @@ def list_capability_library(
     sort: str = "updated_at",
     query: str | None = None,
     category: str | None = None,
+    processing_target: str | None = None,
     page: int = 1,
     page_size: int = 24,
 ) -> dict[str, Any]:
@@ -496,6 +497,8 @@ def list_capability_library(
         require_general=False,
         prefetched_skills=skill_map,
     )
+    from app.services.published_version_display import published_version_numbers
+    version_numbers = published_version_numbers(conn, skill_ids)
     listings = _listing_map(conn, skill_ids)
     role = str(subject.get("role") or "viewer")
     agent_detail_flag = bool(get_settings().feature_agent_catalog_v1)
@@ -674,6 +677,8 @@ def list_capability_library(
                 "has_unpublished_changes": bool(editable_version),
                 "editable_version_id": (editable_version or {}).get("skill_version_id") or None,
                 "runnable_version_id": runnable_version.get("skill_version_id") or None,
+                "runnable_version_label": runnable_version.get("version_label") or None,
+                "runnable_version_number": version_numbers.get(runnable_version.get("skill_version_id")),
                 "can_edit": can_manage,
                 "can_share": can_manage,
                 "can_archive": can_manage and lifecycle_status != "archived",
@@ -706,6 +711,7 @@ def list_capability_library(
     scoped = [
         item for item in projected
         if (not normalized_category or item["display"].get("category") == normalized_category)
+        and (not processing_target or processing_target in item["processing_targets"])
         and _matches_query(item, normalized_query)
     ]
     lifecycle_scoped = [

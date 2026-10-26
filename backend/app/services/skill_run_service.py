@@ -331,6 +331,25 @@ def build_run_config(target: dict) -> dict:
     return config
 
 
+def _run_page_table_batch_entry(conn, version, *, user_id, is_admin):
+    """Resolve a registered table shell for this exact child, including old skill-only registrations."""
+    meta = loads_json((version or {}).get('authoring_meta_json'), {}) or {}
+    entry = meta.get('table_batch_entry') if isinstance(meta, dict) else None
+    batch_id = entry.get('skill_id') if isinstance(entry, dict) else None
+    if not batch_id:
+        return None
+    from app.services.platform_batch_wrapper import platform_batch_wrapper_child
+    for candidate in fetch_all(conn, """SELECT * FROM skill_versions WHERE skill_id=%s AND is_published=1
+            ORDER BY created_at DESC,skill_version_id DESC""", (batch_id,)):
+        if platform_batch_wrapper_child(conn, candidate) != (version.get('skill_id'), version.get('skill_version_id')):
+            continue
+        target = resolve_public_run_target(conn, batch_id, user_id=user_id, is_admin=is_admin,
+                                           version_id=candidate['skill_version_id'])
+        if target.get('can_run'):
+            return {'skill_id': batch_id, 'skill_version_id': candidate['skill_version_id']}
+    return None
+
+
 def get_run_config_v2(
     conn: Any,
     skill_id: str,
@@ -436,7 +455,20 @@ def get_run_config_v2(
     table_object_skill = isinstance(authoring_meta, dict) and bool(
         authoring_meta.get('table_batch_intent') or authoring_meta.get('table_batch_entry'))
 
+    table_batch_entry = (_run_page_table_batch_entry(conn, version, user_id=user_id, is_admin=is_admin)
+                         if skill_scope == "general" else None)
+    if skill_scope == "general" and isinstance(authoring_meta, dict) and authoring_meta.get('table_batch_entry') and not table_batch_entry:
+        can_run = False
+        block_reason = 'table_batch_unavailable'
+        block_message = '这个能力的当前版本还没有可运行的表格流程，请联系创建者确认发布状态。'
+
+    from app.services.published_version_display import published_version_numbers
+    version_numbers = published_version_numbers(conn, [skill_id]) if version else {}
     return {
+        "selected_version_number": version_numbers.get((version or {}).get("skill_version_id")),
+        "description": skill.get("description") or skill.get("clinical_intent") or (version or {}).get("clinical_intent"),
+        "selected_version_published": bool((version or {}).get("is_published")),
+        "table_batch_entry": table_batch_entry,
         "skill_id": skill["skill_id"],
         "skill_name": skill.get("skill_name"),
         "skill_code": skill.get("skill_code"),

@@ -6,7 +6,7 @@ import rawCatalog from '@/components/skill-editor/workflow-mode/v2/__fixtures__/
 import type {TableInspection} from './table-review-types';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/'});
 for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Element:dom.window.Element,Node:dom.window.Node,NodeFilter:dom.window.NodeFilter,DocumentFragment:dom.window.DocumentFragment,MutationObserver:dom.window.MutationObserver,File:dom.window.File,getComputedStyle:dom.window.getComputedStyle.bind(dom.window),ResizeObserver:class{observe(){} unobserve(){} disconnect(){}},localStorage:{getItem:()=>null,setItem:()=>{},removeItem:()=>{}}})) Object.defineProperty(globalThis,key,{value,configurable:true});
-Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
+Object.assign(globalThis,{React,self:dom.window,IS_REACT_ACT_ENVIRONMENT:true});
 function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 const base:TableInspection={sheets:['CSV','第二页'],columns:[{column:'A',label:'名称'},{column:'B',label:'编号'}],fields:{名称:'名称',编号:'编号'},mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{名称:'A',编号:'B'},mapping_version:'user-table-coordinates/v1'}};
 const definitions=[{tool:'module_one',label:'模块一',inputs:[{key:'value',label:'输入值',required:true}]}];
@@ -61,7 +61,7 @@ void(async()=>{
    fireEvent.click(view.getByRole('button',{name:'预览审核对象'}));
    await waitFor(()=>assert.ok(view.getByText('我已核对列对应、分组键和完整审核对象')));
    fireEvent.click(view.getByText('我已核对列对应、分组键和完整审核对象'));
-   fireEvent.click(view.getByRole('button',{name:host==='run'?'开始审核':'确认测试输入'}));
+   fireEvent.click(view.getByRole('button',{name:host==='run'?'开始运行':'确认测试输入'}));
    if(host==='run'){
     await waitFor(()=>assert.equal(starts.length,1));
     assert.deepEqual(starts[0].mapping.tool_inputs,mode==='legacy'?undefined:{module_one:{value:'编号'}});

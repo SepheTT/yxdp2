@@ -37,7 +37,7 @@ export function RecordRunEntry({ encounterId, versionId, disabled, unavailableRe
         value={selection} onChange={(event) => setSelection(event.target.value)}>
         <option value="">请选择能力</option>
         {skills.map((skill) => <option key={skill.skill_id} value={skill.skill_id}>
-          {skill.skill_name} · {skill.runnable_version_label}
+          {skill.skill_name} · {skill.runnable_version_number ? `第 ${skill.runnable_version_number} 版` : "已发布"}
         </option>)}
       </select>
       <Button disabled={disabled || Boolean(unavailableReason) || loading || !selection} onClick={() => {

@@ -684,6 +684,7 @@ export type PlatformContext = {
 export type SkillItem = {
   runnable_version_id?: string;
   runnable_version_label?: string;
+  runnable_version_number?: number | null;
   skill_id: string;
   skill_name: string;
   skill_code: string;
@@ -837,6 +838,7 @@ export type CapabilityLifecycleFilter = "active" | "draft" | "published" | "arch
 export type CapabilityLibraryItem = {
   skill_id: string;
   ability_kind: "skill" | "workflow";
+  processing_targets?: string[];
   presentation: "agent" | "skill";
   updated_at?: string | null;
   display: {
@@ -868,6 +870,8 @@ export type CapabilityLibraryItem = {
     has_unpublished_changes: boolean;
     editable_version_id?: string | null;
     runnable_version_id?: string | null;
+    runnable_version_label?: string | null;
+    runnable_version_number?: number | null;
     can_edit: boolean;
     can_share: boolean;
     can_archive: boolean;
@@ -924,6 +928,7 @@ export async function listCapabilityLibrary(query?: {
   sort?: "updated_at";
   q?: string;
   category?: string;
+  processing_target?: string;
   page?: number;
   page_size?: number;
 }): Promise<CapabilityLibraryResult> {
@@ -935,6 +940,7 @@ export async function listCapabilityLibrary(query?: {
     sort: query?.sort,
     q: query?.q,
     category: query?.category,
+    processing_target: query?.processing_target,
     page: query?.page,
     page_size: query?.page_size,
   }));
@@ -960,6 +966,9 @@ export function preferredEntryShellFromLaunchContract(
 }
 
 export type SkillRunConfigV2 = {
+  description?: string | null;
+  selected_version_published?: boolean;
+  table_batch_entry?: { skill_id: string; skill_version_id: string } | null;
   skill_id: string;
   skill_name: string;
   skill_code: string;
@@ -973,6 +982,7 @@ export type SkillRunConfigV2 = {
   domain_profile?: Record<string, unknown> | null;
   selected_version_id?: string | null;
   selected_version_label?: string | null;
+  selected_version_number?: number | null;
   /** The exact published version this request pinned, echoed by the host. */
   requested_version_id?: string | null;
   /** True when the host really resolved the pinned version, not a fallback. */
@@ -2398,6 +2408,7 @@ export type PatientRecordEncounter = {
   identifier_summary: { identifier_type: string; raw_value: string }[];
   latest_uploaded_version_id?: string | null;
   latest_active_version_id: string | null; default_readable_version_id: string | null; default_run_ready?: boolean;
+  latest_skill_run?: { run_id: string; created_at: string; status: string; conclusion?: string | null; skill_version_id?: string };
   version_count: number; active_version_count: number; voided_version_count: number; voided: boolean;
 };
 export type PatientRecordIdentityState = {
@@ -2622,6 +2633,17 @@ export function retryPatientRecordPages(id: string, pageNumbers: number[]) {
   return requestJson<{ scheduled_pages: number[] }>(patientRecordPath(`versions/${recordId(id)}/retry`), {
     method: "POST", body: JSON.stringify({ page_numbers: pageNumbers }),
   });
+}
+export type EncounterRunFilters = {
+  q?: string; location?: string; encounter_time_from?: string; encounter_time_to?: string;
+  ready_only?: boolean; skill_id?: string; ran?: "yes" | "no";
+};
+export type EncounterSelectionResult<T> = { items: T[]; total: number; selectable_count: number; returned_count: number };
+export function listRunnableEncounters(filters: EncounterRunFilters, options: { ids_only: true }): Promise<EncounterSelectionResult<{encounter_id: string; version_id: string}>>;
+export function listRunnableEncounters(filters: EncounterRunFilters, options?: { limit?: number; offset?: number; ids_only?: false }): Promise<EncounterSelectionResult<PatientRecordEncounter>>;
+export function listRunnableEncounters(filters: EncounterRunFilters, options: { limit?: number; offset?: number; ids_only?: boolean } = {}) {
+  return requestJson<EncounterSelectionResult<PatientRecordEncounter | {encounter_id: string; version_id: string}>>(
+    withQuery("/patient-records/encounters", {status: "active", ...filters, ...options, ready_only: filters.ready_only === undefined ? undefined : String(filters.ready_only), ids_only: options.ids_only === undefined ? undefined : String(options.ids_only)}));
 }
 export function listPatientRecordEncounters(status: RecordStatus, uploadedBy?: string, limit = 200, offset = 0, query = "") {
   const params = new URLSearchParams({ status, limit: String(limit), offset: String(offset) });
@@ -7175,16 +7197,6 @@ export type SendChatMessageBody = {
 };
 
 // ─── Pinned skill sessions ──────────────────────────────────────────
-
-export async function resolvePinnedSession(
-  skillId: string,
-): Promise<ChatSession> {
-  return requestJson("/chat/pinned-sessions/resolve", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...userHeaders() },
-    body: JSON.stringify({ skill_id: skillId }),
-  });
-}
 
 export async function createChatSession(
   titleOrOpts?: string | {

@@ -35,7 +35,7 @@ assert.match(component, /aria-label="按归属筛选"/);
 assert.match(component, /aria-label="按状态筛选"/);
 assert.match(component, /item\.authoring\.editor_url/);
 assert.doesNotMatch(component, /`\/skills\/\$\{item\.skill_id\}\/edit/);
-assert.match(component, /进入创作中心/);
+assert.match(component, /去创作中心创建/);
 // Owner wiring only: role, flag and DOM behaviour of the tools menu belong to
 // CapabilityLibraryPage.actions.dom.test.tsx.
 assert.match(component, /<CapabilityManagementToolsMenu role=\{user\?\.role\} \/>/);

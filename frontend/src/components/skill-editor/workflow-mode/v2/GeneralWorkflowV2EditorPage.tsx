@@ -45,6 +45,7 @@ import WorkflowV2PublishSuccess from "./WorkflowV2PublishSuccess";
 import WorkflowV2TestWorkbench, { type TestScope } from "./WorkflowV2TestWorkbench";
 import { WorkflowReferenceSamples } from '@/components/skill-studio/authoring/workflow-cards/WorkflowReferenceSamples';
 import { LIFECYCLE_COPY, stablePublishCode, workflowV2ReasonMessage } from "./workflow-v2-copy";
+import { RecordBatchTrialPanel } from "./RecordBatchTrialPanel";
 import { buildPublishGate, fixedBatchRunHref } from "./workflow-v2-publish";
 import {
   autosaveReducer,
@@ -654,6 +655,7 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
           runHref={batchHref ?? `/skills/${encodeURIComponent(skillId)}/run?skill_version_id=${encodeURIComponent(versionId)}`}
           runLabel={batchHref ? "前往批量检查" : undefined}
         >
+          {batchHref && user?.role === "admin" && !version.is_published ? <RecordBatchTrialPanel childHref={batchHref} wrapperVersionId={versionId} /> : null}
           <section className="space-y-3 rounded-lg border p-4" aria-label="流程发布状态">
             <p>发布状态：{version.is_published ? "已发布" : "未发布"}</p>
             {batchHref && user?.role === "admin" && !version.is_published ? <>

@@ -542,6 +542,8 @@ def get_skills(
                 WHERE skill_id=ANY(%s) AND is_published=1''', ([item['skill_id'] for item in items],)) if items else []
             declared = {v['skill_id'] for v in candidates
                         if any(f.get('type') == 'encounter' for f in schema_fields(v))}
+            from app.services.published_version_display import published_version_numbers
+            version_numbers = published_version_numbers(conn, [item["skill_id"] for item in items])
             runnable = []
             for item in items:
                 if item['skill_id'] not in declared:
@@ -555,7 +557,8 @@ def get_skills(
                     except ValueError:
                         continue
                     runnable.append({**item, 'runnable_version_id': version['skill_version_id'],
-                                     'runnable_version_label': version['version_label']})
+                                     'runnable_version_label': version['version_label'],
+                                     'runnable_version_number': version_numbers.get(version['skill_version_id'])})
             items = runnable
         return ok(items)
     except ValueError as exc:

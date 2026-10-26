@@ -88,6 +88,11 @@ def draft_version(skill_id: str, *, runtime_mode: str = "default", fmt: str | No
 
 
 class CapabilityLibraryServiceTests(unittest.TestCase):
+    def setUp(self):
+        numbers = patch("app.services.published_version_display.published_version_numbers", return_value={})
+        self.version_numbers = numbers.start()
+        self.addCleanup(numbers.stop)
+
     def test_editor_contract_role_and_specialized_editor_matrix(self):
         from app.schemas.capability_library import CapabilityAuthoring
 
@@ -144,12 +149,13 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertIn("candidate.created_at > current_publish.published_created_at", sql)
         self.assertEqual(fetch.call_args.args[2], (["skill-new-draft", "skill-old-version"],))
 
-    def call(self, *, subject=None, candidates=None, runtimes=None, listings=None, editables=None, **kwargs):
+    def call(self, *, subject=None, candidates=None, runtimes=None, listings=None, editables=None, version_numbers=None, **kwargs):
         subject = subject or {"user_id": "member-1", "role": "member"}
         candidates = candidates or []
         runtimes = runtimes or {}
         listings = listings or []
         with (
+            patch("app.services.published_version_display.published_version_numbers", return_value=version_numbers or {}),
             patch("app.services.capability_library_service._candidate_rows", return_value=candidates),
             patch("app.services.capability_library_service._latest_unpublished_version_map", return_value=editables or {}),
             patch("app.services.capability_library_service.batch_resolve_runtime_policies", return_value=runtimes) as batch,

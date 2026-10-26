@@ -141,6 +141,7 @@ function baseConfig(overrides: Partial<RunConfig>): RunConfig {
     skill_scope: "general",
     selected_version_id: "ver_1",
     selected_version_label: "authoring-draft-v1",
+    selected_version_number: 1,
     can_run: true,
     is_owner: true,
     skill_config_json: {},
@@ -152,7 +153,7 @@ function baseConfig(overrides: Partial<RunConfig>): RunConfig {
 const FLOW_CONFIG = baseConfig({
   workflow_format: "general_workflow_v2",
   runtime_mode: "workflow",
-  preferred_entry_shell: "chat",
+  preferred_entry_shell: null,
   output_schema_json: { source: "workflow_v2_output", fields: [{ key: "answer", label: "回答", primary: true }] },
   input_schema: {
     source: "workflow_v2_start",
@@ -162,7 +163,7 @@ const FLOW_CONFIG = baseConfig({
 
 const SKILL_CONFIG = baseConfig({
   runtime_mode: "default",
-  preferred_entry_shell: "chat",
+  preferred_entry_shell: null,
   capability_family: "general_qa",
   input_schema: {
     source: "prompt_editor",
@@ -208,10 +209,6 @@ function test(name: string, fn: () => Promise<void>) {
 test("[flow] shows 流程运行 and the start step's own field", async () => {
   await mount(FLOW_CONFIG);
 
-  assert.equal(
-    container.querySelector('[data-testid="skill-scope-badge"]')?.textContent?.trim(),
-    "流程运行",
-  );
   const form = container.querySelector('[data-testid="workflow-input-fields"]');
   assert.ok(form, "the flow renders its own run form");
   assert.ok(container.querySelector("#workflow-input-question"), "the start step's field is collected");
@@ -221,7 +218,7 @@ test("[flow] shows 流程运行 and the start step's own field", async () => {
     null,
     "no generic fallback box: the flow declares what it needs",
   );
-  assert.match(text(), /回答/, "the output step's own result is what the run returns");
+  assert.match(text(), /开始运行/);
 });
 
 test("[flow] hides the chat-first hint and every generic Skill surface", async () => {
@@ -241,9 +238,8 @@ test("[flow] hides the chat-first hint and every generic Skill surface", async (
     assert.equal(text().includes(forbidden), false, `a flow must not show 「${forbidden}」`);
   }
   assert.equal(container.querySelector("#general-files"), null, "no attachment box without a file input");
-  assert.ok(container.querySelector('[data-testid="workflow-run-requirements"]'), "requirements are the flow's own");
-  assert.match(text(), /工作流执行/, "the run mode is read from the version, not guessed");
-  assert.match(text(), /版本 初版/, "the stored label is shown in words a user can read");
+  assert.match(text(), /已发布 第 1 版/);
+  assert.equal(container.querySelector('[data-testid="workflow-run-requirements"]'),null);
   assert.equal(
     calls.some((call) => call.name === "rule-collections" || call.name === "data-tables" || call.name === "kb-bindings"),
     false,
@@ -262,7 +258,7 @@ test("[flow] submits the start step's fields as structured input on the pinned v
   });
 
   const button = [...container.querySelectorAll("button")]
-    .find((item) => (item.textContent ?? "").trim() === "运行流程") as HTMLButtonElement;
+    .find((item) => (item.textContent ?? "").trim() === "开始运行") as HTMLButtonElement;
   assert.ok(button, "the flow's run action exists");
   await act(async () => { button.click(); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -281,7 +277,7 @@ test("[flow] a required field that is still empty is not submitted", async () =>
   await mount(FLOW_CONFIG);
 
   const button = [...container.querySelectorAll("button")]
-    .find((item) => (item.textContent ?? "").trim() === "运行流程") as HTMLButtonElement;
+    .find((item) => (item.textContent ?? "").trim() === "开始运行") as HTMLButtonElement;
   await act(async () => { button.click(); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
@@ -291,19 +287,11 @@ test("[flow] a required field that is still empty is not submitted", async () =>
 test("[skill] an ordinary general Skill keeps its own page", async () => {
   await mount(SKILL_CONFIG);
 
-  assert.equal(
-    container.querySelector('[data-testid="skill-scope-badge"]')?.textContent?.trim(),
-    "通用运行",
-  );
   assert.equal(container.querySelector('[data-testid="workflow-input-fields"]'), null);
-  assert.ok(container.querySelector('[data-testid="general-input-fields"]'), "the Skill form is untouched");
-  assert.ok(container.querySelector("#general-files"), "the Skill attachment box is untouched");
-  assert.match(text(), /安全模式/, "the Skill safe mode is untouched");
-  assert.match(text(), /当前能力更适合通过对话入口使用/, "the Skill chat hint is untouched");
-  assert.ok(
-    calls.some((call) => call.name === "rule-collections"),
-    "the Skill still offers rule narrowing",
-  );
+  assert.ok(container.querySelector('[data-testid="general-input-fields"]'));
+  assert.equal(container.querySelector('#general-files'), null);
+  assert.doesNotMatch(text(), /安全模式|当前能力更适合通过对话入口使用/);
+  assert.equal(calls.some(call => call.name === "rule-collections"),false);
 });
 
 test("[skill] a one-object table Skill runs here, without the chat-first hint", async () => {

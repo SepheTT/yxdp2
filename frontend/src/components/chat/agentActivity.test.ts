@@ -64,9 +64,8 @@ function rawDedicatedCandidate(index: number, name = `能力${index}`) {
     skill_name: name,
     action: "dedicated",
     validated_target: {
-      kind: "pinned_skill_chat",
-      fresh_task_endpoint: "/api/v1/chat/pinned-sessions/fresh",
-      product_entry: `/skills/skill-${index}/chat`,
+      kind: "run_page",
+      product_entry: `/skills/skill-${index}/run?skill_version_id=version-${index}`,
     },
     launch_summary: "在新的专用任务中继续",
     warning: "将创建新的专用任务。",
@@ -412,9 +411,8 @@ test("structured skill selection exposes only sanitized CTA candidates", () => {
       description: undefined,
       action: "dedicated",
       validatedTarget: {
-        kind: "pinned_skill_chat",
-        fresh_task_endpoint: "/api/v1/chat/pinned-sessions/fresh",
-        product_entry: "/skills/skill-2/chat",
+        kind: "run_page",
+        product_entry: "/skills/skill-2/run?skill_version_id=version-2",
       },
       launchSummary: "在新的专用任务中继续",
       warning: "将创建新的专用任务。",

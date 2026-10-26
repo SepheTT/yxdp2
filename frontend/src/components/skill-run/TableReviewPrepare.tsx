@@ -8,7 +8,7 @@ import type { TableInspection, TableMapping, TablePreview, TableToolInput } from
 import { bindingColumn, bindingOption, toolBindingsValid } from './table-tool-bindings';
 import { calculationFields, groupingSuggestion, matchCalculationColumns } from './table-review-preparation';
 
-export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, trial = false, restoredMapping, onInspected, onMappingChange }: { skillId: string; versionId: string; canRun?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void }) {
+export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, trial = false, restoredMapping, onInspected, onMappingChange, preparationOnly = false }: { skillId: string; versionId: string; canRun?: boolean; preparationOnly?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void }) {
   const router = useRouter();
   const [fileId, setFileId] = useState(preselectedFileId || '');
   const [inspection, setInspection] = useState<TableInspection | null>(null);
@@ -40,6 +40,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
   }
   useEffect(() => {
     const source = ++epoch.current;
+    if (preparationOnly) onPrepared?.(null);
     setFileId(preselectedFileId || ''); setInspection(null); setMapping(null); setPreview(null); setConfirmed(false); setReused(false);
     if (preselectedFileId) void action(async () => {
       const result = await inspect({skill_id:skillId, skill_version_id:versionId, file_id:preselectedFileId, ...(restoredMapping ? {sheet: restoredMapping.sheet} : {})});
@@ -68,7 +69,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     finally { if(source === epoch.current) setBusy(false); }
   }
   return <section className="space-y-4 rounded-md border border-border bg-card p-5" data-testid="table-review-prepare">
-    <h2 className="font-semibold">{trial ? "确认列对应" : "表格逐对象审核"}</h2>
+    <h2 className="font-semibold">{trial ? "确认列对应" : preparationOnly ? "选择文件并确认列对应" : "表格逐对象审核"}</h2>
     <p className="text-sm text-muted-foreground">{trial ? "选择样例，核对列对应和分组后试做。" : `上传CSV/XLSX，核对列对应，选择分组键列。最多${BATCH_OBJECT_MAX}个对象，审核结果待人工核对。`}</p>
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {trial && reused ? <p role="note" className="text-sm text-muted-foreground">已沿用最近一次试做的列对应、分组和平台能力列；改动后需重新预览并确认。</p> : null}
@@ -120,10 +121,10 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
       {<p>审核对象 {preview.counts.objects} 个 · 数据 {preview.counts.rows} 行 · 空分组键 {preview.counts.missing_group_keys} 个</p>}
       {!preview.ready ? <p role="alert">{trial ? "请核对数据行和列对应后重新预览。" : `须为1至${BATCH_OBJECT_MAX}个审核对象且无结构阻断，请重新预览。`}</p> : null}
       {preview.samples.map((p,n)=><details key={n} className="rounded-md border p-3"><summary>{n+1}. 分组 {p.fields["分组键"] || "逐行"} · 原行 {p.rows.join(",")}</summary><pre className="whitespace-pre-wrap">{JSON.stringify(p.object_rows,null,2)}</pre>{p.gaps.map((g,i)=><p key={i}>缺口：{g.reason}</p>)}</details>)}
-      <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy || !canRun || !preview.ready || !toolInputsValid} onChange={(e) => {setConfirmed(e.target.checked); if(!e.target.checked) onPrepared?.(null);}} />{"我已核对列对应、分组键和完整审核对象"}</label>
-      <Button disabled={busy || !preview.ready || !confirmed || !canRun || !toolInputsValid} onClick={() => void action(async () => {
+      <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy || !canRun || !preview.ready || !toolInputsValid} onChange={(e) => {setConfirmed(e.target.checked); if(!e.target.checked) onPrepared?.(null); if (preparationOnly && e.target.checked && mapping) onPrepared?.({fileId, mapping, materialHash: preview.material_hash});}} />{"我已核对列对应、分组键和完整审核对象"}</label>
+      {!preparationOnly && <Button disabled={busy || !preview.ready || !confirmed || !canRun || !toolInputsValid} onClick={() => void action(async () => {
         if (!mapping) return; if (onPrepared) { onPrepared({fileId,mapping,materialHash:preview.material_hash, ...(trial ? {mappingHash:(preview as CheckRunnerTrialPreview).mapping_hash, fileHash:(preview as CheckRunnerTrialPreview).file_hash} : {})}); return; } const result = await startTableReview({ ...identity, mapping, material_hash: preview.material_hash }); router.push(`/skill-runs/${result.run_id}`);
-      })}>{busy ? '正在处理…' : onPrepared ? '确认测试输入' : '开始审核'}</Button>
+      })}>{busy ? '正在处理…' : onPrepared ? '确认测试输入' : '开始审核'}</Button>}
     </> : null}
   </section>;
 }

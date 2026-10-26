@@ -44,6 +44,8 @@ class CapabilityLifecycle(BaseModel):
     has_unpublished_changes: bool = False
     editable_version_id: str | None = None
     runnable_version_id: str | None = None
+    runnable_version_label: str | None = None
+    runnable_version_number: int | None = None
     can_edit: bool
     can_share: bool
     can_archive: bool

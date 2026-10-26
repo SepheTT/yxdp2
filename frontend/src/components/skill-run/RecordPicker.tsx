@@ -1,0 +1,161 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BATCH_OBJECT_MAX, listRunnableEncounters, type EncounterRunFilters, type PatientRecordEncounter } from "@/lib/api";
+import { encounterLocationDisplay, encounterLocationValues, patientRecordDisplay } from "@/lib/patient-records";
+import { encounterDate } from "@/lib/encounter-date";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { localTime } from "@/lib/local-time";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import type { BatchResource } from "./batch-check-types";
+
+export type SelectedRecord = BatchResource & { record: PatientRecordEncounter };
+export function selectedRecord(record: PatientRecordEncounter, versionId = record.default_readable_version_id): SelectedRecord | null {
+  return versionId && record.default_run_ready ? { encounter_id: record.encounter_id, version_id: versionId, record } : null;
+}
+const selectClass = "h-10 rounded-md border border-input bg-background px-3 text-sm";
+const PAGE_SIZE = 50;
+
+export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, max = BATCH_OBJECT_MAX }: {
+  open: boolean; onOpenChange: (open: boolean) => void; skillId: string; value: SelectedRecord[];
+  onConfirm: (records: SelectedRecord[]) => void; max?: number;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [q, setQ] = useState("");
+  const [location, setLocation] = useState("");
+  const [period, setPeriod] = useState("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [ready, setReady] = useState(true);
+  const [ran, setRan] = useState("");
+  const [page, setPage] = useState(0);
+  const [items, setItems] = useState<PatientRecordEncounter[]>([]);
+  const [locations, setLocations] = useState<string[]>([]);
+  const [counts, setCounts] = useState({ total: 0, selectable: 0, returned: 0 });
+  const [loading, setLoading] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const epoch = useRef(0);
+  useEffect(() => { if (open) { setDraft(value); setConfirmDiscard(false); setError(""); setNotice(""); } }, [open, value]);
+  // The hospital/source menu is independent of the current page and filters.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void (async () => {
+      const values = new Set<string>();
+      let offset = 0;
+      while (live) {
+        const result = await listRunnableEncounters({}, { limit: 200, offset });
+        result.items.forEach(row => ["hospital", "source"].forEach(field => encounterLocationValues(row, field as "hospital" | "source").forEach(v => values.add(v))));
+        offset += result.items.length;
+        if (!result.items.length || offset >= result.total) break;
+      }
+      if (live) setLocations([...values].sort());
+    })().catch(() => { if (live) setError("医院或来源选项加载失败，请关闭后重试。"); });
+    return () => { live = false; };
+  }, [open]);
+  const filters = useMemo<EncounterRunFilters>(() => {
+    let start = from;
+    if (period === "7" || period === "30") {
+      const date = new Date(); date.setDate(date.getDate() - Number(period) + 1);
+      start = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    }
+    return { skill_id: skillId, q: q.trim() || undefined, location: location || undefined, ready_only: ready,
+      ran: ran === "yes" || ran === "no" ? ran : undefined,
+      encounter_time_from: period === "all" ? undefined : start || undefined,
+      encounter_time_to: period === "custom" ? to || undefined : undefined };
+  }, [skillId, q, location, ready, ran, period, from, to]);
+  useEffect(() => {
+    const request = ++epoch.current;
+    setNotice("");
+    if (!open) return;
+    setLoading(true); setError("");
+    const timer = window.setTimeout(() => {
+      void listRunnableEncounters(filters, { limit: PAGE_SIZE, offset: page * PAGE_SIZE }).then(result => {
+        if (request !== epoch.current) return;
+        setItems(result.items); setCounts({ total: result.total, selectable: result.selectable_count, returned: result.returned_count });
+      }).catch(reason => { if (request === epoch.current) { setItems([]); setCounts({ total: 0, selectable: 0, returned: 0 }); setError(reason instanceof Error ? reason.message : "病历加载失败"); } })
+        .finally(() => { if (request === epoch.current) setLoading(false); });
+    }, 200);
+    return () => { window.clearTimeout(timer); epoch.current++; };
+  }, [open, filters, page]);
+  const selectedIds = new Set(draft.map(row => row.encounter_id));
+  const selectable = items.filter(row => selectedRecord(row));
+  function changeFilter(fn: () => void) { epoch.current++; setLoading(true); setPage(0); fn(); }
+  function toggle(rows: PatientRecordEncounter[], checked: boolean) {
+    if (!checked) { const ids = new Set(rows.map(row => row.encounter_id)); setDraft(previous => previous.filter(row => !ids.has(row.encounter_id))); return; }
+    const additions = rows.filter(row => !selectedIds.has(row.encounter_id)).map(row => selectedRecord(row)).filter((row): row is SelectedRecord => Boolean(row));
+    if (draft.length + additions.length > max) { setError(`一次最多选择 ${max} 份病历，请调整选择。`); return; }
+    setDraft(previous => [...previous, ...additions]); setError("");
+  }
+  async function selectAll() {
+    const request = epoch.current; setSelecting(true); setError("");
+    try {
+      const result = await listRunnableEncounters(filters, { ids_only: true });
+      // Fetch the same selectable rows in pages for their summary and latest-run projection.
+      const pages = await Promise.all(Array.from({ length: Math.ceil(result.returned_count / 200) }, (_, i) =>
+        listRunnableEncounters({ ...filters, ready_only: true }, { limit: 200, offset: i * 200 })));
+      if (request !== epoch.current) return;
+      const byId = new Map(pages.flatMap(p => p.items).map(row => [row.encounter_id, row]));
+      const additions = result.items.filter(row => !selectedIds.has(row.encounter_id)).map(row => {
+        const record = byId.get(row.encounter_id);
+        if (!record || record.default_readable_version_id !== row.version_id || !record.default_run_ready) throw new Error("病历状态已变化，请重新筛选后选择。");
+        return { ...row, record };
+      });
+      const kept = additions.slice(0, max - draft.length);
+      setDraft(previous => [...previous, ...kept]);
+      setNotice(`共匹配 ${result.total} 份，可运行 ${result.selectable_count} 份，接口返回 ${result.returned_count} 份；本次新增 ${kept.length} 份${result.selectable_count > result.returned_count || kept.length < additions.length ? `，最多选择 ${max} 份` : ""}。`);
+    } catch (reason) { if (request === epoch.current) setError(reason instanceof Error ? reason.message : "全部选择失败，请重试。"); }
+    finally { setSelecting(false); }
+  }
+  function requestClose() {
+    const original = new Map(value.map(row => [row.encounter_id, row.version_id]));
+    const changed = draft.length !== value.length || draft.some(row => original.get(row.encounter_id) !== row.version_id);
+    if (changed) setConfirmDiscard(true);
+    else onOpenChange(false);
+  }
+  return <><Dialog open={open} onOpenChange={next => { if (!next) requestClose(); }}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl" onPointerDownOutside={event => event.preventDefault()} onInteractOutside={event => event.preventDefault()}>
+    <DialogHeader><DialogTitle>选择病历</DialogTitle><DialogDescription>一次最多 {max} 份；只选择准备完成的病历。</DialogDescription></DialogHeader>
+    <div className="flex flex-wrap items-center gap-2">
+      <Input type="search" aria-label="搜索病历" placeholder="姓名、病案号" className="min-w-52 flex-1" value={q} onChange={e => changeFilter(() => setQ(e.target.value))} />
+      <select aria-label="医院或来源" className={selectClass} value={location} onChange={e => changeFilter(() => setLocation(e.target.value))}><option value="">全部医院 / 来源</option>{locations.map(v => <option key={v}>{v}</option>)}</select>
+      <select aria-label="就诊时间" className={selectClass} value={period} onChange={e => changeFilter(() => setPeriod(e.target.value))}><option value="all">就诊时间：不限</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="custom">自定义…</option></select>
+      <select aria-label="这个能力跑过没有" className={selectClass} value={ran} onChange={e => changeFilter(() => setRan(e.target.value))}><option value="">跑过没有：不限</option><option value="no">这个能力还没跑过的</option><option value="yes">跑过的</option></select>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ready} onChange={e => changeFilter(() => setReady(e.target.checked))} />只看能运行的</label>
+      {period === "custom" ? <><Input className="w-auto" type="date" aria-label="就诊开始日期" value={from} onChange={e => changeFilter(() => setFrom(e.target.value))} /><span>至</span><Input className="w-auto" type="date" aria-label="就诊结束日期" value={to} onChange={e => changeFilter(() => setTo(e.target.value))} /></> : null}
+    </div>
+    {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+    <div className="overflow-x-auto rounded-md border" aria-busy={loading}><table className="w-full text-left text-sm"><thead className="bg-muted"><tr>
+      <th className="p-3"><input type="checkbox" aria-label="全选本页" disabled={loading || selecting || !selectable.length} checked={selectable.length > 0 && selectable.every(row => selectedIds.has(row.encounter_id))} onChange={e => toggle(selectable, e.target.checked)} /></th>
+      {["病历", "病案号", "医院 / 来源", "就诊时间", "这个能力"].map(label => <th key={label} className="p-3 font-medium">{label}</th>)}</tr></thead>
+      <tbody>{!loading && items.map(row => {
+        const runnable = Boolean(selectedRecord(row)); const title = patientRecordDisplay(row).title; const latest = row.latest_skill_run;
+        return <tr key={row.encounter_id} className={`border-t ${runnable ? "" : "text-muted-foreground"}`}><td className="p-3"><input type="checkbox" aria-label={runnable ? `选择${title}` : `${title} 还在整理，暂不能选`} disabled={!runnable || selecting} checked={selectedIds.has(row.encounter_id)} onChange={e => toggle([row], e.target.checked)} /></td>
+          <td className="p-3">{title}</td><td className="p-3">{row.identifier_summary.find(v => v.identifier_type === "medical_record_no")?.raw_value || "—"}</td><td className="p-3">{encounterLocationDisplay(row) || "—"}</td><td className="p-3">{encounterDate(row.encounter_time) || "—"}</td><td className="p-3">{!runnable ? "病历还在整理，暂不能运行" : latest ? `这个能力最近一次：${localTime(latest.created_at)} · ${latest.conclusion || ({failed:"失败",cancelled:"已取消",running:"运行中",queued:"排队中"}[latest.status] || "暂无结论")}` : "没跑过"}</td></tr>;
+      })}</tbody></table>{loading ? <p role="status" className="p-4">正在加载病历…</p> : !items.length ? <p className="p-4 text-sm">没有符合条件的病历</p> : null}</div>
+    <div className="flex items-center justify-between text-sm text-muted-foreground"><span>共 {counts.total} 份 · 第 {page + 1} / {Math.max(1, Math.ceil(counts.total / PAGE_SIZE))} 页</span><div className="flex gap-2"><Button variant="outline" disabled={page === 0 || loading || selecting} onClick={() => setPage(p => p - 1)}>上一页</Button><Button variant="outline" disabled={(page + 1) * PAGE_SIZE >= counts.total || loading || selecting} onClick={() => setPage(p => p + 1)}>下一页</Button></div></div>
+    <Button className="justify-start px-0" variant="link" disabled={loading || selecting || !counts.selectable} onClick={() => void selectAll()}>把筛选出来的 {counts.total} 份全部选上</Button>
+    {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
+    <div className="flex items-center justify-between border-t pt-4"><span className="text-sm">已选 <strong>{draft.length}</strong> 份 <Button variant="link" disabled={selecting} onClick={() => setDraft([])}>清空</Button></span><div className="flex gap-2"><Button variant="outline" onClick={requestClose}>取消</Button><Button disabled={selecting} onClick={() => { onConfirm(draft); onOpenChange(false); }}>确定（{draft.length} 份）</Button></div></div>
+  </DialogContent></Dialog>
+    <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}><AlertDialogContent>
+      <AlertDialogHeader><AlertDialogTitle>放弃这次选择？</AlertDialogTitle><AlertDialogDescription>本次未确认的勾选变化将丢失。</AlertDialogDescription></AlertDialogHeader>
+      <AlertDialogFooter><AlertDialogCancel>继续选择</AlertDialogCancel><AlertDialogAction onClick={() => { epoch.current++; onOpenChange(false); }}>放弃选择</AlertDialogAction></AlertDialogFooter>
+    </AlertDialogContent></AlertDialog></>;
+}
+
+export function RecordSelectionSummary({ records, onEdit, onClear, max = BATCH_OBJECT_MAX }: { records: SelectedRecord[]; onEdit: () => void; onClear: () => void; max?: number }) {
+  const dates = records.map(v => encounterDate(v.record.encounter_time)).filter(Boolean).sort();
+  const hospitals = [...new Set(records.map(v => encounterLocationDisplay(v.record)).filter(Boolean))];
+  const ran = records.filter(v => v.record.latest_skill_run).length;
+  return <div className="space-y-3">
+    {records.length ? <div className="space-y-3 rounded-md border p-4"><div className="flex flex-wrap items-baseline justify-between gap-2"><p>已选 <strong className="text-xl">{records.length}</strong> 份病历</p><p className="text-sm text-muted-foreground">{dates.length ? `就诊时间 ${dates[0]} 至 ${dates[dates.length - 1]}` : "就诊时间未提供"}{hospitals.length ? ` · ${hospitals.join("、")}` : ""}</p></div>
+      <div className="flex flex-wrap items-center gap-2">{records.slice(0, 5).map(v => <span className="rounded-full bg-muted px-3 py-1 text-sm" key={v.encounter_id}>{patientRecordDisplay(v.record).title}</span>)}{records.length > 5 ? <span className="text-sm text-muted-foreground">等 {records.length} 份</span> : null}</div>
+      {ran ? <p className="text-sm text-warning-fg">其中 {ran} 份这个能力已经跑过，会再跑一次</p> : null}</div> : null}
+    <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" onClick={onEdit}>{records.length ? "查看和修改已选的病历" : "选择病历"}</Button>{records.length ? <Button variant="link" onClick={onClear}>清空</Button> : null}<span className="text-xs text-muted-foreground">一次最多 {max} 份；选择时使用病历的最新可运行版本</span></div>
+  </div>;
+}

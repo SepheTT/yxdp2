@@ -293,8 +293,8 @@
     },
     {
       "id": "agents.skill_chat",
-      "label": "能力对话",
-      "description": "进入指定能力的对话入口",
+      "label": "旧能力对话地址",
+      "description": "历史书签重定向到能力运行页，保留查询参数",
       "route": "/skills/[skillId]/chat",
       "sourceFile": "src/app/skills/[skillId]/chat/page.tsx",
       "ownerDomain": "agents",
@@ -305,17 +305,14 @@
       "accessProfiles": [
         "standard"
       ],
-      "featureFlag": "chat",
-      "featureFlagFailurePolicy": "last_known_good",
-      "searchableKeywords": [
-        "能力对话"
-      ],
+      "searchableKeywords": [],
       "parentId": "agents.my_skills",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "showInGlobalSearch": false,
-      "entrySurface": "contextual",
-      "backendPolicyRef": "member_resource_acl"
+      "entrySurface": "compatibility",
+      "backendPolicyRef": "member_resource_acl",
+      "compatibility": true
     },
     {
       "id": "agents.skill_run",

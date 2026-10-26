@@ -71,7 +71,7 @@ class InstalledWorkflowTests(unittest.TestCase):
             result = self.batch(s,v)
             self.assertTrue(result['can_run']); verify.assert_called_once()
             self.assertTrue(verify.call_args.kwargs['published'])
-            with patch.object(library, '_candidate_rows', return_value=[s]), patch.object(library, '_latest_unpublished_version_map', return_value={}), patch.object(library, '_listing_map', return_value={}), patch.object(library, 'batch_resolve_runtime_policies', return_value={'batch':result}), patch('app.services.platform_batch_wrapper.fetch_all', return_value=[]):
+            with patch('app.services.published_version_display.published_version_numbers', return_value={}), patch.object(library, '_candidate_rows', return_value=[s]), patch.object(library, '_latest_unpublished_version_map', return_value={}), patch.object(library, '_listing_map', return_value={}), patch.object(library, 'batch_resolve_runtime_policies', return_value={'batch':result}), patch('app.services.platform_batch_wrapper.fetch_all', return_value=[]):
                 # Synthetic author workflow has no platform reverse registration.
                 card = library.list_capability_library(None, subject={'user_id':'admin','role':'admin'})['items'][0]
                 self.assertEqual(card['resolved_version_id'], 'published-batch')
