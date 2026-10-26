@@ -17,7 +17,7 @@ mock('@/components/layout/main', { Main: ({ children }: any) => <main>{children}
 mock('sonner', { toast: { success() {}, error() {} } });
 let installed = false; let blocked = false; let legacy = false;
 let missingRemovals = false; let submitFailure: Error | null = null; let referenceBlocked = false;
-let activationStep = 5;
+let activationStep = 5; let reusedKnowledge = false;
 let decisions: any = {}; const calls: any[] = [];
 function deployment() { return {
   deployment_id: 'dep', release_id: 'release', target_environment_key: 'target',
@@ -26,7 +26,7 @@ function deployment() { return {
   items: [{ asset_key: 'skill:new', asset_type: 'skill', family: 'general_skill', status: 'validated', target_refs: {}, proof_refs: {} },
     { asset_key: 'skill:flow', asset_type: 'workflow', family: 'general_workflow_v2', status: 'validated', target_refs: {}, proof_refs: {} }],
   removals: missingRemovals ? undefined : legacy ? [] : [{ asset_key: 'skill:old', asset_type: 'skill', label: '旧能力', blockers: blocked ? [{ code: 'in_use', detail: '仍被其他能力使用' }] : referenceBlocked ? [{ code: 'managed_asset_in_use_by_unmanaged_consumer', detail: '仍被原有流程使用', consumer_skill_ids: ['old-flow'] }] : [] },
-    { asset_key: 'kb:old', asset_type: 'knowledge', label: '旧资料', blockers: [] }],
+    { asset_key: 'kb:old', asset_type: 'knowledge', label: '旧资料', retain_by_default: reusedKnowledge, blockers: [] }],
   replacement_candidates: [{ skill_id: 'old', label: '原有能力', asset_type: 'skill', status: 'published' },
     { skill_id: 'old-flow', label: '原有流程', asset_type: 'workflow', status: 'draft' }],
   target_decisions: decisions,
@@ -40,7 +40,7 @@ mock('@/lib/api', {
 });
 const { render, fireEvent, waitFor, cleanup } = require('@testing-library/react');
 const Page = require('@/app/(admin)/skill-assets/page').default;
-afterEach(() => { cleanup(); localStorage.clear(); installed = blocked = legacy = missingRemovals = referenceBlocked = false; submitFailure = null; activationStep = 5; decisions = {}; calls.length = 0; });
+afterEach(() => { cleanup(); localStorage.clear(); installed = blocked = legacy = missingRemovals = referenceBlocked = reusedKnowledge = false; submitFailure = null; activationStep = 5; decisions = {}; calls.length = 0; });
 async function load() {
   localStorage.setItem('yxdp2:last-content-deployment', 'dep');
   const v = render(<Page />); await waitFor(() => assert.ok(v.getByRole('button', { name: '回到当前第 2 步' })));
@@ -58,9 +58,38 @@ test('all retirements must be checked; same-type selection reaches install and a
   fireEvent.change(select, { target: { value: 'old' } });
   fireEvent.click(install);
   await waitFor(() => assert.ok(v.getByRole('button', { name: '正式启用' })));
-  assert.deepEqual(calls[0], ['install', 'dep', { confirmed_removals: ['skill:old', 'kb:old'], replacements: { 'skill:new': 'old' } }]);
+  assert.deepEqual(calls[0], ['install', 'dep', { confirmed_removals: ['skill:old', 'kb:old'], retained_removals: [], replacements: { 'skill:new': 'old' } }]);
   fireEvent.click(v.getByRole('button', { name: '正式启用' }));
   await waitFor(() => assert.equal(calls.length, 2)); assert.deepEqual(calls[1], ['activate', 'dep', calls[0][2]]);
+});
+test('retention is knowledge-only, mutually exclusive, and reaches install and activation', async () => {
+  const v = await load();
+  assert.equal(v.queryByRole('checkbox', { name: '保留资料 旧能力' }), null);
+  fireEvent.click(v.getByRole('checkbox', { name: /已确认维护窗口/ }));
+  fireEvent.click(v.getByRole('checkbox', { name: '确认下线 旧能力' }));
+  fireEvent.click(v.getByRole('checkbox', { name: '确认下线 旧资料' }));
+  fireEvent.click(v.getByRole('checkbox', { name: '保留资料 旧资料' }));
+  assert.equal(v.getByRole('checkbox', { name: '确认下线 旧资料' }).getAttribute('aria-checked'), 'false');
+  fireEvent.click(v.getByRole('checkbox', { name: '确认下线 旧资料' }));
+  assert.equal(v.getByRole('checkbox', { name: '保留资料 旧资料' }).getAttribute('aria-checked'), 'false');
+  fireEvent.click(v.getByRole('checkbox', { name: '保留资料 旧资料' }));
+  fireEvent.click(v.getByRole('button', { name: '安装到暂存区' }));
+  await waitFor(() => assert.ok(v.getByRole('button', { name: '正式启用' })));
+  assert.deepEqual(calls[0][2], { confirmed_removals: ['skill:old'], retained_removals: ['kb:old'], replacements: {} });
+  assert.equal(v.getByRole('checkbox', { name: '保留资料 旧资料' }).getAttribute('aria-checked'), 'true');
+  fireEvent.click(v.getByRole('button', { name: '正式启用' }));
+  await waitFor(() => assert.equal(calls.length, 2));
+  assert.deepEqual(calls[1][2], calls[0][2]);
+});
+test('reused knowledge is retained automatically and needs no removal confirmation', async () => {
+  reusedKnowledge = true;
+  const v = await load();
+  const retain = v.getByRole('checkbox', { name: '保留资料 旧资料' });
+  assert.equal(retain.getAttribute('aria-checked'), 'true'); assert.equal(retain.disabled, true);
+  assert.equal(v.getByRole('checkbox', { name: '确认下线 旧资料' }).disabled, true);
+  fireEvent.click(v.getByRole('checkbox', { name: /已确认维护窗口/ }));
+  fireEvent.click(v.getByRole('checkbox', { name: '确认下线 旧能力' }));
+  assert.equal(v.getByRole('button', { name: '安装到暂存区' }).disabled, false);
 });
 test('blockers stay visible and cannot be checked away', async () => {
   blocked = true; const v = await load();
@@ -81,7 +110,7 @@ test('no retirements and default no replacement keep the original maintenance ga
   fireEvent.click(v.getByRole('checkbox', { name: /已确认维护窗口/ }));
   fireEvent.click(v.getByRole('button', { name: '安装到暂存区' }));
   await waitFor(() => assert.equal(calls.length, 1));
-  assert.deepEqual(calls[0][2], { confirmed_removals: [], replacements: {} });
+  assert.deepEqual(calls[0][2], { confirmed_removals: [], retained_removals: [], replacements: {} });
 });
 test('saved target decisions survive reload and activation submits the saved choice', async () => {
   installed = true; decisions = { confirmed_removals: ['skill:old', 'kb:old'], replacements: { 'skill:flow': 'old-flow' } };
@@ -90,7 +119,7 @@ test('saved target decisions survive reload and activation submits the saved cho
   fireEvent.click(v.getByRole('button', { name: '回到当前第 5 步' }));
   await waitFor(() => assert.equal(v.getByRole('combobox', { name: 'skill:flow 取代' }).value, 'old-flow'));
   fireEvent.click(v.getByRole('button', { name: '正式启用' }));
-  await waitFor(() => assert.equal(calls.length, 1)); assert.deepEqual(calls[0][2], decisions);
+  await waitFor(() => assert.equal(calls.length, 1)); assert.deepEqual(calls[0][2], { retained_removals: [], ...decisions });
 });
 
 for (const action of ['install', 'activate']) test(`${action} submission shows backend replacement consumer reason`, async () => {

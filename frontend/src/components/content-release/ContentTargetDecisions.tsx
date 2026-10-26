@@ -9,26 +9,38 @@ export function unresolvedRemovalBlockers(item: ContentDeploymentRemoval, replac
     !blocker.consumer_skill_ids?.length || !blocker.consumer_skill_ids.every(id => replacedIds.has(id)));
 }
 
-export function ContentTargetDecisions({ deployment, confirmedRemovals, replacements, disabled,
-  onConfirmedRemovalsChange, onReplacementsChange }: {
+export function ContentTargetDecisions({ deployment, confirmedRemovals, retainedRemovals, replacements, disabled,
+  onConfirmedRemovalsChange, onRetainedRemovalsChange, onReplacementsChange }: {
   deployment: ContentDeployment;
   confirmedRemovals: string[];
+  retainedRemovals: string[];
   replacements: Record<string, string>;
   disabled: boolean;
   onConfirmedRemovalsChange: (keys: string[]) => void;
+  onRetainedRemovalsChange: (keys: string[]) => void;
   onReplacementsChange: (value: Record<string, string>) => void;
 }) {
   return <div className="space-y-4">
     {Boolean(deployment.removals?.length) && <section className="space-y-3 rounded-md border border-amber-500/35 p-4">
-      <h3 className="text-sm font-medium">将下线的在管能力和资料</h3>
-      <p className="text-xs text-muted-foreground">这些内容不在新包里，正式启用时会下线。请逐项确认，全部勾选后才能继续；历史运行记录会保留。</p>
+      <h3 className="text-sm font-medium">新包移除的在管能力和资料</h3>
+      <p className="text-xs text-muted-foreground">这些内容不在新包里，请逐项决定。能力会归档；资料可下线或保留为普通资料，保留后仍可检索和问答。复用的本机资料自动保留；历史运行记录会保留。</p>
       {deployment.removals?.map(item => <div key={item.asset_key} className="space-y-1">
         <label className="flex items-start gap-3 text-sm">
-          <Checkbox aria-label={`确认下线 ${item.label}`} disabled={disabled || unresolvedRemovalBlockers(item, replacements).length > 0}
-            checked={confirmedRemovals.includes(item.asset_key)} onCheckedChange={checked =>
-              onConfirmedRemovalsChange(checked ? [...confirmedRemovals, item.asset_key] : confirmedRemovals.filter(key => key !== item.asset_key))} />
+          <Checkbox aria-label={`确认下线 ${item.label}`} disabled={disabled || item.retain_by_default || unresolvedRemovalBlockers(item, replacements).length > 0}
+            checked={!item.retain_by_default && confirmedRemovals.includes(item.asset_key)} onCheckedChange={checked => {
+              onConfirmedRemovalsChange(checked ? [...confirmedRemovals, item.asset_key] : confirmedRemovals.filter(key => key !== item.asset_key));
+              if (checked) onRetainedRemovalsChange(retainedRemovals.filter(key => key !== item.asset_key));
+            }} />
           <span>{item.label}<span className="ml-2 text-xs text-muted-foreground">{item.asset_key}</span></span>
         </label>
+        {item.asset_type === "knowledge" && <label className="flex items-start gap-3 text-sm">
+          <Checkbox aria-label={`保留资料 ${item.label}`} disabled={disabled || item.retain_by_default || unresolvedRemovalBlockers(item, replacements).length > 0}
+            checked={Boolean(item.retain_by_default) || retainedRemovals.includes(item.asset_key)} onCheckedChange={checked => {
+              onRetainedRemovalsChange(checked ? [...retainedRemovals, item.asset_key] : retainedRemovals.filter(key => key !== item.asset_key));
+              if (checked) onConfirmedRemovalsChange(confirmedRemovals.filter(key => key !== item.asset_key));
+            }} />
+          <span>保留资料{item.retain_by_default ? "（复用的本机资料，自动保留）" : "（脱离发布管理，仍可检索和问答）"}</span>
+        </label>}
         {unresolvedRemovalBlockers(item, replacements).map(blocker => <p key={blocker.code} className="text-xs text-destructive">{blocker.detail}</p>)}
       </div>)}
     </section>}

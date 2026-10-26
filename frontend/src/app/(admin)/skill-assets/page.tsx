@@ -210,15 +210,19 @@ export default function ContentReleasePage() {
   const [packageFile, setPackageFile] = useState<File | null>(null);
   const [backupReceipt, setBackupReceipt] = useState<Record<string, unknown> | null>(null);
   const [confirmedRemovals, setConfirmedRemovals] = useState<string[]>([]);
+  const [retainedRemovals, setRetainedRemovals] = useState<string[]>([]);
   const [replacements, setReplacements] = useState<Record<string, string>>({});
-  const decisions = { confirmed_removals: confirmedRemovals, replacements };
+  const decisions = { confirmed_removals: confirmedRemovals, retained_removals: retainedRemovals, replacements };
   const needsRemovalRecheck = Boolean(deployment && deployment.removals == null &&
     ["preflight_passed", "install_failed", "validation_required", "validation_failed", "ready_to_activate"].includes(deployment.status));
   const removalsReady = !needsRemovalRecheck && (deployment?.removals || []).every(item =>
-    confirmedRemovals.includes(item.asset_key) && unresolvedRemovalBlockers(item, replacements).length === 0) &&
-    confirmedRemovals.length === (deployment?.removals || []).length;
+    (confirmedRemovals.includes(item.asset_key) || (item.asset_type === "knowledge" &&
+      (item.retain_by_default || retainedRemovals.includes(item.asset_key)))) &&
+    unresolvedRemovalBlockers(item, replacements).length === 0) &&
+    [...confirmedRemovals, ...retainedRemovals].every(key => deployment?.removals?.some(item => item.asset_key === key));
   useEffect(() => {
     setConfirmedRemovals(deployment?.target_decisions?.confirmed_removals || []);
+    setRetainedRemovals(deployment?.target_decisions?.retained_removals || []);
     setReplacements(deployment?.target_decisions?.replacements || {});
     setMaintenanceConfirmed(false);
   }, [deployment?.deployment_id, deployment?.target_decisions, deployment?.removals]);
@@ -317,12 +321,13 @@ export default function ContentReleasePage() {
       return next;
     } catch (caught) {
       const failure = caught as { error_code?: string; raw_detail?: { removals?: ContentDeploymentRemoval[] } };
-      if (["managed_asset_removal_confirmation_mismatch", "managed_asset_removal_confirmation_required"].includes(failure?.error_code || "") &&
+      if (["managed_asset_removal_confirmation_mismatch", "managed_asset_removal_confirmation_required", "managed_asset_retention_invalid"].includes(failure?.error_code || "") &&
           Array.isArray(failure.raw_detail?.removals)) {
         const removals = failure.raw_detail.removals;
         setDeployment(previous => previous ? { ...previous, removals,
-          target_decisions: { ...previous.target_decisions, confirmed_removals: [] } } : previous);
+          target_decisions: { ...previous.target_decisions, confirmed_removals: [], retained_removals: [] } } : previous);
         setConfirmedRemovals([]);
+        setRetainedRemovals([]);
       }
       const message = errorText(caught);
       setError(message);
@@ -545,9 +550,10 @@ export default function ContentReleasePage() {
                   </Alert> : null}
                   {deployment && ([2, 5].includes(viewedStep) ||
                     (viewedStep === currentStep && ["install", "activate"].includes(currentAction || ""))) ? <ContentTargetDecisions
-                    deployment={deployment} confirmedRemovals={confirmedRemovals} replacements={replacements}
+                    deployment={deployment} confirmedRemovals={confirmedRemovals} retainedRemovals={retainedRemovals} replacements={replacements}
                     disabled={Boolean(busy) || !["preflight_passed", "preflight_failed", "install_failed", "ready_to_activate"].includes(deployment.status)}
-                    onConfirmedRemovalsChange={setConfirmedRemovals} onReplacementsChange={setReplacements} /> : null}
+                    onConfirmedRemovalsChange={setConfirmedRemovals} onRetainedRemovalsChange={setRetainedRemovals}
+                    onReplacementsChange={setReplacements} /> : null}
                   {viewedStep === 3 ? <div className="space-y-3"><label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">从安装开始阻断新的业务写入；知识索引完成前不会进入正式启用。</span></span></label>{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}</div> : null}
                   {viewedStep === 4 ? <div className="space-y-3">
                     {deployment?.items.map(item => <div key={`${deployment.deployment_id}:${item.asset_key}:${item.target_refs.skill_version_id || "pending"}`}><ItemStatus item={item} />

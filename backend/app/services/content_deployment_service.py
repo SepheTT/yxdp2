@@ -389,11 +389,25 @@ def preflight_content_deployment(
     deployment_id: str,
     *,
     backup_receipt: Mapping[str, Any] | None = None,
+    confirmed_removals: list[str] | None = None,
+    retained_removals: list[str] | None = None,
+    replacements: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     row = _load_deployment(conn, deployment_id, lock=True)
     status = str(row.get("status") or "")
     result = loads_json(row.get("result_json"), {}) or {}
-    if "removals" not in result and status in ({"preflight_passed", "install_failed"} | _VALIDATION_STATES):
+    has_decisions = any(value is not None for value in (confirmed_removals, retained_removals, replacements))
+
+    def check_decisions() -> None:
+        if has_decisions:
+            result["target_decisions"], _, _ = _check_target_decisions(
+                conn, {**row, "result_json": dumps_json(result)}, confirmed_removals=confirmed_removals,
+                retained_removals=retained_removals, replacements=replacements)
+
+    missing_removals = "removals" not in result
+    if status in ({"preflight_passed", "install_failed"} | _VALIDATION_STATES) and (
+        missing_removals or (has_decisions and status in _VALIDATION_STATES)
+    ):
         # Upgrade an in-flight deployment's missing lifecycle check without
         # reinstalling assets, losing proofs, or changing its maintenance fence.
         items = _plan_items(conn, deployment_id)
@@ -401,7 +415,10 @@ def preflight_content_deployment(
             conn, target_environment_key=row["target_environment_key"], desired_items=items)
         result["removals"] = _project_removals(conn, removals, blockers)
         result["replacement_candidates"] = _replacement_candidates(conn, items)
-        result["target_decisions"] = {**(result.get("target_decisions") or {}), "confirmed_removals": []}
+        if missing_removals:
+            result["target_decisions"] = {**(result.get("target_decisions") or {}),
+                                          "confirmed_removals": [], "retained_removals": []}
+        check_decisions()
         conn.execute("""UPDATE skill_asset_imports SET result_json=%s,row_version=row_version+1,updated_at=%s
             WHERE import_id=%s""", (dumps_json(result), utc_now_iso(), deployment_id))
         return get_content_deployment(conn, deployment_id)
@@ -538,6 +555,7 @@ def preflight_content_deployment(
         "base_release_id": (current or {}).get("release_id"),
         "backup_receipt": dict(backup_receipt or {}) if current else None,
     }
+    check_decisions()
     next_status = "preflight_failed" if blockers else "preflight_passed"
     conn.execute(
         """UPDATE skill_asset_imports
@@ -1542,6 +1560,7 @@ def install_content_deployment(
     *,
     maintenance_confirmed: bool,
     confirmed_removals: list[str] | None = None,
+    retained_removals: list[str] | None = None,
     replacements: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     row = _load_deployment(conn, deployment_id, lock=True)
@@ -1573,7 +1592,7 @@ def install_content_deployment(
         archive_manifest = validate_content_archive(Path(str(row["archive_path"]))).manifest
         _check_general_install_plan(conn, archive_manifest, Path(str(row["archive_path"])), str(row.get("created_by") or "system"), deployment_id)
     decisions, _, _ = _check_target_decisions(
-        conn, row, confirmed_removals=confirmed_removals, replacements=replacements)
+        conn, row, confirmed_removals=confirmed_removals, retained_removals=retained_removals, replacements=replacements)
     result["target_decisions"] = decisions
     generation = int(row.get("job_generation") or 0) + 1
     job_id = f"content-install:{deployment_id}:{generation}"
@@ -2357,11 +2376,13 @@ def _rollback_general_publications(conn: Any, row: Mapping) -> None:
 
 def activate_content_deployment(conn: Any, deployment_id: str, *,
         confirmed_removals: list[str] | None = None,
+        retained_removals: list[str] | None = None,
         replacements: Mapping[str, str] | None = None,
         activated_by: str | None = None) -> dict[str, Any]:
     decision_row = _load_deployment(conn, deployment_id, lock=True)
     if decision_row["status"] == "ready_to_activate":
-        _check_target_decisions(conn, decision_row, confirmed_removals=confirmed_removals, replacements=replacements)
+        _check_target_decisions(conn, decision_row, confirmed_removals=confirmed_removals,
+                                retained_removals=retained_removals, replacements=replacements)
     general = any(i["family"] == "general_skill" for i in _items(conn, deployment_id))
     row = decision_row
     if general and row["status"] == "ready_to_activate":
@@ -2369,12 +2390,14 @@ def activate_content_deployment(conn: Any, deployment_id: str, *,
         _assert_general_inactive(conn, _items(conn, deployment_id))
     try:
         return _activate_content_deployment(conn, deployment_id, confirmed_removals=confirmed_removals,
+                                            retained_removals=retained_removals,
                                             replacements=replacements, activated_by=activated_by)
     except Exception as exc:
         conn.rollback()
         if isinstance(exc, ContentReleaseError) and exc.code in {
             "managed_asset_removal_confirmation_required", "managed_asset_removal_confirmation_mismatch",
             "managed_asset_removal_blocked", "content_replacement_blocked",
+            "managed_asset_retention_invalid",
         }:
             raise  # A decision recheck before activation writes needs confirmation, not publication recovery.
         if not general:
@@ -2567,6 +2590,7 @@ def _project_removals(conn: Any, removals: list[dict], blockers: list[dict]) -> 
             target = fetch_one(conn, "SELECT doc_title AS label FROM kb_documents WHERE doc_id=%s", (refs.get("kb_doc_id"),))
         label = (target or {}).get("label") or managed["asset_key"]
         projected.append(dict(asset_key=managed["asset_key"], asset_type=managed["asset_type"], label=label,
+            retain_by_default=_retain_removal_by_default(managed),
             blockers=[{**b, "detail": _removal_reason({**b, "label": label})}
                       for b in blockers if b["asset_key"] == managed["asset_key"]]))
     return projected
@@ -2587,17 +2611,34 @@ def _replacement_candidates(conn: Any, items: list[dict]) -> list[dict]:
             and not ((policy := seed_policy(r["skill_code"])) and policy.required)]
 
 
+def _retain_removal_by_default(managed: Mapping) -> bool:
+    refs = loads_json(managed.get("target_refs_json"), {}) or {}
+    return managed["asset_type"] == "knowledge" and bool(
+        refs.get("reused") or refs.get("owned_by_deployment") is False)
+
+
 def _check_target_decisions(conn: Any, row: Mapping, *, confirmed_removals: list[str] | None,
+                            retained_removals: list[str] | None = None,
                             replacements: Mapping[str, str] | None) -> tuple[dict, list[dict], list[dict]]:
     saved = (loads_json(row.get("result_json"), {}) or {}).get("target_decisions") or {}
     confirmed = confirmed_removals if confirmed_removals is not None else saved.get("confirmed_removals", [])
+    retained = retained_removals if retained_removals is not None else saved.get("retained_removals", [])
     chosen = dict(replacements if replacements is not None else saved.get("replacements", {}))
     items = _plan_items(conn, row["import_id"])
     removals, blockers = _removal_blockers(conn, target_environment_key=row["target_environment_key"],
                                          desired_items=items, replacement_skill_ids=set(chosen.values()))
     expected = {m["asset_key"] for m in removals}
-    if len(confirmed) != len(set(confirmed)) or set(confirmed) != expected:
-        raise ContentReleaseError("managed_asset_removal_confirmation_required" if expected and not confirmed
+    knowledge = {m["asset_key"] for m in removals if m["asset_type"] == "knowledge"}
+    automatic = {m["asset_key"] for m in removals if _retain_removal_by_default(m)}
+    if len(retained) != len(set(retained)) or not set(retained) <= knowledge or set(retained) & set(confirmed):
+        raise ContentReleaseError("managed_asset_retention_invalid", category="remediation_required",
+                                  detail="仅待移除的资料可以保留，且不能重复选择或同时确认下线",
+                                  removals=_project_removals(conn, removals, blockers))
+    retained_keys = set(retained) | automatic
+    # Old clients may still confirm reused documents. They are always detached,
+    # never archived, and the effective decision is recorded as retention.
+    if len(confirmed) != len(set(confirmed)) or (set(confirmed) | retained_keys) != expected:
+        raise ContentReleaseError("managed_asset_removal_confirmation_required" if expected - retained_keys and not confirmed
                                   else "managed_asset_removal_confirmation_mismatch", category="remediation_required",
                                   detail="待下线清单已重新检查，请逐项重新确认", blockers=blockers,
                                   removals=_project_removals(conn, removals, blockers))
@@ -2638,7 +2679,8 @@ def _check_target_decisions(conn: Any, row: Mapping, *, confirmed_removals: list
         if replacement_blockers:
             raise ContentReleaseError("content_replacement_blocked", category="remediation_required",
                 blockers=replacement_blockers, detail="；".join(_removal_reason(b) for b in replacement_blockers))
-    return dict(confirmed_removals=sorted(expected), replacements=chosen), removals, plan
+    return dict(confirmed_removals=sorted(set(confirmed) - automatic),
+                retained_removals=sorted(retained_keys), replacements=chosen), removals, plan
 
 
 def _restore_replacements(conn: Any, changes: list[dict]) -> None:
@@ -2706,7 +2748,7 @@ def _removal_blockers(
             if policy and policy.required:
                 blockers.append({"code": "required_skill_removal_blocked", "asset_key": managed["asset_key"]})
                 continue
-        if refs.get("reused") or refs.get("owned_by_deployment") is False:
+        if not _retain_removal_by_default(managed) and (refs.get("reused") or refs.get("owned_by_deployment") is False):
             blockers.append({"code": "reused_asset_removal_blocked", "asset_key": managed["asset_key"]})
             continue
         if managed["asset_type"] == "knowledge":
@@ -2783,6 +2825,7 @@ def _build_activated_receipt(
         "activated_at": utc_now_iso(),
         "smoke": dict(smoke),
         "removals": (loads_json(row.get("activation_snapshot_json"), {}) or {}).get("removals", []),
+        "retained_removals": (loads_json(row.get("activation_snapshot_json"), {}) or {}).get("retained_removals", []),
         "replacements": [
             {key: change[key] for key in ("asset_key", "old_skill_id", "new_skill_id")}
             for change in (loads_json(row.get("activation_snapshot_json"), {}) or {}).get("replacements", [])
@@ -2851,6 +2894,7 @@ def _post_activation_smoke(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
 
 def _activate_content_deployment(conn: Any, deployment_id: str, *,
         confirmed_removals: list[str] | None = None,
+        retained_removals: list[str] | None = None,
         replacements: Mapping[str, str] | None = None,
         activated_by: str | None = None) -> dict[str, Any]:
     row = _load_deployment(conn, deployment_id, lock=True)
@@ -2900,7 +2944,7 @@ def _activate_content_deployment(conn: Any, deployment_id: str, *,
                 _check_general_batch_target(conn, item, refs)
                 _verify_general_run(conn, item, refs, proof.get("run_id"))
     decisions, removals, replacement_plan = _check_target_decisions(
-        conn, row, confirmed_removals=confirmed_removals, replacements=replacements)
+        conn, row, confirmed_removals=confirmed_removals, retained_removals=retained_removals, replacements=replacements)
     result = loads_json(row.get("result_json"), {}) or {}
     result["target_decisions"] = decisions
     activation_snapshot = {
@@ -2922,6 +2966,7 @@ def _activate_content_deployment(conn: Any, deployment_id: str, *,
             for item in desired_items
         ],
         "removals": [item["asset_key"] for item in removals],
+        "retained_removals": decisions.get("retained_removals", []),
         "replacements": [],
         "backup_receipt": (result.get("preflight") or {}).get("backup_receipt"),
         "publications": result.get("general_publications") or [],
@@ -2986,7 +3031,7 @@ def _activate_content_deployment(conn: Any, deployment_id: str, *,
         if managed["asset_type"] in {"skill", "workflow"} and refs.get("skill_id") not in replaced_ids:
             conn.execute("UPDATE skill_versions SET is_published=0 WHERE skill_id=%s", (refs.get("skill_id"),))
             conn.execute("UPDATE skills SET status='archived',updated_at=%s WHERE skill_id=%s", (utc_now_iso(), refs.get("skill_id")))
-        elif managed["asset_type"] == "knowledge":
+        elif managed["asset_type"] == "knowledge" and managed["asset_key"] not in decisions.get("retained_removals", []):
             conn.execute(
                 "UPDATE kb_documents SET is_searchable=FALSE,availability_state='archived' WHERE doc_id=%s",
                 (refs.get("kb_doc_id"),),
