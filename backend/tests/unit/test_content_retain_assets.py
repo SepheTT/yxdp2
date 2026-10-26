@@ -54,9 +54,16 @@ class RetentionDecisionTests(unittest.TestCase):
                 self.assertEqual(decisions['confirmed_removals'], [])
                 self.assertEqual(decisions['retained_removals'], ['kb:old'])
 
-    def test_retention_does_not_override_reference_blockers(self):
+    def test_retained_document_is_not_blocked_by_its_other_consumers(self):
+        # Retention keeps the document searchable, so other consumers are unaffected;
+        # archiving it (confirmed removal) still must not strand them.
         self.removals = [decisions_fixture.managed('kb:old', 'knowledge')]
         self.blockers = [dict(code='managed_asset_in_use_by_unmanaged_consumer', asset_key='kb:old', consumer_keys=['Other'])]
+        decisions, _, _ = self.check([], ['kb:old'])
+        self.assertEqual(decisions['retained_removals'], ['kb:old'])
+        with self.assertRaisesRegex(ContentReleaseError, 'removal_blocked'):
+            self.check(['kb:old'], [])
+        self.blockers = [dict(code='required_skill_removal_blocked', asset_key='kb:old')]
         with self.assertRaisesRegex(ContentReleaseError, 'removal_blocked'):
             self.check([], ['kb:old'])
 
@@ -184,12 +191,28 @@ class RetentionPGTests(unittest.TestCase):
         self.assertEqual(fetch_one(self.conn, 'SELECT * FROM kb_documents WHERE doc_id=%s', (doc_id,)), before)
         self.assertEqual(fetch_one(self.conn, 'SELECT status FROM skills WHERE skill_id=%s', (old,))['status'], 'published')
 
-    def test_reused_document_reference_conflict_still_blocks(self):
-        dep, old, _, _, _ = self.removal_fixture(reused=True)
-        # Remove its consumer from this environment's retirement set.
+    def unmanaged_consumer_fixture(self, *, reused):
+        dep, old, _, doc_id, before = self.removal_fixture(reused=reused)
+        # Its consumer leaves the retirement set: now an unmanaged consumer.
         self.conn.execute("UPDATE content_managed_assets SET lifecycle_state='disabled' WHERE target_environment_key=%s AND asset_type='skill'", (self.target,))
+        return dep, doc_id, before
+
+    def test_reused_document_with_unmanaged_consumer_is_detached(self):
+        dep, doc_id, before = self.unmanaged_consumer_fixture(reused=True)
+        result = service.install_content_deployment(self.conn, dep, maintenance_confirmed=True,
+            confirmed_removals=[], retained_removals=[])
+        self.assertEqual(result['target_decisions']['retained_removals'], ['kb:old'])
+        self.assertEqual(fetch_one(self.conn, 'SELECT * FROM kb_documents WHERE doc_id=%s', (doc_id,)), before)
+
+    def test_owned_document_with_unmanaged_consumer_retained_but_never_archived(self):
+        dep, doc_id, before = self.unmanaged_consumer_fixture(reused=False)
         with self.assertRaisesRegex(ContentReleaseError, 'removal_blocked'):
-            service.install_content_deployment(self.conn, dep, maintenance_confirmed=True)
+            service.install_content_deployment(self.conn, dep, maintenance_confirmed=True,
+                confirmed_removals=['kb:old'], retained_removals=[])
+        result = service.install_content_deployment(self.conn, dep, maintenance_confirmed=True,
+            confirmed_removals=[], retained_removals=['kb:old'])
+        self.assertEqual(result['target_decisions']['retained_removals'], ['kb:old'])
+        self.assertEqual(fetch_one(self.conn, 'SELECT * FROM kb_documents WHERE doc_id=%s', (doc_id,)), before)
 
 
 # Only reuse builders; do not rediscover the fixture class's test methods.
