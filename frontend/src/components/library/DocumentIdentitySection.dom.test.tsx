@@ -65,6 +65,8 @@ cleanup();
 const {default:FileTable}=await import('./FileTable');
 const table=render(<FileTable category="my_files" folderId={null} scope="user" selectedFileId={null} onSelectFile={()=>{}} refreshKey={0}/>);
 await waitFor(()=>assert.ok(urls.some(u=>u.includes('/library/files?'))));
+// 本地 UI v2 把「文档身份」收进「更多筛选」弹层（上游是摊在筛选条上的），先点开弹层。
+fireEvent.click(table.getByText('更多筛选'));
 fireEvent.keyDown(table.getByTestId('library-identity-filter'),{key:'ArrowDown'});
 await waitFor(()=>assert.ok(table.getByRole('option',{name:'待核对'})));
 fireEvent.click(table.getByRole('option',{name:'待核对'}));

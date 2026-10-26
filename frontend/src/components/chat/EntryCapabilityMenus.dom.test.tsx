@@ -89,9 +89,9 @@ async function main(){
     let reject=true;Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{if(reject)throw new Error('synthetic clipboard denial');}},configurable:true});
     render(<ChatView sessionId="existing" session={session as never} initialMessages={[{id:'reply',role:'assistant',content:'合成回复'}] as never}
       initialRunProgressByToolCall={{}} models={[]} skills={[]} onSessionUpdate={()=>{}}/>);
-    fireEvent.click(screen.getByRole('button',{name:'复制回复'}));await waitFor(()=>assert.ok(notices.includes('复制回复失败，请重试或手动选中文字复制')));
-    assert.equal(screen.queryByRole('button',{name:'已复制回复'}),null);reject=false;fireEvent.click(screen.getByRole('button',{name:'复制回复'}));
-    await waitFor(()=>assert.ok(screen.getByRole('button',{name:'已复制回复'})));
+    fireEvent.click(screen.getByRole('button',{name:'复制本条回答'}));await waitFor(()=>assert.ok(notices.includes('复制本条回答失败，请重试或手动选中文字复制')));
+    assert.equal(screen.queryByRole('button',{name:'已复制本条回答'}),null);reject=false;fireEvent.click(screen.getByRole('button',{name:'复制本条回答'}));
+    await waitFor(()=>assert.ok(screen.getByRole('button',{name:'已复制本条回答'})));
   });
   cleanup();console.log(`EntryCapabilityMenus: ${passed} passed, 0 failed`);process.exit(0);
 }

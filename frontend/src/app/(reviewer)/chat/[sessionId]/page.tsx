@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { Loader2 } from "lucide-react";
 import {
   getChatSession,
   chatRuntimeErrorMessage,
@@ -18,8 +19,9 @@ import {
   type ChatSession,
   type SkillItem,
 } from "@/lib/api";
+// 上游（合并 main 时带入）：加载失败的可读提示。Skeleton 上游虽也新增了 import，
+// 但本分支的加载态由本地 UI v2 重写过、页面里已不再使用它，故不保留以避免无用 import。
 import { ChatLoadError } from "@/components/chat/ChatLoadError";
-import { Skeleton } from "@/components/ui/skeleton";
 import type { RunProgressState } from "@/lib/run-progress";
 import { filterActivePublishedSkills } from "@/lib/skills";
 import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
@@ -44,6 +46,11 @@ export default function ChatSessionPage() {
   const { user } = useAuth();
   const sessionId = params.sessionId as string;
   const [loadingSession, setLoadingSession] = useState(true);
+  // 用户口径（2026-09-26）："转跳到对话页面……能不能加载丝滑一点儿"。
+  // loadingSession 是在 effect 里置 true 的，换会话时会出现"一帧旧会话内容"再转圈。
+  // 用"已加载的 sessionId"做渲染期判断，切会话立刻回到加载态，不再闪旧内容；
+  // 加载完成后这一层重新挂载，正文整体渐显（animate-session-enter）。
+  const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
   const [session, setSession] = useState<ChatSession | null>(null);
   const [initialMessages, setInitialMessages] = useState<
     ReturnType<typeof toInitialMessages>
@@ -116,7 +123,10 @@ export default function ChatSessionPage() {
         }
       })
       .finally(() => {
-        if (!cancelled) setLoadingSession(false);
+        if (!cancelled) {
+          setLoadingSession(false);
+          setLoadedSessionId(sessionId);
+        }
       });
     return () => {
       cancelled = true;
@@ -176,12 +186,13 @@ export default function ChatSessionPage() {
     };
   }, [handleSessionUpdate, sessionId]);
 
-  if (loadingSession || !pendingFirstTurnLoaded) {
+  if (loadingSession || !pendingFirstTurnLoaded || loadedSessionId !== sessionId) {
+    // 用户口径（2026-09-25）：先去掉脉冲骨架 → 加蓝色转圈 → 又"复原上一步，复原蓝圈位置，
+    // 把点点点恢复"：所以现在是 蓝圈在前、文字在后、文字带省略号。
     return (
-      <div className="p-8 flex flex-col gap-4">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-20 w-full" />
-        <Skeleton className="h-20 w-3/4" />
+      <div className="flex h-full items-center justify-center gap-2 p-8">
+        <Loader2 className="size-4 shrink-0 text-primary motion-safe:animate-spin" aria-hidden="true" />
+        <p className="text-sm text-muted-foreground">正在加载会话…</p>
       </div>
     );
   }
@@ -205,12 +216,9 @@ export default function ChatSessionPage() {
     && String((controlledPublication as Record<string, unknown>).mode || "")
       === "controlled_full_unit_excerpt",
   );
-  const composableQfoEnabled = Boolean(
-    (documentContext?.composable_document_binding || process.env.NEXT_PUBLIC_DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED === "true")
-      && session?.runtime_kind === "pi_v1"
-      && session?.session_type === "chat"
-      && !controlledPublicationActive,
-  );
+  // 原「普通对话已接入知识库阅读：需要资料依据时…」顶部横幅已按用户口径删除（"这啥呀，你删掉吧"），
+  // 它的唯一用途就是那条横幅，所以连同 composableQfoEnabled 变量一起移除。
+  // 需要恢复：从 git 历史取回这段 + 下面那段 <div data-testid="composable-qfo-instructions">。
   const pinnedDocument = documentInteractionMode === "single_document_validation"
     ? documents.find((item) => item.document_id === documentContext?.document_id)
     : null;
@@ -240,15 +248,16 @@ export default function ChatSessionPage() {
 
   return (
     <>
-      <div className="flex h-full min-h-0 flex-col">
+      {/* 用户口径（2026-09-26）："转跳到对话页面……转一圈之后，内容渐显出来" →
+          再说"有点太快了，看不太清，参考新建会话那个动效"。
+          进场动画现在统一放在 chat-hero.css 里（.ch-session-header / .ch-session-thread /
+          .ch-session-composer，复用新建会话页那条 ch-rise 并三步错开），
+          所以这一层不再挂动画，只留 data-testid 供验证用。
+          这里的 loadedSessionId 判断保证换会话时不会先闪一帧旧会话内容。 */}
+      <div className="flex h-full min-h-0 flex-col" data-testid="chat-session-content">
         {process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true" ? (
           <div className="border-b border-primary/20 bg-primary/5 px-4 py-2 text-sm leading-6 text-foreground" data-testid="doctor-test-instructions">
             医生测试版：默认使用医学知识库作有限资料解释。可切换为原文摘录；回答后可展开原文、导出并标记正确、部分正确、错误或没回答。当前结果用于医生评价，不用于直接诊疗决策。
-          </div>
-        ) : null}
-        {composableQfoEnabled && !documentContext?.composable_document_binding ? (
-          <div className="border-b border-primary/20 bg-primary/5 px-4 py-2 text-sm leading-6 text-foreground" data-testid="composable-qfo-instructions">
-            普通对话已接入知识库阅读：需要资料依据时会在当前会话查阅并核验来源，也可以继续调用 Skill、修改产物和追问。
           </div>
         ) : null}
         {versionSuperseded ? <div className="border-b border-warning-border bg-warning-bg px-4 py-2 text-sm text-warning-fg">此会话使用的是历史版本，不能继续提问。请从当前版本新建会话。</div> : null}

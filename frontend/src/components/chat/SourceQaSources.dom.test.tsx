@@ -101,7 +101,8 @@ async function main() {
   }
   const message={id:"m",role:"assistant",content:"",parts:[{type:"tool-invocation",toolInvocation:{toolCallId:"t",toolName:"default_agent",args:{mode:"source_qa"},state:"result",result:JSON.stringify({mode:"source_qa",status:"success"})}}]};
   renderMessage(<MessageBubble message={message as never} sessionId="s" artifactPanelState={{isOpen:false}} />);
-  assert.ok(screen.getByTestId("source-qa-progress").textContent?.includes("执行过程"));
+  // 终态（success）时首行的词是「思考已完成」（进行中才是「思考过程」，见 ExecutionTimeline.tsx）。
+  assert.ok(screen.getByTestId("source-qa-progress").textContent?.includes("思考已完成"));
   assert.equal(screen.queryByText("已提交，正在开始"),null);
   cleanup();
   const pending={...message,parts:[{...message.parts[0],toolInvocation:{...message.parts[0].toolInvocation,state:"call",result:undefined}}]};
@@ -130,7 +131,7 @@ async function main() {
   let enhanced: any;
   const listener=(event: Event)=>{enhanced=(event as CustomEvent).detail;};
   window.addEventListener("source-qa-enhance",listener);
-  fireEvent.click(screen.getByRole("button",{name:"用增强核验重新回答"}));
+  fireEvent.click(screen.getByRole("button",{name:"不满意？换增强模式重试"}));
   assert.deepEqual(enhanced,{sessionId:"s",question:"原问题",scope:{doc_ids:["d"]}});
   assert.equal(sent,1); // prefilling does not dispatch a hidden model request
   window.removeEventListener("source-qa-enhance",listener);
@@ -145,10 +146,11 @@ async function main() {
   const rangedBody = '体重区间“>23~40 kg”、年龄范围“9~11月龄”[S1]；~~旧文字~~。';
   const rangedView = render(<SourceQaSources sessionId="s" value={value} body={rangedBody} />);
   const rangedResult = rangedView.getByTestId("source-qa-result");
-  assert.equal(rangedResult.querySelector(".prose p")?.textContent, rangedBody.replace("~~旧文字~~", "旧文字"));
+  // 正文里的引用已按用户口径换成增强核验同款的蓝色小胶囊：标签是**去扩展名的文档名**（不再是 [S1]）。
+  assert.equal(rangedResult.querySelector(".prose p")?.textContent, rangedBody.replace("~~旧文字~~", "旧文字").replace("[S1]", "原文"));
   assert.equal(rangedResult.querySelectorAll("del").length, 1);
   assert.equal(rangedResult.querySelector("del")?.textContent, "旧文字");
-  assert.equal(screen.getByRole("button",{name:"查看来源S1"}).textContent, "[S1]");
+  assert.equal(screen.getByRole("button",{name:"查看来源S1"}).textContent, "原文");
   cleanup();
   console.log("source QA state, AST citations, live-source rendering and explicit enhancement-prefill tests passed");
 }

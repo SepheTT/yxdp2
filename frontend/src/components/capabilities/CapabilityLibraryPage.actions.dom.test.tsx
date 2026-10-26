@@ -102,6 +102,20 @@ require.cache[headerPath] = {
   },
 } as never;
 
+// 同理：页面里那个"手机端展开按钮"来自 ui/sidebar，需要 SidebarProvider 上下文
+// （真实 shell 里有；这个单文件 harness 里换成普通按钮即可）。
+const sidebarPath = require.resolve("../ui/sidebar");
+require.cache[sidebarPath] = {
+  id: sidebarPath,
+  filename: sidebarPath,
+  loaded: true,
+  exports: {
+    SidebarTrigger: ({ icon, ...props }: { icon?: React.ReactNode }) => (
+      <button type="button" {...props}>{icon}</button>
+    ),
+  },
+} as never;
+
 const authPath = require.resolve("../../lib/auth-context");
 let currentRole = "admin";
 require.cache[authPath] = {
@@ -335,20 +349,66 @@ async function run() {
       assert.ok(element, `${name} card`);
       return within(element as HTMLElement);
     };
-    for (const [name, href] of [['表单已发布能力', '/skill-studio/create?skill_id=form-published&version_id=published'], ['表单草稿能力', '/skill-studio/create?skill_id=form-draft&version_id=draft']]) {
-      const link = card(name).getByText('继续编辑').closest('a')!;
-      assert.equal(link.getAttribute('href'), href); assert.equal(link.title, '创建能力表单');
+    // 2026-10-18 用户口径：卡片底部的「继续编辑」整颗去掉 —— 它和右上角 ⋮ 里的「编辑」
+    // 终点是同一个编辑器（/skills/<id>/edit 会读 getCapabilityEditor() 再 replace 到
+    // contract.editor_url），保留一个入口就够，统一收在 ⋮ 菜单里（草稿/表单类也在菜单里）。
+    for (const name of ["表单已发布能力", "表单草稿能力", "普通已发布能力", "存在未发布修改", "个人草稿能力", "PPI固定流程"]) {
+      assert.equal(card(name).queryByText("继续编辑"), null, `${name} 卡片上不应再有「继续编辑」`);
     }
     assert.ok(card('受管能力').getByText('该能力由内容发布管理，请在来源环境修改后重新发布。'));
-    assert.equal(card('受管能力').queryByText('继续编辑'), null);
-    assert.equal(card("普通已发布能力").queryByText("继续编辑"), null, "plain published capability keeps editing in its management menu");
     assert.ok(card("普通已发布能力").getByText("运行"));
     assert.ok(card("存在未发布修改").getByText("运行"));
-    assert.equal(card("存在未发布修改").getByText("继续编辑").closest("a")?.getAttribute("href"), "/edit/changed");
     assert.equal(card("个人草稿能力").queryByText("运行"), null, "draft cannot run");
-    assert.equal(card("个人草稿能力").getByText("继续编辑").closest("a")?.getAttribute("href"), "/edit/draft");
-    assert.equal(card("产品化智能体").getByText("查看详情").closest("a")?.getAttribute("href"), "/skills/agent?returnTo=%2Fmy-skills");
-    assert.equal(card("普通已发布能力").getByText("查看详情").closest("a")?.getAttribute("href"), "/skills/published?returnTo=%2Fmy-skills");
+    // 用户口径（2026-10-12）："查看详情，改为版本，黑色，然后再上面加一行编辑，跳转到专业编辑页面" ——
+    // ⋮ 菜单前两行固定是「编辑 / 版本」；菜单渲染在 portal 里，只能按 role="menu" 从文档拿，不能 within(card)。
+    async function openCardMenu(name: string) {
+      const trigger = card(name).getByLabelText(`管理 ${name}`);
+      fireEvent.pointerDown(trigger, { button: 0, buttons: 1, ctrlKey: false, pointerType: "mouse" });
+      fireEvent.keyDown(trigger, { key: "ArrowDown", code: "ArrowDown" });
+      return await waitFor(() => {
+        const el = dom.window.document.querySelector('[role="menu"]') as HTMLElement | null;
+        assert.ok(el, `${name} 的 ⋮ 菜单应能打开`);
+        return el;
+      });
+    }
+    async function closeCardMenu(menu: HTMLElement) {
+      fireEvent.keyDown(menu, { key: "Escape", code: "Escape" });
+      await waitFor(() => assert.equal(dom.window.document.querySelector('[role="menu"]'), null, "⋮ 菜单应已关闭"));
+    }
+    const menuHref = (menu: HTMLElement, text: string) =>
+      within(menu).getByText(text).closest("a")?.getAttribute("href") ?? null;
+
+    {
+      const menu = await openCardMenu("普通已发布能力");
+      assert.equal(menuHref(menu, "版本"), "/skills/published?returnTo=%2Fmy-skills");
+      assert.ok(
+        within(menu).getByText("版本").closest("a")?.className.includes("text-[#000000]"),
+        "版本那一行要显式黑色（菜单里的 <a> 默认吃 globals.css 的青色链接色）",
+      );
+      // 「编辑」逐字对齐版本详情页那颗「专业编辑」按钮：/skills/<id>/edit?version_id=<版本>
+      const editUrl = new URL(menuHref(menu, "编辑") ?? "", "http://localhost");
+      assert.equal(editUrl.pathname, "/skills/published/edit");
+      assert.equal(editUrl.searchParams.get("version_id"), "published-published");
+      assert.match(editUrl.searchParams.get("returnTo") ?? "", /^\/skills\/published\?version_id=published-published&returnTo=/);
+      await closeCardMenu(menu);
+    }
+    {
+      const menu = await openCardMenu("产品化智能体");
+      assert.equal(menuHref(menu, "版本"), "/skills/agent?returnTo=%2Fmy-skills");
+      await closeCardMenu(menu);
+    }
+    // 2026-10-18：卡片底部的「继续编辑」已去掉，编辑统一进 ⋮ 菜单。这里只额外验证一张
+    // **草稿**卡（最容易被漏掉的一类：以前靠卡片上的「继续编辑」进编辑器），
+    // 「编辑」仍指向通用入口页 /skills/<id>/edit。表单已发布/未发布改动两张卡的入口判断
+    // 与草稿同一段代码（`Boolean(item.authoring.editor_url)`），不重复开菜单——
+    // jsdom 里每开一次 Radix 菜单都很吃内存，开多了这条用例会 OOM。
+    {
+      const menu = await openCardMenu("个人草稿能力");
+      const href = menuHref(menu, "编辑");
+      assert.ok(href, "草稿卡的 ⋮ 菜单里应有「编辑」");
+      assert.equal(new URL(href ?? "", "http://localhost").pathname, "/skills/draft/edit");
+      await closeCardMenu(menu);
+    }
     assert.equal(card("PPI固定流程").getByText("查看").closest("a")?.getAttribute("href"), "/skill-studio/flow/fixed?format=general_workflow_v2&version_id=v1&view=readonly");
     assert.ok(card("PPI固定流程").getByText("这是固定流程，当前编辑器无法完整修改其步骤，只能查看。"));
     assert.equal(card("PPI固定流程").queryByText("继续编辑"), null);
@@ -364,8 +424,14 @@ async function run() {
     }];
     const adminView = await mount('admin', true);
     await waitFor(() => assert.ok(adminView.getByText('他人表单能力')));
-    assert.equal(adminView.queryByText('继续编辑'), null, 'main has no other-owner ordinary card edit entry');
-    assert.ok(adminView.getByText('查看详情').closest('a'));
+    assert.equal(adminView.queryByText('继续编辑'), null, '卡片上不再有「继续编辑」入口');
+    // 上游 2026-10-13 这条断言要求卡片上直接可见一枚「查看详情」链接；本地口径（2026-10-12）已把它
+    // 改名成「版本」并收进 ⋮ 菜单（见上面那两段断言），所以这里按本地入口改成打开 ⋮ 断言「版本」。
+    {
+      const otherMenu = await openCardMenu('他人表单能力');
+      assert.match(menuHref(otherMenu, '版本') ?? '', /^\/skills\/other-author-form/);
+      await closeCardMenu(otherMenu);
+    }
     capabilityItems = [];
     cleanup();
   }

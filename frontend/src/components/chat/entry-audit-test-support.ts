@@ -3,7 +3,11 @@ import { JSDOM } from 'jsdom';
 
 // Every entry-audit case uses synthetic data and fails closed on unexpected fetches.
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/chat/existing' });
-for (const [key, value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,
+// `self` 必须一起定义：next/link 的预取在 JSDOM 下会摸全局 `self`
+// （next/client/use-intersection.tsx → request-idle-callback.ts）。缺了就是
+// `ReferenceError: self is not defined`，会让整组测试在断言全过之后以非零码收场
+// （2026-10-13 PR #914 审查意见第 1 条）。
+for (const [key, value] of Object.entries({window:dom.window,self:dom.window,document:dom.window.document,navigator:dom.window.navigator,
   HTMLElement:dom.window.HTMLElement,Element:dom.window.Element,Node:dom.window.Node,NodeFilter:dom.window.NodeFilter,
   Event:dom.window.Event,CustomEvent:dom.window.CustomEvent,MutationObserver:dom.window.MutationObserver,
   HTMLTextAreaElement:dom.window.HTMLTextAreaElement,HTMLInputElement:dom.window.HTMLInputElement,

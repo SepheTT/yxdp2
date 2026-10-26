@@ -1,7 +1,8 @@
 import React from "react";
-import { Activity, Building2 } from "lucide-react";
+import { Building2 } from "lucide-react";
 
 import type { BrandImageMode } from "@/lib/api";
+import { DEFAULT_PRODUCT_LOGO_SRC } from "@/lib/product-logo";
 import { cn } from "@/lib/utils";
 
 export function hasInstitutionIdentity(
@@ -83,14 +84,15 @@ export function ProductIdentity({
         className={cn("shrink-0 object-contain", compact ? "size-8" : "size-[60px]")}
       />
     ) : mode === "default" ? (
-      <div
-        className={cn(
-          "flex shrink-0 items-center justify-center rounded-sm bg-[#1B5FE0] text-white",
-          compact ? "size-8" : "size-[60px]",
-        )}
-      >
-        <Activity className={compact ? "size-4" : "size-6"} />
-      </div>
+      /* 用户口径（2026-09-28）："品牌与登录页，能不能把默认logo图标换成我们现在的logo？" ——
+         系统默认的产品标识不再是「#1B5FE0 蓝底 + lucide Activity 字形」，改成平台内置标识图片
+         （/portal-logo.svg，与侧栏、浏览器 favicon、/portal 用的是同一个常量）。
+         尺寸/裁切与自定义图片分支完全一致，所以 default 与 custom 两种模式外形相同。 */
+      <img
+        src={DEFAULT_PRODUCT_LOGO_SRC}
+        alt=""
+        className={cn("shrink-0 object-contain", compact ? "size-8" : "size-[60px]")}
+      />
     ) : null;
 
   return (

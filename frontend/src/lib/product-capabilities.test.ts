@@ -49,6 +49,9 @@ assert.deepEqual([...managementRoutes].sort(), [
   "/platform-config/external-connections",
   "/platform-config/offline-delivery",
   "/platform-config/runtime-diagnostics",
+  // 集成分支取并集：SSO 的页面与注册表条目都在这里（拆分时这条曾分属两个 PR——
+  // #923 加、#921 去），所以名单里保留它。
+  "/platform-config/sso",
   "/sandbox-settings",
   "/users",
   "/vocabulary",
@@ -108,7 +111,7 @@ assert.equal(PRODUCT_CAPABILITIES.some((entry) => entry.id === "agent_admin.capa
 assert.equal(getManagementCapabilities(member).some((entry) => entry.route === "/skill-platform/capabilities"), false);
 assert.deepEqual(
   PRODUCT_CAPABILITIES.filter((entry) => entry.showInPrimaryNav).map((entry) => entry.route).sort(),
-  ["/chat", "/my-skills", "/library", "/patient-records", "/scheduled-tasks", "/skill-runs", "/platform-config"].sort(),
+  ["/chat", "/my-skills", "/library", "/patient-records", "/scheduled-tasks", "/skill-runs", "/platform-config", "/workbench"].sort(),
 );
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "home.dashboard")?.showInGlobalSearch, false);
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "agents.chat")?.label, "任务");
