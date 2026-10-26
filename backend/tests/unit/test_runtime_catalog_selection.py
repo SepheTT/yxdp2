@@ -20,6 +20,9 @@ class CatalogSelectionRegression(unittest.TestCase):
             deep_agent_tool_runtime_enabled=True, feature_general_workflow_v2=True)
         fixture = patch.object(catalog, 'get_settings', return_value=self.settings)
         fixture.start(); self.addCleanup(fixture.stop)
+        from tests.unit.test_patient_record_templates import before_acceptance
+        stale = before_acceptance()
+        stale.start(); self.addCleanup(stale.stop)
 
     def test_skill_turn_model_sees_only_session_authorized_documents(self):
         import json
