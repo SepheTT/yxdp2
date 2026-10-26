@@ -17,6 +17,14 @@ from app.services.tool_runtime.patient_record_tool_catalog import CATALOG, deep_
 from tests.unit import test_patient_record_result_contract as fixture
 
 
+def before_acceptance():
+    """Real policy with every approval stale, as after any code change; the live
+    acceptance file is current right after a re-proof write-back."""
+    policy,index=catalog._load_catalog_metadata()
+    stale=[r.model_copy(update={'status':'stale'}) if r.status=='passed' else r for r in index.records]
+    return patch.object(catalog,'_load_catalog_metadata',return_value=(policy,index.model_copy(update={'records':stale})))
+
+
 def config(variant=0):
     t = TEMPLATES[variant]
     return {'template':t.reference(), 'material_plan':t.default_plan()}
@@ -64,7 +72,7 @@ class Templates(unittest.TestCase):
 
     def test_catalog_generated_visibility_and_single_trial_switch(self):
         settings=replace(get_settings(),feature_general_engine=True,deep_agent_tool_runtime_enabled=True)
-        with patch.object(catalog,'get_settings',return_value=settings):
+        with patch.object(catalog,'get_settings',return_value=settings),before_acceptance():
             member=catalog.build_runtime_capability_catalog(role='member')
             admin=catalog.build_runtime_capability_catalog(role='admin')
             self.assertFalse(member['templates'])

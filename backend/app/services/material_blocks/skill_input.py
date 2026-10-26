@@ -6,10 +6,12 @@ packets remain candidates until input_sent observes the actual model request.
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
+from difflib import SequenceMatcher
 import hashlib
 import json
 import math
 import re
+import unicodedata
 from datetime import datetime
 
 from jsonschema import Draft202012Validator, ValidationError
@@ -174,6 +176,36 @@ def looked_for(label, searched):
     terms = label_terms(label)
     return any(word in label or any(term in word for term in terms) for word in searched)
 
+
+
+def nearest_delivered_quote(text, offset, intervals, quote):
+    """The delivered original snippet a non-literal quote most likely meant.
+
+    A quote that differs only in spaces, punctuation or full/half width maps back
+    to the original's exact characters; otherwise the longest shared run of at
+    least half the quote. The caller still verifies whatever is resubmitted."""
+    def folded(segment):
+        chars, where = [], []
+        for i, ch in enumerate(segment):
+            for c in unicodedata.normalize('NFKC', ch).casefold():
+                if c.isalnum():
+                    chars.append(c); where.append(i)
+        return ''.join(chars), where
+    target, _ = folded(quote)
+    if not target:
+        return None
+    best = ''
+    for start, end in intervals:
+        segment = text[max(start - offset, 0):max(end - offset, 0)]
+        plain, where = folded(segment)
+        position = plain.find(target)
+        if position >= 0:
+            return segment[where[position]:where[position + len(target) - 1] + 1]
+        match = SequenceMatcher(None, segment, quote, autojunk=False).find_longest_match(0, len(segment), 0, len(quote))
+        candidate = segment[match.a:match.a + match.size].strip()
+        if len(folded(candidate)[0]) * 2 >= len(target) and len(candidate) > len(best):
+            best = candidate
+    return best[:120] or None
 
 # The unit of a daily count that a written dosing frequency states ('bid' states 2 次/日).
 DAILY_COUNT_UNIT = '次/日'
@@ -866,9 +898,12 @@ class RecordSkillInput:
                     ranges = '、'.join(f'[{start},{end})' for start,end in intervals)
                     where = (f'第{page_no}页；' if type(page_no) is int else '') + f'已交付字符区间：{ranges}'
                     literal = text.find(quote) >= 0
+                    nearest = None if literal else nearest_delivered_quote(text, offset, intervals, quote)
+                    # The snippet goes to the model only; diagnostics and the trace keep the code.
+                    suggestion = (f'。原文中最接近的逐字片段是“{nearest}”；它支持你的判断时原样复制作为quote，不支持时重新读取该页' if nearest else '')
                     return rejected('finding_quote_not_delivered' if literal else 'finding_quote_not_literal',
                         'quote逐字片段在原文中存在但跨出已交付区间' if literal else 'quote不是该source_ref原文中的逐字片段',
-                        where + '。请缩短为已交付区间内连续的一小段；保留原文空白与标点，不拼接跨段或不同source_ref的文字；同页续读也可能返回新的source_ref，请使用对应回执；或重新读取该页/续读未交付部分')
+                        where + suggestion + '。请缩短为已交付区间内连续的一小段；保留原文空白与标点，不拼接跨段或不同source_ref的文字；同页续读也可能返回新的source_ref，请使用对应回执；或重新读取该页/续读未交付部分')
         previous = self.findings.get(label)
         unchanged = previous is not None and all(previous.get(key) == args.get(key)
             for key in ('status', 'source_ref', 'quote', 'note'))

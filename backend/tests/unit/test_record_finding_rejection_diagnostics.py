@@ -80,5 +80,28 @@ class RejectionDiagnosticsTests(unittest.TestCase):
             self.assertNotIn(private, json.dumps(reader.steps, ensure_ascii=False))
 
 
+    def test_non_literal_quote_gets_nearest_delivered_original_only_in_model_message(self):
+        reader, _ = self.ready()
+        with self.source_patch(reader, quote='甲，乙', text='甲 乙', ranges=((100,103),)):
+            refusal = self.finding(reader, quote='甲，乙')
+            self.assertIn('最接近的逐字片段是“甲 乙”', refusal['error'])
+            self.assertNotIn('甲 乙', refusal['diagnostic'])
+            preview = _tool_result_preview_json(reader.tool_set, 'record_finding', refusal)
+            self.assertNotIn('甲 乙', preview)
+            self.assertNotIn('甲 乙', json.dumps(reader.steps, ensure_ascii=False))
+            self.assertTrue(self.finding(reader, quote='甲 乙')['ok'])
+        text = '患者术后第3天开始口服奥美拉唑20mg'
+        with self.source_patch(reader, quote='', text=text, ranges=((100,100+len(text)),)):
+            self.assertIn('“天开始口服奥美拉唑”', self.finding(reader, quote='术后第三天开始口服奥美拉唑')['error'])
+            self.assertNotIn('最接近', self.finding(reader, quote='既往无消化道出血史')['error'])
+
+    def test_nearest_snippet_never_reaches_outside_delivered_interval(self):
+        reader, _ = self.ready()
+        with self.source_patch(reader, quote='', text='甲乙丙丁戊己', ranges=((100,103),)):
+            refusal = self.finding(reader, quote='丁、戊、己')
+            self.assertEqual(refusal['error_code'], 'finding_quote_not_literal')
+            self.assertNotIn('最接近', refusal['error'])
+
+
 if __name__ == '__main__':
     unittest.main()
