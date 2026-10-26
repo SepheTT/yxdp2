@@ -204,13 +204,15 @@ def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
     sections = list(dict.fromkeys(args.get('sections') or label_library.QA_DEFAULT_SECTIONS))[:MAX_SECTIONS]
     product = dict(name=args['name'], route=args.get('route'), specification=args.get('spec'),
                    approval_number=args.get('approval_number'))
-    results, reasons, selection = [], [], {}
+    results, reasons, selection, hospital = [], [], {}, {}
     if conn is not None and hasattr(conn, 'execute') and run_id and actor:
         from app.services.material_blocks.label_sections import LabelReader
         hospital = LabelReader(conn, run_id, actor, registry).read_product(product, sections)
         results = [dict(hit, provider='hospital', source='本院说明书') for hit in hospital['results']]
         reasons, selection = hospital['reason_codes'], hospital['selection']
     missing = [s for s in sections if not any(h['section_name'] == s and h.get('section_complete', True) for h in results)]
+    if hospital.get('matched_doc_ids'):
+        reasons = [*reasons, *('label_section_missing:' + s for s in missing)]
     package = None
     if missing:
         package, package_reasons = label_package()

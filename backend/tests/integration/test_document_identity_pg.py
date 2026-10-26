@@ -137,6 +137,7 @@ class IdentityPgTests(unittest.TestCase):
         self.assertEqual(len(view(self.conn,'d')['events']),2)
 
     def test_revisiting_source_pair_reuses_candidate_without_duplicate_extraction(self):
+        self.conn.execute("UPDATE kb_documents SET doc_type='drug_label'")
         self.act('extract'); self.act('confirm')
         self.conn.execute("UPDATE kb_documents SET active_retrieval_projection_id='new' WHERE doc_id='d'")
         self.act('extract')
@@ -146,6 +147,44 @@ class IdentityPgTests(unittest.TestCase):
         self.assertEqual([e['action'] for e in v['events']].count('extract'),2)
         self.assertEqual(v['events'][0]['action'],'extract_reuse')
         self.act('confirm')
+
+    def test_batch_type_change_reextracts_sections_and_retains_confirmed_history(self):
+        from app.services.library_doc_type_service import change_file_doc_type
+        self.conn.execute("ALTER TABLE files ADD COLUMN lifecycle_status text DEFAULT 'active'")
+        self.conn.execute("UPDATE kb_documents SET doc_type='other',doc_title='不带类型的文件名'")
+        first=self.act('extract')
+        self.assertEqual(first['draft']['sections'],[])
+        self.act('precheck')
+        change_file_doc_type(self.conn,file_id='f',doc_type='drug_label',actor='admin',is_admin=True,
+            batch_id=str(uuid.uuid4()),reason='纠正分类')
+        self.assertIsNone(view(self.conn,'d')['draft'])
+        new=self.act('extract')
+        self.assertTrue(any(s['state']=='ready' and s['section_name']=='用法用量' for s in new['draft']['sections']))
+        self.assertNotIn('precheck',new['draft'])
+        self.assertNotEqual(first['draft']['extraction_key'],new['draft']['extraction_key'])
+        self.assertEqual(self.act('extract')['revision'],new['revision'])
+        self.act('confirm')
+        confirmed=self.conn.execute("SELECT identity_card_json FROM kb_documents WHERE doc_id='d'").fetchone()['identity_card_json']
+        change_file_doc_type(self.conn,file_id='f',doc_type='other',actor='admin',is_admin=True,
+            batch_id=str(uuid.uuid4()),reason='纠正分类')
+        v=view(self.conn,'d')
+        self.assertEqual({k:value for k,value in v['card'].items() if k != 'proposed_changes'},confirmed)
+        self.assertEqual(v['state'],'needs_review')
+        self.assertIsNone(v['draft'])
+        restored=self.act('extract')
+        self.assertEqual(restored['draft']['sections'],[])
+        self.assertEqual(restored['events'][0]['action'],'extract_reuse')
+
+    def test_legacy_extraction_event_cannot_reuse_wrong_mode(self):
+        from app.services.document_identity_extractor import digest, EXTRACTOR_VERSION
+        self.conn.execute("UPDATE kb_documents SET doc_type='other',doc_title='不带类型的文件名'")
+        first=self.act('extract')
+        legacy=digest(['d',first['source_snapshot'],EXTRACTOR_VERSION])
+        self.conn.execute("UPDATE kb_document_identity_events SET payload_json=jsonb_set(payload_json,'{extraction_key}',to_jsonb(%s::text))",(legacy,))
+        self.conn.execute("UPDATE kb_documents SET doc_type='drug_label'")
+        v=self.act('extract')
+        self.assertTrue(v['draft']['sections'])
+        self.assertEqual(v['events'][0]['action'],'extract')
 
     def test_missing_fields_may_confirm_but_cannot_set_hospital_preference(self):
         self.act('extract');self.act('edit',patch={'product':{'manufacturer':None}});self.act('confirm')
