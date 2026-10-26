@@ -96,6 +96,22 @@ class PackageTest(unittest.TestCase):
                          {'用法用量', '禁忌', '药物相互作用'})
         self.assertNotIn('忽略', '\n'.join(package.conn.iterdump()))
 
+    def test_qualified_names_are_exact_and_omitted_variant_is_ambiguous(self):
+        self.records = [self.record(str(i), name, '通过') for i, name in enumerate([
+            '某药片(I)', '某药片（II）', '注射用紫杉醇(白蛋白结合型)',
+            '注射用紫杉醇(脂质体)', '注射用某药(冻干型)', '复方氨基酸注射液(9AA)'])]
+        self.write_source()
+        package = self.package()
+        for i, record in enumerate(self.records):
+            name = record['主表']['通用名称']
+            found = package.find(dict(name=name), ['用法用量'])
+            self.assertEqual(found['selection']['label_id'], 'site_a:' + str(i))
+            self.assertEqual(found['selection']['level'], 'name')
+        for stem in ('某药片', '注射用紫杉醇'):
+            found = package.find(dict(name=stem), ['用法用量'])
+            self.assertEqual(found['results'], [])
+            self.assertEqual(found['reason_codes'], ['needs_product_confirmation'])
+
     def test_missing_and_empty_qc_are_excluded(self):
         del self.records[0]['质检']
         self.records[1]['质检'] = None

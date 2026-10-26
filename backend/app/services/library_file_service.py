@@ -955,7 +955,7 @@ def _check_write_permission(
 
 
 def _delete_remote_doc_indexes(doc_id: str) -> None:
-    """Delete the vector index of a KB document whose rows are already gone.
+    """Delete the vector index after the backing file is marked deleted.
 
     Lexical chunks live in PostgreSQL and are deleted inside the caller's
     transaction; only Qdrant cannot roll back, so it runs after the commit.
@@ -965,6 +965,20 @@ def _delete_remote_doc_indexes(doc_id: str) -> None:
     except ImportError:  # pragma: no cover - optional vector backend dependency
         return
     delete_qdrant_by_doc(doc_id)
+
+
+def mark_deleted_file_documents_unsearchable(conn, *, file_id: str) -> list[str]:
+    """Align retained document records with their deleted backing file.
+
+    Shared by deletion and historical repair. Never changes active/archived
+    files, rows, index provenance or source snapshots; the caller owns commit.
+    kb_documents has no file-lifecycle column: files remains authoritative.
+    """
+    rows = fetch_all(conn, """UPDATE kb_documents d SET is_searchable = FALSE
+        FROM files f WHERE f.file_id = d.source_file_id AND f.file_id = %s
+        AND f.lifecycle_status = 'deleted' AND d.is_searchable IS TRUE
+        RETURNING d.doc_id""", (file_id,))
+    return [str(row['doc_id']) for row in rows]
 
 
 # ─── Patch file ──────────────────────────────────────────────────────
@@ -1099,7 +1113,9 @@ def soft_delete_file(
     # tables reference each other in cycles guarded by CHECK constraints, and a
     # generic row cascade failed after the index was already gone.
     from app.retrieval.pg_fts import delete_retrieval_chunks_by_doc
-    doc_rows = fetch_all(conn, "SELECT doc_id FROM kb_documents WHERE source_file_id = %s", (file_id,))
+    # Confirmed-label readers lock document then file. Keep that order now
+    # that deletion also updates the retained document, avoiding a lock cycle.
+    doc_rows = fetch_all(conn, "SELECT doc_id FROM kb_documents WHERE source_file_id = %s FOR NO KEY UPDATE", (file_id,))
     for doc in doc_rows:
         delete_retrieval_chunks_by_doc(str(doc['doc_id']), conn=conn)
     execute(
@@ -1107,6 +1123,7 @@ def soft_delete_file(
         "UPDATE files SET lifecycle_status = 'deleted' WHERE file_id = %s",
         (file_id,),
     )
+    mark_deleted_file_documents_unsearchable(conn, file_id=file_id)
     conn.commit()
     vector_cleanup = "done"
     for doc in doc_rows:

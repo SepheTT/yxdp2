@@ -103,8 +103,22 @@ class DeleteServiceTests(unittest.TestCase):
                 remote.assert_called_once_with('doc')
                 delete.assert_not_called()
                 self.assertIn("lifecycle_status = 'deleted'",write.call_args.args[1])
+                mark_sql = library.fetch_all.call_args.args[1]
+                self.assertIn('SET is_searchable = FALSE', mark_sql)
+                self.assertIn("f.lifecycle_status = 'deleted'", mark_sql)
                 conn.commit.assert_called_once()
                 self.assertEqual(result['vector_cleanup'],'done')
+
+    def test_shared_mark_is_deleted_only_and_does_not_commit_or_remove_rows(self):
+        with patch.object(library, 'fetch_all', return_value=[{'doc_id': 'd'}]) as query:
+            conn = MagicMock()
+            self.assertEqual(library.mark_deleted_file_documents_unsearchable(conn, file_id='f'), ['d'])
+            statement = query.call_args.args[1]
+            self.assertIn("f.lifecycle_status = 'deleted'", statement)
+            self.assertIn('d.is_searchable IS TRUE', statement)
+            self.assertEqual(query.call_args.args[2], ('f',))
+            self.assertNotIn('DELETE ', statement)
+            conn.commit.assert_not_called()
 
     def test_failed_mark_leaves_index_untouched(self):
         with patch.object(library,'check_file_delete',return_value={'source_channel':'library'}), \

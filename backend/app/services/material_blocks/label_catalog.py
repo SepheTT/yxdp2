@@ -52,6 +52,12 @@ def name_form(value):
     from app.services.material_blocks.label_sections import core_drug_name
     base, notes = strip_name_notes(str(value or ''))
     base = re.sub(r'\s+', '', base)
+    # A terminal product qualifier follows the dosage form, e.g. 片(II).
+    # Extract the form from the stem, then retain the qualifier in identity.
+    terminal = re.search(r'(?:\([^()]+\))+$', base)
+    qualifier = terminal.group() if terminal else ''
+    if terminal:
+        base = base[:terminal.start()]
     # The legacy helper strips arbitrary parentheses. Internal qualifiers may
     # identify a salt/combination and must survive exact-card comparison.
     core = norm(core_drug_name(base)) if not re.search(r'[()]', base) else None
@@ -61,7 +67,12 @@ def name_form(value):
     if base.startswith('注射用'):
         base, form = base[3:], form or '注射用'
     # Share the established affix normalization, retaining salts/combinations.
-    return core if core is not None else norm(base), form, notes
+    return (core if core is not None else norm(base)) + norm(qualifier), form, notes
+
+
+def name_family(name):
+    """Diagnostic family only; a missing qualifier never resolves variants."""
+    return re.sub(r'(?:\([^()]+\))+$', '', name)
 
 
 def route(value):
@@ -104,7 +115,7 @@ def group_key(row):
 def related(row, card):
     p = card.get('product') or {}
     request = product_input(row)
-    return (request['generic_name'] == name_form(p.get('generic_name'))[0] and bool(request['generic_name'])) or (
+    return (name_family(request['generic_name']) == name_family(name_form(p.get('generic_name'))[0]) and bool(request['generic_name'])) or (
         bool(request['approval_number']) and norm(request['approval_number']) == norm(p.get('approval_number')))
 
 
@@ -136,7 +147,10 @@ def select(row, documents, preferences=None, hospital_id=None):
         if any(request.get(k) and norm(request[k]) != norm(p.get(k)) for k in
                ('approval_number', 'manufacturer', 'marketing_authorization_holder', 'ingredient_qualifier')):
             continue
-        if request['generic_name'] != name_form(p.get('generic_name'))[0]:
+        card_name = name_form(p.get('generic_name'))[0]
+        if (request['generic_name'] != card_name and
+                (request['generic_name'] != name_family(request['generic_name'])
+                 or request['generic_name'] != name_family(card_name))):
             continue  # Approval number never erases a contradictory drug name.
         if request['dosage_form'] and norm(request['dosage_form']) != norm(form):
             continue
@@ -155,6 +169,11 @@ def select(row, documents, preferences=None, hospital_id=None):
         reasons = list(dict.fromkeys(d['reason'] for d in exact))
         return dict(selected=None, candidates=[metadata(d) for d in exact], reason_codes=reasons, selection_reason=None)
     selection_reason = 'unique_exact_product'
+    # A site preference cannot fill in an omitted formulation/model qualifier.
+    if (request['generic_name'] == name_family(request['generic_name']) and
+            len({name_form(d['card']['product'].get('generic_name'))[0] for d in eligible}) > 1):
+        return dict(selected=None, candidates=[metadata(d) for d in eligible],
+            reason_codes=['needs_product_confirmation'], selection_reason=None)
     if not request['manufacturer'] and not request['marketing_authorization_holder']:
         preferred = []
         for pref in (preferences or {}).get('products', {}).values():

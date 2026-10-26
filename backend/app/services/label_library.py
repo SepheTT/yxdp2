@@ -7,7 +7,7 @@ import re
 import sqlite3
 from threading import RLock
 
-from app.services.material_blocks.label_catalog import name_form, norm, route, route_matches_form
+from app.services.material_blocks.label_catalog import name_form, name_family, norm, route, route_matches_form
 from app.services.label_specification import specifications_match
 
 
@@ -282,7 +282,8 @@ class Package:
         def allowed(product, ingredient_level=False):
             return (bool(form) and not ingredient_level) or route_matches_form(product['_form'], requested_route)
 
-        exact = [product for product in self._names.get(base, []) if allowed(product)
+        names = [base] if base != name_family(base) else [n for n in self._names if name_family(n) == base]
+        exact = [product for name in names for product in self._names.get(name, []) if allowed(product)
                  and (not form or norm(form) == norm(product['_form']))]
         approval_ids = {p['label_id'] for p in self.by_approval(row['approval_number'])} if row.get('approval_number') else set()
         candidates = [p for p in exact if p['label_id'] in approval_ids]
@@ -294,6 +295,9 @@ class Package:
             level = 'name_spec'
         if not candidates:
             candidates, level = exact, 'name'
+        if (base == name_family(base) and
+                len({name_form(p['generic_name'])[0] for p in candidates}) > 1):
+            return dict(results=[], reason_codes=['needs_product_confirmation'], selection={})
         if not candidates:
             # A different product: a stated dosage form still limits it to the same route.
             if form and not requested_route:
