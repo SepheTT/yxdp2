@@ -2,7 +2,7 @@
 
 The projection owns no lifecycle or authorization state. It composes existing
 Skill, Version, install, Product Profile and Runtime Resolver facts with a
-constant number of database reads and returns only ordinary product fields.
+shared runtime resolution and returns only ordinary product fields.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one, loads_json
+from app.services.platform_batch_wrapper import platform_batch_wrapper_child, processing_targets
 from app.services.agent_product_profile_service import validate_agent_product_profile
 from app.services.default_agent_substrate_marker import default_agent_substrate_exclusion_sql
 from app.services.default_agent_capability_service import (
@@ -505,6 +506,10 @@ def list_capability_library(
         runtime = runtime_map.get(skill_id, {})
         runnable_version = runtime.get("version") or {}
         editable_version = editable_versions.get(skill_id)
+        # Keep runtime_map intact: single cards and launch resolvers need shells.
+        if any(platform_batch_wrapper_child(conn, version)
+               for version in (runnable_version, editable_version) if version):
+            continue
         # Preserve the existing Skill projection; the newly exposed admin draft
         # entry only applies to workflows, including legacy runtime_mode rows.
         if _owner_id(skill) != user_id and derive_ability_kind(
@@ -643,6 +648,7 @@ def list_capability_library(
                 editable_version.get("created_at") if editable_version else None,
             ),
             "display": display,
+            "processing_targets": processing_targets(display_version),
             "relations": relations,
             "install": {
                 "install_id": runtime.get("active_install_id"),

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>多份运行结果</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f3f6fb}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:14px;cursor:pointer;font-family:inherit;text-decoration:none}
+.chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:12px;line-height:20px}
+.meta{display:flex;flex-direction:column;gap:2px}
+.meta span:first-child{font-size:12px;color:#5b6b82}
+.meta span:last-child{font-size:14px}
+.sel{min-height:34px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font-size:13px;font-family:inherit;background:#fff}
+th{text-align:left;font-weight:600;color:#334155;background:#f1f5fb;padding:9px 10px;font-size:13px;white-space:nowrap}
+td{padding:10px;border-top:1px solid #e2e8f0;font-size:13px;vertical-align:top;line-height:1.6}
+</style>
+</helmet>
+<div style="font-family:'PingFang SC','Microsoft YaHei','Noto Sans SC',system-ui,sans-serif;color:#0f172a;box-sizing:border-box;padding:24px">
+<div style="max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:16px">
+
+<div style="font-size:13px;color:#5b6b82"><a href="#" style="text-decoration:none">运行记录</a> / 3 份病历</div>
+
+<div class="card" style="padding:20px 24px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h1 style="margin:0;font-size:22px;font-weight:600">糖皮质激素用药辅助决策与质控工具</h1><span class="chip" style="background:#e8efff;color:#1e3a8a">运行中 2 / 3</span></div>
+<div style="font-size:14px;color:#475569">检查对象：3 份病历</div>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<button class="btn" type="button">导出 Excel</button>
+<button class="btn" type="button">停止</button>
+</div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:32px">
+<div class="meta"><span>开始时间</span><span>10-26 14:02</span></div>
+<div class="meta"><span>已用时</span><span>4 分 12 秒</span></div>
+<div class="meta"><span>能力版本</span><span>第 3 版</span></div>
+<div class="meta"><span>运行人</span><span>系统管理员</span></div>
+</div>
+<div style="height:6px;border-radius:999px;background:#e2e8f0"><div style="width:66%;height:6px;border-radius:999px;background:#1d4ed8"></div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px">
+<span class="chip" style="background:#fdecec;color:#7f1d1d">不合理 1</span>
+<span class="chip" style="background:#fff4e5;color:#7c2d12">部分合理 1</span>
+<span class="chip" style="background:#e9f7ee;color:#14532d">合理 0</span>
+<span class="chip" style="background:#eef2f7;color:#334155">待人工判断 0</span>
+<span class="chip" style="background:#eef2f7;color:#334155">没跑成 0</span>
+<span class="chip" style="background:#e8efff;color:#1e3a8a">还在跑 1</span>
+</div>
+</div>
+
+<div class="card" style="padding:16px 24px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+<h2 style="margin:0;font-size:16px;font-weight:600">逐份结果</h2>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<select class="sel" aria-label="按结论筛选"><option>结论：全部</option><option>不合理</option><option>部分合理</option><option>待人工判断</option><option>没跑成</option></select>
+<button class="btn" type="button" style="min-height:34px">只重跑没跑成的</button>
+</div>
+</div>
+<div style="overflow-x:auto;border:1px solid #e2e8f0;border-radius:8px">
+<table style="border-collapse:collapse;width:100%">
+<thead><tr><th>病历</th><th>判断结论</th><th>存在问题</th><th>用时</th><th></th></tr></thead>
+<tbody>
+<tr><td>示例病历 A<br><span style="color:#64748b">SYN-0001</span></td><td><span class="chip" style="background:#fff4e5;color:#7c2d12">部分合理</span></td><td>1. 甲泼尼龙未见停止或减量记录，疗程无法核实<br>2. 未见血压、血糖、电解质监测记录<br><span style="color:#64748b">还有 2 条</span></td><td>2 分 10 秒</td><td><a href="Result.dc.html">查看</a></td></tr>
+<tr><td>示例病历 B<br><span style="color:#64748b">SYN-0002</span></td><td><span class="chip" style="background:#fdecec;color:#7f1d1d">不合理</span></td><td>1. 地塞米松 10mg 连用 7 天无适应证记录<br>2. 未用胃黏膜保护药</td><td>1 分 52 秒</td><td><a href="Result.dc.html">查看</a></td></tr>
+<tr><td>示例病历 C<br><span style="color:#64748b">SYN-0003</span></td><td><span class="chip" style="background:#e8efff;color:#1e3a8a">还在跑</span></td><td style="color:#64748b">正在读病历原文</td><td>—</td><td></td></tr>
+</tbody>
+</table>
+</div>
+<div style="font-size:12px;color:#5b6b82">导出 Excel：一份病历一行，列 = 病历、判断结论、存在问题、改进建议、出处</div>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-10-26T12:08:08Z"},"title":"能力运行与结果页改造","launch":{"view":"canvas"},"pages":[],"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1360,"h":900,"title":"① 我的能力","expand":"fill"},
+"Run.dc.html":{"x":1440,"y":0,"w":1360,"h":900,"title":"② 运行页","expand":"fill"},
+"Picker.dc.html":{"x":2880,"y":0,"w":1360,"h":900,"title":"③ 选择病历弹窗","expand":"fill"},
+"Result.dc.html":{"x":0,"y":1020,"w":1360,"h":1240,"title":"④ 单份结果页","expand":"fill"},
+"Process.dc.html":{"x":1440,"y":1020,"w":1360,"h":1240,"title":"⑤ 执行过程","expand":"fill"},
+"Batch.dc.html":{"x":2880,"y":1020,"w":1360,"h":1240,"title":"⑥ 多份运行结果页","expand":"fill"}
+},"order":["Main.dc.html","Run.dc.html","Picker.dc.html","Result.dc.html","Process.dc.html","Batch.dc.html"],"notes":{},"designSystems":[]}

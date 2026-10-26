@@ -4319,6 +4319,10 @@ class TestToolRuntimeRunner(unittest.TestCase):
         })
         started = [event for event in events if event["event_type"] == "tool_call_started" and event["label"] == "create_rich_artifact"]
         self.assertEqual(len(started), 1)
+        ended = [event for event in events if event["event_type"] == "tool_call_finished" and event["label"] == "create_rich_artifact"]
+        self.assertEqual(len(ended), 1)
+        self.assertTrue(started[0]["payload"]["tool_call_id"])
+        self.assertEqual(started[0]["payload"]["tool_call_id"], ended[0]["payload"]["tool_call_id"])
         started_args = started[0]["payload"]["args"]
         self.assertEqual(started_args["fallback_markdown"], {"chars": len(secret)})
         self.assertEqual(started_args["chart"]["data"], {"point_count": 1})

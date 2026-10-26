@@ -266,7 +266,8 @@ class TrialGatePG(unittest.TestCase):
             draft = fetch_one(conn, '''SELECT sv.*,s.owner_user_id FROM skill_versions sv
                 JOIN skills s ON s.skill_id=sv.skill_id WHERE sv.skill_version_id=%s''', (entry['version_id'],))
             self.assertEqual(draft['owner_user_id'], self.owner)
-            self.assertEqual(draft['is_published'], 0)
+            # plan v2 §3: the fixed record shell follows single publication.
+            self.assertEqual(draft['is_published'], 1)
             definition = json.loads(draft['compiled_dsl_json'])
             pin = definition['frozen_dependencies']['skills']['check_record']
             self.assertEqual(pin['skill_version_id'], self.svid)

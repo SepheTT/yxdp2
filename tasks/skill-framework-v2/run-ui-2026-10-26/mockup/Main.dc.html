@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>我的能力</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f3f6fb}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:14px;cursor:pointer;font-family:inherit;text-decoration:none}
+.btn-p{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.btn-s{min-height:32px;padding:0 12px;font-size:13px}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:12px;line-height:20px}
+.sel{min-height:36px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font-size:13px;font-family:inherit;background:#fff}
+</style>
+</helmet>
+<div style="font-family:'PingFang SC','Microsoft YaHei','Noto Sans SC',system-ui,sans-serif;color:#0f172a;box-sizing:border-box;padding:24px">
+<div style="max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:16px">
+
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between">
+<div>
+<h1 style="margin:0;font-size:24px;font-weight:600">我的能力</h1>
+<p style="margin:6px 0 0;font-size:13px;color:#5b6b82">你能用的能力都在这里。一个能力一张卡，跑一份还是很多份，运行时再选。</p>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<button class="btn" type="button">能力管理工具</button>
+<a class="btn btn-p" href="#">去创作中心创建</a>
+</div>
+</div>
+
+<div style="display:flex;gap:24px;border-bottom:1px solid #e2e8f0">
+<a href="#" style="padding:8px 2px;font-size:14px;font-weight:600;color:#1d4ed8;border-bottom:2px solid #1d4ed8;text-decoration:none">全部 6</a>
+<a href="#" style="padding:8px 2px;font-size:14px;color:#475569;text-decoration:none">技能 5</a>
+<a href="#" style="padding:8px 2px;font-size:14px;color:#475569;text-decoration:none">流程 1</a>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+<input class="sel" type="search" aria-label="搜索能力" placeholder="搜索名称、说明" style="flex:1 1 320px">
+<select class="sel" aria-label="处理什么"><option>处理什么：全部</option><option>病历</option><option>表格</option><option>文档</option><option>文字</option></select>
+<select class="sel" aria-label="来源"><option>全部来源</option><option>我创建的</option><option>分享给我的</option></select>
+<select class="sel" aria-label="状态"><option>当前有效</option><option>已归档</option></select>
+</div>
+<div style="font-size:12px;color:#5b6b82">共 6 个能力</div>
+
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+
+<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;justify-content:space-between;gap:8px"><h2 style="margin:0;font-size:15px;font-weight:600">糖皮质激素用药辅助决策与质控工具</h2><button class="btn btn-s" type="button" aria-label="更多操作">···</button></div>
+<p style="margin:0;font-size:13px;color:#475569;line-height:1.6">按《糖皮质激素类药物临床应用指导原则》检查住院病历的激素使用是否合理。</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#ecfdf5;color:#065f46">技能</span><span class="chip" style="background:#e8efff;color:#1e3a8a">处理病历 · 1 份或多份</span><span class="chip" style="background:#eef2f7;color:#334155">已发布 第 3 版</span></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:auto"><a class="btn btn-s" href="#">详情</a><a class="btn btn-s btn-p" href="Run.dc.html">运行</a></div>
+</div>
+
+<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;justify-content:space-between;gap:8px"><h2 style="margin:0;font-size:15px;font-weight:600">PPI 点评（表格逐张）</h2><button class="btn btn-s" type="button" aria-label="更多操作">···</button></div>
+<p style="margin:0;font-size:13px;color:#475569;line-height:1.6">上传处方表，逐张点评质子泵抑制剂使用是否合理。</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#ecfdf5;color:#065f46">技能</span><span class="chip" style="background:#fff4e5;color:#7c2d12">处理表格 · 逐行</span><span class="chip" style="background:#eef2f7;color:#334155">已发布 第 5 版</span></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:auto"><a class="btn btn-s" href="#">详情</a><a class="btn btn-s btn-p" href="#">运行</a></div>
+</div>
+
+<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;justify-content:space-between;gap:8px"><h2 style="margin:0;font-size:15px;font-weight:600">检查住院病历 PPI 使用</h2><button class="btn btn-s" type="button" aria-label="更多操作">···</button></div>
+<p style="margin:0;font-size:13px;color:#475569;line-height:1.6">检查住院期间 PPI 适应证、剂量、疗程和静脉转口服。</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#ecfdf5;color:#065f46">技能</span><span class="chip" style="background:#e8efff;color:#1e3a8a">处理病历 · 1 份或多份</span><span class="chip" style="background:#eef2f7;color:#334155">已发布 第 4 版</span></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:auto"><a class="btn btn-s" href="#">详情</a><a class="btn btn-s btn-p" href="#">运行</a></div>
+</div>
+
+<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;justify-content:space-between;gap:8px"><h2 style="margin:0;font-size:15px;font-weight:600">围手术期抗菌药物预防用药检查</h2><button class="btn btn-s" type="button" aria-label="更多操作">···</button></div>
+<p style="margin:0;font-size:13px;color:#475569;line-height:1.6">检查手术病历的预防用药品种、时机和疗程。</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#ecfdf5;color:#065f46">技能</span><span class="chip" style="background:#e8efff;color:#1e3a8a">处理病历 · 1 份或多份</span><span class="chip" style="background:#eef2f7;color:#334155">已发布 第 2 版</span></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:auto"><a class="btn btn-s" href="#">详情</a><a class="btn btn-s btn-p" href="#">运行</a></div>
+</div>
+
+<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;justify-content:space-between;gap:8px"><h2 style="margin:0;font-size:15px;font-weight:600">出院用药教育助手</h2><button class="btn btn-s" type="button" aria-label="更多操作">···</button></div>
+<p style="margin:0;font-size:13px;color:#475569;line-height:1.6">根据出院带药写一份给患者看的用药说明。</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#ecfdf5;color:#065f46">技能</span><span class="chip" style="background:#e8efff;color:#1e3a8a">处理病历 · 写文书</span><span class="chip" style="background:#eef2f7;color:#334155">已发布 第 1 版</span></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:auto"><a class="btn btn-s" href="#">详情</a><a class="btn btn-s btn-p" href="#">运行</a></div>
+</div>
+
+<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;justify-content:space-between;gap:8px"><h2 style="margin:0;font-size:15px;font-weight:600">绑定资料分段整理</h2><button class="btn btn-s" type="button" aria-label="更多操作">···</button></div>
+<p style="margin:0;font-size:13px;color:#475569;line-height:1.6">作者自己搭的多步骤流程：先分段摘录，再汇总成表。</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#f3e8ff;color:#581c87">流程 · 3 步</span><span class="chip" style="background:#e8efff;color:#1e3a8a">处理文档</span><span class="chip" style="background:#eef2f7;color:#334155">已发布 第 1 版</span></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:auto"><a class="btn btn-s" href="#">详情</a><a class="btn btn-s btn-p" href="#">运行</a></div>
+</div>
+
+</div>
+
+
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

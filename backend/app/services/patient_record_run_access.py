@@ -51,3 +51,33 @@ def bound_run_version_status(conn, run_id):
     row = fetch_one(conn, '''SELECT v.status FROM encounter_run_bindings b
         JOIN encounter_versions v ON v.version_id=b.version_id WHERE b.run_id=%s''', (run_id,))
     return row['status'] if row else None
+
+
+def formal_bound_runs_where(*, user_id):
+    """Shared record history/list semantics, including record-batch children only."""
+    acl, params = bound_run_read_where(user_id=user_id)
+    return (f"{acl} AND gr.run_purpose='production_review'"
+            " AND (gr.parent_run_id IS NULL OR EXISTS (SELECT 1 FROM workflow_v2_iteration_items i"
+            " WHERE i.child_run_id=gr.run_id AND i.profile='encounter_batch_v1'))"), params
+
+
+def latest_encounter_runs(conn, encounter_ids, *, skill_id, user_id):
+    """One query for all merge families, never a history request per row."""
+    if not encounter_ids:
+        return {}
+    from app.core.database import fetch_all
+    from app.services.skill_run_router_service import RUN_CONCLUSION_SQL
+    condition, params = formal_bound_runs_where(user_id=user_id)
+    rows = fetch_all(conn, f"""WITH RECURSIVE family(root, encounter_id) AS (
+        SELECT e.encounter_id,e.encounter_id FROM encounters e WHERE e.encounter_id=ANY(%s)
+        UNION SELECT f.root,m.source_encounter_id FROM family f
+          JOIN encounter_merges m ON m.target_encounter_id=f.encounter_id)
+        SELECT DISTINCT ON (family.root) family.root,gr.run_id,gr.status,gr.created_at,gr.ended_at,
+          gr.skill_id,gr.skill_version_id,sv.version_label,gr.output_object_json,gr.options_json,
+          gr.skill_version_snapshot_json,({RUN_CONCLUSION_SQL}) AS conclusion
+        FROM family JOIN encounter_run_bindings b ON b.encounter_id=family.encounter_id
+        JOIN general_runs gr ON gr.run_id=b.run_id
+        JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
+        WHERE {condition} AND gr.skill_id=%s
+        ORDER BY family.root,gr.created_at DESC,gr.run_id DESC""", (encounter_ids, *params, skill_id))
+    return {row.pop('root'): row for row in rows}

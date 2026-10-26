@@ -121,9 +121,10 @@ class GeneralLifecyclePGTests(unittest.TestCase):
         subject = {'user_id':'pr3-owner','role':'admin'}
         decision = resolve_runtime_policy(self.conn, skill_id, user_id='pr3-owner', is_admin=True)
         self.assertTrue(decision['can_run']); self.assertEqual(decision['version_id'], version_id)
-        card = next(row for row in list_capability_library(self.conn, subject=subject, page_size=100)['items'] if row['skill_id']==skill_id)
-        self.assertEqual(card['resolved_version_id'], version_id); self.assertTrue(card['availability']['can_launch'])
-        self.assertNotEqual(card['capability_action']['action'], 'unavailable')
+        cards = list_capability_library(self.conn, subject=subject, page_size=100)['items']
+        # plan v2 A: a registered platform shell stays runnable but is not a card.
+        self.assertNotIn(skill_id, [row['skill_id'] for row in cards])
+        self.assertIn(s['target_refs']['skill_id'], [row['skill_id'] for row in cards])
         self.assertTrue(resolve_public_run_target(self.conn, skill_id, user_id='pr3-owner', is_admin=True)['can_run'])
         self.conn.execute("UPDATE skill_versions SET logic_notes='synthetic business drift' WHERE skill_version_id=%s", (version_id,))
         self.assertFalse(resolve_runtime_policy(self.conn, skill_id, user_id='pr3-owner', is_admin=True)['can_run'])

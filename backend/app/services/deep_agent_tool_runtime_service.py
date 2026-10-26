@@ -2490,7 +2490,7 @@ def _build_tool_runtime_tool_set(
         from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, tool_specs, tool_catalog
         patient_tools=enabled_tools & PATIENT_RECORD_TOOL_NAMES
         specs.extend(tool_specs(patient_tools))
-        catalog.update(tool_catalog(patient_tools))
+        catalog.update(tool_catalog(patient_tools, bound_observability=True))
     if "search_skill_kb" in enabled_tools:
         if dispatch_ctx.host_conn is None:
             raise DeepAgentError("tool_runtime host tool declared but host_conn is missing")
@@ -4604,7 +4604,7 @@ def run_tool_runtime_agent(
                     tool_name,
                     tool_args,
                 )
-                event_meta = {"synthetic_decision_source": source}
+                event_meta = {"synthetic_decision_source": source, "tool_call_id": tool_call_id}
                 emit(
                     "tool_call_started",
                     "running",
@@ -5243,12 +5243,14 @@ def run_tool_runtime_agent(
                     ):
                         expected_output = str(strategy.get("expected_output_path") or "/output/result.html")
                         skeleton = _build_constrained_html_skeleton(strategy)
+                        auto_call_id = str(uuid.uuid4())
                         emit(
                             "tool_call_started",
                             "running",
                             "write_file(auto)",
                             payload={
                                 "tool": "write_file",
+                                "tool_call_id": auto_call_id,
                                 "path": expected_output,
                                 "mode": "bootstrap",
                                 **_tool_runtime_event_display_payload(
@@ -5287,6 +5289,8 @@ def run_tool_runtime_agent(
                             detail=(err or "")[:200],
                             payload={
                                 "tool": "write_file",
+                                "tool_call_id": auto_call_id,
+                                "duration_ms": duration_ms,
                                 "path": expected_output,
                                 "auto_bootstrap": True,
                                 **_tool_runtime_event_display_payload(
@@ -5645,6 +5649,7 @@ def run_tool_runtime_agent(
                         tool_args=tool_args,
                     )
                     observed_tool_args = _tool_args_for_observability(runtime_tool_set, tool_name, tool_args)
+                    event_call_id = str(uuid.uuid4())
                     step_start = time.monotonic()
                     emit(
                         "tool_call_started",
@@ -5652,6 +5657,7 @@ def run_tool_runtime_agent(
                         tool_name,
                         payload={
                             "tool": tool_name,
+                            "tool_call_id": event_call_id,
                             "args": observed_tool_args,
                             **_tool_runtime_event_display_payload(runtime_tool_set, tool_name, observed_tool_args),
                         },
@@ -5696,6 +5702,7 @@ def run_tool_runtime_agent(
                             detail=str(exc),
                             payload={
                                 "tool": tool_name,
+                                "tool_call_id": event_call_id,
                                 "container_id": getattr(exc, "container_id", None),
                                 "container_name": getattr(exc, "container_name", None),
                                 "sandbox_session_id": getattr(exc, "sandbox_session_id", None),
@@ -5829,7 +5836,9 @@ def run_tool_runtime_agent(
                     trace_step: dict[str, Any] = {
                         "step": counters.tool_calls_executed,
                         "tool": tool_name,
-                        "args": {k: str(v)[:200] for k, v in observed_tool_args.items()},
+                        "tool_call_id": event_call_id,
+                        "args": (observed_tool_args if patient_report_bound and tool_name.startswith('patient_record_')
+                                 else {k: str(v)[:200] for k, v in observed_tool_args.items()}),
                         "result_preview": result_preview,
                         "duration_ms": duration_ms,
                         "timestamp": utc_now_iso(),
@@ -5903,6 +5912,7 @@ def run_tool_runtime_agent(
                             detail=str(tool_payload.get("display_summary") or "")[:200],
                             payload={
                                 "tool": tool_name,
+                                "tool_call_id": event_call_id,
                                 "duration_ms": duration_ms,
                                 "ok": False,
                                 "code": CAPABILITY_DISCOVERY_REQUIRED_CODE,
@@ -5922,6 +5932,7 @@ def run_tool_runtime_agent(
                             detail=str(tool_payload.get("display_summary") or "")[:200],
                             payload={
                                 "tool": tool_name,
+                                "tool_call_id": event_call_id,
                                 "duration_ms": duration_ms,
                                 "ok": False,
                                 "code": str(tool_payload.get("code") or ""),
@@ -5937,6 +5948,7 @@ def run_tool_runtime_agent(
                     else:
                         event_payload = {
                             "tool": tool_name,
+                            "tool_call_id": event_call_id,
                             "duration_ms": duration_ms,
                             "ok": bool(tool_payload.get("ok")),
                             **_tool_runtime_event_display_payload(
@@ -6025,11 +6037,12 @@ def run_tool_runtime_agent(
                     ):
                         expected_output = str(strategy.get("expected_output_path") or "/output/result.html")
                         skeleton = _build_constrained_html_skeleton(strategy)
+                        auto_call_id = str(uuid.uuid4())
                         emit(
                             "tool_call_started",
                             "running",
                             "write_file(auto)",
-                            payload={"tool": "write_file", "path": expected_output, "mode": "bootstrap"},
+                            payload={"tool": "write_file", "tool_call_id": auto_call_id, "path": expected_output, "mode": "bootstrap"},
                         )
                         step_start = time.monotonic()
                         session = dispatch_ctx.require_session("constrained_html_autobootstrap")
@@ -6059,7 +6072,7 @@ def run_tool_runtime_agent(
                             "done" if ok else "error",
                             "write_file(auto)",
                             detail=(err or "")[:200],
-                            payload={"tool": "write_file", "path": expected_output, "auto_bootstrap": True, "reason": "prewrite_round_limit"},
+                            payload={"tool": "write_file", "tool_call_id": auto_call_id, "duration_ms": duration_ms, "path": expected_output, "auto_bootstrap": True, "reason": "prewrite_round_limit"},
                         )
                         if ok:
                             counters.auto_bootstrap_written = True

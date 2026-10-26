@@ -860,6 +860,68 @@ def _pinned_chat_read_base(conn: Any, run_id: str) -> dict[str, Any] | None:
     """, (run_id,))
 
 
+def _run_display_metadata(conn, run_id, detail):
+    """Exact executed version, with a batch's pinned child as its display identity."""
+    row = fetch_one(conn, """SELECT gr.skill_id,gr.skill_version_id,gr.user_id,gr.input_files_json,
+        s.skill_name,sv.version_label,sv.compiled_dsl_json,u.display_name AS operator_display_name
+        FROM general_runs gr JOIN skills s ON s.skill_id=gr.skill_id
+        JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
+        LEFT JOIN users u ON u.user_id=gr.user_id WHERE gr.run_id=%s""", (run_id,)) or {}
+    identity = dict(skill_id=row.get('skill_id'), skill_version_id=row.get('skill_version_id'),
+                    skill_name=row.get('skill_name'), version_label=row.get('version_label'))
+    inputs = detail.get('inputs') or {}
+    batch = inputs.get('_batch_check') or inputs.get('_table_review')
+    if batch:
+        node = 'check_record' if inputs.get('_batch_check') else 'judge'
+        frozen = (loads_json(row.get('compiled_dsl_json'), {}).get('frozen_dependencies') or {}).get('skills', {}).get(node) or {}
+        child = fetch_one(conn, """SELECT s.skill_id,sv.skill_version_id,s.skill_name,sv.version_label
+            FROM skill_versions sv JOIN skills s ON s.skill_id=sv.skill_id
+            WHERE sv.skill_id=%s AND sv.skill_version_id=%s""",
+            (frozen.get('skill_id'), frozen.get('skill_version_id'))) if frozen else None
+        # Never substitute today's published/latest child if the frozen one is missing.
+        identity = child or dict(skill_id=frozen.get('skill_id'), skill_version_id=frozen.get('skill_version_id'),
+                                 skill_name=None, version_label=None)
+    object_name = None
+    binding = fetch_one(conn, '''SELECT b.encounter_id,b.version_id,
+        (SELECT c.confirmed_values_json FROM encounter_identity_confirmations c WHERE c.version_id=b.version_id
+         ORDER BY c.confirmed_at DESC,c.confirmation_id DESC LIMIT 1) AS confirmed_values_json
+        FROM encounter_run_bindings b WHERE b.run_id=%s''', (run_id,))
+    if binding:
+        from app.services.patient_record_report_presentation import record_identity
+        from app.services.patient_record_versions import resolve
+        encounter = fetch_one(conn, 'SELECT display_summary FROM encounters WHERE encounter_id=%s',
+                              (resolve(conn, binding['encounter_id']),)) or {}
+        confirmed = loads_json(binding.get('confirmed_values_json'), []) or []
+        inpatient = list(dict.fromkeys(v['value'] for v in confirmed if v.get('field') == 'inpatient_no' and v.get('value')))
+        label = '住院号 ' + ' / '.join(inpatient) if inpatient else record_identity(conn, binding['version_id'])['label']
+        object_name = ' · '.join(filter(None, [encounter.get('display_summary'), label]))
+    elif inputs.get('_batch_check'):
+        object_name = '多份病历'
+    else:
+        files = loads_json(row.get('input_files_json'), []) or []
+        names = [f.get('original_name') or f.get('file_name') or f.get('name') for f in files if isinstance(f, dict)]
+        object_name = '、'.join(name for name in names if name) or None
+        # File IDs are persisted on some launch paths rather than names.
+        ids = [f if isinstance(f, str) else f.get('file_id') for f in files if isinstance(f, (str, dict))]
+        table_file = ((inputs.get('_table_review') or {}).get('inputs') or {}).get('file')
+        if table_file and table_file not in ids:
+            ids.append(table_file)
+        if not object_name and ids:
+            from app.core.database import fetch_all
+            rows = fetch_all(conn, 'SELECT original_name FROM files WHERE file_id=ANY(%s)', (ids,))
+            object_name = '、'.join(r['original_name'] for r in rows) or None
+        if not object_name and inputs.get('_table_review'):
+            object_name = '表格'
+    return dict(capability_name=identity.get('skill_name'),
+                capability_skill_id=identity.get('skill_id'), capability_version_id=identity.get('skill_version_id'),
+                capability_version_label=identity.get('version_label'),
+                operator_display_name=row.get('operator_display_name') or row.get('user_id'),
+                object_display_name=object_name,
+                skill_id=row.get('skill_id'), skill_version_id=row.get('skill_version_id'),
+                wrapper_skill_id=row.get('skill_id') if batch else None,
+                wrapper_version_id=row.get('skill_version_id') if batch else None)
+
+
 def get_skill_run_detail(
     conn: Any,
     run_id: str,
@@ -912,6 +974,7 @@ def get_skill_run_detail(
         raise SkillRunRouteError(404, "skill run not found")
     skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
     normalized = _normalize_general_run_detail(detail, skill_meta)
+    normalized.update(_run_display_metadata(conn, run_id, detail))
     report = normalized.get('analysis_result', {}).get('output_object')
     if isinstance(report,dict) and report.get('schema_version') == 'check_items/v1':
         from app.services.common_result_exit_service import verify_submission
@@ -1146,6 +1209,20 @@ def _progress_default_title(event: dict[str, Any]) -> str:
     return _progress_text(event.get("label")) or "执行事件"
 
 
+def _progress_tool_args(payload):
+    args = payload.get('args')
+    if not isinstance(args, dict):
+        return {}
+    from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, safe_record_args
+    if payload.get('tool') in PATIENT_RECORD_TOOL_NAMES:
+        # Preserve parameter names, never echo arbitrary legacy payload fields.
+        safe = safe_record_args(args, tool_name=payload['tool'])
+        safe['parameter_names'] = args.get('parameter_names') or safe['parameter_names']
+        return safe
+    query = args.get('query')
+    return {'query': query[:200]} if isinstance(query, str) else {}
+
+
 def _normalize_progress_event(event: dict[str, Any]) -> dict[str, Any]:
     payload = _progress_payload(event)
     event_type = _progress_text(event.get("event_type")) or "unknown"
@@ -1162,6 +1239,10 @@ def _normalize_progress_event(event: dict[str, Any]) -> dict[str, Any]:
         "title": display_title or _progress_default_title(event),
         "summary": display_summary or None,
         "created_at": event.get("created_at"),
+        "tool": payload.get('tool') if isinstance(payload.get('tool'), str) else None,
+        "args": _progress_tool_args(payload),
+        "tool_call_id": payload.get('tool_call_id') if isinstance(payload.get('tool_call_id'), str) else None,
+        "duration_ms": payload.get('duration_ms') if type(payload.get('duration_ms')) is int and payload['duration_ms'] >= 0 else None,
     }
 
 

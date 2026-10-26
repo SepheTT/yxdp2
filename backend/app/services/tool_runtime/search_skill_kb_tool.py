@@ -400,19 +400,23 @@ def display_search_skill_kb(
     _args: dict[str, Any],
     _payload: dict[str, Any] | None = None,
 ) -> dict[str, str]:
-    return {"display_title": "检索知识库", "display_summary": "查找可引用的知识库线索"}
+    query = str(_args.get('query') or '').strip()[:200]
+    return {"display_title": "检索知识库" + (f"：{query}" if query else ''),
+            "display_summary": "查找可引用的知识库线索"}
 
 
 def display_document_rag_search(
     _args: dict[str, Any],
     payload: dict[str, Any] | None = None,
 ) -> dict[str, str]:
+    query = str(_args.get('query') or '').strip()[:200]
+    title = '检索文献依据' + (f'：{query}' if query else '')
     safe_payload = payload if isinstance(payload, dict) else {}
     retrieval_status = str(safe_payload.get("retrieval_status") or "")
     if safe_payload.get("ok") is False or retrieval_status == "failed":
         limitations = set(safe_payload.get("limitations") or [])
         return {
-            "display_title": "检索文献依据",
+            "display_title": title,
             "display_summary": (
                 "知识库检索超时"
                 if not limitations or "retrieval_deadline_exceeded" in limitations
@@ -422,7 +426,7 @@ def display_document_rag_search(
     if retrieval_status == "degraded":
         limitations = set(safe_payload.get("limitations") or [])
         return {
-            "display_title": "检索文献依据",
+            "display_title": title,
             "display_summary": (
                 "语义检索超时，已使用词法结果"
                 if not limitations or "semantic_timeout_degraded" in limitations
@@ -443,7 +447,7 @@ def display_document_rag_search(
         summary = "找到可引用的已审核知识"
     else:
         summary = "查找可引用的知识与文献依据"
-    return {"display_title": "检索文献依据", "display_summary": summary}
+    return {"display_title": title, "display_summary": summary}
 
 
 def _attach_source_receipts(

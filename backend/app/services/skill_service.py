@@ -804,7 +804,8 @@ def resolve_preferred_entry_shell(
         return "case_workspace"
     if launch_contract and str(launch_contract.get("mode") or "").strip() != "chat":
         return None
-    return "chat"
+    from app.services.default_agent_constants import DEFAULT_AGENT_SKILL_ID
+    return "chat" if (skill or {}).get('skill_id') == DEFAULT_AGENT_SKILL_ID else None
 
 
 def _apply_skill_package_summary(skill: dict[str, Any], version: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -3147,6 +3148,7 @@ def publish_version(
     caller: str = "publish_version_internal",
     internal_actor: bool = False,
     table_batch_follow_single_version_id: Optional[str] = None,
+    record_batch_follow_single_version_id: Optional[str] = None,
 ) -> list[str]:
     from app.services.launch_contract_service import infer_launch_contract
     from app.services.skill_normalizer.publish_gate import validate_skill_publish
@@ -3212,7 +3214,11 @@ def publish_version(
         from app.services.batch_check_service import fixed_batch_child
         definition = loads_json(version.get("compiled_dsl_json"), {})
         if isinstance(definition, dict) and fixed_batch_child(conn, definition) is not None and not actor_is_admin:
-            raise ValueError("batch_admin_publish_required")
+            from app.services.general_workflow_v2_service import record_batch_follow_publish_source
+            if not record_batch_follow_single_version_id or not record_batch_follow_publish_source(conn,
+                    skill_id=skill_id, version_id=version_id, workflow_definition=definition,
+                    single_version_id=record_batch_follow_single_version_id):
+                raise ValueError("batch_admin_publish_required")
 
     # Imported bundles must be published via publish_listing()
     if version.get("origin_listing_id"):
@@ -3273,7 +3279,10 @@ def publish_version(
                         or ""
                     ),
                     table_batch_follow_single_version_id=table_batch_follow_single_version_id,
+                    record_batch_follow_single_version_id=record_batch_follow_single_version_id,
                 )
+                if record_batch_follow_single_version_id and follow_source:
+                    release_note = f"跟随单份版本 {follow_source['single_version_id']} 自动发布病历批量入口"
                 if table_batch_follow_single_version_id and follow_source:
                     release_note = (f"跟随单张版本 {follow_source['single_version_id']} 自动发布"
                                     + (f"（替换批量版本 {follow_source['replaced_batch_version_id']}）"

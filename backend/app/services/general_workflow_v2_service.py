@@ -3653,6 +3653,23 @@ def table_batch_follow_publish_source(
                 replaced_batch_version_id=published['skill_version_id'])
 
 
+def record_batch_follow_publish_source(conn, *, skill_id, version_id, workflow_definition, single_version_id):
+    from app.services.batch_check_service import fixed_batch_child
+    child = fixed_batch_child(conn, workflow_definition)
+    if not child or child.get('skill_version_id') != single_version_id:
+        return None
+    single = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                       (child['skill_id'], single_version_id))
+    if not single or not single.get('is_published') or single.get('runtime_mode') != 'deep_agent':
+        return None
+    entry = (loads_json(single.get('authoring_meta_json'), {}) or {}).get('record_batch_entry') or {}
+    if (entry.get('skill_id'), entry.get('version_id'), entry.get('single_version_id')) != (skill_id, version_id, single_version_id):
+        return None
+    if any(b.get('effect') == 'write' for b in child_external_binding_snapshot(conn, single)):
+        return None
+    return dict(single_version_id=single_version_id)
+
+
 def assert_workflow_v2_publish_proof(
     conn: Any,
     *,
@@ -3661,6 +3678,7 @@ def assert_workflow_v2_publish_proof(
     workflow_definition: Any,
     owner_user_id: str,
     table_batch_follow_single_version_id: str | None = None,
+    record_batch_follow_single_version_id: str | None = None,
 ) -> dict[str, str] | None:
     """Publish gate for a ``general_workflow_v2`` Version.
 
@@ -3694,6 +3712,13 @@ def assert_workflow_v2_publish_proof(
     manifest = workflow_definition.get("frozen_dependencies")
     if not isinstance(manifest, dict):
         raise ValueError("cannot publish: workflow_v2_dependencies_not_frozen")
+
+    if record_batch_follow_single_version_id:
+        source = record_batch_follow_publish_source(conn, skill_id=skill_id, version_id=version_id,
+            workflow_definition=workflow_definition, single_version_id=record_batch_follow_single_version_id)
+        if not source:
+            raise ValueError(WORKFLOW_V2_PROOF_REQUIRED)
+        return source
 
     if table_batch_follow_single_version_id:
         source = table_batch_follow_publish_source(conn, skill_id=skill_id, version_id=version_id,
