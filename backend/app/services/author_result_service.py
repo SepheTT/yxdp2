@@ -432,7 +432,10 @@ def organize(version, result, *, call_model) -> dict | None:
         try:
             response = call_model(messages, tools) or {}
         except Exception as exc:  # the run's own result stays intact; only the arrangement failed
-            raw, errors = f'{type(exc).__name__}: {str(exc)[:300]}', ['整理调用失败']
+            failed = f'{type(exc).__name__}: {str(exc)[:300]}'
+            # A retry that fails too keeps the first failure: it is usually the cause of the second.
+            raw = f'{raw}；{failed}' if errors == ['整理调用失败'] else failed
+            errors = ['整理调用失败']
             continue
         calls = [c for c in response.get('tool_calls') or [] if (c.get('function') or {}).get('name') == 'submit_result']
         raw = calls[0]['function'].get('arguments') if calls else response.get('content')
