@@ -19,7 +19,7 @@ from app.services.sso_settings_service import SsoLoginConfig, local_login_policy
 def cfg(*, enabled: bool, allow_local_admin: bool = True) -> SsoLoginConfig:
     return SsoLoginConfig(
         enabled=enabled,
-        issuer="https://sso.example.com/realms/hospital-demo",
+        issuer="http://sso.local.test:8180/realms/hospital-demo",
         client_id="yxdp2-hospital",
         allow_local_admin=allow_local_admin,
     )

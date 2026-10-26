@@ -83,7 +83,7 @@ def sso_post_logout_redirect_uri(app_base_url: str) -> str:
     """登出后落点的**默认值**：本系统登录页。
 
     可被配置项 `post_logout_redirect_uri` 覆盖 —— 例如统一登录侧要求登出后回到
-    他们的工作台首页（`https://sso.example.com/`）。无论用哪个，都必须在上游
+    他们的工作台首页（`http://sso.local.test:8180/`）。无论用哪个，都必须在上游
     登记过，否则 Keycloak 会以"回调未登记"拒绝。
     """
     return f"{app_base_url.rstrip('/')}/login" if app_base_url else ""
@@ -206,7 +206,7 @@ def update_sso_settings(
     normalized_issuer = _normalize_url(issuer, field_name="统一登录服务地址", required=bool(enabled))
     normalized_client_id = _normalize_text(client_id, field_name="客户端编号")
     # 登出后跳转地址：**保留末尾斜杠**。Keycloak 是逐字符比对登记值，
-    # `https://sso.example.com/` 与 `https://sso.example.com` 不是同一个值。
+    # `http://sso.local.test:8180/` 与 `http://sso.local.test:8180` 不是同一个值。
     normalized_post_logout = str(post_logout_redirect_uri or "").strip()
     if normalized_post_logout:
         if not normalized_post_logout.startswith(("http://", "https://")):
