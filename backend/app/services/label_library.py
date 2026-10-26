@@ -8,6 +8,7 @@ import sqlite3
 from threading import RLock
 
 from app.services.material_blocks.label_catalog import name_form, norm, route, route_matches_form
+from app.services.label_specification import specifications_match
 
 
 LEVEL_LABEL = {
@@ -50,15 +51,6 @@ def qa_sections(question):
 def _approval_number(value):
     number = re.sub(r'\s+', '', value).upper()
     return re.sub(r'^(国药准字|进口药品注册证号|医药产品注册证号|分装批准文号)[:：]?', '', number)
-
-
-def _spec(value):
-    value = norm(value)
-    while re.search(r'\([^()]*\)', value):
-        value = re.sub(r'\([^()]*\)', '', value)
-    for source, target in (('微克', 'μg'), ('毫克', 'mg'), ('毫升', 'ml'), ('克', 'g'), ('ug', 'μg')):
-        value = value.replace(source, target)
-    return re.split(r'[*×]', value, maxsplit=1)[0]
 
 
 def _table_rows(table):
@@ -296,9 +288,9 @@ class Package:
         candidates = [p for p in exact if p['label_id'] in approval_ids]
         level = 'approval'
         if not candidates:
-            spec = _spec(row.get('specification'))
-            candidates = [p for p in exact if spec and any(_spec(r[0]) == spec for r in self.conn.execute(
-                'SELECT specification FROM specs WHERE label_id=? ORDER BY ordinal', (p['label_id'],)))]
+            spec = row.get('specification')
+            candidates = [p for p in exact if spec and specifications_match(spec, [r[0] for r in self.conn.execute(
+                'SELECT specification FROM specs WHERE label_id=? ORDER BY ordinal', (p['label_id'],))])]
             level = 'name_spec'
         if not candidates:
             candidates, level = exact, 'name'
