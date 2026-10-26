@@ -30,7 +30,7 @@ beforeEach(() => {
   mocks.inspect.mockResolvedValue({ sheets: ['synthetic'], columns: [{ column: 'A', label: '处方号' }, { column: 'B', label: '药名' }, { column: 'C', label: '别名' }], fields: { prescription_id: '处方号', 'medications.raw_name': '药名' }, mapping });
   mocks.preview.mockResolvedValue(preview()); mocks.start.mockResolvedValue({ run_id: 'parent' }); mocks.reuse.mockResolvedValue(mapping);
   mocks.detail.mockResolvedValue({ run_id: 'parent', runner_scope: 'general', status: 'cancelled', analysis_result: { table_review_summary: projection() } });
-  mocks.progress.mockResolvedValue({ events: [], event_count: 0 }); mocks.flags.mockResolvedValue({ flags: { execution_view_v1: false } });
+  mocks.progress.mockResolvedValue({ events: [], event_count: 0 }); mocks.flags.mockResolvedValue({ flags: {} });
   mocks.summary.mockResolvedValue(projection()); mocks.resume.mockResolvedValue({ status: 'queued' }); mocks.cancel.mockResolvedValue({ status: 'cancelled' }); mocks.download.mockResolvedValue(new Blob(['xlsx']));
 });
 afterEach(cleanup);

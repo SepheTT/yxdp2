@@ -159,6 +159,7 @@ class S3BudgetReportTests(unittest.TestCase):
         reader.materials = select_materials(packets,'system','check',reader.tool_set.schemas,reader.budget,reserve_tokens=12000)
         messages = [dict(role='system',content='system'),dict(role='user',content='check'),reader.message()]
         budget = reader.loop_budget
+        budget.max_attempts = 8  # The replayed trace is a per-entry ledger run: its calibrated cap applies.
         requests = []
         for n in range(7):
             self.assertIsNone(budget.stop_reason(messages,reader.tool_set.schemas,{}))

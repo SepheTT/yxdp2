@@ -25,6 +25,7 @@ ACCEPT_SKIPPED_SMOKE="false"
 WAIT_SECONDS=900
 POLL_INTERVAL=15
 REQUIRE_MODEL=""
+CONTENT_MANIFEST_ONLY="false"
 
 # shellcheck source=lib/offline-report.sh
 . "$SCRIPT_DIR/lib/offline-report.sh"
@@ -81,6 +82,8 @@ while [[ $# -gt 0 ]]; do
       BASE_URL="${2:-}"; shift 2 ;;
     --report-dir)
       REPORT_DIR="${2:-}"; shift 2 ;;
+    --content-manifest-only)
+      CONTENT_MANIFEST_ONLY="true"; shift ;;
     --execute)
       EXECUTE="true"; shift ;;
     --dedicated-validation-machine)
@@ -118,6 +121,12 @@ done
 DELIVERY_DIR="$(cd "$DELIVERY_DIR" && pwd)"
 SCRIPT_DIR="$DELIVERY_DIR/scripts"
 [[ -d "$SCRIPT_DIR" ]] || die "delivery scripts dir not found: $SCRIPT_DIR"
+# Offline inspection only: no environment files, services or remote commands.
+if [[ "$CONTENT_MANIFEST_ONLY" == "true" ]]; then
+  [[ "$EXECUTE" == "false" ]] || die "--content-manifest-only 不能与 --execute 同用"
+  exec python3 "$SCRIPT_DIR/lib/deployment_profile.py" "$DELIVERY_DIR/DEPLOYMENT_MANIFEST.json" --pretty
+fi
+
 if [[ -z "$REPORT_DIR" ]]; then
   REPORT_DIR="$DELIVERY_DIR/reports"
 fi
@@ -558,7 +567,17 @@ elif [[ -n "$EXTERNAL_API_TOKEN_FILE" ]]; then
 elif [[ -n "${EXTERNAL_API_TOKEN:-}" ]]; then
   token_args+=(--token "$EXTERNAL_API_TOKEN")
 fi
-for skill_id in chart_qc_0519.v1 chart_qc_0603.v1; do
+profile_file="$REPORT_DIR/content-deployment-profile.json"
+python3 "$SCRIPT_DIR/lib/deployment_profile.py" "$DELIVERY_DIR/DEPLOYMENT_MANIFEST.json" --pretty >"$profile_file" \
+  || die "内容发布清单校验失败"
+smoke_ids_file="$REPORT_DIR/content-external-ids.txt"
+python3 "$SCRIPT_DIR/lib/deployment_profile.py" "$DELIVERY_DIR/DEPLOYMENT_MANIFEST.json" --external-ids >"$smoke_ids_file" \
+  || die "内容发布清单校验失败"
+if [[ ! -s "$smoke_ids_file" ]]; then
+  record_check "real_external_smoke" "warn" "内容发布清单没有声明待验外部接口；未执行接口冒烟，技能发布状态由 verify 检查" "$profile_file" "需要接口验收时在部署档案中明确声明内容技能的外部接口"
+fi
+while IFS= read -r skill_id; do
+  [[ -n "$skill_id" ]] || continue
   smoke_args=(--base-url "$BASE_URL" --external-skill-id "$skill_id" --report-dir "$REPORT_DIR" --timeout 180)
   if [[ -n "$SMOKE_FILE" && ( -n "$EXTERNAL_API_TOKEN_ARG" || -n "$EXTERNAL_API_TOKEN_FILE" || -n "${EXTERNAL_API_TOKEN:-}" ) ]]; then
     smoke_args+=(--file "$SMOKE_FILE")
@@ -568,15 +587,17 @@ for skill_id in chart_qc_0519.v1 chart_qc_0603.v1; do
     SKIPPED_REAL_SMOKE="true"
   fi
   run_logged "external_smoke_${skill_id//./_}" python3 "$DEPLOY_DIR/scripts/external_api_smoke.py" "${smoke_args[@]}" || true
-done
-if [[ "$SKIPPED_REAL_SMOKE" == "true" ]]; then
+done <"$smoke_ids_file"
+if [[ ! -s "$smoke_ids_file" ]]; then
+  :
+elif [[ "$SKIPPED_REAL_SMOKE" == "true" ]]; then
   if [[ "$ACCEPT_SKIPPED_SMOKE" == "true" ]]; then
     record_check "real_external_smoke" "warn" "real external API smoke skipped by explicit --accept-skipped-smoke" "" "正式验收仍建议提供 --smoke-file 和 token 跑真实 0519/0603 调用"
   else
     record_check "real_external_smoke" "fail" "real external API smoke skipped (missing --smoke-file and/or token)" "" "提供 --smoke-file 与 external API token 后重跑；若只是离线静态演练，显式加 --accept-skipped-smoke"
   fi
 else
-  record_check "real_external_smoke" "pass" "real external API smoke attempted for 0519/0603" "" ""
+  record_check "real_external_smoke" "pass" "real external API smoke attempted for content release declarations" "" ""
 fi
 while IFS= read -r path; do
   [[ -n "$path" ]] && REPORT_PATHS+=("$path")

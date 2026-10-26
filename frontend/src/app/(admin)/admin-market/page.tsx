@@ -418,14 +418,7 @@ export default function AdminMarketPage(): JSX.Element {
                       </div>
                     ) : null}
                     <div className="flex flex-wrap gap-3 text-badge">
-                      {lastRefreshResult.packageId ? (
-                        <Link
-                          href={`/skill-packages/${lastRefreshResult.packageId}`}
-                          className="text-info-fg hover:underline"
-                        >
-                          查看技能包
-                        </Link>
-                      ) : null}
+
                       <Link href="/admin-market" className="text-info-fg hover:underline">
                         查看条目
                       </Link>
@@ -521,14 +514,7 @@ export default function AdminMarketPage(): JSX.Element {
                                   .join(" / ")}
                               </div>
                             ) : null}
-                            {record.package_id ? (
-                              <Link
-                                href={`/skill-packages/${record.package_id}`}
-                                className="inline-flex text-badge text-info-fg hover:underline"
-                              >
-                                技能包 {record.package_id.slice(0, 8)}…
-                              </Link>
-                            ) : null}
+
                           </div>
                         </TableCell>
                         <TableCell>{record.install_count}</TableCell>

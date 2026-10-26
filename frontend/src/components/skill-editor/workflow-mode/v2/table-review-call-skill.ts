@@ -45,7 +45,7 @@ export function callTableReviewer(loop: WorkflowV2Node, capability: WorkflowV2Ca
   // The old prompt may include a fixed retrieval placeholder. The child owns
   // retrieval now; preserve the user's instructions and remove that wrapper.
   nodes[0].config.template = String(nodes[0].config.template).replace('\n本项工具返回资料：{{guidelines}}','');
-  return {...loop,config:{...loop.config,max_concurrency:3,body:{nodes,
+  return {...loop,config:{...loop.config,body:{nodes,
     edges:[{id:'render_judge',source:'render',target:'judge',source_port:'default',target_port:'control'},
            {id:'judge_result',source:'judge',target:'result',source_port:'default',target_port:'control'}],
     output_ref:ref('result','object')}}};

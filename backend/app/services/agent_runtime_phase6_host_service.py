@@ -23,6 +23,7 @@ CAPABILITY_STATE_KEYS = frozenset({
     "terminal", "terminal_reason", "decision_path_committed", "capability_executed",
     "capability_outcome", "first_child_skill_id", "capability_retryable",
     "capability_failure_code", "unavailable_matches_seen",
+    "native_path_user_selected",
 })
 ORCHESTRATION_STATE_KEYS = frozenset({
     "schema_version", "max_child_runs", "hard_cap", "child_runs_started",
@@ -99,7 +100,11 @@ def _validated_states(
     orchestration_state: dict[str, Any],
     runtime_counters: dict[str, Any],
 ) -> tuple[int, str, str, str]:
-    _require_exact_state(capability_state, CAPABILITY_STATE_KEYS, "agent_host_capability_state_invalid")
+    # Legacy rows may omit only this flag; retain their original JSON for hash verification.
+    _require_exact_state(
+        {"native_path_user_selected": False, **capability_state},
+        CAPABILITY_STATE_KEYS, "agent_host_capability_state_invalid",
+    )
     _require_exact_state(orchestration_state, ORCHESTRATION_STATE_KEYS, "agent_host_orchestration_state_invalid")
     _require_exact_state(runtime_counters, RUNTIME_COUNTER_KEYS, "agent_host_runtime_counters_invalid")
     try:
@@ -151,6 +156,7 @@ def default_capability_state(*, frozen_target: dict[str, Any] | None = None) -> 
         "capability_executed": False, "capability_outcome": "", "first_child_skill_id": "",
         "capability_retryable": True, "capability_failure_code": "",
         "unavailable_matches_seen": False,
+        "native_path_user_selected": target.get("capability_native_opt_out") is True,
     }
 
 
@@ -204,6 +210,7 @@ def default_runtime_counters() -> dict[str, Any]:
 
 
 def capability_state_from_json(value: dict[str, Any]) -> CapabilityDecisionState:
+    value = {"native_path_user_selected": False, **value}
     _require_exact_state(value, CAPABILITY_STATE_KEYS, "agent_host_capability_state_invalid")
     return CapabilityDecisionState(**{key: value[key] for key in CAPABILITY_STATE_KEYS if key != "schema_version"})
 
@@ -224,6 +231,7 @@ def capability_state_to_json(value: CapabilityDecisionState) -> dict[str, Any]:
         "capability_retryable": bool(value.capability_retryable),
         "capability_failure_code": value.capability_failure_code,
         "unavailable_matches_seen": bool(value.unavailable_matches_seen),
+        "native_path_user_selected": bool(value.native_path_user_selected),
     }
 
 
@@ -355,12 +363,12 @@ def reserve_host_tool(
                 "agent_controlled_publication_tool_budget_exhausted", status_code=409
             )
     counters.tool_calls_executed += 1
-    if tool_name == "list_skills":
+    if tool_name == "list_skills" and not capability.native_path_user_selected:
         keyword = str(args.get("keyword") or "").strip().lower()
         allowed, _ = orchestration.reserve_list_skills(keyword)
         if not allowed:
             raise AgentHostPolicyError("agent_host_list_skills_budget_exhausted", status_code=409)
-    elif tool_name == "run_skill":
+    elif tool_name == "run_skill" and not capability.native_path_user_selected:
         try:
             orchestration.reserve_child_run()
         except ValueError as exc:
@@ -610,6 +618,7 @@ def create_default_host_run_from_binding(
             else None
         ),
         "runtime_file_ids": list(context.get("runtime_file_ids") or []),
+        "capability_native_opt_out": context.get("capability_native_opt_out") is True,
         "kb_scope": dict(context.get("kb_scope") or {}),
         "model_name": str(row.get("model_name") or ""),
         "model_route_binding_id": row.get("route_binding_id"),
@@ -642,6 +651,7 @@ def create_default_host_run_from_binding(
             ),
             pinned_document_context=pinned_document,
             user_request=frozen_target["execution_request"],
+            include_supplemental_sources=True,
         )
         frozen_target["composable_qfo_enabled"] = True
         frozen_target["composable_parent_runtime_contract"] = (

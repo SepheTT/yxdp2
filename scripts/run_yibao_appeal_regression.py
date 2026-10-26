@@ -29,19 +29,6 @@ from typing import Any, Callable
 REPORT_SCHEMA_VERSION = "business-regression-report/v1"
 GOLDEN_SCHEMA_VERSION = "yibao-golden-assertions/v1"
 DEFAULT_PROFILE = "hospital-core-qc"
-YIBAO_EXTERNAL_SKILL_ID = "insurance_appeal.v2"
-CHART_QC_EXTERNAL_SKILLS = (
-    {
-        "external_skill_id": "chart_qc_0519.v1",
-        "label": "chart-qc-0519",
-        "required_checks": ("publish_status", "default_pass_bundle", "external_api_smoke"),
-    },
-    {
-        "external_skill_id": "chart_qc_0603.v1",
-        "label": "chart-qc-0603",
-        "required_checks": ("publish_status", "runtime_bundle_ready", "external_api_smoke"),
-    },
-)
 SKILL_MODULES = [
     "appeal_utils",
     "patient_db",
@@ -1502,93 +1489,6 @@ def _classify_external_smoke(report: dict[str, Any]) -> str | None:
     return "business_result"
 
 
-def _ready_or_blank(value: Any) -> bool:
-    text = str(value or "").strip().lower()
-    return text in {"", "ready", "none"}
-
-
-def _load_chart_qc_readiness(args: argparse.Namespace) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    dsn = os.environ.get("PG_DSN") or args.pg_dsn
-    if not dsn:
-        return {}, ["PG_DSN is not configured; chart-qc publish/readiness checks were skipped"]
-    try:
-        import psycopg
-        from psycopg.rows import dict_row
-
-        backend_dir = repo_root() / "backend"
-        if str(backend_dir) not in sys.path:
-            sys.path.insert(0, str(backend_dir))
-        from app.services.external_skill_exposure_readiness_service import (
-            resolve_external_api_readiness_for_profile,
-        )
-
-        profile = {
-            "profile_id": args.profile,
-            "external_skills": [
-                {
-                    "external_skill_id": "chart_qc_0519.v1",
-                    "skill_code": "chart_qc_0519",
-                    "display_name": "chart-qc-0519",
-                    "requiredness": "required",
-                },
-                {
-                    "external_skill_id": "chart_qc_0603.v1",
-                    "skill_code": "chart_qc_0603",
-                    "display_name": "chart-qc-0603",
-                    "requiredness": "required",
-                },
-            ],
-        }
-        with psycopg.connect(dsn, row_factory=dict_row) as conn:
-            readiness = resolve_external_api_readiness_for_profile(conn, deployment_profile=profile)
-        return {
-            str(item.get("external_skill_id")): item
-            for item in readiness.get("items") or []
-            if isinstance(item, dict)
-        }, []
-    except Exception as exc:  # noqa: BLE001
-        return {}, [f"chart-qc publish/readiness checks failed: {exc}"]
-
-
-def _apply_chart_qc_readiness_checks(skill: dict[str, Any], readiness_item: dict[str, Any] | None) -> None:
-    if readiness_item is None:
-        for check in skill["checks"]:
-            if check["name"] != "external_api_smoke":
-                check["status"] = "failed"
-                check["failure_category"] = "publish_readiness"
-                check["detail"] = "readiness item not found"
-        skill["failure_category"] = skill.get("failure_category") or "publish_readiness"
-        return
-    for check in skill["checks"]:
-        name = check["name"]
-        if name == "publish_status":
-            passed = bool(readiness_item.get("published"))
-            check["status"] = "pass" if passed else "failed"
-            check["failure_category"] = None if passed else "publish_readiness"
-            check["detail"] = {
-                "published": readiness_item.get("published"),
-                "published_version_id": readiness_item.get("published_version_id"),
-            }
-        elif name == "default_pass_bundle":
-            passed = _ready_or_blank(readiness_item.get("bundle_status"))
-            check["status"] = "pass" if passed else "failed"
-            check["failure_category"] = None if passed else "publish_readiness"
-            check["detail"] = {"bundle_status": readiness_item.get("bundle_status")}
-        elif name == "runtime_bundle_ready":
-            runtime_ready = _ready_or_blank(readiness_item.get("runtime_status"))
-            bundle_ready = _ready_or_blank(readiness_item.get("bundle_status"))
-            passed = runtime_ready and bundle_ready
-            check["status"] = "pass" if passed else "failed"
-            check["failure_category"] = None if passed else "publish_readiness"
-            check["detail"] = {
-                "runtime_status": readiness_item.get("runtime_status"),
-                "bundle_status": readiness_item.get("bundle_status"),
-            }
-    failed = [check for check in skill["checks"] if check["name"] != "external_api_smoke" and check["status"] == "failed"]
-    if failed:
-        skill["failure_category"] = skill.get("failure_category") or "publish_readiness"
-
-
 def _run_one_external_smoke(
     *,
     external_skill_id: str,
@@ -1624,98 +1524,34 @@ def run_external_smoke_layer(args: argparse.Namespace) -> tuple[str, dict[str, A
     warnings: list[str] = []
     blockers: list[str] = []
     next_actions: list[str] = []
-    token = _read_token(args)
-    yibao_result = {
-        "external_skill_id": YIBAO_EXTERNAL_SKILL_ID,
-        "status": "not_run",
-        "failure_category": None,
-        "receipt": None,
-    }
-    chart_qc = {
-        "status": "not_run",
-        "optional": True,
-        "skills": [
-            {
-                "external_skill_id": item["external_skill_id"],
-                "label": item["label"],
-                "status": "not_run",
-                "failure_category": None,
-                "checks": [
-                    {"name": check_name, "status": "not_run", "failure_category": None}
-                    for check_name in item["required_checks"]
-                ],
-                "receipt": None,
-            }
-            for item in CHART_QC_EXTERNAL_SKILLS
-        ],
-    }
+    result = {"status": "not_run", "skills": []}
     if not args.external_smoke:
-        return "not_run", {"yibao": yibao_result, "chart_qc": chart_qc}, warnings, blockers, next_actions
-    if not token:
-        warnings.append("external smoke skipped: EXTERNAL_API_TOKEN is not configured")
-        yibao_result["status"] = "skipped"
-        chart_qc["status"] = "skipped"
-        for item in chart_qc["skills"]:
-            item["status"] = "skipped"
-            for check in item["checks"]:
-                check["status"] = "skipped"
-        return "skipped", {"yibao": yibao_result, "chart_qc": chart_qc}, warnings, blockers, next_actions
-
-    readiness_by_id, readiness_warnings = _load_chart_qc_readiness(args)
-    warnings.extend(readiness_warnings)
-
-    yibao_receipt = _run_one_external_smoke(
-        external_skill_id=YIBAO_EXTERNAL_SKILL_ID,
-        args=args,
-        input_payload={"smoke": True, "case_alias": "case-yibao-smoke"},
-    )
-    yibao_result["receipt"] = yibao_receipt
-    yibao_result["status"] = "pass" if yibao_receipt.get("ok") else "failed"
-    yibao_result["failure_category"] = _classify_external_smoke(yibao_receipt)
-    if not yibao_receipt.get("ok"):
-        blockers.append(f"[external-smoke:{YIBAO_EXTERNAL_SKILL_ID}] {yibao_result['failure_category']}")
-        next_actions.extend(str(item) for item in yibao_receipt.get("next_actions") or [])
-
-    chart_statuses: list[str] = []
-    for skill in chart_qc["skills"]:
-        external_skill_id = str(skill["external_skill_id"])
-        if readiness_by_id:
-            _apply_chart_qc_readiness_checks(skill, readiness_by_id.get(external_skill_id))
-        else:
-            for check in skill["checks"]:
-                if check["name"] != "external_api_smoke":
-                    check["status"] = "skipped"
-                    check["failure_category"] = "publish_readiness"
-                    check["detail"] = "publish/readiness check skipped because DB readiness was unavailable"
-        receipt = _run_one_external_smoke(
-            external_skill_id=external_skill_id,
-            args=args,
-            input_payload={"smoke": True, "external_skill_id": external_skill_id},
-        )
-        failure_category = _classify_external_smoke(receipt)
-        skill["receipt"] = receipt
-        skill["status"] = "pass" if receipt.get("ok") else "failed"
-        skill["failure_category"] = failure_category
-        for check in skill["checks"]:
-            if check["name"] == "external_api_smoke":
-                check["status"] = "pass" if receipt.get("ok") else "failed"
-                check["failure_category"] = failure_category
-        non_smoke_failed = any(
-            check["status"] == "failed" for check in skill["checks"] if check["name"] != "external_api_smoke"
-        )
-        if non_smoke_failed:
-            skill["status"] = "failed"
-            skill["failure_category"] = skill.get("failure_category") or "publish_readiness"
-        chart_statuses.append(str(skill["status"]))
-    chart_qc["status"] = "pass" if all(status == "pass" for status in chart_statuses) else "failed"
-    # Chart-QC smoke is an optional add-on; failures are reported but do not block yibao deterministic pass.
-    return (
-        "pass" if yibao_receipt.get("ok") else "failed",
-        {"yibao": yibao_result, "chart_qc": chart_qc},
-        warnings,
-        blockers,
-        next_actions,
-    )
+        return "not_run", {"content_skills": result}, warnings, blockers, next_actions
+    sys.path.insert(0, str(repo_root() / "scripts/lib"))
+    from deployment_profile import load_profile_from_manifest
+    profile = load_profile_from_manifest(Path(getattr(args, "manifest", None) or repo_root() / "DEPLOYMENT_MANIFEST.json"))
+    warnings.extend(profile["warnings"])
+    if not profile["external_skills"]:
+        warnings.append("内容发布清单没有声明待验外部接口；未执行接口冒烟，技能发布状态由院内 verify 检查。")
+        result["status"] = "skipped"
+        return "skipped", {"content_skills": result}, warnings, blockers, next_actions
+    if not _read_token(args):
+        warnings.append("缺少外部接口凭据；未执行内容清单的接口冒烟。")
+        result["status"] = "skipped"
+        return "skipped", {"content_skills": result}, warnings, blockers, next_actions
+    for item in profile["external_skills"]:
+        external_skill_id = item["external_skill_id"]
+        receipt = _run_one_external_smoke(external_skill_id=external_skill_id, args=args,
+                                         input_payload={"smoke": True, "external_skill_id": external_skill_id})
+        category = _classify_external_smoke(receipt)
+        result["skills"].append({**item, "status": "pass" if receipt.get("ok") else "failed",
+                                 "failure_category": category, "receipt": receipt})
+        if not receipt.get("ok"):
+            message = f"[external-smoke:{external_skill_id}] {category}"
+            (blockers if item["requiredness"] == "required" else warnings).append(message)
+            next_actions.extend(str(action) for action in receipt.get("next_actions") or [])
+    result["status"] = "failed" if blockers else "pass"
+    return result["status"], {"content_skills": result}, warnings, blockers, next_actions
 
 
 def build_report(args: argparse.Namespace) -> dict[str, Any]:
@@ -1765,7 +1601,7 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         "schema_version": REPORT_SCHEMA_VERSION,
         "created_at": _now_iso(),
         "skill": "insurance_appeal",
-        "external_skill_id": YIBAO_EXTERNAL_SKILL_ID,
+        "external_skill_ids": [item["external_skill_id"] for item in (smoke_payload.get("content_skills") or {}).get("skills", [])],
         "ok": ok,
         "golden_matrix": {
             "path": str(golden_path.relative_to(repo_root()) if golden_path.is_relative_to(repo_root()) else golden_path),
@@ -1786,8 +1622,8 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         },
         "cases": cases,
         "clinical_assertions": clinical,
-        "external_smoke": smoke_payload.get("yibao"),
-        "chart_qc_smoke": smoke_payload.get("chart_qc"),
+        "external_smoke": smoke_payload.get("content_skills"),
+        "content_skills_smoke": smoke_payload.get("content_skills"),
         "warnings": sorted(set(warnings)),
         "blockers": blockers,
         "next_actions": sorted(set(next_actions)),
@@ -1821,10 +1657,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--secure-live", action="store_true", help="Run controlled secure-live replay when --secure-live-root is provided")
     parser.add_argument("--secure-live-root", type=Path, default=None, help="Controlled data root containing secure-live-map.json and live sqlite/artifacts")
     parser.add_argument("--case-map", type=Path, default=None, help="Optional secure-live case map path under --secure-live-root")
-    parser.add_argument("--external-smoke", action="store_true", help="Optionally run yibao and chart-qc external API smoke")
+    parser.add_argument("--external-smoke", action="store_true", help="Optionally run content-release external API smoke")
     parser.add_argument("--base-url", default=os.environ.get("BASE_URL", "http://127.0.0.1"))
     parser.add_argument("--external-token", default="")
     parser.add_argument("--external-token-file", default="")
+    parser.add_argument("--manifest", type=Path, default=repo_root() / "DEPLOYMENT_MANIFEST.json", help="部署包清单；从其内容发布包选取待验技能")
     parser.add_argument("--profile", default=DEFAULT_PROFILE)
     parser.add_argument("--pg-dsn", default="", help="Optional DSN for chart-qc publish/readiness checks")
     parser.add_argument("--environment", default="local-fixture")

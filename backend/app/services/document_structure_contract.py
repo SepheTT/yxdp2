@@ -16,6 +16,8 @@ from app.services.document_distillation_scope import canonical_hash, sha256_uri
 
 FIGURE_TEXT_POLICY = "source-qa-figure-text/v1"
 FIGURE_TEXT_KIND = "figure_node_text"
+# Figure node text is searched with its figure's caption (search text only, never evidence).
+FIGURE_CAPTION_POLICY = "figure_caption_context/v1"
 
 
 def figure_text_binding(ir: dict, figure: dict, node: dict) -> dict | None:

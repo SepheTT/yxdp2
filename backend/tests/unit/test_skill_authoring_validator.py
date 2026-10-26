@@ -16,15 +16,15 @@ from validate_skill_package import validate_skill_package
 
 
 ROOT = Path(__file__).resolve().parents[3]
-PPI_V2 = ROOT / "storage" / "skill-templates" / "ppi-single-agentic-v2"
+PPI_V1 = ROOT / "storage" / "skill-templates" / "ppi-single-agentic"
 TOKEN_DEMO = ROOT / "storage" / "skill-templates" / "search-kb-evidence-token-demo-v1"
 DRUG_LABEL_QA = ROOT / "storage" / "skill-templates" / "authoring-trial-drug-label-kb-qa-v1"
 PPI_TABLE = ROOT / "storage" / "skill-templates" / "ppi-prescription-table-review-v1"
 
 
 class TestSkillAuthoringValidator(unittest.TestCase):
-    def test_validator_accepts_real_ppi_v2(self):
-        result = validate_skill_package(PPI_V2)
+    def test_validator_accepts_real_ppi_v1(self):
+        result = validate_skill_package(PPI_V1)
 
         self.assertTrue(result["ok"], result)
         self.assertIsNone(result["facts"]["tool_runtime_tools"])

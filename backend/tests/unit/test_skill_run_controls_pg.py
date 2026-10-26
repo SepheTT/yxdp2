@@ -119,42 +119,6 @@ class RunControlsPG(unittest.TestCase):
         self.assertEqual(self.controls().status_code,403)
         self.assertEqual(self.rerun().status_code,403)
 
-    def case_run(self):
-        case_id=uuid.uuid4().hex
-        snapshot=[dict(skill_id=self.sid,skill_version_id=self.vid,product_id='synthetic',runtime_adapter='clinical_case',
-            snapshot_schema_version='v1',authoring_bundle_snapshot={'launch_contract':{'input_kind':'case'}})]
-        with self.connection() as conn:
-            conn.execute("INSERT INTO review_cases(case_id,case_name,patient_id_masked,case_version,created_at) VALUES(%s,'合成病例','synthetic',1,'fixture')",(case_id,))
-            conn.execute("""INSERT INTO review_runs(run_id,case_id,status,owner_user_id,visibility_scope,department_id,
-                run_purpose,case_snapshot_version,selected_skills_json,skill_ids_json,review_types_json,runtime_options_json,created_at)
-                VALUES(%s,%s,'success',%s,'shared','synthetic-dept','production_review',1,%s,%s,'[]','{}','fixture')""",
-                (self.rid+'case',case_id,self.owner,json.dumps(snapshot),json.dumps([self.sid])))
-        self.rid+='case'
-        return case_id
-
-    def test_case_permissions_and_existing_snapshot_retry(self):
-        from unittest.mock import AsyncMock
-        self.case_run()
-        with patch('app.services.skill_run_router_service.retry_review_queued',new_callable=AsyncMock,
-                   return_value=('synthetic-new-case','queued')) as retry:
-            for uid, role, allowed in [(self.owner,'member',True),(self.admin,'admin',True),
-                                       (self.other,'member',False),(self.viewer,'viewer',False)]:
-                self.set_actor(uid,role)
-                response=self.controls(); self.assertEqual(response.status_code,200,response.text)
-                self.assertEqual(response.json()['data']['can_rerun'],allowed,response.text)
-                result=self.rerun(); self.assertEqual(result.status_code,200 if allowed else 403,result.text)
-            self.assertEqual(retry.await_count,2)
-
-    def test_changed_case_or_unpublished_version_blocks_before_retry(self):
-        case_id=self.case_run()
-        self.update('UPDATE review_cases SET case_version=2 WHERE case_id=%s',(case_id,))
-        self.assertFalse(self.controls().json()['data']['can_rerun'])
-        self.assertEqual(self.rerun().status_code,409)
-        self.update('UPDATE review_cases SET case_version=1 WHERE case_id=%s',(case_id,))
-        self.update('UPDATE skill_versions SET is_published=0 WHERE skill_version_id=%s',(self.vid,))
-        self.assertFalse(self.controls().json()['data']['can_rerun'])
-        self.assertEqual(self.rerun().status_code,409)
-
     def test_schedule_history_detail_progress_controls_and_cancel_share_acl(self):
         task_id=uuid.uuid4().hex
         with self.connection() as conn:

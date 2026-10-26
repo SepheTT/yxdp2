@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from app.core.database import execute, fetch_one, loads_json, dumps_json, utc_now_iso
+from app.core.database import execute, fetch_one, fetch_all, loads_json, dumps_json, utc_now_iso
 
 APPROVAL_KEY = 'encounter_trial_approval'
 APPROVAL_EVENT = 'encounter_trial_fact_check_approved'
@@ -49,7 +49,7 @@ def version_fingerprint(version):
     return hashlib.sha256(json.dumps(content, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
-def trial_proof(conn, skill_id, version_id, run_id):
+def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                         (skill_id, version_id))
     if not version or not has_encounter_input(version):
@@ -65,6 +65,10 @@ def trial_proof(conn, skill_id, version_id, run_id):
     fingerprint = version_fingerprint(version)
     if snapshot.get('encounter_trial_content_hash') != fingerprint:
         raise ValueError('encounter_trial_version_changed')
+    # A run still in flight is not a failed proof: report it as in progress so the
+    # UI does not ask for a re-run before this one has ended.
+    if run.get('status') in ('queued', 'running'):
+        raise ValueError('encounter_trial_run_in_progress')
     # S2 forbids mock transport. Additionally require a successful remote outer
     # call recorded by the host, so synthetic/mock historical rows fail closed.
     from app.services.patient_record_models import SKILL_RUN_TASK, MODEL
@@ -83,7 +87,7 @@ def trial_proof(conn, skill_id, version_id, run_id):
         raise ValueError('encounter_trial_real_model_required')
     from app.services.patient_record_run_context import start_run_context
     try:
-        context, _, _ = start_run_context(conn, run_id, lock=True)
+        context, _, _ = start_run_context(conn, run_id, lock=lock)
     except Exception as exc:
         raise ValueError('encounter_trial_active_record_required') from exc
     report = loads_json(run.get('output_object_json'), None)
@@ -136,11 +140,11 @@ def _timestamp(value):
         return None
 
 
-def encounter_publish_readiness(conn, skill_id, version_id, version):
+def encounter_publish_readiness(conn, skill_id, version_id, version, *, lock=True):
     """Return a reason on failure, else None. Called at every promotion boundary."""
     run_id = version.get('last_dryrun_run_id')
     try:
-        live_version, proof = trial_proof(conn, skill_id, version_id, run_id)
+        live_version, proof = trial_proof(conn, skill_id, version_id, run_id, lock=lock)
     except ValueError as exc:
         return str(exc)
     meta = loads_json(live_version.get('authoring_meta_json'), {}) or {}
@@ -202,3 +206,44 @@ def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id, note
         WHERE skill_id=%s AND skill_version_id=%s''',
         (dumps_json(meta), run_id, approval['approved_at'], skill_id, version_id))
     return approval
+
+
+def encounter_trial_readiness(conn, *, skill_id, version_id, version, role, run_id=None):
+    """Read-only UI projection of the existing trial and publish gates."""
+    from app.services.skill_normalizer.publish_gate_errors import readiness_for_publish_gate_error
+    if not run_id:
+        latest = fetch_one(conn, """SELECT run_id FROM general_runs WHERE skill_id=%s AND skill_version_id=%s
+            AND run_purpose='studio_eval' ORDER BY created_at DESC,run_id DESC LIMIT 1""", (skill_id, version_id))
+        run_id = (latest or {}).get('run_id')
+    reason = None
+    try:
+        # A read-only projection: it must not hold the record row a trial start is about to bind.
+        trial_proof(conn, skill_id, version_id, run_id, lock=False)
+    except ValueError as exc:
+        reason = str(exc)
+    publish_reason = encounter_publish_readiness(conn, skill_id, version_id, version, lock=False)
+    return dict(run_id=run_id, trial_valid=reason is None, reason=reason,
+        message_zh=readiness_for_publish_gate_error(ValueError(reason))['message_zh'] if reason else None,
+        publish_reason=publish_reason,
+        publish_message_zh=readiness_for_publish_gate_error(ValueError(publish_reason))['message_zh'] if publish_reason else None,
+        can_approve=role == 'admin' and reason is None, approved=publish_reason is None,
+        approval=(loads_json(version.get('authoring_meta_json'), {}) or {}).get(APPROVAL_KEY))
+
+
+def pending_encounter_trials(conn):
+    """Admin-only caller: list latest unpublished record trials using the same gate."""
+    rows = fetch_all(conn, """SELECT sv.*,s.skill_name FROM skill_versions sv
+        JOIN skills s ON s.skill_id=sv.skill_id
+        WHERE sv.is_published=0 AND EXISTS (SELECT 1 FROM general_runs r
+            WHERE r.skill_id=sv.skill_id AND r.skill_version_id=sv.skill_version_id AND r.run_purpose='studio_eval')
+        ORDER BY sv.created_at DESC,sv.skill_version_id DESC""")
+    items = []
+    for version in rows:
+        if not has_encounter_input(version):
+            continue
+        readiness = encounter_trial_readiness(conn, skill_id=version['skill_id'],
+            version_id=version['skill_version_id'], version=version, role='admin')
+        if readiness['trial_valid'] and not readiness['approved']:
+            items.append(dict(skill_id=version['skill_id'], version_id=version['skill_version_id'],
+                skill_name=version['skill_name'], version_label=version.get('version_label'), **readiness))
+    return items

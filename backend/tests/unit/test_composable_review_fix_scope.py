@@ -120,7 +120,8 @@ class ExactTitleScopeTests(unittest.TestCase):
             self.assertTrue(freeze_delivery_requirement('根据'+title+'回答',docs)['needs_clarification'])
         result=freeze_delivery_requirement('根据《未授权指南》回答',docs)
         self.assertEqual([],result['target_document_ids']);self.assertTrue(result['needs_clarification'])
-        self.assertTrue(freeze_delivery_requirement('根据未授权指南回答',docs)['needs_clarification'])
+        result=freeze_delivery_requirement('根据未授权指南回答',docs)
+        self.assertEqual([],result['target_document_ids']);self.assertFalse(result['needs_clarification'])
 
     def test_unquoted_names_use_maximal_occurrences_and_keep_separate_mentions(self):
         for name,expected in [(self.new,['2012']),(self.old,['old']),(self.old+'与'+self.new,['old','2012'])]:

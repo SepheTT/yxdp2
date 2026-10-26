@@ -1,0 +1,7 @@
+{
+  "name": "无年份日期差-ddacf3e9",
+  "input_field": "focus_scope",
+  "focus_scope": "本次仅核对原文第3页、第6页中的无年份日期区间。先用 patient_record_read_original 读取对应原文；从确有两个不同日期且含义为同一时间区间的逐字原文中选择一组，按原文照写不补年份不改格式。原文仅有日期时调用 calculate_record_values 的 days_between（输出单位天），有完整时刻才用 hours_between（输出单位h）。不要自己计算，不得借别处年份。至少完成一次可核验日期差的工具计算；computed 结果如用于本次结论，请将其 calc_ fact_id 与完整 calculation 对象保留在报告 facts 中，record_refs 由宿主绑定。原文不支持区间或工具返回 missing 则如实记录缺口，继续其它可支持的一组。不要扩大临床判断或补充无关检查。",
+  "focus_sha256": "53c1304efd35b39e5e035d2165126d666f19333152ec9bebdc37376b6cb6c43f",
+  "source": "既有43a8eb7b版本；仅本次运行输入聚焦，不修改技能或病历"
+}

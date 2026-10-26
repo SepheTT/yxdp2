@@ -48,6 +48,7 @@ async function main(){
   await send(input().value+'整理这段文字');
   await waitFor(()=>assert.equal(requests.length,1));
   assert.equal(requests[0].requested_skill_id,'synthetic-skill');
+  assert.equal(requests[0].content,'整理这段文字','the capability receives only the instruction, not the picker prompt');
   assert.equal(requests[0].source_qa_mode,'enhanced');
   await waitFor(()=>assert.ok(view.getByText('合成结果')));
   await send('下一条普通问题');

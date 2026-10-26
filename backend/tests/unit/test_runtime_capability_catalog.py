@@ -52,6 +52,16 @@ def _call_ids(path, function, keyword=None):
     return result
 
 
+def _registry_present(source, path):
+    if (APP / path).is_file():
+        return True
+    with (ROOT / 'tasks/platform-capability/inventory/capabilities.csv').open(encoding='utf-8-sig') as snapshot:
+        frozen = {(r['catalog_id'], r['item_id']) for r in csv.DictReader(snapshot) if r['catalog_id'] == source}
+    if not frozen or not frozen <= compiler.REMOVED_CODE_KEYS:
+        raise AssertionError('missing registry without complete explicit retirement: ' + path)
+    return False
+
+
 def _static_keys():
     """Inspect registry ASTs without importing executors of retired runtimes."""
     keys = sources.registered_source_keys()
@@ -63,15 +73,21 @@ def _static_keys():
         ('clinical_domain_profiles', 'graph/domain_profile.py', 'DOMAIN_PROFILE_REGISTRY'),
         ('policy_references', 'security/product_capability_policy_catalog.py', 'BACKEND_POLICY_REFERENCE_CATALOG'),
     ):
-        add(source, [ast.literal_eval(k) for k in _assigned(path, name).keys])
-    add('clinical_steps', _call_ids('services/skill_normalizer/capability_catalog.py', '_entry'))
-    add('method_types', _call_ids('services/skill_normalizer/registry.py', 'MethodTypeRegistryEntry', 'review_type'))
-    add('products', _call_ids('services/skill_normalizer/product_registry_v1.py', 'ProductEntry', 'product_id'))
+        if _registry_present(source, path):
+            add(source, [ast.literal_eval(k) for k in _assigned(path, name).keys])
+    for source, path, function, keyword in (
+        ('clinical_steps', 'services/skill_normalizer/capability_catalog.py', '_entry', None),
+        ('method_types', 'services/skill_normalizer/registry.py', 'MethodTypeRegistryEntry', 'review_type'),
+        ('products', 'services/skill_normalizer/product_registry_v1.py', 'ProductEntry', 'product_id'),
+    ):
+        if _registry_present(source, path):
+            add(source, _call_ids(path, function, keyword))
     for source, path, name in (
         ('workflow_v1_general', 'services/general_workflow_service.py', 'GENERAL_WORKFLOW_NODE_TYPES'),
         ('workflow_v1_legacy', 'services/workflow_service.py', '_ALLOWED_NODE_TYPES'),
     ):
-        add(source, _literal_strings(_assigned(path, name)))
+        if _registry_present(source, path):
+            add(source, _literal_strings(_assigned(path, name)))
     add('rag_dependencies', _call_ids('services/document_rag_reset_service.py', '_spec'))
     for name in ('COMPLETION_VALIDATOR_IDS', 'COMPLETION_SUPPORTED_FORMATS', 'GENERIC_OUTPUT_OBJECT_TYPES'):
         node = _assigned('services/artifact_file_validation.py', name)
@@ -93,9 +109,10 @@ def _static_keys():
     registry = json.loads((APP / 'chart_platform/presets/facts/registry.json').read_text())
     add('facts_extensions', [e['extension_id'] for e in registry['extensions']])
     # Graph registrations, not all function names or imported nodes.
-    add('clinical_graph_nodes', {n.args[0].value for n in ast.walk(_tree('graph/workflow.py'))
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'add_node'
-        and n.args and isinstance(n.args[0], ast.Constant)})
+    if _registry_present('clinical_graph_nodes', 'graph/workflow.py'):
+        add('clinical_graph_nodes', {n.args[0].value for n in ast.walk(_tree('graph/workflow.py'))
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'add_node'
+            and n.args and isinstance(n.args[0], ast.Constant)})
     for node in ast.walk(_assigned('llm/chat_tools.py', 'CHAT_TOOLS')):
         if isinstance(node, ast.Dict):
             add('legacy_chat_tools', [v.value for k, v in zip(node.keys, node.values)
@@ -129,10 +146,9 @@ def _static_keys():
     checkpoint = (ROOT / 'docs/skill-authoring/CAPABILITIES.md').read_text()
     data = json.loads(re.search(r'<!-- skill-authoring-capabilities-json -->\s*```json\s*(.*?)```', checkpoint, re.S).group(1))
     add('authoring_checkpoint', [e['id'] for e in data['capabilities']])
-    for base in ('storage/skill-templates', 'backend/app/data/skill_templates'):
-        for path in (ROOT / base).glob('*'):
-            if (path / 'SKILL.md').exists() or (path / 'skill.pkg.json').exists():
-                add('repo_templates', [base + ':' + path.name])
+    # Seed templates have no production registration owner after retirement.
+    # No storage inventory reads; the complete frozen registrations must be retired.
+    assert 'skill-templates' not in (APP / 'services/bootstrap.py').read_text()
     prompts = [n for n in _tree('services/general_task_service.py').body
                if isinstance(n, ast.FunctionDef) and n.name in ('_build_skill_runtime_tools', '_build_uploaded_file_tools')]
     for prompt in prompts:
@@ -161,8 +177,6 @@ def _static_keys():
              *build_external_operation_tool_specs({'read':[{}],'write':[{}]}), *_sandbox_tool_specs()]
     add('tool_runtime', [s.name for s in specs] + [READ_CASE_CONTEXT_TOOL_NAME])
     add('prompt_runtime_tools', ['search_skill_kb'] + [s.name for s in build_external_operation_tool_specs({'read':[{}],'write':[{}]})])
-    from app.external.adapters import ClinicalPrescriptionReviewAdapter
-    add('external_adapters',[ClinicalPrescriptionReviewAdapter.adapter_kind])
     catalogs = json.loads((ROOT / 'tasks/platform-capability/inventory/catalogs.json').read_text())
     for catalog in catalogs:
         if catalog.get('kind') == 'subcatalog':add(catalog['catalog_id'],catalog['item_ids'])
@@ -215,7 +229,9 @@ class PolicyTests(unittest.TestCase):
                           if d.source_key.source_id in ('material_blocks','material_templates') or
                           (d.source_key.source_id,d.source_key.item_id) in additions or
                           d.source_key.source_id in {c['catalog_id'] for c in catalogs if c.get('kind')=='subcatalog'}})
-        self.assertFalse({(r['catalog_id'],r['item_id']) for r in rows if r['catalog_id'] not in snapshot_only} - current)
+        removed = set(compiler.REMOVED_CODE_KEYS)
+        self.assertFalse(removed & current, 'a key listed as removed is still registered in code')
+        self.assertFalse({(r['catalog_id'],r['item_id']) for r in rows if r['catalog_id'] not in snapshot_only} - current - removed)
         self.assertEqual({(d.source_key.source_id,d.source_key.item_id) for d in policy.decisions
                           if d.source_key.source_id not in ('material_blocks','material_templates') and
                           (d.source_key.source_id,d.source_key.item_id) not in additions and
@@ -244,9 +260,9 @@ class GeneratorTests(unittest.TestCase):
     def test_exact_current_definitions_and_compatibility_slices(self):
         result = self.build(role='admin')
         self.assertEqual(result['schema_version'], 'runtime_capability_catalog_v2')
-        for view, count in (('tools',8),('input_types',7),('material_blocks',8),('templates',2),('nodes',17)):
+        for view, count in (('tools',10),('input_types',7),('material_blocks',8),('templates',2),('nodes',17)):
             self.assertEqual(len(result[view]), count)
-        self.assertEqual({e['variant'] for e in result['entries'] if e['kind']=='template'}, {'medication_review','general_record_check','ppi'})
+        self.assertEqual({e['variant'] for e in result['entries'] if e['kind']=='template'}, {'medication_review','general_record_check'})
         self.assertEqual(set(result['categories']), {'input','material','knowledge','computation','judgement','output','guarantee'})
         for entry in result['entries']:
             self.assertTrue(all(entry['explanation'].values()))
@@ -273,14 +289,19 @@ class GeneratorTests(unittest.TestCase):
         self.assertNotIn('source_coverage', member)
         self.assertNotIn('source_coverage', admin)
         self.assertEqual(admin['catalog_revision'], member['catalog_revision'])
-        self.assertFalse(member['templates'])
-        self.assertFalse(member['material_blocks'])
-        self.assertTrue(all(e['kind'] not in ('template', 'block') for e in member['entries']))
+        # Only templates and blocks with an approved real-data proof reach members;
+        # trial ones stay admin/dev-only.
+        self.assertTrue(all(t['status'] == 'accepted' for t in member['templates']))
+        self.assertTrue(all(b['catalog_status'] == 'accepted' for b in member['material_blocks']))
+        self.assertTrue(all(e['status'] == 'accepted' for e in member['entries'] if e['kind'] in ('template', 'block')))
+        self.assertTrue(any(t['status'] == 'trial' for t in admin['templates']))
+        self.assertFalse({(t['id'], t['variant']) for t in admin['templates'] if t['status'] == 'trial'}
+                         & {(t['id'], t['variant']) for t in member['templates']})
         from app.services.general_workflow_v2_registry import NODE_SPECS
         self.assertEqual(len(member['nodes']), len(NODE_SPECS))
         self.assertEqual({node['type'] for node in member['nodes']}, set(NODE_SPECS))
         self.assertEqual(len(member['input_types']), 7)
-        self.assertTrue(all(e['status']=='trial' for e in member['entries']))
+        self.assertTrue(all(e['status'] in ('trial', 'accepted') for e in member['entries']))
 
     def test_retired_entries_never_leak_to_public_entries(self):
         result = self.build(role='admin',include_source_coverage=True)
@@ -310,12 +331,16 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(len(single), 1)
         self.assertEqual({b['id'] for b in single[0]['bindings']}, {'input.encounter:authoring', 'input.encounter:workflow_v2'})
         batch = next(e for e in entries if e['id'] == 'input.list<encounter>')
+        # Accepted only with an approved proof matching the current fingerprint; otherwise an admin/dev trial.
+        proven = any(r['status'] == 'passed' and r['approved_by'] and
+                     r['implementation_hash'] == batch['bindings'][0]['implementation_hash']
+                     for r in batch['acceptance_refs'])
         self.assertEqual((batch['category'], batch['status'], batch['audience'], batch['selectable']),
-                         ('input', 'trial', ['admin', 'dev'], True))
+                         ('input', 'accepted', ['member', 'admin', 'dev'], True) if proven
+                         else ('input', 'trial', ['admin', 'dev'], True))
         self.assertTrue(all(batch['explanation'].values()))
-        self.assertTrue(all(r['status'] == 'pending' for r in batch['acceptance_refs']))
-        self.assertNotIn(batch['id'], {e['id'] for e in self.build(role='member')['entries']})
-        # The plan and deployed index still have no accepted single-record proof.
+        self.assertEqual(batch['id'] in {e['id'] for e in self.build(role='member')['entries']}, proven)
+        # The single-record workflow_v2 binding still has no accepted proof.
         self.assertEqual(single[0]['status'], 'trial')
 
     def test_controlled_profiles_are_exact_bindings_not_interchangeable(self):
@@ -337,7 +362,8 @@ class GeneratorTests(unittest.TestCase):
         with patch.object(service,'fetch_one',return_value={'role':'member','is_active':True,'access_profile':'standard'}) as read:
             result=self.build(conn=object(),user_id='synthetic-actor',role='admin',include_resources=False)
         read.assert_called_once()
-        self.assertFalse(result['templates'])
+        # The live member actor wins over the admin role argument: no trial template leaks.
+        self.assertTrue(all(t['status'] == 'accepted' for t in result['templates']))
         for role, profile in (('inactive','standard'),('viewer','standard'),('admin','chat_first')):
             value=self.build(role=role,access_profile=profile)
             self.assertTrue(all(not t['available'] for t in value['tools']))
@@ -357,7 +383,7 @@ class GeneratorTests(unittest.TestCase):
              patch.object(sources.patient_tools,'execute_general_tool',side_effect=AssertionError('patient execution')):
             with patch.dict(executors.NODE_EXECUTORS, {k:lambda *a,**kw: (_ for _ in ()).throw(AssertionError('node execution')) for k in executors.NODE_EXECUTORS}):
                 result=self.build(role='admin')
-        self.assertEqual(len(result['tools']),8)
+        self.assertEqual(len(result['tools']),10)
         with patch.dict(executors.NODE_EXECUTORS, {'llm':None}):
             result=self.build(role='admin')
         node=next(e for e in result['entries'] if e['id']=='workflow.llm')

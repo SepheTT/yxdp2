@@ -13,7 +13,11 @@ const cap:WorkflowV2CapabilityEntry={skill_id:'reviewer',version_id:'published-v
 const loop=node('review_objects','iteration',{max_concurrency:1,body:{nodes:[node('judge','llm',{prompt_template:'用户要求\n审核对象：{{object}}\n本项工具返回资料：{{guidelines}}'}),node('result','table_review_result',{mode:'user_table_review/v1'})],edges:[],output_ref:null}});
 const definition:WorkflowV2Definition={format:'general_workflow_v2',schema_version:1,nodes:[node('prepare','table_prepare',{mode:'user_table_review/v1'}),loop],edges:[],frozen_dependencies:null};
 const selected=callTableReviewer(loop,cap); const body=selected.config.body as {nodes:WorkflowV2Node[]};
-assert.equal(selected.config.max_concurrency,3);assert.equal(body.nodes[1].type,'skill');assert.equal(body.nodes[1].config.skill_version_id,'published-v2');
+for (const concurrency of [1, 2, 6, 8]) {
+  const configured={...loop,config:{...loop.config,max_concurrency:concurrency}};
+  assert.equal(callTableReviewer(configured,cap).config.max_concurrency,concurrency);
+}
+assert.equal(selected.config.max_concurrency,1);assert.equal(body.nodes[1].type,'skill');assert.equal(body.nodes[1].config.skill_version_id,'published-v2');
 assert.equal(body.nodes[0].config.template,'用户要求\n审核对象：{{object}}');
 assert.deepEqual(body.nodes[1].config.input_mapping,{input:{scope:'node',node_id:'render',output_key:'text',path:[]}});
 assert.equal(tableReviewerInput({...cap,input_fields:[{key:'rx',required:true,type:'text'}]}),'rx');
@@ -23,8 +27,9 @@ const {render,fireEvent,cleanup}=require('@testing-library/react') as typeof imp
 const changes:WorkflowV2Node[]=[];
 const props={definition,catalog:buildCatalogIndex(rawCatalog as never),resources:{schema_version:1,documents:[],collections:[],capabilities:[cap]},resourcesLoading:false,operations:null,onChange:(n:WorkflowV2Node)=>changes.push(n),onClose:()=>{}};
 const view=render(<WorkflowV2Inspector {...props} node={loop}/>);
+assert.equal(view.getByLabelText('同时处理条目数').getAttribute('max'),'8');
 fireEvent.change(view.getByLabelText('逐对象审核者'),{target:{value:'reviewer'}});
-assert.equal(changes.at(-1)?.config.max_concurrency,3);assert.equal(((changes.at(-1)?.config.body as {nodes:WorkflowV2Node[]}).nodes[1]).type,'skill');cleanup();
+assert.equal(changes.at(-1)?.config.max_concurrency,1);assert.equal(((changes.at(-1)?.config.body as {nodes:WorkflowV2Node[]}).nodes[1]).type,'skill');cleanup();
 const resultView=render(<WorkflowV2Inspector {...props} node={body.nodes[2]}/>);
 fireEvent.change(resultView.getByLabelText('结论标题'),{target:{value:'审核结论'}});
 assert.equal((changes.at(-1)?.config.result_format as {conclusion_label:string}).conclusion_label,'审核结论');

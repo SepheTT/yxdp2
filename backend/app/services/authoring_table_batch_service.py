@@ -7,9 +7,31 @@ that exact reviewer version passes the unchanged publish gates.
 from app.core.database import fetch_one, execute, loads_json, dumps_json
 
 
-def materialize_table_batch_after_publish(conn, *, skill_id, version_id, content_release=None):
-    from app.services.general_authoring_service import apply_general_workflow_v2_draft, _find_existing_apply, _editor_contract
-    from app.services.user_table_review import definition
+def _baseline_batch_entry(conn, *, skill_id, intent):
+    """Follow exact revision ancestry, including drafts never published."""
+    seen = set()
+    while intent.get('base_version_id'):
+        version_id = intent['base_version_id']
+        if version_id in seen:
+            raise ValueError('table_batch_baseline_invalid')
+        seen.add(version_id)
+        row = fetch_one(conn, '''SELECT authoring_meta_json FROM skill_versions
+            WHERE skill_id=%s AND skill_version_id=%s''', (skill_id, version_id))
+        if not row:
+            raise ValueError('table_batch_baseline_missing')
+        meta = loads_json(row['authoring_meta_json'], {}) or {}
+        if meta.get('table_batch_entry'):
+            return meta['table_batch_entry']
+        intent = meta.get('table_batch_intent') or {}
+    return None
+
+
+def materialize_table_batch_after_publish(conn, *, skill_id, version_id, content_release=None, publish_warnings=None):
+    from app.services.general_authoring_service import (
+        apply_general_workflow_v2_draft, revise_general_workflow_v2_version,
+        _find_existing_apply, _find_existing_revise_apply, _editor_contract,
+    )
+    from app.services.user_table_review import FOLLOW_INSTRUCTIONS, definition
     row = fetch_one(conn, '''SELECT sv.authoring_meta_json, sv.input_schema_json, s.owner_user_id, s.skill_name,
         sv.is_published FROM skill_versions sv JOIN skills s ON s.skill_id=sv.skill_id
         WHERE sv.skill_id=%s AND sv.skill_version_id=%s''', (skill_id, version_id))
@@ -28,6 +50,13 @@ def materialize_table_batch_after_publish(conn, *, skill_id, version_id, content
         return None
     if not row.get('is_published'):
         raise ValueError('table_reviewer_not_published')
+    entry = meta.get('table_batch_entry') or {}
+    if entry.get('single_version_id') == version_id:
+        needs_test_publish = _batch_needs_test_publish(conn, entry=entry,
+            single_version_id=version_id, owner=row.get('owner_user_id'))
+        if needs_test_publish and publish_warnings is not None:
+            publish_warnings.append('批量入口新版本需测试后发布')
+        return entry
     owner = row.get('owner_user_id')
     if not owner:
         raise ValueError('table_reviewer_owner_missing')
@@ -37,20 +66,62 @@ def materialize_table_batch_after_publish(conn, *, skill_id, version_id, content
     if len(fields) != 1 or fields[0].get('type') != 'text':
         raise ValueError('table_reviewer_input_changed')
     draft_id = intent['draft_id']
-    result = _find_existing_apply(conn, draft_id=draft_id, user_id=owner)
+    base_entry = _baseline_batch_entry(conn, skill_id=skill_id, intent=intent)
+    if base_entry:
+        result = _find_existing_revise_apply(conn, draft_id=draft_id,
+            skill_id=base_entry['skill_id'], user_id=owner, is_admin=is_admin)
+    else:
+        result = _find_existing_apply(conn, draft_id=draft_id, user_id=owner)
     if result is None:
-        draft = dict(draft_id=draft_id, request_id=meta.get('request_id') or draft_id,
+        draft = dict(draft_id=draft_id, general_authoring_session_id=draft_id,
+            request_id=meta.get('request_id') or draft_id,
             object_type='workflow', workflow_format='general_workflow_v2', display_name=f"{row['skill_name']}·表格批量",
             description=f"上传表格、确认列对应和分组键，逐对象调用单对象技能「{row['skill_name']}」的已核对发布版本。",
-            workflow_spec=dict(format='general_workflow_v2', workflow_definition=definition('按单对象审核者的已发布版本检查以下对象。',
+            workflow_spec=dict(format='general_workflow_v2', workflow_definition=definition(FOLLOW_INSTRUCTIONS,
                 reviewer=dict(skill_id=skill_id, skill_version_id=version_id, input_key=fields[0]['key']))),
             resources=[], environment_requirements=[], authoring_model={})
-        result = apply_general_workflow_v2_draft(conn, draft=draft, user_id=owner, is_admin=is_admin)
+        if base_entry:
+            result = revise_general_workflow_v2_version(conn, draft=draft,
+                base=dict(skill_id=base_entry['skill_id'], version_id=base_entry['skill_version_id']),
+                user_id=owner, is_admin=is_admin)
+        else:
+            result = apply_general_workflow_v2_draft(conn, draft=draft, user_id=owner, is_admin=is_admin)
     meta['table_batch_entry'] = dict(skill_id=result['skill_id'], skill_version_id=result['version_id'],
+        single_version_id=version_id,
         **_editor_contract('workflow', result['skill_id'], result['version_id'], 'general_workflow_v2', is_admin=is_admin))
+    needs_test_publish = _batch_needs_test_publish(conn,
+        entry=meta['table_batch_entry'], single_version_id=version_id, owner=owner)
     execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
         (dumps_json(meta), version_id))
+    if needs_test_publish and publish_warnings is not None:
+        publish_warnings.append('批量入口新版本需测试后发布')
     return meta['table_batch_entry']
+
+
+def _batch_needs_test_publish(conn, *, entry, single_version_id, owner):
+    from app.services.general_workflow_v2_service import table_batch_follow_publish_source
+    from app.services.skill_service import publish_version
+    row = fetch_one(conn, '''SELECT compiled_dsl_json, is_published FROM skill_versions
+        WHERE skill_id=%s AND skill_version_id=%s''', (entry['skill_id'], entry['skill_version_id']))
+    if row and row.get('is_published'):
+        return False
+    if not owner or not row or not table_batch_follow_publish_source(conn,
+            skill_id=entry['skill_id'], version_id=entry['skill_version_id'],
+            workflow_definition=loads_json(row.get('compiled_dsl_json'), {}), single_version_id=single_version_id):
+        return True
+    actor = fetch_one(conn, 'SELECT role FROM users WHERE user_id=%s', (owner,)) or {}
+    # Keep the single publication and generated draft if another formal gate refuses.
+    execute(conn, 'SAVEPOINT table_batch_follow_publish')
+    try:
+        publish_version(conn, entry['skill_id'], entry['skill_version_id'],
+            f'跟随单张版本 {single_version_id} 自动发布', user_id=owner, is_admin=actor.get('role') == 'admin',
+            table_batch_follow_single_version_id=single_version_id)
+    except ValueError:
+        execute(conn, 'ROLLBACK TO SAVEPOINT table_batch_follow_publish')
+        return True
+    finally:
+        execute(conn, 'RELEASE SAVEPOINT table_batch_follow_publish')
+    return False
 
 
 def _materialize_content_release_batch(conn, *, meta, deployment, single, single_refs, batch, asset):
@@ -62,6 +133,7 @@ def _materialize_content_release_batch(conn, *, meta, deployment, single, single
     from app.services.content_release_contract import sha256_uri, canonical_json_bytes, ContentReleaseError
     from app.services.skill_service import create_skill, create_skill_version
     from app.services.general_workflow_v2_service import compile_workflow_v2_for_version
+    from app.services.general_authoring_service import _editor_contract
     deployment_id = deployment['import_id']
     generation = int(deployment['job_generation'])
     root = Path(deployment['archive_path']).parent / 'staging' / f'generation-{generation}'
@@ -120,7 +192,8 @@ def _materialize_content_release_batch(conn, *, meta, deployment, single, single
     owner._check_general_batch_target(conn, batch, refs)
     owner._save_general_refs(conn, deployment_id, batch, refs, generation)
     conn.execute("UPDATE content_deployment_items SET status='validation_required',proof_refs_json='{}',error_code=NULL,error_detail=NULL WHERE import_id=%s AND asset_key=%s", (deployment_id, batch['asset_key']))
-    link = dict(skill_id=skill_id, skill_version_id=version_id, editor_kind='workflow', editor_url=f'/skill-editor/{skill_id}?version={version_id}')
+    link = dict(skill_id=skill_id, skill_version_id=version_id, single_version_id=single_refs['skill_version_id'],
+        **_editor_contract('workflow', skill_id, version_id, 'general_workflow_v2', is_admin=True))
     meta['table_batch_entry'] = link
     execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s', (dumps_json(meta), single_refs['skill_version_id']))
     single_refs['batch_link'] = link

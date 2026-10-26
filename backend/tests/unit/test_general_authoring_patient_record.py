@@ -104,7 +104,7 @@ class CreationContracts(unittest.TestCase):
         settings = replace(get_settings(), feature_general_engine=True)
         with patch.object(catalog, 'get_settings', return_value=settings):
             projection = catalog.build_runtime_capability_catalog(role='admin')
-        self.assertEqual(len(projection['tools']), 8)
+        self.assertEqual(len(projection['tools']), 10)
         self.assertTrue(all(t['available'] for t in projection['tools']))
         self.assertEqual({t['effect'] for t in projection['tools']}, {'read'})
         for forbidden in ('endpoint', 'api_key', 'credential', 'patient_id'):
@@ -281,6 +281,6 @@ class CreationApplyPG(unittest.TestCase):
                 request_id='fixture-one-shot',object_type='skill',description='用户定义病历分析'),
                 user_id=self.owner,is_admin=True,store=GeneralAuthoringDraftStore(_FakeRedis()),llm_client=client)
         context=client.call_structured_exact.call_args.kwargs['context']
-        self.assertEqual(len(context['runtime_capability_catalog']['tools']),8)
+        self.assertEqual(len(context['runtime_capability_catalog']['tools']),10)
         self.assertEqual(SkillDraftSpec.model_validate(result['skill_spec']).model_dump(),
                          SkillDraftSpec.model_validate(draft()['skill_spec']).model_dump())

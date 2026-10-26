@@ -1,0 +1,68 @@
+[
+  {
+    "path": "backend/app/services/patient_record_skill_input.py",
+    "previous_sha256": "49758c724e51b8a4f45a8f17e152aadc5b7e71cd77c6e7f420e9956f3f450e09",
+    "current_sha256": "49758c724e51b8a4f45a8f17e152aadc5b7e71cd77c6e7f420e9956f3f450e09",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/patient_record_run_context.py",
+    "previous_sha256": "c1a8b5d272905509238c9e1692f8aa8e396a4be7a98731804455176ae413533b",
+    "current_sha256": "c1a8b5d272905509238c9e1692f8aa8e396a4be7a98731804455176ae413533b",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/general_task_service.py",
+    "previous_sha256": "65b8053837f4e01fc66b3ab68eb98721dfb1e71527c7ab0e3bf9b5a11b61309f",
+    "current_sha256": "65b8053837f4e01fc66b3ab68eb98721dfb1e71527c7ab0e3bf9b5a11b61309f",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/skill_runtime_policy.py",
+    "previous_sha256": "2fb751e1d6977df5b2a3a35c5c7f825928821bc956fe2e9d78923a74e0bd7cab",
+    "current_sha256": "2fb751e1d6977df5b2a3a35c5c7f825928821bc956fe2e9d78923a74e0bd7cab",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/patient_record_access.py",
+    "previous_sha256": "84b730e6abe63e7f74527b4f4161a38c35d146a9089449df479079c4b6eb18cc",
+    "current_sha256": "84b730e6abe63e7f74527b4f4161a38c35d146a9089449df479079c4b6eb18cc",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/batch_check_service.py",
+    "previous_sha256": "b4f84dd80368d4f8a445a934ad1cb836d777d244356dd00c24a80ac085b9afe8",
+    "current_sha256": "b4f84dd80368d4f8a445a934ad1cb836d777d244356dd00c24a80ac085b9afe8",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/deep_agent_tool_runtime_service.py",
+    "previous_sha256": "50d0403a48fd9b0db22a62396715615884dfe0e212ed44c825e664331890faab",
+    "current_sha256": "50d0403a48fd9b0db22a62396715615884dfe0e212ed44c825e664331890faab",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/patient_record_slim_tools.py",
+    "previous_sha256": "5a44aea1ee7c864ab620ac2d8b21b7011f60907b39ef541bfe41182c92cf9e5a",
+    "current_sha256": "5a44aea1ee7c864ab620ac2d8b21b7011f60907b39ef541bfe41182c92cf9e5a",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/patient_record_result_contract.py",
+    "previous_sha256": "eef2fffc16a7da722eb05630fd61715d2af1ccaa9423b091c9fc9786ac7239d8",
+    "current_sha256": "eef2fffc16a7da722eb05630fd61715d2af1ccaa9423b091c9fc9786ac7239d8",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/material_blocks/run_budget.py",
+    "previous_sha256": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+    "current_sha256": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/api/v1/skill_runs.py",
+    "previous_sha256": "e0a6599de92a590e82f0e135e3a3684e3a9cd81307fdf43adc428a0a31f16ed4",
+    "current_sha256": "e0a6599de92a590e82f0e135e3a3684e3a9cd81307fdf43adc428a0a31f16ed4",
+    "unchanged": true
+  }
+]

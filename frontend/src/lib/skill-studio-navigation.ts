@@ -34,9 +34,7 @@ export function normalizeStudioReturnHref(rawHref: string | null | undefined): s
     "/skill-studio",
     "/skills",
     "/my-skills",
-    "/skill-packages",
     "/agents",
-    "/releases",
     "/skill-platform/capabilities",
   ]);
 }
@@ -47,9 +45,8 @@ export function normalizeStudioEditorHref(
   fallbackHref?: string | null | undefined,
 ): string {
   const allowedPrefixes = [
-    `/skill-studio/prompt/${skillId}`,
     `/skill-studio/flow/${skillId}`,
-    `/skill-studio/chart/${skillId}`,
+    "/skill-studio/create",
     `/skills/${skillId}/edit`,
   ];
   const defaultFallback = `/skills/${skillId}/edit`;
@@ -64,33 +61,6 @@ export function withStudioReturnTo(
   const normalizedStudioReturnHref = normalizeStudioReturnHref(studioReturnHref);
   const url = new URL(href, "https://codex.local");
   url.searchParams.set("returnTo", normalizedStudioReturnHref);
-  return `${url.pathname}${url.search}${url.hash}`;
-}
-
-export function buildEvalWorkbenchHref(
-  skillId: string,
-  studioReturnHref: string | null | undefined,
-  editorHref: string | null | undefined,
-): string {
-  return withStudioEvalContext(
-    `/skill-studio/eval/${skillId}`,
-    skillId,
-    studioReturnHref,
-    editorHref,
-  );
-}
-
-export function withStudioEvalContext(
-  href: string,
-  skillId: string,
-  studioReturnHref: string | null | undefined,
-  editorHref: string | null | undefined,
-): string {
-  const url = new URL(href, "https://codex.local");
-  const params = new URLSearchParams(url.search);
-  params.set("returnTo", normalizeStudioReturnHref(studioReturnHref));
-  params.set("editorHref", normalizeStudioEditorHref(skillId, editorHref));
-  url.search = params.toString();
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
@@ -114,25 +84,27 @@ export function isWorkflowStudioSkill(skill: SkillItem): boolean {
   return skill.skill_category === "workflow";
 }
 
-export function isChartStudioSkill(skill: SkillItem): boolean {
-  return (skill.execution_profile === "medical_strict"
-      && (skill.runtime_adapter === "clinical_case"
-        || skill.runtime_adapter === "clinical_event"
-        || skill.runtime_adapter === "clinical_table_batch"));
-}
-
 export function getSkillStudioEditorHref(skill: SkillItem): string {
   if (isWorkflowStudioSkill(skill)) {
     return `/skill-studio/flow/${skill.skill_id}`;
   }
-  if (isChartStudioSkill(skill)) {
-    return `/skill-studio/chart/${skill.skill_id}`;
+  return `/skill-studio/create?${new URLSearchParams({ skill_id: skill.skill_id })}`;
+}
+
+/** Where "继续编辑" goes after an import: flows open the canvas; skills open the form,
+ * which edits their prose and files and keeps the imported runtime settings. */
+export function importedEditorHref(
+  result: { skill_id: string; version_id: string; pack_format?: string | null },
+  abilityKind: "skill" | "workflow",
+): string {
+  if (abilityKind === "workflow" || result.pack_format === "general_workflow_v2") {
+    return `/skill-studio/flow/${result.skill_id}?format=general_workflow_v2&version_id=${result.version_id}`;
   }
-  return `/skill-studio/prompt/${skill.skill_id}`;
+  return `/skill-studio/create?${new URLSearchParams({ skill_id: result.skill_id, version_id: result.version_id })}`;
 }
 
 export function getSkillStudioProductProfileHref(skillId: string): string {
-  return `/skill-studio/prompt/${skillId}?tab=product`;
+  return `/skills/${skillId}`;
 }
 
 export function getLegacySkillStudioEntryHref(
@@ -143,7 +115,7 @@ export function getLegacySkillStudioEntryHref(
     return getSkillStudioProductProfileHref(skill.skill_id);
   }
   if (requestedTab === "external-api") {
-    return `/skill-studio/prompt/${skill.skill_id}?tab=external-api`;
+    return `/skills/${skill.skill_id}`;
   }
   return getSkillStudioEditorHref(skill);
 }
@@ -151,9 +123,6 @@ export function getLegacySkillStudioEntryHref(
 export function getSkillStudioEditorLabel(skill: SkillItem): string {
   if (isWorkflowStudioSkill(skill)) {
     return "流程";
-  }
-  if (isChartStudioSkill(skill)) {
-    return "工作台";
   }
   return "编辑";
 }

@@ -1,0 +1,14 @@
+{
+  "status": "failed",
+  "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+  "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+  "parent_run_id": "dc7577c5-34c4-499f-a06d-3bd079354452",
+  "started_at": "2026-10-25T04:31:45.862344+00:00",
+  "ended_at": "2026-10-25T04:31:47.888735+00:00",
+  "duration_ms": 2023,
+  "run_id": "2509e30e-baea-4a63-910e-fb47767f032d",
+  "report_present": false,
+  "version_prefix": "4459ee6d",
+  "completion": null,
+  "binding_matches_output": false
+}

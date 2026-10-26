@@ -354,14 +354,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
                       ) : null}
                     </div>
                     <div className="flex flex-wrap gap-3 text-xs">
-                      {lastImportResult.package_id ? (
-                        <Link
-                          href={`/skill-packages/${lastImportResult.package_id}`}
-                          className="text-info-fg hover:underline"
-                        >
-                          查看技能包
-                        </Link>
-                      ) : null}
+
                       <Link
                         href="/admin-market"
                         className="text-info-fg hover:underline"

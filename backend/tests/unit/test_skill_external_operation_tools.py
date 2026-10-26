@@ -1163,69 +1163,8 @@ class UntrustedPackageBindingTests(unittest.TestCase):
         self.assertEqual(tools.strip_untrusted_external_operations(None), {})
         self.assertEqual(tools.strip_untrusted_external_operations("nope"), {})
 
-    def test_asset_import_strips_the_package_binding(self):
-        """The general/default asset import path must land with no binding."""
 
-        import inspect
 
-        from app.services import skill_asset_import_service
-
-        source = inspect.getsource(skill_asset_import_service)
-        self.assertIn("strip_untrusted_external_operations(", source)
-        self.assertNotIn(
-            '"skill_config": _load_bundle_json(method_files, "source/skill_config.json", {})',
-            source,
-        )
-
-    def test_local_package_materialization_strips_the_package_binding(self):
-        """Functional: drive the direct-SQL path and inspect what it writes."""
-
-        from app.services import local_skill_package_service as lps
-
-        bundle_files = {"source/skill_config.json": b"unused"}
-        loaded = {
-            "source/skill_config.json": {
-                "external_operations": BINDINGS,
-                "launch_contract": {"runner_scope": "general"},
-            }
-        }
-        captured: dict[str, Any] = {}
-
-        def _execute(conn, sql, params=()):
-            captured["sql"] = " ".join(sql.split())
-            captured["params"] = params
-
-        with patch.object(lps, "_is_portable_method_manifest", return_value=True), \
-             patch.object(lps, "validate_portable_package_files", return_value=[]), \
-             patch.object(lps, "_blocking_portable_issues", return_value=[]), \
-             patch.object(
-                 lps,
-                 "_load_bundle_json",
-                 lambda files, path, default: loaded.get(path, default),
-             ), \
-             patch.object(lps, "execute", _execute):
-            lps._apply_portable_method_payload_to_version(
-                MagicMock(),
-                version_id="ver-1",
-                bundle_files=bundle_files,
-                manifest={"method": {}, "source_version": {}},
-            )
-
-        columns = [
-            fragment.split("=")[0].strip()
-            for fragment in captured["sql"].split("SET ", 1)[1].split("WHERE", 1)[0].split(",")
-        ]
-        written = json.loads(captured["params"][columns.index("skill_config_json")])
-        self.assertNotIn("external_operations", written)
-        self.assertEqual(written["launch_contract"], {"runner_scope": "general"})
-
-    def test_export_never_ships_a_binding(self):
-        import inspect
-
-        from app.services import portable_method_package_export_service
-
-        source = inspect.getsource(portable_method_package_export_service)
-        self.assertIn("strip_untrusted_external_operations(", source)
 
     def test_stripped_import_yields_no_runtime_tools_for_either_runtime(self):
         conn = MagicMock()

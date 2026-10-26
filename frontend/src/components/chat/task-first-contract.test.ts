@@ -33,9 +33,6 @@ const unifiedSearch = source("../search/useUnifiedSearch.ts");
 assert.match(unifiedSearch, /listChatSessions\(Math.min\(perGroupLimit, 100\), 0, trimmed\)/);
 assert.doesNotMatch(unifiedSearch, /session.title\)\.includes/);
 
-const skillWorkspace = source("../skill-run/SkillWorkspacePage.tsx");
-assert.doesNotMatch(skillWorkspace, /showOnlyPersistedTasks/);
-
 const loginPage = source("../../app/login/page.tsx");
 assert.match(loginPage, /accessProfile === "chat_first" \|\| result\.flags\.chat/);
 

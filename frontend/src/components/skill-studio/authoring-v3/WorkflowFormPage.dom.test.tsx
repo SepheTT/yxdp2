@@ -105,11 +105,24 @@ function prepared(): AuthoringFormPrepared {
     ] : [], issues: [], preview: { body: "SERVER BODY\n" + stored.form.purpose, skill_md: "runtime_mode: deep_agent\nSERVER BODY\n" + stored.form.purpose,
       bundle_files: [{ path: "README.md", content: "server README" }] } };
 }
+// A new ability is generated only with a confirmed result shape (step ③ of the ability page).
+function shaped(form: AbilityAuthoringFormInput): AbilityAuthoringFormInput {
+  return { ...form, author_shape: { kind: 'row', conclusion: { label: '结论', options: ['合理', '不合理'] },
+    fields: [{ key: 'f1', label: '问题', type: 'cited_text', options: [], multi: false }], sections: [], show: 'problems_only' },
+  author_shape_confirmation: { shape_hash: 'a'.repeat(64), output_hash: 'b'.repeat(64) } };
+}
 function mock(path: string, exports: unknown) {
   const resolved = require.resolve(path);
   require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports } as never;
 }
 mock("@/lib/api", { ...api,
+  // The ability page's assistant panels; the workflow page never calls them.
+  reviewAuthoringRequirement: async (...args: any[]) => { calls.push({ name: 'review', args }); return { status: 'done', elapsed_s: 1, revision: args[1], questions: [], issues: [], documents: [] }; },
+  proposeAuthoringShape: async (...args: any[]) => { calls.push({ name: 'propose', args }); return { status: 'done', elapsed_s: 1, revision: args[1], shape: shaped({ ...emptyForm }).author_shape }; },
+  confirmAuthoringShape: async (...args: any[]) => { calls.push({ name: 'confirm-shape', args }); return clone(forms.get(args[0]) || stored); },
+  // The ability page's trial rounds (④); kept beside the child draft, never in the workflow.
+  listAuthoringExamples: async () => ({ skill_id: 'skill-one', examples: [] }),
+  saveTrialRounds: async (...args: any[]) => { calls.push({ name: 'rounds', args }); return { assist: { trial_rounds: clone(args[1]) } }; },
   beginAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: 'analysis-begin', args }); analysisResult ||= analysisFixture(); return clone(analysisResult); },
   analyzeAuthoringFormTarget: async (...args: any[]) => {
     calls.push({ name: 'analysis-target', args }); if (analysisDelay) return analysisDelay();
@@ -192,7 +205,7 @@ mock("@/lib/api", { ...api,
   }; },
 });
 mock("@/lib/auth-context", { useAuth: () => ({ user: { role: "admin", access_profile: "standard" } }) });
-mock("next/navigation", { useRouter: () => ({ push: (href: string) => { navigations.push(href); } }) });
+mock("next/navigation", { useSearchParams: () => new URL(window.location.href).searchParams, useRouter: () => ({ push: (href: string) => { navigations.push(href); } }) });
 mock("@/components/layout/header", { Header: ({ breadcrumbs }: any) => <header>{breadcrumbs.map((b: any) => b.href ? <a key={b.label} href={b.href}>{b.label}</a> : b.label)}</header> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: (props: any) => {
   pickerProps = props;
@@ -314,6 +327,26 @@ afterEach(() => {
   delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; dom.window.confirm = () => true;
 });
 
+// A child ability opens on the ability page's four steps (covered in FormPage.dom.test.tsx): its words are edited in ②, its mode tabs sit on ①.
+async function flush() { await React.act(async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); }); }
+async function goStep(n: number) { fireEvent.click(within(screen.getByRole('navigation', { name: '创建步骤' })).getAllByRole('button')[n - 1]); await flush(); }
+function abilitySection(key: string) {
+  const label = sections.find(s => s.key === key)!.title.split(' · ')[0];
+  return within(screen.getByLabelText('你的描述')).queryAllByRole('heading', { level: 3 }).find(h => h.textContent === label)?.closest('section') as HTMLElement | undefined;
+}
+function abilityText(key: string) {
+  const box = document.getElementById(`doc-${key}`) as HTMLTextAreaElement | null;
+  return box ? box.value : abilitySection(key)?.querySelector('p')?.textContent ?? '';
+}
+async function abilityEdit(key: string, value: string) {
+  if (!document.getElementById(`doc-${key}`)) {
+    const block = abilitySection(key);
+    fireEvent.click(block ? within(block).getByRole('button', { name: '改这一段' })
+      : within(screen.getByLabelText('你的描述')).getByRole('button', { name: sections.find(s => s.key === key)!.title.split(' · ')[0] }));
+    await flush();
+  }
+  fireEvent.change(document.getElementById(`doc-${key}`)!, { target: { value } }); await flush();
+}
 async function choose(label: string, option: string | RegExp) {
   fireEvent.keyDown(screen.getByRole('combobox', { name: label }), { key: 'ArrowDown' }); await settle();
   fireEvent.click(screen.getByRole('option', { name: option })); await settle();
@@ -325,11 +358,32 @@ async function mode(value: 'ability' | 'workflow') {
 async function generatedChild(published = false) {
   const parent = install(); parent.form.mode === 'workflow' && (parent.form.cards.steps[0].description = '整理');
   await mount(); await click('为步骤 1 新建一个能力'); cleanup();
-  const child = forms.get('child')!; child.form = { ...emptyForm, purpose: '整理', input: '输入', output: '结果' };
+  const child = forms.get('child')!; child.form = shaped({ ...emptyForm, purpose: '整理', input: '输入', output: '结果' });
   child.generation = { ...prepared(), source_revision: child.revision, apply_result: { skill_id: 'skill-one', version_id: 'version-one', editor_url: '/skills/skill-one/edit' } };
   versionPublished = published;
   await mount('child', '&workflow_parent=parent&workflow_context=context'); return parent;
 }
+
+test('same-route query navigation opens the child and restores the parent without cleanup', async () => {
+  const parent = install();
+  window.history.replaceState(null, '', '/skill-studio/create?draft_id=parent');
+  const view = render(<FormPage />); await settle();
+  await click('为步骤 1 新建一个能力');
+  const href = navigations.at(-1)!;
+  assert.ok(new URL(href, window.location.href).searchParams.get('workflow_context'));
+  window.history.pushState(null, '', href);
+  view.rerender(<FormPage />); await flush();
+  assert.equal(abilityText('purpose'), (forms.get('child')!.form as AbilityAuthoringFormInput).purpose);
+  assert.equal(screen.queryByLabelText('步骤 1 做什么'), null);
+  assert.ok(screen.getByRole('button', { name: '取消新建并返回流程' }));
+  await click('取消新建并返回流程');
+  const returnHref = navigations.at(-1)!;
+  assert.equal(new URL(returnHref, window.location.href).searchParams.has('workflow_context'), false);
+  window.history.pushState(null, '', returnHref);
+  view.rerender(<FormPage />); await settle();
+  assert.ok(screen.getByLabelText('步骤 1 做什么'));
+  assert.equal(input('purpose').value, parent.form.purpose);
+});
 
 test('workflow cards restore exact raw design after refresh without an authoring session', async () => {
   const f = workflow(); f.cards.steps[0].description = '  原文\n保留  '; install(f); await mount();
@@ -339,15 +393,18 @@ test('workflow cards restore exact raw design after refresh without an authoring
   assert.equal(calls.some(c => c.name === 'generate'), false);
 });
 test('mode switch saves two separate drafts and restores both raw texts', async () => {
-  install({ ...emptyForm, purpose: '能力原稿' }, 'parent'); await mount(); await mode('workflow');
-  edit('purpose', '流程原稿'); await click('添加步骤'); await mode('ability');
-  assert.equal(input('purpose').value, '能力原稿'); await mode('workflow'); assert.equal(input('purpose').value, '流程原稿');
+  install({ ...emptyForm, purpose: '能力原稿' }, 'parent'); await mount(); await flush(); await goStep(1); await mode('workflow');
+  edit('purpose', '流程原稿'); await click('添加步骤'); await mode('ability'); await flush();
+  await goStep(2); assert.equal(abilityText('purpose'), '能力原稿');
+  await goStep(1); await mode('workflow'); assert.equal(input('purpose').value, '流程原稿');
   assert.ok(screen.getByLabelText('步骤 1 做什么')); assert.equal(forms.size, 2);
   assert.equal(forms.get('parent')!.form.mode === 'workflow', false);
 });
 test('failed mode save keeps current text and does not open another draft', async () => {
-  install({ ...emptyForm, purpose: '旧文' }); await mount(); edit('purpose', '未保存原文'); saveError = new Error('offline'); await mode('workflow');
-  assert.equal(input('purpose').value, '未保存原文'); assert.equal(screen.queryByText('流程设计概要'), null);
+  install({ ...emptyForm, purpose: '旧文' }); await mount(); await flush(); await abilityEdit('purpose', '未保存原文');
+  saveError = new Error('offline'); await goStep(1); await mode('workflow'); await flush();
+  assert.equal(!!screen.queryByText('流程设计概要'), false); assert.ok(screen.getByRole('alert'));
+  await goStep(2); assert.equal(abilityText('purpose'), '未保存原文');
 });
 test('add delete and keyboard-operable reorder preserve identities and dependent sources', async () => {
   const f = workflow(); f.cards.steps[0].description = '前步'; f.cards.steps[1].description = '后步';
@@ -447,9 +504,20 @@ test('published child restores exact version returns and duplicate callback does
   assert.equal(calls.filter(c => c.name === 'complete')[0].args[2].version_id, 'version-one');
 });
 test('actual publish callback fills exact version and failed return leaves successful publication recoverable', async () => {
-  await generatedChild(); await click('开始试跑'); await click('发布能力'); fireEvent.click(screen.getByRole('checkbox', { name: '我已看过检查项和试跑结果' })); await settle();
+  await generatedChild(); fireEvent.change(screen.getByLabelText('本次输入文字'), { target: { value: '处方正文' } }); await click('开始试跑'); await click('发布能力'); fireEvent.click(screen.getByRole('checkbox', { name: '我已看过检查项和试跑结果' })); await settle();
   returnFailure = new Error('response dropped'); await click('确认发布'); assert.equal(versionPublished, true); assert.ok(screen.getByText('已发布。可在能力页查看和使用。'));
   assert.ok(screen.getByRole('alert')); returnFailure = null; await click('已发布，返回流程'); assert.equal(navigations[navigations.length - 1], '/skill-studio/create?draft_id=parent');
+});
+test('a child ability published from ④ fills the exact version into its workflow step and returns to the workflow', async () => {
+  const parent = await generatedChild(); await flush();
+  fireEvent.change(screen.getByLabelText('本次输入文字'), { target: { value: '处方正文' } }); await click('开始试跑'); await flush();
+  await click('发布能力'); fireEvent.click(screen.getByRole('checkbox', { name: '我已看过检查项和试跑结果' })); await settle();
+  await click('确认发布'); await flush();
+  assert.equal(versionPublished, true);
+  assert.equal(calls.filter(c => c.name === 'complete')[0].args[2].version_id, 'version-one');
+  assert.deepEqual((parent.form as WorkflowAuthoringFormInput).cards.steps[0].skill_ref, { skill_id: 'skill-one', skill_version_id: 'version-one' });
+  assert.equal(parent.workflow_return_contexts!.context.state, 'completed');
+  assert.equal(navigations[navigations.length - 1], '/skill-studio/create?draft_id=parent');
 });
 test('deleted card and parent changes refuse callback without losing newly published child', async () => {
   const parent = await generatedChild(true); (parent.form as WorkflowAuthoringFormInput).cards.steps = []; parent.revision++;
@@ -551,9 +619,17 @@ function serverForm(form: AuthoringFormInput): AuthoringFormInput {
   return reordered(value);
 }
 test('server ability defaults and field ordering do not leave saved raw text dirty', async () => {
-  install({ ...emptyForm, purpose: '能力原文', input: '材料', output: '报告' }); normalizeServer = true; await mount();
-  edit('purpose', '新的能力原文'); await click('保存草稿'); assert.equal((button('保存草稿') as HTMLButtonElement).disabled, true);
-  assert.equal(input('purpose').value, '新的能力原文'); await click('核对并准备草稿'); assert.equal((button('生成草稿') as HTMLButtonElement).disabled, false);
+  install(shaped({ ...emptyForm, purpose: '能力原文', input: '材料', output: '报告' })); normalizeServer = true; await mount(); await flush();
+  await abilityEdit('purpose', '新的能力原文');
+  // The ability steps save on a pause in typing.
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1700)); }); await flush();
+  assert.equal(calls.filter(c => c.name === 'update').length, 1);
+  assert.equal(!!within(screen.getByTestId('review-step')).queryByText('正在保存…'), false, 'the normalized save is not an edit');
+  assert.equal(abilityText('purpose'), '新的能力原文');
+  await goStep(4); assert.equal((button('生成试跑版本') as HTMLButtonElement).disabled, false);
+  await click('生成试跑版本'); await flush();
+  assert.ok(calls.some(c => c.name === 'generate'));
+  assert.equal(calls.filter(c => c.name === 'update').length, 1, 'generating saves nothing again');
 });
 test('server workflow options and null transform defaults do not prevent generation after save', async () => {
   const f = workflow(); f.cards.steps.forEach(s => { s.skill_ref = { skill_id: 'ability', skill_version_id: 'v1' }; s.handling = 'all'; s.inputs.input = { source: { scope: 'start', output_key: 'input', path: [] }, encoding: 'native' }; });
@@ -579,7 +655,7 @@ test('F05 draft restoration wins over workflow query', async () => {
   assert.ok(screen.getByText('处理什么')); assert.equal(calls.some(c => c.name === 'create'), false);
 });
 test('F16 saved workflow breadcrumb returns to my abilities or validated source', async () => {
-  for (const [query, expected] of [['', '/my-skills'], ['?returnTo=%2Freleases', '/releases'], ['?returnTo=https%3A%2F%2Fother.test', '/skill-studio']]) {
+  for (const [query, expected] of [['', '/my-skills'], ['?returnTo=%2Freleases', '/skill-studio'], ['?returnTo=https%3A%2F%2Fother.test', '/skill-studio']]) {
     window.history.replaceState({}, '', '/skill-studio/create' + query);
     render(<FormPage savedVersion={{ skillId: 'flow', versionId: 'precise' }} />); await settle();
     assert.equal(screen.getByRole('link', { name: '能力' }).getAttribute('href'), expected); cleanup();
@@ -605,6 +681,9 @@ test('workflow analysis uses saved workflow mode and six columns plus stable car
   assert.deepEqual(calls.filter(c => c.name === 'analysis-target').map(c => c.args[2].target_id), ['purpose', 'input', 'output', 'step:first', 'step:second']);
   assert.ok(screen.getByText('分析已完成，请逐条核对批注。'));
   assert.deepEqual(stored.form, before); assert.equal(calls.some(c => ['create', 'update', 'prepare', 'generate'].includes(c.name)), false);
+  // A workflow keeps its per-section analysis; the ability page's assistant and result shape are not used.
+  assert.equal(calls.some(c => ['review', 'propose', 'confirm-shape'].includes(c.name)), false);
+  assert.equal(screen.queryByTestId('shape-confirm'), null); assert.equal(screen.queryByTestId('review-step'), null);
 });
 test('workflow column and per-card notes appear in their exact originals', async () => {
   await mountAnalysis(); addNote(note()); addNote(note('second', 'handoff_text', '最终报告', { problem: '核对最终结果' }));

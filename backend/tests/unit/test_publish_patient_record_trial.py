@@ -3,7 +3,9 @@ from tests.support import test_env  # noqa: F401
 import json
 import uuid
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
+from app.core.config import get_settings
 from app.core.database import fetch_one, dumps_json
 from app.services import patient_record_publish_service as gate, skill_service as skills
 from app.services.skill_normalizer.publish_readiness import resolve_publish_readiness
@@ -179,40 +181,178 @@ class TrialGatePG(unittest.TestCase):
             self.assertEqual(self.ready(conn).kind,'general_skip')
             self.assertTrue(self.ready(conn).approved)
 
-    def test_restore_requires_valid_trial_and_seed_has_no_trial_proof(self):
-        from app.services.skill_lifecycle_service import restore_skill
-        from app.services.bootstrap import _ensure_sample_skill
-        with self.connection() as conn:
-            conn.execute("UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s",(self.svid,))
-            conn.execute("UPDATE skills SET status='archived',archived_at='fixture' WHERE skill_id=%s",(self.sid,))
-            with self.assertRaisesRegex(ValueError,'encounter_trial_run_required'):
-                restore_skill(conn,self.sid)
-            self.chain(conn)
-            self.assertEqual(restore_skill(conn,self.sid)['status'],'published')
-        with self.assertRaisesRegex(ValueError,'encounter_trial_run_required'):
-            _ensure_sample_skill(None,now='fixture',skill_code='fixture',skill_name='fixture',
-                skill_category='general',applicable_review_type='general',skill_scope='general',
-                capability_type='general',execution_profile='general_flexible',clinical_intent='',logic_notes='',
-                input_schema={'fields':[{'key':'record','type':'encounter','required':True}]},
-                output_schema={},skill_config={},compiled_dsl={})
 
-    def test_actual_verified_import_activation_requires_local_trial_chain(self):
-        from app.services import skill_asset_import_service as imports
+
+    def test_package_provenance_cannot_bypass_local_trial_chain(self):
         from app.services.skill_package_service import create_skill_package
         from app.services.general_task_service import build_skill_version_snapshot
         with self.connection() as conn:
-            package_id=create_skill_package(conn,owner_user_id=self.owner,source_type='fixture')
-            contract=skills._refresh_launch_contract_for_publish({'execution_profile':'general_flexible'},self.version)
+            package_id = create_skill_package(conn, owner_user_id=self.owner, source_type='local_upload')
+            contract = skills._refresh_launch_contract_for_publish({'execution_profile': 'general_flexible'}, self.version)
             conn.execute('UPDATE skill_versions SET package_id=%s,source_type=%s,launch_contract_json=%s WHERE skill_version_id=%s',
-                (package_id,imports.SKILL_ASSET_IMPORT_SOURCE_CHANNEL,dumps_json(contract),self.svid))
-            version=fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(self.svid,))
+                (package_id, 'local_upload', dumps_json(contract), self.svid))
+            version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (self.svid,))
             conn.execute('UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
-                (dumps_json(build_skill_version_snapshot(version)),self.run_id))
-            receipt={'status':'installed','result_json':dumps_json({'skills':[{'skill_id':self.sid,'skill_version_id':self.svid}]})}
-            with patch.object(imports,'_load_import_row',return_value=receipt), \
-                 patch.object(imports,'_run_deep_agent_preflight',return_value=('ready',None)):
-                with self.assertRaisesRegex(imports.SkillAssetImportError,'encounter_trial_run_required'):
-                    imports.activate_verified_package_version(conn,import_id='fixture',skill_id=self.sid,version_id=self.svid)
+                (dumps_json(build_skill_version_snapshot(version)), self.run_id))
+            with patch.object(skills, '_run_external_interface_profile_publish_hook', return_value=None):
+                with self.assertRaisesRegex(ValueError, 'encounter_trial_run_required'):
+                    skills.publish_version(conn, self.sid, self.svid, None, user_id=self.other, is_admin=True)
+                self.assertEqual(fetch_one(conn, 'SELECT is_published FROM skill_versions WHERE skill_version_id=%s',
+                    (self.svid,))['is_published'], 0)
                 self.chain(conn)
-                imports.activate_verified_package_version(conn,import_id='fixture',skill_id=self.sid,version_id=self.svid,activated_by=self.other)
-            self.assertEqual(fetch_one(conn,'SELECT is_published FROM skill_versions WHERE skill_version_id=%s',(self.svid,))['is_published'],1)
+                skills.publish_version(conn, self.sid, self.svid, None, user_id=self.other, is_admin=True)
+            self.assertEqual(fetch_one(conn, 'SELECT is_published FROM skill_versions WHERE skill_version_id=%s',
+                (self.svid,))['is_published'], 1)
+
+    def publish_for_batch(self, *, admin_owner=True):
+        """Exercise real publish/compile/ACL with synthetic host readiness only."""
+        from app.services import general_workflow_v2_service as workflow
+        from app.services import runtime_capability_catalog_service as catalog
+
+        def ready(conn, version_id, version):
+            conn.execute("UPDATE skill_versions SET runtime_status='ready' WHERE skill_version_id=%s", (version_id,))
+            return 'ready', None
+
+        self.stack.enter_context(patch.object(skills, '_run_deep_agent_preflight', side_effect=ready))
+        self.stack.enter_context(patch.object(skills, '_run_external_interface_profile_publish_hook', return_value=None))
+        self.stack.enter_context(patch.object(workflow, 'workflow_v2_enabled', return_value=True))
+        # The write-side catalog reads settings directly, independently of the
+        # executor's workflow_v2_enabled(). Keep its real acceptance gate, with approvals stale.
+        self.stack.enter_context(patch.object(catalog, 'get_settings', return_value=replace(
+            get_settings(), feature_general_engine=True, feature_general_workflow_v2=True,
+            deep_agent_tool_runtime_enabled=True)))
+        from tests.unit.test_patient_record_templates import before_acceptance
+        self.stack.enter_context(before_acceptance())
+        with self.connection() as conn:
+            if admin_owner:
+                conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.owner,))
+            self.chain(conn)
+            entries = {entry['id']: entry for entry in catalog.build_runtime_capability_catalog(
+                conn, user_id=self.owner, include_resources=False)['entries']}
+            for kind in ('start_input', 'iteration', 'skill', 'output'):
+                self.assertTrue(entries['workflow.' + kind]['selectable'], kind)
+            if admin_owner:
+                self.assertTrue(entries['input.list<encounter>']['selectable'])
+            else:
+                self.assertNotIn('input.list<encounter>', entries)
+
+    def test_publish_commits_single_before_generating_real_batch_and_retry_is_idempotent(self):
+        from app.services import authoring_record_batch_service as batch
+        self.publish_for_batch()
+        real = batch.materialize_record_batch_after_publish
+
+        def after_commit(conn, **kwargs):
+            # A second connection must see the publication before compilation.
+            with self.connection() as observer:
+                row = fetch_one(observer, 'SELECT is_published,runtime_status FROM skill_versions WHERE skill_version_id=%s', (self.svid,))
+                self.assertEqual(row['is_published'], 1)
+                self.assertEqual(row['runtime_status'], 'ready')
+            return real(conn, **kwargs)
+
+        with patch.object(batch, 'materialize_record_batch_after_publish', side_effect=after_commit) as generate:
+            response = self.client(role='admin').post(f'/api/v1/skills/{self.sid}/publish', json={'version_id': self.svid})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(generate.call_count, 1)
+        data = response.json()['data']
+        self.assertEqual(data['status'], 'published')
+        entry = data['record_batch_entry']
+        self.assertTrue(entry['editor_url'])
+        path = f'/api/v1/skills/{self.sid}/versions/{self.svid}/record-batch-draft'
+        for client in (self.client(role='admin'), self.client(self.other, 'admin')):
+            again = client.post(path)
+            self.assertEqual(again.status_code, 200)
+            self.assertEqual(again.json()['data']['record_batch_entry'], entry)
+        with self.connection() as conn:
+            draft = fetch_one(conn, '''SELECT sv.*,s.owner_user_id FROM skill_versions sv
+                JOIN skills s ON s.skill_id=sv.skill_id WHERE sv.skill_version_id=%s''', (entry['version_id'],))
+            self.assertEqual(draft['owner_user_id'], self.owner)
+            self.assertEqual(draft['is_published'], 0)
+            definition = json.loads(draft['compiled_dsl_json'])
+            pin = definition['frozen_dependencies']['skills']['check_record']
+            self.assertEqual(pin['skill_version_id'], self.svid)
+            self.assertTrue(pin['published_at_freeze'])
+            self.assertEqual(fetch_one(conn, 'SELECT count(*) AS n FROM skills WHERE owner_user_id=%s', (self.owner,))['n'], 2)
+
+    def test_generation_failure_rolls_back_only_draft_and_returns_retry_message(self):
+        from app.services import authoring_record_batch_service as batch
+        self.publish_for_batch()
+        real = batch.materialize_record_batch_after_publish
+
+        def fail_after_writes(conn, **kwargs):
+            real(conn, **kwargs)
+            raise ValueError('workflow_dependency_unresolved')
+
+        with patch.object(batch, 'materialize_record_batch_after_publish', side_effect=fail_after_writes):
+            response = self.client(role='admin').post(f'/api/v1/skills/{self.sid}/publish', json={'version_id': self.svid})
+        self.assertEqual(response.status_code, 200)
+        data = response.json()['data']
+        self.assertEqual(data['status'], 'published')
+        self.assertIsNone(data['record_batch_entry'])
+        self.assertIn('批量草稿暂未生成', data['record_batch_message'])
+        self.assertIn('依赖', data['record_batch_message'])
+        self.assertIn('生成批量草稿', data['record_batch_message'])
+        with self.connection() as conn:
+            row = fetch_one(conn, 'SELECT is_published,authoring_meta_json FROM skill_versions WHERE skill_version_id=%s', (self.svid,))
+            self.assertEqual(row['is_published'], 1)
+            self.assertNotIn('record_batch_entry', json.loads(row['authoring_meta_json']))
+            self.assertEqual(fetch_one(conn, 'SELECT count(*) AS n FROM skills WHERE owner_user_id=%s', (self.owner,))['n'], 1)
+        retried = self.client(role='admin').post(f'/api/v1/skills/{self.sid}/versions/{self.svid}/record-batch-draft')
+        self.assertEqual(retried.status_code, 200)
+        self.assertTrue(retried.json()['data']['record_batch_entry']['editor_url'])
+
+    def test_entry_inherited_from_an_older_version_is_not_reused(self):
+        self.publish_for_batch()
+        path = f'/api/v1/skills/{self.sid}/versions/{self.svid}/record-batch-draft'
+        with self.connection() as conn:
+            skills.publish_version(conn, self.sid, self.svid, None, user_id=self.other, is_admin=True)
+            # A later version created without authoring_meta inherits the previous version's entry.
+            inherited = dict(skill_id='old-batch', version_id='old-batch-version', single_version_id='older-single')
+            conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
+                         (json.dumps({'record_batch_entry': inherited}), self.svid))
+        response = self.client(role='admin').post(path)
+        self.assertEqual(response.status_code, 200)
+        entry = response.json()['data']['record_batch_entry']
+        self.assertEqual(entry['single_version_id'], self.svid)
+        self.assertNotEqual(entry['skill_id'], 'old-batch')
+
+    def test_retry_supports_previously_published_versions_and_checks_acl_and_version(self):
+        self.publish_for_batch()
+        path = f'/api/v1/skills/{self.sid}/versions/{self.svid}/record-batch-draft'
+        self.assertEqual(self.client(self.other).post(path).status_code, 403)
+        self.assertEqual(self.client(role='viewer').post(path).status_code, 403)
+        self.assertEqual(self.client(role='admin').post(path).status_code, 422)
+        self.assertEqual(self.client(role='admin').post(path.replace(self.svid, 'missing')).status_code, 404)
+        # Internal publication represents an older capability with no batch link.
+        with self.connection() as conn:
+            skills.publish_version(conn, self.sid, self.svid, None, user_id=self.other, is_admin=True)
+            meta = json.loads(fetch_one(conn, 'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s', (self.svid,))['authoring_meta_json'])
+            self.assertNotIn('record_batch_entry', meta)
+        response = self.client(role='admin').post(path)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['data']['record_batch_entry'])
+        with self.connection() as conn:
+            conn.execute("UPDATE skill_versions SET input_schema_json='{}' WHERE skill_version_id=%s", (self.svid,))
+        self.assertEqual(self.client(role='admin').post(path).status_code, 422)
+
+    def test_member_owned_before_acceptance_publishes_single_and_explains_batch_gate(self):
+        self.publish_for_batch(admin_owner=False)
+        response = self.client().post(f'/api/v1/skills/{self.sid}/publish', json={'version_id': self.svid})
+        self.assertEqual(response.status_code, 200)
+        data = response.json()['data']
+        self.assertEqual(data['status'], 'published')
+        expected = '病历批量输入尚在验收中，验收通过后可生成批量草稿'
+        self.assertIsNone(data['record_batch_entry'])
+        self.assertIn(expected, data['record_batch_message'])
+        self.assertNotIn('workflow_input_unavailable', data['record_batch_message'])
+        path = f'/api/v1/skills/{self.sid}/versions/{self.svid}/record-batch-draft'
+        # An admin retry does not replace the member owner's catalog identity.
+        for client in (self.client(), self.client(self.other, 'admin')):
+            retried = client.post(path)
+            self.assertEqual(retried.status_code, 200)
+            self.assertIsNone(retried.json()['data']['record_batch_entry'])
+            self.assertIn(expected, retried.json()['data']['record_batch_message'])
+        with self.connection() as conn:
+            row = fetch_one(conn, 'SELECT is_published,authoring_meta_json FROM skill_versions WHERE skill_version_id=%s', (self.svid,))
+            self.assertEqual(row['is_published'], 1)
+            self.assertNotIn('record_batch_entry', json.loads(row['authoring_meta_json']))
+            self.assertEqual(fetch_one(conn, 'SELECT count(*) AS n FROM skills WHERE owner_user_id=%s', (self.owner,))['n'], 1)

@@ -7,11 +7,13 @@ from collections import Counter
 from contextlib import nullcontext
 import logging
 import json
+import math
 import time
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
+from app.core.execution_settings import batch_concurrency, MAX_ITERATION_CONCURRENCY
 from fastapi import HTTPException
 from app.core.database import dumps_json, loads_json, execute, fetch_one, utc_now_iso
 from app.services.general_workflow_v2_executors import NodeFailure, RuntimeValue, NodeResult, WorkflowReceiptRegistry
@@ -20,8 +22,12 @@ from app.services.table_review_result_contract import bind_guideline_delivery, T
 logger = logging.getLogger(__name__)
 
 PROFILE = 'user_table_review/v1'
+# The platform-written instruction of the table batch shell that calls one published single-object skill.
+FOLLOW_INSTRUCTIONS = '按单对象审核者的已发布版本检查以下对象。'
 ITERATION_ID = 'review_objects'
-MAX_ITEMS = 60
+from app.schemas.skill_runs import BATCH_OBJECT_MAX as MAX_ITEMS
+MAX_ITEM_ATTEMPTS = 3
+ATTEMPTS_EXHAUSTED_REASON = '该对象已尝试 3 次仍未完成，请核对后新建审核'
 DEFAULT_RESULT_FORMAT = {'conclusion_label': '总体结论',
                          'verdict_map': {'合理': '合理', '不合理': '不合理', '需人工': '需人工'}}
 RESULT_SCHEMA = {'type': 'object', 'properties': {
@@ -60,7 +66,7 @@ def definition(instructions, scope_refs=(), *, query_template='{{object}}', revi
                 node('result', 'table_review_result', {'mode': PROFILE, 'prescription_ref': item('object'),
                     'result_ref': ref('judge', 'text'), 'review_mode': 'call_skill',
                     'result_format': deepcopy(result_format or DEFAULT_RESULT_FORMAT)})]
-    concurrency = max_concurrency if max_concurrency is not None else (3 if reviewer else 1)
+    concurrency = max_concurrency if max_concurrency is not None else batch_concurrency()
     return dict(format='general_workflow_v2',schema_version=1,nodes=[
         node('start','start_input',{'fields':[{'key':'file','label':'审核表格','type':'file','required':True},
                                              {'key':'mapping','label':'已确认列对应','type':'text','required':True}]}),
@@ -82,7 +88,7 @@ def qualified_definition(graph):
         body = loop['config']['body']['nodes']
         judge = next(n for n in body if n['id']=='judge')
         concurrency = loop['config']['max_concurrency']
-        if type(concurrency) is not int or not 1 <= concurrency <= 4:
+        if type(concurrency) is not int or not 1 <= concurrency <= MAX_ITERATION_CONCURRENCY:
             return False
         if judge['type'] == 'skill':
             render = next(n for n in body if n['id'] == 'render')
@@ -118,6 +124,24 @@ def validate_result_format(fmt):
         raise ValueError('user_table_result_format_invalid')
 
 
+# The full calculation record stays in the frozen input and tool_calls for audit;
+# the model only needs the outcome, its reason and how it was derived.
+SUPPLY_DAYS_MODEL_KEYS = ('status', 'days', 'reason', 'formula', 'container_rule', 'normalized', 'meaning')
+# Measured on the text the model receives, not on the stored object with cell provenance.
+MAX_OBJECT_TEXT_CHARS = 60000
+
+
+def _model_calculations(calculations):
+    supply = calculations.get('supply_days')
+    if not isinstance(supply, dict):
+        return calculations
+    return {**calculations, 'supply_days': {k: supply[k] for k in SUPPLY_DAYS_MODEL_KEYS if supply.get(k) not in (None, '', {})}}
+
+
+def object_text_too_large(obj):
+    return len(render_object(obj)) > MAX_OBJECT_TEXT_CHARS
+
+
 def render_object(obj):
     """Keep all user fields on every row, including repeats in a group."""
     lines = [f"对象：{obj['item_key']}", f"分组键：{obj.get('group_key') or ''}"]
@@ -125,11 +149,11 @@ def render_object(obj):
         lines.append(f"原表第 {row['row']} 行：")
         lines.extend(f"{key}：{value}" for key, value in row['fields'].items())
         if row.get('calculations'):
-            lines.append('计算结果：' + dumps_json(row['calculations']))
+            lines.append('计算结果：' + dumps_json(_model_calculations(row['calculations'])))
     return '\n'.join(lines)
 
 
-def read_material(conn, inputs, user_id):
+def read_material(conn, inputs, user_id, *, tool_definitions=None):
     from app.services.table_review_entry_service import file_path
     from app.services.patient_record_run_context import load_user
     from app.services.table_prescription_material import prepare_table_prescriptions
@@ -137,25 +161,42 @@ def read_material(conn, inputs, user_id):
     if mapping.get('mapping_version') != 'user-table-coordinates/v1':
         raise ValueError('generic_table_mapping_required')
     actor = load_user(conn, user_id)
+    if tool_definitions is None and mapping.get('tool_inputs'):
+        # A runtime read has no pinned declaration at hand: check the chosen columns
+        # against the platform registry; a missing required input surfaces as a module gap.
+        from app.services.check_runner.tools import REGISTRY
+        tool_definitions = [dict(tool=name, inputs=[dict(key=key, required=False) for key, _, _ in REGISTRY[name].inputs])
+                            for name in mapping['tool_inputs'] if name in REGISTRY]
     return prepare_table_prescriptions(file_path(conn, inputs['file'], user_id, actor.role=='admin'),
         file_id=inputs['file'], sheet=mapping['sheet'], header_rows=mapping['header_rows'],
         data_start_row=mapping['data_start_row'], column_mapping=mapping['column_mapping'],
-        mapping_version=mapping['mapping_version'], generic=True, group_key_field=mapping.get('group_key_field'),supply_days_mapping=mapping.get('supply_days_mapping'))
+        mapping_version=mapping['mapping_version'], group_key_field=mapping.get('group_key_field'),supply_days_mapping=mapping.get('supply_days_mapping'),
+        group_continuation=mapping.get('group_continuation'), tool_inputs=mapping.get('tool_inputs'),
+        tool_definitions=tool_definitions)
+
+
+def budget_seconds(count, marker):
+    """Whole waves of the frozen per-object time, plus the fixed control margin."""
+    if marker.get('runtime_limits'):
+        return math.ceil(count / marker['concurrency']) * marker['item_seconds'] + 600
+    return count * 480 + 600
 
 
 def prepare(ctx, inputs):
     from app.services.table_review_service import digest
+    from app.services.patient_record_publish_service import version_fingerprint
     from app.services import workflow_v2_iteration_store as store
     with ctx.conn_factory() as conn:
         material = read_material(conn, inputs, ctx.user_id)
         if not 1 <= len(material['objects']) <= MAX_ITEMS:
-            raise NodeFailure('workflow_iteration_limit_exceeded','表格支持1至60个审核对象')
+            raise NodeFailure('workflow_iteration_limit_exceeded',f'表格支持1至{MAX_ITEMS}个审核对象')
         expected = ctx.runtime_options.get('table_material_hash')
         if expected and expected != digest(material):
             raise NodeFailure('workflow_table_freeze_drift','表格已变化，请重新预览确认')
         marker = {'kind':PROFILE,'inputs':inputs,'material_hash':digest(material),
+                  'version_fingerprint': version_fingerprint(ctx.evidence_version),
                   'started_at': utc_now_iso(),
-                  'item_count':len(material['objects']), 'budget_seconds':len(material['objects'])*480+600,
+                  'item_count':len(material['objects']), 'budget_seconds':budget_seconds(len(material['objects']), {}),
                   'sources':[{'doc_id':d} for d in sorted({d for s in ctx.manifest.get('knowledge_scopes',{}).values() for d in s.get('resolved_doc_ids',[])})]}
         from app.services.runtime_limits import freeze_version, derive_budget, freeze_pool
         original=fetch_one(conn,'SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
@@ -172,11 +213,10 @@ def prepare(ctx, inputs):
         if child_limits:
             item_seconds = sum(b['item_seconds'] for b in child_limits.values())
             concurrency = next(n for n in ctx.user_table_definition['nodes'] if n['id']==ITERATION_ID)['config']['max_concurrency']
-            import math
             marker['runtime_limits'] = child_limits
             marker['item_seconds'] = item_seconds
             marker['concurrency'] = concurrency
-            marker['budget_seconds'] = math.ceil(len(material['objects'])/concurrency)*item_seconds+600
+            marker['budget_seconds'] = budget_seconds(len(material['objects']), marker)
         # Immutable item inputs and the run marker are committed before dispatch.
         prior = store.items(conn,ctx.parent_run_id)
         if prior:
@@ -189,11 +229,13 @@ def prepare(ctx, inputs):
             for index,obj in enumerate(material['objects']):
                 store.insert_table(conn,ctx.parent_run_id,index,obj,profile=PROFILE,iteration_node_id=ITERATION_ID)
         if prior:
-            marker['started_at'] = old_marker.get('started_at')
-            marker['budget_seconds'] = old_marker['budget_seconds']
             for key in ('runtime_limits','item_seconds','concurrency'):
                 if key in old_marker: marker[key] = deepcopy(old_marker[key])
                 else: marker.pop(key, None)
+            # A resume budgets only the unfinished objects from now. Totals stay
+            # bounded by the per-object attempt cap and the janitor's resume cap.
+            marker['budget_items'] = sum(r['status'] != 'success' for r in prior)
+            marker['budget_seconds'] = budget_seconds(marker['budget_items'], marker)
         marker['skills'] = deepcopy(ctx.manifest.get('skills', {}))
         execute(conn,'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
                 (dumps_json({**loads_json(original['inputs_json'],{}),'_table_review':marker}),ctx.parent_run_id))
@@ -222,7 +264,7 @@ def bind_deliveries(ctx, prompt, refs):
         try:
             deliveries.append(bind_guideline_delivery(registry=ctx.registry,run_id=ctx.parent_run_id,
                 item_key=ctx.user_table_item['item_key'],source_ref=entry['source_ref'],
-                delivered_text=entry['excerpt'],allowed_document_ids=allowed,generic=True))
+                delivered_text=entry['excerpt'],allowed_document_ids=allowed))
         except TableReviewProtocolError:
             continue
     ctx.user_table_deliveries=tuple(deliveries)
@@ -299,9 +341,10 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
     agent = trace.get('agent_trace') or {}
     output_object = loads_json(row.get('output_object_json'), None)
     new_items = isinstance(output_object, dict) and output_object.get('schema_version') == 'check_items/v1'
+    runner_items = isinstance(output_object, dict) and output_object.get('schema_version') == 'check_runner/v1'
     # The host-persisted child floor is the finding-level authority. Receipts
     # have already been checked against actual deliveries in that runtime.
-    if isinstance(agent, dict) and ('evidence_floor' in agent or new_items):
+    if isinstance(agent, dict) and ('evidence_floor' in agent or new_items or runner_items):
         if (agent.get('result_submission') and ctx.user_table_child.get('run_id')
                 and ctx.user_table_child['run_id'] != child_run_id):
             raise NodeFailure('workflow_skill_source_invalid', '子运行对象身份无法验证')
@@ -311,7 +354,7 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
                 'output_object': output_object, 'trace': agent},
                 run_id=child_run_id, version_id=str(frozen['skill_version_id']),
                 parent_version=getattr(ctx, 'evidence_version', None),original_input=loads_json(row.get('inputs_json'),None),
-                check_input=new_items)
+                check_input=new_items or runner_items)
             agent = deepcopy(adopted['trace'])
             from app.services.common_result_exit_service import adopted_floor
             agent['evidence_floor']=adopted_floor(adopted)
@@ -325,6 +368,7 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
                    and s.get('source_ref') and s.get('origin_run_id') == child_run_id and s.get('excerpt')}
         ctx.user_table_child.update(status=row['status'],
             **({'check_items_report':deepcopy(adopted['output_object'])} if new_items else {}),
+            **({'check_runner_report':deepcopy(adopted['output_object'])} if runner_items else {}),
             evidence_floor=deepcopy(agent['evidence_floor']),
             evidence_version=loads_json(row.get('skill_version_snapshot_json'), {}) or {},
             source_refs=list(sources.values()), rejected_citations=[], tool_calls=agent.get('tool_calls') or [],
@@ -390,6 +434,15 @@ def _child_basis(text, sources, child_run_id):
 def extract_child_result(obj, text, child, fmt):
     from app.services.table_finding_evidence import record_basis
     validate_result_format(fmt)
+    if child.get('check_runner_report') is not None:
+        from app.services.check_runner.report import project_for_table
+        report = child['check_runner_report']
+        refs = report['binding']['table_ref']
+        if (refs['row_indices'] != obj['row_indices']
+                or any(k in obj and obj[k] != refs[k] for k in ('file_id', 'file_hash', 'sheet'))
+                or report['binding']['run_id'] != child.get('run_id')):
+            raise ValueError('check_runner_table_projection_identity_invalid')
+        return project_for_table(report, {**fmt, 'item_key': obj['item_key']})
     if child.get('check_items_report') is not None:
         return _extract_child_items(obj, child)
     if 'evidence_floor' in child:
@@ -466,7 +519,7 @@ def _extract_child_floor(obj, text, child, fmt):
     if not re.search(re.escape(fmt['conclusion_label']) + r'\s*[:：]', original):
         original = floor.get('original_output') or original
     clean = re.sub(r'\*\*|__|`', '', original)
-    clean = re.sub(r'(?m)^(\s*)【需人工】', r'\1', clean)
+    clean = re.sub(r'(?m)^(\s*(?:\|\s*)?)【需人工】', r'\1', clean)
     values = re.findall(r'^\s*(?:#{1,6}\s*)?' + re.escape(fmt['conclusion_label'])
                        + r'\s*[:：]\s*(.*?)\s*$', clean, re.M)
     mapped = [_map_child_verdict(value, fmt) for value in values]
@@ -566,8 +619,14 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
     def run_row(row, stop):
         if row['status'] == 'success':
             return {'item_index': row['item_index'], 'status': 'success', **loads_json(row['result_json'], {})}
-        if row['attempt'] >= 3:
-            return {'item_index': row['item_index'], 'status': 'failed', 'error_code': 'workflow_table_attempts_exhausted'}
+        if row['attempt'] >= MAX_ITEM_ATTEMPTS:
+            if row['status'] != 'failed':
+                # Persist the end state; otherwise the object reads as queued forever.
+                with ctx.conn_factory() as conn:
+                    row = store.update_table(conn, row, status='failed', error_code='workflow_table_attempts_exhausted',
+                                             safe_reason=ATTEMPTS_EXHAUSTED_REASON)
+            return {'item_index': row['item_index'], 'status': 'failed', 'error_code': 'workflow_table_attempts_exhausted',
+                    'safe_reason': ATTEMPTS_EXHAUSTED_REASON}
         ctx.check_budget()
         item_ctx=copy(ctx)
         # A registry per object prevents cross-object receipt reuse, even within a run.
@@ -594,8 +653,10 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
             if ctx.llm_invoke_factory:
                 item_ctx.llm_invoke=ctx.llm_invoke_factory(item_ctx)
             item_ctx.user_table_calls=[{'tool':'compute_supply_days','row':r['row'],'result':r['calculations']} for r in loads_json(row['frozen_input_json'],{}).get('rows',[]) if r.get('calculations')]
-            if len(row['frozen_input_json'])>60000:
-                raise NodeFailure('workflow_table_input_too_large','对象输入过大，请缩小分组')
+            # Document sections carry page pointers, not rows; only table objects render to review text.
+            if (len(row['frozen_input_json']) > MAX_OBJECT_TEXT_CHARS if item_ctx.document_section_definition is not None
+                    else object_text_too_large(loads_json(row['frozen_input_json'],{}))):
+                raise NodeFailure('workflow_table_input_too_large','对象审核文字过长，请缩小分组')
             _, value, refs, failure=callback(row['item_index'],item_ctx)
             if failure: raise NodeFailure(failure.get('error_code','workflow_table_item_failed'),failure.get('error_message') or '对象审核失败')
             if not isinstance(value,dict) or value.get('item_key')!=row['item_key']: raise NodeFailure('workflow_table_result_invalid')
@@ -603,6 +664,9 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
                    'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
                    'child_run':item_ctx.user_table_child}
             status,error_code,safe_reason='success',None,None
+            if value.get('check_runner_report', {}).get('completion', {}).get('technical_incomplete'):
+                status,error_code,safe_reason='failed','check_runner_incomplete','部分检查未完成，可重跑'
+
             if item_ctx.document_section_definition is not None:
                 from app.services.document_section_organize import section_outcome
                 status,error_code,safe_reason=section_outcome(value.get('table',{}))
@@ -623,6 +687,17 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
                         conn.commit()
                     raise ProviderQuotaExhausted() from exc
             # A persistence failure stops dispatch. Never return an unsaved success.
+            partial_result = None
+            child = item_ctx.user_table_child or {}
+            if child.get('check_runner_report') is not None:
+                try:
+                    result_config = next(n['config'] for n in (definition or ctx.user_table_definition)['nodes']
+                        if n['id'] == iteration_id)['body']['nodes']
+                    fmt = next(n['config']['result_format'] for n in result_config if n['type'] == 'table_review_result')
+                    partial_result = extract_child_result(loads_json(row['frozen_input_json'], {}), '', child, fmt)
+                except (ValueError, KeyError, TypeError, StopIteration):
+                    # An invalid child stays a failure; its report cannot become the saved result.
+                    partial_result = None
             reason = str(exc)[:500] if isinstance(exc, NodeFailure) else f'{type(exc).__name__}: {str(exc)[:400]}'
             logger.warning('table object %s failed: %s', row['item_index'], reason)
             with ctx.conn_factory() as conn:
@@ -632,7 +707,8 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
                 store.update_table(conn,row,status='pending' if unfinished else 'failed',retry=row['status'] != 'running',
                                    cost=child.get('cost') if item_ctx.document_section_definition is not None else None,
                                    safe_reason=reason, error_code=getattr(exc,'code','workflow_table_item_failed'),
-                                   result={'tool_calls':item_ctx.user_table_calls,'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
+                                   result={**({'result':partial_result} if partial_result is not None else {}),
+                                           'tool_calls':item_ctx.user_table_calls,'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
                                            'child_run':deepcopy(item_ctx.user_table_child),'safe_reason':reason})
             # Execution failures belong to this object; persistence exceptions
             # from the UPDATE above still stop the table rather than fake success.
@@ -640,7 +716,9 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
             if isinstance(exc, RunCancelled): raise
             if item_ctx.document_section_definition is not None and getattr(exc,'code',None) in ('workflow_skill_source_invalid','document_section_identity_drift','workflow_skill_unavailable'):
                 raise
-            return {'item_index':row['item_index'],'status':'pending' if unfinished else 'failed','error_code':getattr(exc,'code','workflow_table_item_failed'),'safe_reason':reason}
+            return {'item_index':row['item_index'],'status':'pending' if unfinished else 'failed',
+                    **({'result':partial_result} if partial_result is not None else {}),
+                    'error_code':getattr(exc,'code','workflow_table_item_failed'),'safe_reason':reason}
         finally:
             item_ctx.user_table_stop.set()
     loop = next(n for n in (definition or ctx.user_table_definition)['nodes'] if n['id'] == iteration_id)
@@ -710,33 +788,91 @@ def summary(conn,run_id,*,user_id):
     items=[]; counts=Counter()
     for r in store.items(conn,run_id):
         obj=loads_json(r['frozen_input_json'],{}); saved=loads_json(r['result_json'],{}) or {}
-        result=saved.get('result'); status=result['verdict'] if result else 'technical_failures' if r['status']=='failed' else 'pending'
+        if row['status']=='failed' and r['status'] in ('pending','running'):
+            # A failed run executes nothing further; its unfinished objects must not read as queued or in progress.
+            r={**r,'status':'failed','error_code':r['error_code'] or 'workflow_table_run_interrupted',
+               'safe_reason':r.get('safe_reason') or '批次已中断，本组未审核，可点“重跑未完成对象”继续'}
+        result=saved.get('result'); status='technical_failures' if r['status']=='failed' else result['verdict'] if r['status']=='success' and result else 'pending'
         counts['total']+=1; counts[status]+=1
         items.append(dict(item_index=r['item_index'],item_key=r['item_key'],group_key=obj.get('group_key'),
+                          gaps=obj.get('gaps',[]), cell_refs=obj.get('cell_refs',{}),
                           row_indices=obj['row_indices'],rows=obj.get('rows',[]),status=status,execution_status=r['status'],attempt=r['attempt'],
                           result=result,tool_calls=saved.get('tool_calls',[]),deliveries=saved.get('deliveries',[]),
                           child_run=saved.get('child_run'),error_code=r['error_code'],safe_reason=r.get('safe_reason')))
     projection = dict(kind=PROFILE,run_id=run_id,status=row['status'],counts=dict(counts),items=items,
                 unfinished=any(i['execution_status'] in ('pending','running') for i in items))
+    from app.services.check_runner.contract import declaration
+    from app.services.check_runner.report import table_summary, basis_gap_details
+    declarations = []
+    for child in marker.get('skills', {}).values():
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (child['skill_version_id'],))
+        if version and (declared := declaration(dict(version))) is not None:
+            declarations.append((version, declared))
+    if declarations or any((i.get('result') or {}).get('check_runner_report') for i in items):
+        projection['check_runner_checks'] = [c for _, d in declarations for c in d['checks']]
+        projection['check_runner_summary'] = table_summary(projection)
+        trial = None
+        if declarations:
+            from app.api.v1.skill_test import _project_check_runner_trial_status
+            version = declarations[0][0]
+            owner = fetch_one(conn, 'SELECT owner_user_id,updated_by FROM skills WHERE skill_id=%s', (version['skill_id'],))
+            if owner and (actor := owner.get('owner_user_id') or owner.get('updated_by')):
+                trial = _project_check_runner_trial_status(conn, version['skill_id'], version['skill_version_id'], user_id=actor)
+                # The table reader sees the status, never the author's sample input.
+                trial = {k: trial[k] for k in ('status', 'label')}
+        projection['check_runner_summary']['trial_status'] = trial if trial and trial['status'] else None
+        for item in items:
+            value = (item.get('result') or {}).get('check_runner_report')
+            if value:
+                item['result'] = deepcopy(item['result'])
+                item['result']['check_runner_report']['basis_gap_details'] = basis_gap_details(value)
     from app.services.runtime_limits import table_completion
     projection['completion']=table_completion(projection,marker)
-    return projection
+    from app.services.check_result_completion import table_projection
+    return table_projection(projection)
 
 
-def continue_table(conn, run_id, *, user_id):
+def continue_table(conn, run_id, *, user_id, janitor_claimed=False):
+    """janitor_claimed: the janitor proved the executor gone (free lock, silent
+    heartbeat) and refreshed the heartbeat as its claim; only the lock is rechecked."""
+    return _requeue(conn, run_id, user_id=user_id, janitor_claimed=janitor_claimed)
+
+
+def rerun_failed(conn, run_id, *, user_id):
+    """Re-review only the failed objects of an ended table run, in the same run.
+
+    Each failed object gets a fresh attempt budget; successes keep their saved
+    results and never execute again, so the run ends with one combined report."""
+    return _requeue(conn, run_id, user_id=user_id, failed_only=True)
+
+
+def _requeue(conn, run_id, *, user_id, janitor_claimed=False, failed_only=False):
     from app.services.table_review_service import authorize, read_access
     from app.services import workflow_v2_iteration_store as store, general_task_service as tasks
     tasks._ensure_skill_runs_create_accept()
     row, marker = authorize(conn, run_id, user_id)
     conn.commit()
+    from app.services.batch_check_service import recently_active
     with store.executor_lock(conn, run_id) as free:
         row, marker = authorize(conn, run_id, user_id)
-        if not free or row['status'] in ('queued', 'running'):
+        # The executor holds this session lock for the whole run, so a free lock
+        # plus a silent heartbeat means the process that owned it is gone.
+        live = row['status'] == 'queued' or (row['status'] == 'running' and recently_active(row))
+        if failed_only and (not free or row['status'] in ('queued', 'running')):
+            # Only an ended run may reopen its failures; a stranded one is continued first.
+            raise HTTPException(409, 'TABLE_REVIEW_STILL_RUNNING')
+        if not free or (live and not janitor_claimed):
             return {'run_id': run_id, 'status': row['status'], 'executor_active': True}
         _, error = read_access(conn, run_id, user_id)
         if error: raise HTTPException(403, error)
         rows = store.items(conn, run_id)
-        if not any(r['status'] != 'success' and r['attempt'] < 3 for r in rows):
+        failed = [r for r in rows if r['status'] == 'failed']
+        # An ended run shows its interrupted objects as failed too; they still have
+        # attempts and simply continue, so only an all-success run has nothing to redo.
+        if failed_only and all(r['status'] == 'success' for r in rows):
+            raise HTTPException(409, 'TABLE_REVIEW_NO_FAILED_ITEMS')
+        # A stranded run may have lost only its summary; it is finished again.
+        if not failed_only and row['status'] != 'running' and not any(r['status'] != 'success' and r['attempt'] < MAX_ITEM_ATTEMPTS for r in rows):
             raise HTTPException(409, 'TABLE_REVIEW_NO_RETRYABLE_ITEMS')
         # Do not overlap a timed-out child that has not settled yet.
         for item in rows:
@@ -745,12 +881,23 @@ def continue_table(conn, run_id, *, user_id):
                 current = fetch_one(conn, 'SELECT status FROM general_runs WHERE run_id=%s', (child['run_id'],))
                 if (current and current['status'] in ('queued', 'running')) or (not current and item['status'] == 'running'):
                     raise HTTPException(409, 'TABLE_REVIEW_CHILD_STILL_RUNNING')
+        if failed_only:
+            for item in failed:
+                store.reset_failed_table(conn, item, by_user_id=user_id)
         version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
         payload = {'skill_id': row['skill_id'], 'input_text': row['input_text'],
                    'input_files': loads_json(row['input_files_json'], []),
                    'options': {**loads_json(row['options_json'], {}), '_workflow_inputs': marker['inputs'],
                                '_user_table_resume': True}}
-        execute(conn, "UPDATE general_runs SET status='queued',cancel_requested_at=NULL,ended_at=NULL,error_text=NULL,error_stage=NULL WHERE run_id=%s", (run_id,))
+        options = loads_json(row['options_json'], {}) or {}
+        if not janitor_claimed and options.get('_workflow_runtime_limits'):
+            # A user's rerun of unfinished objects gets a fresh workflow clock, matching the
+            # table marker that prepare() restarts; the frozen first start would leave a
+            # rerun after a long pause with no time at all. Janitor resumes keep the clock.
+            options['_workflow_runtime_limits'] = {**options['_workflow_runtime_limits'], 'started_at': utc_now_iso()}
+            execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), run_id))
+        # started_at restarts the queued age clock (see continue_batch).
+        execute(conn, "UPDATE general_runs SET status='queued',cancel_requested_at=NULL,ended_at=NULL,error_text=NULL,error_stage=NULL,started_at=%s WHERE run_id=%s", (utc_now_iso(), run_id))
         conn.commit()
     try:
         tasks._EXECUTOR.submit(tasks._run_task, run_id, payload, dict(version))
@@ -759,6 +906,17 @@ def continue_table(conn, run_id, *, user_id):
         conn.commit()
         raise
     return {'run_id': run_id, 'status': 'queued', 'executor_active': False}
+
+
+def batch_floor(reports):
+    """Each item was qualified by its own executor; the batch only projects those decisions.
+
+    Without this floor the common exit would quote-match the whole batch again
+    against the parent run, which never received any item's sources.
+    """
+    findings = [deepcopy(f) for r in reports for f in ((r.get('result') or {}).get('findings') or [])]
+    return dict(schema_version='evidence_floor/v1', findings=findings,
+                needs_manual=any(f.get('gap_reasons') for f in findings) or any(r.get('status') != 'success' for r in reports))
 
 
 def _extract_child_items(obj, child):

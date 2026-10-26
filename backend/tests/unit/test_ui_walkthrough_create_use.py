@@ -89,10 +89,10 @@ class InstalledWorkflowTests(unittest.TestCase):
             self.assertFalse(self.batch(s,v)['can_run'])
 
 class WalkthroughFrontendTests(unittest.TestCase):
-    def test_shared_key_and_pinned_input_dom(self):
+    def test_shared_submit_key(self):
         import subprocess
         root = Path(__file__).resolve().parents[3]/'frontend'
-        for name in ('src/lib/chat-submit-key.test.ts', 'src/components/skill-run/PinnedSkillInputPanel.dom.test.tsx'):
+        for name in ('src/lib/chat-submit-key.test.ts',):
             result = subprocess.run([str(root/'node_modules/.bin/tsx'), name], cwd=root, capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
 

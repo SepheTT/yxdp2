@@ -344,7 +344,9 @@ class Runner:
         if kind == 'single':
             self.save('single-checks', check_report(detail.get('output_object') or {}, contract, doc_ids))
         else:
-            summary = self.target.json('/skill-runs/' + run_id + '/table-review/summary'); self.save('batch-summary', summary)
+            summary = self.target.json('/skill-runs/' + run_id + '/table-review/summary')
+            summary['items'] = [self.target.json('/skill-runs/' + run_id + '/table-review/items/' + str(i['item_index'])) for i in summary['items']]
+            self.save('batch-summary', summary)
             if summary['status'] != 'success' or len(summary['items']) != 3 or summary.get('unfinished'):
                 raise ValueError('batch incomplete')
             for obj in summary['items']:

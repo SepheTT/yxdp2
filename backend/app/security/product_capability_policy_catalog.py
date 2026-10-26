@@ -20,5 +20,4 @@ BACKEND_POLICY_REFERENCE_CATALOG: dict[str, dict[str, str]] = {
     "member_owner_clinical_acl": {"minimum_role": "member", "evidence": "backend/app/api/v1/rule_assets.py"},
     "admin_resource_acl": {"minimum_role": "admin", "evidence": "backend/app/api/deps.py::require_role(admin)"},
     "admin_or_skill_editor_acl": {"minimum_role": "member", "evidence": "backend/app/api/v1/skills.py"},
-    "admin_ui_member_read_api": {"minimum_role": "member", "evidence": "backend/app/api/v1/skill_platform.py"},
 }

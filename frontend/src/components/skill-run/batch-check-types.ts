@@ -3,10 +3,12 @@ import type { OriginalSource } from "./ReportSources";
 export type BatchResource = { encounter_id: string; version_id: string };
 export type BatchIssue = {
   issue_id: string; problem: string; trigger: string; reasoning: string; recommendation: string;
+  evidence_floor_verdict?: string; evidence_floor_reasons?: string[];
   original_sources?: OriginalSource[];
   record_evidence_status: string; basis_status: string; clinical_review_status: string;
 };
 export type BatchItem = BatchResource & {
+  result_completion?: import("@/lib/check-result-completion").CheckCompletionValue;
   item_index: number; child_run_id: string | null; record_label: string | null;
   execution_status: string; status: 'success' | 'not_applicable' | 'partial' | 'not_completed' | 'failed' | 'not_run';
   report_url: string | null; issue_count: number | null; blocked_issue_count: number | null;
@@ -22,6 +24,8 @@ export type BatchItem = BatchResource & {
 export type BatchSummary = {
   owner_user_id?: string;
   kind: 'encounter_batch_summary_v1'; run_id: string; status: string; unfinished: boolean;
+  can_continue?: boolean;
+  completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts;
   wrapper_version_id: string; counts: Record<string, number>; items: BatchItem[];
 };
 export const batchStatusLabel = { success: '成功', not_applicable: '无相关用药/不适用（检查已完成）', partial: '部分完成', not_completed: '未完成检查', failed: '失败', not_run: '未运行' };

@@ -4,8 +4,9 @@ from __future__ import annotations
 from typing import Annotated, Literal, Union
 from uuid import UUID
 
-from pydantic import BaseModel, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, model_serializer, model_validator
 from app.schemas.workflow_cards import WorkflowCards, Key
+from app.schemas.author_shape import AuthorShape, ShapeConfirmation
 
 FormAssetRole = Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme']
 FormState = Literal['editing', 'generated', 'applied', 'published', 'archived']
@@ -72,11 +73,50 @@ class CommonFormInput(BaseModel):
         return self
 
 
+class FormExternalOperation(BaseModel):
+    model_config = {'extra': 'forbid'}
+    connection_id: FileId
+    operation_id: FileId
+
+
 class AuthoringFormInput(CommonFormInput):
     mode: Literal['ability'] = 'ability'
-    processing: Literal['material', 'table', 'encounter'] = 'material'
+    processing: Literal['material', 'table', 'encounter', 'document'] = 'material'
     record_variant: Literal['general_record_check', 'medication_review'] = 'general_record_check'
     asset_operations: list[FormAssetOperation] = Field(default_factory=list, max_length=256)
+    operation: FormExternalOperation | None = None
+    # The whole prose of a version the form did not build, edited as one text.
+    # Absent (not empty) on ordinary forms, so their saved JSON and hashes stay unchanged.
+    body: RawText | None = None
+    show_normal_items: bool = Field(default=False, strict=True)
+    # The result shape and the author's confirmation of it; absent on older forms.
+    author_shape: AuthorShape | None = None
+    author_shape_confirmation: ShapeConfirmation | None = None
+
+    @model_validator(mode='after')
+    def validate_body(self):
+        if self.body is not None:
+            if '\x00' in self.body:
+                raise ValueError('form_text_invalid_character')
+            try:
+                self.body.encode('utf-8')
+            except UnicodeEncodeError as exc:
+                raise ValueError('form_text_invalid_utf8') from exc
+        return self
+
+    @model_serializer(mode='wrap')
+    def omit_absent_body(self, handler):
+        data = handler(self)
+        if self.body is None:
+            data.pop('body', None)
+        if self.operation is None:
+            data.pop('operation', None)
+        if not self.show_normal_items:
+            data.pop('show_normal_items', None)
+        for key in ('author_shape', 'author_shape_confirmation'):
+            if getattr(self, key) is None:
+                data.pop(key, None)
+        return data
 
 
 class WorkflowFormInput(CommonFormInput):
@@ -120,11 +160,22 @@ class ReopenAuthoringFormRequest(BaseModel):
     version_id: FileId
 
 
+class CheckScopeOverride(BaseModel):
+    model_config = {'extra': 'forbid'}
+    scope_text: str = Field(min_length=1)
+    scope_mode: Literal['each', 'group']
+    requires: str | None = None
+    tools: list[str] = Field(default_factory=list)
+
+
 class PrepareAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)
     retry_checks: bool = False
+    scope_overrides: dict[str, CheckScopeOverride] | None = None
     no_concern_reference_check_ids: list[str] | None = Field(default=None, max_length=100)
+    # An empty selection removes the optional requirement for that check.
+    no_concern_requires_tools: dict[str, list[Literal['check_drug_interactions', 'read_drug_label']]] | None = None
 
 
 class GenerateAuthoringFormRequest(BaseModel):
@@ -169,3 +220,28 @@ class AnalyzeAuthoringFormTargetRequest(BaseModel):
     target_id: str = Field(strict=True, min_length=1, max_length=128,
         pattern=r'^(purpose|input|checks|steps|output|basis|notes|step:[A-Za-z][A-Za-z0-9_]{0,63})$')
     attempt_id: str = Field(strict=True, min_length=1, max_length=128)
+
+
+class DraftFormFromTextRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    # Hard transport cap only; the service returns a readable code above the per-section size.
+    text: str = Field(strict=True, max_length=1048576)
+
+
+class FormDescribeSections(BaseModel):
+    """Verbatim spans copied from the author's text; the host locates and joins them."""
+    purpose: list[str] = Field(default_factory=list)
+    input: list[str] = Field(default_factory=list)
+    checks: list[str] = Field(default_factory=list)
+    steps: list[str] = Field(default_factory=list)
+    output: list[str] = Field(default_factory=list)
+    basis: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class FormDescribeOutput(BaseModel):
+    """Model suggestion only; section text, coverage and the name limit are host-owned."""
+    processing: Literal['material', 'table', 'encounter', 'document']
+    multi_step: bool
+    name: str
+    sections: FormDescribeSections = Field(default_factory=FormDescribeSections)

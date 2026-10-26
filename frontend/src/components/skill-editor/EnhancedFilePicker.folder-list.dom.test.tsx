@@ -106,6 +106,15 @@ async function main() {
   assert.match(view.getByTestId('picker-file-list').parentElement!.className,/min-h-0/);
   assert.ok(queries.every(q=>q.reference_documents_only===true));
   assert.ok(folderQueries.every(q=>q.reference_documents_only===true));
+  assert.ok(queries.every(q=>!q.authoring_bindable_only) && folderQueries.every(q=>!q.authoring_bindable_only));
+  cleanup();
+  // Authoring basis pickers list only what resource binding accepts, counts included.
+  queries.length=0; folderQueries.length=0;
+  const bindable=render(<Picker open referenceDocumentsOnly authoringBindableOnly maxFiles={100} onClose={()=>{}} onConfirm={()=>{}} />);
+  await waitFor(()=>assert.ok(queries.length && folderQueries.length));
+  assert.ok(queries.every(q=>q.authoring_bindable_only===true && q.reference_documents_only===true));
+  assert.ok(folderQueries.every(q=>q.authoring_bindable_only===true));
+  assert.ok(bindable.getByText(/他人的私有文件不能绑定，不会出现在这里/));
   cleanup();
   queries.length=0; folderQueries.length=0;
   const workflow=render(<Picker open maxFiles={100} onClose={()=>{}} onConfirm={()=>{}} />);

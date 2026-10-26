@@ -1,0 +1,333 @@
+[
+  {
+    "run_id": "94dbe293-71de-4d29-8f47-e2009fbbf19c",
+    "template": null,
+    "record_reading_contract": null,
+    "input_types": [],
+    "blocks": []
+  },
+  {
+    "run_id": "d029f1e3-40ef-49aa-9406-23f0985b1b6d",
+    "template": {
+      "id": "check_one_record",
+      "version": 1,
+      "variant": "medication_review"
+    },
+    "record_reading_contract": null,
+    "input_types": [
+      {
+        "name": null,
+        "type": "encounter",
+        "required": true
+      },
+      {
+        "name": null,
+        "type": "text",
+        "required": false
+      }
+    ],
+    "blocks": [
+      {
+        "key": "procedures",
+        "block": "record.procedures",
+        "version": 1
+      },
+      {
+        "key": "medications",
+        "block": "record.medications",
+        "version": 1
+      },
+      {
+        "key": "basics",
+        "block": "record.basics",
+        "version": 1
+      },
+      {
+        "key": "diagnoses",
+        "block": "record.diagnoses",
+        "version": 1
+      },
+      {
+        "key": "math",
+        "block": "compute.medication_math",
+        "version": 1
+      },
+      {
+        "key": "guidelines",
+        "block": "knowledge.topic_search",
+        "version": 1
+      },
+      {
+        "key": "surgery_pages",
+        "block": "record.original_pages",
+        "version": 1
+      }
+    ]
+  },
+  {
+    "run_id": "8bdf8e90-6360-45be-8539-8b82e1fddf2b",
+    "template": {
+      "id": "check_one_record",
+      "version": 1,
+      "variant": "medication_review"
+    },
+    "record_reading_contract": null,
+    "input_types": [
+      {
+        "name": null,
+        "type": "encounter",
+        "required": true
+      },
+      {
+        "name": null,
+        "type": "text",
+        "required": false
+      }
+    ],
+    "blocks": [
+      {
+        "key": "procedures",
+        "block": "record.procedures",
+        "version": 1
+      },
+      {
+        "key": "medications",
+        "block": "record.medications",
+        "version": 1
+      },
+      {
+        "key": "basics",
+        "block": "record.basics",
+        "version": 1
+      },
+      {
+        "key": "diagnoses",
+        "block": "record.diagnoses",
+        "version": 1
+      },
+      {
+        "key": "math",
+        "block": "compute.medication_math",
+        "version": 1
+      },
+      {
+        "key": "guidelines",
+        "block": "knowledge.topic_search",
+        "version": 1
+      },
+      {
+        "key": "surgery_pages",
+        "block": "record.original_pages",
+        "version": 1
+      }
+    ]
+  },
+  {
+    "run_id": "e533246b-8006-4ae2-83f7-1bdd560f9769",
+    "template": {
+      "id": "check_one_record",
+      "version": 1,
+      "variant": "general_record_check"
+    },
+    "record_reading_contract": "skill_loop_v1",
+    "input_types": [
+      {
+        "name": null,
+        "type": "encounter",
+        "required": true
+      },
+      {
+        "name": null,
+        "type": "text",
+        "required": false
+      }
+    ],
+    "blocks": [
+      {
+        "key": "basics",
+        "block": "record.basics",
+        "version": 1
+      },
+      {
+        "key": "diagnoses",
+        "block": "record.diagnoses",
+        "version": 1
+      }
+    ]
+  },
+  {
+    "run_id": "67498e65-3355-47bd-8710-d94a205f55aa",
+    "template": {
+      "id": "check_one_record",
+      "version": 1,
+      "variant": "general_record_check"
+    },
+    "record_reading_contract": "skill_loop_v1",
+    "input_types": [
+      {
+        "name": null,
+        "type": "encounter",
+        "required": true
+      },
+      {
+        "name": null,
+        "type": "text",
+        "required": false
+      }
+    ],
+    "blocks": [
+      {
+        "key": "admission",
+        "block": "record.original_pages",
+        "version": 1
+      }
+    ]
+  },
+  {
+    "run_id": "94e70011-a422-4a7e-9fa9-1a634745c71c",
+    "template": {
+      "id": "check_one_record",
+      "version": 1,
+      "variant": "general_record_check"
+    },
+    "record_reading_contract": "skill_loop_v1",
+    "input_types": [
+      {
+        "name": null,
+        "type": "encounter",
+        "required": true
+      },
+      {
+        "name": null,
+        "type": "text",
+        "required": false
+      }
+    ],
+    "blocks": [
+      {
+        "key": "admission",
+        "block": "record.original_pages",
+        "version": 1
+      }
+    ]
+  },
+  {
+    "run_id": "de8da807-7fa1-4897-88e2-e4075dcc57ab",
+    "template": {
+      "id": "check_one_record",
+      "version": 1,
+      "variant": "general_record_check"
+    },
+    "record_reading_contract": "skill_loop_v1",
+    "input_types": [
+      {
+        "name": null,
+        "type": "encounter",
+        "required": true
+      },
+      {
+        "name": null,
+        "type": "text",
+        "required": false
+      }
+    ],
+    "blocks": [
+      {
+        "key": "admission",
+        "block": "record.original_pages",
+        "version": 1
+      }
+    ]
+  },
+  {
+    "run_id": "06d62e32-63e0-4228-a358-5b96c3975bfa",
+    "template": {
+      "id": "check_one_record",
+      "version": 1,
+      "variant": "medication_review"
+    },
+    "record_reading_contract": null,
+    "input_types": [
+      {
+        "name": null,
+        "type": "encounter",
+        "required": true
+      },
+      {
+        "name": null,
+        "type": "text",
+        "required": false
+      }
+    ],
+    "blocks": [
+      {
+        "key": "procedures",
+        "block": "record.procedures",
+        "version": 1
+      },
+      {
+        "key": "medications",
+        "block": "record.medications",
+        "version": 1
+      },
+      {
+        "key": "basics",
+        "block": "record.basics",
+        "version": 1
+      },
+      {
+        "key": "diagnoses",
+        "block": "record.diagnoses",
+        "version": 1
+      },
+      {
+        "key": "math",
+        "block": "compute.medication_math",
+        "version": 1
+      },
+      {
+        "key": "guidelines",
+        "block": "knowledge.topic_search",
+        "version": 1
+      },
+      {
+        "key": "surgery_pages",
+        "block": "record.original_pages",
+        "version": 1
+      }
+    ]
+  },
+  {
+    "run_id": "0bec5500-62d3-4d22-8143-0794cc220fea",
+    "template": {
+      "id": "check_one_record",
+      "version": 1,
+      "variant": "general_record_check"
+    },
+    "record_reading_contract": "skill_loop_v1",
+    "input_types": [
+      {
+        "name": null,
+        "type": "encounter",
+        "required": true
+      },
+      {
+        "name": null,
+        "type": "text",
+        "required": false
+      }
+    ],
+    "blocks": [
+      {
+        "key": "basics",
+        "block": "record.basics",
+        "version": 1
+      },
+      {
+        "key": "diagnoses",
+        "block": "record.diagnoses",
+        "version": 1
+      }
+    ]
+  }
+]

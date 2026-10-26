@@ -173,6 +173,18 @@ test("legacy completion preflight does not expose the v4-only publication verdic
     ]);
     assert.equal(String(projectedContext.systemPrompt).includes("choose publication_only"), false);
 });
+test("file calculation review keeps Host execution receipts and does not require a knowledge hit", () => {
+    const payload = completionPreflightPayload();
+    const message = payload.context.messages.find((item) => String(item.content).includes("HOST_COMPLETION_PREFLIGHT_V1"));
+    const context = JSON.parse(message.content.split("\n").slice(1).join("\n"));
+    context.sandbox_execution_results = [{ receipt_id: "execution", input_files: [{ file_id: "file", path: "/input/data.csv" }], stdout: "count=2,total=30" }];
+    message.content = "[HOST_COMPLETION_PREFLIGHT_V1]\n" + JSON.stringify(context);
+    const projected = isolateComposableCompletionPreflightRequest(payload);
+    const review = JSON.parse(projected.context.messages[0].content);
+    assert.deepEqual(review.sandbox_execution_results, context.sandbox_execution_results);
+    assert.match(projected.context.systemPrompt, /knowledge search miss does not invalidate a supported file calculation/);
+    assert.match(projected.context.systemPrompt, /exit code alone proves no claim/);
+});
 test("v24 completion review requires whole-request coverage without changing call options", () => {
     const payload = completionPreflightPayload();
     const context = payload.context;

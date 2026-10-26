@@ -1,0 +1,119 @@
+{
+  "from_revision": "9a4858d8fd594e459258886a5be5cd6e97fe03c6",
+  "to_revision": "383e1e6bef14746603fd09b8b2531d0165f8d210",
+  "changed_dependencies": [
+    "patient_record_result_contract.py"
+  ],
+  "dependency_count": 29,
+  "verified_sources": {
+    "backend/app/services/deep_agent_tool_runtime_service.py": {
+      "sha256": "50d0403a48fd9b0db22a62396715615884dfe0e212ed44c825e664331890faab",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/material_blocks/skill_input.py": {
+      "sha256": "2b3f246b67bd4544f4b6d31a2ade8568738619d40e99d6975982fb045843cd10",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/tool_loop_budget.py": {
+      "sha256": "e9046a22fb4eb55eba7655631fa9470620ae1591a5d9225ee3531bab989dc154",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/runtime_limits.py": {
+      "sha256": "7d0d10cf395192f7f0e33aa46b9eb24bcec50d89bd60537facce55415bd71a4e",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/tool_runtime/bound_document_input.py": {
+      "sha256": "0655f640d859e1e7a82ca8856aa90b4dbfd87e88781b1f873f498795ffc645b7",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/encounter_skill_run_launch.py": {
+      "sha256": "c4c4c2a964d3d49bb07ad85ecaa6ea64594c56a73df053bb1d9c2e33b63d09a4",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/patient_record_skill_input.py": {
+      "sha256": "49758c724e51b8a4f45a8f17e152aadc5b7e71cd77c6e7f420e9956f3f450e09",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/patient_record_access.py": {
+      "sha256": "84b730e6abe63e7f74527b4f4161a38c35d146a9089449df479079c4b6eb18cc",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/general_task_service.py": {
+      "sha256": "65b8053837f4e01fc66b3ab68eb98721dfb1e71527c7ab0e3bf9b5a11b61309f",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/skill_runtime_policy.py": {
+      "sha256": "2fb751e1d6977df5b2a3a35c5c7f825928821bc956fe2e9d78923a74e0bd7cab",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/batch_check_service.py": {
+      "sha256": "b4f84dd80368d4f8a445a934ad1cb836d777d244356dd00c24a80ac085b9afe8",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/workflow_v2_encounter_input.py": {
+      "sha256": "016c12a29f2deb0f55c3d3dbcc65f8c60456f56c74d29801e93f18d9b961570f",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/patient_record_publish_service.py": {
+      "sha256": "24a2e27895c05e0bcb8969f1316f1932f725ed84c8ca8ed9c404b9b7c522f967",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/patient_record_slim_tools.py": {
+      "sha256": "5a44aea1ee7c864ab620ac2d8b21b7011f60907b39ef541bfe41182c92cf9e5a",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/api/v1/skill_runs.py": {
+      "sha256": "e0a6599de92a590e82f0e135e3a3684e3a9cd81307fdf43adc428a0a31f16ed4",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/tests/unit/test_record_findings_self_stop.py": {
+      "sha256": "967412489c69da1ed5e2c6bffc6c9d6ed6eca05ee323eaed99538abc886c8389",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": true
+    },
+    "backend/app/services/patient_record_result_contract.py": {
+      "sha256": "93ed2f43ae3317f44271b3dc758512ff563a1f84361dd7c105fd159c50d30aef",
+      "matches_head": true,
+      "matches_active": true,
+      "unchanged_since_morning": false
+    }
+  },
+  "production_diff": [
+    "backend/app/services/patient_record_result_contract.py",
+    "backend/app/services/runtime_capability_acceptance.json",
+    "backend/tests/unit/test_patient_record_result_contract.py"
+  ],
+  "prior_evidence": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25.evidence",
+  "decision": "报告形状接受条件发生变化，真实报告和精确绑定重跑；未变的入参/权限拒绝、取消、容量拒绝、原文非法页、第7次读取前守卫仅复用相应局部证据，不复用旧报告完成度。"
+}

@@ -28,7 +28,7 @@ class PatientRecordM1PGTests(fixture.PatientRecordApiTests):
         from fastapi import HTTPException
         from app.services import patient_record_run_context as contexts, patient_record_qa_evidence as evidence
         from app.services.tool_runtime.patient_record_tool_catalog import execute_general_tool
-        eid,version=self.readable()
+        eid,version=self.readable(for_run=True)
         for uid,role,allowed in [(self.owner,'member',True),(self.other,'member',False),(self.other,'admin',True)]:
             run_id=self.host_run(uid,role)
             with self.connection() as conn:
@@ -57,7 +57,7 @@ class PatientRecordM1PGTests(fixture.PatientRecordApiTests):
         from app.services.tool_runtime import patient_record_tool_catalog as catalog
         from app.services.tool_runtime.run_tool_context import RunToolContext
         from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
-        eid,version=self.readable();run_id=self.host_run(self.other,'admin')
+        eid,version=self.readable(for_run=True);run_id=self.host_run(self.other,'admin')
         with self.connection() as conn:context=contexts.bind_run(conn,run_id,eid,version)
         run_ctx=RunToolContext(run_id=run_id,user_id=self.other,is_admin=True,encounter_context=context)
         meta={'runtime_adapter':'deep_agent','execution_protocol':'tool_runtime_v1',
@@ -77,7 +77,7 @@ class PatientRecordM1PGTests(fixture.PatientRecordApiTests):
         from sqlalchemy import event, text
         from app.core import database_pg as db
         import psycopg
-        eid,version=self.readable();client=self.chat_client();session=self.new_session(client)
+        eid,version=self.readable(for_run=True);client=self.chat_client();session=self.new_session(client)
         base=f'/api/v1/chat/sessions/{session}'
         self.assertEqual(client.put(base+'/patient-record',json={'encounter_id':eid,'version_id':version}).status_code,200)
         self.assertEqual(client.post(base+'/messages',json={'content':'概况','client_message_id':'fixture',
@@ -134,7 +134,7 @@ class PatientRecordM1PGTests(fixture.PatientRecordApiTests):
         app.dependency_overrides[get_current_user]=lambda:CurrentUser(user or self.owner,role,'test','test',profile)
         return TestClient(app,raise_server_exceptions=False)
 
-    def readable(self):
+    def readable(self, *, for_run=False):
         from pathlib import Path
         import tempfile
         from app.services import patient_record_processing as parsing
@@ -149,6 +149,25 @@ class PatientRecordM1PGTests(fixture.PatientRecordApiTests):
             conn.execute("UPDATE document_parse_pages SET status='success',artifact_path=%s,artifact_sha256=%s WHERE parse_run_id=%s AND page_no=1",
                          (str(artifact),parsing.file_hash(artifact),run))
             conn.execute("UPDATE document_parse_runs SET parse_status='success' WHERE parse_run_id=%s",(run,))
+            if for_run:
+                from app.services import patient_record_structure_storage as structures
+                from app.services import patient_record_structure as structure, patient_record_facts as facts
+                sid, gid = uuid.uuid4().hex, uuid.uuid4().hex
+                _, digest, _ = structures.manifest(conn, run)
+                payload = dict(version_id=version, parse_run_id=run, input_hash=digest,
+                               units=[], roles={}, failed_pages=[], raw_units=0)
+                structure_path, sha = parsing._artifact(artifact.parent, payload)
+                state = dict(jobs=[], cursor=0, ruleset=structure.RULESET, nodes=[])
+                result = dict(items=[])
+                conn.execute("""INSERT INTO patient_record_structures
+                    (structure_id,version_id,parse_run_id,input_hash,status,state_json,result_json,artifact_path,artifact_sha256,created_at,updated_at)
+                    VALUES(%s,%s,%s,%s,'complete',%s,%s,%s,%s,'fixture','fixture')""",
+                    (sid,version,run,digest,json.dumps(state),json.dumps(result),structure_path,sha))
+                conn.execute("""INSERT INTO encounter_fact_generations
+                    (generation_id,version_id,parse_run_id,structure_id,input_hash,ruleset,model_name,status,snapshot_json,created_at,updated_at)
+                    VALUES(%s,%s,%s,%s,%s,%s,'offline-fixture','published','{}','fixture','fixture')""",
+                    (gid,version,run,sid,digest,facts.RULESET))
+                conn.execute('UPDATE encounter_versions SET current_fact_generation_id=%s WHERE version_id=%s',(gid,version))
         return eid,version
 
     def new_session(self,client):

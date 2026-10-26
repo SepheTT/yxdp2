@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
+import { normalizeStudioReturnHref, workflowSavedVersionHref } from "@/lib/skill-studio-navigation";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle2, CircleDashed, Loader2, MessageSquare, Play, XCircle } from "lucide-react";
@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import {
   ApiRequestError,
   autosaveWorkflowV2Draft,
+  createSkillVersion,
   getExternalOperationCatalog,
   getSkillDetail,
   getWorkflowV2Draft,
@@ -88,6 +89,11 @@ const AUTOSAVE_DELAY_MS = 900;
  * single draft, 用对话修改 is an operation on that draft, and 草稿 / 配置检查 /
  * 测试 / 发布 are states of it. Nothing here is a second editor product.
  */
+function draftStamp(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
+}
+
 export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
   const toast = useToast();
   const router = useRouter();
@@ -107,6 +113,10 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
   const [loading, setLoading] = useState(Boolean(skillId));
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [creatingDraft, setCreatingDraft] = useState(false);
+  const [existingDraft, setExistingDraft] = useState<SkillVersion | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const creatingDraftRef = useRef(false);
 
   const [screen, setScreen] = useState<Screen>(searchParams.get('screen') === 'test' ? 'test' : 'edit');
   const [view, setView] = useState<ViewMode>("business");
@@ -147,6 +157,73 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
   const canManage = Boolean(user && skill && user.role !== "viewer" && (user.role === "admin" || (skill.owner_user_id || skill.updated_by) === user.user_id));
   const viewOnly = searchParams.get("view") === "readonly" || !canManage;
   const readOnly = viewOnly || !catalog || !version || fixedView || Boolean(version.is_published) || pendingSuggestion;
+
+  useEffect(() => {
+    setExistingDraft(null);
+    setDraftError(null);
+  }, [versionId]);
+
+  async function createDraftFromPublished() {
+    if (!skillId || !version?.is_published || viewOnly || creatingDraftRef.current) return;
+    creatingDraftRef.current = true;
+    setCreatingDraft(true);
+    setDraftError(null);
+    setExistingDraft(null);
+    const identity = activeVersionRef.current;
+    try {
+      // Recheck at click time: another editor may have created a draft since load.
+      const latestVersions = await listSkillVersions(skillId);
+      if (activeVersionRef.current !== identity) return;
+      const draft = latestVersions
+        .filter((item) => !item.is_published && Date.parse(item.created_at) > Date.parse(version.created_at))
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+      if (draft) {
+        setExistingDraft(draft);
+        return;
+      }
+      // Copy the stored content, not the canvas's normalized/serialized projection.
+      // The existing create-version endpoint owns validation and lifecycle state.
+      const result = await createSkillVersion(skillId, {
+        // Readable in the version picker in local time, e.g. 草稿-20261016-1135.
+        version_label: `草稿-${draftStamp(new Date())}`,
+        clinical_intent: version.clinical_intent ?? undefined,
+        logic_notes: version.logic_notes ?? undefined,
+        contraindication_notes: version.contraindication_notes ?? undefined,
+        input_schema: version.input_schema,
+        output_schema: version.output_schema,
+        section_schema: version.section_schema,
+        facts_contract: version.facts_contract,
+        report_template: version.report_template,
+        authoring_meta: version.authoring_meta,
+        rule_templates: version.rule_templates,
+        risk_mapping_rules: version.risk_mapping_rules,
+        runtime_mode: version.runtime_mode ?? "workflow",
+        runtime_adapter: version.runtime_adapter ?? "workflow",
+        execution_protocol: version.execution_protocol ?? undefined,
+        workflow_definition: version.compiled_dsl,
+        skill_config: version.skill_config ?? undefined,
+        package_id: version.package_id,
+        runtime_bundle: version.runtime_bundle,
+        authoring_bundle: version.authoring_bundle,
+        entry_shell_policy: version.entry_shell_policy,
+        launch_contract: version.launch_contract,
+        output_object_types: version.output_object_types,
+      });
+      if (activeVersionRef.current === identity) router.push(workflowSavedVersionHref(skillId, result.version_id));
+    } catch (caught) {
+      if (activeVersionRef.current !== identity) return;
+      setDraftError(caught instanceof ApiRequestError && (caught.status === 401 || caught.status === 403)
+        ? "你现在没有新建草稿的权限，请联系能力的创建者或管理员。"
+        : caught instanceof ApiRequestError && caught.status >= 500
+          ? "服务暂时没有处理成功，请稍后重试。"
+          : caught instanceof ApiRequestError
+            ? "新建草稿没有成功，请刷新页面后重试；仍不成功请联系管理员。"
+            : "网络连接出了问题，请检查连接后重试。");
+    } finally {
+      creatingDraftRef.current = false;
+      setCreatingDraft(false);
+    }
+  }
 
   // -- load ------------------------------------------------------------------
   useEffect(() => {
@@ -200,7 +277,7 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
 
   useEffect(() => {
     if (!skillId) {
-      router.replace("/skill-studio/ai-create?kind=workflow");
+      router.replace("/skill-studio/create?mode=workflow");
       return;
     }
     void reload(requestedVersionId ?? undefined);
@@ -795,8 +872,19 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
           </div>
         ) : null}
         {version.is_published ? (
-          <div className="rounded-lg border border-border-faint bg-secondary/40 px-4 py-2.5 text-sm text-muted-foreground">
-            这是已发布版本，不能直接修改。继续编辑请用「用对话修改」，它会创建一个新的未发布草稿。
+          <div className="space-y-2 rounded-lg border border-border-faint bg-secondary/40 px-4 py-2.5 text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="flex-1">这是已发布版本，不能直接修改。{viewOnly ? "" : "新建草稿后可直接改设置，测试通过再发布。"}</span>
+              {/* Only offered once permissions are known; a viewer has nothing to click. */}
+              {!viewOnly ? <Button size="sm" variant="outline" disabled={creatingDraft} onClick={() => void createDraftFromPublished()}>
+                {creatingDraft ? "正在新建草稿…" : "新建草稿修改"}
+              </Button> : null}
+            </div>
+            {existingDraft ? <div role="status" className="flex flex-wrap items-center gap-3">
+              <span>已有未发布的草稿</span>
+              <Button size="sm" variant="outline" onClick={() => router.push(workflowSavedVersionHref(skillId, existingDraft.skill_version_id))}>打开草稿</Button>
+            </div> : null}
+            {draftError ? <p role="alert" className="text-destructive">{draftError}</p> : null}
           </div>
         ) : null}
         {issues.length ? (

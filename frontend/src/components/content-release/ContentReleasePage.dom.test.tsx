@@ -24,7 +24,7 @@ const batch=()=>({family:'general_workflow_v2',asset_type:'workflow',asset_key:'
     ...(phase==='installed'||phase==='single-validated'?{}:{skill_id:'batch',skill_version_id:'target-batch'})},proof_refs:{}});
 function deployment(){const s=single();if(phase==='single-validated')s.status='validated';return {deployment_id:'dep',release_id:'release',status:phase==='activated'?'activated':phase==='ready'?'ready_to_activate':phase==='publish-failed'||phase==='batch-failed'?'validation_failed':'validation_required',ui_step:phase==='activated'?5:4,
   allowed_actions:restoreAllowed?['restore_handoff']:phase==='activated'?['download_receipt']:phase==='ready'?['activate']:['validate',...(phase==='installed'||phase==='single-validated'||phase==='publish-failed'?['prepare_batch']:[])],
-  items:[s,batch(),{family:'uploaded_knowledge',asset_type:'knowledge',asset_key:'kb:doc',status:'validated',target_refs:{kb_doc_id:'target-doc'},proof_refs:{}}],blockers:[],target_environment_key:'test',
+   items:[s,batch(),{family:'uploaded_knowledge',asset_type:'knowledge',asset_key:'kb:doc',status:'validated',target_refs:{kb_doc_id:'target-doc'},proof_refs:{}}],blockers:[],removals:[],target_environment_key:'test',
   error_code:phase==='publish-failed'?'publish_failed':phase==='batch-failed'?'batch_prepare_failed':null,error_detail:phase==='publish-failed'?'正式发布被拒绝':null};}
 mock('@/lib/api',{
   ApiRequestError:class extends Error {},
@@ -65,7 +65,7 @@ test('actual page upload, check, install, single, formal batch preparation, mapp
   await waitFor(()=>assert.ok(v.getByRole('button',{name:'发布单对象并准备批量'})));fireEvent.click(v.getByRole('button',{name:'发布单对象并准备批量'}));
   await waitFor(()=>assert.ok(v.getByLabelText('上传审核表')));assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,true);
   fireEvent.change(v.getByLabelText('上传审核表'),{target:{files:[new File(['编号\n1\n2\n3'],'table.csv')]}});await waitFor(()=>assert.ok(v.getByRole('button',{name:'预览审核对象'})));
-  fireEvent.click(v.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:'确认测试输入'})));fireEvent.click(v.getByRole('checkbox'));fireEvent.click(v.getByRole('button',{name:'确认测试输入'}));
+  fireEvent.click(v.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:'确认测试输入'})));fireEvent.click(v.getByRole('checkbox',{name:'我已核对列对应、分组键和完整审核对象'}));fireEvent.click(v.getByRole('button',{name:'确认测试输入'}));
   await waitFor(()=>assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,false));fireEvent.click(v.getByRole('button',{name:'开始批量验证'}));
   await waitFor(()=>assert.ok(v.getByRole('button',{name:'正式启用'})));const batchCall=calls.find(c=>c.s==='batch');assert.equal(batchCall.v,'target-batch');assert.equal(batchCall.inputs.file,'file');assert.deepEqual(batchCall.opts.inputFiles,['file']);
   fireEvent.click(v.getByRole('button',{name:'正式启用'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:'下载部署回执'})));fireEvent.click(v.getByRole('button',{name:'下载部署回执'}));assert.ok(calls.some(c=>typeof c==='string'&&c.endsWith('/receipt')));
@@ -83,7 +83,7 @@ test('publish failure keeps the prepare action and never reports completion or e
 test('editing batch mapping invalidates prepared inputs and prevents an empty file test',async()=>{
   phase='prepared';const v=render(<ContentGeneralValidation deploymentId="dep" item={batch()} disabled={false} onChange={()=>{}}/>);
   assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,true);fireEvent.change(v.getByLabelText('上传审核表'),{target:{files:[new File(['编号\n1'],'table.csv')]}});
-  await waitFor(()=>assert.ok(v.getByRole('button',{name:'预览审核对象'})));fireEvent.click(v.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:'确认测试输入'})));fireEvent.click(v.getByRole('checkbox'));fireEvent.click(v.getByRole('button',{name:'确认测试输入'}));
+  await waitFor(()=>assert.ok(v.getByRole('button',{name:'预览审核对象'})));fireEvent.click(v.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:'确认测试输入'})));fireEvent.click(v.getByRole('checkbox',{name:'我已核对列对应、分组键和完整审核对象'}));fireEvent.click(v.getByRole('button',{name:'确认测试输入'}));
   await waitFor(()=>assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,false));fireEvent.change(v.getByLabelText('数据起始行'),{target:{value:'3'}});assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,true);
 });
 

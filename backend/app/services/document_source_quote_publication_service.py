@@ -15,6 +15,8 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
+from app.services.agent_runtime_contracts import canonical_bytes
+from app.services.document_structure_contract import FIGURE_TEXT_KIND, FIGURE_TEXT_POLICY
 
 
 BINDING_KEY = "controlled_excerpt_publication"
@@ -100,19 +102,15 @@ def _text_hash(value: str) -> str:
 
 
 def _object_hash(value: Any) -> str:
-    # JSON key ordering is deterministic, but string values are never trimmed,
-    # case-folded, Unicode-normalized, or otherwise rewritten before hashing.
-    serialized = json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
-    return _hash_bytes(serialized)
+    # RFC 8785, the form the Agent Runtime uses. String values are never
+    # trimmed, case-folded, Unicode-normalized, or otherwise rewritten.
+    return _hash_bytes(canonical_bytes(value))
 
 
 def _document_identity(context: dict[str, Any]) -> dict[str, Any]:
+    from app.services.supplemental_answer_source_service import CONTEXT_TYPE
+    if context.get("context_type") == CONTEXT_TYPE:
+        return dict(context["document_identity"])
     return {
         "document_id": str(context.get("source_document_id") or ""),
         "document_title": str(context.get("document_title") or ""),
@@ -129,11 +127,13 @@ def controlled_scope_documents(context: dict[str, Any]) -> list[dict[str, Any]]:
 
     if str(context.get("context_type") or "") == "document_source_qa":
         return [context]
+    from app.services.supplemental_answer_source_service import source_contexts
+    independent = source_contexts(context)
     documents = context.get("documents")
     if (
         str(context.get("context_type") or "") != SCOPE_CONTEXT_TYPE
         or not isinstance(documents, list)
-        or not documents
+        or (not documents and not independent)
         or any(
             not isinstance(item, dict)
             or str(item.get("context_type") or "") != "document_source_qa"
@@ -160,7 +160,7 @@ def controlled_scope_documents(context: dict[str, Any]) -> list[dict[str, Any]]:
         ):
             document["medical_evidence_contract"] = dict(shared_medical_contract)
         projected.append(document)
-    return projected
+    return projected + independent
 
 
 def controlled_scope_identity(context: dict[str, Any]) -> dict[str, Any]:
@@ -171,6 +171,8 @@ def controlled_scope_identity(context: dict[str, Any]) -> dict[str, Any]:
         "scope_kind": str(context.get("scope_kind") or ""),
         "documents": [_document_identity(item) for item in documents],
         "retrieval_policy": dict(context.get("controlled_retrieval_policy") or {}),
+        **({"supplemental_answer_sources": context["supplemental_answer_sources"]}
+           if "supplemental_answer_sources" in context else {}),
     }
 
 
@@ -267,12 +269,24 @@ def _structured_medical(context: dict[str, Any]) -> bool:
     return bool(contract and contract.get("schema_version") == "medical-document-evidence-contract/v2")
 
 
+# Source types whose published identity includes the exact structural reference.
+_STRUCTURAL_SOURCE_TYPES = {"table_row", "figure_text"}
+
+
+def _figure_text_granted(context: dict[str, Any], document_context: dict[str, Any]) -> bool:
+    """Figure text is granted only by the owning document's own frozen context."""
+    return _structured_medical(context) and document_context.get("figure_text_policy") == FIGURE_TEXT_POLICY
+
+
 def _validate_full_unit(
     context: dict[str, Any],
     candidate: Any,
 ) -> dict[str, Any]:
     if not isinstance(candidate, dict):
         raise ValueError("document_source_excerpt_unit_invalid")
+    from app.services.supplemental_answer_source_service import owns, excerpt
+    if owns(candidate):
+        return excerpt(context, candidate)
     document_context = _context_for_candidate(context, candidate)
     expected_scope = _expected_evidence_scope(document_context)
     text = candidate.get("text")
@@ -293,6 +307,8 @@ def _validate_full_unit(
         if medical_contract is not None
         else {"paragraph"}
     )
+    if _figure_text_granted(context, document_context):
+        supported_types.add("figure_text")
     structural_ref = candidate.get("structural_ref")
     if (
         not candidate_id
@@ -344,6 +360,14 @@ def _validate_full_unit(
             }
         ):
             raise ValueError("document_source_excerpt_unit_invalid")
+    if source_type == "figure_text":
+        # Same identity, IR-binding and recognition-snapshot rule the reader applies.
+        from app.services.document_source_reading_service import (
+            DocumentSourceReadingError, _require_figure_text_identity)
+        try:
+            _require_figure_text_identity(candidate)
+        except DocumentSourceReadingError as exc:
+            raise ValueError("document_source_excerpt_unit_invalid") from exc
     if (
         not isinstance(child_identity, dict)
         or str(child_identity.get("child_id") or "") != chunk_id
@@ -374,7 +398,7 @@ def _validate_full_unit(
         "paragraph_id": paragraph_id,
         "evidence_text_hash": evidence_text_hash,
         **({"source_type": source_type} if medical_contract is not None else {}),
-        **({"structural_ref": structural_ref} if source_type == "table_row" else {}),
+        **({"structural_ref": structural_ref} if source_type in _STRUCTURAL_SOURCE_TYPES else {}),
     }
     result = {
         "unit_ref": candidate_id,
@@ -387,7 +411,7 @@ def _validate_full_unit(
         "content_hash": evidence_text_hash,
         "context_completeness": "not_evaluated",
         **({"source_type": source_type} if medical_contract is not None else {}),
-        **({"structural_ref": dict(structural_ref)} if source_type == "table_row" else {}),
+        **({"structural_ref": dict(structural_ref)} if source_type in _STRUCTURAL_SOURCE_TYPES else {}),
     }
     if len(controlled_scope_documents(context)) > 1:
         result["document"] = _document_identity(document_context)
@@ -424,7 +448,7 @@ def _render_published(
                 f"### 原文单元 {index}",
                 "",
                 f"资料：{title}",
-                f"位置：第 {excerpt['page_no']} 页；"
+                (f"位置：第 {excerpt['page_no']} 页；" if excerpt["page_no"] is not None else "位置：") +
                 f"{_inline_markdown(excerpt['locator'])}",
                 f"来源标识：{excerpt['source_ref']}",
                 "",
@@ -465,15 +489,15 @@ def _publication(
             raise ValueError("document_source_excerpt_publication_invalid")
         body = _STATUS_TEXT[status]
         if status == "clarification_required":
-            candidates = (context.get("delivery_requirement") or {}).get("title_candidates") or []
-            if candidates:
-                body += "\n匹配到多份资料，请选择具体文档：\n" + "\n".join(
-                    f"- {_inline_markdown(item['document_title'])}（文档 ID：{item['document_id']}）"
-                    for item in candidates
-                )
+            from app.services.agent_composable_delivery_service import clarification_text
+            body = clarification_text(body, context.get("delivery_requirement"), render_title=_inline_markdown)
     sources = []
     for item in safe_excerpts:
         owner = item.get("document") or document or {}
+        from app.services.supplemental_answer_source_service import owns, source_row
+        if owns(item):
+            sources.append(source_row(item))
+            continue
         sources.append({
             "source_ref": item["source_ref"],
             "document_id": owner["document_id"],
@@ -484,7 +508,7 @@ def _publication(
             "locator": item["locator"],
             "content_hash": item["content_hash"],
             **({"source_type": item["source_type"]} if medical else {}),
-            **({"structural_ref": item["structural_ref"]} if item.get("source_type") == "table_row" else {}),
+            **({"structural_ref": item["structural_ref"]} if item.get("source_type") in _STRUCTURAL_SOURCE_TYPES else {}),
         })
     payload = {
         "schema_version": (
@@ -1367,7 +1391,18 @@ def _validate_publication(
         or publication["publication_hash"] != _object_hash(payload)
     ):
         raise ValueError("document_source_excerpt_publication_invalid")
+    figure_text_document_ids = {
+        str(item.get("source_document_id") or "")
+        for item in controlled_scope_documents(context)
+        if _figure_text_granted(context, item)
+    }
     for excerpt in publication["excerpts"]:
+        from app.services.supplemental_answer_source_service import owns, revalidate_excerpt
+        if owns(excerpt):
+            revalidate_excerpt(context, excerpt)
+            if excerpt["document"] not in documents:
+                raise ValueError("document_source_excerpt_publication_invalid")
+            continue
         expected_excerpt_keys = {
             "unit_ref",
             "source_ref",
@@ -1383,10 +1418,15 @@ def _validate_publication(
             expected_excerpt_keys.add("document")
         if medical:
             expected_excerpt_keys.add("source_type")
-        if medical and excerpt.get("source_type") == "table_row":
+        if medical and excerpt.get("source_type") in _STRUCTURAL_SOURCE_TYPES:
             expected_excerpt_keys.add("structural_ref")
         if not isinstance(excerpt, dict) or set(excerpt) != expected_excerpt_keys:
             raise ValueError("document_source_excerpt_publication_invalid")
+        document = excerpt.get("document") if multi else publication["document"]
+        figure_text_granted = (
+            isinstance(document, dict)
+            and str(document.get("document_id") or "") in figure_text_document_ids
+        )
         if (
             not str(excerpt["unit_ref"] or "")
             or not str(excerpt["chunk_id"] or "")
@@ -1407,6 +1447,7 @@ def _validate_publication(
                     if structured_medical
                     else {"paragraph", "table_row"}
                 )
+                | ({"figure_text"} if figure_text_granted else set())
             )
             or (
                 medical and excerpt.get("source_type") == "table_row"
@@ -1416,9 +1457,18 @@ def _validate_publication(
                     or excerpt["structural_ref"].get("structure_hydration_status") != "exact"
                 )
             )
+            or (
+                excerpt.get("source_type") == "figure_text"
+                and (
+                    not isinstance(excerpt.get("structural_ref"), dict)
+                    or excerpt["structural_ref"].get("unit_kind") != FIGURE_TEXT_KIND
+                    or excerpt["structural_ref"].get("figure_text_policy") != FIGURE_TEXT_POLICY
+                    or excerpt["structural_ref"].get("text_only") is not True
+                    or excerpt["structural_ref"].get("structure_hydration_status") != "exact"
+                )
+            )
         ):
             raise ValueError("document_source_excerpt_publication_invalid")
-        document = excerpt.get("document") if multi else publication["document"]
         if multi and document not in publication["documents"]:
             raise ValueError("document_source_excerpt_publication_invalid")
         expected_source_ref = _object_hash(
@@ -1431,7 +1481,7 @@ def _validate_publication(
                 "paragraph_id": excerpt["locator"],
                 "evidence_text_hash": excerpt["content_hash"],
                 **({"source_type": excerpt["source_type"]} if medical else {}),
-                **({"structural_ref": excerpt["structural_ref"]} if excerpt.get("source_type") == "table_row" else {}),
+                **({"structural_ref": excerpt["structural_ref"]} if excerpt.get("source_type") in _STRUCTURAL_SOURCE_TYPES else {}),
             }
         )
         if excerpt["source_ref"] != expected_source_ref:
@@ -1630,6 +1680,10 @@ def revalidate_controlled_excerpt_sources_for_commit(
         }
         single_document_id = next(iter(contexts_by_id)) if len(contexts_by_id) == 1 else ""
         for excerpt in excerpts:
+            from app.services.supplemental_answer_source_service import owns, revalidate_excerpt
+            if owns(excerpt):
+                revalidate_excerpt(context, excerpt, actor=authorization_context.actor_user_id)
+                continue
             document_id = str(
                 (excerpt.get("document") or {}).get("document_id")
                 or single_document_id
@@ -1637,7 +1691,7 @@ def revalidate_controlled_excerpt_sources_for_commit(
             if document_id not in contexts_by_id:
                 raise ValueError("document_source_excerpt_unit_invalid")
             owned_by_id[document_id].append(excerpt)
-        if sum(len(items) for items in owned_by_id.values()) != len(excerpts):
+        if sum(len(items) for items in owned_by_id.values()) != sum(not owns(item) for item in excerpts):
             raise ValueError("document_source_excerpt_unit_invalid")
         for document_id, document_context in contexts_by_id.items():
             owned = owned_by_id[document_id]
@@ -1647,6 +1701,9 @@ def revalidate_controlled_excerpt_sources_for_commit(
                 # Preserve the grant when revalidating one owning document;
                 # otherwise a valid table_row is accepted by the tool and then
                 # incorrectly downgraded to paragraph-only by the finalizer.
+                # The figure-text grant is frozen on each document entry
+                # itself, so the copied child context already carries it; it
+                # is never inherited from the scope.
                 scoped_context = dict(document_context)
                 if "medical_evidence_contract" in context:
                     scoped_context["medical_evidence_contract"] = context[

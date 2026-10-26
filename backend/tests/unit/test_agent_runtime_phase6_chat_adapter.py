@@ -10,6 +10,7 @@ from unittest.mock import ANY, MagicMock, patch
 from fastapi import HTTPException
 
 from app.services.agent_runtime_chat_adapter import progress_events
+from app.schemas.chat import SendMessageRequest
 
 
 class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
@@ -20,6 +21,29 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
         context.__enter__.return_value = conn
         context.__exit__.return_value = False
         return conn, context
+
+    def test_native_selection_request_rejects_unbound_or_mixed_targets_with_422(self) -> None:
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.services.agent_runtime_chat_adapter import AgentChatAdapterError, accept_turn
+
+        app = FastAPI()
+        @app.post("/messages")
+        def send(req: SendMessageRequest):
+            return {"decision": req.capability_selection_decision}
+
+        valid = {"content": "都不用，直接处理", "capability_selection_decision": "native", "selection_source_turn_id": "origin"}
+        client = TestClient(app)
+        self.assertEqual(client.post("/messages", json=valid).status_code, 200)
+        for override in ({"selection_source_turn_id": None}, {"selection_source_turn_id": " "},
+                         {"requested_skill_id": "skill-a"}, {"requested_skill_version_id": "v1"},
+                         {"requested_skill_id": ""}, {"capability_selection_decision": "other"}):
+            with self.subTest(override=override):
+                self.assertEqual(client.post("/messages", json={**valid, **override}).status_code, 422)
+        with self.assertRaises(AgentChatAdapterError) as invalid:
+            accept_turn(object(), chat_session_id="s", runtime_session_id="r", client_message_id="native-without-origin",
+                content="都不用", dispatch_context={}, capability_selection_decision="native")
+        self.assertEqual(invalid.exception.status_code, 422)
 
     def test_runtime_terminal_error_projection_accepts_only_sanitized_codes(self) -> None:
         from app.services.agent_runtime_chat_adapter import _runtime_terminal_error_code
@@ -323,7 +347,6 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
     def test_non_pi_and_conflicting_ingress_reject_before_message_or_run_write(self) -> None:
         from app.api.v1.chat import api_send_message
         from app.schemas.auth import CurrentUser
-        from app.schemas.chat import SendMessageRequest
 
         cases = (
             ({"runtime_kind": "legacy", "session_type": "knowledge_query"}, "knowledge_query_agent_handoff_required"),
@@ -503,7 +526,6 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
     def test_pi_retry_replays_before_loading_deleted_attachments_or_provisioning(self) -> None:
         from app.api.v1.chat import api_send_message
         from app.schemas.auth import CurrentUser
-        from app.schemas.chat import SendMessageRequest
 
         _conn, context = self._conn_context()
         replay = {"turn_id": "turn-existing", "deduplicated": True}

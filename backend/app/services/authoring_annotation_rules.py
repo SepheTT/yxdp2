@@ -48,7 +48,7 @@ def location_of(field) -> Location:
 def _template(check: RuleCheck):
     if check.code in FORM_CODES and check.owner_ref in {
         'authoring_form_compile_service.operation_requirements', 'authoring_form_compile_service.read_assets',
-        'skill_brief.table_check_declaration', 'authoring_form_compile_service.prepare_form', 'skill_brief.make_brief',
+        'skill_brief.scoped_table_checks', 'authoring_form_compile_service.prepare_form', 'skill_brief.make_brief',
     }:
         return 'FORM_OWNER_ISSUE'
     if check.code in TEMPLATES:

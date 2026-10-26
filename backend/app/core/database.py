@@ -46,17 +46,19 @@ def init_pool() -> ConnectionPool:
     with _pool_lock:
         if _pool is not None:
             return _pool
+        from app.core.execution_settings import run_pool_floor
         settings = get_settings()
+        max_size = max(settings.pg_pool_max_size, run_pool_floor())
         _pool = ConnectionPool(
             conninfo=settings.pg_dsn,
             min_size=settings.pg_pool_min_size,
-            max_size=settings.pg_pool_max_size,
+            max_size=max_size,
             kwargs={"row_factory": dict_row},
         )
         logger.info(
             "PG connection pool initialized (min=%d, max=%d)",
             settings.pg_pool_min_size,
-            settings.pg_pool_max_size,
+            max_size,
         )
         return _pool
 

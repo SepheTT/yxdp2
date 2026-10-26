@@ -269,6 +269,7 @@ def fail_request_enqueue(conn: Any, *, request_id: str, reason: str) -> None:
             request_id,
         ),
     )
+    settle_unfinished_parse_runs(conn, request_id=request_id)
     # Only clear the pointer if it still points at *this* request.
     execute(
         conn,
@@ -734,6 +735,7 @@ def finish_request(
         )
         if not row:
             raise LeaseLost(request_id)
+    settle_unfinished_parse_runs(conn, request_id=request_id)
     if clear_document_pointer:
         execute(
             conn,
@@ -741,6 +743,29 @@ def finish_request(
                 WHERE current_ingest_request_id = %s""",
             (request_id,),
         )
+
+
+def settle_unfinished_parse_runs(conn: Any, *, request_id: str | None = None) -> int:
+    """Mark a terminal request's own parse run failed if it never finished.
+
+    A request owns at most one parse run (``origin_ingest_request_id``) and only
+    that request's worker can complete it, so once the request is terminal an
+    unfinished run is dead.  Finished runs (success/partial) are never touched.
+    Without ``request_id`` this sweeps every such run (startup repair).
+    """
+    rows = fetch_all(
+        conn,
+        f"""UPDATE document_parse_runs AS r
+               SET parse_status = 'failed', updated_at = %s
+              FROM document_ingest_requests AS q
+             WHERE q.request_id = r.origin_ingest_request_id
+               AND q.request_status IN ('success','partial','failed')
+               AND r.parse_status IN ('queued','running')
+               {"AND q.request_id = %s" if request_id else ""}
+         RETURNING r.parse_run_id""",
+        (utc_now_iso(), request_id) if request_id else (utc_now_iso(),),
+    )
+    return len(rows)
 
 
 def finish_request_fenced(

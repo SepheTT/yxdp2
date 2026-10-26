@@ -105,7 +105,6 @@ export default function SkillStudioPage(): JSX.Element {
               </Link>
             ))}
           </div>
-          <Button asChild variant="ghost"><Link href="/skill-studio/ai-create?kind=skill&returnTo=%2Fskill-studio">专业模式</Link></Button>
         </section>
 
         <section aria-labelledby="recent-work" className="space-y-4">

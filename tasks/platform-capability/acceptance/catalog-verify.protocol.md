@@ -34,4 +34,4 @@ SQL 只返回计数、状态和白名单能力身份；不返回患者 ID、输�
 
 取得真实核对和审批后，再写现有 `runtime_capability_acceptance.json` 的 real_data passed 记录及真实字段/文件 hash。每个绑定独立验收；24 个历史 profile 不用当前 v24 或 v14 验收互相替代。转正后重跑目录投影/创建选择/保存/编译相应测试，不修改原临床发布事实来伪造通过。
 
-若材料样板转正，先处理现存的第二个选择门：`material_blocks.templates.assert_template_selection` 仍读 `CHECK_ONE_RECORD_STATUS`，与新目录状态分开。当前测试明确展示“目录可见/选中”不等于普通用户已可保存；不能仅改目录索引就承诺完整调用已打通。当前没有证据充分的材料转正，本轮不改变此 gate。
+2026-10-20 病历创建链路已将 `material_blocks.templates.assert_template_selection` 的模板选择改为读取同一实时目录判定；常量不授予成员权限。自由声明材料仍要求管理员。尚未登记真实验收，不能据此宣称成员已开放。真实病历取证、登记与复核步骤见 [record-skill-path.acceptance.md](record-skill-path.acceptance.md)。

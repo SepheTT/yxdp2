@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import time
 
 from app.services import document_source_reading_service as reading
-from app.services.source_qa_contract import freeze, validate_frozen, digest, PARENT_SIBLING_POLICY_V2
+from app.services.source_qa_contract import freeze, validate_frozen, digest, PARENT_SIBLING_POLICY_V2, PARENT_SIBLING_POLICY_V3
 from app.services.document_version_scope_service import CanonicalDocumentScope
 
 
@@ -85,8 +85,10 @@ class ParentSiblingReadingTests(unittest.TestCase):
 
     def test_only_new_frozen_requests_enable_sibling_delivery(self):
         frozen = freeze(question="q", actor="u", session_id="s", context={}, history=[], scope={})
-        self.assertEqual(frozen["parent_sibling_policy"], PARENT_SIBLING_POLICY_V2)
+        self.assertEqual(frozen["parent_sibling_policy"], PARENT_SIBLING_POLICY_V3)
         validate_frozen(frozen)
+        v2 = {**{k: v for k, v in frozen.items() if k != "hash"}, "parent_sibling_policy": PARENT_SIBLING_POLICY_V2}
+        validate_frozen({**v2, "hash": digest(v2)})
         old = {k: v for k, v in frozen.items() if k not in {"hash", "parent_sibling_policy"}}
         old["hash"] = digest(old)
         validate_frozen(old)
@@ -128,6 +130,26 @@ class ParentSiblingReadingTests(unittest.TestCase):
         self.assertLessEqual(budget.action_count, 2)
         self.assertGreaterEqual(budget.remaining_bytes, 4096)
         self.assertEqual(len(result["unread_siblings"]), 23)
+
+    def test_v3_siblings_spend_bytes_not_the_turns_reading_actions(self):
+        # The turn's query reads already used all three actions; the anchor's
+        # own section must still be delivered (罗红霉素【有效期】 next to 执行标准).
+        rows = [row(i) for i in range(5)]
+        budget = reading.ReadingBudget(max_actions=3)
+        budget.action_count = 3
+        result = self.call(rows, seeds=[seed(2)], budget=budget,
+                           max_delivered_per_parent=6, max_bytes_per_parent=6000,
+                           reserve_actions=0, reserve_bytes=4096, skip_invalid_parents=True,
+                           charge_actions=False)
+        self.assertEqual([u["chunk_id"] for u in result["citeable_units"]],
+                         ["child-1", "child-3", "child-0", "child-4"])
+        self.assertEqual(budget.action_count, 3)
+        self.assertEqual(result["unread_siblings"], [])
+        charged = self.call(rows, seeds=[seed(2)], budget=reading.ReadingBudget(max_actions=3, action_count=3),
+                            max_delivered_per_parent=6, max_bytes_per_parent=6000,
+                            reserve_actions=0, reserve_bytes=4096, skip_invalid_parents=True)
+        self.assertEqual(charged["citeable_units"], [])
+        self.assertEqual(len(charged["unread_siblings"]), 4)
 
     def test_invalid_parent_downgrades_and_other_parent_delivers(self):
         rows = [row(1), {**row(3), "child_order_in_parent": 1}, row(2),

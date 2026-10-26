@@ -9,23 +9,30 @@ from fastapi import HTTPException
 
 
 class TestGeneralAuthoringApiErrors(unittest.TestCase):
-    def test_public_projection_hides_internal_provider_and_owner_metadata(self):
-        from app.api.v1.general_authoring import _public_authoring_payload
+    def test_retired_http_wrappers_are_absent_and_shared_routes_remain(self):
+        from app.api.v1.general_authoring import router
 
-        projected = _public_authoring_payload({
-            "draft_id": "draft-1",
-            "owner_user_id": "u1",
-            "authoring_model": {
-                "provider_id": "provider-1",
-                "model_name": "private-model-name",
-            },
-            "generation_meta": {"model_id": "model-1", "config_version": 7},
-            "apply_lease_expires_at": 123,
-        })
-        self.assertEqual(projected, {
-            "draft_id": "draft-1",
-            "generation_meta": {"model_id": "model-1", "config_version": 7},
-        })
+        routes = {(method, route.path) for route in router.routes for method in route.methods}
+        retired = [
+            ('GET', '/readiness'), ('PUT', '/sessions/{session_id}/brief'),
+            ('POST', '/sessions/{session_id}/brief/confirm'),
+            ('POST', '/sessions/{session_id}/bundle-assets/operations'),
+            ('POST', '/sessions/{session_id}/turns/{turn_id}/cancel'),
+            ('PUT', '/sessions/{session_id}/candidate'), ('POST', '/sessions/{session_id}/undo'),
+            ('POST', '/drafts/generate'), ('GET', '/requests/{request_id}'),
+            ('POST', '/requests/{request_id}/cancel'), ('GET', '/drafts/{draft_id}'),
+            ('PUT', '/drafts/{draft_id}'), ('POST', '/drafts/{draft_id}/discard'),
+            ('POST', '/drafts/{draft_id}/apply'),
+        ]
+        for method, path in retired:
+            self.assertTrue((method, '/general-authoring' + path) not in routes, path)
+        for method, path in [('GET', '/brief-options'), ('POST', '/sessions'),
+                ('GET', '/sessions/{session_id}'), ('POST', '/sessions/{session_id}/turns'),
+                ('POST', '/sessions/{session_id}/discard'), ('POST', '/sessions/{session_id}/apply'),
+                ('POST', '/forms'), ('POST', '/forms/{form_draft_id}/prepare'),
+                ('POST', '/forms/{form_draft_id}/generate')]:
+            self.assertTrue((method, '/general-authoring' + path) in routes, path)
+
 
     def test_owner_denial_is_hidden_as_not_found(self):
         from app.api.v1.general_authoring import _raise_authoring_error
@@ -66,41 +73,7 @@ class TestGeneralAuthoringApiErrors(unittest.TestCase):
             })
 
 
-class TestSkillStudioCompatibilityAdapter(unittest.TestCase):
-    def test_public_tool_catalog_has_no_update_or_eval(self):
-        from app.api.v1.skill_studio import STUDIO_TOOLS, STUDIO_TOOL_EXECUTORS
 
-        names = {item["function"]["name"] for item in STUDIO_TOOLS}
-        self.assertNotIn("update_skill_prompt", names)
-        self.assertNotIn("eval_skill", names)
-        self.assertNotIn("update_skill_prompt", STUDIO_TOOL_EXECUTORS)
-        self.assertNotIn("eval_skill", STUDIO_TOOL_EXECUTORS)
-
-    @patch("app.services.general_authoring_service.generate_authoring_draft")
-    @patch("app.api.v1.skill_studio.get_conn")
-    def test_create_tool_returns_transient_review_contract_only(self, get_conn, generate):
-        from app.api.v1.skill_studio import _execute_create_skill
-
-        get_conn.return_value = nullcontext(MagicMock())
-        generate.return_value = {
-            "draft_id": "draft-1",
-            "request_id": "request-1",
-            "state": "generated",
-        }
-        result = json.loads(_execute_create_skill(
-            {"skill_name": "问答", "clinical_intent": "回答问题", "prompt_template": "回答"},
-            context={"user_id": "u1", "caller_is_admin": False, "file_ids": []},
-        ))
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["draft_id"], "draft-1")
-        for forbidden in ("skill_id", "version_id", "creation_token", "activation_hint"):
-            self.assertNotIn(forbidden, result)
-
-    def test_legacy_create_and_publish_body_is_fail_closed(self):
-        from app.api.v1.skill_studio import _execute_create_skill_legacy_disabled
-
-        with self.assertRaisesRegex(RuntimeError, "legacy_create_and_publish_disabled"):
-            _execute_create_skill_legacy_disabled({"skill_name": "x"})
 
 
 class TestSavedVersionPreviewSurface(unittest.TestCase):
@@ -411,18 +384,6 @@ class TestAuthoringCollectionRouteContract(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
-    @patch(f"{_SESSION}.GeneralAuthoringDraftStore")
-    def test_readiness_tells_the_form_whether_a_folder_scope_exists(self, store):
-        # The step-2 picker is gated on this fact, so it must be reported even
-        # when the route itself is not ready — the form is drawn either way.
-        store.return_value.ping.side_effect = RuntimeError("no redis")
-        with patch(f"{self._V2}.workflow_v2_enabled", return_value=True):
-            enabled = self.client.get("/api/v1/general-authoring/readiness").json()["data"]
-        with patch(f"{self._V2}.workflow_v2_enabled", return_value=False):
-            disabled = self.client.get("/api/v1/general-authoring/readiness").json()["data"]
-        self.assertFalse(enabled["authoring_ready"])
-        self.assertTrue(enabled["workflow_knowledge_scope_supported"])
-        self.assertFalse(disabled["workflow_knowledge_scope_supported"])
 
 
 if __name__ == "__main__":

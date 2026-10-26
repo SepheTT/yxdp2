@@ -7,7 +7,7 @@ import uuid
 from datetime import date
 from app.core.database import fetch_all, fetch_one, utc_now_iso
 from app.services.document_identity_extractor import (
-    EXTRACTOR_VERSION, PRODUCT_FIELDS, digest, generate_candidate, load_document, snapshot,
+    PRODUCT_FIELDS, digest, generate_candidate, load_document, snapshot,
 )
 
 
@@ -109,13 +109,13 @@ def mutate(conn, doc_id, *, action, actor, expected_revision, operation_id, reas
     extra = None
     if action == 'extract':
         draft = generate_candidate(conn, doc_id)
-        key = digest([doc_id, draft['source_snapshot'], EXTRACTOR_VERSION])
+        key = draft['extraction_key']
         existing = fetch_one(conn, "SELECT payload_json FROM kb_document_identity_events WHERE doc_id=%s AND action='extract' AND payload_json->>'extraction_key'=%s", (doc_id,key))
         if existing:
             current = row.get('identity_card_draft_json') or row.get('identity_card_json')
-            if current and current.get('source_snapshot') == draft['source_snapshot'] and current.get('extractor_version') == EXTRACTOR_VERSION:
+            if current and current.get('extraction_key') == key:
                 return view(conn, doc_id)
-            # A rollback can revisit an already extracted pair: reuse the original
+            # A rollback can revisit the same extraction inputs: reuse the original
             # candidate, preserving one extraction per tuple and auditing restoration.
             draft = copy.deepcopy(existing['payload_json']['metadata'])
             action = 'extract_reuse'

@@ -39,7 +39,7 @@ API_BASE = http(s)://<院内访问地址>/api/v1
 
 - `<院内访问地址>` = 调用方实际访问到平台的地址（直连平台服务器则是
   `http://<DOMAIN_NAME>`；经前置反代则是反代对外地址）。
-- external API 路径与 `external_skill_id`（如 `chart_qc_0519.v1`、`chart_qc_0603.v1`）
+- external API 路径与 `external_skill_id`（由当前已批准的通用接口清单指定）
   **不随部署地址变化**，换医院/换域名只换 base。
 - Web 前端不需要单独配置 API 地址：生产镜像默认
   `NEXT_PUBLIC_API_BASE_URL=/api/v1`（相对路径，`frontend/Dockerfile:16-17`、

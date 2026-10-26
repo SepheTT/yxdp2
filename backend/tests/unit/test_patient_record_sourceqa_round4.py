@@ -148,6 +148,24 @@ class RevisionSyntax(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('semantic_recheck',calls)
             self.assertNotEqual(result['body'],body)
 
+    async def test_v2_frozen_revision_splits_listed_citations(self):
+        from app.services.source_qa_contract import CITATION_FORMAT_POLICY_V2
+        e,answer,sources=fixture(count=1)
+        e.frozen['citation_format_policy']=CITATION_FORMAT_POLICY_V2
+        async def call(role,task,messages,deadline):
+            if role=='revision':
+                return dict(kind='answer',body='合成修订[S1, S2]',completeness='answered')
+            p=json.loads(messages[1]['content']);result=supported(p)
+            if role=='semantic_review':
+                result.update(support_assessment='partial',answer_support='partial',task_completeness='partial')
+                result['segment_reviews'][0]['verdict']='unsupported'
+                result['issues']=[dict(segment_id='segment-1',reason='合成需修订',missing_evidence='合成缺口')]
+            return result
+        with patch.object(e,'call',side_effect=call):
+            result=await e.finalize(answer,sources,time.monotonic()+20)
+        self.assertEqual(e.receipt['revision_citation']['syntax_gate'],'passed')
+        self.assertEqual(result['body'],'合成修订[S1][S2]')
+
     def test_strict_parser_gate_has_not_changed(self):
         with self.assertRaisesRegex(ValueError,'citation_syntax_invalid'):
             parse_answer(json.dumps(dict(kind='answer',body='合成[S1,S2]',completeness='answered')),

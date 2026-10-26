@@ -56,12 +56,15 @@ class OcrTableRepairConcurrencyTests(unittest.TestCase):
                     state['calls'].append((kind, physical, len(texts)))
                     retry = repair and physical == state['retry_page'] and not state['retry_seen']
                     state['retry_seen'] |= retry
-                # Opt-in rendezvous: hold early calls until the expected peak is reached
-                # so slow worker start-up on a busy machine cannot hide real concurrency.
-                # If the code under test allows fewer concurrent calls, the peak never
-                # arrives, the wait times out, and the maximum assertion still fails.
+                # Opt-in rendezvous: hold early repair calls until the expected peak is
+                # reached so slow worker start-up on a busy machine cannot hide real
+                # concurrency. If the code under test allows fewer concurrent calls, the
+                # peak never arrives, the wait times out, and the maximum assertion still
+                # fails. Primary calls are never held: there is only one per group, so
+                # they cannot reach the peak alone, and holding them would only stall
+                # every run until the deadline before their repairs could start.
                 target = state['await_peak']
-                if target:
+                if target and repair:
                     deadline = time.monotonic() + 15
                     while time.monotonic() < deadline:
                         with lock:
@@ -219,16 +222,20 @@ class OcrTableRepairConcurrencyTests(unittest.TestCase):
         self.assertEqual(len(list(Path(self.temp.name).iterdir())), 1)
 
     def test_timeout_during_repairs_joins_children_and_removes_pdfs(self):
-        # Core batches finish quickly; repair requests block until the total deadline.
-        self.state['delay'] = .7
+        # Core batches (one delay each) finish well inside the deadline even under a
+        # loaded parallel suite; a page-1 repair (4x delay) always outlasts it.
+        self.state['delay'] = 1.5
         private = Path(tempfile.mkdtemp(prefix='ocr-repair-test-'))
         self.addCleanup(shutil.rmtree, private, True)
         started = time.monotonic()
-        with patch.object(parser, '_OCR_TOTAL_TIMEOUT_SECONDS', 2.5), patch.object(tempfile, 'tempdir', str(private)):
+        # The deadline must outlast worker start-up under a loaded (parallel) suite,
+        # or it fires before any repair starts; 2.5s flaked with 4 test processes.
+        deadline = 6
+        with patch.object(parser, '_OCR_TOTAL_TIMEOUT_SECONDS', deadline), patch.object(tempfile, 'tempdir', str(private)):
             with self.assertRaisesRegex(TimeoutError, 'ocr_parse_total_timeout'):
                 self.parse(check_cancelled=lambda: None)
         self.assertTrue(any(kind == 'table_repair' for kind, _, _ in self.state['calls']))
-        self.assertLess(time.monotonic() - started, 5)
+        self.assertLess(time.monotonic() - started, deadline + 2.5)
         self.assertFalse(multiprocessing.active_children())
         self.assertEqual(list(private.glob('ocr-batches-*')), [])
 

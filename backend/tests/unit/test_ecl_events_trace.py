@@ -178,6 +178,7 @@ class TestGetGeneralTaskExposure(unittest.TestCase):
             with psycopg.connect(PG_DSN) as conn:
                 conn.execute("DELETE FROM general_run_events WHERE run_id = %s", (self.run_id,))
                 conn.execute("DELETE FROM general_runs WHERE run_id = %s", (self.run_id,))
+                conn.execute("DELETE FROM skills WHERE skill_id = %s", (self.run_id,))
                 conn.commit()
         except Exception:
             pass
@@ -185,7 +186,11 @@ class TestGetGeneralTaskExposure(unittest.TestCase):
     def _insert(self, trace_json: dict):
         import psycopg
         with psycopg.connect(PG_DSN) as conn:
-            sk = conn.execute("SELECT skill_id FROM skills LIMIT 1").fetchone()[0]
+            # Own synthetic skill: the database carries no seeded sample skills.
+            sk = self.run_id
+            conn.execute("INSERT INTO skills(skill_id,skill_name,skill_code,skill_category,applicable_review_type,"
+                         "owner_user_id,updated_by,visibility_scope,created_at,updated_at) "
+                         "VALUES(%s,'合成技能',%s,'prompt','general','u','u','shared','now','now')", (sk, sk))
             conn.execute(
                 """INSERT INTO general_runs
                     (run_id, skill_id, user_id, engine_profile, input_text, status,

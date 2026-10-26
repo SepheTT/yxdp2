@@ -127,25 +127,23 @@ class RelaxedLimitsTests(unittest.TestCase):
         token = EvidenceTokenLedger(run_id='run').mint_search_result(tool_name='search_skill_kb', query='剂量', result_index=0, result=clipped)
         self.assertEqual(token.quote_text, '前'*4000)
 
-    def test_ppi_quote_beyond_800_is_accepted_but_unserved_tail_and_notice_are_rejected(self):
-        from tests.unit.test_ppi_review_s1s2 import ReviewContractTests
+    def test_generic_table_quote_beyond_800_rejects_unserved_tail_and_notice(self):
+        from tests.unit.test_user_table_review import GenericTableTests, response
         from app.services.table_review_result_contract import bind_guideline_delivery
         from app.services.tool_runtime.kb_delivery import render_chunk, delivered_text
-        case = ReviewContractTests(); case.setUp(); self.addCleanup(case.doCleanups)
+        case = GenericTableTests(); case.setUp(); self.addCleanup(case.doCleanups)
         raw = '前文'*650+'已交付剂量29mg'+'后'*3000+'未交付剂量97mg'
         rendered = render_chunk(raw)
-        receipt = case.registry.mint(document_id='synthetic-guideline', document_name='合成指南',
+        receipt = case.registry.mint(document_id='doc', document_name='合成指南',
             usage='formal_evidence', runtime_owner='workflow', chunk_id='long', page_no=7,
             parse_run_id='synthetic-parse', projection_id='synthetic-projection',
-            excerpt=delivered_text(rendered), origin_run_id='synthetic-run')
-        case.delivery = bind_guideline_delivery(registry=case.registry, run_id='synthetic-run',
-            item_key=case.prescription['item_key'], source_ref=receipt.source_ref,
-            delivered_text=delivered_text(rendered), allowed_document_ids=case.allowed)
+            excerpt=delivered_text(rendered), origin_run_id='run')
+        case.delivery = bind_guideline_delivery(registry=case.registry, run_id='run',
+            item_key=case.obj['item_key'], source_ref=receipt.source_ref,
+            delivered_text=delivered_text(rendered), allowed_document_ids=frozenset({'doc'}))
         for quote, valid in [('已交付剂量29mg', True), ('未交付剂量97mg', False), ('（已截断）', False)]:
-            for check in case.model['checks']:
-                check['basis'] = [dict(source_ref=receipt.source_ref, quote=quote)]
-            result = case.run_contract()
-            self.assertEqual(result['verdict'], '合理' if valid else '需人工', quote)
+            result = case.validate(response(basis=[dict(source_ref=receipt.source_ref, quote=quote)]))
+            self.assertEqual(result['verdict'], '不合理' if valid else '需人工')
 
     def test_l7_numeric_audit_accepts_delivered_tail_and_blocks_unserved_numbers(self):
         from tests.unit.test_patient_record_result_contract import PatientRecordResultContracts

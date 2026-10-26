@@ -29,19 +29,44 @@ def declaration(key, block, **params):
     return dict(key=key, block=block, version=1, params=params)
 
 
+def facts_enabled():
+    from app.services.patient_record_facts_storage import facts_enabled as enabled
+    return enabled()
+
+
+# Classification paused: defaults read originals only, so new records can run.
+ADMISSION_ORIGINAL = declaration('admission', 'record.original_pages', document_types=['入院记录'], max_packages=1)
+ORIGINAL_ONLY_DESCRIPTION = '系统先给出入院记录原文，其余原文由模型按需读取'
+
+
 @dataclass(frozen=True)
 class Template:
     variant: str
     label: str
-    ledger_mode: str
-    blocks: tuple
-    description: str
+    full_ledger_mode: str
+    full_blocks: tuple
+    full_description: str
     when_to_use: str
     when_not_to_use: str
     example: str
     profiles: dict = None
+    paused_blocks: tuple = (ADMISSION_ORIGINAL,)
+    paused_description: str = ORIGINAL_ONLY_DESCRIPTION + '。'
     id: str = 'check_one_record'
     version: int = 1
+
+    # Effective values: identical to the classification-backed skeleton unless paused.
+    @property
+    def ledger_mode(self):
+        return self.full_ledger_mode if facts_enabled() else 'not_applicable'
+
+    @property
+    def blocks(self):
+        return self.full_blocks if facts_enabled() else self.paused_blocks
+
+    @property
+    def description(self):
+        return self.full_description if facts_enabled() else self.paused_description
 
     def reference(self):
         return dict(id=self.id, version=self.version, variant=self.variant)
@@ -49,7 +74,7 @@ class Template:
     def default_plan(self):
         plan = deepcopy(dict(schema_version='material_plan_v1', blocks=list(self.blocks),
             profiles=self.profiles or {}, ledger_mode=self.ledger_mode, limits=LIMITS))
-        if self.variant == 'medication_review':
+        if self.variant == 'medication_review' and self.ledger_mode == 'medication_entries':
             plan['medication_kb_lookup'] = True
         return plan
 
@@ -77,7 +102,10 @@ TEMPLATES = (
     ), '系统先备好一次就诊的用药、基本信息、诊断、手术和检验，算好用药时长和每公斤剂量，按药名和草稿中声明的关注主题查已绑定资料，最后按你填写的专业要点检查。',
        '逐药检查一次就诊的医嘱和出院带药。', '不用于多位病人、医保费用或自动判定治疗对错。',
        '选择一次住院就诊，检查剂量和疗程；需要指定页原文时，把它放在最后。',
-       {'medication_review_core':['肌酐','尿素','肾小球','ALT','AST','转氨酶','钾','钠','血常规','CRP','培养']}),
+       {'medication_review_core':['肌酐','尿素','肾小球','ALT','AST','转氨酶','钾','钠','血常规','CRP','培养']},
+       (ADMISSION_ORIGINAL, declaration('guidelines', 'knowledge.topic_search', queries=[MEDICATION_TOPIC_QUERY],
+                    focus_ref={'input_ref':'focus_scope'}, max_queries=1, top_k=3)),
+       ORIGINAL_ONLY_DESCRIPTION + '，按草稿中声明的关注主题查已绑定资料，最后按你填写的专业要点检查。'),
     Template('general_record_check', '检查一份病历：通用病历检查', 'not_applicable', (
         declaration('basics', 'record.basics'), declaration('diagnoses', 'record.diagnoses'),
     ), '系统先备好一次就诊的基本信息和诊断，你可添加目录中需要的材料，再填写检查要点；没有用药台账。',
@@ -102,9 +130,14 @@ def assert_template_selection(config, *, privileged):
     if config.get('material_plan') is not None and config.get('template') is None and not privileged:
         raise ValueError('material_blocks_trial_admin_required')
     if config.get('template') is not None:
-        resolve_template(config['template'])
-        if CHECK_ONE_RECORD_STATUS != 'accepted' and not privileged:
-            raise ValueError('material_template_trial_admin_required')
+        template = resolve_template(config['template'])
+        if not privileged:
+            from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+            catalog = build_runtime_capability_catalog(role='member', include_resources=False)
+            if not any(t.get('catalog_entry_ref') == dict(id='template.' + template.id,
+                    version=template.version, variant=template.variant) and t.get('selectable')
+                    for t in catalog['templates']):
+                raise ValueError('material_template_trial_admin_required')
 
 
 def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', authoring=False, new_version=False):
@@ -139,7 +172,9 @@ def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent'
     if authoring and template and template.variant == 'medication_review' and isinstance(plan, dict):
         # Generated candidates may copy the block list but omit the flag. Only
         # new authoring candidates inherit it; stored versions stay unchanged.
-        plan.setdefault('medication_kb_lookup', True)
+        # The flag requires a medication ledger, which a paused skeleton lacks.
+        if template.ledger_mode == 'medication_entries':
+            plan.setdefault('medication_kb_lookup', True)
         blocks = plan.get('blocks')
         if isinstance(blocks, list) and not any(isinstance(b, dict) and b.get('block') == 'knowledge.topic_search' for b in blocks):
             # Reuse the declarative host query owner; do not depend on the model
@@ -153,7 +188,9 @@ def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent'
             blocks.append(topic)
     if plan is not None:
         plan = validate_plan(plan, input_schema, runtime_mode=runtime_mode, execution_protocol=execution_protocol)
-        if template and plan['ledger_mode'] != template.ledger_mode:
+        # Paused skeletons are original-only; versions saved with the classification
+        # skeleton stay valid and still run wherever published facts exist.
+        if template and plan['ledger_mode'] not in {template.ledger_mode, template.full_ledger_mode}:
             raise ValueError('material_template_invalid:ledger_mode_fixed')
         # LIMITS is the host ceiling for every template and free declaration.
         result['material_plan'] = plan

@@ -36,7 +36,6 @@ class TestStorageCleanupService(unittest.TestCase):
             [],
             [],
             [],
-            [],
             [
                 {"doc_id": "d1", "doc_title": "文档 A", "source_file_id": "f1"},
                 {"doc_id": "d2", "doc_title": "文档 B", "source_file_id": "f2"},
@@ -74,7 +73,6 @@ class TestStorageCleanupService(unittest.TestCase):
                     "created_at": "2026-04-01T00:00:00Z",
                 },
             ],
-            [],
             [],
             [],
             [],
@@ -134,17 +132,16 @@ class TestStorageCleanupService(unittest.TestCase):
                     "ref_count": 1,
                 },
             ],
-            [],
-            [],
-            [],
-            [],
             [
                 {
                     "file_id": "f2",
-                    "ref_table": "sandbox_runs",
+                    "ref_table": "library_saved_artifacts",
                     "ref_count": 2,
                 },
             ],
+            [],
+            [],
+            [],
             [
                 {"doc_id": "d1", "doc_title": "文档 A", "source_file_id": "f1"},
             ],
@@ -158,7 +155,7 @@ class TestStorageCleanupService(unittest.TestCase):
         self.assertEqual(result["blocked_files_count"], 1)
         self.assertEqual(result["target_file_ids"], ["f1"])
         self.assertEqual(result["blocked_reference_counts"]["review_case_files"], 1)
-        self.assertEqual(result["blocked_reference_counts"]["sandbox_runs"], 1)
+        self.assertEqual(result["blocked_reference_counts"]["library_saved_artifacts"], 1)
         self.assertEqual(result["blocked_files_sample"][0]["file_id"], "f2")
 
     def test_validate_cleanup_environment_rejects_production(self):
@@ -205,7 +202,6 @@ class TestStorageCleanupService(unittest.TestCase):
                     "created_at": "2026-04-01T00:00:00Z",
                 },
             ],
-            [],
             [],
             [],
             [],

@@ -20,6 +20,9 @@ class CatalogSelectionRegression(unittest.TestCase):
             deep_agent_tool_runtime_enabled=True, feature_general_workflow_v2=True)
         fixture = patch.object(catalog, 'get_settings', return_value=self.settings)
         fixture.start(); self.addCleanup(fixture.stop)
+        from tests.unit.test_patient_record_templates import before_acceptance
+        stale = before_acceptance()
+        stale.start(); self.addCleanup(stale.stop)
 
     def test_skill_turn_model_sees_only_session_authorized_documents(self):
         import json
@@ -218,23 +221,6 @@ class CatalogSelectionRegression(unittest.TestCase):
             self.assertEqual(get_external_operation_catalog_endpoint(conn=MagicMock(),_current_user=actor)['data'],result['operations'])
             self.assertEqual(build_workflow_v2_resource_catalog(MagicMock(),user_id='actor',is_admin=True),result['resources'])
 
-    def test_portable_materialization_preserves_clinical_package_compatibility(self):
-        from pathlib import Path
-        import tempfile
-        from app.services import local_skill_package_service as packages
-        from tests.unit.test_local_skill_package_service import _portable_bundle_files
-        with tempfile.TemporaryDirectory() as directory:
-            for name, content in _portable_bundle_files().items():
-                path=Path(directory)/name
-                path.parent.mkdir(parents=True,exist_ok=True)
-                path.write_bytes(content)
-            with patch.object(packages,'get_skill_package',return_value={
-                    'package_id':'fixture', 'bundle_root_path':directory,
-                    'pack_format':'clinical_method_bundle','compatibility_status':'compatible'}), \
-                 patch.object(packages,'create_skill_from_markdown') as create:
-                # N-10/5.2 retain old bindings. New import rejection is unresolved.
-                packages.materialize_local_skill_package(MagicMock(),package_id='fixture',owner_user_id='actor',is_admin=True)
-                create.assert_called_once()
 
 
 class CatalogPermissionRegression(unittest.TestCase):

@@ -1,0 +1,308 @@
+"""Read-only check-result interpretation. Never write this projection into a sealed report.
+
+Execution success, delivered judgements and evidence quality are independent.
+Only persisted denominators can prove coverage; stopping is never that proof.
+"""
+from __future__ import annotations
+import json
+import re
+
+from app.services.runtime_limits import stop_label, pending_reason
+
+ACTIVE = {'pending', 'queued', 'running', 'retrying'}
+FAILED = {'failed', 'error', 'cancelled', 'stopped', 'blocked'}
+TECHNICAL = {'not_submitted', 'invalid_submission', 'call_failed'}
+SECTION_REASONS = dict(boundary_pending='边界待补', unread_source='原文尚未完整交付',
+    structure_gap='结构缺口', no_entries_declaration_missing='空段缺少无条目说明或检查范围',
+    invalid_json='结果格式不完整', column_mismatch='本段栏目不一致',
+    table_alignment_unknown='表格位置关系待核', table_matrix_untrusted='表格矩阵需人工核对',
+    unmapped_original_units='部分原文尚未覆盖')
+
+
+def _pending(label, reason, *, manual=False):
+    why = str(reason or '')
+    action = ('人工核对' if manual or any(s in why for s in ('权限', '不可查看', '缺少分组号', '范围未判定'))
+        else '重试' if any(s in why for s in ('服务', '失败', '超时', '报错'))
+        else '补资料' if any(s in why for s in ('资料', '未交付', '原文', '结构缺口', '边界')) else '重试')
+    return dict(label=str(label or '检查项'), reason=str(reason or '尚未交付结论'),
+        next_step=action)
+
+
+def _title(problem):
+    # A short handle: the full issue (and its fact markers) is listed in the report itself.
+    text = re.sub(r'[（(]?\{fact:[^}]*\}[）)]?', '', str(problem or '')).strip()
+    head = re.split(r'[：:，,。；;]', text, maxsplit=1)[0] or text
+    return (head[:30] + '…') if len(head) > 30 else (head or '问题提示')
+
+
+def _object(raw):
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(raw or '{}')
+        return parsed if isinstance(parsed, dict) else {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def saved_trace(row):
+    """Read both existing trace layouts; a legacy trace is still saved evidence."""
+    trace = _object(row.get('trace')) or _object(row.get('trace_json'))
+    agent = _object(row.get('agent_trace_json'))
+    if agent and not trace.get('agent_trace') and not trace.get('steps'):
+        trace = {**trace, 'agent_trace': agent}
+    return trace
+
+
+def for_saved_run(row):
+    """Recognize a check even when its old report is missing, from saved host metadata."""
+    report = _object(row.get('output_object')) or _object(row.get('output_object_json'))
+    snapshot = _object(row.get('skill_version_snapshot')) or _object(row.get('skill_version_snapshot_json'))
+    schema = _object(snapshot.get('output_schema_json')) or _object(snapshot.get('output_schema'))
+    contract = schema.get('result_contract') or {}
+    options = _object(row.get('options')) or _object(row.get('options_json'))
+    if (is_check_result(report) or options.get('_table_object_binding')
+            or contract.get('kind') in ('patient_record_report', 'check_items_report', 'check_runner_report')):
+        return derive(report, status=row.get('status'), trace=saved_trace(row))
+    return None
+
+
+def _stops(report, trace):
+    trace = trace or {}
+    agent = trace.get('agent_trace') or trace
+    steps = agent.get('steps') or []
+    reasons = [(report.get('completion') or {}).get('stop_reason')]
+    reasons += [agent.get('stop_reason')]
+    reasons += [s.get('stop_reason') or s.get('reason') for s in steps
+        if s.get('step') in ('findings_complete_submit', 'tool_loop_stop') or s.get('tool') == 'tool_loop_finalize']
+    return list(dict.fromkeys(r for r in reasons if r))
+
+
+def is_check_result(report):
+    return isinstance(report, dict) and (report.get('schema_version') in ('check_items/v1', 'check_runner/v1')
+        or bool(report.get('encounter_ref') and 'facts' in report and 'issues' in report)
+        or 'sections' in report and 'rows' in report)
+
+
+def ledger_scope_closed(report):
+    """Saved positive proof for the historical all-outside-scope exception."""
+    ledger = report.get('ledger') or []
+    coverage = report.get('material_coverage') or {}
+    identities = {row.get('entry_id') for row in ledger}
+    return bool(ledger and None not in identities and len(identities) == len(ledger)
+        and all(row.get('verdict') == 'not_applicable' for row in ledger)
+        and report.get('ledger_status') == 'complete' and not report.get('issues')
+        and not report.get('ledger_missing_entries') and coverage.get('expected_complete') is True
+        and coverage.get('pending_count') == 0
+        and coverage.get('expected_count') == coverage.get('delivered_count') == len(ledger))
+
+
+def derive(report=None, *, status=None, trace=None, reason=None):
+    """Return a display contract, not a new persisted lifecycle state.
+
+    Missing information stays unknown. Caller must perform ACL, identity, seal
+    and evidence validation before handing any result to the user.
+    """
+    report = report or {}
+    pending, manual = [], []
+    known = False
+    expected = None
+    issue_count = done = 0
+    interrupted = status in FAILED
+    # Explicit finish and an unchanged-findings closeout both end normally;
+    # neither proves coverage, which only a saved denominator can.
+    stops = _stops(report, trace)
+    for code in stops:
+        if code != 'findings_complete':
+            interrupted = True
+            pending.append(_pending('本次检查', stop_label(code)))
+    schema = report.get('schema_version')
+    if schema == 'check_items/v1':
+        items = report.get('items') or []
+        c = report.get('completion') or {}
+        expected = c.get('expected_pairs')
+        keys = {(i.get('object_id'), i.get('check_id')) for i in items}
+        known = type(expected) is int and expected == len(items) == len(keys)
+        for i in items:
+            label = (i.get('object_name') or '') + ' · ' + (i.get('check_label') or '检查项')
+            state = i.get('completion_state')
+            if i.get('conclusion_code') == 'not_checked' or state == 'not_checked' or i.get('origin') == 'host_missing':
+                pending.append(_pending(label, i.get('reason')))
+            elif state == 'manual_required' or i.get('conclusion_code') == 'manual_required' or i.get('gap_reasons'):
+                manual.append(_pending(label, pending_reason(i), manual=True))
+            else:
+                done += 1
+                issue_count += i.get('conclusion_code') == 'issue'
+        if not known:
+            pending.append(_pending('检查清单', '已保存的检查项与应查项数不一致，覆盖未确认'))
+    elif schema == 'check_runner/v1':
+        cells = report.get('cells') or []
+        c = report.get('completion') or {}
+        known = bool('cells' in report and 'units' in report and 'checks' in report and c
+            and c.get('total') == len(cells))
+        expected = len(cells) if known else None
+        checks = {i['check_id']: i.get('label') for i in report.get('checks') or []}
+        for cell in cells:
+            label = (cell.get('target_label') or '条目') + ' · ' + (checks.get(cell.get('check_id')) or '检查项')
+            if cell.get('code') == 'not_checked' or cell.get('gap') in TECHNICAL:
+                pending.append(_pending(label, cell.get('explanation') or cell.get('gap_label')))
+            elif cell.get('code') == 'manual_required':
+                manual.append(_pending(label, cell.get('need') or cell.get('explanation') or cell.get('gap_label'), manual=True))
+            else:
+                done += 1
+                issue_count += cell.get('code') == 'issue'
+        for unit in report.get('units') or []:
+            if unit.get('status') != 'decided':
+                pending.append(_pending('原表行 ' + str((unit.get('source') or {}).get('row', '?')), unit.get('reason') or '范围尚未判定'))
+        coverage = report.get('coverage') or {}
+        if coverage.get('unassigned'):
+            pending.append(_pending('原表行', '存在未归属的原表行，检查范围未判定'))
+        if c.get('technical_incomplete') and not pending:
+            pending.append(_pending('核查清单', '部分检查未执行或未提交'))
+        for pair in report.get('pairs') or []:
+            if pair.get('status') == 'db_unavailable':
+                pending.append(_pending(checks.get(pair.get('check_id')) or '配对检查', '核对资料服务暂不可用，本项未能执行'))
+    elif 'sections' in report and 'rows' in report:
+        sections = report.get('sections') or []
+        known, expected = bool(sections), len(sections)
+        for s in sections:
+            label = '第' + str(s.get('section_index', '?')) + '段'
+            codes = [s.get('reason'), *(s.get('gaps') or [])]
+            why = '；'.join(SECTION_REASONS.get(c, '本段覆盖待核对') for c in codes if c)
+            if s.get('status') not in ('complete', 'no_entries_declared') or s.get('gaps') or s.get('gap_units'):
+                pending.append(_pending(label, why or '本段尚未交付完整结果'))
+            elif s.get('needs_manual'):
+                manual.append(_pending(label, why or '本段依据需核对', manual=True))
+            else:
+                done += 1
+        for n, row in enumerate(report.get('rows') or [], 1):
+            if row.get('status') == '需人工' or row.get('review_reasons'):
+                manual.append(_pending(f'结果第{n}行', '；'.join(row.get('review_reasons') or []) or '依据不足', manual=True))
+    elif report.get('encounter_ref'):
+        ledger = report.get('ledger') or []
+        coverage = report.get('material_coverage') or {}
+        # Material counts are not a skill checklist. Only a real per-item ledger
+        # with host-confirmed enumeration can establish the denominator.
+        known = bool(ledger and report.get('ledger_status') != 'not_applicable'
+            and len({r.get('entry_id') for r in ledger}) == len(ledger)
+            and all(r.get('entry_id') for r in ledger)
+            and coverage.get('expected_complete') is True and not coverage.get('question_scoped'))
+        expected = len(ledger) if known else None
+        for r in ledger:
+            label, verdict = r.get('name') or r.get('entry_id'), r.get('verdict') or ''
+            missing_dimensions = [d for d in (r.get('dimensions') or {}).values() if d.get('verdict') == 'not_checked']
+            if verdict in ('not_checked', 'partial_checked') or missing_dimensions:
+                pending.append(_pending(label, r.get('reason')))
+            elif verdict in ('class_confirmation_required', 'manual_required'):
+                manual.append(_pending(label, r.get('reason'), manual=True))
+            else:
+                done += 1
+        for r in report.get('ledger_missing_entries') or []:
+            pending.append(_pending(r.get('name') or r.get('entry_id'), '未提交检查结论'))
+        if coverage.get('pending_count') and not coverage.get('question_scoped'):
+            undelivered = [o for o in coverage.get('objects') or [] if o.get('delivery_status') != 'delivered']
+            pending.extend(_pending(o.get('entry_id') or o.get('object_id'), '所需原文未交付') for o in undelivered)
+            if not undelivered:
+                pending.append(_pending('所需材料', f"尚有 {coverage['pending_count']} 条原文未交付"))
+        for i in report.get('issues') or []:
+            if i.get('record_evidence_status') == 'blocked':
+                continue
+            if i.get('evidence_floor_verdict') == '需人工' or i.get('record_evidence_status') != 'verified' or i.get('basis_status') not in ('verified', 'source_verified'):
+                manual.append(_pending(_title(i.get('problem')), '；'.join(i.get('evidence_floor_reasons') or []) or '问题的部分出处尚未核实', manual=True))
+            else:
+                issue_count += 1
+        # Causes that mean "every item concluded, some on short evidence".
+        manual_only = {'degraded_to_manual', 'class_confirmation'}
+        for g in report.get('gaps') or []:
+            detail = g.get('detail') or ''
+            if g.get('code') == 'coverage_incomplete' and g.get('reasons') is not None and set(g['reasons']) <= manual_only:
+                continue  # the degraded items are listed one by one below
+            if g.get('code') == 'coverage_incomplete' and (g.get('removed_issue') or '已移除，需人工复核' in detail
+                    or '保留已核实事实支持的问题，需人工核对' in detail):
+                # A conclusion that failed its citation check: checked, evidence short.
+                manual.append(_pending('依据缺口', detail, manual=True))
+            elif g.get('code') == 'coverage_incomplete':
+                # This exact old host annotation counted therapeutic judgements,
+                # even when every item had been checked and excluded. Do not
+                # suppress any other saved gap, interruption or stop reason.
+                if g.get('detail') == '未形成治疗用药检查结论' and ledger_scope_closed(report):
+                    continue
+                pending.append(_pending('检查范围', g.get('detail') or '存在未执行、未交付或中断的检查'))
+            elif g.get('code') in ('record_evidence_missing', 'basis_not_found', 'recognition_uncertain'):
+                manual.append(_pending('依据缺口', g.get('detail') or {
+                    'record_evidence_missing':'病历缺少所需记载', 'basis_not_found':'未找到可核对依据',
+                    'recognition_uncertain':'原文识别存疑'}[g['code']], manual=True))
+    if reason:
+        pending.append(_pending('本次检查', reason))
+    if interrupted and not pending:
+        pending.append(_pending('本次检查', '运行中断，未形成完整检查结论'))
+    if status in ACTIVE:
+        state, label = 'processing', '处理中'
+    elif pending or interrupted:
+        state, label = 'incomplete', '未完成'
+    elif not known:
+        state, label = 'coverage_unknown', '结果已生成，覆盖范围待核对'
+    else:
+        state = 'complete'
+        label = f'已完成，需人工 {len(manual)} 项' if manual else '已完成'
+    # Not an unchecked item: a statement about what the platform can prove.
+    scope_note = None if known else '这个技能没有可逐项对照的检查清单，平台无法确认是否全部查完，请人工核对覆盖范围'
+    return dict(state=state, label=label, coverage_known=known, expected=expected, scope_note=scope_note,
+        checked=done, manual_count=len(manual), issue_count=issue_count,
+        pending=pending, manual=manual, stop_reasons=[stop_label(c) for c in stops if c != 'findings_complete'],
+        can_claim_clear=state == 'complete' and not manual and issue_count == 0)
+
+
+def batch_counts(completions):
+    counts = dict(total=len(completions), completed=0, manual=0, incomplete=0, processing=0, coverage_unknown=0)
+    for c in completions:
+        if c['state'] == 'complete':
+            counts['completed'] += 1
+            counts['manual'] += bool(c['manual_count'])
+        elif c['state'] == 'processing':
+            counts['processing'] += 1
+        elif c['state'] == 'coverage_unknown':
+            counts['coverage_unknown'] += 1
+        else:
+            counts['incomplete'] += 1
+    counts['label'] = (f"共 {counts['total']} 份 = 已完成 {counts['completed']}（其中需人工 {counts['manual']}）"
+        + (f" + 覆盖待核对 {counts['coverage_unknown']}" if counts['coverage_unknown'] else '')
+        + f" + 未完成 {counts['incomplete']} + 处理中 {counts['processing']}")
+    return counts
+
+
+def explanation(c):
+    return '；'.join([c['label'], *([c['scope_note']] if c.get('scope_note') else []),
+        *[f"{i['label']}：{i['reason']}；下一步：{i['next_step']}" for i in [*c['pending'], *c['manual']]]])
+
+
+def list_summary(c):
+    # No report prose or source excerpts on list summaries.
+    return {**c, 'pending': [], 'manual': []}
+
+
+def table_item_completion(item, *, parent_status=None, fallback_report=None, trace=None):
+    result = item.get('result') or {}
+    report = result.get('check_items_report') or result.get('check_runner_report') or fallback_report
+    state = item.get('execution_status') or item.get('status')
+    if parent_status in FAILED and state in ACTIVE:
+        state = 'stopped'
+    reason = item.get('safe_reason')
+    if any(g.get('reason') == 'group_key_missing' for g in item.get('gaps') or []):
+        reason = '原表行缺少分组号，检查范围未判定'
+    return derive(report, status=state, trace=trace,
+        reason=reason or (None if report or result else '尚未取得可核验报告'))
+
+
+def table_projection(projection):
+    """Decorate an ACL-checked table projection in memory, including both tracks."""
+    for item in projection['items']:
+        result = item.get('result') or {}
+        report = result.get('check_items_report') or result.get('check_runner_report')
+        c = table_item_completion(item, parent_status=projection.get('status'))
+        item['result_completion'] = c
+        if report:
+            key = 'check_items_report' if 'check_items_report' in result else 'check_runner_report'
+            item['result'] = {**result, key: {**report, 'result_completion': c}}
+    projection['completion_counts'] = batch_counts([i['result_completion'] for i in projection['items']])
+    return projection

@@ -223,67 +223,112 @@ def _bundle_file_items_from_root(
     return items, None
 
 
-def _kb_document_group(
-    conn: Any,
-    *,
-    skill_id: str,
-    can_bind: bool,
-    kb_flex_enabled: bool,
-) -> dict[str, Any]:
+def _redacted_item(index: int) -> dict[str, Any]:
+    return {"resource_id": f"restricted-{index}", "actions": {
+        name: _action("disabled", reason_code="permission_denied")
+        for name in ("read", "preview")
+    }}
+
+
+def _binding_groups(conn: Any, *, skill_id: str, viewer_user_id: str, role: str,
+                    department: str | None, kb_flex_enabled: bool) -> list[dict[str, Any]]:
+    from app.core.private_file_sources import exclude_private_source_channels
+    from app.services.library_access_service import _build_kb_tier_visibility
+    from app.services.object_access_policy import build_object_read_where
+
     rows = list_skill_bindings(conn, skill_id)
-    items = [
-        {
-            "resource_id": str(row.get("doc_id") or ""),
-            "binding_id": row.get("binding_id"),
-            "file_id": row.get("source_file_id"),
-            "title": row.get("doc_title") or row.get("doc_id"),
-            "doc_type": row.get("doc_type"),
-            "version_label": row.get("version_label"),
-            "index_status": row.get("index_status"),
-            "binding_role": row.get("binding_role") or "reference",
+    is_admin = role == "admin"
+    doc_sql, doc_params = _build_kb_tier_visibility(
+        user_id=viewer_user_id, is_admin=is_admin, department=department, table_alias="d")
+    file_sql, file_params = build_object_read_where(
+        user_id=viewer_user_id, role=role, department=department, table_alias="f")
+    # A Skill binding never grants access to its source. Keep the KB policy
+    # and the backing-file gate used by file bindings at this read boundary.
+    visible = {str(row["doc_id"]): row for row in fetch_all(conn, f"""
+        SELECT d.doc_id, d.is_searchable
+        FROM kb_documents d
+        LEFT JOIN files f ON f.file_id = d.source_file_id
+        WHERE d.doc_id = ANY(%s) AND {doc_sql}
+          AND ((d.source_file_id IS NULL AND %s)
+               OR (f.file_id IS NOT NULL AND f.lifecycle_status = 'active'
+                   AND COALESCE(f.source_channel, '') <> 'sentinel'
+                   AND {exclude_private_source_channels('f.source_channel')} AND {file_sql}))
+        """, ([row["doc_id"] for row in rows], *doc_params, is_admin, *file_params))} if rows else {}
+    bind_action = _action("ready" if is_admin and kb_flex_enabled else "disabled",
+                          reason_code=None if is_admin and kb_flex_enabled else
+                          "feature_disabled" if not kb_flex_enabled else "permission_denied")
+    items: dict[str, list[dict[str, Any]]] = {"kb_document": [], "sample_file": []}
+    for index, row in enumerate(rows):
+        kind = "sample_file" if row.get("binding_role") == "sample" else "kb_document"
+        access = visible.get(str(row.get("doc_id")))
+        if access is None:
+            items[kind].append(_redacted_item(index))
+            continue
+        readable = bool(row.get("enabled", True)) and (kind == "sample_file" or
+                    bool(access.get("is_searchable")) and row.get("index_status") == "success")
+        items[kind].append({
+            "resource_id": str(row.get("doc_id") or ""), "binding_id": row.get("binding_id"),
+            "file_id": row.get("source_file_id"), "title": row.get("doc_title") or row.get("doc_id"),
+            "doc_type": row.get("doc_type"), "version_label": row.get("version_label"),
+            "index_status": row.get("index_status"), "binding_role": row.get("binding_role") or "reference",
             "enabled": bool(row.get("enabled", True)),
             "actions": {
-                "read": _action(
-                    "ready" if row.get("index_status") == "success" else "blocked",
-                    reason_code=None if row.get("index_status") == "success" else "index_not_ready",
-                ),
-                "preview": _action(
-                    "ready" if row.get("source_file_id") else "blocked",
-                    reason_code=None if row.get("source_file_id") else "source_file_missing",
-                ),
-                "bind": _action(
-                    "ready" if can_bind and kb_flex_enabled else "disabled",
-                    reason_code=(
-                        None
-                        if can_bind and kb_flex_enabled
-                        else ("feature_disabled" if not kb_flex_enabled else "permission_denied")
-                    ),
-                ),
+                "read": _action("ready" if readable else "blocked", reason_code=None if readable else
+                                "binding_disabled" if not row.get("enabled", True) else "index_not_ready"),
+                "preview": _action("ready" if row.get("source_file_id") else "blocked",
+                                   reason_code=None if row.get("source_file_id") else "source_file_missing"),
+                "bind": bind_action,
             },
-        }
-        for row in rows
-    ]
-    bind_action = _action(
-        "ready" if can_bind and kb_flex_enabled else "disabled",
-        reason_code=(
-            None
-            if can_bind and kb_flex_enabled
-            else ("feature_disabled" if not kb_flex_enabled else "permission_denied")
-        ),
-    )
-    return _group(
-        "kb_document",
-        state="ready" if items else "empty",
-        items=items,
-        actions={
-            "read": _action("ready"),
-            "preview": _action(
-                "ready" if any(item.get("file_id") for item in items) else "disabled",
-                reason_code=None if any(item.get("file_id") for item in items) else "source_file_missing",
-            ),
-            "bind": bind_action,
-        },
-    )
+        })
+    return [_group(kind, state="ready" if values else "empty", items=values,
+                   actions={"bind": bind_action,
+                            "read": _action("ready" if any(v["actions"]["read"]["state"] == "ready" for v in values) else "disabled"),
+                            "preview": _action("ready" if any(v.get("file_id") for v in values) else "disabled")},
+                   message="各版本共用当前绑定；不代表历史版本的绑定快照。")
+            for kind, values in items.items()]
+
+
+def _visible_file_ids(conn: Any, file_ids: list[str], *, viewer_user_id: str,
+                      role: str, department: str | None) -> set[str]:
+    from app.core.private_file_sources import exclude_private_source_channels
+    from app.services.object_access_policy import build_object_read_where
+
+    file_sql, params = build_object_read_where(
+        user_id=viewer_user_id, role=role, department=department, table_alias="f")
+    return {row["file_id"] for row in fetch_all(conn, f"""
+        SELECT f.file_id FROM files f WHERE f.file_id = ANY(%s)
+          AND f.lifecycle_status = 'active'
+          AND COALESCE(f.source_channel, '') <> 'sentinel'
+          AND {exclude_private_source_channels('f.source_channel')} AND {file_sql}
+        """, (file_ids, *params))} if file_ids else set()
+
+
+def _data_table_group(conn: Any, *, skill_id: str, viewer_user_id: str,
+                      role: str, department: str | None) -> dict[str, Any]:
+    rows = fetch_all(conn, """SELECT table_id, source_file_id, original_name, sheet_name, row_count
+        FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE ORDER BY created_at ASC""", (skill_id,))
+    visible = _visible_file_ids(conn, [row.get("source_file_id") for row in rows],
+                               viewer_user_id=viewer_user_id, role=role, department=department)
+    items = [{"resource_id": row["table_id"], "title": row.get("original_name"),
+              "sheet_name": row.get("sheet_name"), "row_count": row.get("row_count"),
+              "file_id": row["source_file_id"], "actions": {"read": _action("ready"), "preview": _action("ready")}}
+             if row.get("source_file_id") in visible else _redacted_item(index)
+             for index, row in enumerate(rows)]
+    return _group("data_table", state="ready" if items else "empty", items=items, actions={},
+                  message="各版本共用当前绑定；不代表历史版本的绑定快照。")
+
+
+def _attached_file_group(conn: Any, *, version: dict[str, Any], viewer_user_id: str,
+                         role: str, department: str | None) -> dict[str, Any]:
+    meta = loads_json(version.get('authoring_meta_json'), {}) or {}
+    rows = (meta.get('form_source') or {}).get('external_assets') or []
+    visible = _visible_file_ids(conn, [row.get('file_id') for row in rows],
+                               viewer_user_id=viewer_user_id, role=role, department=department)
+    items = [{'resource_id': row['file_id'], 'file_id': row['file_id'], 'title': row.get('name'),
+              'actions': {'read': _action('ready'), 'preview': _action('ready')}}
+             if row.get('file_id') in visible else _redacted_item(index)
+             for index, row in enumerate(rows)]
+    return _group('attached_file', state='ready' if items else 'empty', items=items, actions={})
 
 
 def _package_file_group(
@@ -569,11 +614,11 @@ def get_skill_resources(
         raise SkillResourcesError("skill_version_not_found")
     settings = get_settings()
     is_admin = role == "admin"
+    bindings, samples = _binding_groups(
+        conn, skill_id=skill_id, viewer_user_id=viewer_user_id, role=role, department=department,
+        kb_flex_enabled=bool(getattr(settings, "feature_kb_flex_binding", False)))
     groups = [
-        (_kb_document_group(conn, skill_id=skill_id, can_bind=is_admin,
-                            kb_flex_enabled=bool(getattr(settings, "feature_kb_flex_binding", False)))
-         if version_id is None else _group("kb_document", state="empty", items=[], actions={},
-                                          message="版本文件中的依据说明可在能力文件中查看。")),
+        bindings,
         (_package_file_group(conn, version=version, viewer_user_id=viewer_user_id, is_admin=is_admin)
          if version_id is None else _exact_file_group(conn, skill_id, version,
              viewer_user_id=viewer_user_id, is_admin=is_admin,
@@ -581,6 +626,18 @@ def get_skill_resources(
         (_group("rule_asset", state="empty", items=[], actions={}, message="仅创建者和管理员可查看规则配置。")
          if install_only else _rule_asset_group(conn, version=version)),
     ]
+    if version_id is None:
+        # Preserve the prompt editor's existing three-group response.
+        bindings['items'].extend(samples['items'])
+        bindings['count'] = len(bindings['items'])
+        bindings['state'] = 'ready' if bindings['items'] else 'empty'
+        for name in ('read', 'preview'):
+            bindings['actions'][name] = _action('ready' if any(
+                item['actions'][name]['state'] == 'ready' for item in bindings['items']) else 'disabled')
+    else:
+        groups.extend([samples, _data_table_group(
+            conn, skill_id=skill_id, viewer_user_id=viewer_user_id, role=role, department=department),
+            _attached_file_group(conn, version=version, viewer_user_id=viewer_user_id, role=role, department=department)])
     logger.info(
         "skill_resources_loaded",
         extra={

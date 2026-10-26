@@ -112,9 +112,6 @@ class AuthoringTests(unittest.TestCase):
         self.assertEqual({n['type'] for n in catalog['nodes'] if n['selectable']},AUTHORABLE_NODE_TYPES)
         self.assertIn('llm',{n['type'] for n in catalog['nodes']})
 
-    def test_fixed_ppi_nodes_cannot_be_saved_as_new(self):
-        from app.services.ppi_review_workflow import fixed_definition
-        self.assertTrue(authoring_node_issues(fixed_definition(['doc'])))
 
 
 class ExportTests(unittest.TestCase):

@@ -40,7 +40,8 @@ class FigureTextPostgresTests(unittest.TestCase):
             semantic_parent_id text,child_order_in_parent int,window_index int,window_count int,
             section_path_json jsonb,structure_source_kind text,source_ref_json jsonb,retrieval_tier text,
             lifecycle_identity text,lifecycle_hash text,updated_at timestamptz DEFAULT now(),
-            chunk_tsv tsvector,is_searchable boolean,lifecycle_status text)""")
+            chunk_tsv tsvector,is_searchable boolean,lifecycle_status text,
+            lexical_analyzer_version text,lexical_body_in_search boolean)""")
         self.add_projection(self.p)
 
     def tearDown(self):

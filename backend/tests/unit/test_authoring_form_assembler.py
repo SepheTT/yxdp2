@@ -2,6 +2,7 @@ from tests.support import test_env  # noqa: F401
 
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -18,6 +19,63 @@ FIXTURES = Path(__file__).parents[1] / 'fixtures' / 'authoring_form'
 
 
 class FormAssemblerTests(unittest.TestCase):
+    TABLE_CHECKS = [dict(check_id='check_1', label='核对一', instruction='按要点一核对', source_quote='要点一',
+                         no_concern_basis_roles=['object_original']),
+                    dict(check_id='check_2', label='核对二', instruction='按要点二核对', source_quote='要点二',
+                         no_concern_basis_roles=['object_original', 'reference_original'])]
+
+    def table_candidate(self, checks):
+        form = AuthoringFormInput(name='表格能力', purpose='核对内容', input='表格输入', output='说明问题', processing='table',
+                                  checks='要点一\n要点二')
+        return assembler.assemble_form_candidate(form, checks=checks, bundle_files=[dict(path='README.md', content='说明')], resources=[])
+
+    def test_table_form_compiles_to_item_ledger_with_reference_tools_by_default(self):
+        with patch.dict('os.environ'):
+            os.environ.pop('CHECK_RUNNER_AUTHORING', None)
+            spec = self.table_candidate(self.TABLE_CHECKS)['skill_spec']
+        contract = spec['output_schema']['result_contract']
+        self.assertNotIn('check_runner', spec)
+        self.assertEqual((contract['kind'], contract['schema_version'], contract['object_collection']),
+                         ('table_review_report', 'check_items/v1', 'table_objects'))
+        self.assertEqual([c['no_concern_basis_roles'] for c in contract['checks']],
+                         [['object_original'], ['object_original', 'reference_original']])
+        self.assertEqual({tuple(c['assessed_basis_roles']) for c in contract['checks']}, {('object_original', 'reference_original')})
+        self.assertLessEqual({'check_drug_interactions', 'read_drug_label', 'read_skill_kb_section'}, set(spec['tool_runtime_tools']))
+        with self.assertRaises(ValueError):
+            self.table_candidate([])
+
+    def test_a_material_skill_may_read_labels_and_interactions_too(self):
+        # A discharge list or a prescription text needs the same generic reference data as a table row.
+        form = AuthoringFormInput(name='用药教育', purpose='给出院带药写用药指导', input='出院带药清单', output='指导单',
+                                  processing='material')
+        spec = assembler.assemble_form_candidate(form, checks=[], bundle_files=[dict(path='README.md', content='说明')],
+                                                 resources=[])['skill_spec']
+        self.assertLessEqual({'search_skill_kb', 'check_drug_interactions', 'read_drug_label'}, set(spec['tool_runtime_tools']))
+
+    def test_organizer_and_schema_preserve_required_reference_tools(self):
+        from app.schemas.general_authoring import TableChecksOrganizeOutput, OrganizedTableCheck
+        model = MagicMock()
+        raw = dict(label='核对', instruction='核对相互作用', source_quote='核对相互作用',
+            no_concern_requires_tools=['check_drug_interactions'])
+        output = TableChecksOrganizeOutput(turn_type='checks', checks=[raw]).model_dump()
+        model.call_structured_exact.return_value = (output, {})
+        with patch.object(sessions, '_assert_route_stable', return_value=SimpleNamespace()):
+            checks = sessions.organize_checks(None, dict(session_id='gas_quote'), raw='核对相互作用', user_id='u', llm_client=model)
+        self.assertEqual(checks[0]['no_concern_requires_tools'], ['check_drug_interactions'])
+        self.assertEqual(OrganizedTableCheck.model_validate(raw).model_dump()['no_concern_requires_tools'], ['check_drug_interactions'])
+        context = model.call_structured_exact.call_args.kwargs['context']
+        self.assertIn('no_concern_requires_tools', context['instruction'])
+        spec = self.table_candidate(checks)['skill_spec']
+        self.assertEqual(spec['output_schema']['result_contract']['checks'][0]['no_concern_requires_tools'], ['check_drug_interactions'])
+
+    def test_checker_only_when_explicitly_enabled(self):
+        checks = [dict(c, scope_text='每组', scope_mode='group', tools=[]) for c in self.TABLE_CHECKS]
+        with patch.dict('os.environ', {'CHECK_RUNNER_AUTHORING': '1'}):
+            spec = self.table_candidate(checks)['skill_spec']
+        self.assertEqual(spec['check_runner'], {'version': 1})
+        self.assertEqual(spec['output_schema']['result_contract']['kind'], 'check_runner_report')
+
+
     def test_three_golden_bodies_and_safe_yaml_are_exact(self):
         for path in sorted(FIXTURES.glob('golden-*.json')):
             with self.subTest(path=path.name):

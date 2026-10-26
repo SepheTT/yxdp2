@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth-context";
 import { getManagementCapabilities } from "@/lib/product-capabilities";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PendingEncounterTrials } from "@/components/skills/PendingEncounterTrials";
 import { ManagementCenterSections } from "./ManagementCenterSections";
 
 export default function PlatformConfigPage() {
@@ -37,6 +38,7 @@ export default function PlatformConfigPage() {
       </Header>
       <Main>
         <ManagementCenterSections capabilities={capabilities} />
+        <PendingEncounterTrials />
       </Main>
     </>
   );

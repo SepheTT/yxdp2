@@ -16,6 +16,17 @@ def chunk(text, start=0, unit='u', page=1, cid='c'):
 
 
 class ExtractorTests(unittest.TestCase):
+    def test_reuse_key_covers_every_metadata_input_and_extraction_mode(self):
+        base = row()
+        before = extract(base, [])['extraction_key']
+        self.assertEqual(extract(dict(base), [])['extraction_key'], before)
+        for field, value in [('doc_type','drug_label'), ('doc_title','资料'),
+                ('source_filename','2026.pdf'), ('version_label','v2'), ('effective_date','2026-10-26'),
+                ('active_parse_run_id','p2'), ('active_retrieval_projection_id','r2'),
+                ('active_projection_hash','h2'), ('file_sha256','f2')]:
+            with self.subTest(field=field):
+                self.assertNotEqual(extract({**base, field:value}, [])['extraction_key'], before)
+
     def test_product_is_verbatim_and_glued_headings_keep_exact_anchors(self):
         text='【药品名称】通用名称：注射用头孢噻肟钠\n商品名：示例\n【规格】2.0g 【用法用量】成人静脉给药。\n【儿童用药】需遵医嘱。\n【生产企业】企业名称：甲厂\n【批准文号】国药准字H20250001\n修订日期：2025年1月2日'
         with patch('app.retrieval.linearrag.medical_ner._optional_spacy_ner', side_effect=AssertionError('must stay deterministic')):

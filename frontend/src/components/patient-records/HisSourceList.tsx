@@ -7,13 +7,23 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { listHisSourceRecords, readHisSourceRecord, type HisSourceRecord } from "@/lib/api";
+import { BATCH_OBJECT_MAX, listHisSourceRecords, readHisSourceRecord, type HisSourceRecord } from "@/lib/api";
 import { patientRecordError, patientRecordReadTime } from "@/lib/patient-records";
 
 const PAGE_SIZE = 50; // Existing query API's page size.
 const NO_DETAILS = "院内病案没有明细，无法读入。";
+const READ_CONCURRENCY = 3;
+
+type ReadProgress = { state: "waiting" | "reading" | "done" | "failed"; reason?: string };
+const PROGRESS_LABEL: Record<ReadProgress["state"], string> = { waiting: "待读入", reading: "读入中…", done: "已读入", failed: "失败" };
 
 type Props = { from: string; page: number; onPageChange: (page: number) => void };
+
+function ReadStatus({ item }: { item?: ReadProgress }) {
+  if (!item) return null;
+  const tone = item.state === "failed" ? "text-destructive" : item.state === "waiting" ? "text-muted-foreground" : undefined;
+  return <span className={tone}>{PROGRESS_LABEL[item.state]}{item.reason ? `：${item.reason}` : ""}</span>;
+}
 
 export function HisSourceList({ from, page, onPageChange }: Props) {
   const router = useRouter();
@@ -26,6 +36,11 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
   const [readError, setReadError] = useState("");
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState("");
+  // Selection survives paging and filtering; each record keeps one read key until it succeeds.
+  const [selected, setSelected] = useState(new Map<string, HisSourceRecord>());
+  const [progress, setProgress] = useState<Record<string, ReadProgress>>({});
+  const [batchReading, setBatchReading] = useState(false);
+  const [capNotice, setCapNotice] = useState("");
   const keys = useRef(new Map<string, string>());
 
   function applyCode() {
@@ -80,6 +95,68 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
     }
   }
 
+  function toggle(row: HisSourceRecord) {
+    setCapNotice("");
+    setSelected((value) => {
+      const next = new Map(value);
+      if (next.has(row.source_record_id)) next.delete(row.source_record_id);
+      else if (next.size < BATCH_OBJECT_MAX) next.set(row.source_record_id, row);
+      return next;
+    });
+  }
+
+  // Readable rows of this page; selecting them stops at the batch limit.
+  const pageRows = rows.filter((row) => row.detail_count > 0);
+  const pageSelected = pageRows.length > 0 && pageRows.every((row) => selected.has(row.source_record_id));
+  function togglePage() {
+    const next = new Map(selected);
+    let skipped = 0;
+    for (const row of pageRows) {
+      if (pageSelected) next.delete(row.source_record_id);
+      else if (next.has(row.source_record_id)) continue;
+      else if (next.size < BATCH_OBJECT_MAX) next.set(row.source_record_id, row);
+      else skipped++;
+    }
+    setSelected(next);
+    setCapNotice(skipped ? `最多选 ${BATCH_OBJECT_MAX} 份，本页还有 ${skipped} 份没有勾选。` : "");
+  }
+
+  async function readSelected() {
+    const queue = [...selected.values()].filter((row) => row.detail_count > 0);
+    if (!queue.length || batchReading) return;
+    setBatchReading(true);
+    setReadError("");
+    setProgress((value) => ({ ...value, ...Object.fromEntries(queue.map((row) => [row.source_record_id, { state: "waiting" } as ReadProgress])) }));
+    const finished: string[] = [];
+    let next = 0;
+    async function worker() {
+      while (next < queue.length) {
+        const id = queue[next++].source_record_id;
+        if (!keys.current.has(id)) keys.current.set(id, crypto.randomUUID());
+        setProgress((value) => ({ ...value, [id]: { state: "reading" } }));
+        try {
+          await readHisSourceRecord(id, keys.current.get(id)!);
+          keys.current.delete(id);
+          finished.push(id);
+          setProgress((value) => ({ ...value, [id]: { state: "done" } }));
+        } catch (reason) {
+          setProgress((value) => ({ ...value, [id]: { state: "failed", reason: patientRecordError(reason) } }));
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, queue.length) }, worker));
+    // Failed records stay selected, so reading the selection again retries only them.
+    setSelected((value) => {
+      const remaining = new Map(value);
+      for (const id of finished) remaining.delete(id);
+      return remaining;
+    });
+    setBatchReading(false);
+    setRevision((value) => value + 1);
+  }
+
+  const states = Object.values(progress);
+  const counted = (state: ReadProgress["state"]) => states.filter((item) => item.state === state).length;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   return <section aria-label="院内病案列表" className="space-y-5">
     <form className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4"
@@ -108,6 +185,21 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
       {listError || readError}{" "}
       {listError ? <Button variant="outline" onClick={() => setRevision((value) => value + 1)}>重试</Button> : null}
     </div> : null}
+    {(!loading && rows.length > 0) || selected.size > 0 || states.length > 0 ? <div className="flex flex-wrap items-center gap-3 rounded-md border border-border p-3">
+      {!loading && rows.length > 0 ? <Button variant="outline" disabled={batchReading || pageRows.length === 0} onClick={togglePage}>
+        {pageSelected ? "取消本页" : "全选本页"}
+      </Button> : null}
+      <span className="text-sm">已选 {selected.size} / {BATCH_OBJECT_MAX} 份</span>
+      <Button disabled={!selected.size || batchReading} onClick={() => void readSelected()}>
+        {batchReading ? "正在读入所选…" : "读入所选"}
+      </Button>
+      <Button variant="outline" disabled={!selected.size || batchReading} onClick={() => { setSelected(new Map()); setCapNotice(""); }}>清空选择</Button>
+      {capNotice ? <span role="status" className="text-sm text-muted-foreground">{capNotice}</span> : null}
+      {states.length ? <span role="status" className="text-sm text-muted-foreground">
+        已读入 {counted("done")} 份 · 失败 {counted("failed")} 份 · 未完成 {counted("waiting") + counted("reading")} 份
+        {counted("failed") && !batchReading ? "；失败的仍在已选中，可再次读入" : ""}
+      </span> : null}
+    </div> : null}
     {loading ? <p role="status" className="text-sm text-muted-foreground">正在读取院内病案列表…</p> : null}
     {!loading && !listError && rows.length === 0 ?
       <div className="rounded-lg border border-dashed border-border p-12 text-center">
@@ -116,16 +208,24 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
     {!loading && !listError && rows.length > 0 ? <>
       <Table>
         <TableHeader><TableRow>
+          <TableHead className="w-12">选择</TableHead>
           <TableHead>病案号</TableHead><TableHead>就诊类型</TableHead><TableHead>就诊日期</TableHead>
-          <TableHead>明细条数</TableHead><TableHead>最近读入时间</TableHead><TableHead className="w-32">操作</TableHead>
+          <TableHead>明细条数</TableHead><TableHead>最近读入时间</TableHead><TableHead>本次读入</TableHead>
+          <TableHead className="w-32">操作</TableHead>
         </TableRow></TableHeader>
         <TableBody>{rows.map((row) => <TableRow key={row.source_record_id}>
+          <TableCell><input type="checkbox" aria-label={`选择院内病案 ${row.mc_code ?? row.source_record_id}`}
+            title={row.detail_count === 0 ? NO_DETAILS : undefined}
+            checked={selected.has(row.source_record_id)}
+            disabled={batchReading || row.detail_count === 0 || (!selected.has(row.source_record_id) && selected.size >= BATCH_OBJECT_MAX)}
+            onChange={() => toggle(row)} /></TableCell>
           <TableCell className="font-medium">{row.mc_code ?? "未提供"}</TableCell>
           <TableCell>{row.visit_type === 2 ? "住院" : row.visit_type === 1 ? "门诊" : "未知"}</TableCell>
           <TableCell>{row.visit_date ?? "未提供"}</TableCell>
           <TableCell><div>{row.detail_count}</div>{row.detail_count === 0 ?
             <div className="text-xs font-normal text-muted-foreground">无明细</div> : null}</TableCell>
           <TableCell>{row.last_read_at ? patientRecordReadTime(row.last_read_at) : "尚未读入"}</TableCell>
+          <TableCell><ReadStatus item={progress[row.source_record_id]} /></TableCell>
           <TableCell><div className="flex items-center gap-1">
             {row.last_version_id ? <>
               <Button variant="link" size="sm" asChild>
@@ -138,7 +238,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
                   <Button variant="outline" size="sm">{busy === row.source_record_id ? "正在读入…" : "更多"}</Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem disabled={Boolean(busy) || row.detail_count === 0}
+                  <DropdownMenuItem disabled={Boolean(busy) || batchReading || row.detail_count === 0}
                     onSelect={() => void read(row.source_record_id)}>
                     重新读入
                   </DropdownMenuItem>
@@ -146,7 +246,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
                 </DropdownMenuContent>
               </DropdownMenu>
             </> : <span title={row.detail_count === 0 ? NO_DETAILS : undefined}>
-              <Button variant="link" size="sm" disabled={Boolean(busy) || row.detail_count === 0}
+              <Button variant="link" size="sm" disabled={Boolean(busy) || batchReading || row.detail_count === 0}
                 aria-label={row.detail_count === 0 ? `读入：${NO_DETAILS}` : undefined}
                 onClick={() => void read(row.source_record_id)}>
                 {busy === row.source_record_id ? "正在读入…" : "读入"}

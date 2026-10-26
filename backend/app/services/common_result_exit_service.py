@@ -10,7 +10,7 @@ import json
 
 from app.services.evidence_floor_service import (
     apply_evidence_floor, audit_structured_floor, evidence_config,
-    original_records, qualify_basis, REASONS,
+    original_records, qualify_basis, ITEM_REASONS, REASONS,
 )
 
 RULE_CHANGE = '平台底线规则变化：缺少本次已核对依据的判断改为需人工。'
@@ -20,6 +20,7 @@ PATIENT_REASONS = {
     'basis_not_found': '本次未找到可核对的指南依据，需人工核实。',
     'record_evidence_partial': '病历事实部分未完整核对，需人工核实。',
     'record_evidence_unverified': '病历事实未通过原文核对，需人工核实。',
+    'rule_inconsistent': ITEM_REASONS['rule_inconsistent'],
 }
 
 
@@ -83,8 +84,9 @@ def _item_marker(version):
 def submission_input(version, fallback, *, conn, run_id):
     """Item reports bind the full frozen input, not the model's display text."""
     from app.services.document_section_organize import section_version
+    from app.services.check_runner.contract import declaration as runner_declaration
     if (_item_marker(version) not in ('bound_document_items_v1', 'bound_document_items_per_object_v1', 'frozen_table_items_v1')
-            and not section_version(version)):
+            and not section_version(version) and runner_declaration(version or {}) is None):
         return fallback
     from contextlib import nullcontext
     from app.core.database import fetch_one, get_conn, loads_json
@@ -120,6 +122,8 @@ def _patient_floor(result, version):
         if issue.get('record_evidence_status') != 'verified':
             gaps.append('record_evidence_partial' if issue.get('record_evidence_status') == 'partial'
                         else 'record_evidence_unverified')
+        if issue.get('consistency_review'):
+            gaps.append('rule_inconsistent')
         finding = dict(conclusion=issue.get('problem', ''), reason=text,
             verdict='需人工' if gaps else '已核对依据', require='source_text',
             basis=[*({'kind': 'kb', **r} for r in sources), *({'kind': 'record', **r} for r in records)],
@@ -172,13 +176,49 @@ def _patient_floor(result, version):
 
 
 def submit_result(result, *, version=None, original_input=None, registry=None, refs=None,
-                  sources=None, run_id='', rejected_claims=(), source_required=None, item_accumulator=None, item_stop_reason=None):
+                  sources=None, run_id='', rejected_claims=(), source_required=None, item_accumulator=None, item_stop_reason=None,
+                  check_runner_binding=None, check_runner_object=None):
     """Submit normal, budget, recovered or failed output before it is published.
 
     Existing file/completion gates run before final sealing; their failures are
     preserved. A saved host floor is authoritative and is never quote-matched twice.
     """
     result = deepcopy(result)
+    from app.services.check_runner import contract as runner_contract, report as runner_report
+    runner = runner_contract.declaration(version or {})
+    value = result.get('output_object')
+    if runner is not None or isinstance(value, dict) and value.get('schema_version') == runner_contract.SCHEMA:
+        if runner is None:
+            raise ValueError('check_runner_declaration_required')
+        if isinstance(value, dict) and value.get('kind') == 'trial':
+            from app.services.check_runner import validate_trial_submission
+            validate_trial_submission(result, version=version, run_id=run_id,
+                original_input=original_input, check_input=True)
+            return result
+        if value is None and terminal_status(result) in ('failed', 'cancelled'):
+            result.setdefault('trace', {})['evidence_floor'] = dict(schema_version='evidence_floor/v1', findings=[], needs_manual=True)
+            return seal_submission(result, run_id=run_id, version=version, original_input=original_input)
+        if check_runner_binding is None:
+            runner_report.validate_submission(result, version=version, run_id=run_id,
+                original_input=original_input, check_input=True)
+            result.update(check_runner_report_active=True, evidence_floor_active=True)
+            return result
+        if (check_runner_binding['run_id'] != run_id
+                or check_runner_binding['skill_version_id'] != version.get('skill_version_id')):
+            raise ValueError('check_runner_report_binding_invalid')
+        if (check_runner_object is None or check_runner_binding != runner_report.binding_for(
+                run_id=run_id, version_id=version.get('skill_version_id'), obj=check_runner_object)):
+            raise ValueError('check_runner_report_input_hash_invalid')
+        runner_report.validate_report(value, binding=check_runner_binding)
+        runner_report.validate_declaration(value, runner)
+        floor = runner_report.evidence_floor(value)
+        result.setdefault('trace', {})['evidence_floor'] = floor
+        result.update(output=json.dumps(value, ensure_ascii=False), check_runner_report_active=True,
+            evidence_floor_active=True, verification_status='needs_manual' if floor['needs_manual'] else 'verified')
+        result['status'] = ('cancelled' if terminal_status(result) == 'cancelled' else
+                            'failed' if value['completion']['technical_incomplete'] else terminal_status(result))
+        if result['status'] == 'failed': result.setdefault('error_stage', 'check_runner_incomplete')
+        return seal_submission(result, run_id=run_id, version=version, original_input=original_input)
     from app.services.check_items_contract import declaration, SCHEMA, render, validate_saved
     if (_item_marker(version) in ('bound_document_items_v1', 'bound_document_items_per_object_v1', 'frozen_table_items_v1')
             and item_accumulator is None and terminal_status(result) == 'failed' and result.get('output_object') is None):
@@ -212,7 +252,8 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
         from app.services.material_blocks.supplements import PRIVATE_KEY, private_area
         if not table_domain and item_accumulator.item_input.conn is not None:
             result['trace'][PRIVATE_KEY]=private_area(item_accumulator.item_input.delivery,item_accumulator.item_input.conn,run_id)
-        result.setdefault('warnings',[])
+        warnings = result.setdefault('warnings', [])
+        warnings.extend(w for w in item_accumulator.warnings if w not in warnings)
         result['verification_status']='needs_manual' if floor['needs_manual'] else 'verified'
         result['status']=terminal_status(result)
         return seal_submission(result,run_id=run_id,version=version,original_input=original_input)
@@ -286,6 +327,18 @@ def adopt_child_result(child, *, run_id, version_id=None, parent_version=None, o
     result = deepcopy(child)
     trace = result.get('trace') or {}
     trace = trace.get('agent_trace', trace)
+    if isinstance(result.get('output_object'), dict) and result['output_object'].get('schema_version') == 'check_runner/v1':
+        from app.services.check_runner import report
+        if not verify_submission(result, run_id=run_id, version_id=version_id, original_input=original_input, check_input=check_input):
+            raise ValueError('child_result_submission_invalid')
+        value = result['output_object']
+        binding = value['binding']
+        if binding['run_id'] != run_id or version_id is not None and binding['skill_version_id'] != version_id:
+            raise ValueError('child_result_submission_invalid')
+        report.validate_report(value, binding=binding)
+        if trace.get('evidence_floor') != report.evidence_floor(value):
+            raise ValueError('child_result_floor_mismatch')
+        return result
     if 'result_submission' in trace and not verify_submission(result, run_id=run_id, version_id=version_id,original_input=original_input,check_input=check_input):
         raise ValueError('child_result_submission_invalid')
     if isinstance(result.get('output_object'),dict) and result['output_object'].get('schema_version') == 'check_items/v1':

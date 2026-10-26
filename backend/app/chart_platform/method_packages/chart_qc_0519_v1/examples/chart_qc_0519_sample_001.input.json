@@ -1,8 +1,0 @@
-{
-  "deidentified": true,
-  "example_id": "chart_qc_0519_sample_001",
-  "expected_rule_count": 68,
-  "input_kind": "case_pdf",
-  "schema_version": "clinical-example-input/v1",
-  "source_file_ref": "deidentified-inpatient-record.pdf"
-}

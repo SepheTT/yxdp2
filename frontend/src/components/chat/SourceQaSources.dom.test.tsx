@@ -50,6 +50,34 @@ async function main() {
   const renderMessage=(element: React.ReactElement)=>render(<AppRouterContext.Provider value={router as never}><AuthProvider>{element}</AuthProvider></AppRouterContext.Provider>);
   globalThis.fetch=async()=>{throw new Error("offline test");};
   const {SourceQaSources, isSourceQaInvocation} = await import("./SourceQaSources");
+  const {SourceQaModeControl} = await import("./SourceQaModeControl");
+  let includeLibrary: boolean | undefined;
+  render(<SourceQaModeControl mode="source_qa" onChange={() => {}} libraryAvailable
+    includeLibrary={false} onLibraryChange={value => {includeLibrary = value;}} />);
+  fireEvent.click(screen.getByRole("checkbox", {name: "药品说明书库"}));
+  assert.equal(includeLibrary, true);
+  cleanup();
+  render(<SourceQaModeControl mode="enhanced" onChange={() => {}} libraryAvailable
+    includeLibrary onLibraryChange={() => {}} />);
+  assert.equal((screen.getByRole("checkbox", {name: "药品说明书库"}) as HTMLInputElement).checked, true);
+  cleanup();
+  const labelSource = {title: "甲药片（某甲公司，H00000001）", locator: "【儿童用药】 · 第 1 条",
+    source_type: "label_package", match_label: "通用名一致，规格未对上或未提供",
+    package_version: "test-v1", data_license: "未确认（待商务确认）"};
+  globalThis.fetch = async () => new Response(JSON.stringify({...labelSource, text: "儿童用药合成原文"}), {status: 200});
+  render(<SourceQaSources sessionId="s" value={{version: "source-qa/v2", turn_id: "t", sources: {S1: labelSource}}} body="合成回答[S1]" />);
+  fireEvent.click(screen.getByRole("button", {name: "查看来源S1"}));
+  await waitFor(() => assert.ok(screen.getByText("儿童用药合成原文")));
+  assert.ok(document.body.textContent?.includes("数据包 test-v1"));
+  assert.ok(document.body.textContent?.includes(labelSource.match_label));
+  assert.ok(document.body.textContent?.includes("授权状态：未确认（待商务确认）"));
+  assert.ok(!document.body.textContent?.includes("第1页"));
+  cleanup();
+  globalThis.fetch = async () => new Response(JSON.stringify({detail: "label_source_package_changed"}), {status: 409});
+  render(<SourceQaSources sessionId="s" value={{version: "source-qa/v2", turn_id: "t", sources: {S1: labelSource}}} body="合成回答[S1]" />);
+  fireEvent.click(screen.getByRole("button", {name: "查看来源S1"}));
+  await waitFor(() => assert.ok(screen.getByText("说明书库版本已变，不能按旧引用展开。")));
+  cleanup();
   assert.equal(isSourceQaInvocation({args:{mode:"source_qa"}}),true);
   assert.equal(isSourceQaInvocation({result:JSON.stringify({mode:"source_qa"})}),true);
   assert.equal(isSourceQaInvocation({args:{mode:"enhanced"},result:"{}"}),false);

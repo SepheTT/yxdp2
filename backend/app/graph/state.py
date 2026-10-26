@@ -93,8 +93,6 @@ class GraphState(TypedDict, total=False):
     platform_reasoning_executed: bool
     unit_outcomes: list[dict[str, Any]]
     outcome_summary: dict[str, Any]
-    chart_qc_0603_result: dict[str, Any]
-    chart_qc_0603_medical_record_map: dict[str, Any]
     result_schema_version: str
     aggregator_version: str
     missing_facts: list[str]

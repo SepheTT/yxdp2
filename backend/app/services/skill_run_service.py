@@ -12,6 +12,8 @@ from app.services.material_blocks.supplements import public_projection
 
 from contextlib import nullcontext
 
+from psycopg.errors import LockNotAvailable
+
 import asyncio
 import json
 import logging
@@ -32,6 +34,7 @@ from app.services.skill_runtime_policy import resolve_runtime_policy
 from app.services.skill_service import _apply_skill_canonical_fields
 
 logger = logging.getLogger(__name__)
+RECORD_BUSY = '病历正在被其他操作占用，请几秒后再试。'
 
 # Stable block reason the run entry reports while the V2 flag is off. The
 # runtime raises `general_workflow_v2 is disabled`; this is the same fact,
@@ -63,7 +66,8 @@ def _requires_authoring_result_contract(version: dict) -> bool:
 
     if str(version.get("runtime_mode") or "default") == "workflow":
         return False
-    meta = loads_json(version.get("authoring_meta_json"), {})
+    from app.services.authoring_form_assembler import behavior_meta
+    meta = behavior_meta(loads_json(version.get("authoring_meta_json"), {}))
     return isinstance(meta, dict) and meta.get("schema_version") == "general_authoring_apply_v1"
 
 
@@ -168,8 +172,8 @@ def resolve_public_run_target(
     reason = decision.get("reason")
     if not decision.get("can_run"):
         if reason == "not_general_flexible":
-            result["block_reason"] = "medical_strict"
-            result["block_message"] = "该技能属于循证医学点评，需要进入点评流程执行"
+            result["block_reason"] = "unsupported_execution_profile"
+            result["block_message"] = "该版本的执行配置已停用"
         elif reason == "archived":
             result["block_reason"] = "archived"
             result["block_message"] = "该技能已下线，请联系管理员"
@@ -423,11 +427,14 @@ def get_run_config_v2(
             block_reason = WORKFLOW_V2_DISABLED_BLOCK_REASON
             block_message = "流程运行已暂时关闭，这个版本现在不能运行；已发布的内容仍然可以查看。"
 
-    from app.services.ppi_review_workflow import qualified_definition, PROFILE
-    table_profile = PROFILE if version and qualified_definition(loads_json(version.get('compiled_dsl_json'), {})) else None
+    table_profile = None
     from app.services.user_table_review import qualified_definition as user_table_definition, PROFILE as USER_TABLE_PROFILE
     if version and user_table_definition(loads_json(version.get('compiled_dsl_json'),{})):
         table_profile=USER_TABLE_PROFILE
+    # Authored to review one table object (its "·表格批量" entry reviews whole tables).
+    authoring_meta = loads_json(version.get('authoring_meta_json'), {}) if version else {}
+    table_object_skill = isinstance(authoring_meta, dict) and bool(
+        authoring_meta.get('table_batch_intent') or authoring_meta.get('table_batch_entry'))
 
     return {
         "skill_id": skill["skill_id"],
@@ -459,6 +466,7 @@ def get_run_config_v2(
         "output_object_types": skill.get("output_object_types"),
         "workflow_format": workflow_format,
         "table_review_profile": table_profile,
+        "table_object_skill": table_object_skill,
         "input_schema": _parse_input_schema(version) if version else None,
         "can_run": can_run,
         "block_reason": block_reason,
@@ -783,51 +791,59 @@ async def stream_skill_run(
     inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
 
     from app.services.encounter_skill_run_launch import freeze_run
-    with freeze_run(conn, run_id, encounter_input) if encounter_input else nullcontext():
-        from app.services.launch_contract_service import freeze_encounter_supplements
-        frozen_supplements = freeze_encounter_supplements(conn, version, supplementary_files, user_id=user_id, encounter=encounter_input)
-        if frozen_supplements:
-            inputs_snapshot["supplementary_files"] = frozen_supplements
-            inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
-        from app.services.content_deployment_service import capture_content_release_run_proof
-        release_proof = capture_content_release_run_proof(conn, version, inputs_snapshot)
-        if release_proof:
-            version_snapshot["content_release_proof"] = release_proof
-            skill_version_snapshot_json = json.dumps(version_snapshot, ensure_ascii=False)
-        actual_file_ids = runtime_file_ids + [f["file_id"] for f in frozen_supplements]
-        execute(
-            conn,
-            """INSERT INTO general_runs
-               (run_id, skill_id, skill_version_id, user_id, engine_profile,
-                input_text, input_files_json, options_json,
-                skill_snapshot_json, skill_version_snapshot_json, inputs_json,
-                status, runtime_mode, execution_protocol,
-                bound_files_snapshot_json, caller_is_admin,
-                file_role_context_snapshot, department_id, visibility_scope, run_purpose, created_at)
-               VALUES (%s, %s, %s, %s, 'general_flexible',
-                       %s, %s, %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-            (
-                run_id,
-                skill_id,
-                version.get("skill_version_id"),
-                user_id,
-                input_text[:2000],
-                json.dumps(actual_file_ids, ensure_ascii=False),
-                json.dumps(options_payload, ensure_ascii=False),
-                json.dumps(skill_snapshot, ensure_ascii=False),
-                skill_version_snapshot_json,
-                inputs_snapshot_json,
-                runtime_mode,
-                effective_execution_protocol,
-                bound_files_snapshot,
-                1 if is_admin else 0,
-                file_role_context_snapshot,
-                _run_dept,
-                "user",
-                run_purpose,
-                now,
-            ),
-        )
+    try:
+        with freeze_run(conn, run_id, encounter_input) if encounter_input else nullcontext():
+            if encounter_input:
+                # This runs on the event loop. A record row held by a request whose own commit waits
+                # for the loop would never be released, so a busy record fails fast instead of
+                # freezing every request.
+                execute(conn, "SET LOCAL lock_timeout = '5s'")
+            from app.services.launch_contract_service import freeze_encounter_supplements
+            frozen_supplements = freeze_encounter_supplements(conn, version, supplementary_files, user_id=user_id, encounter=encounter_input)
+            if frozen_supplements:
+                inputs_snapshot["supplementary_files"] = frozen_supplements
+                inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
+            from app.services.content_deployment_service import capture_content_release_run_proof
+            release_proof = capture_content_release_run_proof(conn, version, inputs_snapshot)
+            if release_proof:
+                version_snapshot["content_release_proof"] = release_proof
+                skill_version_snapshot_json = json.dumps(version_snapshot, ensure_ascii=False)
+            actual_file_ids = runtime_file_ids + [f["file_id"] for f in frozen_supplements]
+            execute(
+                conn,
+                """INSERT INTO general_runs
+                   (run_id, skill_id, skill_version_id, user_id, engine_profile,
+                    input_text, input_files_json, options_json,
+                    skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+                    status, runtime_mode, execution_protocol,
+                    bound_files_snapshot_json, caller_is_admin,
+                    file_role_context_snapshot, department_id, visibility_scope, run_purpose, created_at)
+                   VALUES (%s, %s, %s, %s, 'general_flexible',
+                           %s, %s, %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    run_id,
+                    skill_id,
+                    version.get("skill_version_id"),
+                    user_id,
+                    input_text[:2000],
+                    json.dumps(actual_file_ids, ensure_ascii=False),
+                    json.dumps(options_payload, ensure_ascii=False),
+                    json.dumps(skill_snapshot, ensure_ascii=False),
+                    skill_version_snapshot_json,
+                    inputs_snapshot_json,
+                    runtime_mode,
+                    effective_execution_protocol,
+                    bound_files_snapshot,
+                    1 if is_admin else 0,
+                    file_role_context_snapshot,
+                    _run_dept,
+                    "user",
+                    run_purpose,
+                    now,
+                ),
+            )
+    except LockNotAvailable as exc:
+        raise ValueError(RECORD_BUSY) from exc
     conn.commit()
 
     async def generate() -> AsyncGenerator[str, None]:
@@ -1159,10 +1175,14 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
         # Cancellation has no final answer to validate against a success contract.
         if result.get("status") != "cancelled":
             _assert_authoring_result_contract(version, result)
+        from app.services.general_task_service import _author_result_json, _runtime_result_terminal_status
+        # Arranged before the row lock: the arrangement is a model call.
+        author_json = (_author_result_json(version, result, run_id=run_id)
+                       if _runtime_result_terminal_status(result) == "success" else None)
         if conn is None:
-            _update_run_success(run_id, result, runtime_mode=runtime_mode)
+            _update_run_success(run_id, result, runtime_mode=runtime_mode, author_result_json=author_json)
         else:
-            _update_run_success(run_id, result, runtime_mode=runtime_mode, conn=conn)
+            _update_run_success(run_id, result, runtime_mode=runtime_mode, conn=conn, author_result_json=author_json)
             # This worker owns the final boundary: receipts, drafts and the
             # terminal row become durable together before its waiter returns.
             conn.commit()
@@ -1191,6 +1211,7 @@ def _update_run_success(
     *,
     runtime_mode: str | None = None,
     conn=None,
+    author_result_json: str | None = None,
 ) -> None:
     """Finish one streamed run and persist the safe result projection we own.
 
@@ -1249,6 +1270,7 @@ def _update_run_success(
                     knowledge_grounding=result.get("knowledge_grounding"),
                 )
                 report_active = (result.get("patient_record_report_active") is True
+                                 or result.get("check_runner_report_active") is True
                                  or result.get("evidence_floor_active") is True)
                 report_set = ", output_object_json = %s" if report_active else ""
                 params = [
@@ -1263,6 +1285,7 @@ def _update_run_success(
                 ]
                 if report_active:
                     params.append(json.dumps(result.get("output_object"), ensure_ascii=False))
+                params.append(author_result_json if final_status == "success" else None)
                 params.append(run_id)
                 execute(
                     conn,
@@ -1274,7 +1297,8 @@ def _update_run_success(
                            agent_trace_json = %s,
                            workflow_trace_json = %s,
                            trace_json = %s,
-                           trace_version = %s{report_set}
+                           trace_version = %s{report_set},
+                           author_result_json = %s
                        WHERE run_id = %s AND status = 'running'""",
                     tuple(params),
                 )

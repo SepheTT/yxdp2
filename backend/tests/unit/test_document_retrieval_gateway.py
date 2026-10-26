@@ -357,6 +357,8 @@ class TypedDocumentScopeTests(unittest.TestCase):
             [candidate["chunk_id"] for candidate in candidates],
             ["prose-1", "flow-exact"],
         )
+        # The private structure blob is not kept for the later exact re-read.
+        self.assertNotIn("structure_raw", candidates[1]["structural_ref"])
 
     def test_active_chunk_predicates_pin_parse_and_projection_as_one_pair(self) -> None:
         subquery = active_version_predicate(alias="kc")

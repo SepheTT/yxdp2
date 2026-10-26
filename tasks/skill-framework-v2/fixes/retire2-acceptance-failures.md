@@ -1,0 +1,407 @@
+# 第二批合并验收失败清单（本机连数据库运行，2026-10-16）
+
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_failed_result_keeps_error_and_steps.test_queued_failed_result_keeps_error_and_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_fatal_keeps_error_and_steps.test_queued_fatal_keeps_error_and_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_missing.test_queued_missing
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_original_basis.test_queued_original_basis
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_reason_original.test_queued_reason_original
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_rejected_seal_keeps_steps.test_queued_rejected_seal_keeps_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_success.test_queued_success
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_failed_result_keeps_error_and_steps.test_sync_failed_result_keeps_error_and_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_fatal_keeps_error_and_steps.test_sync_fatal_keeps_error_and_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_missing.test_sync_missing
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_original_basis.test_sync_original_basis
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_reason_original.test_sync_reason_original
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_rejected_seal_keeps_steps.test_sync_rejected_seal_keeps_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_success.test_sync_success
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_failed_result_keeps_error_and_steps.test_queued_failed_result_keeps_error_and_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_fatal_keeps_error_and_steps.test_queued_fatal_keeps_error_and_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_missing.test_queued_missing
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_original_basis.test_queued_original_basis
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_reason_original.test_queued_reason_original
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_rejected_seal_keeps_steps.test_queued_rejected_seal_keeps_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_success.test_queued_success
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_failed_result_keeps_error_and_steps.test_sync_failed_result_keeps_error_and_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_fatal_keeps_error_and_steps.test_sync_fatal_keeps_error_and_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_missing.test_sync_missing
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_original_basis.test_sync_original_basis
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_reason_original.test_sync_reason_original
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_rejected_seal_keeps_steps.test_sync_rejected_seal_keeps_steps
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_success.test_sync_success
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_arbitrary_preclaim_failures_close_objects_without_failing_parent.test_arbitrary_preclaim_failures_close_objects_without_failing_parent
+  - UnboundLocalError: cannot access local variable 'run_id' where it is not associated with a value
+  - backend/tests/unit/test_record_per_object_fanout.py", line 399, in test_arbitrary_preclaim_failures_close_objects_without_failing_parent
+- ERROR tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_non_streamed_entry_uses_same_fanout.test_non_streamed_entry_uses_same_fanout
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_unknown_and_misclassified_identity_child_failures_leave_partial_parent.test_unknown_and_misclassified_identity_child_failures_leave_partial_parent
+  - UnboundLocalError: cannot access local variable 'report' where it is not associated with a value
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 64, in test_unknown_and_misclassified_identity_child_failures_leave_partial_parent
+- ERROR tests.unit.test_table_check_items.TableItemsAuthoringPG.test_one_line_two_semantic_checks_review_edit_confirm_and_save.test_one_line_two_semantic_checks_review_edit_confirm_and_save
+  - KeyError: 'checks'
+  - backend/tests/unit/test_table_check_items.py", line 428, in test_one_line_two_semantic_checks_review_edit_confirm_and_save
+- ERROR tests.unit.test_authoring_form_compile_pg.FormCompilePGTests.test_table_contract_and_publish_materializes_existing_batch_owner.test_table_contract_and_publish_materializes_existing_batch_owner
+  - KeyError: 'schema_version'
+  - backend/tests/unit/test_authoring_form_compile_pg.py", line 105, in test_table_contract_and_publish_materializes_existing_batch_owner
+- ERROR tests.unit.test_table_check_items.TableItemsAuthoringPG.test_one_line_two_semantic_checks_review_edit_confirm_and_save.test_one_line_two_semantic_checks_review_edit_confirm_and_save
+  - KeyError: 'checks'
+  - backend/tests/unit/test_table_check_items.py", line 428, in test_one_line_two_semantic_checks_review_edit_confirm_and_save
+- ERROR tests.unit.test_per_object_fanout_budget_context.FanoutBudgetPathPG.test_prefetch_lock_retry_and_real_dispatch_use_frozen_budget.test_prefetch_lock_retry_and_real_dispatch_use_frozen_budget
+  - ValueError: mismatched_check_items_contract
+  - backend/app/services/runtime_limits.py", line 158, in declared_checks <- backend/app/services/check_items_contract.py", line 179, in declaration
+- ERROR tests.unit.test_skillmd_roundtrip.TestImportExportRoundTrip.test_pharma_skill_body_clean.test_pharma_skill_body_clean
+  - 
+  - 
+- ERROR tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup.test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup
+  - TypeError: '>' not supported between instances of 'MagicMock' and 'int'
+  - backend/app/services/skill_lifecycle_service.py", line 316, in guarded_delete_skill <- backend/app/services/skill_lifecycle_service.py", line 137, in _can_delete
+- ERROR tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup.test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup
+  - 
+  - backend/app/core/database.py", line 145, in fetch_all <- backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+- ERROR tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup.test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup
+  - 
+  - backend/tests/unit/test_skill_trial_defects.py", line 56, in test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup <- backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+- ERROR tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup.test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup
+  - 
+  - backend/tests/unit/test_skill_trial_defects.py", line 56, in test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup <- backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+- ERROR tests.unit.test_skill_run_controls_pg.RunControlsPG.test_case_permissions_and_existing_snapshot_retry.test_case_permissions_and_existing_snapshot_retry
+  - AttributeError: <module 'app.services.skill_run_router_service' from '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retire2/backend/app/services/skill_run_router_service.py'> does not have the attribute 'retry_review_que
+  - backend/tests/unit/test_skill_run_controls_pg.py", line 138, in test_case_permissions_and_existing_snapshot_retry
+- ERROR tests.unit.test_skill_run_controls_pg.RunControlsPG.test_changed_case_or_unpublished_version_blocks_before_retry.test_changed_case_or_unpublished_version_blocks_before_retry
+  - KeyError: 'data'
+  - backend/tests/unit/test_skill_run_controls_pg.py", line 151, in test_changed_case_or_unpublished_version_blocks_before_retry
+- ERROR unittest.loader._FailedTest.test_bootstrap_seeding_refuses_a_v2_definition.test_bootstrap_seeding_refuses_a_v2_definition
+  - AttributeError: type object 'TestPublishBypassRoutes' has no attribute 'test_bootstrap_seeding_refuses_a_v2_definition'
+  - 
+- FAIL tests.unit.test_authoring_gaps_batch1.AuthoringSelectionTests.test_table_without_existing_reviewer_has_one_authoring_route.test_table_without_existing_reviewer_has_one_authoring_route
+  - AssertionError: ValueError not raised
+  - backend/tests/unit/test_authoring_gaps_batch1.py", line 36, in test_table_without_existing_reviewer_has_one_authoring_route
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_failed_result_keeps_error_and_steps.test_preview_stream_failed_result_keeps_error_and_steps
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 189, in test_preview_stream_failed_result_keeps_error_and_steps <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_fatal_keeps_error_and_steps.test_preview_stream_fatal_keeps_error_and_steps
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 173, in test_preview_stream_fatal_keeps_error_and_steps <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_missing.test_preview_stream_missing
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 172, in test_preview_stream_missing <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_original_basis.test_preview_stream_original_basis
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 178, in test_preview_stream_original_basis <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_reason_original.test_preview_stream_reason_original
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 181, in test_preview_stream_reason_original <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_rejected_seal_keeps_steps.test_preview_stream_rejected_seal_keeps_steps
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 186, in test_preview_stream_rejected_seal_keeps_steps <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_success.test_preview_stream_success
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 171, in test_preview_stream_success <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_failed_result_keeps_error_and_steps.test_preview_stream_failed_result_keeps_error_and_steps
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 189, in test_preview_stream_failed_result_keeps_error_and_steps <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_fatal_keeps_error_and_steps.test_preview_stream_fatal_keeps_error_and_steps
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 173, in test_preview_stream_fatal_keeps_error_and_steps <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_missing.test_preview_stream_missing
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 172, in test_preview_stream_missing <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_original_basis.test_preview_stream_original_basis
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 178, in test_preview_stream_original_basis <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_reason_original.test_preview_stream_reason_original
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 181, in test_preview_stream_reason_original <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_rejected_seal_keeps_steps.test_preview_stream_rejected_seal_keeps_steps
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 186, in test_preview_stream_rejected_seal_keeps_steps <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_success.test_preview_stream_success
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_check_items_streamed_run.py", line 171, in test_preview_stream_success <- backend/tests/unit/test_check_items_streamed_run.py", line 94, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_arbitrary_preclaim_failures_close_objects_without_failing_parent.test_arbitrary_preclaim_failures_close_objects_without_failing_parent
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 397, in test_arbitrary_preclaim_failures_close_objects_without_failing_parent <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_bound_guidelines_pass_all_children_and_parent_adoption.test_bound_guidelines_pass_all_children_and_parent_adoption
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 364, in test_bound_guidelines_pass_all_children_and_parent_adoption <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_budget_expired_recovery_preserves_completed_objects.test_budget_expired_recovery_preserves_completed_objects
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 597, in test_budget_expired_recovery_preserves_completed_objects <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_called_count_excludes_unclaimed_child_and_retains_prior_started_attempt.test_called_count_excludes_unclaimed_child_and_retains_prior_started_attempt
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 496, in test_called_count_excludes_unclaimed_child_and_retains_prior_started_attempt <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_child_quota_error_is_local_and_retains_success.test_child_quota_error_is_local_and_retains_success
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 558, in test_child_quota_error_is_local_and_retains_success <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_child_tampering_and_foreign_object_are_rejected.test_child_tampering_and_foreign_object_are_rejected
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 475, in test_child_tampering_and_foreign_object_are_rejected <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_continue_completed_parent_does_not_queue.test_continue_completed_parent_does_not_queue
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 611, in test_continue_completed_parent_does_not_queue <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_continue_refuses_changed_exact_version.test_continue_refuses_changed_exact_version
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 618, in test_continue_refuses_changed_exact_version <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_continue_surface_retries_only_failed_object_through_original_worker.test_continue_surface_retries_only_failed_object_through_original_worker
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 609, in test_continue_surface_retries_only_failed_object_through_original_worker <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_draft_trial_children_execute_without_ready_status.test_draft_trial_children_execute_without_ready_status
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 377, in test_draft_trial_children_execute_without_ready_status <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_failed_object_retry_preserves_successes_and_attempt_history.test_failed_object_retry_preserves_successes_and_attempt_history
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 473, in test_failed_object_retry_preserves_successes_and_attempt_history <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_identity_failure_fails_parent.test_identity_failure_fails_parent
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 469, in test_identity_failure_fails_parent <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_normative_conclusion_without_reference_stays_manual.test_normative_conclusion_without_reference_stays_manual
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 468, in test_normative_conclusion_without_reference_stays_manual <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_one_object_failure_isolated_and_other_objects_complete.test_one_object_failure_isolated_and_other_objects_complete
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 467, in test_one_object_failure_isolated_and_other_objects_complete <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_parent_cancel_keeps_sealed_results_and_denominator.test_parent_cancel_keeps_sealed_results_and_denominator
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 585, in test_parent_cancel_keeps_sealed_results_and_denominator <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_quota_classification_survives_interrupted_child_result.test_quota_classification_survives_interrupted_child_result
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 470, in test_quota_classification_survives_interrupted_child_result <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results.test_reference_revocation_keeps_child_parent_and_sibling_results
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 367, in test_reference_revocation_keeps_child_parent_and_sibling_results <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_success_recovery_rebuilds_without_model_calls.test_success_recovery_rebuilds_without_model_calls
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 472, in test_success_recovery_rebuilds_without_model_calls <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_synthetic_fanout_cannot_satisfy_real_publish_gate.test_synthetic_fanout_cannot_satisfy_real_publish_gate
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 489, in test_synthetic_fanout_cannot_satisfy_real_publish_gate <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_terminal_preview_cancel_cleans_residue_and_preserves_live_writer.test_terminal_preview_cancel_cleans_residue_and_preserves_live_writer
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 434, in test_terminal_preview_cancel_cleans_residue_and_preserves_live_writer <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_three_objects_independent_same_version_and_12_pairs.test_three_objects_independent_same_version_and_12_pairs
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 361, in test_three_objects_independent_same_version_and_12_pairs <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_timeout_retains_live_child_and_other_successes.test_timeout_retains_live_child_and_other_successes
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 523, in test_timeout_retains_live_child_and_other_successes <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_trial_child_rechecks_current_admin_permission.test_trial_child_rechecks_current_admin_permission
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_record_per_object_fanout.py", line 421, in test_trial_child_rechecks_current_admin_permission <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG.test_admission_sql_failure_rolls_back_partial_child_and_continues.test_admission_sql_failure_rolls_back_partial_child_and_continues
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_context_txn.py", line 193, in test_admission_sql_failure_rolls_back_partial_child_and_continues <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG.test_child_claim_lock_allows_qa_receipt_foreign_key.test_child_claim_lock_allows_qa_receipt_foreign_key
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_context_txn.py", line 174, in test_child_claim_lock_allows_qa_receipt_foreign_key <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG.test_each_registration_releases_version_lock_and_rolls_back_its_sql_error.test_each_registration_releases_version_lock_and_rolls_back_its_sql_error
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_context_txn.py", line 144, in test_each_registration_releases_version_lock_and_rolls_back_its_sql_error <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG.test_real_executor_closes_error_before_child_claim.test_real_executor_closes_error_before_child_claim
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_context_txn.py", line 148, in test_real_executor_closes_error_before_child_claim <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG.test_sql_preparation_failure_closes_child_and_parent_admits_next_object.test_sql_preparation_failure_closes_child_and_parent_admits_next_object
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_context_txn.py", line 123, in test_sql_preparation_failure_closes_child_and_parent_admits_next_object <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child.test_model_can_correct_tool_parameters_in_same_child
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 76, in test_model_can_correct_tool_parameters_in_same_child <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child.test_model_can_correct_tool_parameters_in_same_child
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 76, in test_model_can_correct_tool_parameters_in_same_child <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child.test_model_can_correct_tool_parameters_in_same_child
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 76, in test_model_can_correct_tool_parameters_in_same_child <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child.test_model_can_correct_tool_parameters_in_same_child
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 76, in test_model_can_correct_tool_parameters_in_same_child <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child.test_model_can_correct_tool_parameters_in_same_child
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 76, in test_model_can_correct_tool_parameters_in_same_child <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child.test_model_can_correct_tool_parameters_in_same_child
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 76, in test_model_can_correct_tool_parameters_in_same_child <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_old_inherited_identity_stage_does_not_block_valid_parent_retry.test_old_inherited_identity_stage_does_not_block_valid_parent_retry
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 88, in test_old_inherited_identity_stage_does_not_block_valid_parent_retry <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_real_parent_identity_error_still_terminates.test_real_parent_identity_error_still_terminates
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 85, in test_real_parent_identity_error_still_terminates <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_recovered_terminal_child_without_local_future_is_isolated.test_recovered_terminal_child_without_local_future_is_isolated
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 114, in test_recovered_terminal_child_without_local_future_is_isolated <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_unadoptable_cached_child_retries_only_that_object.test_unadoptable_cached_child_retries_only_that_object
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 96, in test_unadoptable_cached_child_retries_only_that_object <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_unknown_and_misclassified_identity_child_failures_leave_partial_parent.test_unknown_and_misclassified_identity_child_failures_leave_partial_parent
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_failure_isolation.py", line 63, in test_unknown_and_misclassified_identity_child_failures_leave_partial_parent <- backend/tests/unit/test_record_per_object_fanout.py", line 266, in exercise
+- FAIL tests.unit.test_ability_details.AbilityDetailsTests.test_filters_present_in_both_count_and_page_sql_preserving_acl.test_filters_present_in_both_count_and_page_sql_preserving_acl
+  - AssertionError: 'srv.skill_id = %s' not found in "SELECT COUNT(1) AS total FROM skill_runs_view srv JOIN general_runs gr ON gr.run_id=srv.run_id LEFT JOIN skills s ON s.skill_id=srv.skill_id WHERE srv.runner_scope='gener
+  - backend/tests/unit/test_ability_details.py", line 87, in test_filters_present_in_both_count_and_page_sql_preserving_acl
+- FAIL tests.unit.test_product_capability_policy_mapping.TestProductCapabilityPolicyMapping.test_policy_evidence_paths_exist.test_policy_evidence_paths_exist
+  - AssertionError: Lists differ: ['admin_ui_member_read_api: backend/app/api/v1/skill_platform.py'] != []
+  - backend/tests/unit/test_product_capability_policy_mapping.py", line 59, in test_policy_evidence_paths_exist
+- FAIL tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_existing_old_run_does_not_adopt_later_live_packet_declaration.test_existing_old_run_does_not_adopt_later_live_packet_declaration
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_contract.py", line 284, in setUp
+- FAIL tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_external_snapshot_injection_rejected_before_persistence.test_external_snapshot_injection_rejected_before_persistence
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_contract.py", line 284, in setUp
+- FAIL tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_general_queue_freezes_internal_options_and_worker_stops.test_general_queue_freezes_internal_options_and_worker_stops
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_contract.py", line 284, in setUp
+- FAIL tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_resave_omitting_config_preserves_packet_content_and_existing_marker.test_resave_omitting_config_preserves_packet_content_and_existing_marker
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_contract.py", line 284, in setUp
+- FAIL tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_saved_preview_api_freezes_then_refuses_execution_without_model.test_saved_preview_api_freezes_then_refuses_execution_without_model
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_contract.py", line 284, in setUp
+- FAIL tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_all_excluded_zero_children_real_matrix_export_and_seal.test_all_excluded_zero_children_real_matrix_export_and_seal
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_scope_fanout_pg.py", line 36, in setUp
+- FAIL tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_one_format_repair_no_ack_and_resume_no_duplicate_scope_call.test_one_format_repair_no_ack_and_resume_no_duplicate_scope_call
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_scope_fanout_pg.py", line 36, in setUp
+- FAIL tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_scope_trial_requires_matching_successful_parent_http_audit.test_scope_trial_requires_matching_successful_parent_http_audit
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_scope_fanout_pg.py", line 36, in setUp
+- FAIL tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_uncertain_routes_to_real_child_only_and_full_denominator.test_uncertain_routes_to_real_child_only_and_full_denominator
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_object_scope_fanout_pg.py", line 36, in setUp
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_during_input_freeze_has_full_sealed_denominator_without_calls.test_cancel_during_input_freeze_has_full_sealed_denominator_without_calls
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_late_response_does_not_replace_cancelled_ledger.test_cancel_late_response_does_not_replace_cancelled_ledger
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_late_response_retains_completed_packet_in_all_entries.test_cancel_late_response_retains_completed_packet_in_all_entries
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_four_transport_slots_shared_by_scope_and_packets_across_connections.test_four_transport_slots_shared_by_scope_and_packets_across_connections
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_last_round_real_wrapper_keeps_qualified_pair_and_common_seal.test_last_round_real_wrapper_keeps_qualified_pair_and_common_seal
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_missing_reference_preserves_proposed_decision_and_manual.test_missing_reference_preserves_proposed_decision_and_manual
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_one_basis_correction_reuses_v1_qualification.test_one_basis_correction_reuses_v1_qualification
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_packet_attempt_status_and_profile_cas_across_connections.test_packet_attempt_status_and_profile_cas_across_connections
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_parent_cancel_latch_rejects_terminal_result_before_ledger_cascade.test_parent_cancel_latch_rejects_terminal_result_before_ledger_cascade
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_real_stream_saves_each_pair_artifact_and_common_seal.test_real_stream_saves_each_pair_artifact_and_common_seal
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_restore_successes_no_model_reissue.test_restore_successes_no_model_reissue
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_restore_unknown_call_closes_without_reissue.test_restore_unknown_call_closes_without_reissue
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_scope_all_excluded_no_packets_and_full_sealed_matrix.test_scope_all_excluded_no_packets_and_full_sealed_matrix
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_scope_cancel_still_seals_full_denominator_without_packets.test_scope_cancel_still_seals_full_denominator_without_packets
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_scope_exclusion_only_dispatches_uncertain.test_scope_exclusion_only_dispatches_uncertain
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_scope_partial_cancel_retains_already_sealed_exclusions.test_scope_partial_cancel_retains_already_sealed_exclusions
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_second_shape_failure_is_technical_incomplete.test_second_shape_failure_is_technical_incomplete
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_single_shape_correction_no_ack_or_history.test_single_shape_correction_no_ack_or_history
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_sync_and_worker_have_same_frozen_dispatch.test_sync_and_worker_have_same_frozen_dispatch
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_pg.PacketPG.test_transport_failure_isolated_without_replay.test_transport_failure_isolated_without_replay
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_per_check_packet_record_context_pg.RecordContextPG.test_shared_context_real_receipt_sent_sealed_and_restore_without_read_or_model.test_shared_context_real_receipt_sent_sealed_and_restore_without_read_or_model
+  - AssertionError: 422 != 200 : {"detail":"mismatched_check_items_contract"}
+  - backend/tests/unit/test_per_check_packet_pg.py", line 35, in setUp <- backend/tests/unit/test_per_check_packet_pg.py", line 39, in create_version
+- FAIL tests.unit.test_batch_review_ux.BatchReviewUXTests.test_duplicate_identifier_hints_are_bounded_to_nonempty_values.test_duplicate_identifier_hints_are_bounded_to_nonempty_values
+  - AssertionError: 'duplicate_values' unexpectedly found in {'sheets': ['CSV'], 'columns': [{'column': 'A', 'label': '处方号'}, {'column': 'B', 'label': '另一编号'}, {'column': 'C', 'label': '价格'}, {'column': 'D', 'label': '规格'}],
+  - backend/tests/unit/test_batch_review_ux.py", line 42, in test_duplicate_identifier_hints_are_bounded_to_nonempty_values
+- FAIL tests.unit.test_skillmd_roundtrip.TestExportSkillAsMd.test_export_fallback_reconstructs_md.test_export_fallback_reconstructs_md
+  - 
+  - 
+- FAIL tests.unit.test_entry_audit_library_admin_frontend.EntryAuditLibraryAdminFrontendTests.test_entry_routing_and_failure_feedback.test_entry_routing_and_failure_feedback
+  - AssertionError: 1 != 0 : ✔ B14 external-apis management breadcrumbs return to management center (1.852167ms)
+  - backend/tests/unit/test_entry_audit_library_admin_frontend.py", line 24, in test_entry_routing_and_failure_feedback
+- FAIL tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_business_labels_do_not_make_ordinary_skill_chart_studio.test_business_labels_do_not_make_ordinary_skill_chart_studio
+  - AssertionError: 'conversation' != 'prompt'
+  - backend/tests/unit/test_continue_edit_form_entry.py", line 38, in test_business_labels_do_not_make_ordinary_skill_chart_studio
+- FAIL tests.unit.test_continue_edit_form_entry.ContinueEditFormEntryTests.test_chart_studio_has_actual_clinical_runtime.test_chart_studio_has_actual_clinical_runtime
+  - AssertionError: 'conversation' != 'chart_studio'
+  - backend/tests/unit/test_continue_edit_form_entry.py", line 44, in test_chart_studio_has_actual_clinical_runtime
+- FAIL tests.unit.test_entry_audit_studio_frontend.EntryAuditStudioFrontendTests.test_legacy_product_matrix_uses_form.test_legacy_product_matrix_uses_form
+  - Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retire2/frontend/src/app/(admin)/skill-platform/capabilities/__tests__/CapabilityMatrixClient.test.tsx' imported from /Users
+  - backend/tests/unit/test_entry_audit_studio_frontend.py", line 19, in test_legacy_product_matrix_uses_form <- backend/tests/unit/test_entry_audit_studio_frontend.py", line 15, in run_dom

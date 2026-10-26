@@ -6,12 +6,6 @@ import type {
 } from "@/lib/api";
 import { agentInputSummary, agentUseModeLabel } from "@/lib/agent-catalog-presenter";
 
-export const PRESENTATION_OPTIONS: Array<{ value: CapabilityPresentation; label: string }> = [
-  { value: "all", label: "全部" },
-  { value: "agent", label: "智能体" },
-  { value: "skill", label: "技能" },
-];
-
 export const RELATION_OPTIONS: Array<{ value: CapabilityRelation; label: string }> = [
   { value: "all", label: "全部关系" },
   { value: "created", label: "我创建的" },
@@ -73,7 +67,6 @@ export function capabilityUseMode(item: CapabilityLibraryItem): string {
 
 export function capabilityOutputSummary(item: CapabilityLibraryItem): string {
   const contract = item.launch_contract as LaunchContract;
-  if (contract?.result_surface === "table_batch_report") return "批量点评报告";
   if (contract?.result_surface === "review_detail") return "点评详情与证据";
   if (contract?.result_surface === "artifact_preview") return "可预览结果与产物";
   if (contract?.result_surface === "chat_session") return "对话结果";

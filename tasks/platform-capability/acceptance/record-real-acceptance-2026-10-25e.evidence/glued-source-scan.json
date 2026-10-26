@@ -1,0 +1,342 @@
+{
+  "pattern": "\\d{2}-\\d{4}:\\d{2}",
+  "units_scanned": 686546,
+  "matching_units": 55,
+  "matches": 78,
+  "candidates": [
+    {
+      "version_prefix": "0407486c",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "0bc54294",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "0bc54294",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "0bc54294",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "1013e8e2",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "20dde55e",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "20dde55e",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "20dde55e",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "32ccc123",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "3b9cc058",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "3ee31eea",
+      "source_kind": "pdf",
+      "page_no": 25,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "3ee31eea",
+      "source_kind": "pdf",
+      "page_no": 25,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "4342e6c5",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "5d9a8e1a",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "5d9a8e1a",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "5d9a8e1a",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "6ea3cfa0",
+      "source_kind": "pdf",
+      "page_no": 18,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "6ea3cfa0",
+      "source_kind": "pdf",
+      "page_no": 18,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "6ea3cfa0",
+      "source_kind": "pdf",
+      "page_no": 20,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "6ea3cfa0",
+      "source_kind": "pdf",
+      "page_no": 20,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "7dc4dac1",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "7e68b798",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "7e68b798",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "80d43b3b",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "80d43b3b",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "877e2fe3",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "877e2fe3",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "877e2fe3",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "b12725a2",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "b12725a2",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "b12725a2",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "b12725a2",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "b8baeb95",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "b8baeb95",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "b8baeb95",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "d1e5a90f",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "d1e5a90f",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "d4ef0dc2",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "d4ef0dc2",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "d9b1361d",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "d9b1361d",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "d9b1361d",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 2
+    },
+    {
+      "version_prefix": "ddacf3e9",
+      "source_kind": "pdf",
+      "page_no": 25,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "ddacf3e9",
+      "source_kind": "pdf",
+      "page_no": 25,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "e2825470",
+      "source_kind": "mda_medcase",
+      "page_no": null,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "ece93700",
+      "source_kind": "pdf",
+      "page_no": 25,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "ece93700",
+      "source_kind": "pdf",
+      "page_no": 25,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "ece93700",
+      "source_kind": "pdf",
+      "page_no": 26,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "ece93700",
+      "source_kind": "pdf",
+      "page_no": 26,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "f5214368",
+      "source_kind": "pdf",
+      "page_no": 20,
+      "glued_matches": 6
+    },
+    {
+      "version_prefix": "f5214368",
+      "source_kind": "pdf",
+      "page_no": 20,
+      "glued_matches": 6
+    },
+    {
+      "version_prefix": "f9a81953",
+      "source_kind": "pdf",
+      "page_no": 25,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "f9a81953",
+      "source_kind": "pdf",
+      "page_no": 25,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "f9a81953",
+      "source_kind": "pdf",
+      "page_no": 26,
+      "glued_matches": 1
+    },
+    {
+      "version_prefix": "f9a81953",
+      "source_kind": "pdf",
+      "page_no": 26,
+      "glued_matches": 1
+    }
+  ],
+  "yearful_glued_matches": 78,
+  "yearless_glued_candidates": 0,
+  "other_context_matches": 0,
+  "context_classification": "完整年份按命中前紧邻4位数字和连字符分类；无年份仅按左边界候选，不把正则候选当作可计算区间"
+}

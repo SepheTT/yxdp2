@@ -10,9 +10,12 @@ Object.assign(globalThis,{React});
 const base:SnapshotLocator={kind:'snapshot_detail',version_id:'frozen-v',parse_run_id:'p',snapshot_sha256:'a',manifest_sha256:'b',record_document_id:'doc',detail_id:'one',unit_id:'u1',segment_index:0,field:'data_content',start:0,end:4,detail_start:20,detail_end:24};
 const source={source_ref:'s',excerpt:'甲😀\n乙',page_no:null,unit_id:'internal',source_kind:'mda_medcase',start:0,end:9,locators:[{...base,unit_start:0,unit_end:4,chunk_start:0,chunk_end:4},{...base,detail_id:'two',unit_id:'u2',detail_start:30,detail_end:34,unit_start:0,unit_end:4,chunk_start:5,chunk_end:9}]};
 const targets=citationTargets({...source,start:5,end:9});assert.equal(targets.length,1);assert.equal(targets[0].detail,'two');assert.equal(targets[0].start,30);
-const report:CheckItemsReportValue={schema_version:'check_items/v1',encounter_ref:{encounter_id:'e',version_id:'latest'},clinical_review_status:'pending',completion:{status:'partial',expected_pairs:1,addressed_pairs:1,resolved_pairs:0,model_submitted_pairs:1,host_missing_pairs:0,stop_reason:null,counts:{}},items:[{object_id:'o',check_id:'c',object_name:'合成药物',check_label:'合成检查',conclusion_code:'manual_required',conclusion:'需复核',reason:'缺规范',recommendation:'补资料',basis:[{...source,quote:source.excerpt,role:'object_original'}],basis_status:{object_original:'verified',reference_original:'not_found'},evidence_floor_verdict:'blocked',gap_reasons:['缺规范'],clinical_review_status:'pending'}]};
+const report:CheckItemsReportValue={schema_version:'check_items/v1',encounter_ref:{encounter_id:'e',version_id:'latest'},clinical_review_status:'pending',completion:{status:'partial',expected_pairs:1,addressed_pairs:1,resolved_pairs:0,model_submitted_pairs:1,host_missing_pairs:0,stop_reason:null,counts:{}},items:[{object_id:'o',check_id:'c',object_name:'合成药物',check_label:'合成检查',conclusion_code:'manual_required',conclusion:'需复核',reason:'缺规范',recommendation:'补资料',basis:[{...source,quote:source.excerpt,role:'object_original'}],basis_status:{object_original:'verified',reference_original:'not_found'},evidence_floor_verdict:'blocked',gap_reasons:['缺规范'],review_reasons:['缺规范'],clinical_review_status:'pending'}]};
 const html=renderToStaticMarkup(<CheckItemsReport report={report}/>);
-assert.match(html,/完成 0\/1 项/);assert.match(html,/未完成原因：缺规范/);assert.match(html,/院内明细/);assert.match(html,/version=frozen-v/);assert.match(html,/detail=one/);assert.match(html,/detail=two/);assert.doesNotMatch(html,/page=null|第.*null.*页|version=latest/);
+assert.match(html,/仅表示引文与原文一致，不代表数值计算和推理已核对。/);
+assert.match(html,/病历对象引文：引文已核对/);
+assert.doesNotMatch(html,/已核实|已核对依据/);
+assert.match(html,/已给出结论 1\/1 项（已核对 0，需人工 1）。需人工：合成检查 1 项——缺规范/);assert.match(html,/院内明细/);assert.match(html,/version=frozen-v/);assert.match(html,/detail=one/);assert.match(html,/detail=two/);assert.doesNotMatch(html,/page=null|第.*null.*页|version=latest/);
 const old=renderToStaticMarkup(<CheckItemsReport report={{...report,items:[{...report.items[0],basis:[{source_ref:'pdf',excerpt:'旧PDF',quote:'旧PDF',role:'object_original',page_no:22,unit_id:'pdf-u'}]}]}}/>);
 assert.match(old,/page=22/);assert.match(old,/第 22 页/);
 const legacy={encounter_ref:report.encounter_ref,record_evidence_status:'verified',basis_status:'missing',clinical_review_status:'pending',facts:[{fact_id:'f',dimension:'medication',assertion:'合成事实',raw_fields:{},record_refs:[source],record_evidence_status:'verified',basis_status:'missing',clinical_review_status:'pending'}],issues:[],gaps:[],summary_notes:[],ledger:[],ledger_status:'not_applicable'} as PatientRecordReportValue;
@@ -21,19 +24,32 @@ console.log('CheckItemsReport and PatientRecordReport typed originals: passed (4
 
 for (const [code,label] of Object.entries({input_cap:'单次输入已达到模型的有效容量',cumulative_input_cap:'本次累计输入额度已用完',time_cap:'本次检查时间已用完'})) {
  const stopped=renderToStaticMarkup(<CheckItemsReport report={{...report,completion:{...report.completion,stop_reason:code}}}/>);
- assert.match(stopped,/完成 0\/1 项/);assert.ok(stopped.includes(label));
+ assert.match(stopped,/已给出结论 1\/1 项（已核对 0，需人工 1）/);assert.ok(stopped.includes(label));
 }
 console.log('Completion DOM: three budget stop reasons passed');
 
 const excluded:CheckItemsReportValue={...report,overall_verdict:'本技能无范围内对象',completion:{...report.completion,status:'complete',resolved_pairs:1,model_submitted_pairs:0,host_scope_pairs:1,scope_checked_pairs:1,assessed_pairs:0},object_scope:{mode:'scope_first/v1',excluded_objects:1,decisions:[{object_id:'o',decision:'out_of_scope',scope_quote:'明确排除家具',reason:'属于家具',check_ids:['c'],items:[{...report.items[0],origin:'host_scope',basis:report.items[0].basis}]}]}};
 const scopeHtml=renderToStaticMarkup(<CheckItemsReport report={excluded}/>);
-assert.match(scopeHtml,/范围外对象清单/);assert.match(scopeHtml,/本技能无范围内对象/);assert.match(scopeHtml,/范围已核对 1 项/);assert.match(scopeHtml,/检查已执行 0 项/);assert.match(scopeHtml,/用户范围条款：明确排除家具/);assert.match(scopeHtml,/覆盖检查项：c/);assert.doesNotMatch(scopeHtml,/总体结论：合理/);
+assert.match(scopeHtml,/范围核对汇总/);assert.match(scopeHtml,/范围外对象 1 个/);assert.match(scopeHtml,/本技能无范围内对象/);assert.match(scopeHtml,/范围已核对 1 项/);assert.match(scopeHtml,/检查已执行 0 项/);assert.doesNotMatch(scopeHtml,/用户范围条款|覆盖检查项/);assert.doesNotMatch(scopeHtml,/总体结论：合理/);
 console.log('Scope-first exclusion list, separate counters and all-excluded label passed');
 
 const ruleReport:CheckItemsReportValue={...report,coverage_snapshot:{local_rule_snapshot:{}},items:[{...report.items[0],basis_status:{object_original:'verified',reference_original:'not_found',local_rule_original:'verified'},basis:[...report.items[0].basis,{source_ref:'rule-r',excerpt:'测试用本院规定',quote:'测试用本院规定',role:'local_rule_original',rule_id:'TEST-R1',skill_version_id:'rule-version'},{source_ref:'guide-r',excerpt:'合成指南',quote:'合成指南',role:'reference_original',page_no:4}]}]};
 const ruleHtml=renderToStaticMarkup(<CheckItemsReport report={ruleReport}/>);
 assert.match(ruleHtml,/本院规则原文/);assert.match(ruleHtml,/指南·说明书原文/);assert.match(ruleHtml,/对象原文/);
-assert.match(ruleHtml,/TEST-R1 · 技能版本 rule-version/);assert.match(ruleHtml,/本院规则依据：已核实/);
+assert.match(ruleHtml,/TEST-R1 · 技能版本 rule-version/);assert.match(ruleHtml,/本院规则引文：引文已核对/);
 const ruleBlock=ruleHtml.slice(ruleHtml.indexOf('本院规则原文'),ruleHtml.indexOf('</div>',ruleHtml.indexOf('本院规则原文')));
 assert.doesNotMatch(ruleBlock,/第.*页|page=|查看补充原文|下载原文件/);
 console.log('Local rule roles, version, rule id and no fabricated PDF location passed');
+
+// Rendering filters presentation only; the persisted coverage denominator stays complete.
+const mixed: CheckItemsReportValue = {...report, completion: {...report.completion, expected_pairs:6,
+ counts:{issue:1,manual_required:1,not_checked:1,no_concern:1,not_applicable:1,out_of_scope:1}},
+ items: (['no_concern','not_applicable','out_of_scope','not_checked','manual_required','issue'] as const).map(code =>
+ ({...report.items[0],check_id:code,object_name:`对象_${code}`,conclusion_code:code}))};
+const mixedHtml=renderToStaticMarkup(<PatientRecordReport report={mixed}/>);
+for (const code of ['no_concern','not_applicable','out_of_scope']) assert.ok(!mixedHtml.includes(`对象_${code}`));
+for (const label of ['未见可疑 1 项','不适用 1 项','范围外 1 项','问题提示 1 项','需人工 1 项','没查成 1 项']) assert.ok(mixedHtml.includes(label));
+assert.ok(mixedHtml.indexOf('对象_issue') < mixedHtml.indexOf('对象_manual_required'));
+assert.ok(mixedHtml.indexOf('对象_manual_required') < mixedHtml.indexOf('对象_not_checked'));
+assert.equal(mixed.items.length,6);assert.equal(mixed.completion.expected_pairs,6);
+console.log('CheckItemsReport issues first, normal counts only, coverage preserved: passed');

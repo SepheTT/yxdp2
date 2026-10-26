@@ -94,7 +94,14 @@ def options_from_catalog(catalog):
         if key == "single":
             available = available and any(t.get("selectable") for t in catalog.get("templates", []) if t.get("id") == "check_one_record")
             if not available:
-                note = "病历检查样板尚未向当前账号开放；不能绕过试用和发布检查。"
+                reasons = (entry or {}).get('availability', {}).get('reasons', [])
+                reason_messages = {
+                    'general_engine_disabled': '平台尚未启用病历能力运行，请联系管理员检查功能配置。',
+                    'tool_runtime_disabled': '平台尚未启用病历能力运行，请联系管理员检查功能配置。',
+                    'runtime_run_permission_required': '当前账号没有病历能力运行权限，请联系管理员。',
+                }
+                note = next((reason_messages[r] for r in reasons if r in reason_messages),
+                    "病历检查模板尚在验收中，目前只能由管理员创建；验收通过后对所有成员开放。")
         if key == "batch":
             available = available and all(any(n.get("selectable") and n.get("type") == kind for n in catalog.get("nodes", []))
                                           for kind in ("start_input", "iteration", "skill", "output"))
@@ -129,7 +136,7 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
         gaps.append(dict(point_ids=[], message="表格审核提供逐对象结构化结论与Excel导出，请选择结构化结果。"))
     if choices["object"] == "single":
         route_type = "skill"
-        if choices["result"] != "report" or choices["source"] != "records" or choices.get("multiple_steps"):
+        if choices["result"] != "report" or choices["source"] not in ("records", "operation") or choices.get("multiple_steps"):
             gaps.append(dict(point_ids=[], message="一次住院检查使用病历中心和现有检查报告；请选择对应路径。"))
         template = next((t for t in catalog.get("templates", []) if t.get("id") == "check_one_record" and t.get("variant") == choices.get("template_variant") and t.get("selectable")), None)
         if not template:
@@ -147,7 +154,7 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
         if not child:
             gaps.append(dict(point_ids=[], message="请先选择已发布的单份检查。没有合适版本时，请先创建单份、试跑、核对并发布，再回来选择。"))
     elif choices["object"] == "table":
-        if choices["source"] not in ("runtime","bound"):
+        if choices["source"] not in ("runtime","bound") and not (paired_table and choices["source"] == "operation"):
             gaps.append(dict(point_ids=[],message="审核表格在运行时上传；判断依据可在下方绑定。"))
         if choices["result"] not in ("json","file"):
             gaps.append(dict(point_ids=[],message="表格审核提供结构化结果和Excel，请选择对应结果。"))
@@ -220,7 +227,10 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
         content["route"]["batch_proof"]["quote"] = inherited_text(child)
         content["route"]["batch_proof"]["surface"] = "encounter_batch_summary_v1"
     if paired_table and table_checks is not None:
-        content['table_checks'] = table_check_declaration(table_checks)['checks']
+        from app.services.check_runner.contract import authoring_enabled, legacy_checks
+        content['table_checks'] = (scoped_table_checks(table_checks, source_text=raw_text)[0]
+            if authoring_enabled() and any('scope_text' in c for c in table_checks)
+            else legacy_checks(table_checks))
         content['notices'].append('逐项检查清单按你的要求整理；请核对、修改后确认，未写明的专业标准不会补入。')
     content["content_hash"] = digest({k: v for k, v in content.items() if k != "confirmation"})
     return content
@@ -315,6 +325,11 @@ def build_document_candidate(session):
     if not can_build_document_candidate(session):
         raise ValueError('brief_route_changed')
     assert_confirmed(session)
+    return document_section_candidate(retained_block(session['brief']), resources=session.get('resources') or [])
+
+
+def document_section_candidate(requirements, *, resources):
+    """Pure single-section contract shared by confirmed briefs and reviewed forms."""
     return dict(object_type='skill', display_name='绑定资料整理', description='按用户要求整理绑定资料，提供逐行依据与Excel下载。',
         skill_spec=dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1',
             input_schema=dict(source='prompt_editor', fields=[dict(key='notes', label='补充说明（可选）', type='textarea', required=False)]),
@@ -325,10 +340,10 @@ def build_document_candidate(session):
                 '最终直接输出JSON：{"columns":["用户要求的中文栏目"],"rows":[{"cells":{"栏目":"内容"},"basis":[{"source_ref":"实际返回编号","quote":"已交付原文","page_no":1}]}]}。'
                 '每行都必须有已交付原文依据；每个涉及出处的单元格在内容中注明《文件》第几页。没有依据写需人工。'
                 '栏目由用户要求决定，不增加专业判断；不要写文件或代码，Excel由平台导出。'
-                + retained_block(session['brief']), evidence_required=True,
+                + requirements, evidence_required=True,
             tool_runtime_tools=['search_skill_kb', 'read_skill_kb_section'],
-            bundle_files=[dict(path='references/method.md', content=retained_block(session['brief']))]),
-        resources=deepcopy(session.get('resources') or []), environment_requirements=[], open_questions=[])
+            bundle_files=[dict(path='references/method.md', content=requirements)]),
+        resources=deepcopy(resources), environment_requirements=[], open_questions=[])
 
 
 def build_question_candidate(session):
@@ -357,17 +372,23 @@ def build_table_reviewer_candidate(session):
     """One ordinary host-tool Skill; the V2 batch uses this same published version."""
     assert_confirmed(session)
     brief = session['brief']
+    from app.services.check_runner.contract import authoring_enabled, legacy_checks
+    runner = authoring_enabled() and any('scope_text' in c for c in brief.get('table_checks', []))
+    from app.services.check_items_contract import table_declaration
+    from app.services.tool_runtime.reference_data_tools import DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL
     return dict(object_type='skill', display_name='表格单对象审核',
         description='审核一个表格对象；发布后自动准备逐对象调用此版本的表格批量草稿。',
         skill_spec=dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1',
             input_schema=dict(source='prompt_editor', fields=[dict(key='input', label='一个审核对象的文字', type='text', required=True)]),
-            output_schema=dict(source='prompt_editor', fields=[], result_contract=table_check_declaration(brief.get('table_checks'))),
+            output_schema=dict(source='prompt_editor', fields=[], result_contract=(check_runner_declaration(brief.get('table_checks')) if runner
+                else table_declaration(brief.get('table_checks'), description='逐项检查结果'))),
             system_prompt='每次只审核输入的一个对象，严格按用户已确认的要求逐项审核，不补充专业标准。'
                 '需要资料依据时检索已绑定资料；无实际返回依据或不能判断时写需人工。'
                 '按宿主交付的对象ID与检查项ID，用append_table_rows逐项提交结论代码、说明和原文引用。'
                 '未见问题和不适用须该对象原文；问题须对象与资料原文。最后仅输出{"complete":true}。'
                 + retained_block(brief),
-            evidence_required=True, tool_runtime_tools=['search_skill_kb','read_skill_kb_section'],
+            **({'check_runner': {'version': 1}} if runner else {}),
+            evidence_required=True, tool_runtime_tools=['search_skill_kb','read_skill_kb_section', DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL],
             bundle_files=[dict(path='references/method.md', content=retained_block(brief))]),
         resources=deepcopy(session.get('resources') or []), environment_requirements=[], open_questions=[])
 
@@ -446,9 +467,19 @@ def choice_errors(brief, candidate):
         if needs_runtime_input and not any(f.get("type") == required_type and f.get("required") for f in fields):
             errors.append("brief_input_not_connected")
         kind = ((spec.get("output_schema") or {}).get("result_contract") or {}).get("kind")
-        if paired_table and ((spec.get('output_schema') or {}).get('result_contract') or {}).get('checks') != table_check_declaration(brief.get('table_checks'))['checks']:
-            errors.append('brief_check_items_changed')
-        if kind != ('json' if document_table_choices(ch) else 'table_review_report' if paired_table else {"report": "patient_record_report"}.get(ch["result"], ch["result"])):
+        from app.services.check_runner.contract import is_marker
+        runner = paired_table and is_marker(spec.get('check_runner'))
+        if paired_table:
+            from app.services.check_items_contract import table_declaration
+            actual = (spec.get('output_schema') or {}).get('result_contract') or {}
+            try:
+                expected = (check_runner_declaration(brief.get('table_checks')) if runner
+                            else table_declaration(brief.get('table_checks'), description=actual.get('description') or ''))
+            except ValueError:
+                expected = {}
+            if any(actual.get(k) != expected.get(k) for k in ('scopes', 'checks', 'kind')):
+                errors.append('brief_check_items_changed')
+        if kind != ('json' if document_table_choices(ch) else 'check_runner_report' if runner else 'table_review_report' if paired_table else {"report": "patient_record_report"}.get(ch["result"], ch["result"])):
             errors.append("brief_result_not_connected")
         if document_table_choices(ch) and ((spec.get('output_schema') or {}).get('result_contract') or {}).get('export_formats') != ['xlsx']:
             errors.append('brief_result_not_connected')
@@ -575,30 +606,67 @@ def add_batch_inventory(conn, catalog, *, user_id):
     return catalog
 
 
+def batch_candidate_for(child, name):
+    """The fixed record batch draft for one single-record version; runnability is checked at run time."""
+    from app.services.encounter_batch_workflow import fixed_batch_definition
+    return dict(object_type="workflow", display_name=f"{name}·病历批量",
+                description=f"选择病历中心的就诊清单，逐份调用单份技能「{name}」的已发布版本。",
+                workflow_spec=dict(format="general_workflow_v2", workflow_definition=fixed_batch_definition(child)),
+                environment_requirements=[], resources=[], open_questions=[])
+
+
 def build_batch_candidate(conn, *, brief, user_id):
     from app.services.encounter_skill_run_launch import eligible_child
-    from app.services.encounter_batch_workflow import fixed_batch_definition
     from app.services.patient_record_publish_service import version_fingerprint
     proof = brief["route"]["batch_proof"]
     child = eligible_child(conn, skill_id=proof["skill_id"], version_id=proof["skill_version_id"], user_id=user_id)
     if version_fingerprint(child) != proof["content_hash"]:
         raise ValueError("workflow_skill_version_drift")
-    return dict(object_type="workflow", display_name="逐份病历检查", description="按选定的已发布单份能力检查病历中心就诊清单。",
-                workflow_spec=dict(format="general_workflow_v2", workflow_definition=fixed_batch_definition(child)),
-                environment_requirements=[], resources=[], open_questions=[])
+    from app.core.database import fetch_one
+    skill = fetch_one(conn, "SELECT skill_name FROM skills WHERE skill_id=%s", (proof["skill_id"],))
+    return batch_candidate_for(child, skill["skill_name"])
 
 
-def table_check_declaration(checks):
-    from app.services.check_items_contract import validate_declaration, SCHEMA
-    from app.services.per_check_packet_contract import CHECK_FIELDS
-    if not isinstance(checks,list) or not checks:
+def scoped_table_checks(checks, *, source_text=None):
+    """Assign scope identities and dependencies once; preserve explicit cancellation."""
+    from app.services.check_runner.contract import validate_contract
+    if not checks:
         raise ValueError('请先核对并确认逐项检查清单')
-    normalized=[]
-    for check in checks:
-        if not isinstance(check,dict) or set(check)-{'check_id','label','instruction','source_quote',
-                'assessed_basis_roles','scope_basis_roles','no_concern_basis_roles', *CHECK_FIELDS}:
-            raise ValueError('check_items_check_invalid')
-        normalized.append(dict(check,assessed_basis_roles=['object_original','reference_original'],
-            scope_basis_roles=['object_original'],no_concern_basis_roles=check.get('no_concern_basis_roles',['object_original'])))
-    return validate_declaration(dict(kind='table_review_report',description='逐项审核结论和原文依据',
-        schema_version=SCHEMA,object_collection='table_objects',checks=normalized,export_formats=['xlsx']))
+    rows, scopes, by_text = deepcopy(checks), [], {}
+    for check in rows:
+        text, mode = check.get('scope_text', '每组'), check.get('scope_mode', 'group')
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError('check_runner_scope_invalid')
+        key = ''.join(text.split())
+        if key not in by_text:
+            scope = dict(scope_id=f'scope_{len(scopes) + 1}', text=text, mode=mode, requires=None)
+            by_text[key] = scope
+            scopes.append(scope)
+        scope = by_text[key]
+        if scope['mode'] != mode:
+            raise ValueError('check_runner_scope_invalid')
+        check.update(scope_id=scope['scope_id'], scope_text=text, scope_mode=mode, tools=check.get('tools', []))
+    each = [s for s in scopes if s['mode'] == 'each']
+    for scope in scopes:
+        members = [c for c in rows if c['scope_id'] == scope['scope_id']]
+        explicit = {c['requires'] for c in members if 'requires' in c}
+        if len(explicit) > 1:
+            raise ValueError('check_runner_scope_invalid')
+        if explicit:
+            scope['requires'] = explicit.pop()
+        elif scope['mode'] == 'group':
+            text = ''.join(scope['text'].split())
+            matches = [s for s in each if re.sub(r'^每(?:个|条|项)', '', ''.join(s['text'].split())) in text]
+            scope['requires'] = (matches[0]['scope_id'] if len(matches) == 1 else
+                                 each[0]['scope_id'] if len(each) == 1 else None)
+        for c in members:
+            c['requires'] = scope['requires']
+    contract = validate_contract(dict(schema_version='check_runner/v1', kind='check_runner_report', scopes=scopes,
+        checks=[dict(check_id=c['check_id'], label=c['label'], instruction=c['instruction'], source_quote=c['source_quote'],
+            scope_id=c['scope_id'], tools=c['tools'], no_concern_requires_basis=c.get('no_concern_requires_basis',
+                'reference_original' in c.get('no_concern_basis_roles', []))) for c in rows], export_formats=['xlsx']), source_text=source_text)
+    return rows, contract
+
+
+def check_runner_declaration(checks, *, source_text=None):
+    return scoped_table_checks(checks, source_text=source_text)[1]

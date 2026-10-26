@@ -239,6 +239,62 @@
       }
     },
     {
+      "concept_id": "q3d",
+      "dimension": "frequency",
+      "label": "q3d",
+      "standard_mappings": [],
+      "source_refs": [
+        "code_baseline"
+      ],
+      "timing": {
+        "kind": "cross_day",
+        "count": "1",
+        "period_days": "3"
+      }
+    },
+    {
+      "concept_id": "q4d",
+      "dimension": "frequency",
+      "label": "q4d",
+      "standard_mappings": [],
+      "source_refs": [
+        "code_baseline"
+      ],
+      "timing": {
+        "kind": "cross_day",
+        "count": "1",
+        "period_days": "4"
+      }
+    },
+    {
+      "concept_id": "q5d",
+      "dimension": "frequency",
+      "label": "q5d",
+      "standard_mappings": [],
+      "source_refs": [
+        "code_baseline"
+      ],
+      "timing": {
+        "kind": "cross_day",
+        "count": "1",
+        "period_days": "5"
+      }
+    },
+    {
+      "concept_id": "q6d",
+      "dimension": "frequency",
+      "label": "q6d",
+      "standard_mappings": [],
+      "source_refs": [
+        "code_baseline"
+      ],
+      "timing": {
+        "kind": "cross_day",
+        "count": "1",
+        "period_days": "6"
+      }
+    },
+    {
       "concept_id": "qw",
       "dimension": "frequency",
       "label": "qw",
@@ -1150,6 +1206,123 @@
       "status": "matched",
       "source_refs": [
         "national_frequencies"
+      ]
+    },
+    {
+      "text": "q2d",
+      "dimension": "frequency",
+      "concept_id": "qod",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "q3d",
+      "dimension": "frequency",
+      "concept_id": "q3d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每3天一次",
+      "dimension": "frequency",
+      "concept_id": "q3d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每3天1次",
+      "dimension": "frequency",
+      "concept_id": "q3d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "q4d",
+      "dimension": "frequency",
+      "concept_id": "q4d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每4天一次",
+      "dimension": "frequency",
+      "concept_id": "q4d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每4天1次",
+      "dimension": "frequency",
+      "concept_id": "q4d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "q5d",
+      "dimension": "frequency",
+      "concept_id": "q5d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每5天一次",
+      "dimension": "frequency",
+      "concept_id": "q5d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每5天1次",
+      "dimension": "frequency",
+      "concept_id": "q5d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "q6d",
+      "dimension": "frequency",
+      "concept_id": "q6d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每6天一次",
+      "dimension": "frequency",
+      "concept_id": "q6d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每6天1次",
+      "dimension": "frequency",
+      "concept_id": "q6d",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
       ]
     },
     {

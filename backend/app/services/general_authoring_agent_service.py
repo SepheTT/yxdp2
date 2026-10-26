@@ -19,7 +19,7 @@ import json
 import logging
 import re
 import time
-from typing import Any, Callable
+from typing import Any, Callable, get_args
 
 import httpx
 
@@ -29,6 +29,7 @@ from app.services.agent_authoring_governance_service import (
     apply_skill_identity_command,
 )
 from app.services.llm_registry_service import ResolvedProvider
+from app.services.result_display import Status as _DISPLAY_STATUS
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +201,8 @@ _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                             "schema_version": {"type":"string","enum":["check_items/v1"]},
                             "object_collection": {"type":"string","enum":["medication_entries","table_objects"]},
                             "export_formats": {"type":"array","items":{"type":"string","enum":["xlsx"]}},
+                            "display": _obj({key: {"type":"array","items":{"type":"string","enum":list(get_args(_DISPLAY_STATUS))}}
+                                             for key in ("shown", "counts")}, ["shown", "counts"]),
                             "checks": {"type":"array","minItems":1,"maxItems":100,"items":_obj({
                                 "check_id":{"type":"string","pattern":r"^[A-Za-z][A-Za-z0-9_.-]{0,99}$"},
                                 "label":_STRING,"instruction":_STRING,"source_quote":_STRING,

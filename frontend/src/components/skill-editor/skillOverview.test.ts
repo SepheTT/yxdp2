@@ -83,6 +83,7 @@ function runConfig(partial: Partial<SkillRunConfigV2> = {}): SkillRunConfigV2 {
     input_schema: { source: "prompt_editor", fields: [{ key: "query", label: "问题", required: true }] },
     skill_config_json: { run_contract: { needs_kb_selector: true } },
     output_schema_json: {},
+    preferred_entry_shell: "chat",
     launch_contract: {
       mode: "chat",
       entry_label: "开始对话",
@@ -382,6 +383,15 @@ void (async () => {
     assert.equal(capability(overview, "运行方式").visibility, "public");
     assert.equal(capability(overview, "启动入口").note, "对话入口");
     assert.equal(requirement(overview, "知识库").status, "unknown");
+  });
+
+  await test("record skill with a chat-mode contract is not shown as a chat entry", () => {
+    const overview = runConfigToOverview(runConfig({
+      preferred_entry_shell: null,
+      input_schema: { source: "authoring_form", fields: [{ key: "encounter", label: "病历", type: "encounter", required: true }] },
+    }), "member");
+
+    assert.equal(capability(overview, "启动入口").note, "任务运行入口");
   });
 
   await test("run config overview uses backend block message when can_run is false", () => {

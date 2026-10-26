@@ -53,6 +53,7 @@ from app.services.agent_tool_result_projection_service import (
     normalize_public_tool_result_control,
 )
 from app.services.document_retrieval_gateway import AuthorizationContext
+from app.services.document_structure_contract import FIGURE_TEXT_POLICY
 from app.services.document_source_quote_publication_service import (
     STATUS_EXPERIMENT_UNAVAILABLE,
     STATUS_BUDGET_EXHAUSTED,
@@ -137,6 +138,11 @@ PREVIOUS_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = (
 )
 COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = "default-agent-composable-completion-preflight/v4"
 COMPOSABLE_COMPLETION_TERMINAL_REASON = "default_agent_composable_completion_preflight_v1"
+SANDBOX_FILE_CALCULATION_DELIVERY_BASIS = "sandbox_file_calculation"
+SANDBOX_FILE_CALCULATION_NOTICE = (
+    "\n\n以上统计由对上传文件运行代码得出，执行记录见“执行过程”。"
+    "资料库中未找到可引用原文，文中解释和建议未经资料核对，请人工核对。"
+)
 COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON = (
     "default_agent_composable_evidence_unavailable_v1"
 )
@@ -251,6 +257,46 @@ def completion_preflight_user_messages(
     return [str(row["content"]) for row in rows if row.get("content")]
 
 
+def sandbox_execution_results(frozen: dict[str, Any], tool_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Only persisted, successful execution receipts bound to this turn's files."""
+    file_ids = set(frozen.get("runtime_file_ids") or [])
+    results = []
+    for row in tool_rows:
+        result = row.get("result_json") or {}
+        inputs = result.get("sandbox_input_files") or []
+        if (row.get("tool_name") != "execute_command" or row.get("status") != "succeeded"
+                or row.get("effect_committed") is not True or not row.get("receipt_id")
+                or result.get("ok") is not True or result.get("exit_code") != 0
+                or not inputs or not all(item.get("file_id") in file_ids for item in inputs)):
+            continue
+        results.append({"invocation_id": str(row["invocation_id"]), "receipt_id": str(row["receipt_id"]),
+            "input_files": inputs, **{key: result[key] for key in
+                ("command", "stdout", "stderr", "stdout_truncated", "stdout_offload_path") if key in result}})
+    return results
+
+
+def sandbox_file_calculation_receipts(
+    frozen: dict[str, Any], tool_rows: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    """Project execution IDs only; fixed sources and existing publications stay unchanged."""
+    from app.services.document_composable_chat_service import BINDING_KEY
+
+    context = (frozen.get("composable_qfo_contract") or {}).get("document_context") or {}
+    if BINDING_KEY in context or any(
+        row.get("tool_name") == CONTROLLED_TOOL_NAME
+        and (
+            ((row.get("result_json") or {}).get("publication_result") or {})
+            .get("publication", {}).get("status") == STATUS_PUBLISHED
+        )
+        for row in tool_rows
+    ):
+        return []
+    return [
+        {"invocation_id": result["invocation_id"], "receipt_id": result["receipt_id"]}
+        for result in sandbox_execution_results(frozen, tool_rows)
+    ]
+
+
 def composable_completion_preflight_context(
     *,
     conn: Any = None,
@@ -303,6 +349,10 @@ def composable_completion_preflight_context(
         "candidate_text_hash": actual_hash,
         "user_request": user_request,
         "conversation_user_messages": user_messages,
+        # Present only when this turn has file calculations, so ordinary
+        # retrieval payloads stay byte-identical to earlier versions.
+        **({"sandbox_execution_results": sandbox}
+           if (sandbox := sandbox_execution_results(frozen_target, tool_rows)) else {}),
         "candidate_text": candidate,
         "existing_publications": publications,
         **({"delivery_review": {
@@ -314,6 +364,8 @@ def composable_completion_preflight_context(
                 "Every visible statement in candidate_text is a genuinely independent ordinary "
                 "task result, or a faithful extraction, summary, comparison, or calculation from the "
                 "supplied user messages, attributed to conversation content. No external knowledge "
+                "is needed for requested file calculations supported by sandbox_execution_results; "
+                "attribute them to the user files and execution receipts. No external knowledge "
                 "or medical judgment may be introduced; missing or conflicting facts remain explicit. "
                 "A brief receipt acknowledgement for material supplied without a task is also allowed "
                 "when it adds no factual or medical claims. Source-faithfulness does not authorize "
@@ -510,7 +562,10 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
             "terminal_reason": COMPOSABLE_COMPLETION_TERMINAL_REASON,
             "output": str(persisted_state.get("candidate_text") or ""),
         }
-    completed_qfo = _completed_composable_qfo_status(conn, invocation, policy)
+    tool_rows = _composable_completion_tool_rows(conn, invocation)
+    completed_qfo = _completed_composable_qfo_status(
+        conn, invocation, policy, rows_override=tool_rows,
+    )
     if requirement == "publication_only" and completed_qfo != "published":
         raise AgentControlledExcerptToolError(
             "agent_composable_completion_publication_only_without_publication",
@@ -550,32 +605,40 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
     }
 
 
+def _composable_completion_tool_rows(conn: Any, invocation: dict[str, Any]) -> list[dict[str, Any]]:
+    if conn.__class__ is object:
+        return list(invocation.get("_test_prior_tool_rows") or [])
+    from app.services.agent_tool_causal_order_service import (
+        AgentToolCausalOrderError,
+        causally_ordered_tool_rows,
+    )
+    try:
+        return causally_ordered_tool_rows(
+            conn,
+            run_id=str(invocation["run_id"]),
+            attempt_id=str(invocation["attempt_id"]),
+            exclude_invocation_id=str(invocation["invocation_id"]) or None,
+        )
+    except AgentToolCausalOrderError as exc:
+        raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
+
+
 def _completed_composable_qfo_status(
     conn: Any,
     invocation: dict[str, Any],
     policy: dict[str, Any],
+    *,
+    rows_override: list[dict[str, Any]] | None = None,
 ) -> str | None:
     """Return the latest committed local evidence result in this attempt."""
-
-    if conn.__class__ is object:
-        rows = list(invocation.get("_test_prior_tool_rows") or [])
-    else:
-        from app.services.agent_tool_causal_order_service import (
-            AgentToolCausalOrderError,
-            causally_ordered_tool_rows,
-        )
-        try:
-            rows = causally_ordered_tool_rows(
-                conn,
-                run_id=str(invocation["run_id"]),
-                attempt_id=str(invocation["attempt_id"]),
-                tool_name=CONTROLLED_TOOL_NAME,
-                exclude_invocation_id=str(invocation["invocation_id"]) or None,
-            )
-        except AgentToolCausalOrderError as exc:
-            raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
+    rows = (
+        rows_override if rows_override is not None
+        else _composable_completion_tool_rows(conn, invocation)
+    )
     reused_hash: str | None = None
     for row in reversed(rows):
+        if row.get("tool_name") not in {None, CONTROLLED_TOOL_NAME}:
+            continue
         result = row.get("result_json")
         if _is_failed_local_task(row, invocation, policy):
             state = result.get("_host_state")
@@ -2375,7 +2438,37 @@ def _explicit_source_pages(question: str) -> list[int]:
     return sorted(pages) if len(pages) <= MAX_FIND_UNITS else []
 
 
-def _budgeted_result(
+def _budgeted_result(conn: Any, **kwargs: Any) -> dict[str, Any]:
+    from copy import deepcopy
+    from app.services.supplemental_answer_source_service import owns
+    state = kwargs["host_state"]
+    units = state.get("read_units") or state.get("issued_units") or []
+    previous_refs = {unit.get("candidate_id") for row in kwargs["prior"]
+                     for unit in (row.get("_host_state") or {}).get("read_units") or []}
+    independent = [unit for unit in units if owns(unit) and unit.get("candidate_id") not in previous_refs]
+    if kwargs["phase"] != "query" or not independent:
+        return _budgeted_source_result(conn, **kwargs)
+    original = deepcopy(kwargs)
+    result = _budgeted_source_result(conn, **kwargs)
+    failure = ((result.get("publication_result") or {}).get("retrieval_meta") or {}).get("failure_kind") or ""
+    if "input_budget" not in failure:
+        return result
+    # Optional sources cannot make the existing evidence undeliverable. Retry
+    # the same budget calculation with its original KB workset and limits.
+    state = original["host_state"]
+    omitted_refs = {unit.get("candidate_id") for unit in independent}
+    for key in ("read_units", "issued_units"):
+        if key in state:
+            state[key] = [unit for unit in state[key] if unit.get("candidate_id") not in omitted_refs]
+    state["candidate_count"] = len(units) - len(independent)
+    trace = state.setdefault("supplemental_sources", {})
+    trace.setdefault("reason_codes", []).append("model_input_capacity_exceeded")
+    trace["model_delivered_count"] = 0
+    original["units"] = [unit for unit in original.get("units", []) if unit.get("unit_ref") not in omitted_refs]
+    return _budgeted_source_result(conn, **original)
+
+
+def _budgeted_source_result(
     conn: Any,
     *,
     invocation: dict[str, Any],
@@ -3374,16 +3467,19 @@ def _record_read_request(
 def _public_units(
     units: list[dict[str, Any]], policy: dict[str, Any] | None = None
 ) -> list[dict[str, Any]]:
+    from app.services.supplemental_answer_source_service import owns
     medical = bool((policy or {}).get("medical_document_evidence"))
     result = [
         {
             "unit_ref": item["candidate_id"],
-            "evidence_role": "complete_canonical_unit",
+            "evidence_role": "verified_source_excerpt" if owns(item) else "complete_canonical_unit",
             "page_no": item["page_no"],
             "locator": item["paragraph_id"],
             "text": item["text"],
             "document_id": item["doc_id"],
             "document_title": item.get("doc_title") or "",
+            **({"source_type": item["source_type"], "source_metadata": item["source_metadata"]}
+               if "source_metadata" in item else {}),
             **({"evidence_recognition": dict(item["evidence_recognition"])} if "evidence_recognition" in item else {}),
             **({"source_type": item.get("source_type")} if medical else {}),
             **(
@@ -3420,21 +3516,32 @@ def _scope_contexts(context: dict[str, Any]) -> list[dict[str, Any]]:
     try:
         documents = controlled_scope_documents(context)
         targets = set((context.get("delivery_requirement") or {}).get("target_document_ids") or [])
-        return [doc for doc in documents if not targets or doc["source_document_id"] in targets]
+        return [doc for doc in documents if doc.get("context_type") == "document_source_qa"
+                and (not targets or doc["source_document_id"] in targets)]
     except ValueError as exc:
         raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
 
 
-def _supported_source_types(policy: dict[str, Any]) -> set[str]:
+def _figure_text_source_types(document_context: dict[str, Any] | None) -> set[str]:
+    """Figure text is granted only by one document's own frozen context."""
+    if isinstance(document_context, dict) and document_context.get("figure_text_policy") == FIGURE_TEXT_POLICY:
+        return {"figure_text"}
+    return set()
+
+
+def _supported_source_types(
+    policy: dict[str, Any], document_context: dict[str, Any] | None = None
+) -> set[str]:
     values = policy.get("supported_source_types")
     if not isinstance(values, list) or not values:
         return {"paragraph"}
     supported = {str(value) for value in values}
-    if not supported.issubset({"paragraph", "heading", "table_row"}):
+    figure_text = _figure_text_source_types(document_context)
+    if not supported.issubset({"paragraph", "heading", "table_row"} | figure_text):
         raise AgentControlledExcerptToolError(
             "agent_controlled_source_type_policy_invalid", status_code=409
         )
-    return supported
+    return supported | figure_text
 
 
 def _context_by_doc_id(context: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -3516,7 +3623,7 @@ def _find_comparison_units(
         found = find_bound_units(
             conn, context=item, authorization_context=authorization_context, keyword=keyword,
             budget=scoped, authorization_binding_id=session_binding_id,
-            supported_source_types=supported_source_types, max_units=unit_limit,
+            supported_source_types=supported_source_types | _figure_text_source_types(item), max_units=unit_limit,
             ranking_query=ranking_query, exclude_chunk_ids=exclude_chunk_ids,
         )
         for descriptor in found.get("matches") or []:
@@ -3612,7 +3719,8 @@ def _find_knowledge_base_units(
                 found = find_bound_units(
                     guarded, context=by_doc[doc_id], authorization_context=authorization_context,
                     keyword=keyword, budget=scoped, authorization_binding_id=binding_id,
-                    supported_source_types=supported_source_types, max_units=unit_limit,
+                    supported_source_types=supported_source_types | _figure_text_source_types(by_doc[doc_id]),
+                    max_units=unit_limit,
                     ranking_query=ranking_query, exclude_chunk_ids=exclude_chunk_ids,
                 )
             for descriptor in found.get("matches") or []:
@@ -3664,14 +3772,20 @@ def _revalidate_scoped_candidates(
 ) -> list[dict[str, Any]]:
     contexts = _context_by_doc_id(context)
     grouped: dict[str, list[dict[str, Any]]] = {}
+    from app.services.supplemental_answer_source_service import owns, revalidate_unit
+    independent = {}
     for item in selected_candidates:
+        if owns(item):
+            checked = revalidate_unit(context, item, actor=authorization_context.actor_user_id)
+            independent[checked["candidate_id"]] = checked
+            continue
         doc_id = str(item.get("doc_id") or "")
         if doc_id not in contexts:
             raise AgentControlledExcerptToolError(
                 "agent_controlled_selected_scope_escape", status_code=409
             )
         grouped.setdefault(doc_id, []).append(item)
-    verified_by_ref: dict[str, dict[str, Any]] = {}
+    verified_by_ref: dict[str, dict[str, Any]] = dict(independent)
     for doc_id, values in grouped.items():
         for item in revalidate_selected_query_units(
             conn,
@@ -4316,9 +4430,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             invocation["_host_query_diagnostics"] = diagnostics
             retrieval_kwargs, retrieval_policy = _controlled_retrieval_kwargs(
                 question, context, deadline_monotonic=deadline_monotonic,
-            )
+            ) if doc_ids else ({}, {"strategy": "not_requested"})
             diagnostics.update(stage="retrieval", embedding_elapsed_ms=round((time.monotonic() - query_started)*1000, 1))
-            candidates, meta = retrieve_dual_layer_candidates(
+            candidates, meta = ([], {"retrieval_status": "complete"}) if not doc_ids else retrieve_dual_layer_candidates(
                 conn,
                 query=question,
                 scope={"ordinary_kb_doc_ids": doc_ids},
@@ -4327,6 +4441,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     _is_composable_qfo(invocation)
                     and retrieval_policy.get("strategy") == "existing_kb"
                 ),
+                # The reader still admits figure text per owning document only.
+                **({"allow_figure_text": True}
+                   if any(_figure_text_source_types(item) for item in scope_contexts) else {}),
                 **retrieval_kwargs,
             )
             diagnostics.update({key: meta.get(key) for key in (
@@ -4383,7 +4500,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             structurally_unusable_candidate_count = 0
             if len(scope_contexts) > 1:
                 _begin_scoped_action(budget)
-            if not query_candidates:
+            if not query_candidates and scope_contexts:
                 target_budget = budget if len(scope_contexts) == 1 else _scoped_budget(budget)
                 empty_read = prepare_query_read(
                     question=question,
@@ -4391,7 +4508,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     retrieval_meta=meta,
                     context=scope_contexts[0],
                     budget=target_budget,
-                    supported_source_types=_supported_source_types(policy),
+                    supported_source_types=_supported_source_types(policy, scope_contexts[0]),
                     accepted_retrieval_statuses=accepted_retrieval_statuses,
                 )
                 if len(scope_contexts) > 1:
@@ -4430,7 +4547,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         context=document_context,
                         authorization_context=auth,
                         budget=target_budget,
-                        supported_source_types=_supported_source_types(policy),
+                        supported_source_types=_supported_source_types(policy, document_context),
                         accepted_retrieval_statuses=accepted_retrieval_statuses,
                     )
                 if read is None:
@@ -4440,7 +4557,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         retrieval_meta=meta,
                         context=document_context,
                         budget=target_budget,
-                        supported_source_types=_supported_source_types(policy),
+                        supported_source_types=_supported_source_types(policy, document_context),
                         accepted_retrieval_statuses=accepted_retrieval_statuses,
                         conn=conn,
                         authorization_context=auth,
@@ -4477,6 +4594,12 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "small_document_full_read": bool(reads)
                 and all(bool(item.get("small_document_full_read")) for item in reads),
             }
+            from app.services.supplemental_answer_source_service import read_sources as read_supplemental_sources
+            supplemental_units, supplemental_trace = read_supplemental_sources(
+                conn, context=context, delivered_units=read["citeable_units"])
+            read["citeable_units"].extend(supplemental_units)
+            if supplemental_units:
+                read["status"] = "ok"
             issued: list[dict[str, Any]] = []
             for candidate in read.get("citeable_units") or []:
                 value = dict(candidate)
@@ -4519,6 +4642,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 state.update(
                     {
                         "read_units": issued,
+                        **({"supplemental_sources": supplemental_trace}
+                           if "supplemental_answer_sources" in context else {}),
                         "browse_cursors": browse_starts,
                         "discovered_document_ids": discovered_document_ids,
                         "scope_kind": str(context.get("scope_kind") or ""),
@@ -4683,7 +4808,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     keyword=keyword,
                     budget=target_budget,
                     authorization_binding_id=binding_id,
-                    supported_source_types=_supported_source_types(policy),
+                    supported_source_types=_supported_source_types(policy, document_context),
                     ranking_query=question,
                     exclude_chunk_ids=excluded,
                 )
@@ -4891,13 +5016,13 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         opened = browse_anchor_window(conn, context=selected_context, authorization_context=auth,
                             descriptor=selected_descriptor, selected_cursor_ref=cursor_ref,
                             authorization_binding_id=binding_id, budget=budget,
-                            supported_source_types=_supported_source_types(policy))
+                            supported_source_types=_supported_source_types(policy, selected_context))
                     else:
                         opened = browse_bound_units(
                             conn, context=selected_context, authorization_context=auth,
                             cursor_descriptors=list(previous.get("browse_cursors") or []),
                             selected_cursor_ref=cursor_ref, authorization_binding_id=binding_id,
-                            budget=budget, supported_source_types=_supported_source_types(policy),
+                            budget=budget, supported_source_types=_supported_source_types(policy, selected_context),
                         )
                     state["used_cursor_refs"] = [
                         *state["used_cursor_refs"], cursor_ref
@@ -4928,7 +5053,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         budget=budget,
                         issued_authorization_session_id=binding_id,
                         authorization_binding_id=binding_id,
-                        supported_source_types=_supported_source_types(policy),
+                        supported_source_types=_supported_source_types(policy, selected_context),
                     )
                     state["opened_open_refs"] = [
                         *state["opened_open_refs"], *selected_refs
@@ -4942,7 +5067,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     selected_open_refs=refs,
                     budget=budget,
                     issued_authorization_session_id=str(previous.get("issuer_binding_id") or ""),
-                    supported_source_types=_supported_source_types(policy),
+                    supported_source_types=_supported_source_types(policy, context),
                 )
             units = list(opened.get("complete_units") or [])
             if policy["continuable_reading"]:

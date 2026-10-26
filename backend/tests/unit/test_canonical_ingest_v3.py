@@ -269,8 +269,9 @@ class CanonicalV3StagingTests(unittest.TestCase):
 
         self.assertNotEqual(current_identity, legacy_identity)
         # The new policy also checks whether a hash-verified saved MinerU
-        # payload can replace an unnecessary provider call.
-        self.assertEqual(fetch.call_count, 3)
+        # payload can replace an unnecessary provider call, and whether the
+        # request already owns an unfinished parse run.
+        self.assertEqual(fetch.call_count, 4)
         ensure_selector = fetch.call_args_list[1]
         self.assertIn("parse_fact_identity_hash = %s", ensure_selector.args[1])
         self.assertEqual(ensure_selector.args[2], ("doc-1", current_identity))

@@ -47,6 +47,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
 from app.core.config import get_settings, normalize_stored_path
 from app.core.storage import derive_storage_key_from_stored_path
+from app.schemas.skill_runs import BATCH_OBJECT_MAX
 
 metadata = MetaData()
 logger = logging.getLogger(__name__)
@@ -412,7 +413,7 @@ skills = Table(
     Column("updated_by", String),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
-    Column("execution_profile", String, server_default="medical_strict"),
+    Column("execution_profile", String, server_default="general_flexible"),
     Column("skill_kind", String),
     Column("domain_engine", String),
     Column("capability_family", String),
@@ -1157,7 +1158,7 @@ review_runs = Table(
     Column("analysis_result_json", Text),
     Column("derived_views_json", Text),
     Column("derived_views_status", String, server_default="skipped"),
-    Column("engine_profile", String, server_default="medical_strict"),
+    Column("engine_profile", String, server_default="general_flexible"),
     Column("skill_snapshot_json", Text),
     Column("trace_json", Text),
     Column("trace_version", String),
@@ -1338,20 +1339,6 @@ review_run_events = Table(
     Index("idx_review_run_events_run_seq", "run_id", "seq", unique=True),
 )
 
-case_structured_facts = Table(
-    "case_structured_facts",
-    metadata,
-    Column("case_id", String, ForeignKey("review_cases.case_id"), primary_key=True),
-    Column("case_version", Integer, nullable=False),
-    Column("patient_facts_json", Text, nullable=False),
-    Column("clinical_facts_json", Text, nullable=False),
-    Column("source_run_id", String, ForeignKey("review_runs.run_id")),
-    Column("structured_status", String, nullable=False, server_default="pending"),
-    Column("error_text", Text),
-    Column("created_at", String, nullable=False),
-    Column("updated_at", String, nullable=False),
-    Index("idx_case_structured_facts_source_run", "source_run_id"),
-)
 
 case_document_sections = Table(
     "case_document_sections",
@@ -1370,21 +1357,6 @@ case_document_sections = Table(
     Index("idx_case_doc_sections_source_run", "source_run_id"),
 )
 
-case_medical_record_maps = Table(
-    "case_medical_record_maps",
-    metadata,
-    Column("case_id", String, ForeignKey("review_cases.case_id"), primary_key=True),
-    Column("status", String, nullable=False, server_default="building"),
-    Column("map_json", Text, nullable=False, server_default="{}"),
-    Column("warnings_json", Text),
-    Column("source_run_id", String, ForeignKey("review_runs.run_id")),
-    Column("error_text", Text),
-    Column("updated_by_user_id", String),
-    Column("created_at", String, nullable=False),
-    Column("updated_at", String, nullable=False),
-    Index("idx_case_medical_record_maps_status", "status"),
-    Index("idx_case_medical_record_maps_source_run", "source_run_id"),
-)
 
 rule_collections = Table(
     "rule_collections",
@@ -2977,6 +2949,24 @@ agent_effect_probes = Table(
     Index("idx_agent_effect_probes_owner", "owner_user_id", "owner_department_id"),
 )
 
+# A material the author ran a skill on, with the verdict the author holds right, kept to rerun later.
+authoring_examples = Table(
+    "authoring_examples",
+    metadata,
+    Column("example_id", UUID(as_uuid=False), primary_key=True),
+    Column("skill_id", String, nullable=False),
+    Column("owner_user_id", String, nullable=False),
+    Column("label", String, nullable=False),
+    # The trial input, replayed as is: a record reference, a file or a text.
+    Column("input_json", JSONB, nullable=False),
+    # The author's own verdict: the conclusion and a note.
+    Column("expected_json", JSONB, nullable=False),
+    Column("source_run_id", String),
+    Column("archived_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Index("idx_authoring_examples_skill", "skill_id", "owner_user_id"),
+)
+
 authoring_form_drafts = Table(
     "authoring_form_drafts",
     metadata,
@@ -2987,6 +2977,8 @@ authoring_form_drafts = Table(
     Column("revision", Integer, nullable=False, server_default="0"),
     Column("form_json", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     Column("generation_json", JSONB),
+    # What the creation assistant said and what the author chose; beside the form, never part of it.
+    Column("assist_json", JSONB),
     Column("state", String, nullable=False, server_default="editing"),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
@@ -3156,17 +3148,6 @@ nl_authoring_events = Table(
     Index("idx_nl_authoring_events_version_created", "skill_version_id", "created_at"),
 )
 
-nl_authoring_mapping_gaps = Table(
-    "nl_authoring_mapping_gaps",
-    metadata,
-    Column("id", String, primary_key=True),
-    Column("gap_kind", String, nullable=False),
-    Column("missing_item", String, nullable=False),
-    Column("draft_id", String, ForeignKey("skill_versions.skill_version_id")),
-    Column("created_at", String, nullable=False),
-    Index("idx_nl_authoring_mapping_gaps_kind_item", "gap_kind", "missing_item"),
-    Index("idx_nl_authoring_mapping_gaps_draft", "draft_id"),
-)
 
 nl_authoring_alerts = Table(
     "nl_authoring_alerts",
@@ -3205,19 +3186,6 @@ skill_publish_approval_tokens = Table(
     Index("idx_skill_publish_tokens_consumed", "consumed_at"),
 )
 
-catalog_load_events = Table(
-    "catalog_load_events",
-    metadata,
-    Column("event_id", String, primary_key=True),
-    Column("source_file", String),
-    Column("rule_code", String),
-    Column("level", String, nullable=False),
-    Column("reason", Text),
-    Column("snapshot_accepted", Boolean, nullable=False, server_default="false"),
-    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
-    Index("idx_catalog_load_events_created_at", "created_at"),
-    Index("idx_catalog_load_events_rule", "rule_code", "level"),
-)
 
 artifact_template = Table(
     "artifact_template",
@@ -3304,46 +3272,7 @@ storage_integrity_scan_runs = Table(
     Index("idx_storage_integrity_scan_runs_started_at", "started_at"),
 )
 
-sandbox_runs = Table(
-    "sandbox_runs",
-    metadata,
-    Column("sandbox_run_id", String, primary_key=True),
-    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
-    Column("test_file_id", String, ForeignKey("files.file_id"), nullable=True),
-    Column("kb_snapshot_id", String),
-    Column("run_mode", String, nullable=False),
-    Column("passed", Integer, nullable=False),
-    Column("response_json", Text, nullable=False),
-    Column("created_at", String, nullable=False),
-    Index("idx_sandbox_runs_skill_version_id", "skill_version_id"),
-)
 
-method_dryrun_runs = Table(
-    "method_dryrun_runs",
-    metadata,
-    Column("run_id", String, ForeignKey("review_runs.run_id", ondelete="CASCADE"), primary_key=True),
-    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
-    Column("catalog_id", String),
-    Column("catalog_version", String),
-    Column("catalog_hash", String),
-    Column("facts_contract_id", String),
-    Column("report_template_id", String),
-    Column("method_compile_hash", String),
-    Column("fixture_set_hash", String),
-    Column("provider_id", String),
-    Column("model_id", String),
-    Column("llm_seed_support", String),
-    Column("dryrun_status", String, nullable=False, server_default="pending"),
-    Column("blocking_reasons_json", Text),
-    Column("assertion_payload_json", Text),
-    Column("approved_at", DateTime(timezone=True)),
-    Column("approved_by", String, ForeignKey("users.user_id")),
-    Column("approval_reason", Text),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("updated_at", DateTime(timezone=True), nullable=False),
-    Index("idx_method_dryrun_runs_skill_version", "skill_version_id"),
-    Index("idx_method_dryrun_runs_status", "dryrun_status", "approved_at"),
-)
 
 publish_attempt_audit = Table(
     "publish_attempt_audit",
@@ -3363,52 +3292,7 @@ publish_attempt_audit = Table(
     Index("idx_publish_attempt_audit_decision_ts", "decision", "ts"),
 )
 
-chart_qc_consistency_gate_runs = Table(
-    "chart_qc_consistency_gate_runs",
-    metadata,
-    Column("gate_run_id", String, primary_key=True),
-    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
-    Column("catalog_hash", String),
-    Column("facts_contract_hash", String),
-    Column("fixture_set_hash", String, nullable=False),
-    Column("n_runs", Integer, nullable=False),
-    Column("case_count", Integer, nullable=False),
-    Column("case_results_json", Text, nullable=False),
-    Column("diff_zero", Boolean, nullable=False, server_default="false"),
-    Column("run_started_at", DateTime(timezone=True), nullable=False),
-    Column("run_completed_at", DateTime(timezone=True), nullable=False),
-    Column("ran_by", String, ForeignKey("users.user_id")),
-    Column("fixture_quality", Text),
-    Column("cutover_deadline_at", DateTime(timezone=True)),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Index("idx_chart_qc_consistency_skill", "skill_version_id", "run_completed_at"),
-    Index("idx_chart_qc_consistency_match", "skill_version_id", "catalog_hash", "fixture_set_hash", "diff_zero"),
-)
 
-chart_qc_finding_cache = Table(
-    "chart_qc_finding_cache",
-    metadata,
-    Column("cache_key_hash", String, primary_key=True),
-    Column("cache_namespace", String, nullable=False),
-    Column("cache_key_material_json", Text, nullable=False),
-    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id")),
-    Column("case_version", String),
-    Column("method_version", String),
-    Column("file_sha256", String),
-    Column("method_compile_hash", String, nullable=False),
-    Column("facts_contract_id", String),
-    Column("catalog_id", String),
-    Column("catalog_version", String),
-    Column("catalog_hash", String),
-    Column("finding_payload_json", Text, nullable=False),
-    Column("report_payload_json", Text),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("updated_at", DateTime(timezone=True), nullable=False),
-    Column("last_accessed_at", DateTime(timezone=True)),
-    Index("idx_chart_qc_finding_cache_version", "skill_version_id", "method_compile_hash", "catalog_hash"),
-    Index("idx_chart_qc_finding_cache_case", "case_version", "file_sha256"),
-    Index("idx_chart_qc_finding_cache_contract", "facts_contract_id", "catalog_hash"),
-)
 
 permission_grant_audit = Table(
     "permission_grant_audit",
@@ -3425,6 +3309,15 @@ permission_grant_audit = Table(
 
 
 # ─── PR1: New Tables ─────────────────────────────────────────────────
+
+# One definition for fresh tables and the startup upgrade of existing ones.
+_WORKFLOW_ITERATION_PROFILE_CHECK = (
+    f"item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<{BATCH_OBJECT_MAX} AND encounter_id IS NOT NULL AND version_id IS NOT NULL)"
+    f" OR (profile='user_table_review/v1' AND item_index<{BATCH_OBJECT_MAX} AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
+    " OR (profile IN ('record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
+    " OR (profile='per_check_packet/v1' AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
+    " OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL))"
+)
 
 workflow_v2_iteration_items = Table(
     "workflow_v2_iteration_items",
@@ -3447,7 +3340,7 @@ workflow_v2_iteration_items = Table(
     Column("safe_reason", Text),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
-    CheckConstraint("item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL) OR (profile IN ('ppi_table_review/v1','user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='per_check_packet/v1' AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL))", name="workflow_iteration_profile_check"),
+    CheckConstraint(_WORKFLOW_ITERATION_PROFILE_CHECK, name="workflow_iteration_profile_check"),
     CheckConstraint("status IN ('pending','running','success','failed')"),
     UniqueConstraint("child_run_id"),
 )
@@ -3503,6 +3396,9 @@ general_runs = Table(
     Column("visibility_scope", String, server_default="user"),
     Column("external_run_id", String),
     Column("runtime_origin", Text, nullable=False, server_default="internal"),
+    # The run's result arranged into the author's confirmed shape; kept apart from
+    # the sealed output_object_json so the original result and its seal never change.
+    Column("author_result_json", Text),
     Index("idx_general_runs_status", "status"),
     Index("idx_general_runs_skill", "skill_id"),
     Index("idx_general_runs_parent_run_id", "parent_run_id"),
@@ -3512,6 +3408,25 @@ general_runs = Table(
         unique=True,
         postgresql_where=text("external_run_id IS NOT NULL"),
     ),
+)
+
+# Human edits over an author result; the result itself is never rewritten.
+result_edits = Table(
+    "result_edits",
+    metadata,
+    Column("edit_id", String, primary_key=True),
+    Column("run_id", String, ForeignKey("general_runs.run_id"), nullable=False),
+    Column("path", String, nullable=False),
+    Column("before_json", Text),
+    Column("after_json", Text),
+    Column("reason", Text),
+    Column("result_hash", String, nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("user_id", String, nullable=False),
+    Column("request_id", String, nullable=False, unique=True),
+    Column("created_at", String, nullable=False),
+    UniqueConstraint("run_id", "revision", name="uq_result_edits_run_revision"),
+    Index("idx_result_edits_run", "run_id"),
 )
 
 general_run_events = Table(
@@ -4513,83 +4428,6 @@ library_folders = Table(
 )
 
 
-# ─── Skill Eval Tables ─────────────────────────────────────────────
-
-skill_eval_cases = Table(
-    "skill_eval_cases",
-    metadata,
-    Column("case_id", String, primary_key=True),
-    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
-    Column("case_name", Text, nullable=False),
-    Column("input_text", Text, nullable=False),
-    Column("input_files", Text),
-    Column("context_snapshot_json", Text),
-    Column("expected_output", Text),
-    Column("assertions", Text),
-    Column("is_active", Boolean, server_default="true"),
-    Column("created_at", String, nullable=False),
-    Column("updated_at", String),
-    Index("idx_eval_cases_skill", "skill_id"),
-)
-
-skill_eval_iterations = Table(
-    "skill_eval_iterations",
-    metadata,
-    Column("iteration_id", String, primary_key=True),
-    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
-    Column("version_id", String, nullable=False),
-    Column("iteration_number", Integer, nullable=False),
-    Column("status", String, nullable=False, server_default="pending"),
-    Column("progress_json", Text),
-    Column("summary_json", Text),
-    Column("eval_config_json", Text),
-    Column("created_at", String, nullable=False),
-    Column("completed_at", String),
-    Index("idx_eval_iterations_skill", "skill_id"),
-    Index("uq_eval_iterations_skill_num", "skill_id", "iteration_number", unique=True),
-)
-
-skill_eval_runs = Table(
-    "skill_eval_runs",
-    metadata,
-    Column("eval_run_id", String, primary_key=True),
-    Column("iteration_id", String, ForeignKey("skill_eval_iterations.iteration_id"), nullable=False),
-    Column("case_id", String, ForeignKey("skill_eval_cases.case_id"), nullable=False),
-    Column("case_snapshot", Text, nullable=False),
-    Column("run_type", String, nullable=False),
-    Column("general_run_id", String),
-    Column("output_text", Text),
-    Column("artifacts_json", Text),
-    Column("duration_ms", Integer),
-    Column("error_text", Text),
-    Column("created_at", String, nullable=False),
-    Index("idx_eval_runs_iteration", "iteration_id"),
-)
-
-skill_eval_gradings = Table(
-    "skill_eval_gradings",
-    metadata,
-    Column("grading_id", String, primary_key=True),
-    Column("eval_run_id", String, ForeignKey("skill_eval_runs.eval_run_id"), nullable=False),
-    Column("assertions_json", Text, nullable=False),
-    Column("pass_rate", Float),
-    Column("graded_at", String, nullable=False),
-    Index("idx_eval_gradings_run", "eval_run_id"),
-)
-
-skill_eval_feedback = Table(
-    "skill_eval_feedback",
-    metadata,
-    Column("feedback_id", String, primary_key=True),
-    Column("iteration_id", String, ForeignKey("skill_eval_iterations.iteration_id"), nullable=False),
-    Column("case_id", String, ForeignKey("skill_eval_cases.case_id"), nullable=False),
-    Column("user_id", String, nullable=False, server_default="default"),
-    Column("feedback_text", Text, nullable=False, server_default=""),
-    Column("submitted_at", String, nullable=False),
-    Index("uq_eval_feedback_iter_case_user", "iteration_id", "case_id", "user_id", unique=True),
-)
-
-
 # ─── Skill Regression Suite Tables ───────────────────────────────────
 
 skill_regression_suites = Table(
@@ -4985,9 +4823,6 @@ _STARTUP_VIEW_TARGET_HASHES = {
     'case_skill_run': '46ca7b12b939682bbcddf3aa932877d64ec49c3f2b599bb2086b44eb16f930c6',
     'production_skill_runs_view': '8db228729fe13304f1306bc1f3b238a4ee26fac6e23c35f5078c31a180cce12a',
     'skill_runs_view': 'c73abb80a2404e7f84520bcaef5c643c2eb151986dd50c666fc59790eaacee00',
-    'v_nl_authoring_evidence_link_monitor': 'c7cb549b35451f9e658af7494f6b78f0df7bbcb33fbe02a9c19cf3e7fd01f1c2',
-    'v_nl_authoring_mapping_gaps': '453bb18e9c1fe3c3e54f2d8a50545cbadacc8e23ea29883c4e3b288cfb8c0ccc',
-    'v_nl_authoring_quality': 'a45a8ccff59d388313b71a36def930487ec6d19893f323cadf281dc1befa89ae',
     'visible_skill_versions': 'fd72f6b2d865308b33da2160423e43841fc5ee0af29b52c35c9a9eed140ca9db',
 }
 
@@ -5206,18 +5041,18 @@ def _ensure_workflow_iteration_table_profile(conn):
     for row in rows:
         name = row[0].replace('"', '""')
         conn.execute(text(f'ALTER TABLE workflow_v2_iteration_items DROP CONSTRAINT "{name}"'))
-    # Expand the named profile check on existing installations, preserving all
-    # prior PPI/encounter bounds. No rows or other constraints are changed.
+    # Replace the named profile check when retired profiles remain.
+    # NOT VALID enforces future writes without scanning historical runs.
     old = conn.execute(text("""SELECT pg_get_constraintdef(oid) FROM pg_constraint
         WHERE conrelid='workflow_v2_iteration_items'::regclass AND conname='workflow_iteration_profile_check'""")).fetchone()
-    if old and ('record_per_object/v1' not in old[0] or 'document_sections/v1' not in old[0] or 'object_scope/v1' not in old[0] or 'per_check_packet/v1' not in old[0]):
+    # pg_get_constraintdef normalizes to "(item_index < N)"; the parentheses keep
+    # the batch bound from matching the packet profile's "< 10000".
+    if old and ('ppi_table_review/' in old[0] or 'record_per_object/v1' not in old[0] or 'document_sections/v1' not in old[0] or 'object_scope/v1' not in old[0] or 'per_check_packet/v1' not in old[0]
+                or f'(item_index < {BATCH_OBJECT_MAX})' not in old[0]
+                or "profile)::text = 'user_table_review/v1'::text" not in old[0]):
         conn.execute(text('ALTER TABLE workflow_v2_iteration_items DROP CONSTRAINT workflow_iteration_profile_check'))
-    _ensure_schema_ddl(conn, """ALTER TABLE workflow_v2_iteration_items ADD CONSTRAINT workflow_iteration_profile_check
-        CHECK (item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL)
-        OR (profile IN ('ppi_table_review/v1','user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL
-        AND encounter_id IS NULL AND version_id IS NULL)
-        OR (profile='per_check_packet/v1' AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL
-        AND encounter_id IS NULL AND version_id IS NULL)))""",
+    _ensure_schema_ddl(conn, "ALTER TABLE workflow_v2_iteration_items ADD CONSTRAINT workflow_iteration_profile_check"
+        f" CHECK ({_WORKFLOW_ITERATION_PROFILE_CHECK}) NOT VALID",
         kind="constraint", relation="workflow_v2_iteration_items", name="workflow_iteration_profile_check")
 
 
@@ -5916,7 +5751,7 @@ def init_pg_tables() -> None:
            ON review_document_access_log (source_kind, source_id, created_at)""",
         "ALTER TABLE writing_drafts ADD COLUMN IF NOT EXISTS generation INTEGER NOT NULL DEFAULT 0",
         # PR1 migrations
-        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS execution_profile VARCHAR DEFAULT 'medical_strict'",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS execution_profile VARCHAR DEFAULT 'general_flexible'",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS skill_scope VARCHAR DEFAULT 'general'",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS capability_type TEXT",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS skill_kind VARCHAR",
@@ -5931,7 +5766,6 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_path TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS evidence_convergence_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS tool_runtime_tools_json TEXT",
-        "ALTER TABLE skill_eval_cases ADD COLUMN IF NOT EXISTS context_snapshot_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_file_id VARCHAR REFERENCES files(file_id)",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_config_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS section_schema_json TEXT",
@@ -6046,9 +5880,6 @@ def init_pg_tables() -> None:
                     CHECK (status IN ('draft','pending','published','rejected','deprecated'));
             END IF;
         END $$""",
-        "ALTER TABLE chart_qc_finding_cache ADD COLUMN IF NOT EXISTS facts_contract_id VARCHAR",
-        "ALTER TABLE chart_qc_finding_cache ADD COLUMN IF NOT EXISTS last_accessed_at TIMESTAMP",
-        "CREATE INDEX IF NOT EXISTS idx_chart_qc_finding_cache_contract ON chart_qc_finding_cache (facts_contract_id, catalog_hash)",
         """CREATE TABLE IF NOT EXISTS skill_packages (
            package_id VARCHAR PRIMARY KEY,
            owner_user_id VARCHAR NOT NULL,
@@ -6283,6 +6114,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS skill_version_snapshot_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS inputs_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS output_object_json TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS author_result_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS output_file_id VARCHAR",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS output_file_name VARCHAR",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS output_file_size_bytes INTEGER",
@@ -6329,24 +6161,13 @@ def init_pg_tables() -> None:
         )""",
         """CREATE UNIQUE INDEX IF NOT EXISTS idx_general_run_events_run_seq
            ON general_run_events (run_id, seq)""",
-        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS engine_profile VARCHAR DEFAULT 'medical_strict'",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS engine_profile VARCHAR DEFAULT 'general_flexible'",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_snapshot_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS run_purpose VARCHAR NOT NULL DEFAULT 'production_review'",
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS case_status VARCHAR DEFAULT 'active'",
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS case_version INTEGER DEFAULT 1",
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS last_structured_at VARCHAR",
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS last_ingest_error_text TEXT",
-        """CREATE TABLE IF NOT EXISTS case_structured_facts (
-           case_id VARCHAR PRIMARY KEY REFERENCES review_cases(case_id),
-           case_version INTEGER NOT NULL,
-           patient_facts_json TEXT NOT NULL,
-           clinical_facts_json TEXT NOT NULL,
-           source_run_id VARCHAR REFERENCES review_runs(run_id),
-           structured_status VARCHAR NOT NULL DEFAULT 'pending',
-           error_text TEXT,
-           created_at VARCHAR NOT NULL,
-           updated_at VARCHAR NOT NULL
-        )""",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS runner_scope VARCHAR DEFAULT 'case'",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS primary_skill_id VARCHAR",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS result_schema_version VARCHAR",
@@ -6393,17 +6214,6 @@ def init_pg_tables() -> None:
            ON nl_authoring_events (event_type, created_at)""",
         """CREATE INDEX IF NOT EXISTS idx_nl_authoring_events_version_created
            ON nl_authoring_events (skill_version_id, created_at)""",
-        """CREATE TABLE IF NOT EXISTS nl_authoring_mapping_gaps (
-           id VARCHAR PRIMARY KEY,
-           gap_kind VARCHAR NOT NULL,
-           missing_item VARCHAR NOT NULL,
-           draft_id VARCHAR REFERENCES skill_versions(skill_version_id),
-           created_at VARCHAR NOT NULL
-        )""",
-        """CREATE INDEX IF NOT EXISTS idx_nl_authoring_mapping_gaps_kind_item
-           ON nl_authoring_mapping_gaps (gap_kind, missing_item)""",
-        """CREATE INDEX IF NOT EXISTS idx_nl_authoring_mapping_gaps_draft
-           ON nl_authoring_mapping_gaps (draft_id)""",
         """CREATE TABLE IF NOT EXISTS nl_authoring_alerts (
            alert_id VARCHAR PRIMARY KEY,
            skill_version_id VARCHAR NOT NULL REFERENCES skill_versions(skill_version_id),
@@ -6510,17 +6320,6 @@ def init_pg_tables() -> None:
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS anchor_owner_kind VARCHAR",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS anchor_owner_id VARCHAR",
         "ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS evidence_status_breakdown_json TEXT",
-        """CREATE TABLE IF NOT EXISTS catalog_load_events (
-           event_id VARCHAR PRIMARY KEY,
-           source_file VARCHAR,
-           rule_code VARCHAR,
-           level VARCHAR NOT NULL,
-           reason TEXT,
-           snapshot_accepted BOOLEAN NOT NULL DEFAULT FALSE,
-           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )""",
-        "CREATE INDEX IF NOT EXISTS idx_catalog_load_events_created_at ON catalog_load_events(created_at)",
-        "CREATE INDEX IF NOT EXISTS idx_catalog_load_events_rule ON catalog_load_events(rule_code, level)",
         """CREATE TABLE IF NOT EXISTS artifact_template (
            template_id VARCHAR PRIMARY KEY,
            artifact_kind VARCHAR NOT NULL,
@@ -6732,23 +6531,6 @@ def init_pg_tables() -> None:
         """CREATE INDEX IF NOT EXISTS idx_case_doc_sections_source_run
            ON case_document_sections (source_run_id)""",
         # Chart-QC 0603: one current medical-record map per case.
-        """CREATE TABLE IF NOT EXISTS case_medical_record_maps (
-           case_id VARCHAR PRIMARY KEY REFERENCES review_cases(case_id),
-           status VARCHAR NOT NULL DEFAULT 'building',
-           map_json TEXT NOT NULL DEFAULT '{}',
-           warnings_json TEXT,
-           source_run_id VARCHAR REFERENCES review_runs(run_id),
-           error_text TEXT,
-           updated_by_user_id VARCHAR,
-           created_at VARCHAR NOT NULL,
-           updated_at VARCHAR NOT NULL
-        )""",
-        """CREATE INDEX IF NOT EXISTS idx_case_medical_record_maps_status
-           ON case_medical_record_maps (status)""",
-        """CREATE INDEX IF NOT EXISTS idx_case_medical_record_maps_source_run
-           ON case_medical_record_maps (source_run_id)""",
-        """CREATE INDEX IF NOT EXISTS idx_case_structured_facts_source_run
-           ON case_structured_facts (source_run_id)""",
         # Migrate existing single-key case_document_sections to composite key
         # (safe if table was just created with composite key — the DO block checks first)
         """DO $$ BEGIN
@@ -7259,6 +7041,8 @@ def init_pg_tables() -> None:
         # create_all skips indexes on existing tables; repair under the same
         # startup owner, catalog checks, short transactions and lock deferral.
         _execute_additive_migration(conn, "CREATE INDEX IF NOT EXISTS idx_authoring_form_owner_state_updated ON authoring_form_drafts(owner_user_id,state,updated_at)")
+        _ensure_schema_ddl(conn, "ALTER TABLE authoring_form_drafts ADD COLUMN assist_json JSONB",
+                           kind="column", relation="authoring_form_drafts", name="assist_json")
         _ensure_terminology_storage(conn)
         _ensure_patient_record_sourceqa_schema(conn)
         _ensure_patient_record_run_schema(conn)
@@ -7369,18 +7153,21 @@ def init_pg_tables() -> None:
             WHERE source_type = 'github' AND source_repo IS NOT NULL AND source_path IS NOT NULL
         """))
 
-        # PR1: normalize skills.execution_profile and enforce allowed values
+        # Replace the legacy profile constraint without reinterpreting old skill rows.
+        old_profile_check = conn.execute(text("""SELECT pg_get_constraintdef(oid) FROM pg_constraint
+            WHERE conname='ck_skills_execution_profile' AND conrelid='skills'::regclass""")).fetchone()
+        if old_profile_check and "medical_strict" in old_profile_check[0]:
+            conn.execute(text("ALTER TABLE skills DROP CONSTRAINT ck_skills_execution_profile"))
         conn.execute(
             text(
                 """
                 UPDATE skills
-                SET execution_profile = 'medical_strict'
+                SET execution_profile = 'general_flexible'
                 WHERE execution_profile IS NULL
-                   OR execution_profile NOT IN ('medical_strict', 'general_flexible')
                 """
             )
         )
-        conn.execute(text("ALTER TABLE skills ALTER COLUMN execution_profile SET DEFAULT 'medical_strict'"))
+        conn.execute(text("ALTER TABLE skills ALTER COLUMN execution_profile SET DEFAULT 'general_flexible'"))
         conn.execute(text("ALTER TABLE skills ALTER COLUMN execution_profile SET NOT NULL"))
         conn.execute(
             text(
@@ -7408,7 +7195,7 @@ def init_pg_tables() -> None:
                     ) THEN
                         ALTER TABLE skills
                             ADD CONSTRAINT ck_skills_execution_profile
-                            CHECK (execution_profile IN ('medical_strict', 'general_flexible'));
+                            CHECK (execution_profile = 'general_flexible') NOT VALID;
                     END IF;
                 END $$;
                 """
@@ -7653,7 +7440,6 @@ def init_pg_tables() -> None:
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS folder_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS source_channel VARCHAR DEFAULT 'legacy'",
-            "ALTER TABLE sandbox_runs ALTER COLUMN test_file_id DROP NOT NULL",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS lifecycle_status VARCHAR DEFAULT 'active'",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS inline_context TEXT",
         ]:
@@ -8494,80 +8280,6 @@ def init_pg_tables() -> None:
             SELECT *
             FROM skill_runs_view
             WHERE run_purpose = 'production_review'
-        """))
-        conn.execute(text("""
-            CREATE OR REPLACE VIEW v_nl_authoring_quality AS
-            SELECT
-                date_trunc('day', created_at::timestamptz) AS day,
-                count(*) FILTER (WHERE event_type = 'preview') AS preview_count,
-                count(*) FILTER (WHERE event_type = 'compile_failure') AS compile_failure_count,
-                count(*) FILTER (WHERE event_type = 'dryrun') AS dryrun_count,
-                count(*) FILTER (WHERE event_type = 'dryrun' AND success IS TRUE) AS dryrun_success_count,
-                count(*) FILTER (WHERE event_type = 'dryrun' AND success IS FALSE) AS dryrun_failure_count
-            FROM nl_authoring_events
-            GROUP BY day
-            ORDER BY day DESC
-        """))
-        conn.execute(text("""
-            CREATE OR REPLACE VIEW v_nl_authoring_mapping_gaps AS
-            SELECT
-                gap_kind,
-                missing_item,
-                count(*) AS occurrence_count,
-                max(created_at::timestamptz) AS last_seen_at,
-                min(draft_id) AS sample_draft_id,
-                count(*) >= 3 AS adr_trigger_candidate
-            FROM nl_authoring_mapping_gaps
-            GROUP BY gap_kind, missing_item
-            ORDER BY occurrence_count DESC, last_seen_at DESC
-        """))
-        conn.execute(text("""
-            CREATE OR REPLACE VIEW v_nl_authoring_evidence_link_monitor AS
-            WITH nl_production_runs AS (
-                SELECT DISTINCT srv.run_id
-                FROM production_skill_runs_view srv
-                LEFT JOIN review_runs rr
-                  ON rr.run_id = srv.run_id
-                 AND srv.runner_scope = 'case'
-                LEFT JOIN general_runs gr
-                  ON gr.run_id = srv.run_id
-                 AND srv.runner_scope = 'general'
-                LEFT JOIN skill_versions case_sv
-                  ON case_sv.skill_id = srv.skill_id
-                 AND case_sv.is_published = 1
-                LEFT JOIN skill_versions general_sv
-                  ON general_sv.skill_version_id = srv.skill_version_id
-                WHERE COALESCE(rr.external_run_id, gr.external_run_id) IS NULL
-                  AND (
-                    (
-                        srv.runner_scope = 'case'
-                        AND case_sv.authoring_source = 'nl_clinical_method_authoring_v1'
-                    ) OR (
-                        srv.runner_scope = 'general'
-                        AND general_sv.authoring_source = 'nl_clinical_method_authoring_v1'
-                    )
-                )
-            ),
-            finding_stats AS (
-                SELECT
-                    f.finding_id,
-                    f.created_at::timestamptz AS created_at,
-                    EXISTS (
-                        SELECT 1 FROM evidence_links el
-                        WHERE el.finding_id = f.finding_id
-                    ) AS has_evidence
-                    FROM findings f
-                    JOIN nl_production_runs nr ON nr.run_id = f.run_id
-                    WHERE f.created_at::timestamptz > now() - interval '30 days'
-                )
-            SELECT
-                date_trunc('day', created_at) AS day,
-                count(*) FILTER (WHERE NOT has_evidence) * 1.0 / NULLIF(count(*), 0) AS empty_evidence_ratio,
-                count(*) FILTER (WHERE NOT has_evidence) AS findings_without_evidence,
-                count(*) AS findings_total
-            FROM finding_stats
-            GROUP BY day
-            ORDER BY day DESC
         """))
 
         updated_shell_policies = _backfill_general_entry_shell_policies(conn)

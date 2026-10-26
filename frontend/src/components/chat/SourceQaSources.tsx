@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { plainLatex, remarkPlainLatex } from "@/lib/plain-latex";
 import remarkGfm from "remark-gfm";
 import { API_BASE, getAuthToken } from "@/lib/api";
 
@@ -35,7 +36,8 @@ export function sourceCitationPlugin(allowed: Set<string>) {
   };
 }
 
-type Source = {text: string; title?: string; page?: number; locator?: string};
+type Source = {text: string; title?: string; page?: number; locator?: string;
+  source_type?: string; match_label?: string; package_version?: string; data_license?: string};
 type Loaded = {state: "loading" | "error" | "ready"; message?: string; value?: Source};
 export function SourceQaSources({ value, sessionId, body }: {value: any; sessionId: string; body: string}) {
   const [active, setActive] = useState<string | null>(null);
@@ -59,7 +61,9 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
       const response = await fetch(`${API_BASE}/chat/sessions/${encodeURIComponent(sessionId)}/source-qa/${encodeURIComponent(value.turn_id)}/sources/${encodeURIComponent(id)}`, {headers: {Authorization: `Bearer ${getAuthToken()}`}});
       if (request !== serial.current) return;
       if (!response.ok) {
-        setLoaded({state: "error", message: response.status === 401 || response.status === 403 ? "当前没有查看此来源的权限，请确认登录与资料授权。" : response.status === 409 ? "原文或版本已变化，不能按旧引用展开。" : response.status === 404 ? "此来源已不可用。" : "来源服务暂时不可用，请稍后重试。"});
+        const error = await response.json().catch(() => null);
+        if (request !== serial.current) return;
+        setLoaded({state: "error", message: response.status === 401 || response.status === 403 ? "当前没有查看此来源的权限，请确认登录与资料授权。" : response.status === 409 ? (error?.detail === "label_source_package_changed" ? "说明书库版本已变，不能按旧引用展开。" : "原文或版本已变化，不能按旧引用展开。") : response.status === 404 ? "此来源已不可用。" : "来源服务暂时不可用，请稍后重试。"});
         return;
       }
       const data = await response.json();
@@ -67,10 +71,12 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
     } catch { if (request === serial.current) setLoaded({state: "error", message: "网络连接失败，请检查连接后重试。"}); }
   }
   const location = (s: any) => s?.page != null ? `第${s.page}页` : s?.locator || "原文片段";
+  const metadata = (s: Partial<Source>) => s.source_type === "label_package"
+    ? <span className="text-xs text-muted-foreground">{s.match_label} · 数据包 {s.package_version} · 授权状态：{s.data_license}</span> : null;
   return <section className="min-w-0 my-2" data-testid="source-qa-result">
     <p className="mb-3 text-xs text-muted-foreground">资料问答 · {label[execution] || "状态未知"} · 未独立模型核查</p>
     <div className="prose prose-sm max-w-none break-words dark:prose-invert [&_pre]:overflow-x-auto">
-      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], sourceCitationPlugin(new Set(Object.keys(sources)))]} components={{
+      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkPlainLatex, sourceCitationPlugin(new Set(Object.keys(sources)))]} components={{
         button: ({node, ...props}: any) => {
           const id = node?.properties?.["data-source-id"] || node?.properties?.dataSourceId;
           return <button type="button" className="mx-0.5 rounded px-1 text-primary underline underline-offset-2 focus-visible:outline focus-visible:outline-2" aria-label={`查看来源${id}`} onClick={() => open(String(id))}>{props.children}</button>;
@@ -92,13 +98,14 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
     {(display?.answer_scope?.host_gaps || []).map((gap: any, i: number) => <p key={i} className="mt-2 text-sm text-muted-foreground">本回答引用的表格尚未读全{gap.expected_rows != null ? `（已读取${gap.delivered_rows ?? 0}/${gap.expected_rows}行，含表头）` : "（结构成员无法确认完整）"}，相关条目不能视为完整名单。</p>)}
     {Object.keys(sources).length > 0 && <details className="mt-4 border-t pt-2 text-sm">
       <summary className="cursor-pointer rounded focus-visible:outline focus-visible:outline-2">来源（{Object.keys(sources).length}）</summary>
-      <ul className="mt-2 space-y-2">{Object.entries(sources).map(([id, source]: [string, any]) => <li key={id}><button type="button" className="text-left underline underline-offset-2 focus-visible:outline focus-visible:outline-2" onClick={() => open(id)}>[{id}] {source.title} · {location(source)}</button></li>)}</ul>
+      <ul className="mt-2 space-y-2">{Object.entries(sources).map(([id, source]: [string, any]) => <li key={id}><button type="button" className="text-left underline underline-offset-2 focus-visible:outline focus-visible:outline-2" onClick={() => open(id)}>[{id}] {source.title} · {location(source)}</button><div>{metadata(source)}</div></li>)}</ul>
     </details>}
     {active && <div ref={panel} tabIndex={-1} className="mt-3 rounded-lg border bg-surface-subtle p-4 text-sm focus-visible:outline focus-visible:outline-2" aria-label={`来源${active}`}>
       <div className="flex items-start justify-between gap-3"><h4 className="font-medium">[{active}] {loaded?.value?.title || sources[active]?.title} · {location(loaded?.value || sources[active])}</h4><button type="button" className="shrink-0 underline focus-visible:outline focus-visible:outline-2" onClick={() => {serial.current++; setActive(null);}}>收起</button></div>
       <div aria-live="polite" className="mt-2">
+        {metadata(loaded?.value || sources[active])}
         {sources[active]?.recognition_notice && <p className="mb-2 text-xs text-muted-foreground">{sources[active].recognition_notice}</p>}
-        {loaded?.state === "loading" ? "正在读取并核对来源…" : loaded?.state === "error" ? <><p>{loaded.message}</p><button type="button" className="mt-2 underline" onClick={() => open(active)}>重试加载来源</button></> : <p className="whitespace-pre-wrap break-words">{loaded?.value?.text}</p>}
+        {loaded?.state === "loading" ? "正在读取并核对来源…" : loaded?.state === "error" ? <><p>{loaded.message}</p><button type="button" className="mt-2 underline" onClick={() => open(active)}>重试加载来源</button></> : <p className="whitespace-pre-wrap break-words">{plainLatex(loaded?.value?.text ?? "")}</p>}
       </div>
     </div>}
     {value.question && value.scope && <div className="mt-4 text-sm">

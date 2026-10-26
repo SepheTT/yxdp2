@@ -38,23 +38,17 @@ If you are authoring a new `tool_runtime_v1` deep-agent skill:
 2. Read `DATA_SOURCES.md`.
 3. Read `SKILL_PKG_REFERENCE.md` before copying `skill.pkg.json` fields from
    an example bundle.
-4. Read `PPI_V2_WALKTHROUGH.md`.
-5. Read `SEARCH_KB_EVIDENCE_TOKEN_WALKTHROUGH.md`.
-6. Read `RUNTIME_FILES.md` if the skill accepts uploaded files; declare the
+4. Read `SEARCH_KB_EVIDENCE_TOKEN_WALKTHROUGH.md`.
+5. Read `RUNTIME_FILES.md` if the skill accepts uploaded files; declare the
    requirement in `skill.pkg.json.launch_contract`, then use its
    `Programmatic input_files smoke` section to verify local `/input` staging.
-7. Read `WEAK_LLM_EXECUTION.md` before claiming a skill is weak-model ready.
-8. Read `CHART_QC_AUTHORING.md` for inpatient medical-record quality skills.
-9. Read `ECL_RETIREMENT_MATRIX.md` before claiming Evidence Token or
+6. Read `WEAK_LLM_EXECUTION.md` before claiming a skill is weak-model ready.
+7. Read `PPI_V2_WALKTHROUGH.md` for current generic workflow/checker owners.
+8. Read `ECL_RETIREMENT_MATRIX.md` before claiming Evidence Token or
    required-check coverage replaces ECL.
-10. Treat the PPI walkthrough as an observed working pattern, not a blanket
-   recommendation.
-11. If the skill can bind platform KB documents, target `search_skill_kb +
-   Evidence Token` as the architecture-preferred path. A local synthetic
-   real-KB/LLM smoke has proven the mechanical path; still run skill-specific
-   smoke before deployment.
-12. If the skill must ship frozen/offline bundle assets, use the PPI-style
-   bundle-local path and mark the caveat.
+9. Use current general_skill and general_workflow_v2 families. Business methods live in user skills.
+11. Verify platform KB access against the current tool owner and selected runtime.
+12. Code execution and file generation use the current execution sandbox.
 13. Do not assume `future_needed` capabilities exist.
 
 ## Architecture-Preferred KB Path
@@ -70,18 +64,8 @@ tool_runtime_tools: ["search_skill_kb"]
   -> platform Evidence Token finalizer
 ```
 
-Use `storage/skill-templates/search-kb-evidence-token-demo-v1/` as the minimal
-worked example. Its tests mock the KB payload, and Stage 1 additionally proved
-the same path with a local synthetic KB document, real platform binding/search,
-real LLM run, token minting, and finalizer expansion. Treat that as an observed
-local worked example, not as production-default maturity for every skill.
-
-## Today’s Proven PPI Fallback
-
-The only production-backed PPI KB path today is still the PPI-style
-bundle-local pattern. Use it when a skill must carry frozen/offline assets or
-when you need a proven PPI-like working path before the platform-KB path has a
-real smoke for that skill.
+The current host implementation is anchored in `tool_runtime/search_skill_kb_tool.py`
+and `tool_runtime/evidence_tokens.py`. Verify bindings and source delivery in the selected environment.
 
 ## Uploaded Runtime Files
 
@@ -103,27 +87,11 @@ For local authoring verification, follow its `Programmatic input_files smoke`
 section. That smoke validates programmatic `input_files` staging, not product
 UI upload affordances.
 
-## Chart-QC Is A Separate Family
+## Workflow and Encounter Skills
 
-For inpatient medical-record quality skills, do not start from the PPI
-`deep_agent_bundle` pattern. Read `CHART_QC_AUTHORING.md` and use the
-clinical-method-bundle path: `section_schema + facts_contract +
-report_template + clinical_case` runtime adapter.
-
-## Bundle-Local Pattern
-
-PPI v2 remains the observed working example for frozen/offline bundle-local
-assets:
-
-```text
-bundle_assets
-  -> /skill/scripts/*
-  -> execute_command
-  -> bundle-local references, rules, or SQLite
-```
-
-That path is still valid when the skill must ship its own KB/rules, but it does
-not mint Evidence Tokens or use platform `search_skill_kb`.
+Use generic workflow v2 and check_runner for batches. Encounter input, current trial approvals
+and patient-record report owners remain independent of the retired clinical method packages.
+The old package creator, sandbox trial, publishing allowlist and clinical-case runner are removed.
 
 ## What This First Checkpoint Does Not Improve
 

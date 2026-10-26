@@ -9,6 +9,12 @@ from app.services import patient_record_processing as processing, patient_record
 from app.services import patient_record_structure_storage as structures, patient_record_facts_storage as facts
 
 
+FACTS_NOT_READY = 'PATIENT_RECORD_FACTS_NOT_READY'
+FACTS_NOT_READY_MESSAGE = '病历分类信息还在整理，完成后再运行'
+FACTS_PAUSED = facts.PAUSED
+FACTS_PAUSED_MESSAGE = '分类信息已暂停整理，此技能需要分类信息，请改用只读原文的版本'
+
+
 SNAPSHOT_KEYS = ('user_id', 'general_run_id', 'encounter_id', 'version_id', 'document_id',
                  'file_id', 'file_sha256', 'parse_run_id', 'version_revision', 'page_manifest',
                  'structure_id', 'generation_id', 'directory', 'terminology_ref',
@@ -42,18 +48,57 @@ def authorized_version(conn, encounter_id, version_id, user, *, lock=False):
     return version,run
 
 
+def facts_required(conn, run_id):
+    """Only an explicit, validated original-only plan may omit published facts.
+
+    Use the host's frozen declaration, never live skill edits or model arguments.
+    Bound-document readers eagerly enumerate medications even for other plans.
+    """
+    row=fetch_one(conn,'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(run_id,))
+    try:
+        snapshot=json.loads((row or {}).get('skill_version_snapshot_json') or '{}')
+        material=snapshot.get('_material_plan_snapshot') or {}
+        if material.get('record_reading_contract')!='skill_loop_v1' or not material.get('plan'):
+            return True
+        from app.services.material_blocks.contracts import validate_plan
+        from app.services.material_blocks.registry import plan_needs_facts
+        return plan_needs_facts(validate_plan(material['plan'],material.get('input_schema') or {}))
+    except (ValueError,TypeError,AttributeError,KeyError):
+        return True
+
+
 def bind_run(conn, run_id, encounter_id, version_id):
     """Internal only; caller owns the same transaction as general_runs creation."""
     user=host_user(conn,run_id)
-    version,run=authorized_version(conn,encounter_id,version_id,user,lock=True)
-    try:directory=structures.directory(conn,version,run)
-    except (ValueError,OSError):directory={'items':[],'total':0,'document_structure':{'status':'failed'}}
-    generation=facts.current(conn,version,run)
+    try:
+        version,run=authorized_version(conn,encounter_id,version_id,user,lock=True)
+    except HTTPException as exc:
+        if exc.status_code==409 and exc.detail in ('PATIENT_RECORD_PARSE_NOT_FOUND','PATIENT_RECORD_NOT_READABLE'):
+            raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE}) from exc
+        raise
+    generation=facts.current_for_run(conn,version,run)
+    required=facts_required(conn,run_id)
+    if not generation and required:
+        if not facts.facts_enabled():
+            raise HTTPException(409, {'code':FACTS_PAUSED,'message':FACTS_PAUSED_MESSAGE})
+        raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE})
+    try:
+        directory=structures.directory(conn,version,run)
+    except (ValueError,OSError) as exc:
+        raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE}) from exc
+    structure_id=(generation['structure_id'] if generation else directory.get('structure_id') or
+                  next((d['document_id'].split(':')[0] for d in directory['items']),None))
+    if (directory.get('document_structure',{}).get('status')!='complete'
+            or not structure_id
+            or directory.get('structure_id',structure_id)!=structure_id
+            or any(not d['document_id'].startswith(structure_id+':') for d in directory['items'])):
+        raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE})
     context=dict(general_run_id=run_id,user_id=user.user_id,encounter_id=encounter_id,version_id=version_id,
         document_id=version['document_id'],file_id=version['file_id'],file_sha256=version['file_sha256'],
         parse_run_id=run['parse_run_id'],version_revision=version['revision'],page_manifest=chat.page_manifest(conn,run),
-        generation_id=generation['generation_id'] if generation else None,
-        structure_id=directory.get('structure_id') or next((d['document_id'].split(':')[0] for d in directory['items']),None),
+        # A plan that declared no classification need is bound without facts: originals only.
+        generation_id=generation['generation_id'] if generation and required else None,
+        structure_id=structure_id,
         directory=directory)
     from app.services.patient_record_terminology import restore, LEGACY_REF
     vocabulary=restore(json.loads(generation.get('snapshot_json') or '{}').get('terminology_context')) if generation else None

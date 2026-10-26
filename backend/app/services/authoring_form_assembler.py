@@ -3,10 +3,12 @@ from __future__ import annotations
 
 from copy import deepcopy
 from pathlib import PurePosixPath
+import re
 import yaml
 
 from app.schemas.authoring_form import AuthoringFormInput
-from app.services.skill_brief import digest, table_check_declaration
+from app.services.check_runner.contract import authoring_enabled
+from app.services.skill_brief import digest, check_runner_declaration
 
 ASSEMBLER_VERSION = 'authoring_form_assembler_v2'
 SECTIONS = (
@@ -14,6 +16,8 @@ SECTIONS = (
     ('checks', '检查项和判断规则'), ('steps', '处理步骤'),
     ('output', '输出要求'), ('basis', '依据资料说明'), ('notes', '注意事项和举例'),
 )
+# The only uploads a "一份材料" capability reads at run time; tables need the table processing.
+MATERIAL_FILE_TYPES = ('.pdf', '.docx', '.txt', '.md')
 ROLE_PATHS = {'input_sample': 'assets/samples/input', 'output_sample': 'assets/samples/output',
               'template': 'assets/templates', 'reference': 'references', 'script': 'scripts'}
 
@@ -24,9 +28,10 @@ def assemble_body(form: AuthoringFormInput) -> str:
 
 def form_choices(form: AuthoringFormInput) -> dict:
     obj, source, result = {'material': ('question', 'runtime', 'text'),
-        'table': ('table', 'runtime', 'json'), 'encounter': ('single', 'records', 'report')}[form.processing]
-    return dict(object=obj, source=source, result=result, multiple_steps=False,
-                template_variant=form.record_variant if obj == 'single' else None, operation=None)
+        'table': ('table', 'runtime', 'json'), 'document': ('document', 'bound', 'json'), 'encounter': ('single', 'records', 'report')}[form.processing]
+    return dict(object=obj, source='operation' if form.operation and form.processing != 'document' else source, result=result, multiple_steps=False,
+                template_variant=form.record_variant if obj == 'single' else None,
+                operation=form.operation.model_dump() if form.operation else None)
 
 
 def serialize_form_skill_md(name: str, body: str) -> str:
@@ -34,6 +39,15 @@ def serialize_form_skill_md(name: str, body: str) -> str:
     header = yaml.safe_dump(dict(name=name, execution_profile='general_flexible', runtime_mode='deep_agent',
                                 execution_protocol='tool_runtime_v1'), allow_unicode=True, sort_keys=False)
     return '---\n' + header + '---\n\n' + body
+
+
+_FRONTMATTER = re.compile(r'---[ \t]*\r?\n(?:.*?\r?\n)?---[ \t]*(?:\r?\n|$)(?:[ \t]*\r?\n)*', re.S)
+
+
+def split_prose(text: str) -> tuple[str, str]:
+    """(frontmatter block, body) of a stored SKILL.md prompt; head + body is always the input."""
+    match = _FRONTMATTER.match(text)
+    return (text[:match.end()], text[match.end():]) if match else ('', text)
 
 
 def safe_asset_path(name: str, role: str) -> str:
@@ -47,6 +61,9 @@ def safe_asset_path(name: str, role: str) -> str:
 
 def form_input_schema(form):
     """The selected form's actual runtime contract, also consumed by analysis."""
+    if form.processing == 'document':
+        from app.services.skill_brief import document_section_candidate
+        return document_section_candidate('', resources=[])['skill_spec']['input_schema']
     if form.processing == 'encounter':
         from app.services.material_blocks.templates import resolve_template
         return resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant)).catalog(privileged=True)['input_schema']
@@ -55,23 +72,79 @@ def form_input_schema(form):
         type='text' if form.processing == 'table' else 'textarea', required=form.processing == 'table')]))
 
 
+def form_shape(form: AuthoringFormInput):
+    """The author-confirmed result shape, or None while unconfirmed or stale."""
+    from app.schemas.author_shape import confirmed_shape
+    return confirmed_shape(form.author_shape, form.author_shape_confirmation, form.output)
+
+
+def document_columns(form: AuthoringFormInput) -> list[str]:
+    """Fixed columns of a document form: the confirmed shape's, else the legacy "栏目：" line."""
+    shape = form_shape(form)
+    if shape is None:
+        from app.services.document_section_organize import columns_from_text
+        return columns_from_text(form.output)
+    if shape.kind != 'row':
+        raise ValueError('form_document_shape_rows_only')
+    return ([shape.conclusion.label] if shape.conclusion else []) + [f.label for f in shape.fields]
+
+
 def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list, inherited_bundle=False) -> dict:
     from app.services.general_authoring_service import _output_schema, _normalized_draft_tools
     from app.services.general_authoring_session_service import validate_skill_candidate
     from app.services.material_blocks.templates import resolve_template
+    shape = form_shape(form)
+    if form.processing == 'document':
+        from app.services.skill_brief import document_section_candidate
+        candidate = document_section_candidate(assemble_body(form), resources=resources)
+        candidate.update(display_name=form.name, description=form.purpose)
+        # The confirmed shape only fixes the columns here (document_columns); each section's own
+        # structured table is already the author's columns, so nothing is arranged per section.
+        candidate['skill_spec']['bundle_files'] += deepcopy(bundle_files)
+        blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)
+        if blocking:
+            raise ValueError('candidate_invalid: ' + '; '.join(blocking))
+        return candidate
     spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form),
                 evidence_required=True, bundle_files=deepcopy(bundle_files), tool_runtime_tools=['search_skill_kb'])
     spec['input_schema'] = form_input_schema(form)
+    if form.operation:
+        spec['external_operations'] = [form.operation.model_dump()]
     if form.processing == 'encounter':
         template = resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant))
         spec.update(template=template.reference(), material_plan=template.default_plan(),
                     output_schema=template.catalog(privileged=True)['output_schema'])
     else:
-        contract = table_check_declaration(checks) if form.processing == 'table' else dict(kind='text', description=form.output)
+        if form.processing != 'table':
+            contract = dict(kind='text', description=form.output)
+        elif authoring_enabled():
+            contract = check_runner_declaration(checks, source_text=form.checks)
+        else:
+            from app.services.check_items_contract import table_declaration
+            contract = table_declaration(checks, description=form.output.strip() or '逐项检查结果')
         spec['output_schema'] = _output_schema(dict(input_schema=spec['input_schema'], output_schema=dict(result_contract=contract)))
+    from app.services.result_display import normalize_display, is_check_contract
+    contract = spec['output_schema']['result_contract']
+    # Explicit check instructions on material prose also opt into the presentation policy.
+    if form.checks.strip() and not is_check_contract(contract):
+        contract['display'] = {}
+    if is_check_contract(contract):
+        normalize_display(contract)
+        if form.show_normal_items or (shape and shape.show == 'all'):
+            contract['display']['counts'].remove('no_concern')
+            contract['display']['shown'].append('no_concern')
     if form.processing == 'table':
+        if authoring_enabled():
+            spec['check_runner'] = {'version': 1}
         spec['tool_runtime_tools'].append('read_skill_kb_section')
+    # Label and interaction data are generic tools: a material (a discharge list, a prescription text) may
+    # need them as much as a table row or a record; the model calls them only when the work needs them.
+    if form.processing in ('table', 'encounter', 'material'):
+        from app.services.tool_runtime.reference_data_tools import DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL
+        spec['tool_runtime_tools'] += [DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL]
     spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
+    if shape:
+        spec['output_schema']['author_shape'] = shape.model_dump()
     candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
                      resources=deepcopy(resources), environment_requirements=[], open_questions=[])
     blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)
@@ -99,3 +172,20 @@ def validate_form_source(session: dict, candidate: dict) -> list[str]:
     if source.get('candidate_hash') != form_candidate_hash(candidate):
         return ['form_source_changed']
     return []
+
+
+def behavior_meta(meta):
+    """The authoring markers run/publish behaviour is decided by.
+
+    A form edit that kept an earlier version's runtime behaves exactly like that
+    version: no form provenance and the earlier version's authoring schema.
+    Provenance readers (editor routing, replay lookup) keep reading the raw meta.
+    """
+    source = meta.get('form_source') if isinstance(meta, dict) else None
+    kept = source.get('preserved_runtime') if isinstance(source, dict) else None
+    if not isinstance(kept, dict):
+        return meta
+    result = {k: v for k, v in meta.items() if k not in ('form_source', 'schema_version')}
+    if kept.get('schema_version'):
+        result['schema_version'] = kept['schema_version']
+    return result

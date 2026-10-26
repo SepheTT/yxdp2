@@ -116,7 +116,10 @@ def extract_inline_context(
                 doc = fitz.open(str(p))
                 pages = [page.get_text() for page in doc]
                 doc.close()
-                text = "\n".join(pages)
+                # Page markers let a reader cite the physical PDF page; a PDF with
+                # no text layer stays empty so it is still reported unreadable.
+                if any(page.strip() for page in pages):
+                    text = "\n".join(f"【第{number}页】\n{page}" for number, page in enumerate(pages, 1))
             except Exception:
                 text = ""
         else:

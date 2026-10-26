@@ -125,6 +125,11 @@ def _default_agent_chat_prepare_body(
     if not runtime_run_id:
         raise AgentChatAdapterError("agent_chat_runtime_run_id_missing")
     content = str(context.get("execution_request") or user.get("content") or "")
+    file_ids = list(context.get("runtime_file_ids") or [])
+    if file_ids:
+        content += ("\n\n[本轮文件上下文]\n上传文件将在本 run 的沙箱 /input 中只读提供，"
+            "保留原文件名；先用 list_files 查看 /input，工具回执会给出文件 ID 与路径。"
+            "文件不可读时工具会明确报错。文件 ID：" + json.dumps(file_ids, ensure_ascii=False))
     return {
         "run_id": runtime_run_id,
         "session_id": str(turn["runtime_session_id"]),
@@ -366,10 +371,20 @@ def accept_turn(
     selection_source_turn_id: str | None = None,
     selection_skill_id: str | None = None,
     selection_skill_version_id: str | None = None,
+    capability_selection_decision: str | None = None,
+    retry_source_message_id: str | None = None,
 ) -> dict[str, Any]:
     if not _CLIENT_ID_RE.fullmatch(str(client_message_id or "")):
         raise AgentChatAdapterError("client_message_id_invalid", status_code=422)
     context = dict(dispatch_context)
+    context.pop("capability_native_opt_out", None)
+    if capability_selection_decision is not None and (
+        capability_selection_decision != "native"
+        or not str(selection_source_turn_id or "").strip()
+        or selection_skill_id is not None
+        or selection_skill_version_id is not None
+    ):
+        raise AgentChatAdapterError("capability_selection_decision_invalid", status_code=422)
     # Idempotency is bound only to fields the client can replay exactly.  The
     # frozen dispatch context may contain inherited files or resolved KB scope;
     # those are durable first-acceptance facts and must not make a later retry
@@ -404,6 +419,27 @@ def accept_turn(
             (derive_local_chat_title(content), _utc(), chat_session_id))
 
     selection_origin: dict[str, Any] | None = None
+    if retry_source_message_id:
+        prior = fetch_one(conn, """SELECT turn.*,message.content AS retry_content
+            FROM chat_agent_turns turn JOIN chat_messages message ON message.message_id=turn.user_message_id
+            WHERE turn.chat_session_id=%s AND (turn.user_message_id=%s OR turn.client_message_id=%s)
+            FOR UPDATE OF turn""", (chat_session_id, retry_source_message_id, retry_source_message_id))
+        if prior is None or prior.get("state") != "terminal" or prior.get("retry_content") != content:
+            raise AgentChatAdapterError("agent_chat_retry_source_invalid")
+        prior_context = _turn_context(prior)
+        for key in ("execution_request", "runtime_file_ids", "kb_scope", "content_work_context",
+                    "structured_skill_target", "selected_content_source", "answer_mode", "source_qa"):
+            if key in prior_context:
+                context[key] = prior_context[key]
+        if prior_context.get("capability_native_opt_out") is True:
+            if selection_source_turn_id or selection_skill_id or selection_skill_version_id:
+                raise AgentChatAdapterError("capability_selection_decision_invalid", status_code=422)
+            # The selection card is already consumed. Restore its accepted
+            # continuation, rather than consuming it again or trusting the client.
+            context["selection_source_turn_id"] = prior_context["selection_source_turn_id"]
+            context.pop("structured_skill_target", None)
+            context.pop("selected_content_source", None)
+            context["capability_native_opt_out"] = True
     if selection_source_turn_id:
         selection_origin = _resolve_selection_origin(
             conn,
@@ -411,6 +447,7 @@ def accept_turn(
             selection_source_turn_id=selection_source_turn_id,
             skill_id=str(selection_skill_id or ""),
             skill_version_id=str(selection_skill_version_id or ""),
+            decision=capability_selection_decision,
         )
         prior_turn = selection_origin.get("continuation_turn")
         if isinstance(prior_turn, dict):
@@ -431,6 +468,12 @@ def accept_turn(
             context["content_work_context"] = dict(origin_context["content_work_context"])
         if isinstance(selection_origin.get("content_source"), dict):
             context["selected_content_source"] = dict(selection_origin["content_source"])
+        if capability_selection_decision == "native":
+            context["runtime_file_ids"] = list(origin_context.get("runtime_file_ids") or [])
+            context["kb_scope"] = dict(origin_context.get("kb_scope") or {})
+            context.pop("structured_skill_target", None)
+            context.pop("selected_content_source", None)
+            context["capability_native_opt_out"] = True
 
     from app.services.chat_source_continuation_policy import KEY, freeze
     from app.core.config import get_settings
@@ -480,6 +523,7 @@ def accept_turn(
     if selection_origin is not None:
         origin_context = dict(selection_origin["origin_context"])
         origin_context["selection_resolution"] = {
+            **({"decision": "native"} if capability_selection_decision == "native" else {}),
             "skill_id": str(selection_skill_id or ""),
             "skill_version_id": str(selection_skill_version_id or ""),
             "continuation_turn_id": turn_id,
@@ -520,6 +564,7 @@ def _resolve_selection_origin(
     selection_source_turn_id: str,
     skill_id: str,
     skill_version_id: str,
+    decision: str | None = None,
 ) -> dict[str, Any]:
     """Validate and atomically consume one persisted Host selection card."""
 
@@ -527,7 +572,7 @@ def _resolve_selection_origin(
         is_capability_selection_control,
     )
 
-    if not skill_id or not skill_version_id:
+    if decision != "native" and (not skill_id or not skill_version_id):
         raise AgentChatAdapterError("selection_source_stale")
     origin = fetch_one(
         conn,
@@ -544,7 +589,8 @@ def _resolve_selection_origin(
     resolution = origin_context.get("selection_resolution")
     if isinstance(resolution, dict):
         if (
-            str(resolution.get("skill_id") or "") != skill_id
+            resolution.get("decision") != decision
+            or str(resolution.get("skill_id") or "") != skill_id
             or str(resolution.get("skill_version_id") or "") != skill_version_id
         ):
             raise AgentChatAdapterError("selection_already_resolved")
@@ -624,6 +670,9 @@ def _resolve_selection_origin(
         controls.append(result)
     if len(controls) != 1:
         raise AgentChatAdapterError("selection_source_stale")
+
+    if decision == "native":
+        return {"origin_context": origin_context, "continuation_turn": None}
 
     matches: list[dict[str, Any]] = []
     for result in controls:

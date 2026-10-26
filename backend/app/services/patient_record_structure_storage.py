@@ -17,6 +17,9 @@ from app.services.document_ir_repository_service import parse_run_dir
 from app.services import patient_record_job_process as jobs
 
 LEASE_SECONDS=parsing.LEASE_SECONDS
+# One job keeps stepping instead of waiting a dispatch tick per step; the budget bounds how long
+# it holds the shared single-slot record queue (OCR batches wait behind it).
+STEP_BUDGET_SECONDS=120
 
 
 def manifest(conn,run):
@@ -34,6 +37,10 @@ def manifest(conn,run):
     payload=[{k:r[k] for k in ('page_no','status','artifact_sha256')} for r in rows]
     digest=hashlib.sha256(parsing.encode({'pages':payload,'ruleset':structure.RULESET}).encode()).hexdigest()
     return ready,digest,rows
+
+
+def unreadable_pages(rows):
+    return bool(rows) and all(r['status']=='failed' for r in rows)
 
 
 def schedule(conn,version):
@@ -56,12 +63,17 @@ def schedule(conn,version):
         # A rejected M2 source must still be allowed to persist its failed page status.
         # No structure task can be built for an invalid upload/run binding.
         return None
-    ready,digest,_=manifest(conn,run['parse_run_id'])
+    ready,digest,rows=manifest(conn,run['parse_run_id'])
     if not ready: return None
     now=utc_now_iso(); sid=uuid.uuid4().hex
-    execute(conn,"""INSERT INTO patient_record_structures(structure_id,version_id,parse_run_id,input_hash,state_json,created_at,updated_at)
-        VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(version_id,parse_run_id,input_hash) DO NOTHING""",
-        (sid,version['version_id'],run['parse_run_id'],digest,parsing.encode({'ruleset':structure.RULESET}),now,now))
+    # Every page failed recognition: there is nothing to structure, so the task is
+    # settled here rather than queued as work. Retried pages yield a new input hash.
+    unreadable=unreadable_pages(rows)
+    execute(conn,"""INSERT INTO patient_record_structures(structure_id,version_id,parse_run_id,input_hash,status,error_code,
+        state_json,created_at,updated_at)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(version_id,parse_run_id,input_hash) DO NOTHING""",
+        (sid,version['version_id'],run['parse_run_id'],digest,'failed' if unreadable else 'pending',
+         'STRUCTURE_NO_READABLE_PAGES' if unreadable else None,parsing.encode({'ruleset':structure.RULESET}),now,now))
     row=fetch_one(conn,'SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s AND input_hash=%s',
                   (version['version_id'],run['parse_run_id'],digest))
     execute(conn,"""UPDATE patient_record_structures SET status='superseded',lease_token=NULL,updated_at=%s
@@ -104,9 +116,12 @@ async def run_schedule_structure(ctx,version_id):
 
 
 def pending(*, after=''):
+    # A fully failed run needs no model work, so its task settles even for a voided version.
     with jobs.dispatch_connection(get_conn) as conn:
         return jobs.scan(conn,"""SELECT s.structure_id FROM patient_record_structures s
-            JOIN encounter_versions v ON v.version_id=s.version_id WHERE v.status='active'
+            JOIN encounter_versions v ON v.version_id=s.version_id
+            JOIN document_parse_runs r ON r.parse_run_id=s.parse_run_id
+            WHERE (v.status='active' OR r.parse_status='failed')
             AND (s.status='pending' OR (s.status='running' AND s.lease_until<%s))""",(time.time(),),
             key='structure_id',after=after,limit=jobs.JOB_LIMIT)
 
@@ -212,6 +227,7 @@ def publish(job,state,artifact):
 
 
 def process_step(sid):
+    """Run one checkpointed step; True when the task is left pending with more work."""
     job=claim(sid)
     if not job: return
     try:
@@ -221,11 +237,12 @@ def process_step(sid):
             if v.get('source_kind')=='mda_medcase':
                 # Defensive guard: snapshot directories never use advance/call_model.
                 raise ValueError('SNAPSHOT_STRUCTURE_JOB_UNSUPPORTED')
-            ready,digest,_=manifest(conn,job['parse_run_id'])
+            ready,digest,rows=manifest(conn,job['parse_run_id'])
             if not ready or digest!=job['input_hash']:
                 schedule(conn,v)
                 conn.commit()
                 return
+            if unreadable_pages(rows): raise ValueError('STRUCTURE_NO_READABLE_PAGES')
             policy=parsing.processing_policy(conn)
             if job['artifact_path']:
                 snapshot=read_artifact(job); artifact=None
@@ -238,12 +255,12 @@ def process_step(sid):
         if 'jobs' not in state or state.get('ruleset')!=structure.RULESET:
             state=structure.initial_state(snapshot['units'],snapshot['roles'])
         state=structure.advance(state,snapshot['units'],job['version_id'],policy,call_model)
-        publish(job,state,artifact)
+        return publish(job,state,artifact) and not state.get('complete')
     except Exception as exc:
         # Do not persist provider exceptions or patient text; only known local codes.
         allowed={'MODEL_MOCK_REJECTED','MODEL_FALLBACK_REJECTED','MODEL_NOT_AUTHORIZED',
                  'PATIENT_RECORD_QWEN_NOT_REGISTERED','PATIENT_RECORD_QWEN_AMBIGUOUS','PATIENT_RECORD_MODEL_MISMATCH',
-                 'STRUCTURE_INPUT_CHANGED',
+                 'STRUCTURE_INPUT_CHANGED','STRUCTURE_NO_READABLE_PAGES',
                  'STRUCTURE_COVERAGE_INVALID','STRUCTURE_RAW_COVERAGE_INVALID','PAGE_ARTIFACT_MISSING_OR_CORRUPT',
                  'STRUCTURE_ARTIFACT_MISSING_OR_CORRUPT'}
         from app.core.forbidden_models import ForbiddenModelError
@@ -256,6 +273,11 @@ def process_step(sid):
             conn.commit()
             from app.services.patient_record_sourceqa_jobs import schedule_terminal
             schedule_terminal(conn,job['version_id'])
+
+
+def process_steps(sid,budget=STEP_BUDGET_SECONDS):
+    deadline=time.monotonic()+budget
+    while process_step(sid) and time.monotonic()<deadline: pass
 
 
 def retry_structure(conn,sid):
@@ -318,7 +340,7 @@ def document_content(conn,version,run,document_id):
 
 
 async def run_structure(ctx,sid):
-    await jobs.run_child(process_step,(sid,),seconds=ctx.get('record_job_seconds',parsing.JOB_SECONDS))
+    await jobs.run_child(process_steps,(sid,),seconds=ctx.get('record_job_seconds',parsing.JOB_SECONDS))
 
 
 async def dispatch(ctx):

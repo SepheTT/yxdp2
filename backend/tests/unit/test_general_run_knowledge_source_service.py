@@ -91,6 +91,7 @@ class _FakeDb:
         self.docs: dict[str, dict] = {}
         self.chunks: list[dict] = []
         self.files: dict[str, dict] = {}
+        self.projections: dict[str, dict] = {}
 
     def fetch_one(self, _conn, sql: str, params=()):  # noqa: ANN001 - test double
         if "FROM general_runs" in sql:
@@ -102,6 +103,11 @@ class _FakeDb:
             return self._match_chunk(sql, params)
         if "FROM files" in sql:
             return self.files.get(params[0])
+        if "FROM document_retrieval_projections" in sql:
+            row = self.projections.get(params[0])
+            ok = (row and row["source_document_id"] == params[1] and row["parse_run_id"] == params[2]
+                  and row["status"] == "superseded" and row.get("activated_at"))
+            return {"?column?": 1} if ok else None
         raise AssertionError(f"unexpected query: {sql}")
 
     def _match_chunk(self, sql: str, params):  # noqa: ANN001 - test double
@@ -250,6 +256,10 @@ class GeneralRunKnowledgeSourceResolverTest(unittest.TestCase):
             patcher = patch.object(svc, target, replacement)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # The shared "was this version live" check reads the same fake registry.
+        live = patch("app.services.document_version_scope_service.fetch_one", self.db.fetch_one)
+        live.start()
+        self.addCleanup(live.stop)
 
     def _resolve(self, *, source_ref: str = _SOURCE_REF, role: str = "member"):
         return svc.resolve_general_run_knowledge_source(
@@ -549,7 +559,22 @@ class GeneralRunKnowledgeSourceResolverTest(unittest.TestCase):
         self.db.chunks[0]["page_no"] = 4
         self._assert_error(svc.ERR_SOURCE_UNAVAILABLE)
 
-    def test_superseded_projection_is_unavailable(self):
+    def _rebuilt(self, *, activated_at):
+        # A rebuild made projection-2 active; the cited one is now superseded.
+        self.db.projections[_PROJECTION_ID] = dict(source_document_id=_DOC_ID, parse_run_id=_PARSE_RUN_ID,
+                                                   status="superseded", activated_at=activated_at)
+        self.db.docs[_DOC_ID]["active_retrieval_projection_id"] = "projection-2"
+
+    def test_a_version_superseded_by_a_rebuild_still_opens_what_the_answer_cited(self):
+        self._rebuilt(activated_at="2026-09-23T00:00:00+00:00")
+        resolved = self._resolve()
+        self.assertEqual(resolved.document_id, _DOC_ID)
+
+    def test_a_superseded_version_that_never_went_live_is_unavailable(self):
+        self._rebuilt(activated_at=None)
+        self._assert_error(svc.ERR_SOURCE_UNAVAILABLE)
+
+    def test_superseded_projection_is_unavailable_when_not_registered(self):
         self.db.docs[_DOC_ID]["active_retrieval_projection_id"] = "projection-2"
         self._assert_error(svc.ERR_SOURCE_UNAVAILABLE)
 
@@ -732,9 +757,7 @@ class SkillRunsKnowledgeSourceMirrorTest(unittest.TestCase):
             "resolve_review_kb_evidence_chunk",
             "record_review_document_access",
         ):
-            patcher = patch.object(skill_runs_api, target, _review_tripwire(target))
-            patcher.start()
-            self.addCleanup(patcher.stop)
+            self.assertFalse(hasattr(skill_runs_api, target), "retired review source resolver must be absent")
 
     def _patch_resolver(self, *, returns=None, raises: str | None = None):
         """Patch the one resolver both routes call, recording its kwargs."""

@@ -1,7 +1,56 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import React from "react";
+import { JSDOM } from "jsdom";
 const { renderToStaticMarkup } = require("react-dom/server") as { renderToStaticMarkup: (value: React.ReactNode) => string };
 import { DocumentSectionResult } from "./DocumentSectionResult";
-const html = renderToStaticMarkup(<DocumentSectionResult value={{ kind: "document_sections/v1", columns: ["药名"], rows: [{ cells: { 药名: "药甲" }, status: "需人工", basis: [{ document_name: "资料", page_no: 2, quote: "逐字原文" }], origins: [{ item_key: "段一" }] }], completion: { status: "partial" }, sections: [{ item_key: "段一", section_path: ["章节"], pages: [1, 2], status: "partial", row_count: 1, reason: "boundary_pending", gaps: [] }, { item_key: "段二", pages: [3], status: "no_entries_declared", row_count: 0 }] }} />);
-for (const text of ["未完成，需人工核对", "逐段完成清单", "无条目（模型声明）", "逐字原文", "药甲", "边界待补", "不证明条目已穷尽"]) assert.ok(html.includes(text), text);
-console.log("DocumentSectionResult passed");
+function render(sections: unknown[]) {
+  const html = renderToStaticMarkup(<DocumentSectionResult value={{
+    columns: ["内容"], rows: [{ cells: { 内容: "整理正文" }, status: "已核对依据",
+      basis: [{ document_name: "资料.pdf", page_no: 2, quote: "逐字原文" }] }],
+    completion: { status: "partial" }, sections,
+  }} />);
+  return new JSDOM(html).window.document;
+}
+
+test("段信息显示文件名，未覆盖块逐个显示页码与片段", () => {
+  const doc = render([{ document_name: "资料原文件.pdf", document_id: "doc-internal-id", pages: [2],
+    status: "partial", needs_manual: true, reason: "structure_gap", row_count: 0,
+    gap_units: [{ unit_id: "block-one", page_no: 2, excerpt: "第一块的原文开头" },
+      { unit_id: "block-two", page_no: 3, excerpt: "第二块的原文开头" }] }]);
+  const cells = doc.querySelectorAll("table")[1].querySelectorAll("tbody td");
+  assert.ok(cells[0].textContent?.includes("资料原文件.pdf"));
+  assert.ok(!cells[0].textContent?.includes("doc-internal-id"));
+  const gaps = cells[3].querySelectorAll("li");
+  assert.ok(gaps.length === 2);
+  assert.ok(gaps[0].textContent === "block-one（第2页）：第一块的原文开头");
+  assert.ok(gaps[1].textContent === "block-two（第3页）：第二块的原文开头");
+});
+
+test("无条目段显示声明和原因，真实缺口同时保留人工核对提示", () => {
+  const doc = render([{ status: "no_entries_declared", row_count: 0, no_entries_reason: "本段只有标题" },
+    { status: "partial", entry_status: "no_entries_declared", row_count: 0, needs_manual: true,
+      reason: "structure_gap", no_entries_reason: "可读范围没有条目", gap_units: [{ unit_id: "missing", page_no: 4, excerpt: "待核原文" }] }]);
+  const rows = doc.querySelectorAll("table")[1].querySelectorAll("tbody tr");
+  assert.ok(rows[0].textContent?.includes("无条目（模型声明）"));
+  assert.ok(rows[0].textContent?.includes("本段只有标题"));
+  assert.ok(!rows[0].textContent?.includes("需人工核对"));
+  assert.ok(rows[1].textContent?.includes("无条目（可读范围；模型声明）；需人工核对"));
+  assert.ok(rows[1].textContent?.includes("结构缺口"));
+  assert.ok(rows[1].textContent?.includes("待核原文"));
+});
+
+test("旧结果缺片段时显式提示，缺文件名时回退文档编号", () => {
+  const doc = render([{ document_id: "fallback-id", status: "failed", row_count: 0,
+    gap_units: [{ unit_id: "legacy-block" }] }]);
+  const text = doc.querySelectorAll("table")[1].textContent ?? "";
+  assert.ok(text.includes("fallback-id"));
+  assert.ok(text.includes("legacy-block（第?页）：原文片段不可用，须打开原文核对"));
+});
+
+test("整理正文与单独出处保留在不同格子", () => {
+  const doc = render([]);
+  const cells = doc.querySelector("tbody tr")!.querySelectorAll("td");
+  assert.ok(cells[0].textContent === "整理正文");
+  assert.ok(cells[3].textContent === "《资料.pdf》第2页：逐字原文");
+});

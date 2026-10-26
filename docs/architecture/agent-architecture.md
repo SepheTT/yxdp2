@@ -274,12 +274,9 @@ Agent Context Header 只增加：
 ```text
 frontend/src/components/skill-run/UnifiedSkillRunPage.tsx
 frontend/src/components/skill-run/SkillRunDetailPage.tsx
-backend/app/services/review_evidence_preview_service.py
-backend/app/services/finding_evidence_anchor_service.py
-backend/app/services/case_processing_inspector_service.py
 ```
 
-注意：后三项是后端服务及其已有前端展示能力，不是同名 React 组件。
+（原列的三项病例证据后端服务已于 2026-10-16 随旧点评链退场。）
 
 ### 7.4 单 Skill 模式
 
@@ -392,7 +389,7 @@ Skill runtime error → Agent 排除或显示不可用，取决于目录契约
 
 ## 12. 真实需求试点
 
-当前已确定首个真实需求试点为 PPI 表格批量点评，但仍处于 activation blocked：Profile 保持 disabled，Catalog/Detail 代码合并不等于获准生产开放。历史 Chat、Case、Workflow Skill 仍只做兼容性回归，不补 Profile、不制造运行样本、不改变曝光。
+表格批量通过通用 `user_table_review` 工作流执行固定版本检查器。业务规则属于技能资产；平台不提供固定 PPI 产品链路。
 
 某个普通 Agent 入口准备开放时，只选择该入口真实需要的 Skill。每个被选择的试点要求：
 

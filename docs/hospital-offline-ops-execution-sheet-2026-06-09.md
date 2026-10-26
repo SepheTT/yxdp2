@@ -401,7 +401,7 @@ cd /opt/medai-offline/medai-offline-20260609
 3. `病历质控0519` 是否已发布且 ready。
 4. `病历质控0603` 是否已发布且 ready。
 5. `chart_qc_0519.v1` 是否 active。
-6. `chart_qc_0603.v1` 是否 active。
+6. 交付清单中批准的通用接口是否 active。
 7. 如果填写了 `EXTERNAL_API_TOKEN`，会用调用方 token 请求 `/api/v1/external/skills`。
 
 ## 8. 部署完成后的预期状态
@@ -412,7 +412,7 @@ cd /opt/medai-offline/medai-offline-20260609
 | 健康检查 | `http://<DOMAIN_NAME>/health` 正常。 |
 | `病历质控0519` | 已发布，runtime ready，bundle ready。 |
 | `病历质控0603` | 已发布，runtime ready，bundle ready。 |
-| external API | `chart_qc_0519.v1` 和 `chart_qc_0603.v1` active。 |
+| external API | 交付清单中的现行通用接口 active。 |
 | 调用方 token | 可以继续使用原 `Authorization: Bearer <token>`。 |
 
 ## 9. 出错时怎么收集信息

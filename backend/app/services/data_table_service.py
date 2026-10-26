@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from app.core.database import fetch_all, utc_now_iso
+from app.core.database import fetch_all, fetch_one, utc_now_iso
 from app.core.storage import resolve_file_reference_path
 
 logger = logging.getLogger(__name__)
@@ -388,10 +388,11 @@ def delete_skill_data_tables(conn: Any, skill_id: str) -> int:
     conn.execute("DELETE FROM data_table_query_log WHERE skill_id = %s", (skill_id,))
 
     for table in tables:
-        try:
-            conn.execute(f"DROP TABLE IF EXISTS {_quote_ident(table['pg_table_name'])}")
-        except Exception:
-            logger.warning("Failed to drop dynamic table %s", table["pg_table_name"], exc_info=True)
+        shared = fetch_one(conn, "SELECT table_id FROM skill_data_tables WHERE pg_table_name=%s AND skill_id<>%s LIMIT 1",
+                           (table['pg_table_name'], skill_id))
+        if shared:
+            raise ValueError('无法删除：其他能力仍在使用这张数据表')
+        conn.execute(f"DROP TABLE IF EXISTS {_quote_ident(table['pg_table_name'])}")
 
     conn.execute("DELETE FROM skill_data_tables WHERE skill_id = %s", (skill_id,))
     return len(tables)

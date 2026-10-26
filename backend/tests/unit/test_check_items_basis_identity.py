@@ -86,6 +86,19 @@ class BasisIdentityTests(unittest.TestCase):
             self.append([self.row(code='not_applicable', basis=[], reason=f'对象原文“{text}”')])
             self.assertEqual(self.acc.item_rows['o0', 'c0']['basis'], [])
 
+    def test_short_quote_matches_later_whole_token_not_first_embedded_one(self):
+        ref = self.window('object', '处方日期：2026-01-02；数量：2；包装：盒', start=40, source_kind='record')
+        self.append([self.row(code='issue', basis=[dict(source_ref=ref, quote='2'), self.claim(self.guide_ref)])])
+        item = self.acc.item_rows['o0', 'c0']
+        self.assertEqual(item['conclusion_code'], 'issue')
+        self.assertEqual(item['rejected_citations'], [])
+        basis = next(b for b in item['basis'] if b['source_ref'] == ref)
+        self.assertEqual(basis['start'], 40 + len('处方日期：2026-01-02；数量：'))
+        for quote in ('0', '1'):  # only ever inside 2026 / 01 / 02: still not a whole token
+            self.acc = self.make()
+            self.append([self.row(code='issue', basis=[dict(source_ref=ref, quote=quote), self.claim(self.guide_ref)])])
+            self.assertEqual(self.acc.item_rows['o0', 'c0']['conclusion_code'], 'manual_required')
+
     def test_reason_returned_unsent_gaps_and_other_object_are_not_basis(self):
         for mode in ('unsent', 'gap', 'other', 'reference'):
             self.acc = self.make()
@@ -182,8 +195,11 @@ class OriginalProjectionTests(unittest.TestCase):
                     units=[dict(unit_id='unit', full_text='合成药物 100 mg qd', page_no=1)])
         with patch.object(tools.access, 'page_content', return_value=page):
             payload = catalog.execute_general_tool(None, 'run', 'patient_record_read_original', dict(page_no=1))
-        source = payload['items'][0]['source']
+        from app.services.patient_record_slim_tools import full_source
+        # The model view states record identity once per response; the host re-attaches it.
+        source = full_source(payload, payload['items'][0]['source'])
         for key in ('encounter_id', 'version_id', 'parse_run_id'):
+            self.assertNotIn(key, payload['items'][0]['source'])
             self.assertEqual(source[key], self.ctx[key])
         registry = HostReceiptRegistry(request_id='run', run_id='run', scope=SCOPE_SKILL_KB)
         registry.windowed_delivery = True

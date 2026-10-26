@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import type { RunProgressState } from "@/lib/run-progress";
 import {
+  agentActivityModeLabel,
   buildAgentActivityView,
   type AgentActivityTask,
 } from "./agentActivity";
@@ -32,6 +33,7 @@ export function AgentActivityCard({
   toolCallId,
   actionSlot,
   mode,
+  taskRoute = false,
   onRetryDelivery,
   className,
 }: {
@@ -40,6 +42,8 @@ export function AgentActivityCard({
   toolCallId?: string;
   actionSlot?: ReactNode;
   mode?: "source_qa";
+  /** The in-flight request is known to be task handling before the run says so. */
+  taskRoute?: boolean;
   onRetryDelivery?: (childRunId: string) => Promise<unknown>;
   className?: string;
 }) {
@@ -65,7 +69,7 @@ export function AgentActivityCard({
       className={className}
       toolCallId={toolCallId}
       testId={mode === "source_qa" ? "source-qa-progress" : "agent-activity-progress"}
-      modeLabel={mode === "source_qa" ? "资料问答" : "增强核验"}
+      modeLabel={agentActivityModeLabel(view, mode, taskRoute)}
       status={view.status}
       statusLabel={view.awaitingUserSelection ? view.badgeLabel : undefined}
       summary={mode === "source_qa" ? "未独立模型核查" : view.subtitle}

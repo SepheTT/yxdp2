@@ -129,7 +129,7 @@ assert.equal(catalog.limits.max_nodes, 20);
 assert.equal(catalog.limits.max_edges, 40);
 assert.equal(catalog.limits.max_iteration_body_nodes, 10);
 assert.equal(catalog.limits.max_iteration_items, 50);
-assert.equal(catalog.limits.max_iteration_concurrency, 4);
+assert.equal(catalog.limits.max_iteration_concurrency, 8);
 
 // --- external_action is the only write-capable type -------------------------
 const writeTypes = catalog.raw.nodes.filter((node) => node.side_effect === "write").map((node) => node.type);

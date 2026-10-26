@@ -29,6 +29,10 @@ def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
     validate_object_scope(dict(input_schema=input_schema, output_schema=output_schema, runtime_mode=runtime_mode,
         execution_protocol=execution_protocol, evidence_required=evidence_required, skill_config=packet_config,
         logic_notes=logic_notes, bundle_files=bundle_files, bundle_root_path=bundle_root_path))
+    from app.services.check_runner.contract import declaration as runner_declaration
+    runner_declaration(dict(input_schema=input_schema, output_schema=output_schema,
+        runtime_mode=runtime_mode, execution_protocol=execution_protocol, evidence_required=evidence_required,
+        skill_config=skill_config or {}))
     contract = output_schema.get('result_contract') or {}
     if contract.get('export_formats') and (runtime_mode != 'deep_agent'
             or execution_protocol != 'tool_runtime_v1' or evidence_required is not True):

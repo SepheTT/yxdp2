@@ -369,33 +369,21 @@ if isinstance(manifest, dict):
                 "rehearsal only (never for a hospital delivery)"
             )
 
-    # --- deployment profile ---
-    profile = manifest.get("deployment_profile")
-    if not isinstance(profile, dict):
-        add_check("deployment_profile", "fail", "manifest deployment_profile missing or not an object")
-        blockers.append("manifest deployment_profile missing or invalid")
-    else:
-        external_skills = profile.get("external_skills")
-        if not isinstance(external_skills, list) or not external_skills:
-            add_check("deployment_profile", "fail", "deployment_profile.external_skills missing or empty")
-            blockers.append("manifest deployment_profile.external_skills missing or empty")
-        else:
-            # Deep schema validation is intentionally centralized in
-            # scripts/lib/deployment_profile.py. This directory self-check only
-            # verifies the manifest carries a profile payload; verify.sh calls
-            # the canonical helper and will reject malformed profile entries.
-            add_check(
-                "deployment_profile",
-                "pass",
-                f"profile_id={profile.get('profile_id') or 'unknown'} external_skills={len(external_skills)}",
-            )
-            if not isinstance(manifest.get("expected_external_skill_ids"), list):
-                warnings.append(
-                    "manifest lacks expected_external_skill_ids legacy compatibility field "
-                    "(required-only ids; full list lives in deployment_profile.external_skills)"
-                )
+    # --- deployment profile selected from shipped content ---
+    profile_helper_root = next(root for root in (validator_script_dir / "lib", validator_script_dir / "scripts/lib")
+                               if (root / "deployment_profile.py").is_file())
+    sys.path.insert(0, str(profile_helper_root))
+    from deployment_profile import load_profile_from_manifest
+    try:
+        profile = load_profile_from_manifest(delivery / "DEPLOYMENT_MANIFEST.json")
+        for message in profile["warnings"]:
+            warnings.append(message)
+        add_check("deployment_profile", "warn" if profile["warnings"] else "pass",
+                  json.dumps(profile, ensure_ascii=False))
+    except ValueError:
+        add_check("deployment_profile", "fail", "内容发布清单校验失败，请检查部署包及 content_release 元数据")
+        blockers.append("内容发布清单校验失败")
 
-if isinstance(manifest, dict):
     # --- release package ---
     app = manifest.get("application") or {}
     release_name = app.get("release_package") or ""

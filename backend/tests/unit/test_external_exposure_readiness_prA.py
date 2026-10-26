@@ -71,10 +71,6 @@ def _case_review_contract():
     }
 
 
-def _chart_qc_profile_contract():
-    from app.services.external_interface_profile_service import CHART_QC_CLINICAL_CASE_PROFILE
-
-    return dict(CHART_QC_CLINICAL_CASE_PROFILE.interface_payload)
 
 
 def _admin_user():
@@ -256,108 +252,9 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
         self.assertIsNone(result["interface"])
         self.assertEqual(result["blockers"][0]["code"], "EXTERNAL_INPUT_CONTRACT_MISSING")
 
-    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
-    def test_chart_qc_profile_only_readiness_is_blocked_until_materialized(self, mock_fetch_one):
-        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
 
-        mock_fetch_one.return_value = _skill_row(
-            None,
-            skill_name="病历质控0514",
-            skill_code="platform-chart-qc-0514-v1",
-            capability_type="chart_qc",
-            execution_profile="medical_strict",
-            runtime_adapter="clinical_case",
-        )
 
-        result = resolve_external_exposure_readiness(
-            MagicMock(),
-            skill_id="6be6d766-3256-4128-9749-39808aaddf08",
-            skill_version_id="7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
-        )
 
-        self.assertEqual(result["status"], "blocked")
-        self.assertEqual(result["contract_source"], "profile_candidate")
-        self.assertEqual(result["blockers"][0]["code"], "EXTERNAL_PROFILE_NOT_MATERIALIZED")
-        self.assertEqual(result["profile"]["profile_id"], "chart_qc.clinical_case.single_pdf.v1")
-        self.assertEqual(result["profile"]["materialization_status"], "missing")
-        self.assertEqual(result["interface"]["adapter_kind"], "case_review_pdf")
-        self.assertEqual(result["contract"]["accepts_text"], False)
-
-    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
-    def test_materialized_chart_qc_profile_reports_present_profile_status(self, mock_fetch_one):
-        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
-
-        mock_fetch_one.return_value = _skill_row(
-            _chart_qc_profile_contract(),
-            capability_type="chart_qc",
-            execution_profile="medical_strict",
-            runtime_adapter="clinical_case",
-            external_interface_source="profile_backfill_script:chart_qc.clinical_case.single_pdf.v1",
-        )
-
-        result = resolve_external_exposure_readiness(
-            MagicMock(),
-            skill_id="6be6d766-3256-4128-9749-39808aaddf08",
-            skill_version_id="7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
-        )
-
-        self.assertEqual(result["status"], "ready")
-        self.assertEqual(result["profile"]["profile_id"], "chart_qc.clinical_case.single_pdf.v1")
-        self.assertEqual(result["profile"]["materialization_status"], "present")
-        self.assertEqual(result["blockers"], [])
-
-    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
-    def test_materialized_chart_qc_profile_drift_blocks_readiness(self, mock_fetch_one):
-        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
-
-        payload = _chart_qc_profile_contract()
-        payload["file_policy"] = {"allowed_content_types": ["application/pdf"], "max_file_size_bytes": 12345}
-        mock_fetch_one.return_value = _skill_row(
-            payload,
-            capability_type="chart_qc",
-            execution_profile="medical_strict",
-            runtime_adapter="clinical_case",
-            external_interface_source="profile_backfill_script:chart_qc.clinical_case.single_pdf.v1",
-        )
-
-        result = resolve_external_exposure_readiness(
-            MagicMock(),
-            skill_id="6be6d766-3256-4128-9749-39808aaddf08",
-            skill_version_id="7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
-        )
-
-        self.assertEqual(result["status"], "blocked")
-        self.assertEqual(result["profile"]["materialization_status"], "drift")
-        self.assertEqual(result["blockers"][0]["code"], "EXTERNAL_INTERFACE_PROFILE_DRIFT")
-
-    @patch("app.services.external_skill_exposure_readiness_service._tenant_setup_blockers")
-    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
-    def test_profile_drift_is_not_downgraded_to_setup_required(self, mock_fetch_one, mock_tenant_blockers):
-        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
-
-        payload = _chart_qc_profile_contract()
-        payload["file_policy"] = {"allowed_content_types": ["application/pdf"], "max_file_size_bytes": 12345}
-        mock_fetch_one.return_value = _skill_row(
-            payload,
-            capability_type="chart_qc",
-            execution_profile="medical_strict",
-            runtime_adapter="clinical_case",
-            external_interface_source="profile_backfill_script:chart_qc.clinical_case.single_pdf.v1",
-        )
-        mock_tenant_blockers.return_value = [
-            {"code": "CASE_REVIEW_KB_ALLOWLIST_REQUIRED", "message": "KB setup required."}
-        ]
-
-        result = resolve_external_exposure_readiness(
-            MagicMock(),
-            skill_id="6be6d766-3256-4128-9749-39808aaddf08",
-            skill_version_id="7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
-            tenant_id="hospital-a",
-        )
-
-        self.assertEqual(result["status"], "blocked")
-        self.assertEqual([blocker["code"] for blocker in result["blockers"]], ["EXTERNAL_INTERFACE_PROFILE_DRIFT"])
-        mock_tenant_blockers.assert_not_called()
 
     @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
     def test_future_result_shape_is_explicitly_unsupported(self, mock_fetch_one):
@@ -392,109 +289,8 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
         self.assertEqual(result["contract_source"], "not_checked")
         self.assertEqual(result["blockers"][0]["code"], "RUNTIME_NOT_READY")
 
-    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
-    def test_case_review_contract_requires_medical_strict_profile(self, mock_fetch_one):
-        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
 
-        mock_fetch_one.return_value = _skill_row(
-            _case_review_contract(),
-            execution_profile="general_flexible",
-            capability_type="case_review",
-        )
 
-        result = resolve_external_exposure_readiness(
-            MagicMock(),
-            skill_id="skill-1",
-            skill_version_id="version-1",
-        )
-
-        self.assertEqual(result["status"], "unsupported")
-        self.assertEqual(result["interface"]["adapter_kind"], "case_review_pdf")
-        self.assertEqual(result["blockers"][0]["code"], "EXECUTION_PROFILE_MISMATCH")
-
-    @patch("app.services.library_access_service.resolve_readable_reference_doc_options_for_skill")
-    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
-    @patch("app.services.external_skill_exposure_readiness_service.validate_facade_user")
-    def test_case_review_tenant_readiness_requires_kb_allowlist(
-        self,
-        mock_facade_user,
-        mock_fetch_one,
-        mock_kb_options,
-    ):
-        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
-
-        mock_fetch_one.side_effect = [
-            _skill_row(_case_review_contract(), skill_id="skill-1", execution_profile="medical_strict"),
-            None,
-        ]
-        mock_facade_user.return_value = {"user_id": "external_facade:hospital-a", "is_active": True}
-        mock_kb_options.return_value = [
-            {
-                "doc_id": "kb-doc-1",
-                "doc_title": "PPI 用药指南",
-                "doc_type": "guideline",
-                "version_label": "v1",
-                "binding_role": "reference",
-                "priority": 10,
-            }
-        ]
-        conn = MagicMock()
-
-        result = resolve_external_exposure_readiness(
-            conn,
-            skill_id="skill-1",
-            skill_version_id="version-1",
-            tenant_id="hospital-a",
-        )
-
-        self.assertEqual(result["status"], "setup_required")
-        self.assertEqual(result["blockers"][0]["code"], "CASE_REVIEW_KB_ALLOWLIST_REQUIRED")
-        self.assertEqual(result["setup_options"]["kb_doc_ids"][0]["doc_id"], "kb-doc-1")
-        mock_kb_options.assert_called_once_with(
-            conn,
-            user_id="external_facade:hospital-a",
-            is_admin=False,
-            skill_id="skill-1",
-        )
-
-    @patch("app.services.library_access_service.resolve_readable_reference_doc_options_for_skill")
-    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
-    @patch("app.services.external_skill_exposure_readiness_service.validate_facade_user")
-    def test_case_review_tenant_readiness_skips_kb_allowlist_when_launch_contract_does_not_need_kb(
-        self,
-        mock_facade_user,
-        mock_fetch_one,
-        mock_kb_options,
-    ):
-        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
-
-        mock_fetch_one.side_effect = [
-            _skill_row(
-                _chart_qc_profile_contract(),
-                skill_id="skill-0603",
-                skill_code="chart_qc_0603",
-                capability_type="chart_qc",
-                execution_profile="medical_strict",
-                runtime_adapter="clinical_case",
-                launch_contract_json='{"needs_kb_docs": false}',
-            ),
-            None,
-        ]
-        mock_facade_user.return_value = {"user_id": "external_facade:hospital-a", "is_active": True}
-
-        result = resolve_external_exposure_readiness(
-            MagicMock(),
-            skill_id="skill-0603",
-            skill_version_id="version-0603",
-            tenant_id="hospital-a",
-        )
-
-        self.assertEqual(result["status"], "ready")
-        self.assertEqual(result["blockers"], [])
-        self.assertFalse(result["kb_docs_required"])
-        self.assertIsNone(result["setup_options"])
-        self.assertEqual(result["suggested_external_skill_id"], "chart_qc_0603.v1")
-        mock_kb_options.assert_not_called()
 
     @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
     @patch("app.services.external_skill_exposure_readiness_service.validate_general_skill_install_gate")
@@ -669,7 +465,6 @@ class ExternalInterfaceBoundaryGuardTests(unittest.TestCase):
             "services/general_task_service.py",
             "services/general_agent_runtime_service.py",
             "services/deep_agent_tool_runtime_service.py",
-            "services/review_service.py",
             "services/skill_run_service.py",
             "services/skill_snapshot_service.py",
             "api/v1/chat.py",

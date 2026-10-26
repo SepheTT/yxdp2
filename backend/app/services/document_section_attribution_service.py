@@ -183,7 +183,9 @@ def coverage(target: dict, units: list[dict]) -> dict:
 
 def review_attribution(context: dict, question: str, units: list[dict]) -> list[dict]:
     # Local subquestions may use a subset of the original operands; never apply A's chapter to B.
-    documents = context.get('documents') or [context]
+    from app.services.supplemental_answer_source_service import source_contexts
+    documents = context.get('documents') or ([] if 'documents' in context else [context])
+    documents = [*documents, *source_contexts(context)]
     requested = {(d['source_document_id'], s) for d, s in requested_sections(question, documents)}
     frozen_keys = {(t['document_id'], t['section_label']) for t in context.get(KEY, [])} & requested
     unscoped_documents = {d['source_document_id'] for d, labels in requested_document_parts(question, documents)

@@ -47,38 +47,6 @@ class TestCaseRetrievalKeyMigration(unittest.TestCase):
         self.assertEqual(payload[0]["doc_title"], "case-a.pdf")
         mock_upsert_semantic.assert_called_once()
 
-    def test_chunk_and_index_preserves_case_file_metadata(self) -> None:
-        from app.graph.nodes.chunk_and_index import chunk_and_index
-
-        state = {
-            "parsed_pages": [
-                {
-                    "file_id": "file-1",
-                    "file_name": "case-a.pdf",
-                    "file_order": 1,
-                    "page_no": 2,
-                    "global_page_no": 5,
-                    "text": "第一页段落。\n\n第二段落。",
-                    "source": "text_layer",
-                }
-            ],
-            "patient_context": {"manual_notes": "人工备注"},
-            "flags": {"insufficient_info": False, "blocked": False},
-        }
-
-        out = chunk_and_index(state)
-
-        physical_chunk = next(item for item in out["chunks"] if item.get("paragraph_id") != "manual_notes")
-        manual_chunk = next(item for item in out["chunks"] if item.get("paragraph_id") == "manual_notes")
-
-        self.assertEqual(physical_chunk["file_id"], "file-1")
-        self.assertEqual(physical_chunk["file_name"], "case-a.pdf")
-        self.assertEqual(physical_chunk["file_order"], 1)
-        self.assertEqual(physical_chunk["page_no"], 2)
-        self.assertEqual(physical_chunk["global_page_no"], 5)
-        self.assertEqual(physical_chunk["doc_title"], "case-a.pdf")
-        self.assertIsNone(manual_chunk["page_no"])
-        self.assertIsNone(manual_chunk["global_page_no"])
 
     @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote", return_value=[])
     @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts", return_value=[])
@@ -165,88 +133,6 @@ class TestCaseRetrievalKeyMigration(unittest.TestCase):
         self.assertIn({"key": "case_version", "match": {"value": 3}}, must_filters)
 
 
-class TestReviewRetryUsesCaseSnapshot(unittest.TestCase):
-    @patch("app.services.review_service.create_review_queued", new_callable=AsyncMock, return_value=("run-2", "queued"))
-    @patch("app.services.review_service.fetch_all", return_value=[{"file_id": "f1"}])
-    @patch("app.services.review_service.get_settings")
-    @patch("app.services.review_service.fetch_one")
-    def test_retry_review_reuses_existing_case_id(
-        self,
-        mock_fetch_one,
-        mock_settings,
-        _mock_fetch_all,
-        mock_create_queued,
-    ) -> None:
-        from app.services.review_service import retry_review_queued
-
-        mock_settings.return_value = SimpleNamespace(feature_retry_inherit_snapshot=True)
-        mock_fetch_one.side_effect = [
-            {
-                "case_id": "case-1",
-                "runtime_options_json": '{"_user_id": "alice", "strict_mode": true}',
-                "review_types_json": '["stroke_medication_review"]',
-                "skill_ids_json": '["skill-1"]',
-                "selected_skills_json": json.dumps(
-                    [
-                        {
-                            "snapshot_schema_version": "v1",
-                            "skill_id": "skill-1",
-                            "skill_version_id": "sv-1",
-                            "product_id": "medication_analysis_case_review",
-                            "runtime_adapter": "clinical_case",
-                            "capability_type": "medication_analysis",
-                            "sequence_no": 0,
-                            "attempt_no": 1,
-                            "authoring_bundle_snapshot": {
-                                "launch_contract": {"result_surface": "review_detail"}
-                            },
-                        }
-                    ]
-                ),
-            },
-            {
-                "case_name": "test",
-                "patient_id_masked": "anon",
-                "source_type": "other",
-                "visit_date": None,
-                "patient_context_json": "{}",
-                "case_version": 3,
-            },
-        ]
-
-        asyncio.run(retry_review_queued(MagicMock(), "run-1", user_id="bob"))
-
-        self.assertEqual(mock_create_queued.call_args.kwargs["user_id"], "alice")
-        self.assertEqual(mock_create_queued.call_args.kwargs["case_id_override"], "case-1")
-
-    @patch("app.services.review_service.fetch_all", return_value=[])
-    @patch("app.services.review_service.fetch_one")
-    def test_build_workflow_state_prefers_run_snapshot_version(
-        self,
-        mock_fetch_one,
-        _mock_fetch_all,
-    ) -> None:
-        from app.services.review_service import _build_workflow_state
-
-        mock_fetch_one.side_effect = [
-            {
-                "run_id": "run-1",
-                "case_id": "case-1",
-                "case_snapshot_version": 4,
-                "runtime_options_json": '{"_user_id":"alice"}',
-                "review_types_json": '["stroke_medication_review"]',
-            },
-            {
-                "case_id": "case-1",
-                "case_version": 2,
-                "patient_context_json": "{}",
-            },
-        ]
-
-        state = _build_workflow_state(MagicMock(), "run-1")
-
-        self.assertEqual(state["case_id"], "case-1")
-        self.assertEqual(state["case_version"], 4)
 
 
 if __name__ == "__main__":

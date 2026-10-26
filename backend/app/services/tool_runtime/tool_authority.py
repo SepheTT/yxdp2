@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from typing import Any
 from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
+from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS
 
 
 TOOL_RUNTIME_TOOLS_SCHEMA_VERSION = "tool_runtime_tools_v1"
-SUPPORTED_TOOL_RUNTIME_HOST_TOOLS = frozenset({"search_skill_kb", "read_skill_kb_section", "read_case_context"}) | PATIENT_RECORD_TOOL_NAMES
+SUPPORTED_TOOL_RUNTIME_HOST_TOOLS = (frozenset({"search_skill_kb", "read_skill_kb_section", "read_case_context"})
+    | PATIENT_RECORD_TOOL_NAMES | REFERENCE_DATA_TOOLS)
 
 # Server-owned tools that a package or version may never self-declare. They are
 # assembled by the host from the exact version's managed external operation

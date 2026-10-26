@@ -14,6 +14,7 @@ export type PendingFirstTurnFile = {
 
 export type PendingFirstTurn = {
   sourceQaMode?: "source_qa" | "enhanced";
+  includeLabelLibrary?: boolean;
   contractVersion?: typeof PENDING_FIRST_TURN_CONTRACT_VERSION;
   submissionId: string;
   content: string;
@@ -124,6 +125,7 @@ export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | 
       || !Array.isArray(parsed.referencedFiles)
       || !parsed.referencedFiles.every(isPendingFile)
       || (parsed.sourceQaMode !== undefined && !["source_qa", "enhanced"].includes(String(parsed.sourceQaMode)))
+      || (parsed.includeLabelLibrary !== undefined && typeof parsed.includeLabelLibrary !== "boolean")
       || (parsed.answerMode !== undefined && !isKbAnswerMode(parsed.answerMode))
       || (parsed.requestedSkillId !== undefined && typeof parsed.requestedSkillId !== "string")
       || (parsed.requestedSkillVersionId !== undefined
@@ -151,6 +153,7 @@ export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | 
     return {
       ...(contractVersion ? { contractVersion } : {}),
       ...(parsed.sourceQaMode ? {sourceQaMode: parsed.sourceQaMode as "source_qa" | "enhanced"} : {}),
+      ...(parsed.includeLabelLibrary !== undefined ? {includeLabelLibrary: parsed.includeLabelLibrary as boolean} : {}),
       submissionId: parsed.submissionId,
       content: parsed.content,
       ...(isKbAnswerMode(parsed.answerMode) ? { answerMode: parsed.answerMode } : {}),
@@ -216,6 +219,10 @@ export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChat
     client_message_id: pending.submissionId,
     ...(pending.sourceQaMode ? {source_qa_mode: pending.requestedSkillId || pending.files.length ? "enhanced" as const : pending.sourceQaMode} : {}),
   };
+  // Both answer modes use the label library; a skill or attached files make it a task, where the option does not apply.
+  if (pending.sourceQaMode && !pending.requestedSkillId && !pending.files.length && pending.includeLabelLibrary !== undefined) {
+    body.include_label_library = pending.includeLabelLibrary;
+  }
   const fileIds = pending.files.map((file) => file.fileId);
   const uploaded = new Set(fileIds);
   const referencedFileIds = pending.referencedFiles

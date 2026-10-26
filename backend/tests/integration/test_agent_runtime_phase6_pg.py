@@ -261,8 +261,125 @@ class _DispatchNode:
         return {"run_id": run_id, "engine_state": "running"}
 
 
+_FIXTURE_TABLES = ("agent_entries", "agent_registers", "agent_operation_index")
+# Everything that defines the platform schema; a test that changes any of it
+# (DDL on a platform table) forces a full rebuild instead of a data reset.
+_SCHEMA_SIGNATURE_SQL = """
+SELECT md5(coalesce(string_agg(item, '|' ORDER BY item), '')) FROM (
+  SELECT 'r:' || c.relname || ':' || c.relkind::text AS item
+    FROM pg_class c WHERE c.relnamespace = %(s)s::text::regnamespace
+  UNION ALL
+  SELECT 'c:' || table_name || '.' || column_name || ':' || data_type || ':'
+         || coalesce(column_default, '') || ':' || is_nullable
+    FROM information_schema.columns WHERE table_schema = %(s)s::text
+  UNION ALL
+  SELECT 'i:' || indexname || ':' || indexdef FROM pg_indexes WHERE schemaname = %(s)s::text
+  UNION ALL
+  SELECT 'k:' || conname || ':' || pg_get_constraintdef(oid)
+    FROM pg_constraint WHERE connamespace = %(s)s::text::regnamespace
+  UNION ALL
+  SELECT 't:' || t.tgname || ':' || t.tgenabled::text || ':' || pg_get_triggerdef(t.oid)
+    FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+   WHERE NOT t.tgisinternal AND c.relnamespace = %(s)s::text::regnamespace
+  UNION ALL
+  SELECT 'p:' || p.proname || ':' || md5(p.prosrc)
+    FROM pg_proc p WHERE p.pronamespace = %(s)s::text::regnamespace
+) items
+"""
+
+
 @unittest.skipUnless(_available(), "PostgreSQL is required")
 class AgentRuntimePhase6PostgresTests(unittest.TestCase):
+    """The platform tables are built once per class; every test starts from the
+    same post-``init_pg_tables`` state: all rows deleted, the rows that
+    initialisation seeds restored, sequences rewound and the test-owned
+    runtime tables recreated."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.schema = f"agent_phase6_{uuid.uuid4().hex[:10]}"
+        cls.seed_schema = f"{cls.schema}_seed"
+        cls._build_schema()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        _clear_caches()
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            cls._drop_schema(conn)
+
+    @classmethod
+    def _drop_schema(cls, conn) -> None:
+        for name in (cls.schema, cls.seed_schema):
+            conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(name)))
+
+    @classmethod
+    def _build_schema(cls) -> None:
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            cls._drop_schema(conn)
+            conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(cls.schema)))
+        original = {key: os.environ.get(key) for key in ("PG_DSN", "AGENT_RUNTIME_PG_SCHEMA")}
+        os.environ["PG_DSN"] = _schema_dsn(cls.schema)
+        os.environ["AGENT_RUNTIME_PG_SCHEMA"] = cls.schema
+        try:
+            _clear_caches()
+            from app.core.database_pg import init_pg_tables
+            init_pg_tables()
+        finally:
+            for key, value in original.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+            _clear_caches()
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            schema = sql.Identifier(cls.schema)
+            seed = sql.Identifier(cls.seed_schema)
+            conn.execute(sql.SQL("CREATE SCHEMA {}").format(seed))
+            cls.tables = [row[0] for row in conn.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname=%s ORDER BY tablename", (cls.schema,))]
+            cls.seeded_tables = []
+            for table in cls.tables:
+                name = sql.Identifier(table)
+                if conn.execute(sql.SQL("SELECT EXISTS (SELECT 1 FROM {}.{})").format(schema, name)).fetchone()[0]:
+                    conn.execute(sql.SQL("CREATE TABLE {}.{} AS TABLE {}.{}").format(seed, name, schema, name))
+                    cls.seeded_tables.append(table)
+            cls.sequences = conn.execute(
+                "SELECT sequencename, start_value, last_value FROM pg_sequences WHERE schemaname=%s",
+                (cls.schema,),
+            ).fetchall()
+            cls.signature = conn.execute(_SCHEMA_SIGNATURE_SQL, {"s": cls.schema}).fetchone()[0]
+
+    @classmethod
+    def _reset_schema(cls) -> None:
+        """Bring the class schema back to its freshly initialised state.
+
+        TRUNCATE is refused by the terminology release trigger, and the rows a
+        test leaves behind may reference each other in any order, so rows are
+        deleted with triggers (and the foreign-key triggers) disabled for this
+        transaction only, then the initialisation seed is copied back."""
+        schema = sql.Identifier(cls.schema)
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            for table in _FIXTURE_TABLES:
+                conn.execute(sql.SQL("DROP TABLE IF EXISTS {}.{} CASCADE").format(schema, sql.Identifier(table)))
+            drifted = conn.execute(_SCHEMA_SIGNATURE_SQL, {"s": cls.schema}).fetchone()[0] != cls.signature
+        if drifted:
+            cls._build_schema()
+            return
+        with psycopg.connect(PG_DSN) as conn:
+            conn.execute("SET LOCAL session_replication_role = replica")
+            for table in cls.tables:
+                conn.execute(sql.SQL("DELETE FROM {}.{}").format(schema, sql.Identifier(table)))
+            for table in cls.seeded_tables:
+                name = sql.Identifier(table)
+                conn.execute(sql.SQL("INSERT INTO {}.{} SELECT * FROM {}.{}").format(
+                    schema, name, sql.Identifier(cls.seed_schema), name))
+            for sequence, start_value, last_value in cls.sequences:
+                conn.execute(
+                    "SELECT setval(%s::regclass, %s, %s)",
+                    (f'"{cls.schema}"."{sequence}"', start_value if last_value is None else last_value,
+                     last_value is not None),
+                )
+
     def setUp(self) -> None:
         self.original_agent_runtime_env = {
             key: os.environ.get(key) for key in (
@@ -276,16 +393,12 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             "AGENT_RUNTIME_PYTHON_SERVICE_TOKEN": "phase6-test-python-token-32-characters-minimum",
             "AGENT_RUNTIME_GRANT_DERIVATION_KEY": "phase6-test-grant-key-32-characters-minimum",
         })
-        self.schema = f"agent_phase6_{uuid.uuid4().hex[:10]}"
-        with psycopg.connect(PG_DSN, autocommit=True) as conn:
-            conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
+        self._reset_schema()
         self.original_dsn = os.environ.get("PG_DSN")
         self.original_runtime_schema = os.environ.get("AGENT_RUNTIME_PG_SCHEMA")
         os.environ["PG_DSN"] = _schema_dsn(self.schema)
         os.environ["AGENT_RUNTIME_PG_SCHEMA"] = self.schema
         _clear_caches()
-        from app.core.database_pg import init_pg_tables
-        init_pg_tables()
         self.conn = psycopg.connect(_schema_dsn(self.schema), row_factory=dict_row)
         self.conn.execute(
             sql.SQL("""CREATE TABLE {}.agent_entries (
@@ -296,6 +409,14 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             sql.SQL("""CREATE TABLE {}.agent_registers (
                 session_id TEXT NOT NULL,namespace TEXT NOT NULL,register_key TEXT NOT NULL,value JSONB NOT NULL,
                 PRIMARY KEY(session_id,namespace,register_key))""").format(sql.Identifier(self.schema))
+        )
+        # Node's run index (agent-runtime/src/postgres/migrations.ts). Python
+        # only claims domain tool jobs whose run this runtime instance indexed
+        # (agent_runtime_job_ownership_service), so the fixture runtime must too.
+        self.conn.execute(
+            sql.SQL("""CREATE TABLE {}.agent_operation_index (
+                session_id TEXT NOT NULL,operation_id TEXT NOT NULL,run_id TEXT NULL,
+                PRIMARY KEY(session_id,operation_id))""").format(sql.Identifier(self.schema))
         )
         self.now = datetime(2026, 8, 16, 3, 0, tzinfo=timezone.utc)
         self.key = "phase6-default-agent-derivation-key-at-least-32-bytes"
@@ -344,6 +465,10 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             },
             owner_id="run-owner", now=self.now,
         )
+        self.conn.execute(
+            sql.SQL("INSERT INTO {}.agent_operation_index VALUES (%s,%s,%s)").format(sql.Identifier(self.schema)),
+            ("runtime-session-1", "operation-1", "runtime-run-1"),
+        )
         self.conn.commit()
 
     def _get_conn(self):
@@ -365,8 +490,6 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         else:
             os.environ["AGENT_RUNTIME_PG_SCHEMA"] = self.original_runtime_schema
         _clear_caches()
-        with psycopg.connect(PG_DSN, autocommit=True) as conn:
-            conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(self.schema)))
 
     def _start_host(self, *, tool_specs: list[dict] | None = None) -> None:
         create_host_run(
@@ -882,7 +1005,7 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertEqual(int(counts["users"]), 1)
         self.assertEqual(int(counts["parents"]), 1)
 
-    def test_selection_origin_is_consumed_once_and_replays_across_client_ids(self) -> None:
+    def _create_inline_selection_origin(self) -> dict:
         origin = accept_turn(
             self.conn,
             chat_session_id="chat-1",
@@ -891,6 +1014,8 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             content="把刚才的答案做成两页 PPT",
             dispatch_context={
                 "caller_role": "member",
+                "runtime_file_ids": ["file-original"],
+                "kb_scope": {"doc_ids": ["doc-original"]},
                 "execution_request": "把刚才的答案做成两页 PPT",
                 "content_work_context": {
                     "schema_version": 1,
@@ -940,6 +1065,10 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 },
             },
         )
+        return origin
+
+    def test_selection_origin_is_consumed_once_and_replays_across_client_ids(self) -> None:
+        origin = self._create_inline_selection_origin()
         continuation = accept_turn(
             self.conn,
             chat_session_id="chat-1",
@@ -1010,6 +1139,88 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 selection_skill_id="skill-b",
                 selection_skill_version_id="version-b",
             )
+
+    def _decline_selection(self, origin: dict, *, client_id: str = "native-continuation") -> dict:
+        return accept_turn(
+            self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id=client_id, content="都不用，直接处理",
+            dispatch_context={"caller_role": "member", "runtime_file_ids": [], "kb_scope": {},
+                "structured_skill_target": {"source": "default", "skill_id": "default", "skill_version_id": "v1"}},
+            request_identity={"selection_source_turn_id": origin["turn_id"], "capability_selection_decision": "native"},
+            selection_source_turn_id=origin["turn_id"], capability_selection_decision="native",
+        )
+
+    def test_native_selection_restores_material_and_replays_without_new_messages(self) -> None:
+        origin = self._create_inline_selection_origin()
+        continuation = self._decline_selection(origin)
+        context = continuation["dispatch_context_json"]
+        self.assertTrue(context["capability_native_opt_out"])
+        self.assertEqual(context["execution_request"], "把刚才的答案做成两页 PPT")
+        self.assertEqual(context["content_work_context"]["previous_answer"]["source_text"], "冻结正文")
+        self.assertEqual(context["runtime_file_ids"], ["file-original"])
+        self.assertEqual(context["kb_scope"], {"doc_ids": ["doc-original"]})
+        self.assertNotIn("structured_skill_target", context)
+        self.assertNotIn("selected_content_source", context)
+        count_users = "SELECT COUNT(*) AS n FROM chat_messages WHERE role='user' AND session_id='chat-1'"
+        users_before = self.conn.execute(count_users).fetchone()["n"]
+        for client_id in ("native-continuation", "native-replay-new-id"):
+            replay = self._decline_selection(origin, client_id=client_id)
+            self.assertTrue(replay["deduplicated"])
+            self.assertEqual(replay["turn_id"], continuation["turn_id"])
+        resolution = self.conn.execute("SELECT dispatch_context_json FROM chat_agent_turns WHERE turn_id=%s", (origin["turn_id"],)).fetchone()["dispatch_context_json"]["selection_resolution"]
+        self.assertEqual(resolution["decision"], "native")
+        self.assertEqual(resolution["continuation_turn_id"], continuation["turn_id"])
+        # Replays (same or new client id) reuse the continuation and write no user message.
+        self.assertEqual(self.conn.execute(count_users).fetchone()["n"], users_before)
+        with self.assertRaisesRegex(AgentChatAdapterError, "client_message_id_conflict"):
+            accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+                client_message_id="native-continuation", content="都不用，直接处理", dispatch_context={},
+                request_identity={"selection_source_turn_id": origin["turn_id"]})
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_already_resolved"):
+            accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+                client_message_id="skill-after-native", content="使用能力：PPT", dispatch_context={},
+                selection_source_turn_id=origin["turn_id"], selection_skill_id="skill-a", selection_skill_version_id="version-a")
+        next_turn = accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id="native-next-turn", content="下一个问题",
+            dispatch_context={"capability_native_opt_out": True}, request_identity={})
+        self.assertNotIn("capability_native_opt_out", next_turn["dispatch_context_json"])
+
+    def test_native_selection_requires_latest_terminal_same_session_unique_card(self) -> None:
+        origin = self._create_inline_selection_origin()
+        for state in ("accepted", "running"):
+            self.conn.execute("UPDATE chat_agent_turns SET state=%s WHERE turn_id=%s", (state, origin["turn_id"]))
+            with self.assertRaisesRegex(AgentChatAdapterError, "selection_source_stale"):
+                self._decline_selection(origin)
+        self.conn.execute("UPDATE chat_agent_turns SET state='terminal' WHERE turn_id=%s", (origin["turn_id"],))
+        from app.services.agent_runtime_chat_adapter import _resolve_selection_origin
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_source_stale"):
+            _resolve_selection_origin(self.conn, chat_session_id="another-session",
+                selection_source_turn_id=origin["turn_id"], skill_id="", skill_version_id="", decision="native")
+        accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id="later-user-turn", content="新问题", dispatch_context={}, request_identity={})
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_source_stale"):
+            self._decline_selection(origin)
+
+    def test_native_selection_rejects_missing_or_multiple_selection_cards(self) -> None:
+        origin = self._create_inline_selection_origin()
+        result = self.conn.execute("SELECT result_json FROM domain_tool_receipts WHERE receipt_id='selection-inline-receipt'").fetchone()["result_json"]
+        self.conn.execute("UPDATE domain_tool_receipts SET effect_committed=false WHERE receipt_id='selection-inline-receipt'")
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_source_stale"):
+            self._decline_selection(origin)
+        self.conn.execute("UPDATE domain_tool_receipts SET effect_committed=true WHERE receipt_id='selection-inline-receipt'")
+        self._insert_tool_receipt(invocation_id="018f3d2e-8f00-7abc-8def-0123456789ab",
+            receipt_id="selection-second-receipt", tool_name="request_skill_selection", result=result)
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_source_stale"):
+            self._decline_selection(origin)
+
+    def test_native_selection_cannot_consume_a_card_already_used_for_a_skill(self) -> None:
+        origin = self._create_inline_selection_origin()
+        accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id="selected-skill-first", content="使用能力：PPT", dispatch_context={},
+            request_identity={"requested_skill_id": "skill-a"}, selection_source_turn_id=origin["turn_id"],
+            selection_skill_id="skill-a", selection_skill_version_id="version-a")
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_already_resolved"):
+            self._decline_selection(origin)
 
     def test_accept_turn_freezes_prepare_timestamp_from_persisted_user_message(self) -> None:
         from app.services.agent_runtime_chat_adapter import _utc_epoch_milliseconds
@@ -1385,6 +1596,8 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         tool_specs = get_default_agent_tool_specs()
         expected = synthetic_default_agent_version_metadata(tool_specs=tool_specs)
         self.assertEqual(frozen["default_agent_version_metadata"], expected)
+        self.assertFalse(frozen["capability_native_opt_out"])
+        self.assertFalse(host["capability_state_json"]["native_path_user_selected"])
         self.assertEqual(frozen["structured_skill_target"], structured_target)
         self.assertEqual(
             dict(host["capability_state_json"])["frozen_target"],
@@ -1397,6 +1610,25 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             ),
             expected,
         )
+
+    def test_default_host_freezes_native_opt_out_from_persisted_dispatch_context(self) -> None:
+        turn = accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id="native-host-snapshot", content="都不用，直接处理", dispatch_context={}, request_identity={})
+        # The binding fixture uses a fixed run id. Install the persisted context
+        # produced by validated selection acceptance for that binding.
+        context = {**turn["dispatch_context_json"], "runtime_run_id": "runtime-run-1", "capability_native_opt_out": True}
+        self.conn.execute("UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb WHERE turn_id=%s", (json.dumps(context), turn["turn_id"]))
+        host = create_default_host_run_from_binding(self.conn, runtime_run_id="runtime-run-1",
+            attempt_id="attempt-1", now=self.now, allow_default_agent=True)
+        self.assertTrue(host["frozen_target_json"]["capability_native_opt_out"])
+        state = capability_state_from_json(dict(host["capability_state_json"]))
+        self.assertTrue(state.native_path_user_selected)
+        from app.services.agent_runtime_phase6_host_service import capability_state_to_json
+        self.assertEqual(capability_state_to_json(state), host["capability_state_json"])
+        self.conn.execute("UPDATE chat_agent_turns SET dispatch_context_json=dispatch_context_json - 'capability_native_opt_out' WHERE turn_id=%s", (turn["turn_id"],))
+        replay = create_default_host_run_from_binding(self.conn, runtime_run_id="runtime-run-1",
+            attempt_id="attempt-1", now=self.now, allow_default_agent=True)
+        self.assertTrue(replay["capability_state_json"]["native_path_user_selected"])
 
     def test_default_host_start_replays_after_mutable_state_advances_between_rounds(self) -> None:
         turn = accept_turn(
@@ -1648,6 +1880,81 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         )
         self.assertEqual(replay["completion_receipt_id"], receipt["completion_receipt_id"])
         self.assertTrue(replay["qualified"])
+
+    def test_file_calculation_parent_deliver_restores_candidate_and_qualifies(self) -> None:
+        self._assert_file_calculation_parent_closeout("deliver")
+
+    def test_file_calculation_parent_uncertain_preserves_notice_and_qualifies(self) -> None:
+        self._assert_file_calculation_parent_closeout("uncertain")
+
+    def _assert_file_calculation_parent_closeout(self, choice: str) -> None:
+        from app.services.agent_composable_parent_boundary_service import _terminal
+        from app.services.agent_controlled_excerpt_contract_service import COMPOSABLE_DELIVERY_CONTRACT_VERSION
+        from app.services.agent_controlled_excerpt_tool_service import SANDBOX_FILE_CALCULATION_NOTICE
+
+        self._start_host()
+        self._insert_model_audit()
+        contract = {"contract_version": COMPOSABLE_DELIVERY_CONTRACT_VERSION,
+            "document_context": {}, "chat_session_id": "chat-1", "actor_user_id": "user-1"}
+        frozen = {"composable_qfo_contract": contract,
+            "composable_qfo_contract_hash": canonical_sha256(contract), "runtime_file_ids": ["file-1"]}
+        self.conn.execute(
+            "UPDATE agent_host_runs SET frozen_target_json=%s::jsonb,frozen_target_hash=%s WHERE runtime_run_id='runtime-run-1'",
+            (json.dumps(frozen), canonical_sha256(frozen)),
+        )
+        candidate = "  上传文件合计 30。 \n"
+        state = {"candidate_text": candidate, "candidate_text_hash": hashlib.sha256(candidate.encode()).hexdigest()}
+        self.conn.execute(
+            """UPDATE agent_host_rounds SET response_json=%s::jsonb
+                WHERE runtime_run_id='runtime-run-1' AND attempt_id='attempt-1' AND round=1""",
+            (json.dumps({"composable_completion_preflight": state}),),
+        )
+        # A later round from another attempt must never supply the candidate.
+        self.conn.execute(
+            """INSERT INTO agent_host_rounds(runtime_run_id,attempt_id,round,request_hash,response_json,state_version)
+                VALUES ('runtime-run-1','other-attempt',99,%s,%s::jsonb,1)""",
+            ("a" * 64, json.dumps({"composable_completion_preflight": {
+                "candidate_text": "foreign", "candidate_text_hash": hashlib.sha256(b"foreign").hexdigest()}})),
+        )
+        self.conn.execute("ALTER TABLE agent_entries ADD COLUMN seq BIGSERIAL")
+        terminal = _terminal({"phase": "completion_review", "parent_decision": {"decision": choice,
+            "continuation": {"kind": "none", "request_quote": "", "required_result_refs": []}}},
+            unfinished=choice == "uncertain")
+        ids = ["00000000-0000-0000-0000-000000000201", "00000000-0000-0000-0000-000000000202"]
+        for invocation_id, receipt_id, name, result in (
+            (ids[0], "file-execution", "execute_command", {"ok": True, "exit_code": 0,
+                "sandbox_input_files": [{"file_id": "file-1", "path": "/input/data.csv"}], "stdout": "total=30"}),
+            (ids[1], "parent-terminal", "document_source_quote", terminal),
+        ):
+            self.conn.execute(
+                """INSERT INTO agent_entries(session_id,id,entry_type,payload)
+                    VALUES ('runtime-session-1',%s,'message','{}'::jsonb)""", (f"batch:{invocation_id}",),
+            )
+            self._insert_tool_receipt(invocation_id=invocation_id, receipt_id=receipt_id, tool_name=name,
+                result=result, termination_eligible=name == "document_source_quote")
+        request = {"schema_version": "agent-runtime.v1", "request_id": "file-finalize", "request_hash": "",
+            "attempt_id": "attempt-1", "candidate_text": "", "candidate_text_hash": hashlib.sha256(b"").hexdigest(),
+            "tool_receipt_refs": ["file-execution", "parent-terminal"], "model_receipt_refs": ["audit-1"]}
+        request["request_hash"] = canonical_domain_hash("assistant_finalization_request_hash", request)
+        finalization = finalize_default_agent_assistant(
+            self.conn, run_id="runtime-run-1", body=request, now=self.now, allow_default_agent=True)
+        expected = candidate + SANDBOX_FILE_CALCULATION_NOTICE
+        if choice == "uncertain":
+            expected += "\n\n" + terminal["parent_unfinished_status"]
+        self.assertEqual(expected, finalization["final_text"])
+        basis = finalization["artifact_projection_json"]["sandbox_file_calculation"]
+        self.assertEqual(1, basis["source_round"])
+        self.assertEqual(state["candidate_text_hash"], basis["candidate_text_hash"])
+        self.assertEqual([{"invocation_id": ids[0], "receipt_id": "file-execution"}], basis["execution_receipts"])
+        completion = self._verify_with_open_task(finalization=finalization,
+            tool_receipt_refs=request["tool_receipt_refs"], entry_id="file-final-entry", verification_id="file-verify")
+        self.assertTrue(completion["qualified"], completion)
+        self.assertTrue(any(ref.startswith("host_source_finalization:") for ref in completion["validation_refs"]))
+        tasks = self.conn.execute(
+            """SELECT value FROM agent_registers WHERE session_id='runtime-session-1'
+                AND namespace='fact.custom' AND register_key='yxdp.tasks/runtime-run-1'""",
+        ).fetchone()["value"]
+        self.assertEqual("pending", tasks["tasks"][0]["status"])
 
     def test_ordinary_answer_cannot_use_selection_open_task_exception(self) -> None:
         finalization = self._create_generic_finalization()

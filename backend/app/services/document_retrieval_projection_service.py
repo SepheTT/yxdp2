@@ -31,7 +31,7 @@ from app.services.document_ingest_contract import (
     unicode_tokenizer_v1,
 )
 from app.services.document_structure_contract import (
-    graph_qa_eligible, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding, figure_text_from_ref,
+    graph_qa_eligible, FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding, figure_text_from_ref,
 )
 from app.services.document_structure_serialization_service import linearize_figure_edge
 
@@ -161,6 +161,193 @@ def _header_label(header: Any) -> str:
     return _compact(header)
 
 
+TABLE_CONTINUATION_POLICY_V1 = "table_continuation/v1"
+# v2 also proves a column break on one page: the uncaptioned, headerless table
+# opens the next reading region and nothing is read between the two tables.
+TABLE_CONTINUATION_POLICY = "table_continuation/v2"
+TABLE_CONTINUATION_POLICIES = frozenset({TABLE_CONTINUATION_POLICY_V1, TABLE_CONTINUATION_POLICY})
+CONTINUATION_EVIDENCE_KINDS = {
+    "table_row/continuation-v1": TABLE_CONTINUATION_POLICY_V1,
+    "table_row/continuation-v2": TABLE_CONTINUATION_POLICY,
+}
+_CONTINUATION_CAPTION_RE = re.compile(r"^续表\s*([0-9]+)$")
+_NUMBERED_CAPTION_RE = re.compile(r"^表\s*([0-9]+)(?![0-9])")
+
+
+def resolve_table_continuations(
+    document_ir: dict[str, Any], *, policy: str = TABLE_CONTINUATION_POLICY
+) -> dict[str, Any]:
+    """Return a projection-only view; never edit parser facts or source IDs.
+
+    Only a numbered continuation or the conservative adjacency proofs can
+    supply missing context. Copies retain the source status and cell identities.
+    """
+    if policy not in TABLE_CONTINUATION_POLICIES:
+        raise ValueError("table_continuation_policy_unsupported")
+    tables = [dict(t) for t in document_ir.get("tables") or []]
+    cells = {str(c.get("cell_id") or ""): c for c in document_ir.get("table_cells") or []}
+    rows_by_table: dict[str, list[dict[str, Any]]] = {}
+    for row in document_ir.get("table_rows") or []:
+        rows_by_table.setdefault(str(row.get("table_id") or ""), []).append(row)
+    for rows in rows_by_table.values():
+        rows.sort(key=lambda r: _int_or_none(r.get("row_index")) or 0)
+
+    def scope(table: dict[str, Any]) -> str:
+        return str(table.get("parse_run_id") or document_ir.get("parse_run_id") or "")
+
+    def captions(table: dict[str, Any]) -> list[str]:
+        return [_compact(c) for c in table.get("caption") or [] if _compact(c)]
+
+    def header_paths(table: dict[str, Any]) -> dict[int, list[Any]]:
+        result: dict[int, list[Any]] = {}
+        header_rows = set(table.get("header_rows_json") or [])
+        table_cells = [c for c in cells.values() if c.get("table_id") == table.get("table_id")]
+        first_row_index = min((c.get("row_index") or 0 for c in table_cells), default=0)
+        for cell in sorted(table_cells, key=lambda c: (c.get("row_index") or 0, c.get("column_index") or 0)):
+            if not (cell.get("row_index") in header_rows or (
+                not header_rows and cell.get("is_header") and cell.get("row_index") == first_row_index
+            )):
+                continue
+            column = _int_or_none(cell.get("column_index"))
+            if column is None or not _compact(cell.get("text")):
+                continue
+            header = {k: cell.get(k) for k in ("cell_id", "text", "row_index", "column_index")}
+            header["axis"] = "column"
+            for col in range(column, column + int(cell.get("colspan") or 1)):
+                result.setdefault(col, []).append(header)
+        # Historical IR may retain paths without the original header-row flags.
+        for cell in table_cells:
+            column = _int_or_none(cell.get("column_index"))
+            path = [h for h in cell.get("header_path_json") or []
+                    if not isinstance(h, dict) or h.get("axis", "column") == "column"]
+            if column is not None and path and column not in result:
+                result[column] = path
+        return result
+
+    def page(table: dict[str, Any], *, last: bool = False) -> int | None:
+        pages = [p for p in table.get("page_numbers") or [] if _int_or_none(p) is not None]
+        return (max(pages) if last else min(pages)) if pages else _int_or_none(table.get("page_no"))
+
+    ordered = sorted(tables, key=lambda t: (scope(t), _int_or_none(t.get("order_index")) or 0))
+    numbered: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for table in ordered:
+        for caption in captions(table):
+            match = _NUMBERED_CAPTION_RE.match(caption)
+            if match:
+                numbered.setdefault((scope(table), match[1]), []).append(table)
+    first_on_page: dict[tuple[str, int], str] = {}
+    for table in ordered:
+        pages = table.get("page_numbers") or [page(table)]
+        for p in pages:
+            if _int_or_none(p) is not None:
+                first_on_page.setdefault((scope(table), p), str(table.get("table_id") or ""))
+
+    def next_region_first(table: dict[str, Any], previous: dict[str, Any]) -> bool:
+        """A column break: the earlier table closes its reading region, the later one
+        opens a later region on the same page, and nothing is read in between."""
+        if policy == TABLE_CONTINUATION_POLICY_V1:
+            return False
+        page_no = page(table)
+        region, prior_region = _int_or_none(table.get("region_ordinal")), _int_or_none(previous.get("region_ordinal"))
+        start, end = _int_or_none(previous.get("page_order_index")), _int_or_none(table.get("page_order_index"))
+        if (page_no is None or page_no != page(previous, last=True) or None in (region, prior_region, start, end)
+                or region <= prior_region or end <= start):
+            return False
+        for block in document_ir.get("blocks") or []:
+            order = _int_or_none(block.get("page_order_index"))
+            if (_int_or_none(block.get("page_no")) != page_no or order is None
+                    or block.get("role_hint") in {"header", "footer", "page_number"}):
+                continue
+            if start < order < end or (order > start and _int_or_none(block.get("region_ordinal")) == prior_region):
+                return False
+        return True
+
+    def repeated_header_row(table: dict[str, Any], source: dict[str, Any]) -> dict[str, Any] | None:
+        """The table's first row when it repeats the source's column headers cell by cell."""
+        if not table.get("column_count") or table.get("column_count") != source.get("column_count"):
+            return None
+        prior_headers = header_paths(source)
+        first = next(iter(rows_by_table.get(str(table.get("table_id") or ""), [])), None)
+        if not first or not prior_headers:
+            return None
+        first_values = {}
+        for cid in _row_cell_ids_with_merged_origins(table, first):
+            cell = cells.get(cid) or {}
+            col = _int_or_none(cell.get("column_index"))
+            if col is not None:
+                for c in range(col, col + int(cell.get("colspan") or 1)):
+                    first_values[c] = _compact(cell.get("text"))
+        repeated = all(
+            c in prior_headers and first_values.get(c) == " > ".join(
+                dict.fromkeys(filter(None, map(_header_label, prior_headers[c]))))
+            for c in range(1, int(table["column_count"]) + 1)
+        )
+        return first if repeated else None
+
+    dropped: set[str] = set()
+    previous: dict[str, Any] | None = None
+    for table in ordered:
+        own_captions = captions(table)
+        own_headers = header_paths(table)
+        has_own_headers = bool(table.get("header_rows_json") or own_headers)
+        source = None
+        repeated_row = None
+        match = _CONTINUATION_CAPTION_RE.fullmatch(own_captions[0]) if len(own_captions) == 1 else None
+        if match:
+            candidates = numbered.get((scope(table), match[1]), [])
+            preceding = [t for t in candidates if (t.get("order_index") or 0) < (table.get("order_index") or 0)]
+            source = (preceding or candidates or [None])[-1]
+            if source is not None and not has_own_headers:
+                repeated_row = repeated_header_row(table, source)
+        elif not own_captions and not has_own_headers and previous is not None:
+            current_order = _int_or_none(table.get("order_index"))
+            prior_order = _int_or_none(previous.get("order_index"))
+            current_page, prior_page = page(table), page(previous, last=True)
+            same_width = bool(table.get("column_count")) and table.get("column_count") == previous.get("column_count")
+            adjacent = (scope(table) == scope(previous) and current_order is not None
+                        and prior_order is not None and current_order == prior_order + 1
+                        and current_page is not None and prior_page is not None
+                        and current_page in {prior_page, prior_page + 1})
+            if adjacent and same_width and captions(previous):
+                repeated = repeated_header_row(table, previous)
+                next_page_first = (current_page == prior_page + 1
+                                   and first_on_page.get((scope(table), current_page)) == table.get("table_id"))
+                if repeated or next_page_first or next_region_first(table, previous):
+                    source = previous
+                    repeated_row = repeated
+        if source is not None:
+            table["caption"] = [re.sub(r"(?:（续）)+$", "", "；".join(captions(source))) + "（续）"]
+            table["_continuation_source_table_id"] = source["table_id"]
+            table["_projection_column_order"] = True
+            if not has_own_headers and table.get("column_count") and table.get("column_count") == source.get("column_count"):
+                inherited = header_paths(source)
+                for cid, cell in list(cells.items()):
+                    if cell.get("table_id") != table.get("table_id"):
+                        continue
+                    path = inherited.get(cell.get("column_index"))
+                    if path:
+                        row_headers = [h for h in cell.get("header_path_json") or []
+                                       if isinstance(h, dict) and h.get("axis") == "row"]
+                        cells[cid] = {**cell, "header_path_json": [*path, *row_headers]}
+            if repeated_row:
+                dropped.add(str(repeated_row.get("row_id") or ""))
+        previous = table
+    return {**document_ir, "tables": tables, "table_cells": list(cells.values()),
+            "table_rows": [r for r in document_ir.get("table_rows") or [] if str(r.get("row_id") or "") not in dropped]}
+
+
+def table_row_context_view(document_ir: dict[str, Any], source_ref: dict[str, Any] | None) -> dict[str, Any]:
+    """IR a row's reading context renders from.
+
+    continuation-v2 rows read the continuation view so the delivered row keeps
+    its inherited caption and headers; earlier rows keep the raw IR they were
+    bound to.
+    """
+    if str((source_ref or {}).get("serialized_evidence_kind") or "") == "table_row/continuation-v2":
+        return resolve_table_continuations(document_ir)
+    return document_ir
+
+
 def _row_cell_ids_with_merged_origins(
     table: dict[str, Any],
     row: dict[str, Any],
@@ -184,6 +371,13 @@ def _row_cell_ids_with_merged_origins(
         if origin_cell_id:
             ids.append(origin_cell_id)
     return list(dict.fromkeys(ids))
+
+
+def _display_row_cell_ids(table: dict[str, Any], row: dict[str, Any], cells: dict[str, Any]) -> list[str]:
+    ids = _row_cell_ids_with_merged_origins(table, row)
+    if table.get("_projection_column_order"):
+        ids.sort(key=lambda cid: _int_or_none((cells.get(cid) or {}).get("column_index")) or 1 << 30)
+    return ids
 
 
 _FOOTNOTE_PREFIX_RE = re.compile(
@@ -286,7 +480,7 @@ def build_table_row_context(
 
     def display_cells(source_row: dict[str, Any]) -> list[dict[str, str]]:
         displayed: list[dict[str, str]] = []
-        for cell_id in _row_cell_ids_with_merged_origins(table, source_row):
+        for cell_id in _display_row_cell_ids(table, source_row, cells_by_id):
             cell = cells_by_id.get(str(cell_id))
             value = _compact((cell or {}).get("text"))
             if not cell or not value:
@@ -428,7 +622,7 @@ def render_table_row(
 ) -> str:
     captions = [_compact(value) for value in table.get("caption") or [] if _compact(value)]
     cells: list[str] = []
-    for cell_id in _row_cell_ids_with_merged_origins(table, row):
+    for cell_id in _display_row_cell_ids(table, row, cells_by_id):
         cell = cells_by_id.get(str(cell_id))
         if not cell:
             continue
@@ -457,7 +651,7 @@ def linearize_table_row(
     """Build one embedding-friendly fact sentence without HTML syntax."""
     caption = "；".join(_compact(value) for value in table.get("caption") or [] if _compact(value))
     row_cells: list[tuple[str, str]] = []
-    for cell_id in _row_cell_ids_with_merged_origins(table, row):
+    for cell_id in _display_row_cell_ids(table, row, cells_by_id):
         cell = cells_by_id.get(str(cell_id))
         if not cell:
             continue
@@ -516,6 +710,7 @@ def build_document_retrieval_projection(
     if not run_key:
         raise ValueError("canonical_projection_parse_run_required")
 
+    document_ir = resolve_table_continuations(document_ir)
     title = _compact(doc_title) or _compact(document_ir.get("source_title")) or "未命名文档"
     excluded: list[dict[str, Any]] = []
     staged: list[dict[str, Any]] = []
@@ -1122,6 +1317,18 @@ def projection_v3_identity_hash(
             raise ProjectionV3Error("figure_text_policy_invalid")
         base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
                                         "figure_text_policy": figure_policy})
+    caption_policy = chunk_policy.get("figure_caption_policy")
+    if caption_policy is not None:
+        if caption_policy != FIGURE_CAPTION_POLICY:
+            raise ProjectionV3Error("figure_caption_policy_unsupported")
+        base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
+                                        "figure_caption_policy": caption_policy})
+    continuation_policy = chunk_policy.get("table_continuation_policy")
+    if continuation_policy is not None:
+        if continuation_policy not in TABLE_CONTINUATION_POLICIES:
+            raise ProjectionV3Error("table_continuation_policy_unsupported")
+        base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
+                                        "table_continuation_policy": continuation_policy})
     if not str(table_page_safety_hash or "").strip():
         return base_identity
     return canonical_hash(
@@ -1149,6 +1356,27 @@ def _v3_parent_id(projection_id: str, structure_identity: str, parent_window_ind
         canonical_json([projection_id, structure_identity, int(parent_window_index)]).encode("utf-8")
     ).hexdigest()[:40]
     return f"dsp_{digest}"
+
+
+_FIGURE_CAPTION = re.compile(r"^\s*(?:图|Fig(?:ure)?\.?)\s*\d")
+
+
+def figure_caption(document_ir: dict[str, Any], figure: dict[str, Any]) -> str:
+    """The figure's own caption; else the "图 N …/Figure N …" block right before or after it on its page."""
+    own = figure.get("caption")
+    if isinstance(own, list):
+        own = " ".join(str((item.get("text") if isinstance(item, dict) else item) or "") for item in own)
+    if _compact(own):
+        return _compact(own)
+    order = _int_or_none(figure.get("page_order_index"))
+    if order is None:
+        return ""
+    near = [block for block in document_ir.get("blocks") or [] if isinstance(block, dict)
+            and block.get("page_no") == figure.get("page_no")
+            and _int_or_none(block.get("page_order_index")) in (order - 1, order + 1)
+            and _FIGURE_CAPTION.match(str(block.get("text") or ""))]
+    near.sort(key=lambda block: _int_or_none(block.get("page_order_index")) != order + 1)  # caption below first
+    return _compact(near[0].get("text")) if near else ""
 
 
 def _search_context(section_path: list[Any], *extra: str) -> str:
@@ -1284,11 +1512,13 @@ def build_document_retrieval_projection_v3(
         "parent_max_tokens": int(parent_max_tokens),
         "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
         "reading_group_policy": READING_GROUP_POLICY,
+        "table_continuation_policy": TABLE_CONTINUATION_POLICY,
     }
     if figure_text_policy not in {None, FIGURE_TEXT_POLICY}:
         raise ProjectionV3Error("figure_text_policy_invalid")
     if figure_text_policy:
         chunk_policy["figure_text_policy"] = figure_text_policy
+        chunk_policy["figure_caption_policy"] = FIGURE_CAPTION_POLICY
     identity_hash = projection_v3_identity_hash(
         document_ir_hash=ir_hash,
         annotation_hash=str(structure_annotation["annotation_hash"]),
@@ -1537,13 +1767,16 @@ def build_document_retrieval_projection_v3(
             coverage[("block", block_id)]["reason"] = "empty_source_unit"
             excluded.append(dict(coverage[("block", block_id)]))
 
+    table_projection_ir = resolve_table_continuations(document_ir)
+    continuation_kind = next(k for k, v in CONTINUATION_EVIDENCE_KINDS.items() if v == TABLE_CONTINUATION_POLICY)
+    projected_tables = {str(t.get("table_id") or ""): t for t in table_projection_ir.get("tables") or []}
     cells_by_id = {
         str(cell.get("cell_id") or ""): cell
-        for cell in document_ir.get("table_cells") or []
+        for cell in table_projection_ir.get("table_cells") or []
         if isinstance(cell, dict) and str(cell.get("cell_id") or "")
     }
     rows_by_table: dict[str, list[dict[str, Any]]] = {}
-    for row in document_ir.get("table_rows") or []:
+    for row in table_projection_ir.get("table_rows") or []:
         if isinstance(row, dict):
             rows_by_table.setdefault(str(row.get("table_id") or ""), []).append(row)
     for table in document_ir.get("tables") or []:
@@ -1604,16 +1837,19 @@ def build_document_retrieval_projection_v3(
             if not row_id:
                 continue
             table_unit_cursor += 1
-            evidence = render_table_row(table, row, cells_by_id)
-            linearization = linearize_table_row(table, row, cells_by_id)
+            row_table = projected_tables[table_id]
+            evidence = render_table_row(row_table, row, cells_by_id)
+            linearization = linearize_table_row(row_table, row, cells_by_id)
             unit_id = _v3_source_unit_id("table_row", table_id, row_id)
             row_segments: list[dict[str, Any]] = [
                 {
-                    "kind": "caption",
+                    "kind": "continuation_caption" if row_table.get("_continuation_source_table_id") else "caption",
                     "index": index,
                     "text_hash": chunk_text_hash(str(value or "")),
+                    **({"source_table_id": row_table["_continuation_source_table_id"]}
+                       if row_table.get("_continuation_source_table_id") else {}),
                 }
-                for index, value in enumerate(table.get("caption") or [], start=1)
+                for index, value in enumerate(row_table.get("caption") or [], start=1)
                 if _compact(value)
             ]
             serialized_cell_ids = _row_cell_ids_with_merged_origins(table, row)
@@ -1669,7 +1905,9 @@ def build_document_retrieval_projection_v3(
                     "row_id": row_id,
                     "row_index": _int_or_none(row.get("row_index")),
                     "cell_ids": serialized_cell_ids,
-                    "serialized_evidence_kind": "table_row/v1",
+                    "serialized_evidence_kind": (
+                        continuation_kind if row_table.get("_continuation_source_table_id") else "table_row/v1"
+                    ),
                     "retrieval_representation": "natural_language_linearization",
                     "paired_structure_kind": "html",
                     "paired_structure_hash": table.get("structure_html_hash"),
@@ -1741,6 +1979,7 @@ def build_document_retrieval_projection_v3(
         # their nodes as unreviewed text sources.
         if (figure_text_policy == FIGURE_TEXT_POLICY and table_page_safety is None
                 and not graph_qa_eligible(figure)):
+            caption = figure_caption(document_ir, figure)
             for node in all_figure_nodes:
                 binding = figure_text_binding(document_ir, figure, node)
                 if binding is None:
@@ -1748,6 +1987,7 @@ def build_document_retrieval_projection_v3(
                 node_id = node["node_id"]
                 text_node_ids.add(node_id)
                 _emit_windows(
+                    search_extra=(caption,) if caption else (),
                     chunk_kind=CHUNK_KIND_FIGURE_NODE, unit_kind="figure", unit_id=figure_id,
                     source_unit_id=_v3_source_unit_id(FIGURE_TEXT_KIND, figure_id, node_id),
                     page_no=figure["page_no"], page_order_index=figure.get("page_order_index"),
@@ -2054,6 +2294,10 @@ def rebuild_v3_evidence_text(document_ir: dict[str, Any], chunk: dict[str, Any])
                 raise ProjectionV3Error("evidence_source_unit_missing")
             serialized = f"表注：{_compact(values[index - 1])}"
         elif unit_kind == "table_row":
+            continuation_policy = CONTINUATION_EVIDENCE_KINDS.get(str(ref.get("serialized_evidence_kind") or ""))
+            if continuation_policy:
+                document_ir = resolve_table_continuations(document_ir, policy=continuation_policy)
+                table = next(value for value in document_ir.get("tables") or [] if value.get("table_id") == table_id)
             row_id = str(ref.get("row_id") or "")
             row = next(
                 (value for value in document_ir.get("table_rows") or [] if str(value.get("row_id") or "") == row_id),

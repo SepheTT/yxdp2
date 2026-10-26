@@ -17,7 +17,6 @@ from app.services.knowledge_item_source_adapters import (
     STABLE_IDENTITY_SCHEME_VERSION,
     adapt_clinical_dictionaries_json_dir,
 )
-from app.services.knowledge_asset_v3a0 import build_ppi_clopidogrel_state
 from app.skills_runtime.prescription_review_engine.asset_loader import compute_asset_content_hash
 from app.skills_runtime.prescription_review_engine.facts import (
     CLINICAL_DICTIONARY_FILES,
@@ -3211,7 +3210,6 @@ __all__ = [
     "analyze_source_grounding_text",
     "build_evidence_repair_pack",
     "build_approved_source_grounding_candidates",
-    "build_ppi_clopidogrel_state",
     "build_source_rag_candidates",
     "canonical_hash",
     "compute_knowledge_staging_collection_hash_v3a1b1",

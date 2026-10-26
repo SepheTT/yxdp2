@@ -1,0 +1,227 @@
+# 第二批合并“相关单测”失败清单（本机连数据库，12751 项中失败 33、错误 42）
+
+- ERROR backend.tests.unit.test_asset_mode_golden_diff.AssetModeGoldenDiffTests.test_converter_preserves_full_dictionary_keyset
+  - ModuleNotFoundError: No module named 'app.skills_runtime.prescription_review_engine.table_parser'
+  - backend/tests/support/golden_utils.py", line 86, in iter_fixture_states <- backend/tests/support/golden_utils.py", line 64, in _state_from_workbook
+- ERROR backend.tests.unit.test_chart_qc_contract_backfill.TestChartQcContractBackfill.test_check_mode_fails_when_rows_still_need_backfill
+  - ModuleNotFoundError: No module named 'app.services.skill_normalizer.registry'
+  - backend/tests/unit/test_chart_qc_contract_backfill.py", line 104, in test_check_mode_fails_when_rows_still_need_backfill <- backend/scripts/backfill_chart_qc_contract_columns.py", line 19, in <module>
+- ERROR backend.tests.unit.test_chart_qc_contract_backfill.TestChartQcContractBackfill.test_resolves_from_authoring_meta
+  - ModuleNotFoundError: No module named 'app.services.skill_normalizer.registry'
+  - backend/tests/unit/test_chart_qc_contract_backfill.py", line 81, in test_resolves_from_authoring_meta <- backend/scripts/backfill_chart_qc_contract_columns.py", line 19, in <module>
+- ERROR backend.tests.unit.test_chart_qc_contract_backfill.TestChartQcContractBackfill.test_resolves_from_facts_contract_json_first
+  - ModuleNotFoundError: No module named 'app.services.skill_normalizer.registry'
+  - backend/tests/unit/test_chart_qc_contract_backfill.py", line 15, in test_resolves_from_facts_contract_json_first <- backend/scripts/backfill_chart_qc_contract_columns.py", line 19, in <module>
+- ERROR backend.tests.unit.test_chart_qc_contract_backfill.TestChartQcContractBackfill.test_resolves_legacy_metadata_columns_for_chart_qc_v1
+  - ModuleNotFoundError: No module named 'app.services.skill_normalizer.registry'
+  - backend/tests/unit/test_chart_qc_contract_backfill.py", line 43, in test_resolves_legacy_metadata_columns_for_chart_qc_v1 <- backend/scripts/backfill_chart_qc_contract_columns.py", line 19, in <module>
+- ERROR backend.tests.unit.test_chart_qc_contract_backfill.TestChartQcContractBackfill.test_resolves_shandong_from_report_template_before_registry_default
+  - ModuleNotFoundError: No module named 'app.services.skill_normalizer.registry'
+  - backend/tests/unit/test_chart_qc_contract_backfill.py", line 29, in test_resolves_shandong_from_report_template_before_registry_default <- backend/scripts/backfill_chart_qc_contract_columns.py", line 19, in <module>
+- ERROR backend.tests.unit.test_chart_qc_contract_backfill.TestChartQcContractBackfill.test_resolves_unknown_when_no_registry_default_exists
+  - ModuleNotFoundError: No module named 'app.services.skill_normalizer.registry'
+  - backend/tests/unit/test_chart_qc_contract_backfill.py", line 95, in test_resolves_unknown_when_no_registry_default_exists <- backend/scripts/backfill_chart_qc_contract_columns.py", line 19, in <module>
+- ERROR backend.tests.unit.test_chart_qc_contract_backfill.TestChartQcContractBackfill.test_resolves_v2_catalog_metadata_from_authoring_meta
+  - ModuleNotFoundError: No module named 'app.services.skill_normalizer.registry'
+  - backend/tests/unit/test_chart_qc_contract_backfill.py", line 60, in test_resolves_v2_catalog_metadata_from_authoring_meta <- backend/scripts/backfill_chart_qc_contract_columns.py", line 19, in <module>
+- ERROR backend.tests.unit.test_deep_agent_runtime.TestPreflight.test_revalidate_success
+  - ValueError: revalidate is only for deep_agent versions
+  - backend/tests/unit/test_deep_agent_runtime.py", line 1581, in test_revalidate_success <- backend/app/services/skill_service.py", line 3068, in revalidate_version
+- ERROR backend.tests.unit.test_ecl_column_plumbing.TestEclPlumbing.test_materialize_local_package_real_path_persists_ecl
+  - AttributeError: <module 'app.services.local_skill_package_service' from '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retire2/backend/app/services/local_skill_package_service.py'> does not have the a
+  - backend/tests/unit/test_ecl_column_plumbing.py", line 186, in test_materialize_local_package_real_path_persists_ecl
+- ERROR backend.tests.unit.test_external_admin_exposure_prC.AdminExposureApiServiceTests.test_create_allows_custom_external_skill_id_when_suggested_id_is_taken
+  - 
+  - backend/app/services/external_skill_exposure_admin_service.py", line 124, in create_admin_exposure <- backend/app/services/external_skill_exposure_admin_service.py", line 688, in _require_readiness_creatable
+- ERROR backend.tests.unit.test_external_admin_exposure_prC.AdminExposureApiServiceTests.test_create_case_review_exposure_allows_kb_setup_runtime_options
+  - 
+  - backend/app/services/external_skill_exposure_admin_service.py", line 124, in create_admin_exposure <- backend/app/services/external_skill_exposure_admin_service.py", line 688, in _require_readiness_creatable
+- ERROR backend.tests.unit.test_external_admin_exposure_prC.AdminExposureApiServiceTests.test_create_reactivates_archived_exposure_for_same_tenant_external_id
+  - 
+  - backend/app/services/external_skill_exposure_admin_service.py", line 124, in create_admin_exposure <- backend/app/services/external_skill_exposure_admin_service.py", line 688, in _require_readiness_creatable
+- ERROR backend.tests.unit.test_external_skill_facade_pr1.ProductionSkillRunsViewConsumerRosterTests.test_exclude_consumers_apply_facade_filter
+  - KeyError: 'services/skill_normalizer/ops_scan.py'
+  - backend/tests/unit/test_external_skill_facade_pr1.py", line 223, in test_exclude_consumers_apply_facade_filter
+- ERROR backend.tests.unit.test_external_skill_facade_pr2.ExternalSkillFacadeCreateRunTests.test_artifact_file_is_cleaned_when_artifact_insert_fails
+  - ValueError: UNKNOWN_ADAPTER_KIND
+  - backend/app/services/external_skill_facade_service.py", line 195, in _load_exposure <- backend/app/services/external_skill_facade_admin_service.py", line 54, in validate_adapter_kind
+- ERROR backend.tests.unit.test_external_skill_facade_pr2.ExternalSkillFacadeCreateRunTests.test_case_review_pdf_rejects_multiple_files_before_staging
+  - ValueError: UNKNOWN_ADAPTER_KIND
+  - backend/app/services/external_skill_facade_service.py", line 195, in _load_exposure <- backend/app/services/external_skill_facade_admin_service.py", line 54, in validate_adapter_kind
+- ERROR backend.tests.unit.test_external_skill_facade_pr2.ExternalSkillFacadeCreateRunTests.test_default_max_file_size_is_enforced
+  - ValueError: UNKNOWN_ADAPTER_KIND
+  - backend/app/services/external_skill_facade_service.py", line 195, in _load_exposure <- backend/app/services/external_skill_facade_admin_service.py", line 54, in validate_adapter_kind
+- ERROR backend.tests.unit.test_external_skill_facade_pr2.ExternalSkillFacadeCreateRunTests.test_pdf_artifact_uses_server_generated_storage_key
+  - ValueError: UNKNOWN_ADAPTER_KIND
+  - backend/app/services/external_skill_facade_service.py", line 195, in _load_exposure <- backend/app/services/external_skill_facade_admin_service.py", line 54, in validate_adapter_kind
+- ERROR backend.tests.unit.test_github_import.TestFrontmatter.test_fm9_pharma_field_inferred_medical
+  - ValueError: unsupported execution_profile
+  - backend/app/skills_runtime/skillmd_parser.py", line 89, in parse_skill_md <- backend/app/skills_runtime/skillmd_parser.py", line 187, in _infer_profile
+- ERROR backend.tests.unit.test_l7_kb_relaxed_limits.RelaxedLimitsTests.test_ppi_quote_beyond_800_is_accepted_but_unserved_tail_and_notice_are_rejected
+  - ModuleNotFoundError: No module named 'tests.unit.test_ppi_review_s1s2'
+  - backend/tests/unit/test_l7_kb_relaxed_limits.py", line 131, in test_ppi_quote_beyond_800_is_accepted_but_unserved_tail_and_notice_are_rejected
+- ERROR backend.tests.unit.test_pharmacist_review_packet.PacketTests.test_ppi_missing_failed_pending_skipped_and_saved_precedence
+  - ModuleNotFoundError: No module named 'app.services.evidence_miss_guards'
+  - backend/tests/unit/test_pharmacist_review_packet.py", line 299, in test_ppi_missing_failed_pending_skipped_and_saved_precedence
+- ERROR backend.tests.unit.test_pharmacist_review_packet.PacketTests.test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+  - ModuleNotFoundError: No module named 'app.services.evidence_miss_guards'
+  - backend/tests/unit/test_pharmacist_review_packet.py", line 314, in test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+- ERROR backend.tests.unit.test_pharmacist_review_packet.PacketTests.test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+  - ModuleNotFoundError: No module named 'app.services.evidence_miss_guards'
+  - backend/tests/unit/test_pharmacist_review_packet.py", line 314, in test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+- ERROR backend.tests.unit.test_pharmacist_review_packet.PacketTests.test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+  - ModuleNotFoundError: No module named 'app.services.evidence_miss_guards'
+  - backend/tests/unit/test_pharmacist_review_packet.py", line 314, in test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+- ERROR backend.tests.unit.test_pharmacist_review_packet.PacketTests.test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+  - ModuleNotFoundError: No module named 'app.services.evidence_miss_guards'
+  - backend/tests/unit/test_pharmacist_review_packet.py", line 320, in test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+- ERROR backend.tests.unit.test_pharmacist_review_packet.PacketTests.test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+  - ModuleNotFoundError: No module named 'app.services.evidence_miss_guards'
+  - backend/tests/unit/test_pharmacist_review_packet.py", line 320, in test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+- ERROR backend.tests.unit.test_pharmacist_review_packet.PacketTests.test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+  - ModuleNotFoundError: No module named 'app.services.evidence_miss_guards'
+  - backend/tests/unit/test_pharmacist_review_packet.py", line 320, in test_ppi_rejects_ambiguous_incomplete_or_foreign_identity
+- ERROR backend.tests.unit.test_pharmacist_review_packet.PacketTests.test_ppi_serial_join_ignores_item_index_and_sorts_disagreements
+  - ModuleNotFoundError: No module named 'app.services.evidence_miss_guards'
+  - backend/tests/unit/test_pharmacist_review_packet.py", line 273, in test_ppi_serial_join_ignores_item_index_and_sorts_disagreements
+- ERROR backend.tests.unit.test_pharmacist_review_packet.PacketTests.test_workbooks_have_same_rows_blank_reviews_validation_and_no_formulas
+  - ModuleNotFoundError: No module named 'app.services.evidence_miss_guards'
+  - backend/tests/unit/test_pharmacist_review_packet.py", line 406, in test_workbooks_have_same_rows_blank_reviews_validation_and_no_formulas
+- ERROR backend.tests.unit.test_publish_patient_record_trial.TrialGatePG.test_actual_verified_import_activation_requires_local_trial_chain
+  - ImportError: cannot import name 'skill_asset_import_service' from 'app.services' (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retire2/backend/app/services/__init__.py)
+  - backend/tests/unit/test_publish_patient_record_trial.py", line 184, in test_actual_verified_import_activation_requires_local_trial_chain
+- ERROR backend.tests.unit.test_replay_regression_pack_policy.ReplayRegressionPackPolicyTests.test_replay_reasoning_variant_passes_resolved_policy_to_runtime_helper
+  - ModuleNotFoundError: No module named 'scripts.replay_regression_pack'
+  - backend/tests/unit/test_replay_regression_pack_policy.py", line 12, in test_replay_reasoning_variant_passes_resolved_policy_to_runtime_helper
+- ERROR backend.tests.unit.test_review_worker_idempotency.TestReviewWorkerFailureRecoveryDb.test_ensure_initial_case_skill_runs_resets_running_retry_attempt
+  - 
+  - backend/app/core/database.py", line 155, in execute <- backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+- ERROR backend.tests.unit.test_skill_run_router_service_db.TestSkillRunRouterServiceDb.test_create_skill_run_case_routes_without_skills_runtime_adapter_column
+  - AttributeError: <module 'app.services.skill_run_router_service' from '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retire2/backend/app/services/skill_run_router_service.py'> does not have the attribu
+  - 
+- ERROR backend.tests.unit.test_skill_run_router_service_db.TestSkillRunRouterServiceDb.test_create_skill_run_clinical_event_routes_general_from_skill_version_runtime_adapter
+  - 
+  - backend/app/core/database.py", line 155, in execute <- backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+- ERROR backend.tests.unit.test_skill_run_router_service_db.TestSkillRunRouterServiceDb.test_create_skill_run_prescription_json_accepts_inline_json_without_file
+  - AttributeError: <module 'app.services.skill_run_router_service' from '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retire2/backend/app/services/skill_run_router_service.py'> does not have the attribu
+  - 
+- ERROR backend.tests.unit.test_storage_cleanup_service.TestStorageCleanupService.test_plan_legacy_storage_cleanup_excludes_fk_blocked_files
+  - KeyError: 'doc_id'
+  - backend/app/services/storage_cleanup_service.py", line 145, in plan_legacy_storage_cleanup <- backend/app/services/storage_cleanup_service.py", line 145, in <listcomp>
+- ERROR backend.tests.unit.test_terminology_collection_s4.InventoryPG.test_table_frozen_material_unknown_and_acl
+  - 
+  - backend/tests/unit/test_terminology_collection_s4.py", line 293, in test_table_frozen_material_unknown_and_acl <- backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+- ERROR backend.tests.unit.test_v2_ab_harness_warmup.WarmPdfParserResolvesViaRequireLocalPath.test_warmup_aborts_on_warm_a_warm_b_drift
+  - ModuleNotFoundError: No module named 'run_v2_fixture_ab_acceptance'
+  - backend/tests/unit/test_v2_ab_harness_warmup.py", line 153, in test_warmup_aborts_on_warm_a_warm_b_drift <- backend/tests/unit/test_v2_ab_harness_warmup.py", line 27, in _import_harness
+- ERROR backend.tests.unit.test_v2_ab_harness_warmup.WarmPdfParserResolvesViaRequireLocalPath.test_warmup_does_not_use_stored_path_when_storage_key_set
+  - ModuleNotFoundError: No module named 'run_v2_fixture_ab_acceptance'
+  - backend/tests/unit/test_v2_ab_harness_warmup.py", line 124, in test_warmup_does_not_use_stored_path_when_storage_key_set <- backend/tests/unit/test_v2_ab_harness_warmup.py", line 27, in _import_harness
+- ERROR backend.tests.unit.test_v2_ab_harness_warmup.WarmPdfParserResolvesViaRequireLocalPath.test_warmup_propagates_resolver_error
+  - ModuleNotFoundError: No module named 'run_v2_fixture_ab_acceptance'
+  - backend/tests/unit/test_v2_ab_harness_warmup.py", line 91, in test_warmup_propagates_resolver_error <- backend/tests/unit/test_v2_ab_harness_warmup.py", line 27, in _import_harness
+- ERROR backend.tests.unit.test_v2_ab_harness_warmup.WarmPdfParserResolvesViaRequireLocalPath.test_warmup_uses_require_local_path_not_stored_path
+  - ModuleNotFoundError: No module named 'run_v2_fixture_ab_acceptance'
+  - backend/tests/unit/test_v2_ab_harness_warmup.py", line 49, in test_warmup_uses_require_local_path_not_stored_path <- backend/tests/unit/test_v2_ab_harness_warmup.py", line 27, in _import_harness
+- ERROR backend.tests.unit.test_workflow_skill_runtime.TestPublishWorkflowVersion.test_publish_version_validates_and_freezes_workflow
+  - ValueError: workflow_format_unsupported
+  - backend/tests/unit/test_workflow_skill_runtime.py", line 659, in test_publish_version_validates_and_freezes_workflow <- backend/app/services/skill_service.py", line 3269, in publish_version
+- FAIL backend.tests.unit.test_authoring_check_scope.AuthoringCheckScopeTests.test_marker_is_exact_and_old_contract_remains_strict
+  - AssertionError: ValueError not raised
+  - backend/tests/unit/test_authoring_check_scope.py", line 89, in test_marker_is_exact_and_old_contract_remains_strict
+- FAIL backend.tests.unit.test_deep_agent_runtime.TestMedicalStrictNoRegression.test_create_version_deep_agent_on_medical_strict_rejected
+  - AssertionError: ValueError not raised
+  - backend/tests/unit/test_deep_agent_runtime.py", line 186, in test_create_version_deep_agent_on_medical_strict_rejected
+- FAIL backend.tests.unit.test_dual_skill_model.TestDualSkillSchema.test_review_runs_engine_profile_default
+  - AssertionError: 'general_flexible' != 'medical_strict'
+  - backend/tests/unit/test_dual_skill_model.py", line 237, in test_review_runs_engine_profile_default
+- FAIL backend.tests.unit.test_external_admin_exposure_prC.AdminExposureApiServiceTests.test_create_rejects_custom_external_skill_id_when_already_taken
+  - AssertionError: 'EXPOSURE_NOT_READY' != 'EXTERNAL_SKILL_ID_COLLISION'
+  - backend/tests/unit/test_external_admin_exposure_prC.py", line 592, in test_create_rejects_custom_external_skill_id_when_already_taken
+- FAIL backend.tests.unit.test_external_profile_publish_prI.ExternalProfileDriftReportTests.test_drift_report_detects_contract_and_profile_id_drift
+  - AssertionError: 'profile_not_matched' != 'drift'
+  - backend/tests/unit/test_external_profile_publish_prI.py", line 129, in test_drift_report_detects_contract_and_profile_id_drift
+- FAIL backend.tests.unit.test_external_profile_publish_prI.ExternalProfileDriftReportTests.test_drift_report_marks_in_sync_profile_rows
+  - AssertionError: {'profile_not_matched': 1} != {'in_sync': 1}
+  - backend/tests/unit/test_external_profile_publish_prI.py", line 99, in test_drift_report_marks_in_sync_profile_rows
+- FAIL backend.tests.unit.test_external_profile_publish_prI.ExternalProfileDriftReportTests.test_drift_report_treats_legacy_sources_as_unknown_without_crashing
+  - AssertionError: 'profile_not_matched' != 'legacy_or_unknown'
+  - backend/tests/unit/test_external_profile_publish_prI.py", line 142, in test_drift_report_treats_legacy_sources_as_unknown_without_crashing
+- FAIL backend.tests.unit.test_external_profile_publish_prI.ExternalProfileDriftReportTests.test_drift_report_treats_null_optional_fields_as_missing
+  - AssertionError: {'profile_not_matched': 1} != {'in_sync': 1}
+  - backend/tests/unit/test_external_profile_publish_prI.py", line 113, in test_drift_report_treats_null_optional_fields_as_missing
+- FAIL backend.tests.unit.test_external_skill_facade_pr1.ExternalSkillFacadeDefaultHidingTests.test_unified_skill_run_list_hides_facade_runs_by_default
+  - AssertionError: 'COALESCE(rr.external_run_id, gr.external_run_id) IS NULL' not found in "SELECT COUNT(1) AS total FROM skill_runs_view srv JOIN general_runs gr ON gr.run_id=srv.run_id LEFT JOIN skills
+  - backend/tests/unit/test_external_skill_facade_pr1.py", line 166, in test_unified_skill_run_list_hides_facade_runs_by_default
+- FAIL backend.tests.unit.test_external_skill_facade_pr1.ProductionSkillRunsViewConsumerRosterTests.test_exclude_consumers_apply_facade_filter
+  - AssertionError: 0 not greater than or equal to 1
+  - backend/tests/unit/test_external_skill_facade_pr1.py", line 223, in test_exclude_consumers_apply_facade_filter
+- FAIL backend.tests.unit.test_external_skill_facade_pr1.ProductionSkillRunsViewConsumerRosterTests.test_production_skill_runs_view_consumers_are_classified
+  - AssertionError: {'api/v1/chat.py': 1, 'api/v1/skill_test.py': 1, '[273 chars]': 5} != {'api/v1/skill_test.py': 1, 'api/v1/chat.py': 1, '[229 chars]': 5}
+  - backend/tests/unit/test_external_skill_facade_pr1.py", line 200, in test_production_skill_runs_view_consumers_are_classified
+- FAIL backend.tests.unit.test_github_import.TestFrontmatter.test_fm10_pharma_profile_without_review_type_raises
+  - AssertionError: 'review_type' not found in 'frontmatter invalid execution_profile: must be general_flexible'
+  - backend/tests/unit/test_github_import.py", line 202, in test_fm10_pharma_profile_without_review_type_raises
+- FAIL backend.tests.unit.test_github_import.TestFrontmatter.test_fm11_implicit_pharma_category_without_review_type_raises
+  - AssertionError: ValueError not raised
+  - backend/tests/unit/test_github_import.py", line 209, in test_fm11_implicit_pharma_category_without_review_type_raises
+- FAIL backend.tests.unit.test_github_import.TestFrontmatter.test_fm5_medical_strict_requires_review_type
+  - AssertionError: 'review_type' not found in 'frontmatter invalid execution_profile: must be general_flexible'
+  - backend/tests/unit/test_github_import.py", line 160, in test_fm5_medical_strict_requires_review_type
+- FAIL backend.tests.unit.test_launch_contract.TestInferLaunchContract.test_clinical_table_batch_derives_v2_contract
+  - AssertionError: 'review_detail' != 'table_batch_report'
+  - backend/tests/unit/test_launch_contract.py", line 363, in test_clinical_table_batch_derives_v2_contract
+- FAIL backend.tests.unit.test_launch_input_validator.LaunchInputValidatorTests.test_launch_contract_snapshot_can_drive_table_batch_validation
+  - AssertionError: LaunchInputValidationError not raised
+  - backend/tests/unit/test_launch_input_validator.py", line 241, in test_launch_contract_snapshot_can_drive_table_batch_validation
+- FAIL backend.tests.unit.test_launch_input_validator.LaunchInputValidatorTests.test_non_table_batch_skill_does_not_validate_files
+  - AssertionError: 0 != 1
+  - backend/tests/unit/test_launch_input_validator.py", line 49, in test_non_table_batch_skill_does_not_validate_files
+- FAIL backend.tests.unit.test_launch_input_validator.LaunchInputValidatorTests.test_table_batch_accepts_case_xlsx_file
+  - AssertionError: False is not true
+  - backend/tests/unit/test_launch_input_validator.py", line 232, in test_table_batch_accepts_case_xlsx_file
+- FAIL backend.tests.unit.test_launch_input_validator.LaunchInputValidatorTests.test_table_batch_rejects_multiple_files
+  - AssertionError: LaunchInputValidationError not raised
+  - backend/tests/unit/test_launch_input_validator.py", line 206, in test_table_batch_rejects_multiple_files
+- FAIL backend.tests.unit.test_launch_input_validator.LaunchInputValidatorTests.test_table_batch_rejects_pdf_file
+  - AssertionError: LaunchInputValidationError not raised
+  - backend/tests/unit/test_launch_input_validator.py", line 183, in test_table_batch_rejects_pdf_file
+- FAIL backend.tests.unit.test_pharmacist_review_packet.PacketTests.test_cli_fixture_never_connects_database_and_prints_only_counts_paths
+  - AssertionError: 1 != 0
+  - backend/tests/unit/test_pharmacist_review_packet.py", line 367, in test_cli_fixture_never_connects_database_and_prints_only_counts_paths
+- FAIL backend.tests.unit.test_phase1_skill_backfill.TestPhase1SkillBackfill.test_infer_skill_patch_defaults_medical_to_package_evaluate
+  - AssertionError: 'utility' != 'evaluate'
+  - backend/tests/unit/test_phase1_skill_backfill.py", line 26, in test_infer_skill_patch_defaults_medical_to_package_evaluate
+- FAIL backend.tests.unit.test_phase1_skill_backfill.TestPhase1SkillBackfill.test_infer_version_patch_sets_clinical_defaults
+  - AssertionError: 'prompt' != 'clinical_case'
+  - backend/tests/unit/test_phase1_skill_backfill.py", line 54, in test_infer_version_patch_sets_clinical_defaults
+- FAIL backend.tests.unit.test_phase2_external_api_readiness.ExternalApiReadinessProfileTests.test_clinical_profile_readiness_accepts_active_tenant_exposure
+  - AssertionError: False is not true
+  - backend/tests/unit/test_phase2_external_api_readiness.py", line 192, in test_clinical_profile_readiness_accepts_active_tenant_exposure
+- FAIL backend.tests.unit.test_phase2_external_api_readiness.ExternalApiReadinessProfileTests.test_clinical_profile_readiness_blocks_inactive_tenant_exposure
+  - AssertionError: 'tenant exposure inactive' not found in ['global exposure absent']
+  - backend/tests/unit/test_phase2_external_api_readiness.py", line 250, in test_clinical_profile_readiness_blocks_inactive_tenant_exposure
+- FAIL backend.tests.unit.test_ppi_rule_dimensions.PpiRuleDimensionGovernanceTests.test_runtime_yaml_rules_use_known_dimensions_and_rule_groups
+  - AssertionError: Items in the first set but not the second:
+  - backend/tests/unit/test_ppi_rule_dimensions.py", line 64, in test_runtime_yaml_rules_use_known_dimensions_and_rule_groups
+- FAIL backend.tests.unit.test_retire_legacy_routes.TestRetiredLegacyRoutes.test_main_does_not_register_retired_routes
+  - AssertionError: '/api/v1/sandbox/runs' not found in {'/api/v1/users/{user_id}/clinical-reviewer', '/api/v1/admin/llm/providers/{provider_id}/test', '/api/v1/skill-editor/models', '/api/v1/departments'
+  - backend/tests/unit/test_retire_legacy_routes.py", line 17, in test_main_does_not_register_retired_routes
+- FAIL backend.tests.unit.test_skill_package_read_path.TestSkillPackageReadPath.test_get_skill_detail_includes_package_summary_from_best_version
+  - AssertionError: 'chat' != 'case_workspace'
+  - backend/tests/unit/test_skill_package_read_path.py", line 123, in test_get_skill_detail_includes_package_summary_from_best_version
+- FAIL backend.tests.unit.test_skill_package_read_path.TestSkillPackageReadPath.test_list_skills_includes_package_summary_from_best_version
+  - AssertionError: 'chat' != 'case_workspace'
+  - backend/tests/unit/test_skill_package_read_path.py", line 70, in test_list_skills_includes_package_summary_from_best_version
+- FAIL backend.tests.unit.test_skill_run_service.TestRunConfigV2.test_run_config_v2_returns_normalized_case_config
+  - AssertionError: 'unsupported_execution_profile' != 'medical_strict'
+  - backend/tests/unit/test_skill_run_service.py", line 187, in test_run_config_v2_returns_normalized_case_config
+- FAIL backend.tests.unit.test_storage_cleanup_service.TestStorageCleanupService.test_apply_legacy_storage_cleanup_deletes_in_required_order
+  - AssertionError: 'DELETE FROM kb_chunks' not found in 'SAVEPOINT cleanup_file_0'
+  - backend/tests/unit/test_storage_cleanup_service.py", line 98, in test_apply_legacy_storage_cleanup_deletes_in_required_order
+- FAIL backend.tests.unit.test_storage_cleanup_service.TestStorageCleanupService.test_plan_legacy_storage_cleanup_summarizes_targets
+  - AssertionError: 0 != 2
+  - backend/tests/unit/test_storage_cleanup_service.py", line 50, in test_plan_legacy_storage_cleanup_summarizes_targets
+- FAIL backend.tests.unit.test_workflow_v2_publish_proof.TestPublishBypassRoutes.test_the_alert_promotion_route_calls_the_gate
+  - AssertionError: 'assert_workflow_v2_publish_route' not found in 'from __future__ import annotations\n\nimport uuid\nfrom typing import Optional\n\nfrom app.core.database import dumps_json, execute, fe
+  - backend/tests/unit/test_workflow_v2_publish_proof.py", line 844, in test_the_alert_promotion_route_calls_the_gate

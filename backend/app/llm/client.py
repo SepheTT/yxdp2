@@ -240,15 +240,15 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
     # than the global default. Treat these as explicit per-task budgets rather
     # than caps, otherwise a default like 2000 silently truncates long JSON maps.
     explicit_budgets = {
+        "check_runner_scope_v1": 8000,
+        "check_runner_items_v1": 8000,
+        "check_runner_cells_v1": 8000,
         "patient_record_qa_expand_v1": 2000,
         "patient_record_qa_select_v1": 4000,
         "patient_record_qa_extract_v1": 4000,
         "patient_record_qa_compose_v1": 6000,
         "patient_record_qa_followup_v1": 2000,
         "patient_record_qa_verify_v1": 4000,
-        "chart_qc_0603_map_builder": 4000,
-        "chart_qc_0603_fact_extractor": 3000,
-        "chart_qc_0603_review": 5000,
         "document_visual_structure_extract_v1": 12000,
         "document_visual_table_extract_v1": 12000,
         "general_capability_authoring_v1": 8000,
@@ -482,7 +482,7 @@ class LLMClient:
                 task_name, validation_error[:100],
                 list(raw.keys()) if isinstance(raw, dict) else type(raw).__name__,
             )
-            fallback = self._schema_validation_fallback_response(task_name, context) or self._mock_response(task_name, context)
+            fallback = self._mock_response(task_name, context)
             try:
                 parsed = output_model.model_validate(fallback).model_dump()
             except (ValidationError, TypeError, ValueError):
@@ -742,6 +742,8 @@ class LLMClient:
         response_json_schema = output_model.model_json_schema()
         structured_tool_name: str | None = None
         if task_name == "general_capability_authoring_v1":
+            from app.schemas.authoring_assist import OutputDefinitionDraft, RequirementReviewOutput, TrialDiagnosisOutput
+            from app.schemas.authoring_form import FormDescribeOutput
             from app.schemas.general_authoring import GeneralAuthoringModelDraft, TableChecksOrganizeOutput
 
             if output_model is GeneralAuthoringModelDraft:
@@ -754,6 +756,28 @@ class LLMClient:
                 definitions = response_json_schema.get("$defs") if isinstance(response_json_schema.get("$defs"), dict) else {}
                 response_json_schema = _expand_local_json_schema_refs(response_json_schema, definitions=definitions)
                 response_json_schema.pop("$defs", None)
+            elif output_model is FormDescribeOutput:
+                # Form "describe first": verbatim spans per section under its own
+                # tool name, so the model is not told to submit a whole draft.
+                definitions = response_json_schema.get("$defs") if isinstance(response_json_schema.get("$defs"), dict) else {}
+                response_json_schema = _expand_local_json_schema_refs(response_json_schema, definitions=definitions)
+                response_json_schema.pop("$defs", None)
+                structured_tool_name = "submit_form_sections_v1"
+            elif output_model in (RequirementReviewOutput, OutputDefinitionDraft, TrialDiagnosisOutput):
+                # The creation assistant's review, result-shape proposal and trial diagnosis: each its
+                # own small schema, tool and short task prompt.
+                definitions = response_json_schema.get("$defs") if isinstance(response_json_schema.get("$defs"), dict) else {}
+                response_json_schema = _expand_local_json_schema_refs(response_json_schema, definitions=definitions)
+                response_json_schema.pop("$defs", None)
+                if output_model is RequirementReviewOutput:
+                    structured_tool_name = "submit_requirement_review_v1"
+                    task_prompt = load_prompt("tasks", "authoring_requirement_review_v1")
+                elif output_model is OutputDefinitionDraft:
+                    structured_tool_name = "submit_output_definition_v1"
+                    task_prompt = load_prompt("tasks", "authoring_output_definition_v1")
+                else:
+                    structured_tool_name = "submit_trial_diagnosis_v1"
+                    task_prompt = load_prompt("tasks", "authoring_trial_diagnosis_v1")
             else:
                 raise ProviderNotConfigured("unsupported_authoring_output_model")
         prompt_bundle = {
@@ -1352,40 +1376,6 @@ class LLMClient:
                 "unsupported_segments": [],
             }
 
-        if task_name == "chart_qc_0603_review":
-            results = []
-            for rule in context.get("rules") or []:
-                code = str((rule or {}).get("code") or (rule or {}).get("rule_code") or "")
-                if not code:
-                    continue
-                results.append(
-                    {
-                        "code": code,
-                        "status": "review_needed",
-                        "summary": "mock mode 未执行病历质控判断，需要人工复核。",
-                        "reasoning": "LLM_MOCK_MODE=true，0603 runner 保守返回 review_needed。",
-                        "problem_items": [],
-                        "evidence_refs": [],
-                        "confidence": 0.0,
-                    }
-                )
-            return {"results": results}
-
-        if task_name == "chart_qc_0603_map_builder":
-            return {
-                "documents": [],
-                "warnings": [{"code": "mock_mode", "message": "mock mode 未生成 LLM-first 病历地图"}],
-            }
-
-        if task_name == "chart_qc_0603_fact_extractor":
-            return {
-                "possible_case_features": {},
-                "case_features": {},
-                "extracted_facts": [],
-                "qc_ready_facts": [],
-                "timeline": [],
-                "warnings": [{"code": "mock_mode", "message": "mock mode 未生成 0603 后置事实层"}],
-            }
 
         if task_name == "generate_artifact_from_blueprint":
             blueprint = context.get("artifact_blueprint") or {}
@@ -1657,27 +1647,6 @@ class LLMClient:
             }
 
         return {}
-
-    def _schema_validation_fallback_response(self, task_name: str, context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        if task_name != "chart_qc_0603_review":
-            return None
-        results = []
-        for rule in context.get("rules") or []:
-            code = str((rule or {}).get("code") or (rule or {}).get("rule_code") or "")
-            if not code:
-                continue
-            results.append(
-                {
-                    "code": code,
-                    "status": "review_needed",
-                    "summary": "模型返回格式不完整，系统未采信本批自动判断，需要人工复核。",
-                    "reasoning": "真实模型调用已返回，但结构化校验失败；为避免伪造符合或不符合结论，本批规则保守标记为需复核。",
-                    "problem_items": [],
-                    "evidence_refs": [],
-                    "confidence": 0.0,
-                }
-            )
-        return {"results": results}
 
 
 @lru_cache(maxsize=1)
