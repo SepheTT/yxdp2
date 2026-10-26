@@ -1457,6 +1457,7 @@ export type ContentDeploymentItem = {
 
 export type ContentDeploymentDecisions = {
   confirmed_removals: string[];
+  retained_removals?: string[];
   replacements: Record<string, string>;
 };
 
@@ -1464,6 +1465,7 @@ export type ContentDeploymentRemoval = {
   asset_key: string;
   asset_type: string;
   label: string;
+  retain_by_default?: boolean;
   blockers: { code: string; detail: string; consumer_keys?: string[]; consumer_skill_ids?: string[] }[];
 };
 
@@ -4837,10 +4839,11 @@ export async function getContentDeployment(deploymentId: string): Promise<Conten
 export async function preflightContentDeployment(
   deploymentId: string,
   backupReceipt?: Record<string, unknown> | null,
+  decisions?: ContentDeploymentDecisions,
 ): Promise<ContentDeployment> {
   return requestJson<ContentDeployment>(`/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/preflight`, {
     method: "POST",
-    body: JSON.stringify({ backup_receipt: backupReceipt ?? null }),
+    body: JSON.stringify({ backup_receipt: backupReceipt ?? null, ...decisions }),
   });
 }
 

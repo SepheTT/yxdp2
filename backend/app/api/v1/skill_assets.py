@@ -68,13 +68,14 @@ class ContentReceiptImportRequest(BaseModel):
     receipt: dict[str, Any]
 
 
-class ContentDeploymentPreflightRequest(BaseModel):
-    backup_receipt: Optional[dict[str, Any]] = None
-
-
 class ContentDeploymentDecisionsRequest(BaseModel):
     confirmed_removals: Optional[list[str]] = None
+    retained_removals: Optional[list[str]] = None
     replacements: Optional[dict[str, str]] = None
+
+
+class ContentDeploymentPreflightRequest(ContentDeploymentDecisionsRequest):
+    backup_receipt: Optional[dict[str, Any]] = None
 
 
 class ContentDeploymentInstallRequest(ContentDeploymentDecisionsRequest):
@@ -281,7 +282,9 @@ def preflight_content_deployment_endpoint(
     del current_user
     try:
         return preflight_content_deployment(
-            conn, deployment_id, backup_receipt=payload.backup_receipt
+            conn, deployment_id, backup_receipt=payload.backup_receipt,
+            confirmed_removals=payload.confirmed_removals, retained_removals=payload.retained_removals,
+            replacements=payload.replacements,
         )
     except ContentReleaseError as exc:
         _raise_content_error(exc)
@@ -298,7 +301,8 @@ def install_content_deployment_endpoint(
     try:
         return install_content_deployment(
             conn, deployment_id, maintenance_confirmed=payload.maintenance_confirmed,
-            confirmed_removals=payload.confirmed_removals, replacements=payload.replacements
+            confirmed_removals=payload.confirmed_removals, retained_removals=payload.retained_removals,
+            replacements=payload.replacements
         )
     except ContentReleaseError as exc:
         _raise_content_error(exc)
@@ -361,6 +365,7 @@ def activate_content_deployment_endpoint(
         return activate_content_deployment(
             conn, deployment_id,
             confirmed_removals=payload.confirmed_removals if payload else None,
+            retained_removals=payload.retained_removals if payload else None,
             replacements=payload.replacements if payload else None,
             activated_by=current_user.user_id,
         )

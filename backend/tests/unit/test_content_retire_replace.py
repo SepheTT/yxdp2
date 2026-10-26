@@ -143,7 +143,7 @@ class TargetDecisionTests(unittest.TestCase):
 
     def test_no_removal_no_replacement_unchanged(self):
         self.removals = []
-        self.assertEqual(self.check()[0], dict(confirmed_removals=[], replacements={}))
+        self.assertEqual(self.check()[0], dict(confirmed_removals=[], retained_removals=[], replacements={}))
 
 
 class RemovalSafetyTests(unittest.TestCase):
@@ -159,11 +159,11 @@ class RemovalSafetyTests(unittest.TestCase):
             self.assertEqual(bool(blockers), external)
             if external: self.assertEqual(blockers[0]['consumer_keys'], ['external（external）'])
 
-    def test_reused_knowledge_and_required_skill_are_protected(self):
+    def test_reused_knowledge_detaches_but_required_skill_is_protected(self):
         rows = [managed('kb:doc', 'knowledge', reused=True), managed()]
-        with patch.object(service, 'fetch_all', return_value=rows), patch.object(service, 'fetch_one', return_value={'skill_code':'system_fixture'}), patch('app.services.seed_skill_policy.seed_policy', return_value=SeedPolicy(runtime_references=('fixture',))):
+        with patch.object(service, 'fetch_all', side_effect=lambda conn, sql, params=(): rows if 'content_managed_assets' in sql else []), patch.object(service, 'fetch_one', return_value={'skill_code':'system_fixture'}), patch('app.services.seed_skill_policy.seed_policy', return_value=SeedPolicy(runtime_references=('fixture',))):
             _, blockers = service._removal_blockers(None, target_environment_key='target', desired_items=[])
-        self.assertEqual({b['code'] for b in blockers}, {'reused_asset_removal_blocked', 'required_skill_removal_blocked'})
+        self.assertEqual({b['code'] for b in blockers}, {'required_skill_removal_blocked'})
 
     def test_candidates_exclude_package_archived_and_required_and_classify_by_runtime(self):
         rows = [dict(skill_id='old', skill_code='old', skill_name='Old', status='published', runtime_mode='workflow'),
@@ -204,7 +204,7 @@ class InstallAndPreflightTests(unittest.TestCase):
                         confirmed_removals=['skill:old'], replacements={'skill:new':'old'})
             self.assertEqual(result['status'], 'validation_required')
             persisted = json.loads(next(call.args[1][3] for call in conn.execute.call_args_list if "SET status='installing'" in call.args[0]))
-            self.assertEqual(persisted['target_decisions'], dict(confirmed_removals=['skill:old'], replacements={'skill:new':'old'}))
+            self.assertEqual(persisted['target_decisions'], dict(confirmed_removals=['skill:old'], retained_removals=[], replacements={'skill:new':'old'}))
 
     def preflight(self, directory, *, current=None, base=None, removed=None, blocked=None):
         row = dict(import_id='dep', target_environment_key='target', status='uploaded', result_json='{}',
@@ -280,7 +280,7 @@ class RequestWiringTests(unittest.TestCase):
     def test_install_and_activate_forward_admin_decisions(self):
         from app.api.v1 import skill_assets as api
         conn = MagicMock()
-        values = dict(confirmed_removals=['skill:old'], replacements={'skill:new':'old'})
+        values = dict(confirmed_removals=['skill:old'], retained_removals=['kb:old'], replacements={'skill:new':'old'})
         with patch.object(api, 'install_content_deployment', return_value={}) as install:
             api.install_content_deployment_endpoint('dep', api.ContentDeploymentInstallRequest(maintenance_confirmed=True, **values),
                                                     conn=conn, current_user={})
@@ -294,7 +294,7 @@ class RequestWiringTests(unittest.TestCase):
         from app.api.v1 import skill_assets as api
         with patch.object(api, 'activate_content_deployment', return_value={}) as activate:
             api.activate_content_deployment_endpoint('dep', None, conn=None, current_user=SimpleNamespace(user_id='activating-admin'))
-        activate.assert_called_once_with(None, 'dep', confirmed_removals=None, replacements=None, activated_by='activating-admin')
+        activate.assert_called_once_with(None, 'dep', confirmed_removals=None, retained_removals=None, replacements=None, activated_by='activating-admin')
 
     def test_confirmation_error_http_payload_keeps_latest_removals(self):
         from app.api.v1 import skill_assets as api
