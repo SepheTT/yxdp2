@@ -80,6 +80,73 @@ class CatalogPg(unittest.TestCase):
         # ContextVar must have reset; ordinary search is still empty after reading.
         self.assertIsNone(cards.purpose_pins(self.conn,'run','actor'))
 
+    def test_deleted_file_is_excluded_from_every_live_channel_despite_stale_flags(self):
+        from app.services.library_access_service import resolve_readable_doc_ids_for_skill
+        self.freeze()
+        self.conn.execute("INSERT INTO skill_kb_bindings VALUES ('s','d',true,'reference')")
+        self.conn.execute("UPDATE general_runs SET options_json=%s", (json.dumps(dict(kb_scope=dict(doc_ids=['d']))),))
+        self.conn.execute("UPDATE files SET lifecycle_status='deleted'")
+        # An unknown identity on a deleted file must not make the live catalogue incomplete.
+        self.conn.execute("UPDATE kb_documents SET identity_card_state='pending'")
+        self.assertTrue(self.conn.execute('SELECT is_searchable FROM kb_documents').fetchone()['is_searchable'])
+        self.assertEqual(cards.inventory(self.conn, 'actor'), [])
+        self.assertTrue(cards.catalog_complete(self.conn, 'actor'))
+        self.assertEqual(resolve_readable_doc_ids_for_skill(self.conn, user_id='actor', skill_id='s'), [])
+        for kind in ('user_chat', 'skill_run'):
+            scope = resolve_retrieval_scope(self.conn, AuthorizationContext(kind=kind,
+                actor_user_id='actor', persisted_run_id='run' if kind=='skill_run' else None),
+                RequestedScope(requested_doc_ids=('d',), all_readable=True))
+            self.assertEqual(scope.canonical_scopes, ())
+            self.assertEqual(scope.denied_requested_ids, ('d',))
+        # Source QA keeps a persisted source-run pin; it must not bypass deletion.
+        self.conn.execute('''CREATE TABLE chat_sessions(session_id text,user_id text,document_context_json text);
+            CREATE TABLE document_parse_runs(distillation_run_id text,source_document_id text);
+            CREATE TABLE distilled_document_versions(version_id text,run_id text);
+            INSERT INTO chat_sessions VALUES ('chat','actor','{"source_run_id":"source"}');
+            INSERT INTO document_parse_runs VALUES ('source','d');''')
+        scope = resolve_retrieval_scope(self.conn, AuthorizationContext(kind='user_chat',
+            actor_user_id='actor', session_id='chat'), RequestedScope(document_source_run_ids=('source',)))
+        self.assertEqual(scope.document_source_scopes, ())
+        self.assertEqual(scope.denied_source_run_ids, ('source',))
+        self.assertFalse(self.read()['results'])
+
+    def test_qualified_products_use_same_record_and_generic_tool_selection(self):
+        from app.services.tool_runtime import reference_data_tools as tools
+        from app.services.patient_record_medication_projection import parse_cell
+        for stem, qualifier in [('注射用紫杉醇','白蛋白结合型'), ('注射用某药','冻干型'),
+                ('某药注射液','脂质体'), ('某药片','II'), ('复方氨基酸注射液','9AA')]:
+            with self.subTest(qualifier=qualifier):
+                name = stem + '（' + qualifier + '）'
+                card = json.loads(json.dumps(self.doc['card']))
+                card['product'].update(generic_name=name, dosage_form=cards.name_form(name)[1])
+                self.conn.execute('UPDATE kb_documents SET identity_card_json=%s::jsonb WHERE doc_id=\'d\'', (json.dumps(card),))
+                other = json.loads(json.dumps(card))
+                other['product']['generic_name'] = stem + '(I)'
+                # Clone the fixture metadata; no original read is authorized for this competing card.
+                self.conn.execute("DELETE FROM kb_documents WHERE doc_id='other'")
+                self.conn.execute('''INSERT INTO kb_documents SELECT 'other',doc_title,doc_type,source_file_id,is_searchable,
+                    kb_tier,owner_user_id,department_id,visibility_scope,active_parse_run_id,active_retrieval_projection_id,
+                    active_projection_hash,retrieval_tier,lifecycle_identity,lifecycle_hash,version_label,
+                    source_version_state,identity_card_state,identity_card_revision,%s::jsonb,NULL,default_retrieval_excluded
+                    FROM kb_documents WHERE doc_id='d' ''', (json.dumps(other),))
+                self.conn.execute('UPDATE general_runs SET options_json=%s',
+                    (json.dumps(dict(kb_scope=dict(doc_ids=[]))),))
+                self.row = dict(parse_cell(name + ' 5 mg'), entry_id='a', classification='drug')
+                self.freeze()
+                result = self.read()
+                self.assertEqual(result['reason_codes'], [])
+                self.assertEqual(result['matched_doc_ids'], ['d'])
+                with patch.object(tools, 'label_package', return_value=(None, ['label_package_unavailable'])):
+                    built, _, _ = self.generic_tool()
+                    exact = built.dispatch('read_drug_label', dict(name=name, sections=['用法用量'])).payload
+                    self.assertTrue(exact['results'])
+                    ambiguous = built.dispatch('read_drug_label', dict(name=stem, sections=['用法用量'])).payload
+                    self.assertFalse(ambiguous['results'])
+                    self.assertIn('needs_product_confirmation', ambiguous['reason_codes'])
+                # Restore the declared record entry between iterations.
+                self.conn.execute('UPDATE general_runs SET skill_version_snapshot_json=%s',
+                    (json.dumps(dict(_material_plan_snapshot=dict(plan=self.plan))),))
+
     def test_record_strength_normalization_freezes_and_reads_original_card(self):
         self.doc['card']['product']['specifications'] = ['10毫克']
         self.conn.execute('UPDATE kb_documents SET identity_card_json=%s::jsonb',
