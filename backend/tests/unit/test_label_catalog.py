@@ -55,6 +55,18 @@ class Selection(unittest.TestCase):
     def choice(self,row,docs,**kwargs):
         return cards.select(row,[d[0] for d in docs],**kwargs)
 
+    def test_shared_strength_rules_select_without_changing_printed_identity(self):
+        from tests.unit.test_label_specification import EQUIVALENT, DIFFERENT
+        for expected, cases in ((True, EQUIVALENT), (False, DIFFERENT)):
+            for request, stored in cases:
+                with self.subTest(request=request, stored=stored):
+                    specs = stored if isinstance(stored, list) else [stored]
+                    doc = document(specs=specs)
+                    before = deepcopy(doc)
+                    result = self.choice(dict(name='某药口服溶液', specifications=request), [doc])
+                    self.assertEqual(result['selected'] is not None, expected)
+                    self.assertEqual(doc, before)
+
     def test_procurement_modifier_keeps_salt_combination_and_exact_form(self):
         a=document(name='注射用头孢噻肟钠'); b=document('b',name='头孢噻肟片')
         r=self.choice(dict(name='注射用头孢噻肟钠（国采）',manufacturer='甲厂',specification='5mg'),[a,b])

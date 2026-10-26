@@ -7,6 +7,7 @@ import re
 
 from app.core.database import fetch_all, fetch_one
 from app.services.document_identity_extractor import digest, snapshot
+from app.services.label_specification import specifications_match
 from app.services.patient_record_medication_vocabulary import strip_name_notes, normalize_width
 
 _PURPOSE = ContextVar('host_confirmed_label_read', default=None)
@@ -144,8 +145,7 @@ def select(row, documents, preferences=None, hospital_id=None):
             if not route_matches_form(form, request['route']):
                 continue
         specs = request['specifications']
-        specs = specs if isinstance(specs, list) else [specs] if specs else []
-        if specs and not set(map(norm, specs)) <= set(map(norm, p.get('specifications') or [])):
+        if not specifications_match(specs, p.get('specifications') or []):
             continue
         exact.append(d)
     if not exact:

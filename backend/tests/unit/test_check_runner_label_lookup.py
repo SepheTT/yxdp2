@@ -69,6 +69,20 @@ class LookupTests(unittest.TestCase):
                 package = self.package(record(spec=stored))
                 self.assertEqual(self.find(package, name='甲药片', specification=requested)['selection']['level'], 'name_spec')
 
+    def test_shared_strength_rules_and_literal_package_storage(self):
+        from tests.unit.test_label_specification import EQUIVALENT, DIFFERENT
+        for expected, cases in (('name_spec', EQUIVALENT), ('name', DIFFERENT)):
+            for requested, stored in cases:
+                with self.subTest(requested=requested, stored=stored):
+                    specs = stored if isinstance(stored, list) else [stored]
+                    value = record(approval=None)
+                    value['规格列表'] = [{'序号': i, '规格': spec} for i, spec in enumerate(specs)]
+                    package = self.package(value)
+                    answer = self.find(package, name='甲药片', specification=requested)
+                    self.assertEqual(answer['selection']['level'], expected)
+                    self.assertEqual([r[0] for r in package.conn.execute(
+                        'SELECT specification FROM specs ORDER BY ordinal')], specs)
+
     def test_name_level_when_spec_missing_or_different(self):
         package = self.package(record(approval=None))
         for spec in (None, '20mg'):

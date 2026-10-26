@@ -80,6 +80,19 @@ class CatalogPg(unittest.TestCase):
         # ContextVar must have reset; ordinary search is still empty after reading.
         self.assertIsNone(cards.purpose_pins(self.conn,'run','actor'))
 
+    def test_record_strength_normalization_freezes_and_reads_original_card(self):
+        self.doc['card']['product']['specifications'] = ['10毫克']
+        self.conn.execute('UPDATE kb_documents SET identity_card_json=%s::jsonb',
+            (json.dumps(self.doc['card']),))
+        self.row['specification'] = '10mg'
+        self.freeze()
+        result = self.read()
+        self.assertEqual(result['matched_doc_ids'], ['d'])
+        self.assertEqual(result['reason_codes'], [])
+        self.assertEqual(result['results'][0]['content'], '【用法用量】每日核对。\n')
+        stored = self.conn.execute('SELECT identity_card_json FROM kb_documents').fetchone()
+        self.assertEqual(stored['identity_card_json']['product']['specifications'], ['10毫克'])
+
     def test_projected_identity_without_order_strength_freezes_and_reads(self):
         self.row.pop('manufacturer'); self.row.pop('specification')
         self.row['name_raw'] = '未结构化原始跨度'
@@ -186,6 +199,19 @@ class CatalogPg(unittest.TestCase):
                     context={'user_id':'actor'}, conn=self.conn, delivery=None), 'check_items_reference_access_or_content_changed')
             self.assertIsNone(cards.purpose_pins(self.conn, 'run', 'actor'))
             self.assertFalse(dispatch.reference_tool_gaps)
+
+    def test_generic_tool_strength_conversion_selects_persisted_original(self):
+        from app.services.tool_runtime import reference_data_tools as tools
+        self.doc['card']['product']['specifications'] = ['0.25g（按C16H17N3O4S计）']
+        self.conn.execute('UPDATE kb_documents SET identity_card_json=%s::jsonb',
+            (json.dumps(self.doc['card']),))
+        with patch.object(tools, 'label_package', return_value=(None, ['label_package_unavailable'])):
+            built, dispatch, _ = self.generic_tool()
+            payload = built.dispatch('read_drug_label', dict(name=self.row['name'], spec='250mg',
+                sections=['用法用量'])).payload
+            [hit] = payload['results']
+            self.assertEqual((hit['source'], hit['content']), ('本院说明书', '【用法用量】每日核对。\n'))
+            self.assertEqual(dispatch.knowledge_receipt_registry.get(hit['source_ref']).document_id, 'd')
 
     def test_generic_tool_unreadable_or_unconfirmed_catalogue_is_unavailable(self):
         from app.services.tool_runtime import reference_data_tools as tools

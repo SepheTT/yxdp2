@@ -234,6 +234,18 @@ class ConfirmedLabelToolTests(unittest.TestCase):
     def read(self, reader, args):
         return tools.label_sections(args, reader.registry, conn=reader.conn, run_id='run', actor='actor')
 
+    def test_generic_tool_selects_normalized_compound_strength(self):
+        from tests.unit.test_label_catalog import document
+        args = dict(name='某药口服溶液', spec='25mg', sections=['用法用量'])
+        docs = [document(specs=['5ml：25mg'], text='【用法用量】匹配原文。'),
+                document('other', specs=['5ml：50mg'])]
+        with self.hospital(docs, args) as reader, patch.object(
+                tools, 'label_package', side_effect=AssertionError('hospital section needs no package')):
+            out = self.read(reader, args)
+            [hit] = out['results']
+            self.assertEqual((hit['content'], hit['provider']), ('【用法用量】匹配原文。', 'hospital'))
+            self.assertEqual(reader.registry.get(hit['source_ref']).document_id, 'd')
+
     def test_confirmed_original_receipt_and_source_without_package(self):
         from tests.unit.test_label_catalog import document
         args = dict(name='某药口服溶液', route='口服', spec='5mg', approval_number='国药准字H20250001', sections=['用法用量'])
