@@ -31,7 +31,7 @@ export function BatchRecordLaunch({ resources, disabled = false }: { resources: 
     <div className="flex flex-wrap items-center gap-3"><span className="text-sm">已选 {resources.length} / {BATCH_OBJECT_MAX} 份</span>
       <select aria-label="批量检查能力" value={skillId} onChange={(e) => setSkillId(e.target.value)} className="h-10 rounded-md border border-border bg-background px-3">
         <option value="">选择已发布的检查能力</option>
-        {skills.map((s) => <option key={s.skill_id} value={s.skill_id}>{s.skill_name} · {s.runnable_version_label}</option>)}
+        {skills.map((s) => <option key={s.skill_id} value={s.skill_id}>{s.skill_name} · {s.runnable_version_number ? `第 ${s.runnable_version_number} 版` : "已发布"}</option>)}
       </select><Button disabled={disabled || !skillId || !resources.length || resources.length > BATCH_OBJECT_MAX} onClick={launch}>批量检查</Button></div>
     {disabled ? <p role="status">{PATIENT_RECORD_FACTS_NOT_READY}</p> : null}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

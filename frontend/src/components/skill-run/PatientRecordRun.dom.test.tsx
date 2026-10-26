@@ -18,6 +18,9 @@ for (const [key, value] of Object.entries({
   Event: dom.window.Event,
   CustomEvent: dom.window.CustomEvent,
   File: dom.window.File,
+  sessionStorage: dom.window.sessionStorage,
+  HTMLInputElement: dom.window.HTMLInputElement,
+  HTMLSelectElement: dom.window.HTMLSelectElement,
   ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
   requestAnimationFrame: (callback: FrameRequestCallback) => dom.window.setTimeout(() => callback(0), 0),
   cancelAnimationFrame: (handle: number) => dom.window.clearTimeout(handle),
@@ -82,8 +85,9 @@ require.cache[apiPath] = {
       calls.push({ name: "rule-collections", args });
       return [];
     },
-    listSkills: async (...args: unknown[]) => { calls.push({ name: "skills", args }); return [{ skill_id: "skill_1", skill_name: "用药点评", runnable_version_id: "sv1", runnable_version_label: "v0.3" }]; },
+    listSkills: async (...args: unknown[]) => { calls.push({ name: "skills", args }); return [{ skill_id: "skill_1", skill_name: "用药点评", runnable_version_id: "sv1", runnable_version_label: "package-technical", runnable_version_number: 3 }]; },
     listPatientRecordEncounters: async () => ({ items: [encounter], total: 1 }),
+    listRunnableEncounters: async () => ({items:[encounter],total:1,selectable_count:encounter.default_run_ready ? 1 : 0,returned_count:1}),
     getPatientRecordEncounter: async () => encounter,
     listPatientRecordEncounterVersions: async () => ({ items: versions, total: versions.length }),
     listPatientRecordRuns: async () => ({ items: [
@@ -137,7 +141,7 @@ const base = { skill_id: "skill_1", skill_code: "fixture", skill_category: "gene
 
 async function submit() {
   fireEvent.change(screen.getByLabelText("关注范围"), { target: { value: "关注用药" } });
-  const button = screen.getByRole("button", { name: "创建运行" });
+  const button = screen.getByRole("button", { name: "开始运行" });
   fireEvent.click(button);
   await waitFor(() => assert.equal(calls.filter((c) => c.name === "create-run").length, 1));
   return calls.find((c) => c.name === "create-run")!.args[0] as Record<string, unknown>;
@@ -156,25 +160,16 @@ async function run() {
   const readyProjection = versions[0].processing;
   versions[0].processing = { classification: { status: "pending", has_published: false } };
   render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1", fixedEncounter: {encounter_id:"e1",version_id:"v1"} }));
-  await waitFor(() => assert.ok(screen.getByText("病历分类信息还在整理，完成后再运行")));
-  assert.equal((screen.getByRole("button", { name: "创建运行" }) as HTMLButtonElement).disabled, true);
-  fireEvent.click(screen.getByRole("button", { name: "创建运行" }));
-  assert.equal(calls.filter((c) => c.name === "create-run").length, 0);
-  cleanup(); calls.length = 0;
-  // A selectable unready version stays visible while the parent submit is disabled.
-  render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1" }));
-  await waitFor(() => assert.ok(screen.getByLabelText("选择一次就诊")));
-  fireEvent.change(screen.getByLabelText("选择一次就诊"), {target:{value:"e1"}});
-  await waitFor(() => assert.ok(screen.getByRole("option", {name:/^第 1 版/})));
-  fireEvent.change(screen.getByLabelText("病历版本"), {target:{value:"v1"}});
-  assert.ok(screen.getByText("病历分类信息还在整理，完成后再运行"));
-  assert.equal((screen.getByRole("button", {name:"创建运行"}) as HTMLButtonElement).disabled, true);
-  cleanup(); calls.length = 0;
+  await waitFor(() => assert.match(document.body.textContent || "", /预选病历版本还在整理/));
+  assert.equal((screen.getByRole("button", {name:"开始运行"}) as HTMLButtonElement).disabled, true);
+  fireEvent.click(screen.getByRole("button", {name:"开始运行"}));
+  assert.equal(calls.filter(c=>c.name==='create-run').length,0);
+  cleanup(); calls.length=0;
   versions[0].processing = readyProjection;
   runConfig = base;
   render(React.createElement(RecordRunEntry, { encounterId: "e1", versionId: "v1", disabled: false }));
   fireEvent.click(screen.getByRole("button", { name: "运行能力" }));
-  await waitFor(() => assert.ok(screen.getByRole("option", { name: "用药点评 · v0.3" })));
+  await waitFor(() => assert.ok(screen.getByRole("option", { name: "用药点评 · 第 3 版" })));
   assert.deepEqual(calls.find((c) => c.name === "skills")!.args[0], { active_published: true, encounter_input: true });
   fireEvent.change(screen.getByLabelText("选择病历能力"), { target: { value: "skill_1" } });
   fireEvent.click(screen.getByRole("button", { name: "填写运行输入" }));
@@ -183,10 +178,9 @@ async function run() {
   assert.equal(query.get("skill_version_id"), "sv1");
   cleanup(); calls.length = 0;
   render(React.createElement(SkillRunEntryPage, { params: { skillId: "skill_1" } }));
-  await waitFor(() => assert.equal((screen.getByLabelText("病历版本") as HTMLSelectElement).value, "v1"));
-  assert.ok((screen.getByLabelText("病历版本") as HTMLSelectElement).disabled);
-  assert.equal(!!screen.queryByText("当前能力更适合通过对话入口使用。"), false);
-  assert.equal(!!screen.queryByRole("link", {name:"打开对话入口"}), false);
+  await waitFor(() => assert.match(document.body.textContent || "", /已选 1 份病历/));
+  assert.equal(screen.queryByLabelText("病历版本"), null);
+  assert.equal(screen.queryByRole("link", {name:"打开对话入口"}), null);
   assert.deepEqual(calls.find((c) => c.name === "run-config")!.args, ["skill_1", "sv1"]);
   await addSupplement();
   const primary = await submit();
@@ -195,22 +189,13 @@ async function run() {
   assert.equal(typeof (primary.general_input as Record<string, unknown>).record, "object");
   cleanup(); calls.length = 0; query = new URLSearchParams();
 
-  render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1" }));
-  await waitFor(() => assert.ok(screen.getByLabelText("选择一次就诊")));
-  fireEvent.change(screen.getByLabelText("选择一次就诊"), { target: { value: "e1" } });
-  await waitFor(() => assert.ok(screen.getByRole("option", { name: /^第 1 版 · 2026-10-01( [0-2][0-9]:[0-5][0-9])?$/ })));
-  fireEvent.change(screen.getByLabelText("病历版本"), { target: { value: "v1" } });
-  await addSupplement();
-  const secondary = await submit();
-  assert.deepEqual(secondary, primary);
-  assert.equal(screen.queryByLabelText("附加文件"), null);
-  cleanup(); calls.length = 0;
-
+  assert.ok(pushes.includes('/skill-runs/run_1'), 'single run navigates to its result');
   for (const status of ['updated', 'failed'] as const) {
     refreshStatus = status;
     render(React.createElement(UnifiedSkillRunPage, { skillId: 'skill_1', versionId: 'sv1', fixedEncounter: {encounter_id:'e1',version_id:'v1'} }));
-    await waitFor(() => assert.ok(screen.getByRole('button', {name:'创建运行'})));
-    fireEvent.click(screen.getByRole('button', {name:'创建运行'}));
+    await waitFor(() => assert.equal((screen.getByRole('button', {name:'开始运行'}) as HTMLButtonElement).disabled, false));
+    fireEvent.change(screen.getByLabelText("关注范围"), {target:{value:"关注用药"}});
+    fireEvent.click(screen.getByRole('button', {name:'开始运行'}));
     await waitFor(() => assert.match(document.body.textContent || '', status === 'updated' ? /院内数据有更新/ : /未能刷新院内数据，本次使用/));
     if (status === 'updated') {
       assert.equal(calls.filter(c => c.name === 'create-run').length, 0);
@@ -223,31 +208,7 @@ async function run() {
   }
   refreshStatus = 'not_needed';
 
-  query = new URLSearchParams("skill_version_id=sv1&batch=1");
-  render(React.createElement(SkillRunEntryPage, {params:{skillId:"skill_1"}}));
-  await waitFor(() => assert.ok(screen.getByLabelText("搜索批量病历")));
-  await waitFor(() => assert.deepEqual(calls.find((c) => c.name === "batch-readiness")!.args,["skill_1","sv1",false]));
-  assert.ok(screen.getByLabelText("批量关注范围"));
-  cleanup(); calls.length=0; query = new URLSearchParams();
-
-  for (const status of ['updated', 'failed'] as const) {
-    refreshStatus=status; query=new URLSearchParams('skill_version_id=sv1&batch=1');
-    render(React.createElement(SkillRunEntryPage, {params:{skillId:'skill_1'}}));
-    await waitFor(()=>assert.ok(screen.getByRole('checkbox',{name:/^选择 /})));
-    fireEvent.click(screen.getByRole('checkbox',{name:/^选择 /}));
-    await waitFor(()=>assert.equal((screen.getByRole('button',{name:'开始批量检查'}) as HTMLButtonElement).disabled,false));
-    fireEvent.click(screen.getByRole('button',{name:'开始批量检查'}));
-    await waitFor(()=>assert.match(document.body.textContent||'',status==='updated'?/院内数据有更新/:/未能刷新院内数据，本次使用/));
-    if(status==='updated') assert.equal(calls.filter(c=>c.name==='create-batch').length,0);
-    else {
-      await waitFor(()=>assert.equal(calls.filter(c=>c.name==='create-batch').length,1));
-      await waitFor(()=>assert.ok(pushes.includes('/skill-runs/batch')));
-      assert.match(String(calls.find(c=>c.name==='refresh-toast')!.args[0]),/未能刷新院内数据，本次使用 .*月.*日.*时/);
-    }
-    cleanup(); calls.length=0;
-  }
   refreshStatus='not_needed'; query=new URLSearchParams();
-
   runConfig = { ...base, runtime_mode: "default", input_schema: { fields: [{ key: "focus", label: "关注范围", type: "text" }] } };
   render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1" }));
   await waitFor(() => assert.ok(screen.getByLabelText("关注范围")));

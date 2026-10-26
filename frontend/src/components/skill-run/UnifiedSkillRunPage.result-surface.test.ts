@@ -1,20 +1,11 @@
-/**
- * Run with: npx tsx src/components/skill-run/UnifiedSkillRunPage.result-surface.test.ts
- */
 import assert from "node:assert/strict";
-import { resultSurfaceLabel } from "./UnifiedSkillRunPage";
-
-const cases: Array<[unknown, string]> = [
-  ["chat_session", "对话回复和过程记录"],
-  ["workspace_editor", "可继续编辑的内容"],
-  ["artifact_preview", "可预览或下载的结果文件"],
-  ["table_batch_report", "可预览或下载的结果文件"],
-  ["review_detail", "结构化审查结果"],
-  ["unexpected_surface", "结果摘要和必要的产出文件"],
-];
-
-for (const [input, expected] of cases) {
-  assert.equal(resultSurfaceLabel(input), expected);
-}
-
-console.log("UnifiedSkillRunPage result surface mapper tests passed");
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+const root = resolve(__dirname, "../../..");
+const run = readFileSync(resolve(__dirname, "UnifiedSkillRunPage.tsx"), "utf8");
+assert.match(run, /router.push\(`\/skill-runs\/\$\{result.run_id\}`\)/);
+for (const retired of ["RunWorkbenchShell", "RunResultRenderer", "getUnifiedSkillRunProgress", "SkillOverviewPanel", "DebugInfoPanel", "/chat`", "setActiveRunId"]) assert.equal(run.includes(retired), false, retired);
+const legacy = readFileSync(resolve(root, "src/app/skills/[skillId]/chat/page.tsx"), "utf8");
+assert.match(legacy, /redirect\(/);
+assert.equal(legacy.includes("resolvePinnedSession"), false);
+console.log("Run entry retirement: 9 assertions passed");

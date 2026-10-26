@@ -123,10 +123,6 @@ class DocumentFeedbackStateRequest(BaseModel):
     note: str = Field("", max_length=2000)
 
 
-class ResolvePinnedSessionRequest(BaseModel):
-    skill_id: str
-
-
 class CreateFreshDedicatedSkillTaskRequest(BaseModel):
     """Narrow selection handoff; parent result/evidence fields are forbidden."""
 

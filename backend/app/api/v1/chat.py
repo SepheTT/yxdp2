@@ -72,7 +72,6 @@ from app.schemas.chat import (
     CreateSessionRequest,
     DocumentFeedbackStateRequest,
     FastAnswerRequest,
-    ResolvePinnedSessionRequest,
     SendMessageRequest,
     UpdateDefaultSkillRequest,
     UpdateSessionRequest,
@@ -2468,59 +2467,6 @@ def api_create_fresh_dedicated_skill_task(
             ],
         },
     }
-
-@router.post("/pinned-sessions/resolve", response_model=ChatSessionResponse)
-def api_resolve_pinned_session(
-    req: ResolvePinnedSessionRequest,
-    current_user: CurrentUser = Depends(get_current_user),
-):
-    """Find or create the active pinned session for a skill.
-
-    - Validates skill exists and is accessible
-    - Returns existing active pinned session if found
-    - Creates new one if not
-    """
-    from app.services.chat_service import resolve_pinned_session, archive_session
-    from app.services.skill_run_service import resolve_public_run_target
-
-    user_id = current_user.user_id
-    with get_conn() as conn:
-        # Validate skill is accessible (uses same gate as run page)
-        target = resolve_public_run_target(
-            conn,
-            req.skill_id,
-            user_id=user_id,
-            is_admin=current_user.role == "admin",
-        )
-        if target["skill"] is None:
-            raise HTTPException(status_code=404, detail="skill not found")
-
-        # Lifecycle gate: don't create new sessions for archived or drift skills.
-        if target.get("block_reason") in {"archived", "drift_repair_required"}:
-            existing = fetch_one(
-                conn,
-                """SELECT session_id FROM chat_sessions
-                   WHERE user_id = %s AND pinned_skill_id = %s
-                     AND session_type = 'pinned_skill'
-                     AND status IN ('active', 'idle')
-                   ORDER BY updated_at DESC LIMIT 1""",
-                (user_id, req.skill_id),
-            )
-            if existing:
-                from app.services.chat_service import get_session
-                return get_session(conn, existing["session_id"])
-            detail = (
-                "SKILL_DRIFT_REPAIR_REQUIRED_NO_SESSION"
-                if target.get("block_reason") == "drift_repair_required"
-                else "SKILL_ARCHIVED_NO_SESSION"
-            )
-            raise HTTPException(status_code=409, detail=detail)
-        if target.get("block_reason") and not target.get("can_run"):
-            _raise_pinned_session_run_block(target)
-
-        session = resolve_pinned_session(conn, user_id, req.skill_id)
-    return session
-
 
 @router.post("/pinned-sessions/{session_id}/new", response_model=ChatSessionResponse)
 def api_new_pinned_session(

@@ -906,7 +906,7 @@ async function main() {
   // Without a handoff a skill-chat candidate can only open its own entry.
   assert.equal(dispatchCapabilitySelection({ ...pinnedCandidate, handoffContext: undefined },
     "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
-  assert.equal(dedicatedNavigations.at(-1), "/skills/skill-pinned/chat");
+  assert.equal(dedicatedNavigations.at(-1), "/skills/skill-pinned/run?skill_version_id=version-skill-pinned");
 
   // A one-object table skill with a batch entry: an attached file opens the batch entry with that file,
   // and no fresh task is created for a run that would refuse the file.

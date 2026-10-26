@@ -41,7 +41,6 @@ let responseMode: 'success' | 'reject' | 'abort' | 'hold'='success';
 let releaseResponse: ((response:Response)=>void) | undefined;
 globalThis.fetch=async(url,init)=>{
  const path=String(url);
- if(path.endsWith('/pinned-sessions/resolve'))return Response.json({success:true,data:{session_id:currentSessionId}});
  if(path.endsWith('/chat/sessions') && init?.method==='POST'){
   controlRequests.push({url:path,body:JSON.parse(String(init.body))});
   return Response.json({session_id:currentSessionId,session_type:sessionType,runtime_kind:sessionType==='chat'?'pi_v1':'legacy'});
@@ -64,9 +63,8 @@ globalThis.fetch=async(url,init)=>{
 async function main(){
  const {render,fireEvent,screen,waitFor,cleanup,act}=await import('@testing-library/react');
  const {ChatView}=await import('./ChatView');
- const {default:SkillChatEntryPage}=await import('../../app/skills/[skillId]/chat/page');
  const {default:ChatSessionPage}=await import('../../app/(reviewer)/chat/[sessionId]/page');
- function Entry(){const [path,setPath]=React.useState('/skills/synthetic-skill/chat');navigate=setPath;return path.startsWith('/skills/') ? <SkillChatEntryPage params={{skillId:'synthetic-skill'}}/> : <ChatSessionPage/>;}
+ function Entry(){return <ChatSessionPage/>;}
  for (const existing of [false,true]) for (const key of [false,true]){
   history=existing ? [{id:'old-user',role:'user',content:'合成历史请求'},{id:'old-assistant',role:'assistant',content:'合成历史结果',parts:[{type:'tool-invocation',toolInvocation:{state:'result',toolName:'run_skill',toolCallId:'old-tool',args:{},result:'{"run_id":"old-run","output":"合成历史结果"}'}},{type:'text',text:'合成历史结果'}]}] : [];
   progress=existing ? {'old-tool':{runId:'old-run',status:'success',events:[{seq:1,event_type:'completed',status:'done',label:'已完成'}]}} : {};

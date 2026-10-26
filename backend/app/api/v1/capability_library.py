@@ -40,6 +40,7 @@ def get_capability_library(
     sort: Literal["updated_at"] = Query(default="updated_at"),
     q: str | None = Query(default=None, max_length=120),
     category: str | None = Query(default=None, max_length=64),
+    processing_target: Literal["病历", "表格", "文档", "文字"] | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=24, ge=1, le=48),
     conn=Depends(get_db),
@@ -55,6 +56,7 @@ def get_capability_library(
         sort=sort,
         query=q,
         category=category,
+        processing_target=processing_target,
         page=page,
         page_size=page_size,
     ))

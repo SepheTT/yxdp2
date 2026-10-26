@@ -8,7 +8,7 @@ for (const name of ['window','document','navigator','HTMLElement','Element','Nod
   'Event','CustomEvent','DocumentFragment','NodeFilter','HTMLInputElement','HTMLSelectElement']) {
   Object.defineProperty(globalThis,name,{value:name==='window'?dom.window:(dom.window as any)[name],configurable:true});
 }
-Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window),React,
+Object.assign(globalThis,{self:dom.window,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window),React,
   requestAnimationFrame:(callback:FrameRequestCallback)=>setTimeout(()=>callback(0),0),cancelAnimationFrame:clearTimeout,
   sessionStorage:dom.window.sessionStorage,localStorage:dom.window.localStorage});
 const record = {encounter_id:'e',uploaded_by:'u',display_summary:'合成病历',identifier_summary:[],revision:1,
@@ -26,8 +26,10 @@ require.cache[apiPath] = {id:apiPath,filename:apiPath,loaded:true,exports:{...ap
   listPatientRecordVersions:async()=>({items:versionList,total:versionList.length}),
   listPatientRecordEncounterVersions:async()=>({items:versionList,total:versionList.length}),
   getPatientRecordEncounter:async()=>record,
-  listSkills:async()=>[{skill_id:'s',skill_name:'通用检查',runnable_version_id:'sv',runnable_version_label:'v1'}],
-  getBatchCheckReadiness:async()=>({ready:true}),
+  listSkills:async()=>[{skill_id:'s',skill_name:'通用检查',runnable_version_id:'sv',runnable_version_label:'package-technical',runnable_version_number:1}],
+  getSkillRunConfigV2:async()=>({skill_id:'s',skill_name:'通用检查',skill_scope:'general',selected_version_id:'sv',can_run:true,skill_config_json:{},input_schema:{fields:[{key:'record',type:'encounter',required:true}]}}),
+  getSkillRunsMaintenanceStatus:async()=>null,
+  listRunnableEncounters:async()=>({items:[record],total:1,selectable_count:record.default_run_ready?1:0,returned_count:1}),
   refreshPatientRecordBeforeRun:async(version_id:string)=>({status:'not_needed',version_id}),
   createBatchCheck:async()=>{dispatched++;return {run_id:'r'};},
 }} as never;
@@ -43,7 +45,7 @@ for (const [name,exports] of [
 }
 const message='病历分类信息还在整理，完成后再运行';
 const {render,screen,waitFor,fireEvent,cleanup}=require('@testing-library/react');
-const {BatchCheckLauncher}=require('../skill-run/BatchCheckLauncher');
+const {UnifiedSkillRunPage}=require('../skill-run/UnifiedSkillRunPage');
 const {default:Centre}=require('../../app/(reviewer)/patient-records/page');
 
 test('centre disables unreadied default version and enables published version selection',async()=>{
@@ -58,29 +60,25 @@ test('centre disables unreadied default version and enables published version se
   render(<Centre/>);
   await waitFor(()=>assert.equal((screen.getByRole('checkbox',{name:'选择病历 合成病历'}) as HTMLInputElement).disabled,false));
   fireEvent.click(screen.getByRole('checkbox',{name:'选择病历 合成病历'}));
-  await waitFor(()=>assert.ok(screen.getByRole('option',{name:'通用检查 · v1'})));
+  await waitFor(()=>assert.ok(screen.getByRole('option',{name:'通用检查 · 第 1 版'})));
   fireEvent.change(screen.getByLabelText('批量检查能力'),{target:{value:'s'}});
   assert.equal((screen.getByRole('button',{name:'批量检查'}) as HTMLButtonElement).disabled,false);
   cleanup();
 });
 
-test('batch preselection and version changes cannot dispatch unreadied facts',async()=>{
+test('batch preselection cannot dispatch unreadied facts',async()=>{
   dispatched=0;record.default_run_ready=false;versionList[0]=makeVersion('v1',false);
   sessionStorage.setItem('batch-check-selection:test',JSON.stringify([{encounter_id:'e',version_id:'v1'}]));
-  render(<BatchCheckLauncher skillId="s" versionId="sv" selectionKey="test"/>);
-  await waitFor(()=>assert.ok(screen.getByText(message)));
-  await waitFor(()=>assert.ok(screen.getByRole('option',{name:/^第 2 版/})));
-  const submit=screen.getByRole('button',{name:'开始批量检查'}) as HTMLButtonElement;
+  render(<UnifiedSkillRunPage skillId="s" versionId="sv" batchSelectionKey="test"/>);
+  await waitFor(()=>assert.match(document.body.textContent || '',/预选病历版本还在整理/));
+  const submit=screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement;
   assert.equal(submit.disabled,true);fireEvent.click(submit);assert.equal(dispatched,0);
-  await waitFor(()=>assert.ok(screen.getByRole('checkbox',{name:'选择 合成病历'})));
-  assert.equal((screen.getByRole('checkbox',{name:'选择 合成病历'}) as HTMLInputElement).disabled,true);
-  fireEvent.change(screen.getByLabelText('固定版本 e'),{target:{value:'v2'}});
-  await waitFor(()=>assert.equal(submit.disabled,false));
-  fireEvent.change(screen.getByLabelText('固定版本 e'),{target:{value:'v1'}});
-  await waitFor(()=>assert.equal(submit.disabled,true));
-  fireEvent.change(screen.getByLabelText('固定版本 e'),{target:{value:'v2'}});
-  await waitFor(()=>assert.equal(submit.disabled,false));
-  fireEvent.click(submit);await waitFor(()=>assert.equal(dispatched,1));
+  cleanup();sessionStorage.clear();
+  record.default_run_ready=true;versionList[0]=makeVersion('v1',true);
+  sessionStorage.setItem('batch-check-selection:test',JSON.stringify([{encounter_id:'e',version_id:'v1'}]));
+  render(<UnifiedSkillRunPage skillId="s" versionId="sv" batchSelectionKey="test"/>);
+  await waitFor(()=>assert.equal((screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement).disabled,false));
+  assert.match(document.body.textContent || '',/已选 1 份病历/);
   cleanup();sessionStorage.clear();
 });
 
