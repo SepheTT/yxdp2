@@ -1,0 +1,714 @@
+{
+  "task": "L2 only",
+  "implementation_status": "QFO implementation complete; actual enabled branch unverified; legacy search_skill_kb not integrated",
+  "runtime_verification": {
+    "code_defaults": {
+      "DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED": false,
+      "DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED": false
+    },
+    "actual_values": "not read; .env forbidden; non-sensitive values requested from user"
+  },
+  "standard_command_initial_attempt": "blocked before tests: isolated Redis socket.bind raises PermissionError",
+  "offline_bootstrap": {
+    "location": "/tmp/label-l2-offline/sitecustomize.py",
+    "details": [
+      "skip mandatory Redis/PostgreSQL suite initialization",
+      "set test mode to prevent loading environment files",
+      "mock mode and temporary storage only",
+      "disable network connections",
+      "do not use this workaround to claim database acceptance"
+    ]
+  },
+  "red_tests": {
+    "backend": "5 tests: 2 failures, 3 errors before implementation",
+    "frontend": "independent publication rejected before frontend adaptation; enhanced scope checkbox absent before scope adaptation"
+  },
+  "targeted_final": {
+    "new_backend_tests": 13,
+    "new_backend_status": "passed",
+    "L1_label_tests": 27,
+    "L1_label_status": "passed",
+    "closure": "43 tests passed: new tests, L1 label tests, exact-byte Query regression",
+    "log": "/tmp/label-l2-closure.log"
+  },
+  "regression": {
+    "discovery": "grep -lw changed service module name backend/tests/unit/test_*.py; API module searched as app.api.v1.chat",
+    "modules": [
+      "backend/tests/unit/test_agent_capability_selection_control.py",
+      "backend/tests/unit/test_agent_composable_completion_loop.py",
+      "backend/tests/unit/test_agent_composable_qfo_integration.py",
+      "backend/tests/unit/test_agent_controlled_excerpt_native_service.py",
+      "backend/tests/unit/test_agent_default_policy.py",
+      "backend/tests/unit/test_agent_input_measurement.py",
+      "backend/tests/unit/test_agent_label_qa_source.py",
+      "backend/tests/unit/test_agent_medical_document_evidence_v11.py",
+      "backend/tests/unit/test_agent_runtime_phase6_chat_adapter.py",
+      "backend/tests/unit/test_agent_runtime_phase6_host_policy.py",
+      "backend/tests/unit/test_artifact_prompts.py",
+      "backend/tests/unit/test_chat.py",
+      "backend/tests/unit/test_chat_answer_support_boundary.py",
+      "backend/tests/unit/test_chat_delivery_fix.py",
+      "backend/tests/unit/test_chat_evidence_display_service.py",
+      "backend/tests/unit/test_chat_inline_artifact_service.py",
+      "backend/tests/unit/test_chat_model_reference.py",
+      "backend/tests/unit/test_chat_pasted_content_followups.py",
+      "backend/tests/unit/test_chat_pasted_content_matrix.py",
+      "backend/tests/unit/test_chat_pasted_content_questions.py",
+      "backend/tests/unit/test_chat_rank_fusion.py",
+      "backend/tests/unit/test_chat_reference_retrieval.py",
+      "backend/tests/unit/test_chat_referenced_files.py",
+      "backend/tests/unit/test_chat_review_conversation_input.py",
+      "backend/tests/unit/test_chat_review_delta_recovery.py",
+      "backend/tests/unit/test_chat_review_recovery.py",
+      "backend/tests/unit/test_chat_review_revision_binding.py",
+      "backend/tests/unit/test_composable_candidate_capacity.py",
+      "backend/tests/unit/test_composable_candidate_reference_protocol.py",
+      "backend/tests/unit/test_composable_delivery_boundary.py",
+      "backend/tests/unit/test_composable_parent_boundary.py",
+      "backend/tests/unit/test_composable_review_citation_recovery.py",
+      "backend/tests/unit/test_composable_review_fix_scope.py",
+      "backend/tests/unit/test_composable_terminal_delivery.py",
+      "backend/tests/unit/test_composable_tool_execution_failure.py",
+      "backend/tests/unit/test_controlled_table_routing.py",
+      "backend/tests/unit/test_deep_retrieval_completion_continue.py",
+      "backend/tests/unit/test_deep_retrieval_find_relevance.py",
+      "backend/tests/unit/test_deep_retrieval_partial_tasks.py",
+      "backend/tests/unit/test_deep_retrieval_query_step.py",
+      "backend/tests/unit/test_deep_retrieval_reviewer_reserve.py",
+      "backend/tests/unit/test_deep_retrieval_stability.py",
+      "backend/tests/unit/test_deep_retrieval_tool_deadline_closeout.py",
+      "backend/tests/unit/test_default_agent_capability_action_routing.py",
+      "backend/tests/unit/test_default_agent_capability_decision.py",
+      "backend/tests/unit/test_default_agent_chat_failure_projection.py",
+      "backend/tests/unit/test_document_composable_chat.py",
+      "backend/tests/unit/test_document_composable_closeout.py",
+      "backend/tests/unit/test_document_evidence_presentation.py",
+      "backend/tests/unit/test_document_evidence_recognition.py",
+      "backend/tests/unit/test_document_find_navigation.py",
+      "backend/tests/unit/test_document_keyword_discovery.py",
+      "backend/tests/unit/test_document_reading_groups.py",
+      "backend/tests/unit/test_document_retrieval_boundary.py",
+      "backend/tests/unit/test_document_source_anchored_reading.py",
+      "backend/tests/unit/test_document_source_json_review.py",
+      "backend/tests/unit/test_document_source_limited_explanation_service.py",
+      "backend/tests/unit/test_document_source_quote_publication_service.py",
+      "backend/tests/unit/test_document_source_relation_guard.py",
+      "backend/tests/unit/test_document_table_result.py",
+      "backend/tests/unit/test_enhanced_action_not_offered.py",
+      "backend/tests/unit/test_enhanced_source_deadline.py",
+      "backend/tests/unit/test_evidence_model_view.py",
+      "backend/tests/unit/test_host_bound_review_decisions.py",
+      "backend/tests/unit/test_host_owned_notice.py",
+      "backend/tests/unit/test_ingest_service.py",
+      "backend/tests/unit/test_kb_fast_answer_service.py",
+      "backend/tests/unit/test_label_qa_source.py",
+      "backend/tests/unit/test_library_document_chat_service.py",
+      "backend/tests/unit/test_limited_explanation_review_pair_contract.py",
+      "backend/tests/unit/test_medical_structure_evidence_v12.py",
+      "backend/tests/unit/test_middle_retest_defects.py",
+      "backend/tests/unit/test_organize_rows_rejected.py",
+      "backend/tests/unit/test_partial_publication.py",
+      "backend/tests/unit/test_partial_publication_fix1.py",
+      "backend/tests/unit/test_partial_publication_fix5.py",
+      "backend/tests/unit/test_patient_record_sourceqa_degrade.py",
+      "backend/tests/unit/test_patient_record_sourceqa_degrade_fix1.py",
+      "backend/tests/unit/test_patient_record_sourceqa_enhanced_fix4.py",
+      "backend/tests/unit/test_patient_record_sourceqa_enhanced_fix5.py",
+      "backend/tests/unit/test_patient_record_sourceqa_facts.py",
+      "backend/tests/unit/test_patient_record_sourceqa_review_batches.py",
+      "backend/tests/unit/test_patient_record_sourceqa_trial.py",
+      "backend/tests/unit/test_qfo_navigation_projection.py",
+      "backend/tests/unit/test_review_segment_span_schema.py",
+      "backend/tests/unit/test_revision_failure_display.py",
+      "backend/tests/unit/test_runtime_capability_catalog.py",
+      "backend/tests/unit/test_runtime_limits_derived.py",
+      "backend/tests/unit/test_section_attribution_review.py",
+      "backend/tests/unit/test_selected_copy_title.py",
+      "backend/tests/unit/test_selected_skill_deterministic_run.py",
+      "backend/tests/unit/test_skill_trial_defects.py",
+      "backend/tests/unit/test_source_continuation_freeze.py",
+      "backend/tests/unit/test_source_qa_contract.py",
+      "backend/tests/unit/test_source_qa_evidence_boundary.py",
+      "backend/tests/unit/test_source_qa_figure_text.py",
+      "backend/tests/unit/test_source_qa_parent_siblings.py",
+      "backend/tests/unit/test_source_qa_patient_merge.py",
+      "backend/tests/unit/test_source_qa_selection_budget.py",
+      "backend/tests/unit/test_source_qa_structure.py",
+      "backend/tests/unit/test_source_read_lifecycle.py",
+      "backend/tests/unit/test_source_recognition_admission.py",
+      "backend/tests/unit/test_ten_drug_frozen_review_ab.py",
+      "backend/tests/unit/test_unified_chat_artifacts.py"
+    ],
+    "summary": [
+      "Ran 1401 tests in 235.759s",
+      "FAILED (failures=23, errors=33, skipped=20)"
+    ],
+    "issues": [
+      {
+        "test": "ERROR: test_delayed_gateway_response_within_tool_deadline_preserves_exact_receipt (backend.tests.unit.test_agent_input_measurement.InputMeasurementTests.test_delayed_gateway_response_within_tool_deadline_preserves_exact_receipt)",
+        "reason": "sandbox forbids local sockets"
+      },
+      {
+        "test": "ERROR: test_projection_error_streams_terminal_metadata_without_assistant_text (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_projection_error_streams_terminal_metadata_without_assistant_text)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_provider_applies_rank_fusion_before_36_candidate_truncation (backend.tests.unit.test_chat_rank_fusion.ChatRankFusionTests.test_provider_applies_rank_fusion_before_36_candidate_truncation)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_43_eligible_25_matches_late_id_enters_scan_and_candidate (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_43_eligible_25_matches_late_id_enters_scan_and_candidate)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_default_literal_order_and_untrusted_scope_unchanged (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_default_literal_order_and_untrusted_scope_unchanged)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_high_frequency_keyword_does_not_compute_fragment_relevance (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_high_frequency_keyword_does_not_compute_fragment_relevance)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_progress_and_query_preference_survive_intervening_read (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_progress_and_query_preference_survive_intervening_read)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_query_preference_survives_id_permutation (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_query_preference_survives_id_permutation)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_wrong_query_preference_retains_full_scope_and_forward_continuation (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_wrong_query_preference_retains_full_scope_and_forward_continuation)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_unit_validation_sql_cancels_before_tool_deadline_with_known_consumption (backend.tests.unit.test_enhanced_source_deadline.EnhancedSourceDeadlineTests.test_unit_validation_sql_cancels_before_tool_deadline_with_known_consumption)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_adopted_evidence_hash_change_is_true_miss (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_adopted_evidence_hash_change_is_true_miss)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_adopted_rank_variance_hits_and_remaps_current_source (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_adopted_rank_variance_hits_and_remaps_current_source)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_cached_source_revalidation_failure_deletes_and_calls_model (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_cached_source_revalidation_failure_deletes_and_calls_model)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_concurrent_cache_sets_publish_only_complete_json_values (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_concurrent_cache_sets_publish_only_complete_json_values)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_invalid_cached_citation_is_deleted_then_current_model_runs (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_invalid_cached_citation_is_deleted_then_current_model_runs)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_missing_adopted_evidence_is_true_miss_and_calls_model (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_missing_adopted_evidence_is_true_miss_and_calls_model)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_non_adopted_candidate_order_variance_still_hits (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_non_adopted_candidate_order_variance_still_hits)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_retrieval_error_is_not_replay_eligible_or_model_backed (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_retrieval_error_is_not_replay_eligible_or_model_backed)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_every_terminal_path_persists_the_cleaned_request_scope (backend.tests.unit.test_kb_fast_answer_service.FastAnswerStreamingTests.test_every_terminal_path_persists_the_cleaned_request_scope)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_terminal_states_are_atomic_and_progress_is_transient (backend.tests.unit.test_kb_fast_answer_service.FastAnswerStreamingTests.test_terminal_states_are_atomic_and_progress_is_transient) (stop_reason='length', expected='generation_incomplete')",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_terminal_states_are_atomic_and_progress_is_transient (backend.tests.unit.test_kb_fast_answer_service.FastAnswerStreamingTests.test_terminal_states_are_atomic_and_progress_is_transient) (stop_reason='error', expected='model_error')",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_terminal_states_are_atomic_and_progress_is_transient (backend.tests.unit.test_kb_fast_answer_service.FastAnswerStreamingTests.test_terminal_states_are_atomic_and_progress_is_transient) (stop_reason='stop', expected='model_visible_output_empty')",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "ERROR: test_latest_failed_incomplete_disabled_are_skipped_and_route_preserved (backend.tests.unit.test_middle_retest_defects.QualifiedRouteSeedPGTests.test_latest_failed_incomplete_disabled_are_skipped_and_route_preserved)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_stale_configuration_or_no_passed_latest_record_falls_back (backend.tests.unit.test_middle_retest_defects.QualifiedRouteSeedPGTests.test_stale_configuration_or_no_passed_latest_record_falls_back)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: setUpClass (backend.tests.unit.test_organize_rows_rejected.OrganizeRowsRuntimePG)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_old_schema_seed_idempotence_and_no_reader_lock_pileup (backend.tests.unit.test_runtime_limits_derived.CapacityMigrationTests.test_old_schema_seed_idempotence_and_no_reader_lock_pileup)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_concurrent_children_share_atomic_cumulative_limit_and_usage (backend.tests.unit.test_runtime_limits_derived.SharedInputPoolTests.test_concurrent_children_share_atomic_cumulative_limit_and_usage)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_content_install_metadata_rejects_content_fields (backend.tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_content_install_metadata_rejects_content_fields)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_managed_asset_alone_rejects_rename_for_skill_and_workflow (backend.tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_managed_asset_alone_rejects_rename_for_skill_and_workflow)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_ordinary_rename_and_unrelated_managed_asset_are_unchanged (backend.tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_ordinary_rename_and_unrelated_managed_asset_are_unchanged)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_ownership_still_precedes_content_management_check (backend.tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_ownership_still_precedes_content_management_check)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup (backend.tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_published_delete_returns_409_and_preserves_audit_and_versions_before_any_cleanup)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_unpublished_delete_still_calls_existing_delete (backend.tests.unit.test_skill_trial_defects.TrialLifecycleAndContentTests.test_unpublished_delete_still_calls_existing_delete)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "FAIL: test_host_api_rejects_non_object_state_and_invalid_finalizer_contract (backend.tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_host_api_rejects_non_object_state_and_invalid_finalizer_contract)",
+        "reason": "feature-gate assertion reproduced against current main under identical offline bootstrap"
+      },
+      {
+        "test": "FAIL: test_length_notice_and_persisted_failure_view (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFrontendFollowupTests.test_length_notice_and_persisted_failure_view)",
+        "reason": "sandbox forbids local sockets"
+      },
+      {
+        "test": "FAIL: test_storage_key_only_pdf_pending_uses_pdf_placeholder (backend.tests.unit.test_chat_referenced_files.TestMaterializeSnapshotsBudget.test_storage_key_only_pdf_pending_uses_pdf_placeholder)",
+        "reason": "PDF placeholder assertion reproduced against current main under identical offline bootstrap"
+      },
+      {
+        "test": "FAIL: test_compiled_host_closeout_without_model_retry (backend.tests.unit.test_deep_retrieval_tool_deadline_closeout.DeadlineNodeAcceptanceTests.test_compiled_host_closeout_without_model_retry)",
+        "reason": "agent-runtime Node dependency missing"
+      },
+      {
+        "test": "FAIL: test_inline_context_used_when_not_searchable (backend.tests.unit.test_ingest_service.TestChatFastPathConsumption.test_inline_context_used_when_not_searchable)",
+        "reason": "PDF placeholder assertion reproduced against current main under identical offline bootstrap"
+      },
+      {
+        "test": "FAIL: test_bypass_failure_preserves_existing_successful_entry (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_bypass_failure_preserves_existing_successful_entry)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_bypass_success_replaces_the_same_fingerprint (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_bypass_success_replaces_the_same_fingerprint)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_cold_success_then_new_chat_hit_uses_current_sources_and_no_model (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_cold_success_then_new_chat_hit_uses_current_sources_and_no_model)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_explicit_model_audit_drift_answers_but_does_not_cache (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_explicit_model_audit_drift_answers_but_does_not_cache)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_non_release_results_never_enter_cache (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_non_release_results_never_enter_cache) (expected='generation_incomplete')",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_non_release_results_never_enter_cache (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_non_release_results_never_enter_cache) (expected='model_error')",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_non_release_results_never_enter_cache (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_non_release_results_never_enter_cache) (expected='citation_missing')",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_non_release_results_never_enter_cache (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_non_release_results_never_enter_cache) (expected='citation_invalid')",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_non_release_results_never_enter_cache (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_non_release_results_never_enter_cache)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_redis_unavailable_is_a_normal_cache_miss (backend.tests.unit.test_kb_fast_answer_service.FastAnswerReleaseReplayTests.test_redis_unavailable_is_a_normal_cache_miss)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_evidence_first_and_empty_paths_do_not_call_model (backend.tests.unit.test_kb_fast_answer_service.FastAnswerStreamingTests.test_evidence_first_and_empty_paths_do_not_call_model)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_factual_answer_without_citation_is_not_released (backend.tests.unit.test_kb_fast_answer_service.FastAnswerStreamingTests.test_factual_answer_without_citation_is_not_released)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_model_error_returns_short_safe_fallback_without_agent_retry (backend.tests.unit.test_kb_fast_answer_service.FastAnswerStreamingTests.test_model_error_returns_short_safe_fallback_without_agent_retry)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_real_conflict_fails_closed_only_when_adopted (backend.tests.unit.test_kb_fast_answer_service.FastAnswerStreamingTests.test_real_conflict_fails_closed_only_when_adopted)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_source_that_becomes_stale_during_generation_is_not_released (backend.tests.unit.test_kb_fast_answer_service.FastAnswerStreamingTests.test_source_that_becomes_stale_during_generation_is_not_released)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_unknown_citation_rejects_the_entire_model_body (backend.tests.unit.test_kb_fast_answer_service.FastAnswerStreamingTests.test_unknown_citation_rejects_the_entire_model_body)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_valid_citation_is_released_after_buffered_generation (backend.tests.unit.test_kb_fast_answer_service.FastAnswerStreamingTests.test_valid_citation_is_released_after_buffered_generation)",
+        "reason": "database-dependent setup falls back to retrieval_error; representative reproduced against current main; remaining cases not separately baseline-checked"
+      },
+      {
+        "test": "FAIL: test_node_consumer_contract_for_table_paragraph_and_heading (backend.tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_node_consumer_contract_for_table_paragraph_and_heading)",
+        "reason": "agent-runtime Node dependency missing"
+      }
+    ],
+    "log": "/tmp/label-l2-regression-final.log"
+  },
+  "L1_source_qa_regression": {
+    "modules": [
+      "backend/tests/unit/test_label_qa_source.py",
+      "backend/tests/unit/test_source_qa_admission_relevance.py",
+      "backend/tests/unit/test_source_qa_answer_fidelity.py",
+      "backend/tests/unit/test_source_qa_caption_navigation.py",
+      "backend/tests/unit/test_source_qa_citation_ranges.py",
+      "backend/tests/unit/test_source_qa_common_reserves.py",
+      "backend/tests/unit/test_source_qa_contract.py",
+      "backend/tests/unit/test_source_qa_deadline_failure.py",
+      "backend/tests/unit/test_source_qa_default_config.py",
+      "backend/tests/unit/test_source_qa_evidence_boundary.py",
+      "backend/tests/unit/test_source_qa_figure_text.py",
+      "backend/tests/unit/test_source_qa_figure_text_real_ir.py",
+      "backend/tests/unit/test_source_qa_following_context.py",
+      "backend/tests/unit/test_source_qa_lexical_deadline.py",
+      "backend/tests/unit/test_source_qa_model_view.py",
+      "backend/tests/unit/test_source_qa_parallel_retrieval.py",
+      "backend/tests/unit/test_source_qa_parent_siblings.py",
+      "backend/tests/unit/test_source_qa_patient_merge.py",
+      "backend/tests/unit/test_source_qa_progress.py",
+      "backend/tests/unit/test_source_qa_retrieval.py",
+      "backend/tests/unit/test_source_qa_retrieval_notice.py",
+      "backend/tests/unit/test_source_qa_section_completion.py",
+      "backend/tests/unit/test_source_qa_selection_budget.py",
+      "backend/tests/unit/test_source_qa_structure.py",
+      "backend/tests/unit/test_source_qa_supplement_input_capacity.py",
+      "backend/tests/unit/test_source_qa_title_context.py"
+    ],
+    "summary": [
+      "Ran 230 tests in 161.468s",
+      "FAILED (errors=45, skipped=1)"
+    ],
+    "issues": [
+      {
+        "test": "ERROR: test_8_to_total (backend.tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_8_to_total)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_autocommit_cancel_restores_and_outer_can_read (backend.tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_autocommit_cancel_restores_and_outer_can_read)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_cancel_restores_and_outer_can_read (backend.tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_cancel_restores_and_outer_can_read)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_cancelled_outer_is_not_revived (backend.tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_cancelled_outer_is_not_revived)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_equal_deadlines (backend.tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_equal_deadlines)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_existing_shorter_statement_timeout_is_preserved (backend.tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_existing_shorter_statement_timeout_is_preserved)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_expired_inner_does_not_expire_outer (backend.tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_expired_inner_does_not_expire_outer)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_expired_outer_remains_expired (backend.tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_expired_outer_remains_expired)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_native_connection_uses_requested_budget (backend.tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_native_connection_uses_requested_budget)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_success_restores_and_savepoint_names_differ (backend.tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_success_restores_and_savepoint_names_differ)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_total_to_8 (backend.tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_total_to_8)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_or_prefix_pruning_preserves_cover_density_exactly (backend.tests.unit.test_source_qa_lexical_deadline.LexicalEquivalenceTests.test_or_prefix_pruning_preserves_cover_density_exactly)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_sql_matches_baseline_including_floats_ties_title_and_scope (backend.tests.unit.test_source_qa_lexical_deadline.LexicalEquivalenceTests.test_sql_matches_baseline_including_floats_ties_title_and_scope)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_lexical_timeout_records_duration_and_never_starts_semantic (backend.tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_lexical_timeout_records_duration_and_never_starts_semantic)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_authoritative_failed_embedding_does_not_reembed (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_authoritative_failed_embedding_does_not_reembed)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_both_fail_return_empty (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_both_fail_return_empty)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_channels_receive_same_total_with_shortened_lexical (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_channels_receive_same_total_with_shortened_lexical)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_expired_lexical_skips_sql_but_starts_semantic (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_expired_lexical_skips_sql_but_starts_semantic)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_lexical_cancel_keeps_semantic_and_real_connection_usable (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_lexical_cancel_keeps_semantic_and_real_connection_usable)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_lexical_error_logs_stack_but_deadline_does_not (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_lexical_error_logs_stack_but_deadline_does_not) (error='ValueError')",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_lexical_error_logs_stack_but_deadline_does_not (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_lexical_error_logs_stack_but_deadline_does_not) (error='RetrievalDeadlineExceeded')",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_lexical_failure_keeps_semantic (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_lexical_failure_keeps_semantic)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_no_unbounded_executor_join_or_late_trace_mutation (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_no_unbounded_executor_join_or_late_trace_mutation)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_semantic_failure_keeps_lexical (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_semantic_failure_keeps_lexical)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_semantic_timeout_keeps_lexical (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_semantic_timeout_keeps_lexical)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=1)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=2)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=3)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=4)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=5)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=6)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=7)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=8)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=9)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=10)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=11)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=12)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=13)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=14)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=15)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=16)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=17)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=18)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=19)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      },
+      {
+        "test": "ERROR: test_twenty_fixed_channels_match_serial_order_and_scores (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_twenty_fixed_channels_match_serial_order_and_scores) (number=20)",
+        "reason": "PostgreSQL unavailable in sandbox/offline bootstrap"
+      }
+    ],
+    "log": "/tmp/label-l2-l1-regression.log"
+  },
+  "baseline_checks": {
+    "source": "current main checkout, read-only, same temporary offline bootstrap",
+    "tests": [
+      "test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_host_api_rejects_non_object_state_and_invalid_finalizer_contract",
+      "test_chat_referenced_files.TestMaterializeSnapshotsBudget.test_storage_key_only_pdf_pending_uses_pdf_placeholder",
+      "test_ingest_service.TestChatFastPathConsumption.test_inline_context_used_when_not_searchable",
+      "test_kb_fast_answer_service.FastAnswerStreamingTests.test_source_that_becomes_stale_during_generation_is_not_released"
+    ],
+    "result": "all four reproduce the same assertions",
+    "logs": [
+      "/tmp/label-l2-baseline-confirmed.log"
+    ],
+    "module_origin_verified": true
+  },
+  "frontend": {
+    "npm_script_attempt": "test:document-grounded-chat blocked by tsx CLI IPC listen EPERM; same files executed successfully with node --import tsx",
+    "test_files": [
+      "src/lib/document-grounded-chat.test.ts",
+      "src/lib/evidence-display-groups.test.ts",
+      "src/components/chat/DocumentGroundedAnswer.test.tsx",
+      "src/components/chat/ControlledExcerptLiteralDisplay.dom.test.tsx",
+      "src/components/chat/ChatView.copyAction.test.ts",
+      "src/components/chat/LabelEvidence.dom.test.tsx",
+      "src/components/chat/SourceQaSources.dom.test.tsx",
+      "src/components/chat/SourceQaProgress.dom.test.tsx",
+      "src/components/chat/source-qa-first-turn.test.ts"
+    ],
+    "status": "all passed",
+    "types": "npx tsc --noEmit --incremental false passed"
+  },
+  "not_executed": [
+    "real model three-question acceptance",
+    "live PostgreSQL integration",
+    "live desktop browser acceptance"
+  ],
+  "out_of_scope": [
+    "D1",
+    "kb_fast_answer_service implementation",
+    "model routes",
+    "git operations"
+  ],
+  "changed_files": {
+    "new": {
+      "backend/app/services/supplemental_answer_source_service.py": [
+        "freeze_sources",
+        "source_contexts",
+        "read_sources",
+        "revalidate_unit",
+        "excerpt",
+        "revalidate_excerpt",
+        "load_published_source"
+      ],
+      "backend/tests/unit/test_agent_label_qa_source.py": [
+        "AgentLabelQaTests"
+      ],
+      "frontend/src/components/chat/LabelSourceDetails.tsx": [
+        "LabelSourceDetails",
+        "verify"
+      ],
+      "frontend/src/components/chat/LabelEvidence.dom.test.tsx": [
+        "main"
+      ],
+      "tasks/label-library/l2-test-results-2026-10-15.json": [
+        "test evidence"
+      ]
+    },
+    "modified": {
+      "backend/app/services/agent_controlled_excerpt_contract_service.py": [
+        "build_composable_qfo_contract"
+      ],
+      "backend/app/services/agent_controlled_excerpt_tool_service.py": [
+        "_scope_contexts",
+        "_execute_controlled_excerpt_tool",
+        "_public_units",
+        "_revalidate_scoped_candidates",
+        "_budgeted_result",
+        "_budgeted_source_result"
+      ],
+      "backend/app/services/document_source_quote_publication_service.py": [
+        "_document_identity",
+        "controlled_scope_documents",
+        "controlled_scope_identity",
+        "_validate_full_unit",
+        "_render_published",
+        "_publication",
+        "_validate_publication",
+        "revalidate_controlled_excerpt_sources_for_commit"
+      ],
+      "backend/app/services/document_source_limited_explanation_service.py": [
+        "model_evidence_unit_view",
+        "_source_rows",
+        "build_isolated_review_context"
+      ],
+      "backend/app/services/document_section_attribution_service.py": [
+        "review_attribution"
+      ],
+      "backend/app/services/agent_runtime_phase6_host_service.py": [
+        "create_default_host_run_from_binding"
+      ],
+      "backend/app/api/v1/chat.py": [
+        "api_send_message",
+        "api_get_supplemental_evidence_source"
+      ],
+      "frontend/src/lib/document-grounded-chat.ts": [
+        "ControlledFullExcerptPublication",
+        "isControlledExcerptPublication"
+      ],
+      "frontend/src/components/chat/DocumentGroundedAnswer.tsx": [
+        "GroupedEvidence",
+        "ComposableEvidenceActions",
+        "DocumentGroundedAnswerCard"
+      ],
+      "frontend/src/components/chat/SourceQaModeControl.tsx": [
+        "SourceQaModeControl"
+      ],
+      "frontend/src/components/chat/SourceQaSources.dom.test.tsx": [
+        "main"
+      ],
+      "frontend/package.json": [
+        "test:document-grounded-chat"
+      ]
+    }
+  }
+}

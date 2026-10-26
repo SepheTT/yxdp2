@@ -18,7 +18,7 @@ const view = render(<PatientRecordReport report={{ encounter_ref: { encounter_id
     { entry_id: "unchecked", name: "合成范围内药", source_role: "order", verdict: "not_checked", reason: "缺少适用检查材料" },
   ] }} />);
 assert.match(within(view.getByRole("table", { name: "需人工确认药物类别" })).getByText("合成未知药").textContent, /合成未知药/);
-assert.equal(within(view.getByRole("table", { name: "未检查" })).queryByText("合成未知药"), null);
-assert.ok(within(view.getByRole("table", { name: "未检查" })).getByText("合成范围内药"));
+assert.equal(within(view.getByRole("table", { name: "没查成" })).queryByText("合成未知药"), null);
+assert.ok(within(view.getByRole("table", { name: "没查成" })).getByText("合成范围内药"));
 cleanup();
 console.log("Patient report: unresolved class visible separately from unchecked medication passed");

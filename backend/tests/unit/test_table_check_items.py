@@ -3,6 +3,7 @@ from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 from io import BytesIO
 import json
+import os
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, MagicMock
@@ -11,7 +12,7 @@ from app.services.check_items_contract import (
     LABELS, TABLE_MARKER, COLUMNS, declaration, bind_table_input, table_host_input, ItemIdentityError, validate_saved)
 from app.services.structured_table_result_service import TableRowAccumulator
 from app.services.tool_loop_budget import ToolLoopBudget
-from app.services.skill_brief import table_check_declaration
+from tests.support.retired_check_items_fixture import table_check_declaration
 from app.services.common_result_exit_service import submit_result, verify_submission, adopt_child_result
 from app.services import user_table_review as table
 from app.services.table_review_export_service import workbook_bytes
@@ -56,6 +57,35 @@ class TableItems(unittest.TestCase):
     def finish(self,reason=None):
         return submit_result(dict(status='success',output='{"complete":true}'),version=self.version,
             original_input={'input':'host'},run_id='run',item_accumulator=self.acc,item_stop_reason=reason)
+
+    def test_missing_reference_library_qualifies_table_and_batch_counts(self):
+        from app.services.tool_runtime.reference_data_tools import interactions
+        from app.services.runtime_limits import table_completion
+        from app.services.check_items_contract import bind_table_input
+        check = self.version['output_schema']['result_contract']['checks'][0]
+        check['no_concern_requires_tools'] = ['check_drug_interactions']
+        self.acc = TableRowAccumulator(run_id='run', item_contract=declaration(self.version))
+        message = bind_table_input(self.acc, self.obj, conn=None, user_id='actor', budget=self.budget,
+            steps=self.steps, version_id='sv', revalidate=lambda: self.obj)
+        self.registry = self.acc.registry
+        self.refs = list(self.registry.delivery_windows)
+        self.budget.input_sent([message])
+        with patch.dict(os.environ, {'CHECK_RUNNER_DDI_PACKAGE': ''}):
+            payload = interactions(dict(drugs=['泮托拉唑', '利匹韦林']), self.registry)
+        self.acc.returned('check_drug_interactions', payload)
+        self.append([self.row(), self.row('c1'), self.row('c2')])
+        sealed = self.finish()
+        report = sealed['output_object']
+        validate_saved(report)
+        self.assertEqual(report['overall_verdict'], '需人工')
+        self.assertEqual(report['completion']['counts']['manual_required'], 1)
+        self.assertEqual(report['completion']['resolved_pairs'], 2)
+        summary = table_completion(dict(items=[dict(result=dict(check_items_report=report))]), {})
+        self.assertEqual((summary['expected'], summary['submitted'], summary['resolved']), (3, 3, 2))
+        self.assertEqual([i['status'] for i in summary['items']], ['manual_required', 'done', 'done'])
+        value = table.extract_child_result(self.obj, '', dict(run_id='run', status='success',
+            check_items_report=report, evidence_floor=sealed['trace']['evidence_floor']), table.DEFAULT_RESULT_FORMAT)
+        self.assertEqual(value['verdict'], '需人工')
 
     def test_enum_no_concern_and_scope_object_only_issue_needs_reference(self):
         self.append([self.row(),self.row('c1','not_applicable'),self.row('c2','issue')])
@@ -228,7 +258,7 @@ class TableItemsRuntimePG(unittest.TestCase):
     connection=pg_fixture.GenericTablePG.connection
     setUp=pg_fixture.GenericTablePG.setUp
 
-    def run_items(self, *, batch=False, omit=False, saved_input=None, check_history=False, finalize=False, strict=False, label_mode=None, basis_correction=False):
+    def run_items(self, *, batch=False, omit=False, saved_input=None, check_history=False, finalize=False, strict=False, label_mode=None, basis_correction=False, reference_tools=False):
         from dataclasses import replace
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -240,6 +270,10 @@ class TableItemsRuntimePG(unittest.TestCase):
         from app.core.database import dumps_json, loads_json
         v=version(2);v.update(skill_id=self.sid,skill_version_id=self.sid,
             tool_runtime_tools_json=json.dumps(dict(enabled_tools=['search_skill_kb','read_skill_kb_section'])))
+        if reference_tools:
+            from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tools
+            v['tool_runtime_tools_json']=json.dumps(normalize_tool_runtime_tools(['check_drug_interactions','read_drug_label'],
+                runtime_mode='deep_agent',execution_protocol='tool_runtime_v1'))
         if strict:
             v['output_schema']['result_contract']['checks'][0]['no_concern_basis_roles']=['object_original','reference_original']
         if batch:
@@ -276,6 +310,8 @@ class TableItemsRuntimePG(unittest.TestCase):
                         return dict(content='{"complete":true}')
                     packet=next(json.loads(m['content']) for m in messages if 'table_originals' in m.get('content',''))
                     self.assertIn('append_table_rows',[t['function']['name'] for t in tools])
+                    if reference_tools:
+                        self.assertLessEqual({'check_drug_interactions','read_drug_label'},{t['function']['name'] for t in tools})
                     original=packet['table_originals'][0];object_id=packet['coverage_snapshot']['object_ids'][0]
                     rows=[dict(cells=dict(object_id=object_id,check_id=f'c{i}',conclusion_code='no_concern',
                         conclusion='未发现重复',reason='【未见可疑】已按用户要点逐项检查',recommendation=''),
@@ -353,6 +389,11 @@ class TableItemsRuntimePG(unittest.TestCase):
         return results
 
     def test_strict_no_concern_without_reference_seals_manual(self):self.run_items(strict=True)
+    def test_items_run_exposes_enabled_reference_tools(self):
+        # This test exercises declared-tool exposure with available libraries.
+        # Host package absence is covered by test_reference_tool_availability.
+        with patch('app.services.tool_runtime.reference_data_tools.unavailable_reference_tools', return_value={}):
+            self.run_items(reference_tools=True)
     def test_reason_missing_and_mismatch_seal_manual(self):
         for mode in ('missing','mismatch'):
             with self.subTest(mode=mode): self.run_items(label_mode=mode)
@@ -390,6 +431,7 @@ class TableItemsAuthoringPG(unittest.TestCase):
     connection=creation_fixture.AuthoringGapsPG.connection
     setUp=creation_fixture.AuthoringGapsPG.setUp
 
+    # Without the checker opt-in, conversational table authoring produces the item ledger.
     def test_one_line_two_semantic_checks_review_edit_confirm_and_save(self):
         import uuid
         from app.services import general_authoring_session_service as sessions
@@ -421,14 +463,17 @@ class TableItemsAuthoringPG(unittest.TestCase):
             self.assertNotEqual(edited['brief']['content_hash'],reviewed['brief']['content_hash'])
             generated=confirm(edited)
             self.assertEqual(generated['revision'],1,generated.get('turn_validation'))
-            self.assertEqual(self.store.get_session(user_id=self.user,session_id=session['session_id'])['current_valid_snapshot']['skill_spec']['output_schema']['result_contract']['checks'],checks)
+            contract = self.store.get_session(user_id=self.user,session_id=session['session_id'])['current_valid_snapshot']['skill_spec']['output_schema']['result_contract']
+            self.assertEqual((contract['kind'], contract['schema_version']), ('table_review_report', 'check_items/v1'))
+            self.assertEqual([c['no_concern_basis_roles'] for c in contract['checks']],
+                             [['object_original', 'reference_original']] * 2)
             self.model.call_structured_exact.assert_called_once()
             applied=sessions.apply_session(conn,session_id=session['session_id'],expected_revision=1,
                 apply_request_id=uuid.uuid4().hex,brief_review_hash=generated['coverage']['candidate_hash'],
                 user_id=self.user,is_admin=True,store=self.store)
             saved=conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(applied['apply_result']['skill_version_id'],)).fetchone()
-            cfg=json.loads(saved['skill_config_json']);self.assertEqual(cfg['table_review_contract'],TABLE_MARKER)
-            self.assertEqual(json.loads(saved['output_schema_json'])['result_contract']['checks'],checks)
+            cfg=json.loads(saved['skill_config_json']);self.assertEqual(cfg['table_review_contract'], 'frozen_table_items_v1')
+            self.assertEqual(json.loads(saved['output_schema_json'])['result_contract']['kind'], 'table_review_report')
             self.assertFalse(saved['is_published'])
 
     def test_creation_invented_requirement_quote_is_rejected_before_card_write(self):
@@ -448,8 +493,8 @@ class TableItemsFrontend(unittest.TestCase):
         deps=Path(os.environ.get('FRONTEND_TEST_NODE_MODULES') or frontend/'node_modules')
         env=dict(os.environ,NODE_PATH=str(deps))
         runner=deps/'.bin'/'tsx'
-        for script in ('skill-run/TableCheckItems.dom.test.tsx','skill-run/PatientRecordReport.items.dom.test.tsx',
-                       'skill-run/UserTableReview.dom.test.tsx','skill-studio/authoring/SkillBrief.dom.test.tsx'):
-            result=subprocess.run([str(runner),'src/components/'+script],cwd=frontend,env=env,
+        for script in ('skill-run/PatientRecordReport.items.dom.test.tsx',
+                       'skill-run/UserTableReview.dom.test.tsx'):
+            result=subprocess.run(['node','--import','tsx','src/components/'+script],cwd=frontend,env=env,
                 capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)

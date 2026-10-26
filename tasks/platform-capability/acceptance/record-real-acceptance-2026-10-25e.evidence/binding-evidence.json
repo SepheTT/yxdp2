@@ -1,0 +1,82 @@
+[
+  {
+    "binding_ref": "input.encounter:authoring",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "6a4f3293-e2a2-4970-a896-f0ada71461ef",
+      "e4f0670d-2948-415b-aa3e-23ea6a4feed4",
+      "d6594efc-6421-45c6-a8b3-16085d1f103f",
+      "241ce996-2888-4a41-902a-b8b483b89b15",
+      "68fad64d-5c90-4f7d-bdc5-c7a3c1eb6474",
+      "83d98b62-1611-4b90-ae16-79465edd7c69",
+      "243dd335-acac-4332-ae00-00691f9f5bab"
+    ],
+    "reason": "9/9 份报告绑定一致，7 份 completed。"
+  },
+  {
+    "binding_ref": "input.list<encounter>:workflow_v2",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "480e2f46-9e1f-48aa-b9dd-ac01da5c390d"
+    ],
+    "reason": "三项输入/顺序 3/3 一致；两个有效子项 success/completed，不存在项显式 failed。"
+  },
+  {
+    "binding_ref": "material.compute.medication_math:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "58cc9150-1745-4736-a34a-da529a74e9c9",
+      "243dd335-acac-4332-ae00-00691f9f5bab"
+    ],
+    "reason": "预取 8/8 computed 同输入同结果并独立复算；动态 8 computed / 3 missing，选入 6/6 保留，含粘连原文。"
+  },
+  {
+    "binding_ref": "material.record.basics:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "d6594efc-6421-45c6-a8b3-16085d1f103f"
+    ],
+    "reason": "原版首包 4/4，pending=0，报告 completed。"
+  },
+  {
+    "binding_ref": "material.record.diagnoses:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "d6594efc-6421-45c6-a8b3-16085d1f103f"
+    ],
+    "reason": "原版首包 7/7，pending=0，报告 completed。"
+  },
+  {
+    "binding_ref": "material.record.medications:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "6a4f3293-e2a2-4970-a896-f0ada71461ef"
+    ],
+    "reason": "两份台账 [29, 8] 与 expected 相等，无缺失、多余、重复；首例 completed。"
+  },
+  {
+    "binding_ref": "template.check_one_record:v1:general_record_check",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "e4f0670d-2948-415b-aa3e-23ea6a4feed4",
+      "d6594efc-6421-45c6-a8b3-16085d1f103f",
+      "241ce996-2888-4a41-902a-b8b483b89b15",
+      "68fad64d-5c90-4f7d-bdc5-c7a3c1eb6474",
+      "83d98b62-1611-4b90-ae16-79465edd7c69",
+      "243dd335-acac-4332-ae00-00691f9f5bab"
+    ],
+    "reason": "精确模板 7 例，6 例完整成功。"
+  },
+  {
+    "binding_ref": "tool.patient_record_read_original:deep_agent",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "e4f0670d-2948-415b-aa3e-23ea6a4feed4",
+      "d6594efc-6421-45c6-a8b3-16085d1f103f",
+      "68fad64d-5c90-4f7d-bdc5-c7a3c1eb6474",
+      "83d98b62-1611-4b90-ae16-79465edd7c69",
+      "243dd335-acac-4332-ae00-00691f9f5bab"
+    ],
+    "reason": "5 个 completed 运行原文读取成功且引用通过。"
+  }
+]

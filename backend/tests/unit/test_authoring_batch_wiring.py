@@ -96,9 +96,11 @@ class BatchWiringContract(TestCase):
 
     def test_build_revalidates_fingerprint_without_model_or_publication(self):
         with patch('app.services.encounter_skill_run_launch.eligible_child', return_value=child()), \
-             patch('app.services.patient_record_publish_service.version_fingerprint', return_value='fingerprint'):
+             patch('app.services.patient_record_publish_service.version_fingerprint', return_value='fingerprint'), \
+             patch('app.core.database.fetch_one', return_value={'skill_name': 'Synthetic'}):
             c = brief.build_batch_candidate(None, brief=batch_brief(), user_id='u')
             self.assertEqual(brief.choice_errors(batch_brief(), c), [])
+            self.assertEqual(c['display_name'], 'Synthetic·病历批量')
         with patch('app.services.encounter_skill_run_launch.eligible_child', return_value=child()), \
              patch('app.services.patient_record_publish_service.version_fingerprint', return_value='drift'), \
              self.assertRaisesRegex(ValueError, 'version_drift'):

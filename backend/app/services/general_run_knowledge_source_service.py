@@ -40,8 +40,6 @@ state; that route has its own resolver and its own policy.
 """
 from __future__ import annotations
 
-from app.services.document_figure_text_access import exclude_figure_text_sql
-
 import hashlib
 import logging
 import mimetypes
@@ -360,6 +358,15 @@ def _find_chat_message_grounding_source(
     return matches[0]
 
 
+def _pair_served(conn, document_id: str, doc_row: dict, parse_run_id: str, projection_id: str) -> bool:
+    """The receipt's own version pair is the active one, or one that was active
+    before a rebuild superseded it: answers keep opening what they cited."""
+    from app.services.document_version_scope_service import was_live_projection
+    return ((str(doc_row.get("active_parse_run_id") or "").strip() == parse_run_id
+             and str(doc_row.get("active_retrieval_projection_id") or "").strip() == projection_id)
+            or was_live_projection(conn, document_id, parse_run_id, projection_id))
+
+
 def _require_live_locator(
     conn,
     *,
@@ -414,11 +421,7 @@ def _require_live_locator(
             or not projection_id
         ):
             raise ValueError(ERR_SOURCE_UNAVAILABLE)
-        if (
-            str(doc_row.get("active_parse_run_id") or "").strip() != parse_run_id
-            or str(doc_row.get("active_retrieval_projection_id") or "").strip()
-            != projection_id
-        ):
+        if not _pair_served(conn, document_id, doc_row, parse_run_id, projection_id):
             raise ValueError(ERR_SOURCE_UNAVAILABLE)
         if retrieval_tier == "canonical" and str(
             doc_row.get("retrieval_tier") or ""
@@ -431,7 +434,7 @@ def _require_live_locator(
     if locator_kind == LOCATOR_KIND_CHUNK:
         if not chunk_id:
             raise ValueError(ERR_SOURCE_UNAVAILABLE)
-        clauses = ["kb_chunk_id = %s", "doc_id = %s", exclude_figure_text_sql("source_ref_json")]
+        clauses = ["kb_chunk_id = %s", "doc_id = %s"]
         params: list[Any] = [chunk_id, document_id]
         if lifecycle_scope:
             clauses.extend(
@@ -509,7 +512,7 @@ def _require_live_locator(
                 """SELECT evidence_text_hash FROM kb_chunks
                     WHERE doc_id = %s AND page_no = %s
                       AND parse_run_id = %s AND projection_id = %s
-                """ + " AND " + exclude_figure_text_sql("source_ref_json") + tier_clause + hash_clause + " LIMIT 1",
+                """ + tier_clause + hash_clause + " LIMIT 1",
                 tuple(params),
             )
         if not hit:

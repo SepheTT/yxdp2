@@ -10,6 +10,7 @@ import {
   createFreshDedicatedSkillTask,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
+  dispatchCapabilityNativeSelection,
   guardCapabilitySelectionSubmit,
   parseCapabilitySelectionOrdinal,
   shouldIgnoreCapabilitySelectionStop,
@@ -647,6 +648,55 @@ async function main() {
     "only the clicked capability may be bound to the follow-up request",
   );
 
+  let resolveNative!: () => void;
+  const nativeRequest = new Promise<void>((resolve) => { resolveNative = resolve; });
+  const nativeLock = { current: false };
+  const nativeSubmitting: boolean[] = [];
+  const nativeAppends: unknown[] = [];
+  let nativeClears = 0;
+  const nativeOptions = {
+    status: "ready",
+    lock: nativeLock,
+    setSubmitting: (value: boolean) => nativeSubmitting.push(value),
+    clearInput: () => { nativeClears += 1; },
+    append: (message: unknown, options: unknown) => {
+      nativeAppends.push({ message, options });
+      return nativeRequest;
+    },
+  };
+  assert.equal(dispatchCapabilityNativeSelection("chat-turn-host", nativeOptions), true);
+  assert.equal(dispatchCapabilityNativeSelection("chat-turn-host", nativeOptions), false);
+  assert.equal(dispatchCapabilitySelection(childCandidate, "1", {
+    ...nativeOptions, confirmDedicated: () => true, createDedicatedTask: () => Promise.reject(new Error("not used")),
+    persistFirstTurn: () => undefined, navigate: () => undefined,
+  }), false);
+  assert.deepEqual(nativeAppends, [{
+    message: { role: "user", content: "都不用，直接处理" },
+    options: { body: { selection_source_turn_id: "chat-turn-host", capability_selection_decision: "native" } },
+  }]);
+  assert.equal(nativeClears, 1);
+  assert.equal(guardCapabilitySelectionSubmit(nativeLock.current, () => undefined), true);
+  resolveNative();
+  await nativeRequest;
+  await flushPromises();
+  assert.equal(nativeLock.current, false);
+  assert.deepEqual(nativeSubmitting, [true, false]);
+  for (const status of ["submitted", "streaming", "error"]) {
+    assert.equal(dispatchCapabilityNativeSelection("chat-turn-host", { ...nativeOptions, status }), false);
+  }
+  assert.equal(dispatchCapabilityNativeSelection("", nativeOptions), false);
+  assert.equal(nativeAppends.length, 1);
+  let nativeErrors = 0;
+  for (const append of [
+    () => Promise.reject(new Error("aborted")),
+    () => { throw new Error("sync failure"); },
+  ]) {
+    dispatchCapabilityNativeSelection("chat-turn-host", { ...nativeOptions, append, onError: () => { nativeErrors += 1; } });
+    await flushPromises();
+    assert.equal(nativeLock.current, false);
+  }
+  assert.equal(nativeErrors, 2);
+
   let resolveChild!: () => void;
   const childRequest = new Promise<void>((resolve) => {
     resolveChild = resolve;
@@ -788,6 +838,7 @@ async function main() {
   const dedicatedLock = { current: false };
   const dedicatedRequests: unknown[] = [];
   const dedicatedNavigations: string[] = [];
+  const persisted: string[] = [];
   let dedicatedErrors = 0;
   const dedicatedOptions = {
     status: "ready",
@@ -798,28 +849,78 @@ async function main() {
     confirmDedicated: () => true,
     createDedicatedTask: (request: unknown) => {
       dedicatedRequests.push(request);
-      return Promise.reject(new Error("must not create from ordinary Chat"));
+      return Promise.resolve({ session_id: "fresh-session", navigation_href: "/chat/fresh-session",
+        first_turn: { id: "first" } } as any);
     },
-    persistFirstTurn: () => undefined,
+    persistFirstTurn: (sessionId: string) => { persisted.push(sessionId); },
     navigate: (href: string) => dedicatedNavigations.push(href),
     onError: () => { dedicatedErrors += 1; },
   };
-  assert.equal(
-    dispatchCapabilitySelection(pinnedCandidate, "1", dedicatedOptions as any),
-    false,
-    "ordinary Chat must refuse a dedicated candidate instead of creating a new task",
-  );
+  // Cancelling the confirmation creates nothing and releases the selection.
+  assert.equal(dispatchCapabilitySelection(pinnedCandidate, "1",
+    { ...dedicatedOptions, confirmDedicated: () => false } as any), false);
   assert.equal(dedicatedRequests.length, 0);
-  assert.deepEqual(dedicatedNavigations, []);
-  assert.equal(dedicatedErrors, 1);
   assert.equal(dedicatedLock.current, false);
+  // A confirmed skill-chat candidate takes this turn's request and files into a fresh task
+  // instead of reopening the capability's previous session.
+  assert.equal(dispatchCapabilitySelection(pinnedCandidate, "1", dedicatedOptions as any), true);
+  await flushPromises();
+  assert.deepEqual(dedicatedRequests, [{
+    skill_id: "skill-pinned", skill_version_id: "version-skill-pinned",
+    client_request_id: "capability-parent-run:skill-pinned", original_request: "帮我完成演示文稿",
+    file_ids: ["file-1"], referenced_file_ids: ["file-2"], selected_document_ids: ["doc-1"],
+    selected_collection_ids: ["collection-1"], parent_run_id: "parent-run", parent_session_id: "parent-session",
+    validated_target: pinnedCandidate.validatedTarget, archive_existing_active: true,
+  }]);
+  assert.deepEqual(persisted, ["fresh-session"]);
+  assert.deepEqual(dedicatedNavigations, ["/chat/fresh-session"]);
+  assert.equal(dedicatedErrors, 0);
+  dedicatedLock.current = false;
 
   const shellLock = { current: false };
   assert.equal(dispatchCapabilitySelection(entryShellCandidate, "1", {
     ...dedicatedOptions,
     lock: shellLock,
-  } as any), false);
+  } as any), true);
   assert.equal(shellLock.current, false);
+  assert.deepEqual(dedicatedNavigations, ["/chat/fresh-session", "/skills/skill-shell/run?skill_version_id=version-skill-shell"]);
+
+  // Only same-origin host paths are followed; anything else is a visible failure.
+  for (const product_entry of [undefined, "https://example.invalid/x", "//example.invalid/x"]) {
+    const before = dedicatedNavigations.length;
+    const lock = { current: false };
+    assert.equal(dispatchCapabilitySelection({ ...entryShellCandidate,
+      validatedTarget: { kind: "case_workspace", product_entry } }, "1", { ...dedicatedOptions, lock } as any), false);
+    assert.equal(dedicatedNavigations.length, before);
+    assert.equal(lock.current, false);
+  }
+  assert.equal(dedicatedErrors, 3);
+  assert.equal(capabilitySelectionCandidateLabel(entryShellCandidate, 0), "1. 正式工作台 · 打开该能力继续");
+
+  // A run page receives the first file the user attached in Chat; other targets never do.
+  const runPageCandidate = { ...entryShellCandidate,
+    validatedTarget: { kind: "run_page", product_entry: "/skills/skill-shell/run?skill_version_id=v1" },
+    handoffContext: { ...entryShellCandidate.handoffContext!, fileIds: ["file a", "file-b"] } };
+  assert.equal(dispatchCapabilitySelection(runPageCandidate, "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
+  assert.equal(dedicatedNavigations.at(-1), "/skills/skill-shell/run?skill_version_id=v1&file_id=file%20a");
+  // Without a handoff a skill-chat candidate can only open its own entry.
+  assert.equal(dispatchCapabilitySelection({ ...pinnedCandidate, handoffContext: undefined },
+    "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
+  assert.equal(dedicatedNavigations.at(-1), "/skills/skill-pinned/chat");
+
+  // A one-object table skill with a batch entry: an attached file opens the batch entry with that file,
+  // and no fresh task is created for a run that would refuse the file.
+  const tableSkill = { ...pinnedCandidate, validatedTarget: { ...pinnedCandidate.validatedTarget,
+    table_batch_entry: "/skills/batch-1/run?skill_version_id=bv1" } };
+  const requestsBefore = dedicatedRequests.length;
+  assert.equal(dispatchCapabilitySelection(tableSkill, "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
+  assert.equal(dedicatedNavigations.at(-1), "/skills/batch-1/run?skill_version_id=bv1&file_id=file-1");
+  assert.equal(dedicatedRequests.length, requestsBefore);
+  // Without files the same skill still hands the text request to its own fresh task.
+  assert.equal(dispatchCapabilitySelection({ ...tableSkill, handoffContext: { ...tableSkill.handoffContext!, fileIds: [] } },
+    "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
+  await flushPromises();
+  assert.equal(dedicatedRequests.length, requestsBefore + 1);
 
   console.log("ChatView capability selection request tests passed");
 }

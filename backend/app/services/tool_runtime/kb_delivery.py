@@ -18,3 +18,11 @@ def delivered_text(item):
     if item.get('truncated') is True and type(item.get('delivered_end')) is int:
         return text[:item['delivered_end']]
     return text
+
+
+def figure_text_notice(hit):
+    """Tell the model a figure-text hit is program-recognized text only."""
+    if hit.get('source_type') != 'figure_text':
+        return {}
+    from app.services.document_evidence_status_service import FIGURE_TEXT_NOTICE
+    return dict(notice=FIGURE_TEXT_NOTICE)

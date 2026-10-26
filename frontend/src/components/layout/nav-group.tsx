@@ -251,9 +251,6 @@ const CAPABILITY_GROUP_ROUTES = [
   '/skills',
   '/admin-market',
   '/skill-assets',
-  '/skill-packages',
-  '/releases',
-  '/sandbox',
   '/skill-platform',
 ]
 
@@ -306,7 +303,7 @@ export function checkIsActive(pathname: string, query: string, item: NavItem, ma
     case 'management_people':
       return ['/users', '/departments'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
     case 'management_capabilities':
-      return ['/skills', '/skill-platform', '/releases', '/sandbox'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
+      return ['/skills', '/skill-platform'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
         && !isSkillRuntimePath(cleanPath)
     case 'management_knowledge':
       return ['/kb', '/rule-assets', '/kb-submissions', '/document-distillation'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))

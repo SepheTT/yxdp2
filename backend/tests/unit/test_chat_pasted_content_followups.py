@@ -98,7 +98,7 @@ class PastedContentFollowupTests(unittest.TestCase):
                 return []
             self.assertEqual(['doc-1'],params[0], 'private document must never enter the title inventory')
             return [{'doc_id':'doc-1','file_id':'file-1'}]
-        with patch.object(contracts,'composable_qfo_runtime_available',return_value=True), patch('app.services.library_access_service.resolve_readable_doc_ids',return_value=['doc-1']) as acl, patch.object(contracts,'fetch_all',side_effect=rows), patch.object(contracts,'resolve_library_document_chat_context',return_value=doc), patch.object(contracts,'get_settings',return_value=SimpleNamespace(document_source_quote_retrieval_strategy='lexical_only',document_source_quote_semantic_external_authorized=False)):
+        with patch.object(contracts,'composable_qfo_runtime_available',return_value=True), patch('app.services.agent_composable_delivery_service.label_title_aliases',return_value={}), patch('app.services.library_access_service.resolve_readable_doc_ids',return_value=['doc-1']) as acl, patch.object(contracts,'fetch_all',side_effect=rows), patch.object(contracts,'resolve_library_document_chat_context',return_value=doc), patch.object(contracts,'get_settings',return_value=SimpleNamespace(document_source_quote_retrieval_strategy='lexical_only',document_source_quote_semantic_external_authorized=False)):
             result=contracts.build_composable_qfo_contract(object(),chat_session_id='s',actor_user_id='reader-a',is_admin=False,kb_scope={'doc_ids':['doc-1','other-user-doc']},user_request='依据《处方管理办法》回答')
         acl.assert_called_once_with(unittest.mock.ANY,user_id='reader-a',is_admin=False)
         requirement=result['document_context']['delivery_requirement']

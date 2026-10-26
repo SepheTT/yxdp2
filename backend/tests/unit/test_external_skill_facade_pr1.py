@@ -149,14 +149,6 @@ class ExternalSkillFacadeAdminHelperTests(unittest.TestCase):
 
 
 class ExternalSkillFacadeDefaultHidingTests(unittest.TestCase):
-    @patch("app.services.review_service.fetch_all", return_value=[])
-    @patch("app.services.review_service.fetch_one", return_value={"total": 0})
-    def test_list_reviews_hides_facade_runs_by_default(self, mock_fetch_one, _mock_fetch_all):
-        from app.services.review_service import list_reviews
-
-        list_reviews(MagicMock(), role="admin", user_id="admin")
-        count_sql = mock_fetch_one.call_args.args[1]
-        self.assertIn("rr.external_run_id IS NULL", count_sql)
 
     @patch("app.services.skill_run_router_service.fetch_all", return_value=[])
     @patch("app.services.skill_run_router_service.fetch_one", return_value={"total": 0})
@@ -171,7 +163,7 @@ class ExternalSkillFacadeDefaultHidingTests(unittest.TestCase):
             is_department_head=False,
         )
         count_sql = mock_fetch_one.call_args.args[1]
-        self.assertIn("COALESCE(rr.external_run_id, gr.external_run_id) IS NULL", count_sql)
+        self.assertIn("gr.external_run_id IS NULL", count_sql)
 
 
 class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
@@ -196,7 +188,6 @@ class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
             "services/run_artifact_service.py": 1,
             "services/scheduled_task_service.py": 1,
             "services/skill_lifecycle_service.py": 1,
-            "services/skill_normalizer/ops_scan.py": 1,
             "services/skill_run_router_service.py": 5,
         }
         actual_counts: dict[str, int] = {}
@@ -217,12 +208,8 @@ class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
                 "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
                 1,
             ),
-            "services/skill_normalizer/ops_scan.py": (
-                "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
-                1,
-            ),
             "services/skill_run_router_service.py": (
-                "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
+                "gr.external_run_id IS NULL",
                 1,
             ),
         }

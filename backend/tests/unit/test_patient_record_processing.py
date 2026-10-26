@@ -4,6 +4,7 @@ from tests.support import test_env  # noqa: F401
 import asyncio
 import copy
 import json
+import fitz
 from pathlib import Path
 from unittest.mock import patch, AsyncMock
 
@@ -180,24 +181,61 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
         for call in redis.enqueue_job.call_args_list:
             self.assertEqual(call.kwargs['_queue_name'], service.QUEUE)
 
+    def test_nul_transcription_commits_clean_units_and_preserves_raw_response(self):
+        from tests.unit.test_record_processing_nul_readiness import page_result
+        response = self.upload(payload=api_tests._pdf())
+        self.assertEqual(response.status_code, 200)
+        version = response.json()['data']['version_id']
+        with self.connection() as conn:
+            run = conn.execute('SELECT * FROM document_parse_runs WHERE parse_run_id=(SELECT parse_run_id FROM encounter_versions WHERE version_id=%s)',(version,)).fetchone()
+            batch = conn.execute('SELECT batch_id FROM patient_record_parse_batches WHERE parse_run_id=%s',(run['parse_run_id'],)).fetchone()
+        page = page_result(); page.file_hash = run['source_file_sha256']
+        result = pages.DocumentResult(page.file_hash,1,[page],{page.raw_response_hash:{'payload':page.ocr_raw}})
+        with patch.object(service,'parse_batch',return_value=result):
+            service.process_batch(batch['batch_id'])
+        with self.connection() as conn:
+            state = conn.execute('SELECT * FROM document_parse_pages WHERE parse_run_id=%s',(run['parse_run_id'],)).fetchone()
+            units = conn.execute('SELECT full_text FROM document_content_units WHERE parse_run_id=%s',(run['parse_run_id'],)).fetchall()
+        self.assertEqual(state['status'],'success')
+        self.assertTrue(bool(units) and all('\x00' not in u['full_text'] for u in units))
+        transcript = json.loads(Path(state['artifact_path']).read_text())
+        self.assertEqual(transcript['selected_text'],page.selected_text.replace('\x00',''))
+        self.assertIn('\x00',json.loads(Path(state['raw_response_path']).read_text())['payload'])
+
     def test_transaction_failure_does_not_publish_partial_progress(self):
-        run = self.create()
-        job = service.pending_batches()[0]
+        from tests.unit.test_record_processing_nul_readiness import page_result
+        with fitz.open() as pdf:
+            pdf.new_page(); pdf.new_page()
+            response = self.upload(payload=pdf.tobytes())
+        self.assertEqual(response.status_code,200)
+        version = response.json()['data']['version_id']
+        with self.connection() as conn:
+            run = conn.execute('SELECT parse_run_id FROM encounter_versions WHERE version_id=%s',(version,)).fetchone()['parse_run_id']
+            job = conn.execute('SELECT batch_id FROM patient_record_parse_batches WHERE parse_run_id=%s',(run,)).fetchone()
+        def parsed(path,numbers,digest,policy):
+            result=[]
+            for number in numbers:
+                page=page_result(); page.page_no=number; page.file_hash=digest; page.raw_response_hash=pages._hash('original')
+                result.append(page)
+            return pages.DocumentResult(digest,len(numbers),result,{pages._hash('original'):{'payload':'original'}})
         original = service.execute
         def broken(conn, sql, args=()):
             if 'INSERT INTO document_content_units' in sql:
-                raise RuntimeError('injected disk/DB publication failure')
+                raise RuntimeError('injected DB publication failure')
             return original(conn, sql, args)
-        with patch.object(pages, 'parse_ocr_batch', side_effect=pages.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))):
+        with patch.object(service, 'parse_batch', side_effect=parsed):
             with patch.object(service, 'execute', side_effect=broken):
-                with self.assertRaises(RuntimeError):
-                    service.process_batch(job['batch_id'])
-            self.assertEqual(self.progress()['processed_pages'],0)
+                service.process_batch(job['batch_id'])
             with self.connection() as conn:
+                states = conn.execute('SELECT status FROM document_parse_pages WHERE parse_run_id=%s',(run,)).fetchall()
+                self.assertTrue(all(row['status'] == 'retry_pending' for row in states))
+                batch = conn.execute('SELECT status FROM patient_record_parse_batches WHERE batch_id=%s',(job['batch_id'],)).fetchone()
+                self.assertEqual(batch['status'],'done')
                 self.assertEqual(conn.execute('SELECT count(*) AS n FROM document_content_units WHERE parse_run_id=%s',(run,)).fetchone()['n'],0)
-                conn.execute('UPDATE patient_record_parse_batches SET lease_until=0 WHERE batch_id=%s',(job['batch_id'],))
             self.drain()
-        self.assertEqual(self.progress()['success_pages'],17)
+        with self.connection() as conn:
+            states = conn.execute('SELECT status FROM document_parse_pages WHERE parse_run_id=%s',(run,)).fetchall()
+        self.assertTrue(all(row['status']=='success' for row in states))
 
     def test_concurrent_delivery_has_one_owner(self):
         from concurrent.futures import ThreadPoolExecutor

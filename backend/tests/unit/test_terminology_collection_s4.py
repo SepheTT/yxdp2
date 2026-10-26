@@ -279,8 +279,8 @@ class InventoryPG(unittest.TestCase):
         workbook.save(path)
         file_id, run_id = uuid.uuid4().hex, uuid.uuid4().hex
         sha = collect.file_hash(path)
-        prescription = {'medications':[{'cell_refs':{'frequency':dict(file_id=file_id,file_hash=sha,sheet='Sheet',anchor='A1',coordinate='A1',raw_text='院频',value='院频')}}]}
-        marker = dict(inputs={'file':file_id},item_count=1)
+        prescription = {'rows': [{'row': 1, 'fields': {'频次': '院频'}}], 'cell_refs': {'cell-1': dict(field='频次',file_id=file_id,file_hash=sha,sheet='Sheet',anchor='A1',coordinate='A1',raw_text='院频',value='院频')}}
+        marker = dict(kind='user_table_review/v1', inputs={'file':file_id, 'mapping': {'supply_days_mapping': {'frequency': '频次'}}},item_count=1)
         with self.connection() as conn:
             conn.execute("""INSERT INTO files(file_id,original_name,storage_key,stored_path,file_sha256,file_size_bytes,uploaded_by,owner_user_id,
                 source_channel,lifecycle_status,visibility_scope,created_at) VALUES(%s,'synthetic.xlsx','synthetic/test.xlsx',%s,%s,1,%s,%s,'legacy','active','user','now')""",
@@ -291,7 +291,7 @@ class InventoryPG(unittest.TestCase):
             conn.execute("""INSERT INTO general_runs(run_id,skill_id,user_id,input_text,status,inputs_json,created_at)
                 VALUES(%s,%s,%s,'','failed',%s,'now')""",(run_id,skill_id,self.owner,json.dumps({'_table_review':marker})))
             conn.execute("""INSERT INTO workflow_v2_iteration_items(parent_run_id,iteration_node_id,item_index,profile,item_key,
-                frozen_input_json,status,created_at,updated_at) VALUES(%s,'review_prescriptions',0,'ppi_table_review/v1','synthetic',%s,'failed','now','now')""",
+                frozen_input_json,status,created_at,updated_at) VALUES(%s,'review_objects',0,'user_table_review/v1','synthetic',%s,'failed','now','now')""",
                 (run_id,json.dumps(prescription)))
         with self.connection() as conn:
             conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')

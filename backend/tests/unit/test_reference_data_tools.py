@@ -1,0 +1,322 @@
+"""Generic drug reference tools: served text is citable, gaps never are."""
+from tests.support import test_env  # noqa: F401
+import csv
+import json
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from contextlib import contextmanager
+
+from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
+from app.services.tool_runtime import reference_data_tools as tools
+from app.services.tool_runtime.run_tool_context import RunToolContext
+from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tools
+from scripts.ddi.build_ddi_package import build as build_ddi
+from scripts.labels.build_label_package import build as build_labels
+from tests.unit import test_check_items_contract as items_fixture
+
+
+def ddi_package(root):
+    data = {'drugs': [dict(id=i, name=name, atc=[]) for i, name in enumerate(('x', 'y', 'z'), 1)],
+            'interactions': [[1, 2, 'Major', 'm1']], 'mechanisms': {'m1': dict(text='合成说明')}}
+    (root / 'ddi.json').write_text(json.dumps(data), encoding='utf-8')
+    with (root / 'map.csv').open('w', encoding='utf-8', newline='') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(['zh_name', 'ingredients_en', 'confirmed_by', 'note'])
+        for name, ingredients in (('合成甲', ['x']), ('合成乙', ['y']), ('合成丙', ['z'])):
+            writer.writerow([name, json.dumps(ingredients), '确认者', ''])
+    build_ddi(root / 'ddi.json', root / 'map.csv', root / 'ddi')
+    return root / 'ddi'
+
+
+def label_package(root):
+    record = {'主表': {'来源网站': 'test', '记录ID': '1', '通用名称': '合成药片', '企业名称': '测试厂家',
+                     '剂型': '片剂', '适应症': '合成适应症原文', '用法用量': '合成用法原文'},
+              '规格列表': [{'序号': 1, '规格': '10mg'}],
+              '批准文号列表': [{'序号': 1, '批准文号': 'H00000001', '原文': '国药准字 H00000001'}],
+              '分类路径': [{'成分ID': 'i1', '成分名称': '合成成分', '英文名称': 'Ingredient'}],
+              '章节条目': [], '质检': {'结论': '通过'}}
+    (root / 'labels.json').write_text(json.dumps({'meta': {'db': 'synthetic'}, '说明书': [record]}), encoding='utf-8')
+    build_labels(root / 'labels.json', root / 'labels', package_version='label-test-v1')
+    return root / 'labels'
+
+
+def registry(windowed=True):
+    value = HostReceiptRegistry(request_id='run', run_id='run', scope=SCOPE_SKILL_KB)
+    value.windowed_delivery = windowed
+    return value
+
+
+class ToolResultTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        env = patch.dict(os.environ, {'CHECK_RUNNER_DDI_PACKAGE': str(ddi_package(self.root)),
+                                      'LABEL_LIBRARY_PACKAGE': str(label_package(self.root)),
+                                      'CHECK_RUNNER_LABEL_PACKAGE': ''})
+        env.start()
+        self.addCleanup(env.stop)
+        self.registry = registry()
+
+    def test_checked_pairs_are_citable_reference_windows(self):
+        out = tools.interactions(dict(drugs=['合成甲', '合成乙', '合成丙']), self.registry)
+        by_pair = {(p['a'], p['b']): p for p in out['results']}
+        hit, listed = by_pair[('合成甲', '合成乙')], by_pair[('合成甲', '合成丙')]
+        self.assertEqual(hit['status'], 'hit')
+        self.assertIn('合成说明', hit['content'])
+        self.assertEqual(listed['status'], 'not_listed')
+        for pair in (hit, listed):
+            window = self.registry.delivery_windows[pair['source_ref']]
+            self.assertEqual((window['text'], window['source']['source_role'], window['source']['channel']),
+                             (pair['content'], 'reference', 'check_drug_interactions'))
+
+    def test_unmapped_name_and_missing_package_have_no_citation(self):
+        out = tools.interactions(dict(drugs=['合成甲', '库里没有的名字']), self.registry)
+        self.assertEqual(out['results'][0]['status'], 'unmapped')
+        self.assertNotIn('source_ref', out['results'][0])
+        with patch.dict(os.environ, {'CHECK_RUNNER_DDI_PACKAGE': str(self.root / 'missing')}):
+            out = tools.interactions(dict(drugs=['合成甲', '合成乙']), self.registry)
+        self.assertEqual((out['package'], out['reason_codes']), (None, ['ddi_package_unavailable']))
+        self.assertEqual(out['results'][0]['status'], 'db_unavailable')
+        self.assertNotIn('source_ref', out['results'][0])
+
+    def test_label_sections_are_citable_and_unavailable_package_is_named(self):
+        out = tools.label_sections(dict(name='合成药片', sections=['用法用量']), self.registry)
+        [section] = out['results']
+        self.assertEqual((section['section_name'], section['content']), ('用法用量', '合成用法原文'))
+        window = self.registry.delivery_windows[section['source_ref']]
+        self.assertEqual(window['source']['channel'], 'read_drug_label')
+        with patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': ''}):
+            out = tools.label_sections(dict(name='合成药片'), self.registry)
+        self.assertEqual((out['results'], out['reason_codes']), ([], ['label_package_unavailable']))
+
+    def test_citation_holds_only_while_the_same_version_is_installed(self):
+        ref = tools.interactions(dict(drugs=['合成甲', '合成乙']), self.registry)['results'][0]['source_ref']
+        label = tools.label_sections(dict(name='合成药片', sections=['适应症']), self.registry)['results'][0]['source_ref']
+        receipts = [self.registry.get(ref), self.registry.get(label)]
+        self.assertTrue(all(tools.receipt_current(r) for r in receipts))
+        with patch.dict(os.environ, {'CHECK_RUNNER_DDI_PACKAGE': '', 'LABEL_LIBRARY_PACKAGE': ''}):
+            self.assertFalse(any(tools.receipt_current(r) for r in receipts))
+
+    def test_tool_set_registers_both_tools_with_a_receipt_registry(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+        meta = {'runtime_adapter': 'deep_agent', 'execution_protocol': 'tool_runtime_v1',
+                'tool_runtime_tools_json': normalize_tool_runtime_tools(sorted(tools.REFERENCE_DATA_TOOLS),
+                    runtime_mode='deep_agent', execution_protocol='tool_runtime_v1')}
+        dispatch = SandboxDispatchContext(session=object(), warnings=[], trace_steps=[], emit=lambda *a, **k: None,
+                                          strategy={}, version_meta=meta)
+        dispatch.host_conn = object()
+        built = _build_tool_runtime_tool_set(run_ctx=RunToolContext(run_id='r1', user_id='u1', is_admin=False),
+                                             dispatch_ctx=dispatch)
+        self.assertTrue(tools.REFERENCE_DATA_TOOLS <= set(built.executors))
+        self.assertIsNotNone(dispatch.knowledge_receipt_registry)
+        payload = built.executors['check_drug_interactions'](dict(drugs=['合成甲', '合成乙'])).payload
+        self.assertTrue(payload['results'][0]['source_ref'])
+
+
+class LedgerCitationTests(unittest.TestCase):
+    make = items_fixture.CheckItemsTests.make
+    window = items_fixture.CheckItemsTests.window
+    claim = items_fixture.CheckItemsTests.claim
+    row = items_fixture.CheckItemsTests.row
+    append = items_fixture.CheckItemsTests.append
+    finish = items_fixture.CheckItemsTests.finish
+
+    def setUp(self):
+        items_fixture.CheckItemsTests.setUp(self)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        env = patch.dict(os.environ, {'CHECK_RUNNER_DDI_PACKAGE': str(ddi_package(Path(temp.name)))})
+        env.start()
+        self.addCleanup(env.stop)
+        self.authorize.side_effect = items_fixture.real_authorize_source
+        self.unknown.return_value = (None, None)
+        pair = tools.interactions(dict(drugs=['合成甲', '合成乙']), self.registry)['results'][0]
+        self.registry.return_window(pair['source_ref'])
+        self.registry.send_window(pair['source_ref'], 0, pair['content'])
+        self.pair_ref = pair['source_ref']
+
+    def report_item(self):
+        self.append([self.row(basis=[self.claim(self.object_ref), self.claim(self.pair_ref)])])
+        return self.finish()['output_object']['items'][0]
+
+    def test_interaction_receipt_is_a_verified_reference_original(self):
+        item = self.report_item()
+        self.assertEqual(item['conclusion_code'], 'issue')
+        self.assertEqual(item['basis_status']['reference_original'], 'verified')
+
+    def test_replaced_package_downgrades_only_that_item(self):
+        with patch('app.services.tool_runtime.reference_data_tools.receipt_current', return_value=False):
+            item = self.report_item()
+        self.assertEqual(item['conclusion_code'], 'manual_required')
+        self.assertIn('reference_original_basis_missing', item['gap_reasons'])
+
+
+class RecordReportChannelTests(unittest.TestCase):
+    def test_confirmed_label_and_reference_tools_are_citable_in_record_reports(self):
+        from app.services.patient_record_result_contract import _basis_ref
+        for windowed in (True, False):
+            for channel in ('confirmed_label', 'check_drug_interactions', 'read_drug_label', 'search_skill_kb'):
+                with self.subTest(windowed=windowed, channel=channel):
+                    value = registry(windowed)
+                    receipt = value.mint(document_id='d', document_name='合成说明书', usage='citation',
+                        runtime_owner='tool_runtime', chunk_id='c', excerpt='合成原文', origin_run_id='run',
+                        channel=channel, delivery_window=(0, 4) if windowed else None)
+                    if windowed:
+                        value.return_window(receipt.source_ref)
+                        value.send_window(receipt.source_ref, 0, '合成原文')
+                    ref, reason = _basis_ref(value, 'run', dict(source_ref=receipt.source_ref))
+                    self.assertIsNone(reason)
+                    self.assertEqual(ref['source_ref'], receipt.source_ref)
+
+    def test_other_channels_stay_rejected(self):
+        from app.services.patient_record_result_contract import _basis_ref
+        value = registry(False)
+        receipt = value.mint(document_id='d', document_name='合成文档', usage='citation', runtime_owner='tool_runtime',
+            chunk_id='c', excerpt='合成原文', origin_run_id='run', channel='read_uploaded_file')
+        self.assertEqual(_basis_ref(value, 'run', dict(source_ref=receipt.source_ref))[1], 'basis_not_returned_this_run')
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+class RecordReferenceFallbackTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        env = patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': str(label_package(Path(temp.name))),
+                                      'CHECK_RUNNER_LABEL_PACKAGE': ''})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def read(self, hospital):
+        from contextlib import nullcontext
+        from app.services.material_blocks.skill_input import RecordSkillInput
+        reader = SimpleNamespace(delivery=SimpleNamespace(expected={'m1': dict(name='合成药片', route='口服')}),
+            conn=object(), registry=registry(), run_id='run', context=dict(user_id='actor'),
+            loop_budget=SimpleNamespace(admit=lambda *_: None, payload=lambda *_: None), cancelled=lambda: False)
+        with patch('app.services.material_blocks.skill_input.material_connection_scope', return_value=nullcontext()), \
+             patch('app.services.material_blocks.label_sections.LabelReader', return_value=lambda *a, **k: hospital):
+            return RecordSkillInput.reference(reader, dict(entry_id='m1', sections=['适应症']))
+
+    def test_package_answers_when_no_hospital_label_is_confirmed(self):
+        out = self.read(dict(results=[], reason_codes=['label_medication_not_frozen'], selection={}))
+        [section] = out['results']
+        self.assertEqual((section['provider'], section['content']), ('package', '合成适应症原文'))
+        self.assertIn('label_medication_not_frozen', out['reason_codes'])
+
+    def test_confirmed_hospital_label_wins(self):
+        hospital = dict(results=[dict(section_name='适应症', content='本院原文', source_ref='s1')], reason_codes=[], selection={})
+        self.assertEqual(self.read(hospital)['results'], hospital['results'])
+
+    def test_selected_hospital_missing_section_keeps_reason_when_package_unavailable(self):
+        hospital = dict(results=[], matched_doc_ids=['d'], reason_codes=[], selection={})
+        with patch.object(tools, 'label_package', return_value=(None, ['label_package_unavailable'])):
+            out = self.read(hospital)
+        self.assertEqual(set(out['reason_codes']), {'label_section_missing:适应症', 'label_package_unavailable'})
+        self.assertEqual(out['results'], [])
+
+    def test_record_partial_hospital_read_fills_only_missing_section(self):
+        hospital = dict(results=[dict(section_name='适应症', content='本院部分', section_complete=False)],
+            matched_doc_ids=['d'], reason_codes=[], selection={})
+        out = self.read(hospital)
+        self.assertEqual(out['results'][0]['content'], '本院部分')
+        self.assertEqual(out['results'][1]['provider'], 'package')
+        self.assertIn('label_section_missing:适应症', out['reason_codes'])
+
+
+class ConfirmedLabelToolTests(unittest.TestCase):
+    setUp = ToolResultTests.setUp
+
+    def test_selected_hospital_section_missing_retains_both_causes(self):
+        from tests.unit.test_label_catalog import document
+        args = dict(name='合成药片', sections=['适应症'])
+        for package_reason in ('label_package_unavailable', 'label_package_hash_mismatch'):
+            with self.subTest(reason=package_reason), self.hospital([document(name='合成药片')], args) as reader, \
+                    patch.object(tools, 'label_package', return_value=(None, [package_reason])):
+                out = self.read(reader, args)
+            self.assertIn('label_section_missing:适应症', out['reason_codes'])
+            self.assertIn(package_reason, out['reason_codes'])
+            self.assertFalse(out['results'])
+    @contextmanager
+    def hospital(self, docs, args):
+        from tests.unit.test_label_catalog import reader_fixture
+        from app.services.material_blocks import label_catalog as cards
+        product = dict(name=args['name'], route=args.get('route'), specification=args.get('spec'),
+            approval_number=args.get('approval_number'))
+        with reader_fixture(docs, product) as reader:
+            scope = dict(reader.scope, documents=[d[0] for d in docs], preferences={}, hospital_id=None,
+                catalog_complete=True)
+            with patch.object(cards, 'load_tool_scope', return_value=scope), \
+                    patch('app.services.material_blocks.label_sections.LabelReader', return_value=reader):
+                yield reader
+
+    def read(self, reader, args):
+        return tools.label_sections(args, reader.registry, conn=reader.conn, run_id='run', actor='actor')
+
+    def test_generic_tool_selects_normalized_compound_strength(self):
+        from tests.unit.test_label_catalog import document
+        args = dict(name='某药口服溶液', spec='25mg', sections=['用法用量'])
+        docs = [document(specs=['5ml：25mg'], text='【用法用量】匹配原文。'),
+                document('other', specs=['5ml：50mg'])]
+        with self.hospital(docs, args) as reader, patch.object(
+                tools, 'label_package', side_effect=AssertionError('hospital section needs no package')):
+            out = self.read(reader, args)
+            [hit] = out['results']
+            self.assertEqual((hit['content'], hit['provider']), ('【用法用量】匹配原文。', 'hospital'))
+            self.assertEqual(reader.registry.get(hit['source_ref']).document_id, 'd')
+
+    def test_confirmed_original_receipt_and_source_without_package(self):
+        from tests.unit.test_label_catalog import document
+        args = dict(name='某药口服溶液', route='口服', spec='5mg', approval_number='国药准字H20250001', sections=['用法用量'])
+        with self.hospital([document(text='【用法用量】本院原文。')], args) as reader, \
+                patch.object(tools, 'label_package', side_effect=AssertionError('hospital section needs no package')):
+            [hit] = self.read(reader, args)['results']
+            self.assertEqual((hit['content'], hit['provider'], hit['source']), ('【用法用量】本院原文。', 'hospital', '本院说明书'))
+            receipt = reader.registry.get(hit['source_ref'])
+            self.assertEqual((receipt.document_id, receipt.channel), ('d', 'confirmed_label'))
+            self.assertIsNotNone(receipt.exact_evidence_scope)
+
+    def test_unconfirmed_superseded_and_revoked_acl_never_read(self):
+        from tests.unit.test_label_catalog import document
+        from app.services import document_retrieval_gateway as gateway
+        from app.services.material_blocks import label_catalog as cards
+        args = dict(name='某药口服溶液', sections=['用法用量'])
+        for reason in ('label_unconfirmed', 'label_superseded', 'label_not_current', 'source_default_excluded', 'label_access_denied'):
+            docs = [document(reason=None if reason == 'label_access_denied' else reason)]
+            with self.subTest(reason=reason), self.hospital(docs, args) as reader, \
+                    patch.object(tools, 'label_package', return_value=(None, ['label_package_unavailable'])), \
+                    patch.object(gateway, 'fetch_evidence') as fetch:
+                if reason == 'label_access_denied':
+                    with patch.object(cards, 'inventory', return_value=[]):
+                        out = self.read(reader, args)
+                else:
+                    out = self.read(reader, args)
+                self.assertEqual(out['results'], [])
+                self.assertIn(reason, out['reason_codes'])
+                fetch.assert_not_called()
+
+    def test_missing_section_falls_back_without_replacing_hospital_sections(self):
+        from tests.unit.test_label_catalog import document
+        args = dict(name='合成药片', spec='10mg', sections=['用法用量', '适应症'])
+        with self.hospital([document(name='合成药片', specs=['10mg'], text='【用法用量】本院用法。')], args) as reader:
+            out = self.read(reader, args)
+        by_section = {h['section_name']: h for h in out['results']}
+        self.assertEqual((by_section['用法用量']['content'], by_section['用法用量']['source']), ('【用法用量】本院用法。', '本院说明书'))
+        self.assertEqual((by_section['适应症']['content'], by_section['适应症']['source']), ('合成适应症原文', '数据包'))
+
+    def test_explicit_product_constraints_do_not_read_another_product(self):
+        from tests.unit.test_label_catalog import document
+        for extra in (dict(route='静脉注射'), dict(spec='20mg'), dict(approval_number='wrong')):
+            args = dict(name='某药口服溶液', sections=['用法用量'], **extra)
+            with self.subTest(extra=extra), self.hospital([document()], args) as reader, \
+                    patch.object(tools, 'label_package', return_value=(None, ['label_package_unavailable'])):
+                out = self.read(reader, args)
+                self.assertEqual(out['results'], [])
+                self.assertIn('no_exact_product_label', out['reason_codes'])

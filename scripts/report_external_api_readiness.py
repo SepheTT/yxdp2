@@ -9,6 +9,7 @@ hospital-offline-verify.sh, or standalone from a repository checkout with
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -125,7 +126,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
-        report = build_report(args)
+        # stdout carries only the JSON report; library notices printed while
+        # building it (e.g. PDF engine deprecation lines) go to stderr.
+        with contextlib.redirect_stdout(sys.stderr):
+            report = build_report(args)
     except Exception as exc:  # noqa: BLE001
         report = {
             "schema_version": REPORT_SCHEMA_VERSION,

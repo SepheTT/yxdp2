@@ -95,7 +95,8 @@ export function capabilitySelectionCandidateLabel(
   candidate: AgentActivitySelectionCandidate,
   index: number,
 ): string {
-  return `${index + 1}. ${candidate.name} · ${candidate.launchSummary}`;
+  const summary = candidate.action === "dedicated" ? "打开该能力继续" : candidate.launchSummary;
+  return `${index + 1}. ${candidate.name} · ${summary}`;
 }
 
 export function dedicatedCapabilityClientRequestId(
@@ -207,6 +208,52 @@ export type CapabilitySelectionDispatcherOptions = {
   onError?: (error: unknown) => void;
 };
 
+export function dispatchCapabilityNativeSelection(
+  selectionSourceTurnId: string,
+  options: Pick<CapabilitySelectionDispatcherOptions, "status" | "lock" | "setSubmitting" | "clearInput" | "onError"> & {
+    append: (message: CapabilitySelectionUserMessage, options: { body: {
+      selection_source_turn_id: string;
+      capability_selection_decision: "native";
+    } }) => Promise<unknown>;
+  },
+): boolean {
+  if (!selectionSourceTurnId || options.status !== "ready" || options.lock.current) return false;
+  options.lock.current = true;
+  options.setSubmitting(true);
+  options.clearInput();
+  const release = () => {
+    options.lock.current = false;
+    options.setSubmitting(false);
+  };
+  try {
+    void options.append(
+      { role: "user", content: "都不用，直接处理" },
+      { body: { selection_source_turn_id: selectionSourceTurnId, capability_selection_decision: "native" } },
+    ).catch((error) => options.onError?.(error)).finally(release);
+    return true;
+  } catch (error) {
+    release();
+    options.onError?.(error);
+    return false;
+  }
+}
+
+/** A one-object table skill reads entered text only; files the user attached go to its "·表格批量" entry. */
+function tableBatchEntryForFiles(candidate: AgentActivitySelectionCandidate): string | null {
+  const entry = candidate.validatedTarget.table_batch_entry;
+  return typeof entry === "string" && candidate.handoffContext?.fileIds.length ? entry : null;
+}
+
+/** The host-owned product entry of a dedicated candidate; only same-origin paths. */
+export function dedicatedCapabilityEntryHref(candidate: AgentActivitySelectionCandidate): string | null {
+  const batchEntry = tableBatchEntryForFiles(candidate);
+  const entry = batchEntry ?? candidate.validatedTarget.product_entry;
+  if (typeof entry !== "string" || !entry.startsWith("/") || entry.startsWith("//")) return null;
+  // A run page takes one input file; carry the file the user attached in Chat.
+  const fileId = batchEntry || candidate.validatedTarget.kind === "run_page" ? candidate.handoffContext?.fileIds[0] : undefined;
+  return fileId ? `${entry}${entry.includes("?") ? "&" : "?"}file_id=${encodeURIComponent(fileId)}` : entry;
+}
+
 export function dispatchCapabilitySelection(
   candidate: AgentActivitySelectionCandidate,
   visibleUserMessage: string,
@@ -223,10 +270,54 @@ export function dispatchCapabilitySelection(
     options.setSubmitting(false);
   };
 
+  const handoff = candidate.handoffContext;
+  if (candidate.action === "dedicated" && candidate.validatedTarget.kind === "pinned_skill_chat" && handoff
+    && !tableBatchEntryForFiles(candidate)) {
+    // The capability's own chat would reopen its latest session without this
+    // turn's request and files; after the user confirms, hand both to a fresh task.
+    const warning = candidate.warning || "将新建该能力的任务并带上本次问题和附件；该能力原有进行中的任务会归档，记录保留。";
+    if (!options.confirmDedicated(`${warning}\n\n是否继续？`)) {
+      release();
+      return false;
+    }
+    void options.createDedicatedTask({
+      skill_id: candidate.skillId,
+      skill_version_id: candidate.skillVersionId,
+      client_request_id: dedicatedCapabilityClientRequestId(candidate),
+      original_request: handoff.originalRequest,
+      file_ids: handoff.fileIds,
+      referenced_file_ids: handoff.referencedFileIds,
+      selected_document_ids: handoff.selectedDocumentIds,
+      selected_collection_ids: handoff.selectedCollectionIds,
+      parent_run_id: handoff.parentRunId,
+      parent_session_id: handoff.parentSessionId,
+      validated_target: candidate.validatedTarget,
+      archive_existing_active: true,
+    }).then((created) => {
+      options.persistFirstTurn(created.session_id, created.first_turn);
+      options.navigate(created.navigation_href);
+    }).catch((error) => {
+      release();
+      options.onError?.(error);
+    });
+    return true;
+  }
+
   if (candidate.action === "dedicated") {
+    // Other dedicated targets (run page, case workspace, a table batch for files) open their own entry.
     release();
-    options.onError?.(new Error("dedicated_capability_requires_explicit_entry"));
-    return false;
+    const href = dedicatedCapabilityEntryHref(candidate);
+    if (!href) {
+      options.onError?.(new Error("dedicated_capability_entry_missing"));
+      return false;
+    }
+    try {
+      options.navigate(href);
+      return true;
+    } catch (error) {
+      options.onError?.(error);
+      return false;
+    }
   }
 
   if (!candidate.selectionSourceTurnId) {

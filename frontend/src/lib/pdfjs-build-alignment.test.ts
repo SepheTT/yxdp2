@@ -25,7 +25,7 @@
  * Run with: npx tsx src/lib/pdfjs-build-alignment.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { realpathSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const frontendRoot = path.resolve(__dirname, "../..");
@@ -66,8 +66,8 @@ const copyScript = readFileSync(path.join(frontendRoot, "scripts/copy-pdf-worker
 const workerSpecifier = copyScript.match(/require\.resolve\("([^"]+)"\)/)?.[1];
 assert.ok(workerSpecifier, "copy-pdf-worker.mjs must resolve the worker from the pdfjs-dist package");
 assert.equal(
-  path.dirname(require.resolve(workerSpecifier)),
-  path.dirname(apiEntry),
+  realpathSync(path.dirname(require.resolve(workerSpecifier))),
+  realpathSync(path.dirname(apiEntry)),
   `the worker must come from the same pdfjs build as the API entry (${workerSpecifier})`,
 );
 

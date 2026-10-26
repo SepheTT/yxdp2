@@ -1,5 +1,6 @@
 """Real isolated PG/Redis + formal create/submit/apply; checks model is a stub."""
 from tests.support import test_env  # noqa: F401
+from tests.support.shape_gate import lift_shape_gate
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -27,6 +28,7 @@ from tests.unit import test_patient_record_api as pg
 
 
 REAL_RUN_TURN = sessions.run_turn
+REAL_SHAPE_GATE = compile.shape_gate_errors
 
 
 class FormCompilePGTests(unittest.TestCase):
@@ -35,6 +37,7 @@ class FormCompilePGTests(unittest.TestCase):
     connection = pg.PatientRecordApiTests.connection
 
     def setUp(self):
+        lift_shape_gate(self)
         self.user = 'form-compile-' + uuid4().hex
         self.store = GeneralAuthoringDraftStore(redis.Redis.from_url(os.environ['REDIS_URL'], decode_responses=True))
         self.settings = replace(get_settings(), feature_general_engine=True, feature_general_workflow_v2=True,
@@ -94,6 +97,34 @@ class FormCompilePGTests(unittest.TestCase):
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s', (result['skill_id'],)).fetchone()['n'], 1)
 
+    def test_confirmed_shape_is_carried_through_prepare_and_generate(self):
+        from app.schemas.author_shape import AuthorShape, ShapeConfirmation, output_hash, shape_hash
+        shape = AuthorShape.model_validate(dict(kind='row', conclusion=dict(label='结论', options=['合理', '不合理']),
+                                                fields=[dict(key='f1', label='存在问题', type='cited_text')]))
+        draft = self.create(author_shape=shape, author_shape_confirmation=ShapeConfirmation(
+            shape_hash=shape_hash(shape), output_hash=output_hash(' 输出；\r\n ')))
+        with patch.object(compile, 'shape_gate_errors', REAL_SHAPE_GATE):
+            prepared = self.prepare(draft)
+            self.assertFalse(prepared['issues'], prepared)
+            result = self.generate(draft, prepared)
+        self.assertEqual(json.loads(self.row(result)['output_schema_json'])['author_shape'], shape.model_dump())
+        plain = self.create()
+        self.assertNotIn('author_shape', json.loads(self.row(self.generate(plain, self.prepare(plain)))['output_schema_json']))
+
+    def test_reference_tool_selection_survives_prepare_edit_generate_and_save(self):
+        draft = self.create('table')
+        prepared = self.prepare(draft, no_concern_requires_tools={'check_1': ['check_drug_interactions', 'check_drug_interactions']})
+        self.assertEqual(prepared['checks'][0]['no_concern_requires_tools'], ['check_drug_interactions'])
+        prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])
+        self.assertEqual(prepared['checks'][0]['no_concern_requires_tools'], ['check_drug_interactions'])
+        prepared = self.prepare(draft, no_concern_requires_tools={'check_1': []})
+        self.assertNotIn('no_concern_requires_tools', prepared['checks'][0])
+        prepared = self.prepare(draft, no_concern_requires_tools={'check_1': ['read_drug_label']})
+        self.assertFalse(prepared['issues'], prepared)
+        result = self.generate(draft, prepared)
+        contract = json.loads(self.row(result)['output_schema_json'])['result_contract']
+        self.assertEqual(contract['checks'][0]['no_concern_requires_tools'], ['read_drug_label'])
+
     def test_table_contract_and_publish_materializes_existing_batch_owner(self):
         draft = self.create('table')
         prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])
@@ -101,7 +132,8 @@ class FormCompilePGTests(unittest.TestCase):
         result = self.generate(draft, prepared)
         row = self.row(result)
         contract = json.loads(row['output_schema_json'])['result_contract']
-        self.assertEqual(contract['schema_version'], 'check_items/v1')
+        self.assertEqual((contract['kind'], contract['schema_version'], contract['object_collection']),
+                         ('table_review_report', 'check_items/v1', 'table_objects'))
         self.assertEqual(contract['checks'][0]['no_concern_basis_roles'], ['object_original', 'reference_original'])
         self.assertEqual(json.loads(row['skill_config_json'])['table_review_contract'], 'frozen_table_items_v1')
         self.assertIn('table_batch_intent', json.loads(row['authoring_meta_json']))
@@ -114,7 +146,93 @@ class FormCompilePGTests(unittest.TestCase):
             self.assertEqual(materialize_table_batch_after_publish(conn, skill_id=result['skill_id'], version_id=result['version_id']), entry)
             batch = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (entry['skill_version_id'],)).fetchone()
             self.assertEqual(batch['runtime_mode'], 'workflow')
-            self.assertFalse(batch['is_published'])
+            # The platform's own first shell around a published single version follows it.
+            self.assertTrue(batch['is_published'])
+
+    def test_reorganize_keeps_final_choices_by_exact_quote_across_revisions(self):
+        suggestion = dict(label='年龄', instruction='核对年龄', source_quote='核对年龄',
+            no_concern_requires_tools=['read_drug_label'],
+            no_concern_basis_roles=['object_original', 'reference_original'])
+        self.model.call_structured_exact.return_value = ({'turn_type': 'checks', 'checks': [suggestion]}, {})
+        draft = self.create('table')
+        prepared = self.prepare(draft)
+        check_id = prepared['checks'][0]['check_id']
+        canceled = self.prepare(draft, no_concern_requires_tools={check_id: []}, no_concern_reference_check_ids=[])
+        retried = self.prepare(draft, retry_checks=True)
+        self.assertNotIn('no_concern_requires_tools', retried['checks'][0])
+        self.assertEqual(retried['checks'][0]['no_concern_basis_roles'], ['object_original'])
+        self.assertEqual(retried['checks_review_hash'], canceled['checks_review_hash'])
+        # Editing another item creates a new source revision. IDs/order may change;
+        # only exact source text is a match, including whitespace.
+        changed = dict(suggestion, label='新增项', source_quote='核对年龄 ', instruction='新的核对要求')
+        form = AuthoringFormInput(**draft['form'])
+        form.checks = '核对年龄\n核对年龄 '
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0,
+                form=form, user_id=self.user)
+        self.model.call_structured_exact.return_value = ({'turn_type': 'checks', 'checks': [changed, suggestion]}, {})
+        retried = self.prepare(updated, retry_checks=True)
+        self.assertEqual(retried['checks'][0]['no_concern_requires_tools'], ['read_drug_label'])
+        self.assertEqual(retried['checks'][0]['no_concern_basis_roles'], ['object_original', 'reference_original'])
+        self.assertNotIn('no_concern_requires_tools', retried['checks'][1])
+        self.assertEqual(retried['checks'][1]['no_concern_basis_roles'], ['object_original'])
+
+    def test_table_revision_follows_through_formal_publish_and_retires_old_batch(self):
+        from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
+        from app.services.skill_service import publish_version
+        draft = self.create('table')
+        first = self.generate(draft, self.prepare(draft))
+        with self.connection() as conn:
+            warnings = publish_version(conn, first['skill_id'], first['version_id'], None, user_id=self.user, is_admin=True)
+            self.assertNotIn('批量入口新版本需测试后发布', warnings)
+            entry = materialize_table_batch_after_publish(conn, skill_id=first['skill_id'], version_id=first['version_id'])
+            # The first shell is the platform's own, so it is the published baseline the revision follows.
+            self.assertTrue(conn.execute('SELECT is_published FROM skill_versions WHERE skill_version_id=%s',
+                                         (entry['skill_version_id'],)).fetchone()['is_published'])
+        form = AuthoringFormInput(**draft['form'])
+        form.notes = '更新单张说明'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0,
+                form=form, user_id=self.user)
+        revised = self.generate(updated, self.prepare(updated))
+        with self.connection() as conn:
+            warnings = publish_version(conn, revised['skill_id'], revised['version_id'], None, user_id=self.user, is_admin=True)
+            self.assertNotIn('批量入口新版本需测试后发布', warnings)
+            follow = materialize_table_batch_after_publish(conn, skill_id=revised['skill_id'], version_id=revised['version_id'])
+            self.assertEqual(follow['skill_id'], entry['skill_id'])
+            batch = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (follow['skill_version_id'],)).fetchone()
+            old = conn.execute('SELECT is_published FROM skill_versions WHERE skill_version_id=%s', (entry['skill_version_id'],)).fetchone()
+        self.assertTrue(batch['is_published'])
+        self.assertFalse(old['is_published'])
+        self.assertEqual(batch['release_note'], f"跟随单张版本 {revised['version_id']} 自动发布（替换批量版本 {entry['skill_version_id']}）")
+        self.assertNotIn('needs_test_publish', json.loads(self.row(revised)['authoring_meta_json'])['table_batch_entry'])
+        judge = json.loads(batch['compiled_dsl_json'])['nodes'][2]['config']['body']['nodes'][1]
+        self.assertEqual(judge['config']['skill_version_id'], revised['version_id'])
+
+    @patch.dict(os.environ, {'CHECK_RUNNER_AUTHORING': '1'})
+    def test_scoped_table_contract_and_publish_materializes_existing_batch_owner(self):
+        draft = self.create('table')
+        prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])
+        self.assertFalse(prepared['issues'], prepared)
+        result = self.generate(draft, prepared)
+        row = self.row(result)
+        contract = json.loads(row['output_schema_json'])['result_contract']
+        self.assertEqual((contract['schema_version'], contract['kind']), ('check_runner/v1', 'check_runner_report'))
+        self.assertTrue(contract['checks'][0]['no_concern_requires_basis'])
+        config = json.loads(row['skill_config_json'])
+        self.assertEqual(config['check_runner'], {'version': 1})
+        self.assertNotIn('table_review_contract', config)
+        self.assertIn('table_batch_intent', json.loads(row['authoring_meta_json']))
+        from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
+        with self.connection() as conn:
+            from app.services.skill_service import publish_version
+            publish_version(conn, result['skill_id'], result['version_id'], None, user_id=self.user, is_admin=True)
+            entry = materialize_table_batch_after_publish(conn, skill_id=result['skill_id'], version_id=result['version_id'])
+            self.assertEqual(materialize_table_batch_after_publish(conn, skill_id=result['skill_id'], version_id=result['version_id']), entry)
+            batch = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (entry['skill_version_id'],)).fetchone()
+            self.assertEqual(batch['runtime_mode'], 'workflow')
+            # The platform's own first shell around a published single version follows it.
+            self.assertTrue(batch['is_published'])
 
     def test_encounter_uses_existing_template_and_report(self):
         draft = self.create('encounter')
@@ -266,6 +384,42 @@ class FormCompilePGTests(unittest.TestCase):
         result = self.generate(raw, prepared, review_mode='raw_only')
         self.assertEqual(json.loads(self.row(result)['authoring_meta_json'])['form_source']['checks_source'], 'raw_only')
         self.assertIn('核对年龄', self.row(result)['logic_notes'])
+
+    def test_an_unchanged_checklist_is_not_organized_again_so_its_confirmation_holds(self):
+        created = self.create()
+        form = AuthoringFormInput(**created['form'])
+        form.checks = '核对年龄'
+        with self.connection() as conn:
+            draft = forms.update_form(conn, form_draft_id=created['form_draft_id'], expected_revision=created['revision'], form=form, user_id=self.user)
+        first = self.prepare(draft)
+        calls = self.model.call_structured_exact.call_count
+        form.purpose = '换了用途的说法'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'], form=form, user_id=self.user)
+        again = self.prepare(updated)
+        self.assertEqual(self.model.call_structured_exact.call_count, calls)
+        self.assertEqual((again['checks'], again['checks_review_hash']), (first['checks'], first['checks_review_hash']))
+        form.checks = '核对年龄和体重'
+        with self.connection() as conn:
+            changed = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=updated['revision'], form=form, user_id=self.user)
+        self.prepare(changed)
+        self.assertGreater(self.model.call_structured_exact.call_count, calls)
+
+    def test_a_table_checklist_is_reused_too_while_the_checker_does_not_scope_it(self):
+        created = self.create()
+        form = AuthoringFormInput(**created['form'])
+        form.processing, form.checks = 'table', '核对年龄'
+        with self.connection() as conn:
+            draft = forms.update_form(conn, form_draft_id=created['form_draft_id'], expected_revision=created['revision'], form=form, user_id=self.user)
+        first = self.prepare(draft)
+        self.assertEqual(first['checks_status'], 'organized')
+        calls = self.model.call_structured_exact.call_count
+        form.purpose = '换了用途的说法'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'], form=form, user_id=self.user)
+        again = self.prepare(updated)
+        self.assertEqual(self.model.call_structured_exact.call_count, calls)
+        self.assertEqual(again['checks_review_hash'], first['checks_review_hash'])
 
     def test_prepared_catalog_drift_and_live_resource_acl_are_rechecked(self):
         draft = self.create()
@@ -472,9 +626,29 @@ class FormCompilePGTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.generate(draft, prepared)
 
-    def test_reference_switch_after_applied_requires_professional_binding_owner(self):
+    def test_table_revise_with_basis_files_keeps_bindings_and_regenerates(self):
+        fid = self.asset('guide.md', b'guideline')
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
+                owner_user_id,index_status,is_searchable,created_at,upload_status,parse_status)
+                VALUES(%s,%s,'formal','guideline','library_upload',%s,'success',true,'test','success','success')''', (str(uuid4()), fid, self.user))
+        draft = self.create('table', basis_file_ids=[fid])
+        first = self.generate(draft, self.prepare(draft))
+        form = AuthoringFormInput(**draft['form'])
+        form.notes = '试做后补充的说明'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
+        revised = self.generate(updated, self.prepare(updated))
+        self.assertEqual(revised['skill_id'], first['skill_id'])
+        self.assertNotEqual(revised['version_id'], first['version_id'])
+        with self.connection() as conn:
+            bound = conn.execute('''SELECT d.source_file_id FROM skill_kb_bindings b JOIN kb_documents d ON d.doc_id=b.doc_id
+                WHERE b.skill_id=%s AND b.enabled''', (first['skill_id'],)).fetchall()
+        self.assertEqual([r['source_file_id'] for r in bound], [fid])
+
+    def switch_basis_after_first_generation(self):
         draft = self.create()
-        self.generate(draft, self.prepare(draft))
+        first = self.generate(draft, self.prepare(draft))
         fid = self.asset('guide.md', b'guideline')
         with self.connection() as conn:
             conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
@@ -483,6 +657,29 @@ class FormCompilePGTests(unittest.TestCase):
             form = AuthoringFormInput(**draft['form'])
             form.basis_file_ids = [fid]
             updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
+        return first, updated, fid
+
+    def test_a_skill_never_released_takes_the_basis_added_during_trials(self):
+        first, updated, fid = self.switch_basis_after_first_generation()
+        revised = self.generate(updated, self.prepare(updated))
+        self.assertEqual(revised['skill_id'], first['skill_id'])
+        with self.connection() as conn:
+            self.assertEqual(forms.bound_basis_file_ids(conn, first['skill_id']), [fid])
+
+    def test_a_document_bound_for_another_use_does_not_pass_for_the_basis(self):
+        from app.services.file_binding_service import create_file_binding
+        first, updated, fid = self.switch_basis_after_first_generation()
+        prepared = self.prepare(updated)
+        with self.connection() as conn:
+            create_file_binding(conn, skill_id=first['skill_id'], file_id=fid, user_id=self.user, is_admin=True, binding_role='sample')
+            conn.commit()
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'basis_bound_with_other_role'):
+            self.generate(updated, prepared)
+
+    def test_a_released_skill_keeps_its_bindings_for_the_professional_binding_owner(self):
+        first, updated, _ = self.switch_basis_after_first_generation()
+        with self.connection() as conn:
+            conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s', (first['version_id'],))
         with self.assertRaisesRegex(forms.AuthoringFormError, 'resource_change_requires_new_object'):
             self.prepare(updated)
 
@@ -511,3 +708,47 @@ class FormCompilePGTests(unittest.TestCase):
             draft = self.create(assets=[FormAsset(file_id=fid, role='template')], notes=notes)
             prepared = self.prepare(draft)
             self.assertEqual(prepared['issues'], [])
+
+    def test_document_prepare_generate_reload_and_revise_derive_exact_section_entry(self):
+        from app.services import document_section_organize as sections
+        fid = self.asset('document.md', '原文条目'.encode())
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
+                owner_user_id,index_status,is_searchable,created_at,upload_status,parse_status)
+                VALUES(%s,%s,'document','guideline','library_upload',%s,'success',true,'test','success','success')''',
+                (str(uuid4()), fid, self.user))
+            f = AuthoringFormInput(name='文档整理', purpose='逐段摘录', input='下方绑定文档',
+                output='栏目：条目、内容、出处。', processing='document', basis_file_ids=[fid])
+            draft = forms.create_form(conn, create_request_id=str(uuid4()), form=f, user_id=self.user, is_admin=True)
+        prepared = self.prepare(draft)
+        self.assertFalse(prepared['issues'])
+        first = self.generate(draft, prepared)
+        entry = first['document_batch_entry']
+        self.assertEqual((first['editor_kind'], entry['editor_kind']), ('form', 'workflow_v2'))
+        child = self.row(first)
+        self.assertEqual(json.loads(child['authoring_meta_json'])['document_batch_intent']['columns'], ['条目', '内容', '出处'])
+        self.assertTrue((Path(child['bundle_root_path']) / 'SKILL.md').read_bytes() == prepared['preview']['skill_md'].encode(), 'SKILL.md: system_prompt')
+        parent = self.row(entry)
+        graph = json.loads(parent['compiled_dsl_json'])
+        self.assertTrue(sections.qualified_definition(graph))
+        ref = graph['nodes'][2]['config']['body']['nodes'][0]['config']
+        self.assertEqual(ref['skill_version_id'], first['version_id'])
+        self.assertFalse(parent['is_published'])
+        self.assertFalse(child['is_published'])
+        self.assertEqual(self.generate(draft, prepared), first)
+        with self.connection() as conn:
+            restored = forms.get_form(conn, form_draft_id=draft['form_draft_id'], user_id=self.user, is_admin=True)
+            self.assertEqual(restored['generation']['apply_result']['document_batch_entry'], entry)
+            f.notes = '保留条目原文'
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=f, user_id=self.user)
+        second = self.generate(updated, self.prepare(updated))
+        self.assertEqual(second['skill_id'], first['skill_id'])
+        self.assertNotEqual(second['version_id'], first['version_id'])
+        # A revise gives the same entry workflow a new version, not another workflow.
+        self.assertEqual(second['document_batch_entry']['skill_id'], entry['skill_id'])
+        self.assertEqual(second['document_batch_entry']['editor_kind'], 'workflow_v2')
+        self.assertEqual(second['editor_kind'], 'form')
+        self.assertNotEqual(second['document_batch_entry']['version_id'], entry['version_id'])
+        graph = json.loads(self.row(second['document_batch_entry'])['compiled_dsl_json'])
+        self.assertEqual(graph['nodes'][2]['config']['body']['nodes'][0]['config']['skill_version_id'], second['version_id'])
+        self.model.call_structured_exact.assert_not_called()

@@ -320,12 +320,13 @@ class GeneralInstallPGTests(unittest.TestCase):
         pre=self.preflight(dep,self.backup)
         self.assertIn('general_skill_target_content_drift',[b['code'] for b in pre['blockers']])
 
-    def test_missing_managed_asset_blocks_implicit_removal(self):
+    def test_reused_managed_asset_defaults_to_retention(self):
         old=self.baseline()
         self.conn.execute("""INSERT INTO content_managed_assets(target_environment_key,asset_type,asset_key,current_content_hash,target_refs_json,managed_release_id,managed_desired_state_hash,last_import_id,lifecycle_state,created_at,updated_at)
             VALUES(%s,'knowledge','kb:must-keep',%s,%s,'fixture',%s,%s,'active','fixture','fixture')""",(self.target,sha256_uri(b'keep'),dumps_json({'reused':True}),sha256_uri(b'base'),old['deployment_id']));self.conn.commit()
         dep=self.upload(self.archive(based_on=self.base));pre=self.preflight(dep,self.backup)
-        self.assertIn('general_skill_implicit_removal_blocked',[b['code'] for b in pre['blockers']])
+        self.assertEqual(pre['status'], 'preflight_passed', pre['blockers'])
+        self.assertTrue(next(r for r in pre['removals'] if r['asset_key'] == 'kb:must-keep')['retain_by_default'])
 
     def existing_document(self, metadata, *, personal=False, ready=True):
         from app.services.upload_service import register_copied_file, create_pending_kb_document
@@ -349,7 +350,7 @@ class GeneralInstallPGTests(unittest.TestCase):
         self.assertEqual(before,fetch_one(self.conn,'SELECT * FROM kb_documents WHERE doc_id=%s',(doc['doc_id'],)))
         service._check_general_knowledge_refs(self.conn,ref)
         # Simulate restarted reconciler with deterministic scoped candidates.
-        with patch('app.services.document_retrieval_gateway.search',return_value=type('Bundle',(),dict(candidates=[{'doc_id':doc['doc_id']}],trace={},receipt={}))()):
+        with patch('app.services.document_retrieval_gateway.search',return_value=type('Bundle',(),dict(candidates=[{'doc_id':doc['doc_id']}],trace={'retrieval_status':'complete'},receipt={}))()):
             reconciled=service.reconcile_content_deployment(self.conn,dep,generation=1)
         self.assertEqual(reconciled['status'],'validation_required',reconciled)
 

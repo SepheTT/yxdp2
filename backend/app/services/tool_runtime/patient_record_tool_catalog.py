@@ -28,7 +28,7 @@ def redact_args(args):
 
 
 def redact_result(result):
-    return {k:result[k] for k in ('tool','status','qa_run_id','general_run_id','ok','error') if k in result}
+    return {k:result[k] for k in ('tool','status','qa_run_id','general_run_id','ok','error','reason') if k in result}
 
 
 def display(tool, args, result=None):

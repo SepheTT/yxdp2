@@ -55,6 +55,33 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(saved['facts'][0]['record_refs'][0]['quality'], 'needs_review')
         self.assertEqual(self.report['facts'][0]['record_refs'][0], {'source_ref':'record','excerpt':self.source['excerpt']})
 
+    def test_missing_encounter_ref_is_filled_by_host_but_a_different_one_is_rejected(self):
+        # The host knows which encounter it delivered; an omitted echo must not discard a valid report.
+        self.report.pop('encounter_ref')
+        result = self.validate()
+        self.assertEqual(result['status'], 'success', result['audit'])
+        self.assertEqual(result['output_object']['encounter_ref'], {'encounter_id': 'e', 'version_id': 'v'})
+        self.assertEqual(len(result['output_object']['issues']), 1)
+        self.assertIn('encounter_ref_filled_by_host', result['audit']['warnings'])
+        wrapped = self.validate({'report': copy.deepcopy(self.report)})
+        self.assertEqual(wrapped['status'], 'success', wrapped['audit'])
+        self.assertEqual(wrapped['audit']['warnings'].count('encounter_ref_filled_by_host'), 1)
+        self.report['encounter_ref'] = {'encounter_id': 'other', 'version_id': 'v'}
+        rejected = self.validate()
+        self.assertNotEqual(rejected['status'], 'success')
+        self.assertEqual(rejected['output_object']['issues'], [])
+
+    def test_missing_gaps_is_filled_by_host_but_missing_issues_still_rejected(self):
+        # An omitted gaps array declares no model gaps; it must not discard verified facts and issues.
+        self.report.pop('gaps')
+        result = self.validate()
+        self.assertEqual(result['status'], 'success', result['audit'])
+        self.assertEqual(len(result['output_object']['issues']), 1)
+        self.assertIn('gaps_filled_by_host', result['audit']['warnings'])
+        self.report.pop('issues')
+        rejected = self.validate()
+        self.assertNotEqual(rejected['status'], 'success')
+
     def test_notes_are_visible_without_counting_as_issues_or_changing_ledger(self):
         self.report['notes'] = [dict(text='未使用目标药，无法开展专项检查'),
             dict(text='体重未记录，剂量无法核对', fact_ids=['f1'])]
@@ -75,6 +102,17 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(saved['record_evidence_status'], 'not_found')
         self.assertEqual(saved['issues'], [])
         self.assertEqual(saved['summary_notes'][0]['text'], '缺少材料，无法检查')
+
+    def test_not_found_note_needs_no_fact_and_does_not_degrade_valid_evidence(self):
+        self.report['notes'] = [dict(text='已查未见目标记录，需补充材料后核对', fact_ids=[])]
+        self.report['gaps'] = [dict(code='record_evidence_missing', fact_ids=[])]
+        result = self.validate()
+        self.assertEqual(result['audit']['rejections'], [])
+        self.assertEqual(result['output_object']['record_evidence_status'], 'verified')
+        self.assertEqual(len(result['output_object']['facts']), 1)
+        note = result['output_object']['summary_notes'][0]
+        self.assertEqual(note['fact_ids'], [])
+        self.assertEqual(note['record_evidence_status'], 'not_found')
 
     def test_unresolved_note_facts_warn_without_losing_explanation_or_issue(self):
         self.report['notes'] = [dict(text='部分材料缺失，无法检查', fact_ids=['f2', 'f3'])]
@@ -129,6 +167,28 @@ class PatientRecordResultContracts(unittest.TestCase):
         for change in ({'excerpt':'使用氯吡格雷'}, {'content_hash':'forged'}, {'start':0,'end':3,'excerpt':'阿司匹林'}):
             draft=copy.deepcopy(self.report); draft['facts'][0]['record_refs'][0].update(change)
             self.assertEqual(self.validate(draft)['status'], 'failed')
+
+    def test_rejected_record_refs_are_identifiable_without_claim_text(self):
+        self.report['facts'][0]['record_refs'] = [
+            dict(source_ref='missing-ref-a', excerpt='synthetic private text', patient_name='private'),
+            dict(source_ref='missing-ref-b')]
+        with patch.object(gate.contexts, 'receipt_context',
+                side_effect=HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')):
+            result = self.validate()
+        self.assertEqual(result['status'], 'failed')
+        rejected = [r for r in result['audit']['rejections'] if r['reason'] == 'PATIENT_RECORD_SOURCE_INVALID']
+        self.assertEqual(rejected, [
+            dict(path='facts[0]', reason='PATIENT_RECORD_SOURCE_INVALID', source_ref='missing-ref-a'),
+            dict(path='facts[0]', reason='PATIENT_RECORD_SOURCE_INVALID', source_ref='missing-ref-b')])
+        self.assertNotIn('synthetic private text', json.dumps(result['audit']['rejections']))
+        self.assertNotIn('patient_name', json.dumps(result['audit']['rejections']))
+
+    def test_malformed_ref_rejection_does_not_copy_arbitrary_claim_fields(self):
+        self.report['facts'][0]['record_refs'] = [dict(excerpt='private', patient_name='private')]
+        result = self.validate()
+        self.assertEqual(result['status'], 'failed')
+        rejected = next(r for r in result['audit']['rejections'] if r['reason'] == 'invalid_record_ref')
+        self.assertEqual(rejected, dict(path='facts[0]', reason='invalid_record_ref'))
 
     def test_literal_excerpt_and_legal_subrange(self):
         start=self.source['excerpt'].index('剂量')
@@ -227,6 +287,31 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(issue['prose_check'],'unreferenced_mentions')
         self.assertEqual({m['text'] for m in issue['unreferenced_mentions']},{'合成测试药乙','3mg'})
 
+    def test_a_drug_name_spelled_out_in_the_record_is_the_patient_s(self):
+        # The dictionary reads the record's 地塞米松磷酸钠 / 甲泼尼龙琥珀酸钠 as other names than the
+        # prose's 地塞米松 / 琥珀; the record still spells them out, so they are not unreferenced.
+        self.set_fact_text('地塞米松磷酸钠注射液 5mg，瘤体内注射；注射用甲泼尼龙琥珀酸钠 8mg，静滴 qd。')
+        self.report['issues'][0]['problem'] = '术中地塞米松5mg瘤体内注射，甲泼尼龙琥珀酸钠8mg未注明停药时间'
+        issue = self.validate()['output_object']['issues'][0]
+        self.assertEqual((issue['prose_check'], issue['unreferenced_mentions']), ('matched', []))
+        self.report['issues'][0]['problem'] = '术中地塞米松5mg，另用氢化可的松'
+        issue = self.validate()['output_object']['issues'][0]
+        self.assertEqual([m['text'] for m in issue['unreferenced_mentions']], ['氢化可的松'])
+
+    def test_a_dose_followed_by_a_route_or_frequency_is_still_a_dose(self):
+        # Spaces are removed before reading quantities; '8mg iv' must not become an unreadable '8mgiv'.
+        self.set_fact_text('地塞米松 8mg iv；奥美拉唑 20mg bid；阿司匹林1片qd。', {'name': '地塞米松'})
+        self.report['issues'][0]['problem'] = '地塞米松8mg静推，奥美拉唑 20mg bid，阿司匹林1片'
+        issue = self.validate()['output_object']['issues'][0]
+        self.assertEqual((issue['prose_check'], issue['unreferenced_mentions']), ('matched', []))
+        self.assertTrue({'8mg', '20mg', '1片'} <= {m['normalised'] for m in issue['prose_mentions']})
+        self.report['issues'][0]['problem'] = '地塞米松 10mg iv'
+        issue = self.validate()['output_object']['issues'][0]
+        self.assertEqual([m['text'] for m in issue['unreferenced_mentions']], ['10mg'])
+        # Without a space a Latin unit still may not run on into a longer word.
+        self.report['issues'][0]['problem'] = '观察2hours'
+        self.assertEqual(self.validate()['output_object']['issues'][0]['prose_mentions'], [])
+
     def test_structural_errors_still_block(self):
         for prose in ('{fact:missing}', '{fact:f1', '{fact: f1}', '{basis:}', '{basis:missing}', '{unknown:f1}'):
             draft=copy.deepcopy(self.report); draft['issues'][0]['problem']=prose
@@ -298,6 +383,15 @@ class PatientRecordResultContracts(unittest.TestCase):
                 result = self.validate(draft)
                 self.assertEqual(result['status'], 'failed')
                 self.assertIn({'path': 'report', 'reason': 'report_arrays_required'}, result['audit']['rejections'])
+
+    def test_unknown_fact_dimension_keeps_cited_fact_as_other(self):
+        draft = copy.deepcopy(self.report)
+        draft['facts'][0]['dimension'] = 'basic_info'
+        result = self.validate(draft)
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(result['output_object']['facts'][0]['dimension'], 'other')
+        self.assertIn('facts[0].dimension_unknown_as_other', result['audit']['warnings'])
+        self.assertEqual(len(result['output_object']['issues']), len(self.validate()['output_object']['issues']))
 
     def test_dates_times_lab_units_and_placeholder_offsets(self):
         text='阿司匹林100mg；2026年10月1日 08:30:15；5×10^9/L；3.7mmol/L；36.5℃；80次/分。'
@@ -520,3 +614,19 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertIn('用药清单未成功交付', failed['output'])
         empty = self.deliveries(); empty[0]['items'] = []
         self.assertEqual(self.validate(self.id_only(), deliveries=empty)['output_object']['ledger_status'], 'complete')
+
+
+class DrugMatcherUnionTests(unittest.TestCase):
+    """The cached vocabulary trie plus per-report names behaves as one trie."""
+
+    def test_report_names_extend_vocabulary_with_longest_match(self):
+        from app.retrieval.linearrag.medical_ner import _DictionaryMatcher
+        base = next(name for name in gate._drug_vocabulary() if len(name) >= 3)
+        longer, prefix = base + '缓释剂型', base[:2]
+        facts = [{'dimension': 'medication', 'raw_fields': {'name': value}} for value in (longer, prefix)]
+        matcher, names = gate._drug_matcher(facts)
+        reference = _DictionaryMatcher(list(names))
+        for text in (f'口服{longer}每日', f'{prefix}与{base}', f'{base}缓释', f'{prefix}{longer}{base}'):
+            with self.subTest(text=text):
+                self.assertEqual(list(matcher.finditer(text)), list(reference.finditer(text)))
+        self.assertIn((2, 2 + len(longer), longer), list(matcher.finditer(f'口服{longer}每日')))

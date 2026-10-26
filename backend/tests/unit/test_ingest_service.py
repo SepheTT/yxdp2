@@ -382,6 +382,23 @@ class TestExtractInlineContext(unittest.TestCase):
         result = extract_inline_context("/nonexistent/path.pdf")
         self.assertEqual(result, "")
 
+    def test_chat_pdf_text_marks_each_physical_page(self):
+        import tempfile, os, fitz
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "two.pdf")
+            doc = fitz.open()
+            for text in ("first page text", "second page text"):
+                doc.new_page().insert_text((72, 72), text)
+            doc.save(path); doc.close()
+            result = extract_inline_context(Path(path), pdf_mode="text_layer_only")
+            self.assertLess(result.index("【第1页】"), result.index("first page text"))
+            self.assertLess(result.index("first page text"), result.index("【第2页】"))
+            self.assertLess(result.index("【第2页】"), result.index("second page text"))
+            # A PDF with no text layer stays empty so it is still reported unreadable.
+            blank = os.path.join(tmp, "blank.pdf")
+            doc = fitz.open(); doc.new_page(); doc.save(blank); doc.close()
+            self.assertEqual(extract_inline_context(Path(blank), pdf_mode="text_layer_only"), "")
+
     def test_empty_file(self):
         import tempfile, os
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:

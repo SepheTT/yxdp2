@@ -134,11 +134,15 @@ class SkillRunUsageAuditTests(unittest.TestCase):
             else:
                 response.json.return_value = {'choices': [{'message': {'content': 'fixture'}, 'finish_reason': 'stop'}],
                                               'usage': usage}
+            if payload.get('stream'):
+                response.iter_lines.return_value = iter(response.text.splitlines())
             return response
         client = Mock()
         client.__enter__ = Mock(return_value=client)
         client.__exit__ = Mock(return_value=False)
         client.post.side_effect = post
+        client.build_request.side_effect = lambda method, url, **kw: kw
+        client.send.side_effect = lambda request, **kw: post(target.url, **request)
         try:
             with patch('app.services.general_task_service.get_settings', return_value=settings), \
                  patch.object(m, 'skill_run_target', return_value=target), \

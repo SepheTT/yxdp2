@@ -12,6 +12,8 @@ from fastapi import HTTPException
 from psycopg import Error as PGError
 
 from app.core.database import execute, fetch_one, dumps_json, loads_json, utc_now_iso
+from app.schemas.skill_runs import BATCH_OBJECT_MAX
+from app.core.execution_settings import batch_concurrency
 from app.services import workflow_v2_iteration_store as store
 from app.services import encounter_skill_run_launch as launch
 from app.services.general_workflow_v2_executors import NodeFailure
@@ -23,6 +25,8 @@ CANCEL_GRACE_SECONDS = 5
 HEARTBEAT_SECONDS = 15
 STALE_SECONDS = 60
 CHILD_TIMEOUT_CODE = 'workflow_batch_child_still_running'
+RECORD_UNAVAILABLE_CODE = 'workflow_batch_record_unavailable'
+RECORD_UNAVAILABLE_REASON = '这份病历不存在或当前账号无权查看，未展示其内容'
 
 
 def fixed_batch_child(conn, definition):
@@ -68,7 +72,7 @@ def child_wait_budget(version):
 
 
 def batch_budget(count, *, child_seconds=None, concurrency=1):
-    if not isinstance(count, int) or not 1 <= count <= 50:
+    if not isinstance(count, int) or not 1 <= count <= BATCH_OBJECT_MAX:
         raise ValueError('workflow_batch_size_invalid')
     if type(concurrency) is not int or concurrency < 1:
         raise ValueError('workflow_batch_concurrency_invalid')
@@ -89,7 +93,7 @@ def remaining_parent_budget(conn, run_id, budget):
 def safe_item_error(exc):
     # No raw exception message, patient name or source text in the parent.
     if isinstance(exc, HTTPException):
-        return 'workflow_batch_record_unavailable'
+        return RECORD_UNAVAILABLE_CODE
     return 'workflow_skill_version_drift' if str(exc) == 'workflow_skill_version_drift' else 'workflow_batch_item_failed'
 
 
@@ -107,7 +111,7 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     from app.services.workflow_v2_encounter_input import resource_start_inputs
     from app.services.patient_record_versions import resolve
     inputs = resource_start_inputs(definition, coerce_workflow_v2_start_inputs(definition, inputs or {}),
-                                   resolve_id=lambda identity: resolve(conn, identity))
+                                   resolve_id=lambda identity: resolve(conn, identity), fixed_batch=True)
     resources = inputs['encounters']
     parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
     if not parent or parent['user_id'] != user_id:
@@ -169,6 +173,9 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
                         inputs=child_inputs, user_id=user_id, parent_run_id=run_id, content_hash=frozen['content_hash'],
                         safe_mode=safe_mode, commit_launch=False)['run_id']
             except (HTTPException, ValueError) as exc:
+                from app.services.patient_record_run_context import FACTS_NOT_READY, FACTS_PAUSED
+                if isinstance(exc, HTTPException) and isinstance(exc.detail, dict) and exc.detail.get('code') in (FACTS_NOT_READY, FACTS_PAUSED):
+                    raise
                 logger.info('batch %s item %s rejected during freeze: %s', run_id, index, type(exc).__name__)
                 error = safe_item_error(exc)
             store.insert(conn, run_id, index, resource, child_id, error)
@@ -255,16 +262,6 @@ def wait_child(conn, ctx, child_id, future=None):
                     raise RunCancelled()
                 raise NodeFailure('workflow_batch_child_still_running', '子检查已请求停止，尚未确认终止；请稍后继续核对')
         time.sleep(0.05)
-
-
-def batch_concurrency():
-    """Per-batch runtime tuning, independent of the generic V2 graph hash."""
-    import os
-    try:
-        return max(1, int(os.environ.get('ENCOUNTER_BATCH_CONCURRENCY', '4')))
-    except ValueError:
-        logger.warning('invalid ENCOUNTER_BATCH_CONCURRENCY; using 4')
-        return 4
 
 
 def prepare_item(conn, ctx, item):
@@ -431,27 +428,52 @@ def authorized_parent(conn, run_id, user_id, *, lock=True):
     return row, marker
 
 
-def batch_read_access(conn, run_id, user_id):
-    """A batch never falls through to department/shared general-run ACL."""
+def item_record_readable(conn, item, actor, user_id):
+    """Live per-record ACL; a denied item is redacted, never its siblings."""
+    from app.services import patient_record_access as access, patient_record_versions as versions
+    from app.services.patient_record_run_access import bound_run_read_access
+    try:
+        encounter = access.encounter(conn, item['encounter_id'], actor)
+        version = access.version(conn, item['version_id'], actor)
+        if versions.resolve(conn, encounter['encounter_id']) != versions.resolve(conn, version['encounter_id']):
+            return False
+        if item['child_run_id']:
+            bound, error = bound_run_read_access(conn, item['child_run_id'], user_id)
+            if not bound or error:
+                return False
+    except (HTTPException, ValueError):
+        return False
+    return True
+
+
+def batch_parent_access(conn, run_id, user_id):
+    """Parent-only gate (owner/admin, live active record reader).
+
+    The parent stores only a status index, so it may be read even when one of
+    its records is unavailable; each item's content is gated in ``summary``.
+    A batch never falls through to department/shared general-run ACL.
+    """
     row = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
     if not loads_json((row or {}).get('inputs_json'), {}).get('_batch_check'):
         return False, None
     try:
         authorized_parent(conn, run_id, user_id, lock=False)
         from app.services.patient_record_run_context import load_user
-        from app.services import patient_record_access as access, patient_record_versions as versions
-        from app.services.patient_record_run_access import bound_run_read_access
-        actor = load_user(conn, user_id)
-        for item in store.items(conn, run_id):
-            encounter = access.encounter(conn, item['encounter_id'], actor)
-            version = access.version(conn, item['version_id'], actor)
-            if versions.resolve(conn, encounter['encounter_id']) != versions.resolve(conn, version['encounter_id']):
-                raise HTTPException(403, 'BATCH_RECORD_ACCESS_DENIED')
-            if item['child_run_id']:
-                bound, error = bound_run_read_access(conn, item['child_run_id'], user_id)
-                if not bound or error:
-                    raise HTTPException(403, 'BATCH_RECORD_ACCESS_DENIED')
+        from app.services.patient_record_access import require_reader
+        require_reader(load_user(conn, user_id))
     except (HTTPException, ValueError):
+        return True, 'BATCH_RECORD_ACCESS_DENIED'
+    return True, None
+
+
+def batch_read_access(conn, run_id, user_id):
+    """All-or-nothing gate for saved export snapshots, which may embed any record."""
+    batch, error = batch_parent_access(conn, run_id, user_id)
+    if not batch or error:
+        return batch, error
+    from app.services.patient_record_run_context import load_user
+    actor = load_user(conn, user_id)
+    if not all(item_record_readable(conn, item, actor, user_id) for item in store.items(conn, run_id)):
         return True, 'BATCH_RECORD_ACCESS_DENIED'
     return True, None
 
@@ -463,19 +485,24 @@ def all_medications_not_applicable(report):
     counted only therapeutic judgements. Preserve that saved field and all gaps.
     Unrelated material gaps do not negate a fully delivered medication ledger.
     """
-    ledger = report.get('ledger') or []
-    coverage = report.get('material_coverage') or {}
-    identities = {row.get('entry_id') for row in ledger}
-    return bool(ledger and None not in identities and len(identities) == len(ledger)
-        and all(row.get('verdict') == 'not_applicable' for row in ledger)
-        and report.get('ledger_status') == 'complete' and not report.get('issues')
-        and not report.get('ledger_missing_entries')
-        and coverage.get('expected_complete') is True
-        and coverage.get('pending_count') == 0
-        and coverage.get('expected_count') == coverage.get('delivered_count') == len(ledger))
+    from app.services.check_result_completion import ledger_scope_closed
+    return ledger_scope_closed(report)
 
 
 def project_item(item, child, report, *, record_label=None):
+    from app.services.check_result_completion import derive, saved_trace as completion_trace
+    result = _project_item(item, child, report, record_label=record_label)
+    available = bool(result.get('report_url'))
+    result['result_completion'] = derive(report if available else None,
+        status=(child or {}).get('status') or item['status'],
+        trace=completion_trace(child or {}) if available else None,
+        reason=None if available else result.get('safe_reason') or '尚未取得可核验报告')
+    result['retry_available'] = (item['status'] in ('failed', 'pending')
+        and (child or {}).get('status') not in ('success', 'queued', 'running'))
+    return result
+
+
+def _project_item(item, child, report, *, record_label=None):
     """One deterministic projection; missing reports have unknown counts."""
     result = {key: item[key] for key in ('item_index', 'encounter_id', 'version_id', 'child_run_id')}
     result.update(execution_status=item['status'], status='not_run', record_label=record_label,
@@ -569,11 +596,10 @@ def issue_detail(report, issue, field):
 
 def summary(conn, run_id, *, user_id):
     row, marker = authorized_parent(conn, run_id, user_id, lock=False)
-    _, error = batch_read_access(conn, run_id, user_id)
+    _, error = batch_parent_access(conn, run_id, user_id)
     if error:
         raise HTTPException(403, error)
     from app.services.patient_record_run_context import load_user
-    from app.services import patient_record_access as access
     actor = load_user(conn, user_id)
     from app.services.patient_record_report_presentation import record_identity
     projected = []
@@ -585,11 +611,19 @@ def summary(conn, run_id, *, user_id):
                           (item['child_run_id'],)) if item['child_run_id'] else None
         if child and child['parent_run_id'] != run_id:
             raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')
-        encounter = access.encounter(conn, item['encounter_id'], actor)
+        if not item_record_readable(conn, item, actor, user_id):
+            # Listed, never skipped; no child report, label or identity of that record.
+            hidden = project_item({**item, 'status': 'failed'}, None, None, record_label='病历不可查看')
+            hidden.update(execution_status=item['status'], error_code=RECORD_UNAVAILABLE_CODE,
+                          safe_reason=RECORD_UNAVAILABLE_REASON, record_identity={}, retry_available=False)
+            projected.append(hidden)
+            continue
         identity = record_identity(conn, item['version_id'])
         projected.append(project_item(item, child, loads_json((child or {}).get('output_object_json'), None),
                                       record_label=identity['label']))
         projected[-1]['record_identity'] = identity
+    from app.services.check_result_completion import batch_counts
+    completion_counts = batch_counts([i['result_completion'] for i in projected])
     counts = {status: sum(item['status'] == status for item in projected)
               for status in ('success', 'not_applicable', 'partial', 'not_completed', 'failed', 'not_run')}
     counts.update(total=len(projected), records_with_issues=sum(bool(i['issue_count']) for i in projected),
@@ -605,6 +639,8 @@ def summary(conn, run_id, *, user_id):
     return {'kind': 'encounter_batch_summary_v1', 'run_id': run_id, 'status': row['status'],
             'owner_user_id': row['user_id'],
             'wrapper_version_id': marker['wrapper_version_id'], 'counts': counts, 'items': projected,
+            'completion_counts': completion_counts,
+            'can_continue': row['status'] not in ('queued', 'running') and any(i.get('retry_available') for i in projected),
             'unfinished': row['status'] in ('queued', 'running') or bool(counts['not_run'])
                           or any(i.get('error_code') == CHILD_TIMEOUT_CODE for i in projected)}
 
@@ -651,7 +687,8 @@ def create_batch(conn, payload, *, user_id):
         raise HTTPException(409, 'BATCH_INPUT_OR_SKILL_UNAVAILABLE') from exc
 
 
-def continue_batch(conn, run_id, *, user_id):
+def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
+    """janitor_claimed: see user_table_review.continue_table; only the lock is rechecked."""
     from app.services import general_task_service as tasks
     from app.services.general_workflow_v2_service import workflow_v2_hashes
     tasks._ensure_skill_runs_create_accept()
@@ -672,14 +709,17 @@ def continue_batch(conn, run_id, *, user_id):
     conn.commit()
     with store.executor_lock(conn, run_id) as free:
         row, marker = authorized_parent(conn, run_id, user_id)
-        if not free or row['status'] == 'queued' or (row['status'] == 'running' and recently_active(row)):
+        live = row['status'] == 'queued' or (row['status'] == 'running' and recently_active(row))
+        if not free or (live and not janitor_claimed):
             conn.commit()
             return {'run_id': run_id, 'status': row['status'], 'executor_active': True}
         if row['status'] == 'success' and all(item['status'] == 'success' for item in store.items(conn, run_id)):
             conn.commit()
             return {'run_id': run_id, 'status': row['status'], 'executor_active': False}
+        # started_at restarts the queued age clock; the janitor's age rule must
+        # not fail a requeued parent that waits for a free executor thread.
         execute(conn, '''UPDATE general_runs SET status='queued',cancel_requested_at=NULL,
-            ended_at=NULL,error_text=NULL,error_stage=NULL WHERE run_id=%s''', (run_id,))
+            ended_at=NULL,error_text=NULL,error_stage=NULL,started_at=%s WHERE run_id=%s''', (utc_now_iso(), run_id))
         conn.commit()
         payload = {'skill_id': row['skill_id'], 'input_text': row['input_text'],
                    'input_files': loads_json(row['input_files_json'], []),

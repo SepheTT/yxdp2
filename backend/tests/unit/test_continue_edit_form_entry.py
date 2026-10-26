@@ -35,13 +35,20 @@ class ContinueEditFormEntryTests(unittest.TestCase):
         self.assertEqual(result['editor_kind'], 'form')
 
     def test_business_labels_do_not_make_ordinary_skill_chart_studio(self):
-        self.assertEqual(self.contract()['editor_kind'], 'conversation')
+        # A general version without form provenance opens in the form, keeping its runtime.
+        self.assertEqual(self.contract()['editor_kind'], 'form')
+        self.assertEqual(self.contract(role='member')['editor_url'], '/skill-studio/create?skill_id=s&version_id=v')
 
-    def test_chart_studio_has_actual_clinical_runtime(self):
+    def test_non_general_or_workflow_runtime_never_uses_the_preserved_form(self):
+        self.assertEqual(self.contract(skill={'execution_profile': 'medical_strict'})['editor_kind'], 'none')
+        self.assertEqual(self.contract(version={'runtime_mode': 'workflow'})['editor_kind'], 'none')
+
+    def test_retired_clinical_metadata_has_no_online_editor(self):
         for adapter in ['clinical_case', 'clinical_event', 'clinical_table_batch']:
             result = self.contract(skill={'execution_profile': 'medical_strict'}, version={'runtime_adapter': adapter})
-            self.assertEqual(result['editor_kind'], 'chart_studio')
-            self.assertEqual(result['editor_url'], '/skill-studio/chart/s?version_id=v')
+            self.assertEqual(result['editor_kind'], 'none')
+            self.assertIsNone(result['editor_url'])
+            self.assertEqual(result['blocked_reason'], 'non_form_authoring_unsupported')
 
     def test_form_never_offered_to_nonadmin_nonowner(self):
         result = self.contract(owner=False, role='member', meta={'schema_version': 'general_authoring_apply_v1',

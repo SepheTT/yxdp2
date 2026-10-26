@@ -370,6 +370,8 @@ def _publication(card, text, spans, row):
 
 def extract(row, chunks):
     card = dict(schema_version=1, extractor_version=EXTRACTOR_VERSION, source_snapshot=snapshot(row),
+        extraction_key=digest([row['doc_id'], snapshot(row), EXTRACTOR_VERSION,
+            {k: row.get(k) for k in ('doc_type', 'doc_title', 'source_filename', 'version_label', 'effective_date')}]),
         proposed_changes=dict(doc_type=row['doc_type'], version_label=row.get('version_label'), effective_date=row.get('effective_date')),
         publication_year=None, publisher=None, authority_level='unknown', applicable_departments=[], diseases=[], drugs=[],
         product={k: [] if k == 'specifications' else None for k in PRODUCT_FIELDS},

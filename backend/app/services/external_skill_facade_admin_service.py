@@ -19,11 +19,9 @@ EXTERNAL_FACADE_SOURCE_CHANNEL = "external_facade"
 FACADE_USER_ID_PREFIX = "external_facade:"
 EXTERNAL_FACADE_ADAPTER_KINDS = frozenset(
     {
-        "case_review_pdf",
-        "clinical_table_batch",
-        "clinical_prescription_review",
         "general_json_skill",
         "general_file_skill",
+        "case_review_pdf",
     }
 )
 EXTERNAL_SKILL_ID_RE = re.compile(r"^[a-z0-9_]+\.v[0-9]+$")

@@ -12,8 +12,9 @@ class OcrProgressFrontendTests(unittest.TestCase):
         frontend = ROOT / "frontend"
         runner = frontend / "node_modules/.bin/tsx"
         self.assertTrue(runner.is_file(), "frontend dependencies are required for acceptance")
-        for script in ("src/components/library/FileTable.documentKnowledgeColumn.dom.test.tsx",
-                       "src/components/library/FileDetailPanel.documentKnowledge.dom.test.tsx",
+        # FileTable.documentKnowledgeColumn.dom.test.tsx runs (with a stricter
+        # pass-marker check) in test_authoring_attachments_not_knowledge.
+        for script in ("src/components/library/FileDetailPanel.documentKnowledge.dom.test.tsx",
                        "src/components/kb/KbPreviewDrawer.diagnostics.dom.test.tsx"):
             with self.subTest(script=script):
                 result = subprocess.run([str(runner),script],cwd=frontend,capture_output=True,text=True,timeout=90)

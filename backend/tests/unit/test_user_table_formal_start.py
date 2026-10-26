@@ -26,10 +26,8 @@ from app.services import general_task_service as tasks
 from app.services import general_workflow_v2_executors as executors
 from app.services import user_table_review
 from app.services.general_workflow_v2_service import workflow_v2_hashes
-from app.services.ppi_review_workflow import fixed_definition
 from app.services.table_review_entry_service import preview
 from tests.unit import test_patient_record_api as pg_fixture
-from tests.unit.test_ppi_review_s1s2 import MAPPING, workbook
 
 
 class PublishedTableStartTests(TestCase):
@@ -186,32 +184,3 @@ class PublishedTableStartTests(TestCase):
                     self.assertEqual(response.status_code, 422, response.text)
                     self.assertIn(error, response.text)
             submit.assert_not_called()
-
-    def test_fixed_ppi_formal_start_still_passes_start_and_prepares(self):
-        self.path = Path(self.tmp.name) / 'table.xlsx'
-        workbook(self.path, (1, 1))
-        self.mapping = dict(sheet='synthetic', header_rows=[1], data_start_row=2,
-                            column_mapping=MAPPING)
-        graph = fixed_definition(['synthetic-guideline'])
-        worker, payload, version = self.launch(graph, generic=False)
-        actual_prepare = executors.exec_table_prepare
-        prepared = []
-
-        def stop_after_prepare(ctx, node, resolver):
-            result = actual_prepare(ctx, node, resolver)
-            prepared.append(result)
-            raise executors.NodeFailure('synthetic_stop_after_prepare')
-
-        with patch('app.services.general_workflow_v2_service.prepare_workflow_v2_run',
-                   return_value=(graph, {}, workflow_v2_hashes(graph))), \
-             patch('app.services.table_review_service.resolve_model',
-                   return_value=(None, {'mode': 'mock'})), \
-             patch('app.services.table_review_service.source_snapshot', return_value=[]), \
-             patch.dict(executors.NODE_EXECUTORS, {'table_prepare': stop_after_prepare}), \
-             patch.object(tasks, '_call_llm_raw', side_effect=AssertionError('stop before model')):
-            worker(self.run_id, payload, version)
-        self.assertEqual(len(prepared), 1, self.row()['error_text'])
-        snapshot = json.loads(self.row()['inputs_json'])
-        self.assertEqual(snapshot['options']['_workflow_inputs']['file'], self.fid)
-        self.assertEqual(snapshot['_table_review']['item_count'], 2)
-        self.assertIn('synthetic_stop_after_prepare', self.row()['error_text'])

@@ -1829,10 +1829,9 @@ class StructuralQaModeTests(unittest.TestCase):
 
     def test_multi_shadow_audit_drops_whole_at_exact_payload_boundary(self) -> None:
         base = {"contract_version": "default_agent_kb_decision_v2", "answerability": "none", "padding": ""}
-        while _v2_answer_byte_size(base) < V2_ANSWER_MAX_BYTES:
-            base["padding"] += "x"
-        while _v2_answer_byte_size(base) > V2_ANSWER_MAX_BYTES:
-            base["padding"] = base["padding"][:-1]
+        # Each ASCII "x" adds exactly one byte to the serialized answer, so size
+        # the padding in one step instead of re-serializing once per character.
+        base["padding"] = "x" * (V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(base))
         self.assertEqual(V2_ANSWER_MAX_BYTES, _v2_answer_byte_size(base))
         from app.services.document_grounded_chat_service import _attach_multi_structural_shadow_audit
         result = _attach_multi_structural_shadow_audit(

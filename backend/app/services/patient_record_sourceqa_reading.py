@@ -45,6 +45,13 @@ def freeze_context(context, question, history):
     from app.services.source_qa_retrieval_policy import PREVIOUS_VERSION
     result['retrieval_policy'] = PREVIOUS_VERSION
     result.pop('caption_navigation_policy', None)  # KB v3-only reader policy.
+    # KB-only: whole small documents and the carried-forward model view are not
+    # qualified for records, whose reviewers read per-unit document context.
+    from app.services.source_qa_model_view import VERSION_V1
+    result['model_view_policy'] = VERSION_V1
+    result.pop('whole_document_policy', None)
+    result.pop('whole_document_max_bytes', None)
+    result.pop('whole_document_max_input_bytes', None)
     override=os.getenv('PATIENT_RECORD_SOURCEQA_DEADLINE_SECONDS')
     if override is not None:
         if not override.isdecimal() or not 60<=int(override)<=DEADLINE_SECONDS:

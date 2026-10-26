@@ -1,0 +1,260 @@
+{
+  "method": "不包含 manifest 自身；报告/草稿/所有证据文件的最终字节",
+  "files": [
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/assets-after.json",
+      "sha256": "b1d8356e76c83d9d4e1860e010613518abb263f26ee92f7bdd0d217c120fafde",
+      "bytes": 1382
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/assets-observed.json",
+      "sha256": "b1d8356e76c83d9d4e1860e010613518abb263f26ee92f7bdd0d217c120fafde",
+      "bytes": 1382
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/batch.json",
+      "sha256": "b709685b9f374bfe2b1359b5b37da8fadd005801399c768cdd5b638577640043",
+      "bytes": 1818
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/binding-evidence.json",
+      "sha256": "af1a1caede04c928df2ded8cf8acc4b930cb104be5e5619d5b7de37366add96d",
+      "bytes": 2969
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/build_deliverables.py",
+      "sha256": "b478814932d38dc77bf9255680d68c753d33ec9bb95d71eef52ac26766bcffd2",
+      "bytes": 25354
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation-proof.json",
+      "sha256": "efad7f9d74df4b1a53039a687a61c5d916d78df4a92841899ad505b1cd7a5a2a",
+      "bytes": 9154
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation-tests.json",
+      "sha256": "7b6617b870888f6499b2951e0665bf2cb04473d5fc148a0566dfbb5764386260",
+      "bytes": 557
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation_proof.py",
+      "sha256": "90eff25c48919a9aedfc5c74183fa991690dd66152204d76d88fc4012ef98dda",
+      "bytes": 7239
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/calculation_tests.py",
+      "sha256": "c9ea6215bd5b651603b07e8c8e5e19bcb184bcb36943bdc01e21e64dc26c1e99",
+      "bytes": 3913
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/change-impact.json",
+      "sha256": "d957d7392ef719d017359cb21ca461e9496c899ebc1cc04da0635b7e774677bf",
+      "bytes": 12027
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/check-0b8298a4-f7e6-427a-9af9-01f502cc80af.json",
+      "sha256": "8a98bc713ea361616ffda3ce11357c30f02a2a3bbf6bbb5d2ea541447e74d841",
+      "bytes": 3045
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/check-0eb93b46-3ca8-433a-9c4a-2fadd5c040d7.json",
+      "sha256": "b83b3309d8dbb91b16cb067cf24be0efa8fa5cfa6ecdb50ed35d8f5d07511fda",
+      "bytes": 2979
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/check-15e0c6a0-13af-432c-9695-c8224f1b0ada.json",
+      "sha256": "b5b80fa73d6e9f63e279ff433a5e3ae2f991e85ef739699ee1021dddf01fb123",
+      "bytes": 3043
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/check-18456429-1a84-4900-a76a-be460c876791.json",
+      "sha256": "688771e0f69115da51f695d0ae805bc2feb333154b142e8b3e7aa7d0c389093e",
+      "bytes": 3092
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/check-6283f963-937b-4e30-921f-bc2e4d7ef008.json",
+      "sha256": "dc8b3e7528b67a3d312cacc0ceab6c6a5c61cf1bcf4c8879eb17f04ee9ada282",
+      "bytes": 13730
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/check-7ded0289-4b89-4948-b3fe-f43fa7a99440.json",
+      "sha256": "99c601d0fe700b944ed11b19d255ac833e6bb159a90365b421929c740bc37161",
+      "bytes": 3064
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/check-833a9783-73b9-4627-9cda-2754f32a4ae2.json",
+      "sha256": "6a8ac24218c5a79f8de89384d0297d8e10fb2f00a2701d244b62f219a4daf199",
+      "bytes": 32242
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/check-b93a4770-fb96-4a93-9e52-25f0ac9226f0.json",
+      "sha256": "110d725e649721b1dd4d73d16e87e7938320b41dad4b23be46aca21f38029f36",
+      "bytes": 3012
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/check-e306888f-b1ad-480e-8101-da4d7e6c0ee4.json",
+      "sha256": "98e5017931ac9321a7650b9574a1bc42cf20faa90ee1c04010dabb66d3c09570",
+      "bytes": 454
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/check-ee88d3ac-eae4-4455-ba59-ab2e9aa5a07f.json",
+      "sha256": "2dd0b37ae05a833e4c29d7c831827c594e6dd49a764078854b0fc0f65f235a24",
+      "bytes": 2978
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/checks.py",
+      "sha256": "06f15e7c14769227493a957846af5e2ee81cd50883632d14faa6a9821752b55a",
+      "bytes": 14568
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/collect_extra.py",
+      "sha256": "ff1b9f5498955cef27f7b87dc8f18a8b79932675738ccf32a6b0c83f6afb373b",
+      "bytes": 4107
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/dataset.json",
+      "sha256": "c3e127069bb884aa5518112b568cfba72672d9b7e80a5e8641b9501a3c99bfc5",
+      "bytes": 776
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/delivery-check.json",
+      "sha256": "0b594224027aa0005a88b64fde3939d787cefd2917353a8d704e7ba90fada47b",
+      "bytes": 590
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/frozen-declarations.json",
+      "sha256": "409386630d243d9f853f9057be0dab2c1ee34a0f64857ff015935a4fa600d9fb",
+      "bytes": 6585
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/gaps-tests.json",
+      "sha256": "adf366461987427928aa57e4a44702ea3060d52ad778fa6a2a691e2c10f032c4",
+      "bytes": 1010
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/gaps_tests.py",
+      "sha256": "1b357209792fc6c36644112153e43415685463ef5b26f6f303e3bf8392b1b322",
+      "bytes": 5300
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/inventory.json",
+      "sha256": "2d7be8a0342d72aaec960b02f3ff90e91fbebcd8dccd09b13688870ac827f3d8",
+      "bytes": 3590
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/listener-after.json",
+      "sha256": "7d578cc426c23e262a87236b18508f38e614dde4a6fb4755521dced34710c175",
+      "bytes": 192
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/listener-before.json",
+      "sha256": "7d578cc426c23e262a87236b18508f38e614dde4a6fb4755521dced34710c175",
+      "bytes": 192
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/observed-dataset.json",
+      "sha256": "214a12ce617d789ef3667a3e55392913bcadc50773b8a04b25861ca013d8a1d6",
+      "bytes": 1232
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/observed_dataset.py",
+      "sha256": "1637f58e61f867d8605cb7221a7782678350426760f92d345bb685830ba1f837",
+      "bytes": 1684
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/preflight.py",
+      "sha256": "2dc338ad14d65c7dbfd3b49e0fa37a2934d51ce4a2d38a6ea2afb48449268589",
+      "bytes": 2491
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/previous-evidence-read-receipt.json",
+      "sha256": "f0b2a7f02dfef0d6a631103c3305d04f9ac7372b4ee94ee27e2d2e5bfad2767c",
+      "bytes": 9614
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/read-errors.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "bytes": 3
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/reproof.py",
+      "sha256": "105840d82259d89dba16f51433197921b26e707326d5e69d3db22ec6fca5825f",
+      "bytes": 7858
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/reused-evidence.json",
+      "sha256": "2afd72e41360e8bd6ac79b438f2fd375942a2980d2acc7a9b3b771d8aced8f76",
+      "bytes": 12771
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/routes-before.json",
+      "sha256": "719a65f516e5cf6c16756bffe854d4a4ba92bbac0d0632e6f230e403645db7e4",
+      "bytes": 2823
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/run_reproof.py",
+      "sha256": "5938666ed9b62748a8abc041816fb190cc09a3988d3c4193d05bebeb92587fe8",
+      "bytes": 3757
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/runtime-code-hashes.json",
+      "sha256": "05fff240b962b98d97391b9254d940818c710bfd89c060cb9d78113d121092dc",
+      "bytes": 612
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/safety.py",
+      "sha256": "5b143763c29c9897e0967476a47006e5d357692c2eb3bc92921824445148dc96",
+      "bytes": 1147
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/snapshot-after.json",
+      "sha256": "d673273a82867e3a4f1f46ce3127b1b5f60b00502a670ce535a2aaa9f1311df5",
+      "bytes": 6173
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/snapshot-before.json",
+      "sha256": "d673273a82867e3a4f1f46ce3127b1b5f60b00502a670ce535a2aaa9f1311df5",
+      "bytes": 6173
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/stale-after.json",
+      "sha256": "b2a832118c7e34b9bec2b89191fc035c98f01ceafa39e01db76f0721f36d6cd4",
+      "bytes": 798
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/stale-before.json",
+      "sha256": "b2a832118c7e34b9bec2b89191fc035c98f01ceafa39e01db76f0721f36d6cd4",
+      "bytes": 798
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/summarize.py",
+      "sha256": "1f9ebe16b51fbda416eed2ee5b0affaedd2f9ea05ca6e6451bb2207ad8263d2f",
+      "bytes": 5400
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/summary.json",
+      "sha256": "89cf213b65910230a8d7cdaa34bc64b47b3198ecdd0ae600ce2729953e399268",
+      "bytes": 5026
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/verify_delivery.py",
+      "sha256": "bdf2b1d00ee054a8a13dd641a32cb12f0da8fd17f909f16b940ddf3c72decf10",
+      "bytes": 3440
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.evidence/window.json",
+      "sha256": "da044429e11037a670d0418a2f304e788038b8bbba8dcf09ae1084d6796987d6",
+      "bytes": 208
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.md",
+      "sha256": "a1b6b43709e4b75443d2a2c26f19c2e2b178a816937a5ff4606e0ebe9898f23a",
+      "bytes": 20874
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25c.registration-draft.json",
+      "sha256": "864ba194d6d86a10e18ffed20ed3c510f1c6a9437f61edc59888f3f6446334f9",
+      "bytes": 55320
+    }
+  ]
+}

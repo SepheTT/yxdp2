@@ -102,10 +102,6 @@ _SQL_STATEMENT_RE = re.compile(r"\b(?:SELECT|DELETE|UPDATE|INSERT)\b", re.IGNORE
 # sole user-query boundary allowed to compose those adapters.
 _ALLOWED_LOW_LEVEL = {
     # Case-only in-memory search (never a KB/document index query).
-    ("app/graph/nodes/extract_patient_facts.py", "<module>", "search_chunks"),
-    ("app/graph/nodes/extract_patient_facts.py", "extract_patient_facts", "search_chunks"),
-    ("app/graph/nodes/retrieve_evidence.py", "<module>", "search_case_hybrid"),
-    ("app/graph/nodes/retrieve_evidence.py", "_retrieve_for_finding", "search_case_hybrid"),
     ("app/tools/search_chunks.py", "<module>", "hybrid_retrieve"),
     ("app/tools/search_chunks.py", "search_chunks", "hybrid_retrieve"),
     ("app/retrieval/hybrid_search.py", "<module>", "search_semantic"),
@@ -139,17 +135,12 @@ _ALLOWED_LOW_LEVEL = {
     ("app/services/document_retrieval_gateway.py", "search", "search_kb_hybrid"),
     ("app/services/document_retrieval_gateway.py", "search", "search_kb_linearrag_with_meta"),
     # Seed/projection writers and repair/diagnostic owners.
-    ("app/services/bootstrap.py", "<module>", "get_retrieval_chunks_table"),
-    ("app/services/bootstrap.py", "_ensure_seed_reference_kb", "get_retrieval_chunks_table"),
-    ("app/services/bootstrap.py", "_ensure_seed_ppi_reference_kb", "get_retrieval_chunks_table"),
     ("app/services/document_distillation_skill_projection_service.py", "<module>", "get_retrieval_chunks_table"),
     ("app/services/document_distillation_skill_projection_service.py", "project_current_version_to_skill_kb", "get_retrieval_chunks_table"),
     ("app/services/document_distillation_lifecycle_service.py", "_set_projected_version_searchable", "get_retrieval_chunks_table"),
     ("app/services/document_distillation_lifecycle_service.py", "_source_parse_context", "get_retrieval_chunks_table"),
     ("app/services/document_distillation_publish_service.py", "_targeted_source_ref_valid", "get_retrieval_chunks_table"),
     ("app/services/kb_service.py", "rebuild_remote_index", "get_retrieval_chunks_table"),
-    ("app/services/case_processing_inspector_service.py", "<module>", "get_retrieval_chunks_table"),
-    ("app/services/case_processing_inspector_service.py", "_count_case_chunks", "get_retrieval_chunks_table"),
     # Frozen exact source browse/open owners. They pin run/file or run/chunk;
     # ordinary ranked retrieval is not permitted here.
     ("app/services/document_source_retrieval_service.py", "<module>", "get_retrieval_chunks_table"),
@@ -176,6 +167,9 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/document_section_attribution_service.py", "freeze_requirements", "kb_chunks"),
     # Deterministic identity metadata preparation; exact active pair only, no ranking.
     ("app/services/document_identity_extractor.py", "generate_candidate", "kb_chunks"),
+    # Label navigation aliases: the 通用名称 line of already-authorized scope
+    # documents, used only to match a misspelled upload title; never evidence.
+    ("app/services/agent_composable_delivery_service.py", "label_title_aliases", "retrieval_chunks"),
     ("app/services/document_retrieval_gateway.py", "discover_canonical_documents_literal", "kb_chunks"),
     ("app/services/document_source_reading_service.py", "read_bound_parent_siblings", "kb_chunks"),
     ("app/core/database_pg.py", "<module>", "kb_chunks"),
@@ -197,12 +191,10 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/general_workflow_runtime.py", "_remint_child_grounding", "kb_chunks"),
     ("app/services/storage_cleanup_service.py", "_target_chunk_count", "kb_chunks"),
     ("app/services/storage_cleanup_service.py", "apply_legacy_storage_cleanup", "kb_chunks"),
-    ("app/services/library_file_service.py", "soft_delete_file", "kb_chunks"),
     ("app/services/general_workflow_v2_executors.py", "_extract_one_document", "kb_chunks"),
     ("app/services/document_distillation_skill_projection_service.py", "_existing_projection_hash", "kb_chunks"),
     ("app/services/document_distillation_lifecycle_service.py", "_set_projected_version_searchable", "kb_chunks"),
     ("app/services/document_distillation_lifecycle_service.py", "_projection_summary", "kb_chunks"),
-    ("app/services/review_evidence_preview_service.py", "resolve_review_kb_evidence_chunk", "kb_chunks"),
     ("app/services/document_parsed_content_service.py", "_generic_items", "kb_chunks"),
     ("app/services/kb_service.py", "_replace_kb_chunk_rows", "kb_chunks"),
     ("app/services/kb_service.py", "_fetch_no_chunk_repair_candidates", "kb_chunks"),
@@ -216,8 +208,6 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/canonical_ingest_service.py", "rollback_active_parse_run", "kb_chunks"),
     ("app/services/canonical_ingest_service.py", "rollback_active_projection_pair", "kb_chunks"),
     ("app/services/canonical_ingest_service.py", "_run_v3_projection_flow", "kb_chunks"),
-    ("app/services/skill_normalizer/source_binder.py", "_load_reference_excerpt", "kb_chunks"),
-    ("app/services/skill_normalizer/dryrun_service.py", "_policy_kb_scope_sql", "kb_chunks"),
 }
 
 _AUTHORIZED_RANKED_QUERY_OWNERS = {
@@ -225,10 +215,7 @@ _AUTHORIZED_RANKED_QUERY_OWNERS = {
     ("app/services/document_retrieval_gateway.py", "search", "search_kb_hybrid"),
     ("app/services/document_retrieval_gateway.py", "search", "search_kb_linearrag_with_meta"),
 }
-_CASE_ONLY_QUERY_OWNERS = {
-    ("app/graph/nodes/extract_patient_facts.py", "extract_patient_facts", "search_chunks"),
-    ("app/graph/nodes/retrieve_evidence.py", "_retrieve_for_finding", "search_case_hybrid"),
-}
+_CASE_ONLY_QUERY_OWNERS = set()
 
 # User-reachable direct readers are frozen identity browses, not alternate
 # ranking channels.  Every tuple names the identity words that must remain in
@@ -330,20 +317,10 @@ _EXACT_BROWSE_REQUIREMENTS = {
         "kb_chunks",
     ): frozenset({"runtime_file_ids", "file_id", "active_version_predicate"}),
     (
-        "app/services/review_evidence_preview_service.py",
-        "resolve_review_kb_evidence_chunk",
-        "kb_chunks",
-    ): frozenset({"run_id", "evidence_id", "source_chunk_id", "source_parse_run_id"}),
-    (
         "app/services/document_parsed_content_service.py",
         "_generic_items",
         "kb_chunks",
     ): frozenset({"doc_id", "_active_chunk_version"}),
-    (
-        "app/services/skill_normalizer/source_binder.py",
-        "_load_reference_excerpt",
-        "kb_chunks",
-    ): frozenset({"doc_id", "active_version_predicate"}),
 }
 _USER_ENTRY_CLASSIFICATIONS = {
     **{owner: "authorized_ranked_query" for owner in _AUTHORIZED_RANKED_QUERY_OWNERS},

@@ -1,7 +1,5 @@
 import type { AuthoringFormAssetRole, AbilityAuthoringFormInput } from "@/lib/api";
 
-export const noBasisNotice = "没有提供依据资料，回答只能依靠模型自身知识，同一问题多次回答的结论和格式可能不一致；如需稳定、有出处的回答，请上传指南/说明书等作为依据。";
-
 export const emptyForm: AbilityAuthoringFormInput = {
   mode: "ability", processing: "material", record_variant: "general_record_check", name: "",
   purpose: "", input: "", checks: "", steps: "", output: "", basis: "", notes: "",
@@ -18,9 +16,10 @@ export const sections = [
 ] as const;
 export type FieldKey = typeof sections[number]["key"];
 export const processingOptions = [
-  { key: "material", title: "一份材料", hint: "读一份文件或一段文字，按你的要求整理结果。" },
-  { key: "table", title: "表格逐行或分组", hint: "逐行检查，或把同一处方号等多行合在一起检查，再汇总。" },
+  { key: "material", title: "一份材料", hint: "读一份 PDF、Word 或文本文件，或一段文字，按你的要求整理结果；不能读 Excel/CSV 表格。" },
+  { key: "table", title: "表格逐行或分组", hint: "上传 Excel/CSV 表格，逐行检查，或把同一处方号等多行合在一起检查，再汇总。" },
   { key: "encounter", title: "一次住院病历", hint: "围绕一次住院的病历，逐项检查并整理报告。" },
+  { key: "document", title: "按文档逐段整理", hint: "整理下方依据资料中选定的文档，自动切段、逐段整理，再汇总导出。" },
 ] as const;
 export const assetRoles: { key: AuthoringFormAssetRole; title: string; folder: string; hint: string }[] = [
   { key: "input_sample", title: "输入样例", folder: "assets/samples/input/", hint: "展示使用时会提供的材料" },
@@ -43,7 +42,7 @@ export const exampleGroups = [
 export type ExampleGroup = typeof exampleGroups[number]["key"];
 export function defaultExampleGroup(form: { mode?: string; processing?: string }): ExampleGroup {
   if (form.mode === "workflow") return "workflow";
-  return form.processing === "table" || form.processing === "encounter" ? form.processing : "material";
+  return form.processing === "table" || form.processing === "encounter" || form.processing === "document" ? form.processing : "material";
 }
 export const examples: { title: string; group: ExampleGroup; fields: Record<FieldKey, string> }[] = [
   { group: "material", title: "说明书禁忌与相互作用要点摘录", fields: {
@@ -393,5 +392,14 @@ export const examples: { title: string; group: ExampleGroup; fields: Record<Fiel
 先核对每一步的已发布版本与输入类型，文字说明不会自动创建能力或完成结果接线。例如：同名制度适用部门不同，不能只因措辞不同就认定互相冲突。
 
 例如：缺少附件时保留待补充状态，不将摘要交付描述为审核已通过。`,
+  } },
+  { group: "document", title: "文档逐段摘录", fields: {
+    purpose: "将选定文档中的条目整理成可核对的汇总表。",
+    input: "使用下方依据资料中选定的文档作为整理对象，运行时只补充说明。",
+    checks: "每条内容保留原文与页码；依据不清或跨段边界不明时标为需人工。",
+    steps: "自动切段，逐段按要求摘录，再汇总。未完成的段列出原因。",
+    output: "栏目：条目、内容、出处。汇总结果可下载 Excel，并附逐段完成清单。",
+    basis: "在下方选择需要整理的文档；选中的所有文档都会逐段整理。",
+    notes: "没有找到的内容不补写；已完成段保留，缺口交人工核对。",
   } },
 ];

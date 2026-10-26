@@ -475,9 +475,6 @@ function buildOutput(
 ): SkillOverviewViewModel["output"] {
   const outputTypes = effectiveOutputObjectTypes(skill, version);
   const launchContract = effectiveLaunchContract(skill, version);
-  if (launchContract?.result_surface === "table_batch_report") {
-    return { label: "表格批量报告", artifactHint: "结果会进入专用报告页" };
-  }
   if (launchContract?.result_surface === "chat_session") {
     return { label: "对话答复", artifactHint: "结果留在会话中" };
   }
@@ -501,9 +498,6 @@ function buildRunOutput(config: SkillRunConfigV2): SkillOverviewViewModel["outpu
     ? config.output_object_types.map((item) => String(item || "").trim()).filter(Boolean)
     : [];
   const launchContract = config.launch_contract;
-  if (launchContract?.result_surface === "table_batch_report") {
-    return { label: "表格批量报告", artifactHint: "结果会进入专用报告页" };
-  }
   if (launchContract?.result_surface === "chat_session") {
     return { label: "对话答复", artifactHint: "结果留在会话中" };
   }
@@ -670,9 +664,11 @@ function buildRunRequirements(config: SkillRunConfigV2): SkillOverviewViewModel[
   return requirements;
 }
 
-function launchModeLabel(mode?: string | null): string {
-  if (mode === "chat") return "对话入口";
-  if (mode === "workspace") return "工作台入口";
+// The entry is the host-resolved preferred_entry_shell, not launch_contract.mode: a
+// patient-record skill keeps a chat-mode contract but cannot be started from chat.
+function launchEntryLabel(config: SkillRunConfigV2): string {
+  if (config.preferred_entry_shell === "chat") return "对话入口";
+  if (config.preferred_entry_shell === "case_workspace" || config.launch_contract?.mode === "workspace") return "工作台入口";
   return "任务运行入口";
 }
 
@@ -708,7 +704,7 @@ function buildRunCapabilities(config: SkillRunConfigV2): SkillOverviewViewModel[
       state: "enabled",
       visibility: "public",
       badgeLabel: "入口",
-      note: launchModeLabel(config.launch_contract?.mode),
+      note: launchEntryLabel(config),
     },
   ];
 

@@ -1,22 +1,35 @@
 # 00_READ_FIRST_FOR_CODER_CLAUDE
 
 > **Priority: HIGHEST**
-> 开始任何开发前，请先完整阅读本文件；如与其他文档冲突，以本文件与 `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` 为准。
+> 开始任何开发前先读本文件；与其他文档冲突时以本文件为准。决策与执行标准见 `AGENTS.md` 的 `## Decision and Execution Standard (Required)`。
 
-请以 `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` 为最高优先级规范（冲突时覆盖旧文档）。
-目标：实现“Method Distillation + Evidence-constrained Runtime”最小闭环。
-管理端走 Document-first：上传 PDF/DOCX/MD → 解析 → 蒸馏 Method → 人工校核 → 编译发布。
-运行端走双轨：Thinking(按 method 推理) + Evidence(逐条证据校验/绑定)。
-严禁黑盒结论；非 `insufficient_info` finding 无证据必须 `blocked`。
-审计必须落库：`method_version`、`method_source_doc_id`、`method_compile_hash`、`retrieval_trace`。
-先实现单病种深打样（建议抗菌药或 PPI），再复制到其他 review type。
-代码与接口对齐：`LANGGRAPH_NODE_SPEC.md`、`API_MAPPING_SPEC.md`、`UI_PAGE_FIELDS_SPEC.md`、`DB_DDL_DRAFT.sql`。
-输出要求：问题点 + 触发条件 + 推理链路 + 证据段落 + 建议动作（可追溯）。
-每次提交附变更清单、验证结果、未决风险与下一步计划。
+## 平台是什么
 
-## Operational Shortcuts
+通用 AI 智能体平台，医疗是应用场景，不是平台身份。
 
-- Chart-QC 流程验证不要靠临时 SQL/Python 拼片段；优先使用 `AGENTS.md` 中的 `Chart-QC Flow Validation` 脚本说明，脚本路径为 `scripts/chart_qc_flow_validation.py`。它用于当前 `max_parallel=2` 的 full-flow、cancel、general skill、medication skill 验证包；`max_parallel=3/4` 实验不在该脚本默认验证范围内。
+- **技能** = 一件事：用户写的要求、判断规则、输出格式。运行时由模型读技能，自己决定调用哪些通用工具（病历工具、知识检索、说明书/相互作用数据、表格、文件、沙箱代码执行），按技能要求的格式作答。
+- **工作流** = 把多个步骤或技能串起来，包括“逐份/逐行跑，再汇总”。
+- **创建助手** 帮用户把大白话需求写成技能或工作流，并试跑、发布。
+- **平台只做通用薄外壳**（方向已定，部分外壳在 Now 开发中）：引用核对、批量执行、防漏（不静默跳过）、容量（大材料按需取）、输出格式容错、可追溯。业务判断写在技能内容里，不写进平台代码。
+
+现行方向、验收标准与分期：`tasks/skill-framework-v2/goal-2026-10-16.md`。
+
+## 不变量
+
+标注：【现行】= 代码已落实；【目标】= 已定方向、在 Now 开发计划里，尚未全面落实，改动不得与之背道而驰。
+
+- 【现行】每条结论都能追到原文或资料出处，不允许黑盒结论；各运行时有各自的引用核对器（见 `CLAUDE.md` Conventions）。
+- 【目标】失败语义统一：引用核对不过的条目降为“待人工核对”，其余照常保留，不因一条坏引用丢弃整份结果。
+- 【现行·仅表格检查器】【目标·全部检查类】结果只列有问题和需人工核对的条目（问题点、原因、出处、建议）；正常条目只计数；没检查到的要说明。执行过程内部仍完整记录覆盖情况。
+- 【现行】运行与审计信息按各运行时实际落库字段核对，不假设存在一套统一的审计字段。
+
+## 改动纪律
+
+- **新旧不并存**：新功能取代了旧界面、旧接口、旧数据或旧产物，就在同一批里删除或迁移（或写明保留原因与退场时间）；不为旧产物保留旧能力。每份设计稿都要带“退场清单”。
+- **说“已被取代”前先核对**：取代者要覆盖旧东西的所有入口（表格 / 病历 / 文档 / 批量）。
+- **不扩展检查器**：表格逐格检查器（`backend/app/services/check_runner/`）停止加功能。【目标】表格类技能也改走“模型调工具”，检查器只作对照基线与兜底（Now 开发项，切换前表格技能仍按现有编译路径运行）。
+- **不在旧残留上建新东西**：2026-10-16 已退场 LangGraph 点评流水线、`medical_strict`、旧病历质控链、PPI 专用流程、临床包试跑沙箱、旧编辑器和种子样例技能；`backend/app/graph/` 只剩少量仍被现行代码引用的部件。
+- 每次提交附变更清单、验证结果、未决风险与下一步。
 
 ## LLM Governance
 
@@ -24,24 +37,8 @@
 - `MODEL_REGISTRY_ENABLED=false|shadow|true` 控制灰度；`true` 后所有 v1 范围内 chat/reasoning 调用必须走 resolver + per-attempt audit。
 - 非 mock 环境必须提供 32-byte base64 的 `SETTINGS_ENCRYPTION_KEY`，否则启动期 fail closed。生成命令：
   `python3 -c "import base64,secrets;print(base64.b64encode(secrets.token_bytes(32)).decode())"`
+- MiniMax-M2.7 与 MiniMax 供应商端点永久禁用；门禁单一真源 `backend/app/core/forbidden_models.py`。
 
-## Target Agent Architecture (Designing, Not Implemented)
+## Agent Runtime
 
-The current production fact remains unchanged: clinical review and the existing
-authoring/runtime paths are Python-owned, with LangGraph providing the clinical
-workflow execution described above and in the current code.
-
-The approved target, subject to the Phase 0A feasibility gate and all later
-phase gates, adds a loopback-only Node Agent Runtime based on a pinned,
-controlled Pi fork. Pi/Node may own generic Agent control flow, durable session
-and harness mechanics, queues, abort/resume, and event projection. It does not
-become the source of medical safety or business truth: Python continues to own
-model routing and audit, capability authorization, tool/domain writes,
-evidence validation, CompletionReceipt qualification, user/department/resource
-bindings, and clinical LangGraph jobs.
-
-Pi JSONL/SQLite storage, Pi Server, and Pi Protocol are not product runtime
-truth. The target uses the Harness `Storage/SessionRepo` contract with a yxdp2
-PostgreSQL implementation. Phase 0 only freezes contracts, build inputs, and a
-disabled health skeleton; it does not connect product routes, migrate data, or
-replace any current runtime.
+`agent-runtime/` 是基于受控 Pi 分支的 Node 运行时，仅监听本机回环地址，是普通对话的唯一运行时（`AGENT_RUNTIME_ENABLED`）；关闭或未就绪时普通对话直接失败，不回退旧路径。Node 侧只管通用的智能体控制流程（会话、队列、中止/恢复、事件投影）；模型路由与审计、权限、工具与业务写入、证据核对、完成回执、用户/科室/资源绑定仍由 Python 负责。细节见 `agent-runtime/README.md` 与 `backend/app/contracts/agent-runtime/v1/`。

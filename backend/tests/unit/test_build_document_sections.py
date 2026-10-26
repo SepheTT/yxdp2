@@ -350,88 +350,10 @@ class BuildDocumentSectionsNodeTests(unittest.TestCase):
             "document_sections_bundle": {},
         }
 
-    @patch("app.graph.nodes.build_document_sections.get_cached_document_sections", return_value=None)
-    @patch("app.graph.nodes.build_document_sections.persist_document_sections_cache")
-    def test_builds_sections_when_no_cache(self, mock_persist, mock_get_cache) -> None:
-        from app.graph.nodes.build_document_sections import build_document_sections
 
-        text = _read_fixture("sample_inpatient_record_a.txt")
-        state = self._make_state(text=text)
-        conn = MagicMock()
 
-        result = build_document_sections(state, conn)
 
-        bundle = result.get("document_sections_bundle") or {}
-        self.assertIn("chart_qc_case_review", bundle)
-        sections = bundle["chart_qc_case_review"]
-        self.assertIn("scan_summary", sections)
-        self.assertIn("section_files", sections)
-        # persist should be called twice: once for pending, once for ready
-        self.assertEqual(mock_persist.call_count, 2)
-        statuses = [call.kwargs.get("section_status") or call[1].get("section_status", "") for call in mock_persist.call_args_list]
-        # Check via keyword args
-        persist_statuses = []
-        for call in mock_persist.call_args_list:
-            _, kwargs = call
-            persist_statuses.append(kwargs.get("section_status", ""))
-        self.assertIn("pending", persist_statuses)
-        self.assertIn("ready", persist_statuses)
 
-    @patch("app.graph.nodes.build_document_sections.persist_document_sections_cache")
-    @patch("app.graph.nodes.build_document_sections.get_cached_document_sections")
-    def test_uses_cache_when_ready(self, mock_get_cache, mock_persist) -> None:
-        from app.graph.nodes.build_document_sections import build_document_sections
-
-        cached_data = {"schema_id": "cached", "sections": [], "scan_summary": {}}
-        mock_get_cache.return_value = {
-            "sections": cached_data,
-            "scan_summary": {},
-            "cache_hit": True,
-        }
-        text = _read_fixture("sample_inpatient_record_a.txt")
-        state = self._make_state(text=text)
-        conn = MagicMock()
-
-        result = build_document_sections(state, conn)
-
-        bundle = result.get("document_sections_bundle") or {}
-        self.assertIn("chart_qc_case_review", bundle)
-        self.assertEqual(bundle["chart_qc_case_review"]["schema_id"], "cached")
-        # Should not persist anything when cache hit
-        mock_persist.assert_not_called()
-
-    def test_noop_when_no_authoring_bundle(self) -> None:
-        from app.graph.nodes.build_document_sections import build_document_sections
-
-        state = {"skill_authoring_bundle": {}, "document_sections_bundle": {}}
-        conn = MagicMock()
-        result = build_document_sections(state, conn)
-        self.assertEqual(result.get("document_sections_bundle"), {})
-
-    def test_noop_when_no_parsed_text(self) -> None:
-        from app.graph.nodes.build_document_sections import build_document_sections
-
-        schema = load_section_preset("inpatient_cn_base_v1")
-        state = {
-            "skill_authoring_bundle": {
-                "chart_qc": {"section_schema": schema, "facts_contract": {"outputs": []}},
-            },
-            "document_sections_bundle": {},
-        }
-        conn = MagicMock()
-        result = build_document_sections(state, conn)
-        self.assertEqual(result.get("document_sections_bundle"), {})
-
-    def test_skips_review_type_already_in_bundle(self) -> None:
-        from app.graph.nodes.build_document_sections import build_document_sections
-
-        text = _read_fixture("sample_inpatient_record_a.txt")
-        state = self._make_state(text=text)
-        state["document_sections_bundle"] = {"chart_qc_case_review": {"existing": True}}
-        conn = MagicMock()
-
-        result = build_document_sections(state, conn)
-        self.assertTrue(result["document_sections_bundle"]["chart_qc_case_review"]["existing"])
 
 
 # ─── Legacy Comparison Tests (samples c & d) ────────────────────────

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from copy import deepcopy
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import Any, Callable, Optional
@@ -511,6 +512,7 @@ def search_kb_hybrid(
     parallel_retrieval: bool = False,
     lexical_conn: Any | None = None,
     lexical_deadline_monotonic: float | None = None,
+    _lexical_cache: dict | None = None,
 ) -> list[dict[str, Any]]:
     requested_lifecycle_scopes = list(lifecycle_scopes or [])
     exact_lifecycle_scopes = list(
@@ -659,6 +661,32 @@ def search_kb_hybrid(
     # canonical documents are queried as exact (doc_id, run_id) pairs and
     # legacy/derived ones as doc_id + run_id IS NULL. Nothing here is doc-only.
     lexical_scope = exact_scope or _resolve_kb_version_scope(conn, lexical_doc_ids)
+
+    def read_lexical(sql_conn, sql_deadline):
+        # The LinearRAG wrapper establishes a lexical safety net, then may
+        # request hybrid rescue with precisely the same lexical inputs. Cache
+        # only completed raw candidates inside that one wrapper invocation;
+        # fusion, enrichment and source eligibility rechecks still run normally.
+        key = (query, tuple(lexical_scope.canonical_triples),
+               tuple(lexical_scope.canonical_pairs), tuple(lexical_scope.lifecycle_scopes),
+               tuple(lexical_scope.legacy_doc_ids), candidate_limit, require_searchable,
+               bool(prioritize_query_terms), bool(query_facet_ranking), bool(query_title_context),
+               tuple(query_facet_doc_ids or []))
+        if _lexical_cache is not None and key in _lexical_cache:
+            return deepcopy(_lexical_cache[key])
+        hits = _grouped_lexical_candidates(
+            query, scope=lexical_scope, candidate_limit=candidate_limit,
+            require_searchable=require_searchable,
+            prioritize_query_terms=bool(prioritize_query_terms),
+            query_facet_ranking=bool(query_facet_ranking),
+            **({"query_title_context": True} if query_title_context else {}),
+            query_facet_doc_ids=list(query_facet_doc_ids or []),
+            conn=sql_conn, deadline_monotonic=sql_deadline,
+        ) if lexical_doc_ids else []
+        if _lexical_cache is not None:
+            _lexical_cache[key] = deepcopy(hits)
+        return hits
+
     trace = retrieval_trace if retrieval_trace is not None else {}
     trace.setdefault("semantic_attempted", False)
     # Source QA arrives with its single embedding already attempted. Resolve
@@ -691,15 +719,7 @@ def search_kb_hybrid(
                 if time.monotonic() >= sql_deadline:
                     raise RetrievalDeadlineExceeded("lexical_sql")
                 with sql_budget.in_stage("lexical_sql") if sql_budget is not None else nullcontext():
-                    lexical = _grouped_lexical_candidates(
-                        query, scope=lexical_scope, candidate_limit=candidate_limit,
-                        require_searchable=require_searchable,
-                        prioritize_query_terms=bool(prioritize_query_terms),
-                        query_facet_ranking=bool(query_facet_ranking),
-                        **({"query_title_context": True} if query_title_context else {}),
-                        query_facet_doc_ids=list(query_facet_doc_ids or []),
-                        conn=sql_conn, deadline_monotonic=sql_deadline,
-                    ) if lexical_doc_ids else []
+                    lexical = read_lexical(sql_conn, sql_deadline)
                 if time.monotonic() >= sql_deadline:
                     trace["lexical_deadline_exceeded"] = True
                     trace["lexical_failure_stage"] = "lexical_sql"
@@ -736,22 +756,7 @@ def search_kb_hybrid(
         budget = getattr(conn, "_budget", None)
         try:
             with budget.in_stage("lexical_sql") if budget is not None else nullcontext():
-                lexical = (
-                    _grouped_lexical_candidates(
-                        query,
-                        scope=lexical_scope,
-                        candidate_limit=candidate_limit,
-                        require_searchable=require_searchable,
-                        prioritize_query_terms=bool(prioritize_query_terms),
-                        query_facet_ranking=bool(query_facet_ranking),
-                        **({"query_title_context": True} if query_title_context else {}),
-                        query_facet_doc_ids=list(query_facet_doc_ids or []),
-                        conn=conn,
-                        deadline_monotonic=deadline_monotonic,
-                    )
-                    if lexical_doc_ids
-                    else []
-                )
+                lexical = read_lexical(conn, deadline_monotonic)
         except RetrievalDeadlineExceeded as exc:
             trace["lexical_deadline_exceeded"] = True
             trace["lexical_failure_stage"] = "lexical_sql"
@@ -1082,6 +1087,8 @@ def search_kb_linearrag_with_meta(
     if _deadline_expired():
         return _deadline_result()
 
+    lexical_cache: dict = {}
+
     def _hybrid_fallback(*, semantic_enabled: bool = True) -> list[dict[str, Any]]:
         if _deadline_expired():
             return []
@@ -1107,6 +1114,7 @@ def search_kb_linearrag_with_meta(
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
                 semantic_enabled=semantic_enabled,
+                _lexical_cache=lexical_cache,
                 prioritize_query_terms=prioritize_query_terms,
                 query_facet_ranking=query_facet_ranking,
                 query_facet_doc_ids=query_facet_doc_ids,
@@ -1123,6 +1131,7 @@ def search_kb_linearrag_with_meta(
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
                 semantic_enabled=semantic_enabled,
+                _lexical_cache=lexical_cache,
                 prioritize_query_terms=prioritize_query_terms,
                 query_facet_ranking=query_facet_ranking,
                 query_facet_doc_ids=query_facet_doc_ids,
@@ -1139,6 +1148,7 @@ def search_kb_linearrag_with_meta(
             conn=conn,
             deadline_monotonic=deadline_monotonic,
             semantic_enabled=semantic_enabled,
+            _lexical_cache=lexical_cache,
             prioritize_query_terms=prioritize_query_terms,
             query_facet_ranking=query_facet_ranking,
             query_facet_doc_ids=query_facet_doc_ids,

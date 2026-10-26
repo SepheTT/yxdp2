@@ -271,6 +271,17 @@ def _drug_query_index() -> tuple[tuple[str, tuple[str, ...]], ...]:
     )
 
 
+@lru_cache(maxsize=1)
+def _default_drug_span_terms() -> tuple[str, ...]:
+    """Cleaned registered drug terms, computed once instead of once per query."""
+
+    return tuple(
+        term
+        for term in (_clean_term(raw) for raw, _expansions in _drug_query_index())
+        if term
+    )
+
+
 def _longest_non_overlapping_drug_spans(
     normalized_text: str,
     *,
@@ -282,16 +293,13 @@ def _longest_non_overlapping_drug_spans(
     text = unicodedata.normalize("NFKC", str(normalized_text or "")).casefold()
     if not text:
         return []
-    catalog = (
-        tuple(candidate_terms)
+    terms = (
+        tuple(term for term in (_clean_term(raw) for raw in candidate_terms) if term)
         if candidate_terms is not None
-        else tuple(term for term, _expansions in _drug_query_index())
+        else _default_drug_span_terms()
     )
     matches: list[tuple[int, int, str]] = []
-    for raw in catalog:
-        term = _clean_term(raw)
-        if not term:
-            continue
+    for term in terms:
         start = text.find(term)
         while start >= 0:
             matches.append((start, start + len(term), term))

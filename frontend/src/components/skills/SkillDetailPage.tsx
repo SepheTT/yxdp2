@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { EncounterTrialReview } from "./EncounterTrialReview";
+import { RecordBatchDraft } from "./RecordBatchDraft";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
+import { SkillResourceTree } from "./SkillResourceTree";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Card } from "@/components/ui/card";
@@ -21,7 +24,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { EmptyState } from "@/components/shared/EmptyState";
 import { useAuth } from "@/lib/auth-context";
 import {
-  ApiRequestError, chartStudioDiffSnapshots, downloadSkillVersionBundle, getAuthoringForm, getSavedVersionPreview,
+  rollbackSkillVersion, updateDefaultAgentAutoSelect, ApiRequestError, diffSkillVersionSnapshots, downloadSkillVersionBundle, getAuthoringForm, getSavedVersionPreview,
   getFeatureFlagsResult, getSkillDetail, getSkillResources, getCapabilityEditor, listSkillRuns, listSkillVersions,
   type ReviewListResponse, type SavedVersionPreviewDetail, type SkillItem, type SkillResourceItem,
   type SkillResourcesResponse, type SkillVersion, type SnapshotDiff, type CapabilityLibraryItem,
@@ -40,12 +43,6 @@ const versionDate = (value: string) => new Date(value).toLocaleString("zh-CN", {
 });
 const versionLabel = (version: SkillVersion) => `${version.version_label} · ${versionDate(version.created_at)} · ${versionState(version)}`;
 
-const FILE_SOURCE_LABELS: Record<string, string> = {
-  exact_snapshot: "继承自原版本快照", exact_version_bundle: "继承自原版本目录",
-  library_file: "已从上传资料复制到能力目录", candidate_text: "本次文字修订",
-  host_generated: "平台生成", content_release_bundle: "从内容发布包导入",
-};
-
 export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {}) {
   const { skillId } = useParams<{ skillId: string }>();
   const query = useSearchParams();
@@ -58,7 +55,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const [versionId, setVersionId] = useState("");
   const [editor, setEditor] = useState<{ versionId: string; contract: CapabilityLibraryItem['authoring'] } | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
-  const [tab, setTab] = useState("files");
+  const [tab, setTab] = useState(query.get("tab") === "runs" ? "runs" : "files");
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [resources, setResources] = useState<SkillResourcesResponse | null>(null);
@@ -73,6 +70,8 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const [preview, setPreview] = useState<{ title: string; content: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [releaseBusy, setReleaseBusy] = useState(false);
+  const [rollbackReason, setRollbackReason] = useState("");
   const [compareId, setCompareId] = useState("");
   const [diff, setDiff] = useState<SnapshotDiff | null>(null);
   const epoch = useRef(0);
@@ -186,11 +185,20 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   }
   async function compare() {
     const current = epoch.current; setActionError(null);
-    try { const result = await chartStudioDiffSnapshots(skillId, compareId, versionId); if (current === epoch.current) setDiff(result); }
+    try { const result = await diffSkillVersionSnapshots(skillId, compareId, versionId); if (current === epoch.current) setDiff(result); }
     catch (err) { if (current === epoch.current) setActionError(message(err)); }
   }
-  const files = resources?.groups.find(group => group.kind === "package_file");
-  const external = (version?.authoring_meta?.form_source as { external_assets?: Array<{ file_id: string; name: string }> } | undefined)?.external_assets || [];
+  async function changeRelease(action: "rollback" | "auto", enabled?: boolean) {
+    if (!version || !canAuthor || readOnly) return;
+    setReleaseBusy(true); setActionError(null);
+    try {
+      if (action === "rollback") await rollbackSkillVersion(skillId, version.skill_version_id, rollbackReason.trim() || undefined);
+      else await updateDefaultAgentAutoSelect(skillId, versionId, Boolean(enabled));
+      const [detail, items] = await Promise.all([getSkillDetail(skillId), listSkillVersions(skillId)]);
+      setSkill(detail); setVersions(items); setRollbackReason("");
+    } catch (err) { setActionError(message(err)); }
+    finally { setReleaseBusy(false); }
+  }
   const selfHref = withStudioReturnTo(`/skills/${encodeURIComponent(skillId)}?version_id=${encodeURIComponent(versionId)}`, returnTo);
 
   return <>
@@ -215,26 +223,27 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
           </select>
           {canExport && versionId && skill.execution_profile === "general_flexible" && !isWorkflow && <Button variant="outline" disabled={downloading || !version?.snapshot_digest} title={!version?.snapshot_digest ? "发布并保存目录后可下载" : undefined} onClick={() => void download()}>{downloading ? "正在下载…" : "下载目录包"}</Button>}
         </div>
+        {!readOnly && canAuthor && version && <Card className="space-y-3 p-4">
+          <h2 className="font-medium">发布设置</h2>
+          <label className="flex items-center gap-2"><input type="checkbox" aria-label="对话自动选用" checked={Boolean(version.default_agent_auto_select_enabled)}
+            disabled={user?.role !== "admin" || releaseBusy || !version.is_published || (!version.default_agent_auto_select_enabled && !version.default_agent_auto_select_eligible)}
+            onChange={event => void changeRelease("auto", event.target.checked)} />对话自动选用</label>
+          <p className="text-sm text-muted-foreground">开启后，对话可以自动选择这个已发布版本。不能开启时，请先确认能力已发布且可以用于对话。</p>
+          {!version.is_published && version.snapshot_digest && <div className="flex flex-wrap items-center gap-2">
+            <input aria-label="回滚原因" placeholder="回滚原因（选填）" className="rounded border p-2 text-sm" value={rollbackReason} onChange={event => setRollbackReason(event.target.value)} />
+            <Button variant="outline" disabled={releaseBusy} onClick={() => { if (window.confirm(`确定回滚到 ${version.version_label}？`)) void changeRelease("rollback"); }}>回滚到此版本</Button>
+          </div>}
+        </Card>}
         {actionError && <p role="alert" className="break-words text-sm text-danger-fg">{actionError}</p>}
+        {!readOnly && canAuthor && version?.is_published && ((version.input_schema?.fields || []) as {type?: string}[]).some(field => field.type === 'encounter') &&
+          <RecordBatchDraft key={`${skillId}:${versionId}`} skillId={skillId} versionId={versionId}
+            entry={version.authoring_meta?.record_batch_entry as import('@/lib/api').RecordBatchEntry | undefined} />}
+        {versionId && canAuthor && ((version?.input_schema?.fields || []) as {type?: string}[]).some(field => field.type === 'encounter') &&
+          <EncounterTrialReview key={versionId} skillId={skillId} versionId={versionId} showResult disabled={readOnly} />}
         {!versionId ? <EmptyState title="还没有保存的版本" description="保存版本后可查看能力文件与运行记录。" /> : <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="w-full sm:w-fit"><TabsTrigger className="flex-1" value="files">{isWorkflow ? '流程步骤' : '能力文件'}</TabsTrigger><TabsTrigger className="flex-1" value="versions">版本</TabsTrigger><TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger></TabsList>
           <TabsContent value="files"><Card className="min-w-0 gap-3 p-4">
-            {isWorkflow ? <><p className="mb-3 text-sm text-muted-foreground">流程按已保存的步骤调用固定版本能力，不使用能力目录包。</p><WorkflowCardDetail snapshot={version?.workflow_cards_display_snapshot} definition={canAuthor ? version?.compiled_dsl : undefined} /></> : resourceError ? <p role="alert">{resourceError}</p> : !resources ? <p role="status">正在加载文件…</p> : <Tabs defaultValue="directory">
-              <TabsList className="max-w-full"><TabsTrigger value="directory">目录文件</TabsTrigger><TabsTrigger value="references">随附资料</TabsTrigger></TabsList>
-              <TabsContent value="directory">
-                {files?.message && <p className="mb-3 text-sm text-muted-foreground">{files.message}</p>}
-                {!files?.items.length ? <EmptyState title="暂时没有可查看的文件" description="该版本未保存目录，或当前账号无法读取。可由创建者进入专业编辑查看配置。" /> : <div className="divide-y rounded-md border">
-                  {files.items.map(item => <div key={String(item.resource_id)} className="flex min-w-0 items-center gap-3 p-3">
-                    <div className="min-w-0 flex-1"><p className="break-all text-sm">{String(item.path)}</p><p className="text-xs text-muted-foreground">{Number(item.size_bytes || 0).toLocaleString()} 字节</p>
-                      {item.source_kind && FILE_SOURCE_LABELS[item.source_kind] && <p className="text-xs text-muted-foreground">{FILE_SOURCE_LABELS[item.source_kind]}</p>}
-                      {item.sha256 && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">文件校验信息</summary><p className="break-all font-mono">SHA-256: {item.sha256}</p></details>}
-                    </div>
-                    {typeof item.content === "string" ? <Button size="sm" variant="ghost" onClick={() => void openFile(item)}>查看</Button> : <span className="text-xs text-muted-foreground">仅文件信息</span>}
-                  </div>)}
-                </div>}
-              </TabsContent>
-              <TabsContent value="references">{external.length === 0 ? <EmptyState title="没有随附资料记录" description="历史版本只显示该版本实际保存的资料引用。" /> : <div className="divide-y rounded-md border">{external.map(item => <div key={item.file_id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 p-3"><span className="min-w-0 break-all text-sm">{item.name} · 保存在文件库</span><Button asChild size="sm" variant="ghost"><Link href={`/library?file_id=${encodeURIComponent(item.file_id)}`}>查看资料</Link></Button></div>)}</div>}</TabsContent>
-            </Tabs>}
+            {isWorkflow ? <><p className="mb-3 text-sm text-muted-foreground">流程按已保存的步骤调用固定版本能力，不使用能力目录包。</p><WorkflowCardDetail snapshot={version?.workflow_cards_display_snapshot} definition={canAuthor ? version?.compiled_dsl : undefined} /></> : resourceError ? <p role="alert">{resourceError}</p> : !resources ? <p role="status">正在加载文件…</p> : <SkillResourceTree key={versionId} skillName={skill.skill_name} versionLabel={version ? versionOptionLabel(version) : versionId} resources={resources} onOpenFile={openFile} />}
           </Card></TabsContent>
           <TabsContent value="versions"><Card className="min-w-0 p-4">
             <div className="mb-4 flex flex-wrap gap-2"><select aria-label="对比版本" className="max-w-full rounded-md border bg-surface px-3 text-sm" value={compareId} onChange={event => setCompareId(event.target.value)}><option value="">选择已发布版本</option>{versions.filter(item => item.snapshot_digest && item.skill_version_id !== versionId).map(item => <option key={item.skill_version_id} value={item.skill_version_id}>{versionOptionLabel(item)}</option>)}</select><Button variant="outline" disabled={!compareId || !version?.snapshot_digest || compareId === versionId || user?.role === "viewer" || !canRead} onClick={() => void compare()}>对比当前版本</Button></div>

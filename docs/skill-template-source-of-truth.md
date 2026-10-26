@@ -65,8 +65,6 @@ deep_agent tool runtime 执行时读取版本元数据里的 `bundle_root_path`�
 
 | 引用 | 角色 |
 |---|---|
-| `backend/app/services/bootstrap.py:637`（`PPI_SINGLE_AGENTIC_TEMPLATE_DIR = ... / "storage" / "skill-templates" / "ppi-single-agentic"`） | bootstrap 种子模板（**特例**：该子目录连同 `bingli-zhikong-new`、`shuguan-notice` 是 git 跟踪的，属历史遗留的"源码放在 storage 下"做法，不作为新 skill 的范式） |
-| `backend/app/services/skill_package_service.py:243`（`_allowed_package_roots` 把 `<repo>/storage/skill-templates` 列入白名单） | 允许的 bundle 读取根（**只读白名单**，不是写入目标的语义承诺） |
 | `scripts/runtime_seed_lib.py:121`（`STORAGE_KEY_RE` 含 `skill-templates/` 前缀） | seed 归档/还原时识别 storage key（**搬运用**） |
 | `scripts/publish_yibao_appeal_skill.py:73`（`DEFAULT_BUNDLE_ROOT=/data/storage/skill-templates/yibao_appeal`） | publish staging 的**落盘目标**（构建产物） |
 
@@ -145,27 +143,10 @@ storage 份（主工作区 `storage/skill-templates/yibao_appeal/`，2026-05-27 
 
 | internal `skills.skill_code`（DB/发布脚本实际值） | 代码证据 | external_skill_id（调用方可见） |
 |---|---|---|
-| `chart_qc_0519` | `scripts/publish_chart_qc_0519_skill.py:20` | `chart_qc_0519.v1` |
-| `chart_qc_0603` | `scripts/publish_chart_qc_0603_skill.py:20` | `chart_qc_0603.v1` |
-| `platform-ppi-single-agentic-v1` | `backend/app/services/bootstrap.py:633` | （无已记录的现网 exposure） |
-| `platform-ppi-single-json-v1` | `backend/app/services/bootstrap.py:2118` | `ppi_single.v1`、`ppi_single_0601.v1`（现网 DB exposure，均指向 version `c78edaca-…`） |
 | `yibao_appeal` | `scripts/publish_yibao_appeal_skill.py:69` | `insurance_appeal.v2` |
 
 说明：
 
 - internal `skill_code` 是 `skills` 表主标识，发布脚本/bootstrap 用它做 upsert；
   external_skill_id 是 `external_skill_exposures.external_skill_id`，由管理员建 exposure 时指定，
-  **存在于 DB，不在代码常量里**（PPI 两条的现网取值见
-  `tasks/middle-machine-offline-release-prep-plan-2026-06-08.md:118-126` 的现网 DB 摘录：
-  `ppi_single.v1` 与 `ppi_single_0601.v1` 均指向 version
-  `c78edaca-1bd3-44bc-9d6d-930f56fd2b2e`，而该 version 属于
-  `platform-ppi-single-json-v1`（同文 `:75-76`）；`platform-ppi-single-agentic-v1`
-  目前无已记录的现网 exposure）。
-- 注意混淆点：`scripts/build_chart_qc_0519_package.py:38` 里的
-  `SKILL_CODE = "platform-chart-qc-0519-v1"` 是 **package 元数据 code**，
-  不是发布到 DB 的 `skills.skill_code`（后者是 `chart_qc_0519`）。
-- **verify/readiness 输出两者并列，引用之即可**：`scripts/hospital-offline-verify.sh:424-427`
-  以 `{skill_code: external_skill_id}` 映射做期望表（`{"chart_qc_0519": "chart_qc_0519.v1", ...}`），
-  按 `skill_code` 查 `skills`（`:462` 写入 `summary["skills"]`），按 `external_skill_id`
-  查 exposures（`:487` 写入 `summary["exposures"]`），回执里两者并列；
-  `insurance_appeal.v2` 为 optional exposure（`:430`），缺席不阻塞 Phase 1 交付。
+  **存在于当前接口登记，不在模板代码常量里**。

@@ -1,0 +1,235 @@
+"""Drug labels named as "<product>（<maker or brand>）" for uploads titled "<product>-<maker>-<strength>"."""
+import unittest
+
+from app.services.agent_composable_delivery_service import clarification_text, freeze_delivery_requirement
+
+LIBRARY = {
+    'warfarin': '华法林钠片-上海上药信谊药厂有限公司-2.5mg.pdf',
+    'amox': '阿莫西林胶囊-石药集团-0.25g.pdf',
+    'amoxclav': '阿莫西林克拉维酸钾胶囊-某制药有限公司-0.375g.pdf',
+    'calcitriol': '骨化三醇软胶囊-四川国为制药有限公司-0.25ug.pdf',
+    'alfacalcidol': '阿法骨化醇软胶囊-依安凡-0.25ug.pdf',
+    'peg': '长松聚乙二醇4000散-重庆华森制药股份有限公司-10g.pdf',
+    'pegiii': '复方聚乙二醇电解质散(III)山东鲁盛制药有限公司-73.59g.pdf',
+    'zopiclone': '佐匹克隆-广东华润顺峰药业有限公司7.5mg.pdf',
+    'anisodamine': '氢溴酸山莶苷碱片-成一制药-5mg.pdf',
+    'ningmi1': '宁泌泰胶囊-贵阳新天药业有限公司-0.38g.pdf',
+    'ningmi2': '宁泌泰胶囊-贵阳新天药业股份有限公司-0.38g.pdf',
+    'guideline': '指导原则-抗菌药物临床应用指导原则（2015年版）.pdf',
+    'paclitaxel': '注射用紫杉醇（白蛋白结合型）-齐鲁制药（海南）-100mg.pdf',
+    'peg-other': '聚乙二醇4000散-博福益普生（天津）制药有限公司-10g.pdf',
+}
+DOCS = [{'source_document_id': k, 'document_title': v} for k, v in LIBRARY.items()]
+
+
+def resolve(question, selected=None):
+    return freeze_delivery_requirement(question, DOCS, selected_document_ids=selected)
+
+
+class QuotedLabelTitleTests(unittest.TestCase):
+    def test_product_with_maker_or_brand_resolves_to_that_label(self):
+        for question, expected in [
+            ('请依据《华法林钠片（上药信谊）》说明书回答：性状？', ['warfarin']),
+            ('请依据《骨化三醇软胶囊（四川国为）》说明书回答：阿法骨化醇软胶囊的适应症有哪些？', ['calcitriol']),
+            ('请依据《聚乙二醇4000散（长松，重庆华森）》说明书回答：剂量？', ['peg']),
+            ('请依据《佐匹克隆片（华润顺峰）》说明书回答：贮藏？', ['zopiclone']),
+            ('请依据《注射用紫杉醇（白蛋白结合型）（齐鲁制药（海南））》回答', ['paclitaxel']),
+        ]:
+            with self.subTest(question=question):
+                result = resolve(question)
+                self.assertEqual(expected, result['target_document_ids'])
+                self.assertFalse(result['needs_clarification'])
+
+    def test_named_maker_never_resolves_to_another_makers_label(self):
+        result = resolve('请依据《阿莫西林胶囊（联邦制药）》说明书回答：疗程？')
+        self.assertEqual([], result['target_document_ids'])
+        self.assertTrue(result['needs_clarification'])
+        self.assertEqual(['阿莫西林胶囊(联邦制药)'], result['unmatched_titles'])
+        self.assertEqual(['amox'], [c['document_id'] for c in result['title_candidates']])
+
+    def test_missing_label_says_it_was_not_answered(self):
+        result = resolve('请依据《雷贝拉唑钠肠溶片（湖南九典）》说明书回答：剂量？')
+        self.assertTrue(result['needs_clarification'])
+        text = clarification_text('不能唯一对应', result)
+        self.assertTrue(text.startswith('本次没有作答：可用资料里没有找到《雷贝拉唑钠肠溶片(湖南九典)》'))
+        self.assertNotIn('不能唯一对应', text)
+
+    def test_unrecognized_qualifier_never_picks_a_label(self):
+        # "联邦" may be a maker abbreviation, "信谊牌"/"简化版" a brand or edition:
+        # nothing proves which label is meant, so none is silently chosen.
+        for question in ['请依据《阿莫西林胶囊（联邦）》回答：贮藏？', '请依据《华法林钠片（上药信谊，信谊牌）》回答']:
+            with self.subTest(question=question):
+                result = resolve(question)
+                self.assertEqual([], result['target_document_ids'])
+                self.assertTrue(result['needs_clarification'])
+        for question in ['阿莫西林胶囊（联邦）的贮藏条件？', '华法林钠片（简化版）的性状？']:
+            with self.subTest(question=question):
+                result = resolve(question)
+                self.assertEqual([], result['target_document_ids'])
+                self.assertFalse(result['needs_clarification'])
+        self.assertTrue(resolve('阿莫西林胶囊（某某制药）的贮藏？')['needs_clarification'])
+        self.assertEqual([], resolve('佐匹克隆片（好睡牌）的贮藏？')['target_document_ids'])
+
+    def test_brand_prefix_needs_a_confirming_qualifier(self):
+        # Unqualified, the name means the plain product, never the 长松 brand.
+        self.assertEqual(['peg-other'], resolve('依据《聚乙二醇4000散》回答')['target_document_ids'])
+
+    def test_selected_label_with_misspelled_title_is_reported_not_guessed(self):
+        result = resolve('请依据《氢溴酸山莨菪碱片（成一制药）》说明书判断该说法。', ['anisodamine'])
+        self.assertEqual([], result['target_document_ids'])
+        self.assertTrue(result['needs_clarification'])
+        self.assertTrue(clarification_text('', result).startswith('本次没有作答：所选资料里没有找到'))
+
+    def test_versioned_guideline_still_needs_its_exact_title(self):
+        result = resolve('依据《抗菌药物临床应用指导原则（2016年版）》回答')
+        self.assertTrue(result['needs_clarification'])
+        self.assertEqual([], result['target_document_ids'])
+
+
+class GenericNameAliasTests(unittest.TestCase):
+    def test_aliases_are_read_from_the_label_name_lines(self):
+        from unittest.mock import patch
+        from app.services.agent_composable_delivery_service import label_title_aliases
+        rows = [{'doc_id': 'anisodamine', 'chunk_text': '通用名：氢溴酸山莨菪碱片'},
+                {'doc_id': 'mihu', 'chunk_text': '商品名称：慷彼申'},
+                {'doc_id': 'amox', 'chunk_text': '通用名称：阿莫西林胶囊\n英文名称：Amoxicillin'}]
+        docs = [{'source_document_id': 'anisodamine', 'document_title': '氢溴酸山莶苷碱片-成一制药-5mg.pdf'},
+                {'source_document_id': 'mihu', 'document_title': '米曲菌胰酶片-Nordmark Pharma GmbH-244mg.pdf'},
+                {'source_document_id': 'amox', 'document_title': '阿莫西林胶囊-石药集团-0.25g.pdf'}]
+        with patch('app.core.database.fetch_all', return_value=rows):
+            aliases = label_title_aliases(object(), docs)
+        self.assertEqual({'氢溴酸山莨菪碱片-成一制药-5mg': ['anisodamine'],
+                          '米曲菌胰酶片-慷彼申-nordmarkpharmagmbh-244mg': ['mihu']}, aliases)
+        result = freeze_delivery_requirement('请依据《氢溴酸山莨菪碱片（成一制药）》判断', docs[:1],
+                                             selected_document_ids=['anisodamine'], title_aliases=aliases)
+        self.assertEqual(['anisodamine'], result['target_document_ids'])
+
+    def test_label_text_generic_name_resolves_a_misspelled_upload(self):
+        aliases = {'吲哚布芬片-杭州中美华东制药有限公司-0.2g': ['indobufen']}
+        docs = DOCS + [{'source_document_id': 'indobufen', 'document_title': '引哚布芬片-杭州中美华东制药有限公司-0.2g.pdf'},
+                       {'source_document_id': 'other', 'document_title': '吲哚布芬片-江苏兴悦药业有限公司-0.2g.pdf'}]
+        for question, expected in [('吲哚布芬片（杭州中美华东）的禁忌？', ['indobufen']),
+                                   ('请依据《吲哚布芬片（杭州中美华东）》回答', ['indobufen']),
+                                   ('吲哚布芬片的禁忌有哪些？', ['indobufen', 'other'])]:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, docs, title_aliases=aliases)
+                self.assertEqual(sorted(expected), sorted(result['target_document_ids']))
+                self.assertFalse(result['needs_clarification'])
+
+    def test_alias_of_an_unreadable_document_is_ignored(self):
+        result = freeze_delivery_requirement('吲哚布芬片（杭州中美华东）的禁忌？', DOCS,
+                                             title_aliases={'吲哚布芬片-杭州中美华东制药有限公司-0.2g': ['gone']})
+        self.assertEqual([], result['target_document_ids'])
+
+
+class UnquotedProductMentionTests(unittest.TestCase):
+    def test_product_name_narrows_to_its_label(self):
+        for question, expected in [
+            ('阿莫西林胶囊说明书中对成人及儿童的疗程有哪些要求？', ['amox']),
+            ('肾小球滤过率小于10ml/min的患者以及血液透析患者，阿莫西林胶囊分别如何给药？', ['amox']),
+            ('华法林钠片（上药信谊）的性状是什么？', ['warfarin']),
+            ('聚乙二醇4000散（长松，重庆华森）的适应症是什么？', ['peg']),
+            ('复方聚乙二醇电解质散(III)（山东鲁盛）的禁忌有哪些？', ['pegiii']),
+            ('佐匹克隆片（华润顺峰）的贮藏条件是什么？', ['zopiclone']),
+            ('注射用紫杉醇(白蛋白结合型)（齐鲁制药(海南)）的适应症是什么？', ['paclitaxel']),
+            ('注射用紫杉醇（白蛋白结合型）的规格？', ['paclitaxel']),
+        ]:
+            with self.subTest(question=question):
+                result = resolve(question)
+                self.assertEqual(expected, result['target_document_ids'])
+                self.assertFalse(result['needs_clarification'])
+
+    def test_longer_product_is_not_its_substring(self):
+        self.assertEqual(['amoxclav'], resolve('阿莫西林克拉维酸钾胶囊的用法？')['target_document_ids'])
+
+    def test_all_makers_without_a_named_maker(self):
+        result = resolve('宁泌泰胶囊的禁忌有哪些？')
+        self.assertEqual(['ningmi1', 'ningmi2'], result['target_document_ids'])
+        self.assertFalse(result['needs_clarification'])
+
+    def test_unconfirmed_brand_or_no_product_keeps_whole_scope(self):
+        self.assertEqual(['peg-other'], resolve('聚乙二醇4000散的适应症？')['target_document_ids'])
+        for question in ['左氧氟沙星与QT间期？', '某某胶囊（成人）的贮藏？']:
+            with self.subTest(question=question):
+                result = resolve(question)
+                self.assertEqual([], result['target_document_ids'])
+                self.assertFalse(result['needs_clarification'])
+
+    def test_named_maker_without_its_label_asks_instead_of_using_another_maker(self):
+        result = resolve('阿莫西林胶囊（联邦制药）的贮藏？')
+        self.assertEqual([], result['target_document_ids'])
+        self.assertTrue(result['needs_clarification'])
+        self.assertEqual(['amox'], [c['document_id'] for c in result['title_candidates']])
+
+    def test_question_words_in_parentheses_are_not_makers(self):
+        result = resolve('阿莫西林胶囊（成人）的用量？')
+        self.assertEqual(['amox'], result['target_document_ids'])
+        self.assertFalse(result['needs_clarification'])
+
+    def test_guideline_requests_are_not_narrowed_to_labels(self):
+        self.assertEqual([], resolve('根据指南，阿莫西林胶囊用于儿童的剂量？')['target_document_ids'])
+
+    def test_quoted_source_wins_over_the_product_asked_about(self):
+        result = resolve('请依据《骨化三醇软胶囊（四川国为）》说明书回答：阿法骨化醇软胶囊的适应症有哪些？')
+        self.assertEqual(['calcitriol'], result['target_document_ids'])
+
+    def test_label_reference_without_antecedent_keeps_scope(self):
+        result = freeze_delivery_requirement('请依据该说明书判断该说法是否成立。', DOCS, [])
+        self.assertEqual([], result['target_document_ids'])
+        self.assertFalse(result['needs_clarification'])
+
+    def test_deictic_label_reference_uses_previous_product(self):
+        result = freeze_delivery_requirement('该说明书的核准日期是什么？', DOCS,
+                                             [{'role': 'user', 'content': '华法林钠片（上药信谊）的性状是什么？'}])
+        self.assertEqual(['warfarin'], result['target_document_ids'])
+
+
+
+class StrictMatchingTests(unittest.TestCase):
+    DOCS = [{'source_document_id': k, 'document_title': v} for k, v in {
+        'nacl': '氯化钠注射液-某药业-10ml.pdf', 'nacl10': '浓氯化钠注射液-某药业-10ml.pdf',
+        'peg': '长松聚乙二醇4000散-重庆华森制药股份有限公司-10g.pdf',
+        'mihu': '米曲菌胰酶片-Nordmark Pharma GmbH-244mg.pdf',
+    }.items()]
+
+    def test_natural_question_wording_before_a_product_still_counts(self):
+        self.assertEqual(['amox'], resolve('简述阿莫西林胶囊的疗程')['target_document_ids'])
+        result = resolve('请介绍阿莫西林胶囊（联邦制药）的贮藏条件')
+        self.assertEqual([], result['target_document_ids'])
+        self.assertTrue(result['needs_clarification'])
+
+    def test_a_drug_name_prefix_is_not_a_brand(self):
+        for question in ['请依据《氯化钠注射液（某药业）》回答', '氯化钠注射液（某药业）的规格？']:
+            with self.subTest(question=question):
+                self.assertEqual(['nacl'], freeze_delivery_requirement(question, self.DOCS)['target_document_ids'])
+        # Only plain saline is available: a question about another drug whose
+        # name ends with it must not be narrowed to it.
+        for question in ['请问浓氯化钠注射液的规格？', '请介绍葡萄糖氯化钠注射液（某药业）的用法用量？']:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, [self.DOCS[0]])
+                self.assertEqual([], result['target_document_ids'])
+                self.assertFalse(result['needs_clarification'])
+
+    def test_every_qualifier_must_match_the_same_label(self):
+        self.assertEqual(['peg'], freeze_delivery_requirement('请依据《聚乙二醇4000散（长松，重庆华森）》回答', self.DOCS)['target_document_ids'])
+        result = freeze_delivery_requirement('请依据《聚乙二醇4000散（长松，联邦制药）》回答', self.DOCS)
+        self.assertEqual([], result['target_document_ids'])
+        self.assertTrue(result['needs_clarification'])
+
+    def test_brand_from_label_text_confirms_the_label(self):
+        aliases = {'米曲菌胰酶片-慷彼申-nordmarkpharmagmbh-244mg': ['mihu']}
+        result = freeze_delivery_requirement('请依据《米曲菌胰酶片（慷彼申）》说明书回答：一次几片？', self.DOCS, title_aliases=aliases)
+        self.assertEqual(['mihu'], result['target_document_ids'])
+
+    def test_selected_label_is_not_confirmed_by_maker_alone(self):
+        for name in ['头孢克肟胶囊（石药集团）', '阿莫西林颗粒（石药集团）']:
+            result = freeze_delivery_requirement(f'请依据《{name}》说明书回答', DOCS, selected_document_ids=['amox'])
+            self.assertEqual([], result['target_document_ids'])
+        nacl = [{'source_document_id': 'nacl', 'document_title': '氯化钠注射液-某药业-10ml.pdf'}]
+        result = freeze_delivery_requirement('请依据《氯化钾注射液（某药业）》说明书回答', nacl, selected_document_ids=['nacl'])
+        self.assertEqual([], result['target_document_ids'])
+        self.assertTrue(result['needs_clarification'])
+
+
+if __name__ == '__main__':
+    unittest.main()

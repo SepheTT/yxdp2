@@ -10,7 +10,7 @@ REDIS_DATA_DIR="${YXDP2_REDIS_DATA_DIR:-$ROOT_DIR/infra/redis}"
 QDRANT_DATA_DIR="${YXDP2_QDRANT_DATA_DIR:-$ROOT_DIR/infra/qdrant}"
 QDRANT_BIN="${YXDP2_QDRANT_BIN:-$ROOT_DIR/storage/dev-binaries/qdrant-v1.11.0/qdrant}"
 COLIMA_EXPECTED_HOME="${YXDP2_COLIMA_HOME:-/Volumes/KIOXIA1T/colima}"
-SENTINEL_SKILL_CODE="${YXDP2_SENTINEL_SKILL_CODE:-chart_qc_0603}"
+SENTINEL_SKILL_CODE="${YXDP2_SENTINEL_SKILL_CODE:-platform_default_agent_chat}"
 PG_DSN="${YXDP2_PG_DSN:-postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review}"
 
 APP_SERVICES=(

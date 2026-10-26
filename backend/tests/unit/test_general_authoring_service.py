@@ -398,8 +398,8 @@ class TestApplyBoundaryValidation(unittest.TestCase):
         self.assertEqual(result["version_id"], "version-2")
         # Apply must deep-link to the exact new Version, not just the Skill.
         self.assertIn("version_id=version-2", result["editor_url"])
-        self.assertTrue(result["editor_url"].startswith("/skill-studio/ai-create?"))
-        self.assertEqual(result["editor_kind"], "conversation")
+        self.assertTrue(result["editor_url"].startswith("/skill-studio/create?"))
+        self.assertEqual(result["editor_kind"], "form")
 
     def test_idempotent_replay_deep_links_to_the_same_exact_version(self):
         from app.services.general_authoring_service import apply_session_candidate
@@ -424,7 +424,7 @@ class TestApplyBoundaryValidation(unittest.TestCase):
                 conn, session=self._session(snapshot), user_id="u1", is_admin=False
             )
         self.assertIn("version_id=version-2", result["editor_url"])
-        self.assertTrue(result["editor_url"].startswith("/skill-studio/ai-create?"))
+        self.assertTrue(result["editor_url"].startswith("/skill-studio/create?"))
 
 
 class TestEditorDeepLink(unittest.TestCase):
@@ -433,7 +433,7 @@ class TestEditorDeepLink(unittest.TestCase):
 
         self.assertEqual(
             _editor_url("skill", "skill-1", "version-2"),
-            "/skill-studio/prompt/skill-1?from=general_authoring&version_id=version-2",
+            "/skill-studio/create?skill_id=skill-1&version_id=version-2",
         )
 
     def test_workflow_url_keeps_the_format_and_adds_the_version(self):
@@ -451,7 +451,7 @@ class TestEditorDeepLink(unittest.TestCase):
         self.assertIn("version_id=a%2Fb%3Fc", _editor_url("skill", "skill-1", "a/b?c"))
         self.assertEqual(
             _editor_url("skill", "skill-1"),
-            "/skill-studio/prompt/skill-1?from=general_authoring",
+            "/skill-studio/create?skill_id=skill-1&version_id=",
         )
 
     def test_legacy_draft_store_finish_apply_uses_the_same_deep_link(self):

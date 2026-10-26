@@ -168,6 +168,30 @@ class GenericScopeResolutionTests(unittest.TestCase):
                 self.assertEqual([], result["target_document_ids"])
                 self.assertEqual("explanation", result["mode"])
 
+    def test_source_verb_with_generic_noun_is_not_a_named_source(self):
+        # Only a quoted title or a library title names a document. A source
+        # verb before a generic noun or an unquoted unknown name stays generic
+        # scope and never clarifies.
+        for question in ["比较这两份资料", "所依据指南", "给出依据和对应资料",
+                         self.Q12, "根据知识库资料及胆道外科抗菌药物规范化应用共识回答",
+                         "根据知识库资料 及胆道外科抗菌药物规范化应用共识回答",
+                         "根据资料，参照未知共识回答", "根据资料管理指南回答",
+                         "根据2024版知识库资料回答", "根据特定资料回答"]:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, self.docs)
+                self.assertFalse(result["needs_clarification"])
+                self.assertEqual([], result["target_document_ids"])
+        for question, expected in [("比较《甲共识(2012更新版)》与《乙指南》这两份资料", ["a", "c"]),
+                                   ("所依据指南为《乙指南》", ["c"]),
+                                   ("给出依据和对应资料，依据乙指南回答", ["c"])]:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, self.docs)
+                self.assertFalse(result["needs_clarification"])
+                self.assertEqual(expected, result["target_document_ids"])
+        for question in ["所依据指南为《丙指南》", "给出依据和对应资料《不存在的资料》"]:
+            with self.subTest(question=question):
+                self.assertTrue(freeze_delivery_requirement(question, self.docs)["needs_clarification"])
+
     def test_generic_scope_keeps_exact_titles_and_multiple_versions(self):
         for question, expected in [
             ("根据知识库资料及《乙指南》回答", ["c"]),
@@ -198,15 +222,11 @@ class GenericScopeResolutionTests(unittest.TestCase):
             with self.subTest(case_id=case["case_id"]):
                 self.assertTrue(case["before_needs_clarification"])
                 result = freeze_delivery_requirement(case["question"], documents)
-                self.assertEqual(case["case_id"] == "Q12", result["needs_clarification"])
+                self.assertFalse(result["needs_clarification"])
                 self.assertEqual([], result["target_document_ids"])
 
     def test_unresolved_specific_names_are_not_generic_scope(self):
-        for question in [self.Q12, "根据知识库资料及胆道外科抗菌药物规范化应用共识回答",
-                         "根据知识库资料 及胆道外科抗菌药物规范化应用共识回答",
-                         "根据资料，参照未知共识回答", "根据资料管理指南回答",
-                         "根据2024版知识库资料回答", "根据特定资料回答",
-                         "根据《不存在的资料》回答", "根据知识库资料及《不存在的资料》回答",
+        for question in ["根据《不存在的资料》回答", "根据知识库资料及《不存在的资料》回答",
                          "根据甲共识(2012更新版)(2024版)回答",
                          "根据知识库资料，依据《甲共识(2024更新版)》回答"]:
             with self.subTest(question=question):
@@ -347,7 +367,7 @@ class DeliveryStateTransitions(unittest.TestCase):
             self.assertEqual("clarification_required" if ambiguous else "completion_budget_exhausted", pub["status"])
             self.assertNotIn("输入预算", pub["body_markdown"])
 
-    def test_generic_scope_query_reaches_retrieval_but_q12_still_clarifies(self):
+    def test_generic_scope_query_reaches_retrieval(self):
         from app.services.agent_runtime_contracts import canonical_sha256
         snapshot = json.loads((Path(__file__).resolve().parents[1] / "fixtures" /
                                "deep_retrieval_a4_frozen_scope.json").read_text())
@@ -362,13 +382,8 @@ class DeliveryStateTransitions(unittest.TestCase):
                 with patch("app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
                            return_value=([], {"retrieval_status": "failed"})) as retrieve:
                     result = f.step({"action": "query"}, round_number=1)
-                if case["case_id"] == "Q12":
-                    retrieve.assert_not_called()
-                    expected = "clarification_required"
-                else:
-                    retrieve.assert_called_once()
-                    expected = "retrieval_failed"
-                self.assertEqual(expected, result["publication_result"]["publication"]["status"])
+                retrieve.assert_called_once()
+                self.assertEqual("retrieval_failed", result["publication_result"]["publication"]["status"])
 
     def test_repeated_query_feedback_is_bounded_and_preserves_prior_publication(self):
         f = self.fixture()

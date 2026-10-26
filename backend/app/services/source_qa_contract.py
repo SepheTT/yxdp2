@@ -18,13 +18,37 @@ OPERATION_NOTICE_POLICY = "source-qa-text-operations/v1"
 CPU_PROBE_REUSE_POLICY = "source-qa-cpu-probe-reuse/v1"
 PARENT_SIBLING_POLICY = "source-qa-parent-siblings/v1"
 PARENT_SIBLING_POLICY_V2 = "source-qa-parent-siblings/v2"
+# v3: same-parent siblings of a delivered anchor are charged bytes only; they
+# never spend one of the turn's three reading actions.
+PARENT_SIBLING_POLICY_V3 = "source-qa-parent-siblings/v3"
+PARENT_SIBLING_POLICIES = {PARENT_SIBLING_POLICY, PARENT_SIBLING_POLICY_V2, PARENT_SIBLING_POLICY_V3}
 LEGACY_ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v1"
 ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v2"
 ANSWER_FIDELITY_POLICIES = {LEGACY_ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICY}
 CAPTION_NAVIGATION_POLICY = "source-qa-caption-navigation/v1"
 RECOGNITION_POLICY = "source-qa-program-recognition/v1"
 CITATION_FORMAT_POLICY = "source-qa-citation-ranges/v1"
-from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY
+# v2 also expands one bracket listing several sources, e.g. [S2, S4] -> [S2][S4].
+CITATION_FORMAT_POLICY_V2 = "source-qa-citation-ranges/v2"
+CITATION_FORMAT_POLICIES = {CITATION_FORMAT_POLICY, CITATION_FORMAT_POLICY_V2}
+# The model sees each delivered unit's section path (organization only, never
+# citable) and units of one section next to each other in reading order.
+SECTION_CONTEXT_POLICY = "source-qa-section-context/v1"
+# A delivered row of a small table brings the table's other rows, continuation
+# parts included; bytes bound it, reading actions do not.
+TABLE_GROUP_POLICY = "source-qa-table-group/v1"
+# When the question is about one or two named or selected documents, a document
+# small enough for the read budget is delivered whole, in reading order, instead
+# of the ranked fragments (complete lists and unlabeled value lines included).
+WHOLE_DOCUMENT_POLICY = "source-qa-whole-target-document/v1"
+WHOLE_DOCUMENT_MAX_TARGETS = 2
+# Turn read budget and model input ceiling when the question targets that few
+# documents. Middle-machine labels (10-23, 471): median 7.6 KB, 99% <= 80 KB,
+# largest 116 KB of text; qwen3.8-27b accepts ~100K input tokens, and 220 KB of
+# mostly Chinese JSON stays well under that with room for the answer.
+WHOLE_DOCUMENT_MAX_BYTES = 120000
+WHOLE_DOCUMENT_MAX_INPUT_BYTES = 220000
+from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY, VERSIONS as MODEL_VIEW_POLICIES
 
 LEGACY_SUPPLEMENT_INPUT_POLICY = "source-qa-supplement-input-capacity/v1"
 SUPPLEMENT_INPUT_POLICY = "source-qa-supplement-input-capacity/v2"
@@ -81,7 +105,7 @@ def resolve_mode(session: dict, requested: str | None, *, enabled: bool,
 
 
 def freeze(*, question: str, actor: str, session_id: str, context: dict,
-           history: list, scope: dict) -> dict:
+           history: list, scope: dict, package_source: dict | None = None) -> dict:
     value = {"version": VERSION, "mode": "source_qa", "actor_user_id": actor,
         "chat_session_id": session_id, "question": question, "context": context,
         "history": history, "scope": scope, "allowed_effect": "read_text",
@@ -89,13 +113,20 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "max_read_bytes": MAX_BYTES, "max_input_bytes": 96000, "deadline_seconds": DEADLINE_SECONDS,
         "semantic_review": "not_performed", "self_contained_policy": SELF_CONTAINED_POLICY, "operation_notice_policy": OPERATION_NOTICE_POLICY,
         "retrieval_policy": RETRIEVAL_POLICY, "evidence_policy": EVIDENCE_POLICY,
-        "parent_sibling_policy": PARENT_SIBLING_POLICY_V2,
+        "parent_sibling_policy": PARENT_SIBLING_POLICY_V3,
         "answer_fidelity_policy": ANSWER_FIDELITY_POLICY, "recognition_policy": RECOGNITION_POLICY,
-        "citation_format_policy": CITATION_FORMAT_POLICY,
+        "citation_format_policy": CITATION_FORMAT_POLICY_V2,
+        "section_context_policy": SECTION_CONTEXT_POLICY,
+        "table_group_policy": TABLE_GROUP_POLICY,
+        "whole_document_policy": WHOLE_DOCUMENT_POLICY,
+        "whole_document_max_bytes": WHOLE_DOCUMENT_MAX_BYTES,
+        "whole_document_max_input_bytes": WHOLE_DOCUMENT_MAX_INPUT_BYTES,
         "supplement_input_policy": SUPPLEMENT_INPUT_POLICY,
         "model_view_policy": MODEL_VIEW_POLICY,
         "caption_navigation_policy": CAPTION_NAVIGATION_POLICY,
         "figure_text_policy": FIGURE_TEXT_POLICY}
+    if package_source is not None:
+        value['package_source'] = package_source
     from app.core.config import get_settings
     if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
         value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
@@ -107,7 +138,7 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 def validate_frozen(value: dict) -> None:
     if value.get("self_contained_policy") not in {None, SELF_CONTAINED_POLICY} or (value.get("self_contained_policy") and value.get("version") != VERSION):
         raise ValueError("source_qa_self_contained_policy_invalid")
-    if value.get("model_view_policy") not in {None, MODEL_VIEW_POLICY} or (value.get("model_view_policy") and value.get("version") != VERSION):
+    if value.get("model_view_policy") not in {None, *MODEL_VIEW_POLICIES} or (value.get("model_view_policy") and value.get("version") != VERSION):
         raise ValueError("source_qa_model_view_policy_invalid")
     if (value.get("supplement_input_policy") not in {None, *SUPPLEMENT_INPUT_POLICIES}
             or (value.get("supplement_input_policy") and value.get("version") != VERSION)):
@@ -119,11 +150,28 @@ def validate_frozen(value: dict) -> None:
             or (value.get("caption_navigation_policy") and
                 (value.get("version") != VERSION or value.get("retrieval_policy") != RETRIEVAL_POLICY))):
         raise ValueError("source_qa_caption_navigation_policy_invalid")
-    if value.get("citation_format_policy") not in {None, CITATION_FORMAT_POLICY}:
+    if value.get("citation_format_policy") not in {None, *CITATION_FORMAT_POLICIES}:
         raise ValueError("source_qa_citation_format_policy_invalid")
+    if (value.get("section_context_policy") not in {None, SECTION_CONTEXT_POLICY}
+            or (value.get("section_context_policy") and value.get("version") != VERSION)):
+        raise ValueError("source_qa_section_context_policy_invalid")
+    if (value.get("table_group_policy") not in {None, TABLE_GROUP_POLICY}
+            or (value.get("table_group_policy") and value.get("version") != VERSION)):
+        raise ValueError("source_qa_table_group_policy_invalid")
+    if (value.get("whole_document_policy") not in {None, WHOLE_DOCUMENT_POLICY}
+            or (value.get("whole_document_policy") and value.get("version") != VERSION)):
+        raise ValueError("source_qa_whole_document_policy_invalid")
+    whole_input = value.get("whole_document_max_input_bytes")
+    if whole_input is not None and (type(whole_input) is not int or not value.get("whole_document_policy")
+                                    or not value.get("max_input_bytes", 0) <= whole_input <= WHOLE_DOCUMENT_MAX_INPUT_BYTES):
+        raise ValueError("source_qa_whole_document_policy_invalid")
+    whole_bytes = value.get("whole_document_max_bytes")
+    if whole_bytes is not None and (type(whole_bytes) is not int or not value.get("whole_document_policy")
+                                    or not MAX_BYTES <= whole_bytes <= WHOLE_DOCUMENT_MAX_BYTES):
+        raise ValueError("source_qa_whole_document_policy_invalid")
     if value.get("recognition_policy") not in {None, RECOGNITION_POLICY}:
         raise ValueError("source_qa_recognition_policy_invalid")
-    if value.get("parent_sibling_policy") not in {None, PARENT_SIBLING_POLICY, PARENT_SIBLING_POLICY_V2} or (value.get("parent_sibling_policy") and (value.get("version") != VERSION or value.get("retrieval_policy") not in RETRIEVAL_POLICIES)):
+    if value.get("parent_sibling_policy") not in {None, *PARENT_SIBLING_POLICIES} or (value.get("parent_sibling_policy") and (value.get("version") != VERSION or value.get("retrieval_policy") not in RETRIEVAL_POLICIES)):
         raise ValueError("source_qa_parent_sibling_policy_invalid")
     if value.get("answer_fidelity_policy") not in {None, *ANSWER_FIDELITY_POLICIES} or (value.get("answer_fidelity_policy") and value.get("version") != VERSION):
         raise ValueError("source_qa_answer_fidelity_policy_invalid")
@@ -139,6 +187,7 @@ def validate_frozen(value: dict) -> None:
 
 def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
                  normalize_citation_ranges: bool = False,
+                 normalize_citation_lists: bool = False,
                  allow_self_contained: bool = False) -> dict:
     from app.services.document_source_json_review_service import json_review_body, _unique_object
     if not transport_complete:
@@ -191,6 +240,15 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
             normalizations.append({"original": match.group(), "replacement": replacement})
             return replacement
         body = re.sub(r"\[S([1-9][0-9]*)\s*[-–—]\s*S([1-9][0-9]*)\]", expand, body)
+        if normalize_citation_lists:
+            def split_list(match):
+                parts = re.split(r"\s*[,，、;；]\s*", match.group(1))
+                replacement = "".join(re.sub(r"\[S([1-9][0-9]*)\s*[-–—]\s*S([1-9][0-9]*)\]", expand, "[" + part + "]")
+                                      for part in parts)
+                normalizations.append({"original": match.group(), "replacement": replacement})
+                return replacement
+            body = re.sub(r"\[(S[1-9][0-9]*(?:\s*[-–—]\s*S[1-9][0-9]*)?"
+                          r"(?:\s*[,，、;；]\s*S[1-9][0-9]*(?:\s*[-–—]\s*S[1-9][0-9]*)?)+)\]", split_list, body)
         def page_citation(match):
             ref, page = match.groups()
             source = sources.get(ref)
@@ -299,7 +357,8 @@ SYSTEM += "\n明确单表的原值相等筛选/枚举可返回{\"kind\":\"table\
 
 
 def generation_system(version, operation_notice_policy=None, evidence_policy=None,
-                      answer_fidelity_policy=None, recognition_policy=None, self_contained_policy=None):
+                      answer_fidelity_policy=None, recognition_policy=None, self_contained_policy=None,
+                      section_context_policy=None):
     if answer_fidelity_policy not in {None, *ANSWER_FIDELITY_POLICIES}:
         raise ValueError("source_qa_frozen_mismatch")
     if evidence_policy not in {None, *SUPPORTED_EVIDENCE_POLICIES}:
@@ -329,11 +388,14 @@ def generation_system(version, operation_notice_policy=None, evidence_policy=Non
     if recognition_policy == RECOGNITION_POLICY:
         from app.services.document_evidence_status_service import POLICY
         system += "\n" + POLICY
+    if section_context_policy == SECTION_CONTEXT_POLICY:
+        system += "\n来源的section是该条原文在资料中所属的标题或项目（如说明书【药代动力学】），同一section的相邻条目属于同一项内容；标题条目下的正文即该项内容。section只用于判断归属，不是可引用的原文。"
     return system
 
 
 def source_recognition_notice(sources, source_ids):
     """Host text is persisted with the new answer, including copy/export paths."""
+    source_ids = [ref for ref in source_ids if sources[ref].get('source_type') != 'label_package']
     if not source_ids:
         return ""
     from app.services.document_evidence_status_service import NOTICE
@@ -402,8 +464,13 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
         "sources": {k: {"title": v.get("doc_title") or v.get("title"),
                         "page": v.get("page_no") if "page_no" in v else v.get("page"),
                         "locator": v.get("paragraph_id") or v.get("locator"),
+                        **({"source_type": v['source_type'],
+                            **{key: v['source_metadata'][key] for key in
+                               ('match_label', 'package_version', 'data_license')}}
+                           if v.get('source_type') == 'label_package' else {}),
                         **({"recognition": v.get("evidence_recognition"), "recognition_notice": (
                             "图中文字：程序识别、未人工核对" if v.get("source_type") == "figure_text"
                             else "程序识别；人工核验状态未确认")}
-                           if frozen and frozen.get("recognition_policy") == RECOGNITION_POLICY else {})}
+                           if frozen and frozen.get("recognition_policy") == RECOGNITION_POLICY
+                           and v.get('source_type') != 'label_package' else {})}
                     for k, v in sources.items() if k in used}}

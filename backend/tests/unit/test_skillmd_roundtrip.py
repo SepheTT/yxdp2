@@ -58,7 +58,7 @@ class TestImportExportRoundTrip(unittest.TestCase):
         self.assertNotIn("name: File Organizer", result.body)
         self.assertIn("file organization assistant", result.body)
 
-    def test_pharma_skill_body_clean(self):
+    def test_retired_pharma_profile_is_rejected(self):
         """Pharma skill body should not contain frontmatter."""
         pharma_md = """\
 ---
@@ -72,10 +72,8 @@ pharma-review-type: stroke_medication_review
 
 若患者有高血压，则应监测血压。
 """
-        result = parse_skill_md(pharma_md)
-        self.assertTrue(result.is_pharma_skill)
-        self.assertNotIn("pharma-profile", result.body)
-        self.assertIn("用药规则", result.body)
+        with self.assertRaisesRegex(ValueError, "unsupported execution_profile"):
+            parse_skill_md(pharma_md)
 
 
 class TestGeneralSkillAutoPublish(unittest.TestCase):
@@ -181,7 +179,8 @@ class TestExportSkillAsMd(unittest.TestCase):
 
         result = export_skill_as_md(MagicMock(), "sk1")
         self.assertIn("name: Legacy Skill", result)
-        self.assertIn("pharma-profile: medical_strict", result)
+        self.assertNotIn("pharma-profile", result)
+        self.assertNotIn("pharma-review-type", result)
         self.assertIn("# Rules", result)
 
     @patch("app.services.skill_service.fetch_one")

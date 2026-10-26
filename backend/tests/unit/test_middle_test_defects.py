@@ -8,8 +8,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 import uuid
 
-from langgraph.graph import StateGraph, START, END
-from app.graph.state import GraphState
 from app.retrieval import pg_fts, pg_qdrant_stack
 from app.services import source_qa_contract as contract, source_qa_service as qa
 from app.services import llm_registry_service as registry
@@ -49,30 +47,6 @@ class RetrievalDDLTests(unittest.TestCase):
                 self.assertGreater(pg_fts.count_retrieval_chunks(source_scope='case'), 0)
             reader.rollback()
         pg_fts.delete_retrieval_chunks_by_run(key, source_scope='case')
-
-
-class GraphConfigTests(unittest.TestCase):
-    def test_real_stategraph_keeps_config_through_two_nodes(self):
-        seen = []
-        graph = StateGraph(GraphState)
-        def capture(state):
-            seen.append(state['llm_config_version'])
-            return {'status': 'running'}
-        graph.add_node('first', capture); graph.add_node('second', capture)
-        graph.add_edge(START, 'first'); graph.add_edge('first', 'second'); graph.add_edge('second', END)
-        result = graph.compile().invoke({'run_id': 'offline', 'llm_config_version': 42})
-        self.assertEqual(seen, [42, 42]); self.assertEqual(result['llm_config_version'], 42)
-
-    def test_workflow_inputs_and_writes_are_declared(self):
-        for name in ('app/graph/workflow.py', 'app/services/review_service.py'):
-            tree = ast.parse((ROOT / 'backend' / name).read_text())
-            keys = set()
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'GraphState':
-                    keys.update(k.arg for k in node.keywords)
-                if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == 'state' and isinstance(node.ctx, ast.Store) and isinstance(node.slice, ast.Constant):
-                    keys.add(node.slice.value)
-            self.assertFalse(keys - GraphState.__annotations__.keys())
 
 
 class RouteSeedTests(unittest.TestCase):

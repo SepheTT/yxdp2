@@ -1,0 +1,116 @@
+{
+  "status": "success",
+  "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+  "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+  "parent_run_id": null,
+  "started_at": null,
+  "ended_at": "2026-10-24T15:33:19.453445+00:00",
+  "duration_ms": 93050,
+  "run_id": "7f15a14d-e7b8-4c8d-9317-e7a6dc52d90d",
+  "report_present": true,
+  "version_prefix": "4459ee6d",
+  "completion": "completed",
+  "binding_matches_output": true,
+  "citations": {
+    "total": 6,
+    "same_record_ok": 6,
+    "verbatim_ok": 6,
+    "delivered_ok": 6,
+    "eligible_ok": 6,
+    "passed": 6,
+    "read_original_citations": 6
+  },
+  "citation_failures": [],
+  "coverage": {
+    "expected_count": 11,
+    "delivered_count": 11,
+    "pending_count": 0,
+    "expected_complete": true,
+    "question_scoped": true,
+    "blocks": [
+      {
+        "block": "record.basics",
+        "coverage": {
+          "expected_count": 4,
+          "delivered_count": 4,
+          "pending_count": 0
+        },
+        "consistent": true,
+        "gap_codes": []
+      },
+      {
+        "block": "record.diagnoses",
+        "coverage": {
+          "expected_count": 7,
+          "delivered_count": 7,
+          "pending_count": 0
+        },
+        "consistent": true,
+        "gap_codes": []
+      }
+    ]
+  },
+  "ledger": {
+    "expected": 0,
+    "actual": 0,
+    "missing": 0,
+    "extra": 0,
+    "duplicates": 0,
+    "verdicts": {},
+    "status": "not_applicable"
+  },
+  "computations": [],
+  "basis": {
+    "total": 4,
+    "passed": 4
+  },
+  "dual_antiplatelet_clause_kept": 2,
+  "issues": {
+    "total": 2,
+    "statuses": {
+      "partial": 2
+    },
+    "missing_fact_ids": 0
+  },
+  "gaps": {
+    "basis_not_found": 1
+  },
+  "tools": {
+    "patient_record_read_original": 1,
+    "search_skill_kb": 2,
+    "calculate_record_values": 1,
+    "record_finding": 6,
+    "finish_findings": 1
+  },
+  "read_original": {
+    "calls": 1,
+    "has_more": 0,
+    "continuation_calls": 0
+  },
+  "tool_errors": [],
+  "contract_rejections": 0,
+  "rejection_reasons": {},
+  "closing": [
+    {
+      "step": "patient_record_final_model_output",
+      "phase": "finalize",
+      "finish_reason": "stop",
+      "raw_output_chars": 2449,
+      "empty_output": false
+    }
+  ],
+  "finalize_audits": [
+    {
+      "reason": "findings_complete"
+    }
+  ],
+  "limits": {
+    "model_name": "qwen3.8-27b",
+    "C": 360000,
+    "C_base": 360000,
+    "C_source": "record_text_formula",
+    "record_text_chars": 710,
+    "formula_matches": true,
+    "independent_bound_parse_chars_match": true
+  }
+}

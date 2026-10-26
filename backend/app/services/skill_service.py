@@ -18,7 +18,6 @@ from app.core.storage import (
     resolve_legacy_stored_path,
 )
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
-from app.services.clinical_method_bundle_service import normalize_reasoning_schema_execution_mode
 from app.services.skill_config_service import (
     infer_skill_scope,
     normalize_capability_type,
@@ -464,7 +463,7 @@ REVIEW_TYPE_KEYWORDS: list[tuple[str, list[str]]] = [
     ("antibiotic_medication_review", ["抗菌", "抗生素", "抗感染", "药敏", "培养", "头孢", "青霉素", "碳青霉烯"]),
 ]
 
-ALLOWED_EXECUTION_PROFILES = {"medical_strict", "general_flexible"}
+ALLOWED_EXECUTION_PROFILES = {"general_flexible"}
 ALLOWED_SKILL_KINDS = {"prompt", "package", "workflow"}
 ALLOWED_DOMAIN_ENGINES = {"general", "clinical"}
 ALLOWED_RUNTIME_ADAPTERS = {
@@ -473,10 +472,7 @@ ALLOWED_RUNTIME_ADAPTERS = {
     "deep_agent",
     DEFAULT_AGENT_RUNTIME_ADAPTER,
     "workflow",
-    "clinical_case",
     "clinical_event",
-    "clinical_table_batch",
-    "clinical_prescription_json",
     "consult",
     "research",
     "compliance",
@@ -597,8 +593,6 @@ def _normalize_capability_family(
     legacy = normalize_capability_type(capability_type)
     if legacy:
         return legacy
-    if str(execution_profile or "").strip() == "medical_strict":
-        return "evaluate"
     if runtime_mode == "workflow":
         return "automate"
     return "utility"
@@ -625,8 +619,6 @@ def _normalize_runtime_adapter(raw: Any, *, execution_profile: str = "", runtime
         return "workflow"
     if runtime_mode == "deep_agent":
         return "deep_agent"
-    if str(execution_profile or "").strip() == "medical_strict":
-        return "clinical_case"
     return "prompt"
 
 
@@ -682,8 +674,6 @@ def _normalize_output_object_types(
             values.append(value)
         if values:
             return values
-    if str(execution_profile or "").strip() == "medical_strict":
-        return ["finding"]
     if runtime_mode in {"deep_agent", "workflow"}:
         return ["artifact"]
     return ["consult_answer"]
@@ -779,8 +769,8 @@ def _resolve_runner_scope_for_skill(
     item = dict(skill or {})
     if version:
         runtime_mode = str(version.get("runtime_mode") or "default")
-        item["runtime_adapter"] = _coerce_runtime_adapter(
-            version.get("runtime_adapter"),
+        item["runtime_adapter"] = str(version.get("runtime_adapter") or "").strip() or _coerce_runtime_adapter(
+            None,
             execution_profile=str(item.get("execution_profile") or ""),
             runtime_mode=runtime_mode,
         )
@@ -791,16 +781,12 @@ def _resolve_runner_scope_for_skill(
 
     if runtime_adapter == "clinical_event":
         return "general"
-    if runtime_adapter == "clinical_table_batch":
-        return "case"
     if runtime_adapter == "clinical_case" or domain_engine == "clinical":
         return "case"
     if runtime_adapter in {"prompt", "workflow", "deep_agent", DEFAULT_AGENT_RUNTIME_ADAPTER} or domain_engine == "general":
         return "general"
     if execution_profile == "general_flexible":
         return "general"
-    if execution_profile == "medical_strict":
-        return "case"
     return infer_skill_scope(item.get("skill_scope"), execution_profile=execution_profile)
 
 
@@ -810,6 +796,9 @@ def resolve_preferred_entry_shell(
     *,
     launch_contract: dict[str, Any] | None = None,
 ) -> str | None:
+    from app.services.patient_record_publish_service import has_encounter_input
+    if has_encounter_input(version or skill or {}):
+        return None
     runner_scope = _resolve_runner_scope_for_skill(skill, version=version)
     if runner_scope == "case":
         return "case_workspace"
@@ -1233,51 +1222,6 @@ def _write_import_source_file(conn, *, file_name: str, markdown_text: str) -> tu
     return file_id, str(stored_path)
 
 
-def _create_auto_sandbox_run_for_import(
-    conn,
-    *,
-    skill_version_id: str,
-    test_file_id: str,
-    validation_result: str,
-    validation_messages: list[str],
-    rule_templates: list[dict],
-) -> bool:
-    passed = bool(validation_result in {"pass", "warn"} and len(rule_templates) > 0)
-    response = {
-        "matched_rules": [
-            {
-                "rule_id": str(item.get("id") or f"md_rule_{idx + 1}"),
-                "finding_type": "to_verify",
-                "risk_level": "medium",
-                "trigger_conditions": [str(item.get("condition") or "")[:180]],
-            }
-            for idx, item in enumerate(rule_templates[:8])
-        ],
-        "generated_findings": [],
-        "evidence_hits": [],
-        "warnings": list(dict.fromkeys(["auto_sandbox_from_markdown_import"] + list(validation_messages or []))),
-        "hard_blockers": [] if passed else ["markdown_import_rule_templates_empty_or_invalid"],
-    }
-    execute(
-        conn,
-        """
-        INSERT INTO sandbox_runs(
-          sandbox_run_id, skill_version_id, test_file_id, kb_snapshot_id,
-          run_mode, passed, response_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            str(uuid.uuid4()),
-            skill_version_id,
-            test_file_id,
-            "kb_snapshot_current",
-            "quick",
-            1 if passed else 0,
-            dumps_json(response),
-            utc_now_iso(),
-        ),
-    )
-    return passed
 
 
 def _hydrate_version(row: dict, *, conn=None) -> dict:
@@ -1375,18 +1319,6 @@ def _hydrate_version(row: dict, *, conn=None) -> dict:
     )
     item["default_agent_auto_select_eligible"] = bool(auto_select["eligible"])
     item["default_agent_auto_select_reason"] = auto_select["reason"]
-    catalog_id = str(item.get("catalog_id") or "").strip()
-    if catalog_id and not catalog_id.startswith("__"):
-        try:
-            from app.services.skill_normalizer.chart_qc_catalog_library import load_catalog_detail
-
-            item["chart_qc_catalog"] = load_catalog_detail(catalog_id)
-        except Exception as exc:
-            item["chart_qc_catalog"] = {
-                "catalog_id": catalog_id,
-                "error": str(exc),
-                "rules": [],
-            }
     return item
 
 
@@ -1871,11 +1803,11 @@ def set_default_agent_auto_select(
 def create_skill(conn, payload: dict) -> str:
     now = utc_now_iso()
     skill_id = str(uuid.uuid4())
-    execution_profile = str(payload.get("execution_profile", "medical_strict")).strip() or "medical_strict"
+    execution_profile = str(payload.get("execution_profile", "general_flexible")).strip() or "general_flexible"
     if execution_profile not in ALLOWED_EXECUTION_PROFILES:
         raise ValueError(
             f"invalid execution_profile: {execution_profile}. "
-            "allowed: medical_strict, general_flexible"
+            "allowed: general_flexible"
         )
     skill_scope = infer_skill_scope(
         payload.get("skill_scope"),
@@ -1946,6 +1878,11 @@ def assert_network_policy_edit_allowed(agent_policy: Any, *, caller_is_admin: bo
         raise ValueError("network_permission_admin_required")
 
 
+def stored_validation_messages(workflow_messages: list[Any] | None) -> list[Any]:
+    """A validated workflow with no messages is clean; only an unvalidated one is "not compiled"."""
+    return list(workflow_messages) if workflow_messages is not None else ["not compiled"]
+
+
 def create_skill_version(
     conn,
     skill_id: str,
@@ -1980,12 +1917,12 @@ def create_skill_version(
     if not skill_row:
         raise ValueError("skill not found")
 
-    # Enforce: medical_strict cannot use advanced runtime modes
     runtime_mode = payload.get("runtime_mode", "default")
     if runtime_mode not in ("default", "deep_agent", "workflow"):
         raise ValueError("invalid runtime_mode: must be 'default', 'deep_agent', or 'workflow'")
-    if runtime_mode in ("deep_agent", "workflow") and skill_row.get("execution_profile") == "medical_strict":
-        raise ValueError(f"medical_strict skills cannot use runtime_mode={runtime_mode}")
+    # Only the tool runtime's terminal writes arrange results into an author shape.
+    if (payload.get("output_schema") or {}).get("author_shape") is not None and runtime_mode != "deep_agent":
+        raise ValueError("author_shape_requires_deep_agent")
     if runtime_mode == "workflow" and not isinstance(payload.get("workflow_definition"), dict):
         raise ValueError("workflow_definition is required for runtime_mode=workflow")
     # Inherit execution_protocol, bundle_root_path, and package_id from previous
@@ -2061,7 +1998,7 @@ def create_skill_version(
     # is how a binding is added *and* removed, always into a new version.
     if "skill_config" not in payload:
         previous_config = loads_json((prev_structured_version or {}).get("skill_config_json"), {}) or {}
-        for key in ("material_plan", "template", "packet_execution", "shared_instructions", "local_rules", "object_scope"):
+        for key in ("material_plan", "template", "packet_execution", "shared_instructions", "local_rules", "object_scope", "check_runner"):
             if key in previous_config:
                 skill_config[key] = previous_config[key]
         # A packet declaration and its existing v1 marker are one contract.
@@ -2076,6 +2013,10 @@ def create_skill_version(
     from app.services.material_blocks.templates import normalize_material_config, assert_template_selection
     skill_config = normalize_material_config(skill_config, payload.get('input_schema') or {},
         runtime_mode=runtime_mode, execution_protocol=execution_protocol, new_version=True)
+    from app.services.check_runner.contract import declaration as runner_declaration
+    runner_declaration(dict(skill_config=skill_config, output_schema=payload.get('output_schema') or {},
+        input_schema=payload.get('input_schema') or {}, runtime_mode=runtime_mode, execution_protocol=execution_protocol,
+        authoring_meta=payload.get('authoring_meta') or {}))
     from app.services.check_items_contract import declaration as check_items_declaration
     check_items_declaration(dict(skill_config=skill_config,output_schema=payload.get('output_schema') or {}))
     assert_template_selection(skill_config, privileged=caller_is_admin)
@@ -2167,11 +2108,6 @@ def create_skill_version(
     facts_contract = resolved_authoring_bundle.get("facts_contract")
     report_template = resolved_authoring_bundle.get("report_template")
     authoring_meta = resolved_authoring_bundle.get("authoring_meta")
-    reasoning_schema = normalize_reasoning_schema_execution_mode(
-        reasoning_schema,
-        authoring_bundle=resolved_authoring_bundle,
-        validate_deterministic_policy=True,
-    )
     authoring_bundle = payload.get("authoring_bundle")
     if authoring_bundle is None:
         authoring_bundle = {
@@ -2202,27 +2138,8 @@ def create_skill_version(
     workflow_validation_messages: list[Any] | None = None
     if runtime_mode == "workflow":
         raw_workflow = payload.get("workflow_definition") or {}
-        workflow_format = str(raw_workflow.get("format") or "workflow_v1")
-        if workflow_format == "workflow_v1":
-            from app.services.workflow_service import normalize_workflow_definition
-
-            compiled_dsl = normalize_workflow_definition(raw_workflow)
-        elif workflow_format == "general_workflow_v1":
-            from app.services.general_workflow_service import validate_general_workflow_definition
-
-            workflow_validation_result, workflow_validation_messages, compiled_dsl = validate_general_workflow_definition(
-                conn,
-                parent_skill=dict(skill_row),
-                workflow_definition=raw_workflow,
-                user_id=str(skill_row.get("owner_user_id") or skill_row.get("updated_by") or ""),
-                is_admin=caller_is_admin,
-                freeze_versions=True,
-            )
-            if workflow_validation_result == "error":
-                raise ValueError(
-                    "general_workflow_invalid: " + "; ".join((workflow_validation_messages or [])[:8])
-                )
-        elif workflow_format == "general_workflow_v2":
+        workflow_format = str(raw_workflow.get("format") or "")
+        if workflow_format == "general_workflow_v2":
             # V2 has its own registry/validator/runtime; it never falls back to
             # a V1 executor, and the feature flag gates creation as well.
             from app.services.general_workflow_v2_service import compile_workflow_v2_for_version
@@ -2350,7 +2267,7 @@ def create_skill_version(
     )
 
     validation_result = workflow_validation_result or "warn"
-    validation_messages: list[Any] = workflow_validation_messages or ["not compiled"]
+    validation_messages: list[Any] = stored_validation_messages(workflow_validation_messages)
     explicit_compiled_dsl = payload.get("compiled_dsl")
     if runtime_mode != "workflow" and isinstance(explicit_compiled_dsl, dict) and explicit_compiled_dsl:
         compiled_dsl = explicit_compiled_dsl
@@ -2442,45 +2359,9 @@ def delete_skill(conn, skill_id: str) -> None:
     if not row:
         raise ValueError("skill not found")
 
-    # Eval tables: delete in FK order (feedback → gradings → runs → iterations → cases)
-    execute(conn, "DELETE FROM skill_eval_feedback WHERE case_id IN (SELECT case_id FROM skill_eval_cases WHERE skill_id = %s)", (skill_id,))
-    execute(conn, "DELETE FROM skill_eval_gradings WHERE eval_run_id IN (SELECT eval_run_id FROM skill_eval_runs WHERE iteration_id IN (SELECT iteration_id FROM skill_eval_iterations WHERE skill_id = %s))", (skill_id,))
-    execute(conn, "DELETE FROM skill_eval_runs WHERE iteration_id IN (SELECT iteration_id FROM skill_eval_iterations WHERE skill_id = %s)", (skill_id,))
-    execute(conn, "DELETE FROM skill_eval_iterations WHERE skill_id = %s", (skill_id,))
-    execute(conn, "DELETE FROM skill_eval_cases WHERE skill_id = %s", (skill_id,))
-
-    execute(
-        conn,
-        """DELETE FROM sandbox_runs WHERE skill_version_id IN
-           (SELECT skill_version_id FROM skill_versions WHERE skill_id = %s)""",
-        (skill_id,),
-    )
-    execute(
-        conn,
-        """UPDATE general_runs
-           SET parent_run_id = NULL
-           WHERE parent_run_id IN (SELECT run_id FROM general_runs WHERE skill_id = %s)""",
-        (skill_id,),
-    )
-    execute(
-        conn,
-        """DELETE FROM library_saved_artifacts
-           WHERE run_id IN (SELECT run_id FROM general_runs WHERE skill_id = %s)""",
-        (skill_id,),
-    )
-    execute(
-        conn,
-        """DELETE FROM general_run_events
-           WHERE run_id IN (SELECT run_id FROM general_runs WHERE skill_id = %s)""",
-        (skill_id,),
-    )
-    execute(conn, "DELETE FROM general_runs WHERE skill_id = %s", (skill_id,))
-    execute(conn, "DELETE FROM skill_installs WHERE installed_skill_id = %s", (skill_id,))
-    execute(conn, "DELETE FROM skill_market_listings WHERE skill_id = %s", (skill_id,))
+    from app.services.foreign_key_delete import delete_owned_rows
     delete_skill_data_tables(conn, skill_id)
-    execute(conn, "DELETE FROM skill_kb_bindings WHERE skill_id = %s", (skill_id,))
-    execute(conn, "DELETE FROM skill_versions WHERE skill_id = %s", (skill_id,))
-    execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_id,))
+    delete_owned_rows(conn, 'skills', 'skill_id', skill_id, skill_id=skill_id)
 
 
 def create_skill_from_markdown(
@@ -2508,11 +2389,11 @@ def create_skill_from_markdown(
         overrides = merged
 
     # Route by execution_profile
-    execution_profile = str(overrides.get("execution_profile") or "medical_strict").strip()
+    execution_profile = str(overrides.get("execution_profile") or "general_flexible").strip()
     if execution_profile not in ALLOWED_EXECUTION_PROFILES:
         raise ValueError(
             f"invalid execution_profile: {execution_profile}. "
-            "allowed: medical_strict, general_flexible"
+            "allowed: general_flexible"
         )
 
     if execution_profile == "general_flexible":
@@ -2526,9 +2407,6 @@ def create_skill_from_markdown(
             caller_is_admin=caller_is_admin,
         )
 
-    # Medical path: pass body (sans frontmatter) to avoid frontmatter polluting rule extraction
-    medical_content = parse_result.body if parse_result else content
-    return _create_medical_skill(conn, file_name, medical_content, parse_result, overrides, raw_text=markdown_text)
 
 
 def _create_general_skill(
@@ -2855,142 +2733,6 @@ def _create_skill_with_retry(
     return skill_id, payload["skill_code"]
 
 
-def _create_medical_skill(conn, file_name: str, content: str, parse_result, overrides: dict, *, raw_text: str = "") -> dict:
-    """Medical skill path: full rule extraction → compilation → validation → sandbox."""
-    title = _extract_markdown_title(content, file_name)
-    detected_review_type = _detect_review_type(content)
-    detected_category = _detect_skill_category(content)
-    clinical_intent = _extract_clinical_intent(content, title)
-    logic_notes = content[:12000]
-    contraindication_notes = _extract_contraindication_notes(content)
-    rule_templates, extract_stats = _extract_rules_from_markdown(content)
-    risk_mapping_rules = _default_risk_mapping_rules()
-
-    execution_profile = "medical_strict"
-    existing_package_id = str(overrides.get("package_id") or "").strip() or None
-
-    skill_name = str(overrides.get("skill_name") or title).strip()[:120]
-    applicable_review_type = str(overrides.get("applicable_review_type") or detected_review_type).strip()
-    skill_category = str(overrides.get("skill_category") or detected_category).strip() or "drug"
-    requested_code = str(overrides.get("skill_code") or "").strip()
-    skill_code = requested_code or _safe_skill_code(applicable_review_type, file_name)
-
-    # Enforce medical review_type whitelist
-    if applicable_review_type not in {
-        "stroke_medication_review",
-        "pneumonia_medication_review",
-        "ppi_medication_review",
-        "antibiotic_medication_review",
-    }:
-        applicable_review_type = detected_review_type
-
-    medical_create_payload = {
-        "skill_name": skill_name,
-        "skill_code": skill_code,
-        "skill_category": skill_category,
-        "applicable_review_type": applicable_review_type,
-        "execution_profile": execution_profile,
-    }
-    for _pass_key in ("department_id", "updated_by", "owner_user_id", "visibility_scope", "skill_scope", "capability_type"):
-        if overrides.get(_pass_key) is not None:
-            medical_create_payload[_pass_key] = overrides[_pass_key]
-    skill_id, skill_code = _create_skill_with_retry(conn, medical_create_payload, file_name, applicable_review_type, user_provided_code=bool(requested_code))
-
-    version_payload = {
-        "version_label": str(overrides.get("version_label") or f"md-import-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"),
-        "clinical_intent": clinical_intent,
-        "logic_notes": logic_notes,
-        "contraindication_notes": contraindication_notes,
-        "input_schema": {
-            "review_types": [applicable_review_type],
-            "source": "markdown_import",
-        },
-        "output_schema": {
-            "finding_type": "reasonable|unreasonable|to_verify|insufficient_info",
-            "risk_level": "high|medium|low",
-            "evidence_required": True,
-        },
-        "rule_templates": rule_templates,
-        "risk_mapping_rules": risk_mapping_rules,
-        "skill_config": overrides.get("skill_config") or {},
-    }
-    version_id = create_skill_version(conn, skill_id, version_payload)
-    compile_result = compile_version(conn, skill_id, version_id)
-
-    # Save source file for audit trail
-    import_file_id, _ = _write_import_source_file(conn, file_name=file_name, markdown_text=content)
-
-    # Also store full SKILL.md (with frontmatter) for export round-trip
-    if parse_result:
-        full_md = raw_text or parse_result.full_content
-        full_md_file_id, stored_path = _write_import_source_file(
-            conn, file_name=f"full_{file_name}", markdown_text=full_md,
-        )
-        execute(
-            conn,
-            "UPDATE skill_versions SET skill_md_path = %s, skill_md_file_id = %s, pack_format = 'skill_md' WHERE skill_version_id = %s",
-            (stored_path, full_md_file_id, version_id),
-        )
-
-    auto_sandbox_passed = _create_auto_sandbox_run_for_import(
-        conn,
-        skill_version_id=version_id,
-        test_file_id=import_file_id,
-        validation_result=str(compile_result.get("validation_result") or ""),
-        validation_messages=list(compile_result.get("validation_messages") or []),
-        rule_templates=rule_templates,
-    )
-
-    if existing_package_id:
-        execute(
-            conn,
-            "UPDATE skill_versions SET package_id = %s WHERE skill_version_id = %s",
-            (existing_package_id, version_id),
-        )
-        update_skill_package_materialization(
-            conn,
-            existing_package_id,
-            materialized_skill_id=skill_id,
-            materialized_version_id=version_id,
-            import_status="materialized",
-        )
-
-    result = {
-        "skill_id": skill_id,
-        "version_id": version_id,
-        "skill_name": skill_name,
-        "skill_code": skill_code,
-        "skill_category": skill_category,
-        "skill_scope": infer_skill_scope(
-            medical_create_payload.get("skill_scope"),
-            execution_profile=execution_profile,
-        ),
-        "capability_type": normalize_capability_type(medical_create_payload.get("capability_type")),
-        "applicable_review_type": applicable_review_type,
-        "detected_review_type": detected_review_type,
-        "detected_skill_category": detected_category,
-        "execution_profile": execution_profile,
-        "parse_summary": {
-            "title": title,
-            "rule_template_count": len(rule_templates),
-            "decision_rule_count": int(extract_stats.get("decision_count") or 0),
-            "info_check_rule_count": int(extract_stats.get("info_check_count") or 0),
-            "list_rule_count": int(extract_stats.get("list_rule_count") or 0),
-            "paragraph_rule_count": int(extract_stats.get("paragraph_rule_count") or 0),
-            "table_rule_count": int(extract_stats.get("table_rule_count") or 0),
-            "truncated": bool(extract_stats.get("truncated")),
-            "unparsed_decision_sections": list(extract_stats.get("unparsed_decision_sections") or []),
-            "low_confidence_sections": list(extract_stats.get("low_confidence_sections") or []),
-            "has_contraindication_notes": bool(contraindication_notes),
-            "markdown_chars": len(content),
-        },
-        "validation_result": compile_result.get("validation_result"),
-        "validation_messages": compile_result.get("validation_messages", []),
-        "auto_sandbox_passed": auto_sandbox_passed,
-    }
-    if existing_package_id:
-        result["package_id"] = existing_package_id
-    return result
 
 
 def compile_version(conn, skill_id: str, version_id: str) -> dict:
@@ -3030,7 +2772,7 @@ def compile_version(conn, skill_id: str, version_id: str) -> dict:
     dsl["compile_meta"] = compile_meta
 
     review_type = str(row.get("applicable_review_type") or "")
-    execution_profile = str(row.get("execution_profile") or "medical_strict")
+    execution_profile = str(row.get("execution_profile") or "general_flexible")
     validation_result, validation_messages = validate_compiled_skill(
         dsl, review_type=review_type, execution_profile=execution_profile,
     )
@@ -3101,44 +2843,12 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
                 (dumps_json(normalized), result, dumps_json(messages), version_id),
             )
             return {"validation_result": result, "validation_messages": messages}
-        if workflow_format == "general_workflow_v1":
-            from app.services.general_workflow_service import validate_general_workflow_definition
-
-            result, messages, normalized = validate_general_workflow_definition(
-                conn,
-                parent_skill=dict(row),
-                workflow_definition=workflow_def,
-                user_id=str(row.get("owner_user_id") or row.get("updated_by") or ""),
-                is_admin=False,
-                freeze_versions=False,
-            )
-        elif workflow_format == "workflow_v1":
-            from app.services.workflow_service import normalize_workflow_definition, validate_workflow_definition
-
-            result, messages, normalized = validate_workflow_definition(
-                conn,
-                parent_skill=dict(row),
-                workflow_definition=normalize_workflow_definition(workflow_def),
-            )
-        else:
-            raise ValueError("workflow_format_unsupported")
-        execute(
-            conn,
-            """
-            UPDATE skill_versions
-            SET compiled_dsl_json = %s,
-                validation_result = %s,
-                validation_messages_json = %s
-            WHERE skill_version_id = %s
-            """,
-            (dumps_json(normalized), result, dumps_json(messages), version_id),
-        )
-        return {"validation_result": result, "validation_messages": messages}
+        raise ValueError("这个流程版本已停用，请从创建页新建工作流")
 
     result, messages = validate_compiled_skill(
         dsl,
         review_type=str(row.get("applicable_review_type") or ""),
-        execution_profile=str(row.get("execution_profile") or "medical_strict"),
+        execution_profile=str(row.get("execution_profile") or "general_flexible"),
     )
     execute(
         conn,
@@ -3172,6 +2882,11 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
     # to apply a record-reading or knowledge-only candidate. Script/code/Node requirements still
     # use the original sandbox preflight, including for encounter skills.
     host_record_runtime = False
+    from app.services.check_runner.contract import declaration as runner_declaration
+    try:
+        runner_declaration(version)
+    except (ValueError, TypeError) as exc:
+        errors.append(str(exc))
     input_schema = loads_json(version.get("input_schema_json"), {})
     has_encounter = any(
         isinstance(field, dict) and field.get("type") == "encounter"
@@ -3356,7 +3071,7 @@ def revalidate_version(conn, skill_id: str, version_id: str) -> dict:
     )
     if not version:
         raise ValueError("version not found")
-    if (version.get("runtime_mode") or "default") != "deep_agent":
+    if version.get("runtime_mode") != "deep_agent":
         raise ValueError("revalidate is only for deep_agent versions")
 
     status, error_text = _run_deep_agent_preflight(conn, version_id, version)
@@ -3405,9 +3120,9 @@ def _should_warn_missing_kb_bindings(skill_row: dict | None, version: dict | Non
     version = version or {}
     if (skill_row.get("execution_profile") or "") != "general_flexible":
         return True
-    if (version.get("runtime_mode") or "default") != "deep_agent":
+    if version.get("runtime_mode") != "deep_agent":
         return True
-    if (version.get("execution_protocol") or "code_block_v1") != "tool_runtime_v1":
+    if version.get("execution_protocol") != "tool_runtime_v1":
         return True
 
     raw_tools = version.get("tool_runtime_tools_json")
@@ -3431,6 +3146,7 @@ def publish_version(
     approval_token_id: Optional[str] = None,
     caller: str = "publish_version_internal",
     internal_actor: bool = False,
+    table_batch_follow_single_version_id: Optional[str] = None,
 ) -> list[str]:
     from app.services.launch_contract_service import infer_launch_contract
     from app.services.skill_normalizer.publish_gate import validate_skill_publish
@@ -3527,33 +3243,7 @@ def publish_version(
     if runtime_mode == "workflow":
         workflow_def = loads_json(version.get("compiled_dsl_json"), {})
         workflow_format = str(workflow_def.get("format") or "") if isinstance(workflow_def, dict) else ""
-        if workflow_format == "workflow_v1":
-            from app.services.workflow_service import (
-                freeze_workflow_definition,
-                normalize_workflow_definition,
-                validate_workflow_definition,
-            )
-
-            workflow_def = normalize_workflow_definition(workflow_def)
-            wf_result, wf_messages, normalized = validate_workflow_definition(
-                conn,
-                parent_skill=dict(skill_row or {}),
-                workflow_definition=workflow_def,
-            )
-            frozen = freeze_workflow_definition(conn, normalized) if wf_result != "error" else normalized
-        elif workflow_format == "general_workflow_v1":
-            from app.services.general_workflow_service import validate_general_workflow_definition
-
-            wf_result, wf_messages, frozen = validate_general_workflow_definition(
-                conn,
-                parent_skill=dict(skill_row or {}),
-                workflow_definition=workflow_def,
-                user_id=actor_user_id,
-                is_admin=actor_is_admin,
-                freeze_versions=False,
-            )
-            normalized = frozen
-        elif workflow_format == "general_workflow_v2":
+        if workflow_format == "general_workflow_v2":
             from app.services.general_workflow_v2_service import (
                 assert_workflow_v2_publish_proof,
                 compile_workflow_v2_for_version,
@@ -3572,7 +3262,7 @@ def publish_version(
                 # The proof is queried from a real successful studio_eval run of
                 # the freshly recomputed definition; it is never a flag on the
                 # Version and never a run id the client supplies.
-                assert_workflow_v2_publish_proof(
+                follow_source = assert_workflow_v2_publish_proof(
                     conn,
                     skill_id=skill_id,
                     version_id=version_id,
@@ -3582,7 +3272,12 @@ def publish_version(
                         or (skill_row or {}).get("updated_by")
                         or ""
                     ),
+                    table_batch_follow_single_version_id=table_batch_follow_single_version_id,
                 )
+                if table_batch_follow_single_version_id and follow_source:
+                    release_note = (f"跟随单张版本 {follow_source['single_version_id']} 自动发布"
+                                    + (f"（替换批量版本 {follow_source['replaced_batch_version_id']}）"
+                                       if follow_source.get('replaced_batch_version_id') else "（首个批量版本）"))
         else:
             raise ValueError("workflow_format_unsupported")
         execute(
@@ -3627,46 +3322,7 @@ def publish_version(
         prefetched_skill=skill_row,
         prefetched_version=version,
     )
-    if readiness.kind == "sandbox_required" and not readiness.approved:
-        sandbox = None if readiness.source_run_id is None else {"sandbox_run_id": readiness.source_run_id}
-        if sandbox is None:
-            input_schema = loads_json(version.get("input_schema_json"), {})
-            source = str(input_schema.get("source") or "").strip().lower()
-            if source == "markdown_import":
-                clinical_intent = str(version.get("clinical_intent") or "").strip()
-                rule_templates = loads_json(version.get("rule_templates_json"), [])
-                auto_text = "\n".join(
-                    [
-                        "# auto sandbox from markdown import",
-                        clinical_intent[:1200] if clinical_intent else "",
-                        *[str((item or {}).get("condition") or "") for item in (rule_templates or [])[:12]],
-                    ]
-                ).strip()
-                test_file_id, _ = _write_import_source_file(
-                    conn,
-                    file_name="auto_sandbox_from_markdown.md",
-                    markdown_text=auto_text or "auto sandbox from markdown import",
-                )
-                _create_auto_sandbox_run_for_import(
-                    conn,
-                    skill_version_id=version_id,
-                    test_file_id=test_file_id,
-                    validation_result=str(version.get("validation_result") or ""),
-                    validation_messages=[],
-                    rule_templates=rule_templates if isinstance(rule_templates, list) else [],
-                )
-                readiness = resolve_publish_readiness(
-                    conn,
-                    skill_id,
-                    version_id,
-                    prefetched_skill=skill_row,
-                    prefetched_version=version,
-                )
-        if not readiness.approved:
-            raise ValueError("latest sandbox run must pass before publish")
-    elif readiness.kind == "dryrun_required" and not readiness.approved:
-        raise ValueError("dryrun_not_approved")
-    elif not readiness.approved:
+    if not readiness.approved:
         raise ValueError(readiness.reason or "publish_readiness_not_approved")
 
     if (
@@ -3742,6 +3398,8 @@ def publish_version(
 
     # Check KB bindings and return warnings
     warnings: list[str] = []
+    from app.services.tool_runtime.reference_data_tools import reference_package_warnings
+    warnings.extend(reference_package_warnings(version, conn=conn, actor=actor_user_id))
     reference_skills = _publish_reference_skill_ids(conn, skill_row, version)
     missing = [sid for sid in reference_skills if not int((fetch_one(conn,
         "SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id = %s AND enabled IS TRUE "
@@ -3752,7 +3410,8 @@ def publish_version(
         else:
             warnings.append("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持")
     if preflight_error:
-        authoring_meta = loads_json(version.get("authoring_meta_json"), {})
+        from app.services.authoring_form_assembler import behavior_meta
+        authoring_meta = behavior_meta(loads_json(version.get("authoring_meta_json"), {}))
         if (
             isinstance(authoring_meta, dict)
             and authoring_meta.get("schema_version") == "general_authoring_apply_v1"
@@ -3760,7 +3419,7 @@ def publish_version(
             raise ValueError(f"deep_agent preflight failed: {preflight_error}")
         warnings.append(f"deep_agent preflight 失败: {preflight_error}")
     from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
-    materialize_table_batch_after_publish(conn, skill_id=skill_id, version_id=version_id)
+    materialize_table_batch_after_publish(conn, skill_id=skill_id, version_id=version_id, publish_warnings=warnings)
     hook_warning = _run_external_interface_profile_publish_hook(conn, skill_id, version_id)
     if hook_warning:
         warnings.append(hook_warning)
@@ -3886,8 +3545,9 @@ def rollback_skill(conn, skill_id: str, target_version: str) -> None:
     row = fetch_one(
         conn,
         """SELECT skill_version_id FROM skill_versions
-             WHERE skill_id = %s AND version_label = %s FOR UPDATE""",
-        (skill_id, target_version),
+             WHERE skill_id = %s AND (skill_version_id = %s OR version_label = %s)
+             ORDER BY (skill_version_id = %s) DESC FOR UPDATE""",
+        (skill_id, target_version, target_version, target_version),
     )
     if not row:
         raise ValueError("target version not found")
@@ -3961,25 +3621,19 @@ def export_skill_as_md(conn, skill_id: str, version_id: Optional[str] = None) ->
         "name": skill["skill_name"],
         "description": version.get("clinical_intent") or "",
     }
-    if skill.get("execution_profile") == "medical_strict":
-        fm["pharma-profile"] = "medical_strict"
-        fm["pharma-review-type"] = skill.get("applicable_review_type") or ""
-        fm["pharma-category"] = skill.get("skill_category") or ""
-    else:
-        # Preserve declared_patterns in exported frontmatter for round-trip
-        _output_raw = version.get("output_schema_json")
-        if isinstance(_output_raw, str):
-            import json as _json
-            try:
-                _output_raw = _json.loads(_output_raw)
-            except (ValueError, TypeError):
-                _output_raw = {}
-        if isinstance(_output_raw, dict):
-            _sm = _output_raw.get("skill_meta", {})
-            if isinstance(_sm, dict):
-                _dp = _sm.get("declared_patterns", [])
-                if _dp:
-                    fm.setdefault("metadata", {})["patterns"] = _dp
+    _output_raw = version.get("output_schema_json")
+    if isinstance(_output_raw, str):
+        import json as _json
+        try:
+            _output_raw = _json.loads(_output_raw)
+        except (ValueError, TypeError):
+            _output_raw = {}
+    if isinstance(_output_raw, dict):
+        _sm = _output_raw.get("skill_meta", {})
+        if isinstance(_sm, dict):
+            _dp = _sm.get("declared_patterns", [])
+            if _dp:
+                fm.setdefault("metadata", {})["patterns"] = _dp
 
     body = version.get("logic_notes") or ""
     return f"---\n{_yaml.dump(fm, allow_unicode=True, default_flow_style=False)}---\n\n{body}"
@@ -4092,12 +3746,8 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
         raise ValueError("cannot publish incompatible version")
 
     # Validation 3: deep_agent readiness
-    if (version.get("runtime_mode") or "default") == "deep_agent":
-        if version.get("runtime_status") != "ready":
-            raise ValueError(
-                f"deep_agent version must have runtime_status='ready', "
-                f"got '{version.get('runtime_status')}'"
-            )
+    if version.get("runtime_mode") == "deep_agent" and version.get("runtime_status") != "ready":
+        raise ValueError("deep_agent version must have runtime_status='ready'")
 
     # Validation 4: bundle readiness
     if version.get("bundle_status") is not None:

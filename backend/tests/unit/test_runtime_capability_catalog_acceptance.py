@@ -10,6 +10,8 @@ from app.schemas.runtime_capability_catalog import AcceptanceIndex, AcceptanceRe
 from app.services import runtime_capability_catalog_service as catalog
 
 
+
+
 class CatalogAcceptanceTests(unittest.TestCase):
     def setUp(self):
         self.settings = replace(get_settings(), feature_general_engine=True,
@@ -47,11 +49,20 @@ class CatalogAcceptanceTests(unittest.TestCase):
         self.assertEqual(actual, expected)
         for record in self.index.records:
             with self.subTest(binding=record.binding_ref):
-                self.assertEqual(record.status, 'pending')
+                # Approval and passed status travel together; everything else stays pending.
+                approved = bool(record.approved_by and record.approved_at)
+                self.assertEqual(record.status, 'passed' if approved else 'pending')
                 self.assertTrue(record.limitations)
                 self.assertTrue(record.result_ref)
                 self.assertTrue(record.result_hash)
-        self.assertTrue(all(e['status'] == 'trial' for e in self.original['entries']))
+        # An entry is accepted exactly when every binding has an approved proof whose
+        # fingerprint matches the current code; a dependency change demotes it to trial.
+        for entry in self.original['entries']:
+            with self.subTest(entry=entry['id']):
+                proven = all(any(r['status'] == 'passed' and r['approved_by'] and
+                                 r['implementation_hash'] == b['implementation_hash']
+                                 for r in b['acceptance_refs']) for b in entry['bindings'])
+                self.assertEqual(entry['status'], 'accepted' if proven else 'trial')
 
     def test_complete_proofs_promote_all_entries_and_compatibility_slices(self):
         accepted = self.build(self.proofs(), role='member')
@@ -113,7 +124,7 @@ class CatalogAcceptanceTests(unittest.TestCase):
             result = self.build(proofs, role=role)
             self.assertTrue(all(not t['selectable'] for t in result['tools']))
 
-    def test_template_directory_promotion_preserves_independent_legacy_selection_gate(self):
+    def test_template_directory_promotion_opens_member_save_gate_only_with_real_proof(self):
         from app.services.material_blocks.templates import TEMPLATES, assert_template_selection
         from app.services import general_authoring_session_service as sessions
         records = self.proofs()
@@ -127,9 +138,12 @@ class CatalogAcceptanceTests(unittest.TestCase):
         with self.assertRaises(AuthoringReply):
             sessions._refuse_unavailable_selection(candidate, before)
         sessions._refuse_unavailable_selection(candidate, after)
-        # This distinct owner still requires trial privilege. Directory acceptance
-        # alone does not authorize a member to save/publish the actual Skill.
+        # A constant cannot grant selection. The exact-binding acceptance that
+        # opened the directory must also open save/studio_eval, never publishing.
         with self.assertRaisesRegex(ValueError, 'material_template_trial_admin_required'):
+            assert_template_selection(candidate, privileged=False)
+        index = AcceptanceIndex(schema_version='runtime_capability_acceptance_v1', records=records)
+        with patch.object(catalog, '_load_catalog_metadata', return_value=(self.policy, index)):
             assert_template_selection(candidate, privileged=False)
 
     def test_workflow_compiler_keeps_shape_validation_when_directory_is_promoted(self):

@@ -7,6 +7,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from app.services import record_per_object_fanout as fanout
+from app.services.consistency_review_service import PROMPT as REVIEW_PROMPT
 from app.services import deep_agent_tool_runtime_service as runtime
 from app.services import general_task_service as tasks
 from app.services.check_items_contract import COLUMNS, PER_OBJECT_MARKER, declaration, digest
@@ -183,6 +184,8 @@ class FanoutEntriesPG(unittest.TestCase):
                 tools.redact_result_table['search_skill_kb'] = lambda payload: {'total':payload['total']}
             return tools
         def model(messages, tools, **kwargs):
+            if messages[0].get('content') == REVIEW_PROMPT:  # the post-save consistency review, not a loop turn
+                return dict(content='{"items":[]}', finish_reason='stop')
             if tools and tools[0]['function']['name']=='submit_object_scope' and hasattr(self,'scope_model'):
                 return self.scope_model(messages,tools,kwargs)
             child_id = kwargs['patient_record_run_id']
@@ -219,7 +222,10 @@ class FanoutEntriesPG(unittest.TestCase):
                 raise ProviderQuotaExhausted('insufficient_quota')
             parameter_trial = phase['failure'] and phase['failure'].startswith('tool_')
             if parameter_trial and results and not results[0].get('ok'):
-                self.assertTrue(results[0]['retryable']);self.assertIn('full_text',results[0]['notice'])
+                self.assertTrue(results[0]['retryable'])
+                # An unknown continuation gets the continuation fix; other argument errors the location hint.
+                self.assertIn('continuation' if 'cursor' in phase['failure'] else 'full_text',results[0]['notice'])
+                self.assertNotIn('next_cursor',results[0]['notice'])
                 results=results[1:]
             if not results:
                 name,args = 'read_skill_kb_section',dict(source_kind='record',page_no=1)

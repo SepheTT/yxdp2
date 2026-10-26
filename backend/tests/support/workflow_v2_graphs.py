@@ -199,6 +199,18 @@ def workflow_v2_harness(
     record = RunRecord()
     coordinator_conn = MagicMock()
     coordinator_conn.commit = MagicMock()
+    # Table, document and fixed-batch runs take the run's session lock on the
+    # coordinator connection; the harness grants it and leaves other SQL as is.
+    plain_result = coordinator_conn.execute.return_value
+
+    def coordinator_execute(sql, *args, **kwargs):
+        if "pg_try_advisory_lock" in str(sql):
+            granted = MagicMock()
+            granted.fetchone.return_value = {"acquired": True}
+            return granted
+        return plain_result
+
+    coordinator_conn.execute.side_effect = coordinator_execute
     worker_conn = executor_conn if executor_conn is not None else MagicMock()
     witness = _ThreadWitness()
     probe_calls = {"count": 0}

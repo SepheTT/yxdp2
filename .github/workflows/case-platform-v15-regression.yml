@@ -132,17 +132,8 @@ jobs:
           python3 -m unittest \
             backend.tests.unit.test_chart_qc_flag_defaults \
             backend.tests.unit.test_qc_llm_replay \
-            backend.tests.unit.test_chart_qc_micro_regression \
-            backend.tests.unit.test_chart_assets_schema_source_pages \
-            backend.tests.unit.test_chart_assets_schema_documents \
-            backend.tests.unit.test_chart_assets_schema_rules \
             backend.tests.unit.test_qc_run_overlay_schema \
-            backend.tests.unit.test_chart_assets_json_store \
-            backend.tests.unit.test_chart_assets_subtype_audit_contract \
-            backend.tests.unit.test_qc_run_manifest \
             backend.tests.unit.test_dirty_preflight \
-            backend.tests.unit.test_qc_run_claim_lifecycle \
-            backend.tests.unit.test_chart_qc_router_preflight \
             -v
 
       - name: Run Case Platform V1/V1.5 regression
@@ -164,48 +155,3 @@ jobs:
     steps:
       - name: Replay job intentionally skipped during P0
         run: echo "qc llm replay CI is pending until replay traces are materialized"
-
-  chart-qc-micro-regression:
-    continue-on-error: true
-    runs-on: ubuntu-24.04
-    env:
-      QC_LLM_MODE: "replay"
-      QC_LLM_TRACE_DIR: "storage/llm_traces/"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Run chart-qc micro regression (allow fail during P0)
-        run: ./scripts/run_micro_regression.sh
-
-  chart-qc-rule-gate-v2:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      TEST_PG_DSN: postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review_test
-      YXDP2_TEST_MODE: "1"
-      LLM_MOCK_MODE: "true"
-      MODEL_REGISTRY_ENABLED: "false"
-      PYTHONPYCACHEPREFIX: /tmp/pycache
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: pharmacy_review_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d pharmacy_review_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - uses: ./.github/actions/setup-ci-python
-
-      - name: Run chart-qc rule gate A/B contract
-        run: bash scripts/run_micro_regression.sh --mode=ab

@@ -2,6 +2,7 @@ import unittest
 """Offline route acceptance: actual finalizers/executors, host-minted receipts."""
 from tests.support import test_env  # noqa: F401
 import json
+from pathlib import Path
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest import TestCase
@@ -9,6 +10,7 @@ from unittest.mock import patch
 from app.services.evidence_floor_service import (
     audit_evidence_floor, audit_structured_floor, original_records, delivered_sources, validate_evidence_config,
     persisted_deliveries,
+    business_verdict,
 )
 from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services import general_task_service as tasks
@@ -42,6 +44,49 @@ CASES = [
 ]
 
 class SharedFloorTests(TestCase):
+    def test_real_statistics_output_is_unchanged(self):
+        fixture = json.loads((Path(__file__).parents[1] / 'fixtures/r3_acceptance/statistics_original.json').read_text())
+        result = audit_evidence_floor(fixture['original_output'], records=original_records(fixture['input_text']))
+        self.assertFalse(result['needs_manual'])
+        self.assertEqual(result['output'], fixture['original_output'])
+        self.assertEqual(len(result['findings']), 8)
+
+    def test_table_missing_basis_keeps_rows_and_reason_after_table(self):
+        text = ('| 科室 | 结论 | 来源 |\n|---|---|---|\n'
+                '| 消化内科 | 不合理 | 缺失 |\n'
+                '| 呼吸内科 | 不合理 | 原剂量80mg |\n'
+                '| 其他 | 待核对 | 无 |\n\n表后说明')
+        result = audit_evidence_floor(text, records=INPUT)
+        self.assertTrue(result['needs_manual'])
+        self.assertEqual([bool(f['gap_reasons']) for f in result['findings']], [True, False])
+        lines = result['output'].splitlines()
+        self.assertTrue(all(line.startswith('|') for line in lines[:5]))
+        self.assertEqual(lines[1], '|---|---|---|')
+        self.assertEqual(lines[2], '| 【需人工】消化内科 | 不合理 | 缺失 |')
+        self.assertEqual(lines[3], '| 呼吸内科 | 不合理 | 原剂量80mg |')
+        self.assertGreater(result['output'].index('原因：'), result['output'].index('| 其他'))
+
+    def test_tallies_do_not_change_business_verdict(self):
+        for text in ('需人工：0', '不合理：8', '结论：不合理\n需人工：0'):
+            with self.subTest(text=text):
+                self.assertNotEqual(business_verdict(text), '需人工')
+        self.assertFalse(audit_evidence_floor('需人工：0')['needs_manual'])
+        self.assertTrue(audit_evidence_floor('剂量不合理：40 mg')['needs_manual'])
+        result = audit_evidence_floor('总体结论：不合理\n1. 剂量：不合理，原剂量80mg。\n需人工：0', records=INPUT)
+        self.assertFalse(result['needs_manual'])
+        self.assertNotIn('item_manual', [g for f in result['findings'] for g in f['gap_reasons']])
+
+    def test_numbered_heading_and_multiple_missing_table_rows(self):
+        table = '| 科室 | 不合理 | 需人工 |\n|---|---|---|\n| 甲 | 不合理 | 无 |\n| 乙 | 不合理 | 无 |'
+        text = '1. 检查结果\n' + table + '\n\n后文'
+        result = audit_evidence_floor(text)
+        self.assertEqual(len(result['findings']), 2)
+        self.assertTrue(result['needs_manual'])
+        self.assertIn('| 【需人工】甲 | 不合理 | 无 |\n| 【需人工】乙 | 不合理 | 无 |', result['output'])
+        self.assertEqual(result['output'].count('原因：'), 2)
+        self.assertGreater(result['output'].index('原因：'), result['output'].index('| 【需人工】乙'))
+        self.assertIsNone(business_verdict(table.split('| 甲')[0]))
+
     def test_matrix(self):
         for name, text, version, manual in CASES:
             with self.subTest(name=name):
@@ -50,6 +95,14 @@ class SharedFloorTests(TestCase):
                 self.assertEqual(result['needs_manual'], manual)
                 self.assertEqual(len(result['findings']), 1)
                 self.assertEqual('【需人工】' in result['output'], manual)
+
+    def test_tally_lines_are_not_judgements(self):
+        # A summary that only counts earlier results has nothing to cite and must not be marked manual.
+        result = audit_evidence_floor('【科室汇总】\n合理数量：1\n不合理数量：0\n不合理 3 张\n需人工数量：0')
+        self.assertFalse(result['needs_manual'])
+        self.assertNotIn('【需人工】', result['output'])
+        # A value with a unit is still a judgement that needs a basis.
+        self.assertTrue(audit_evidence_floor('剂量不合理：40 mg')['needs_manual'])
 
     def test_findings_do_not_borrow_sibling_citations(self):
         text = '1. 剂量：不合理。\n2. 用法：不合理。\n依据：《通用标准》第3页\n原文：' + SOURCE

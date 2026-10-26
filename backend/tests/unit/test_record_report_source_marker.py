@@ -110,6 +110,140 @@ class RecordReportSourceMarkerTests(unittest.TestCase):
         self.assertEqual(result['status'], 'failed')
         self.assertIn('issue_invalid_placeholder_or_text', str(result['audit']['rejections']))
 
+    def test_explicit_delivered_basis_token_fills_missing_issue_claim(self):
+        reader, refs, raw = self.prepared()
+        raw['issues'] = [copy.deepcopy(raw['issues'][0]) for _ in range(4)]
+        raw['issues'][3].update(reasoning=f'参考 {{basis:{refs[0]}}}', basis_refs=[])
+        result = reader.finish(raw)
+        report = result['output_object']
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(len(report['issues']), 4, result['audit'])
+        self.assertEqual(report['issues'][3]['basis_status'], 'source_verified')
+        self.assertEqual([r['source_ref'] for r in report['issues'][3]['basis_refs']], [refs[0]])
+        self.assertEqual(report['issues'][3]['reasoning'], raw['issues'][3]['reasoning'])
+        self.assertEqual(report['analysis_completion'], 'completed')
+        self.assertEqual(result['audit']['rejections'], [])
+        self.assertFalse(result['audit'].get('degraded_items_to_manual'))
+        self.assertFalse(any('removed_issue' in g for g in report['gaps']))
+        self.assertIn(dict(path='issues[3].reasoning', action='structured_basis_refs'),
+                      result['audit']['reference_normalizations'])
+
+    def test_basis_token_claims_merge_in_all_fields_without_mutating_draft(self):
+        for field in gate.ISSUE_FIELDS:
+            with self.subTest(field=field):
+                reader, refs, raw = self.prepared()
+                issue = raw['issues'][0]
+                issue['basis_refs'] = [dict(source_ref=refs[1])]
+                issue[field] += f' {{basis:{refs[0]}}} {{basis:{refs[0]}}} {{basis:{refs[1]}}}'
+                original = copy.deepcopy(raw)
+                result = reader.finish(raw)
+                normalized = result['output_object']['issues'][0]
+                self.assertEqual([r['source_ref'] for r in normalized['basis_refs']], [refs[1], refs[0]])
+                self.assertEqual(normalized['basis_status'], 'source_verified')
+                self.assertEqual(normalized['fact_ids'], issue['fact_ids'])
+                for key in gate.ISSUE_FIELDS:
+                    self.assertEqual(normalized[key], issue[key])
+                self.assertEqual(raw, original)
+                self.assertEqual(result['audit']['reference_normalizations'],
+                                 [dict(path=f'issues[0].{field}', action='structured_basis_refs')])
+
+    def test_undeclared_basis_token_requires_actual_same_run_reference_delivery(self):
+        for invalid in ('forged', 'foreign', 'patient', 'minted', 'unsent', 'missing_window'):
+            with self.subTest(invalid=invalid):
+                reader, refs, raw = self.prepared(sent=invalid != 'unsent')
+                if invalid == 'foreign':
+                    registry = HostReceiptRegistry(request_id='other', run_id='other', scope='skill_kb')
+                else:
+                    registry = self.registry
+                if invalid in ('foreign', 'minted'):
+                    bad_ref = registry.mint(document_id='synthetic-extra', document_name='合成参考资料',
+                        chunk_id='extra', page_no=1, excerpt='合成参考原文', runtime_owner='tool_runtime',
+                        usage='citation', origin_run_id=registry.run_id, channel='search_skill_kb').source_ref
+                elif invalid == 'patient':
+                    bad_ref = 'record'
+                elif invalid == 'forged':
+                    bad_ref = 'forged'
+                elif invalid == 'unsent':
+                    payload, message = self.sent_tool(reader, 'search_skill_kb', {'query': '未发送'})
+                    bad_ref = payload['results'][1]['source_ref']
+                    payload['results'] = payload['results'][:1]
+                    reader.returned('search_skill_kb', payload)
+                    message['content'] = json.dumps(payload, ensure_ascii=False)
+                    reader.input_sent([message])
+                else:
+                    # In windowed mode even a legacy delivered receipt needs a window.
+                    self.registry.windowed_delivery = True
+                    good_ref = refs[0]
+                    text = reader.delivery.kb_content[good_ref]
+                    receipt = self.registry.get(good_ref)
+                    self.registry.prepare_window(good_ref, start=0, end=len(text), text=text,
+                        source=dict(receipt.to_public(), source_role='reference', channel=receipt.channel))
+                    self.registry.return_window(good_ref)
+                    self.assertTrue(self.registry.send_window(good_ref, 0, text))
+                    bad_ref = refs[1]
+                    self.assertNotIn(bad_ref, self.registry.delivery_windows)
+                resolved, reason = gate._delivered_basis(None, 'run', self.registry,
+                    dict(source_ref=bad_ref), reader.delivery)
+                self.assertIsNone(resolved)
+                self.assertIsNotNone(reason)
+                raw['issues'][0]['basis_refs'] = [dict(source_ref=refs[0])]
+                bad_issue = copy.deepcopy(raw['issues'][0])
+                bad_issue.update(reasoning=f'参考 {{basis:{bad_ref}}}', basis_refs=[])
+                raw['issues'].append(bad_issue)
+                result = reader.finish(raw)
+                self.assertEqual(len(result['output_object']['issues']), 1, result['audit'])
+                self.assertEqual(result['output_object']['issues'][0]['basis_status'], 'source_verified')
+                gap = next(g for g in result['output_object']['gaps'] if 'removed_issue' in g)
+                self.assertEqual(gap['removed_issue'], bad_issue)
+                self.assertIn(dict(path='issues[1]', reason='issue_invalid_placeholder_or_text'),
+                              result['audit']['rejections'])
+                self.assertFalse(result['audit'].get('reference_normalizations'))
+
+    def test_basis_token_does_not_repair_unknown_fact_or_malformed_placeholder(self):
+        for invalid in ('unknown_fact', 'undeclared_fact', 'broken', 'empty', 'whitespace', 'no_token'):
+            with self.subTest(invalid=invalid):
+                reader, refs, raw = self.prepared()
+                bad_issue = copy.deepcopy(raw['issues'][0])
+                bad_issue.update(reasoning=f'参考 {{basis:{refs[0]}}}', basis_refs=[])
+                if invalid == 'unknown_fact':
+                    bad_issue['fact_ids'] = ['unknown']
+                elif invalid == 'undeclared_fact':
+                    bad_issue['reasoning'] += ' {fact:unknown}'
+                else:
+                    bad_issue['reasoning'] = {
+                        'broken': f'参考 {{basis:{refs[0]}', 'empty': '参考 {basis:}',
+                        'whitespace': f'参考 {{basis: {refs[0]}}}', 'no_token': '请核对依据',
+                    }[invalid]
+                original = copy.deepcopy(bad_issue)
+                raw['issues'].append(bad_issue)
+                result = reader.finish(raw)
+                report = result['output_object']
+                self.assertEqual(report['issues'][0]['basis_status'], 'source_verified')
+                if invalid == 'no_token':
+                    self.assertEqual(len(report['issues']), 2)
+                    self.assertEqual(report['issues'][1]['basis_refs'], [])
+                    self.assertEqual(report['issues'][1]['basis_status'], 'not_found')
+                else:
+                    self.assertEqual(len(report['issues']), 1)
+                    gap = next(g for g in report['gaps'] if 'removed_issue' in g)
+                    self.assertEqual(gap['removed_issue']['fact_ids'], original['fact_ids'])
+                    reason = ('issue_fact_not_verified' if invalid == 'unknown_fact'
+                              else 'issue_invalid_placeholder_or_text')
+                    self.assertIn(dict(path='issues[1]', reason=reason), result['audit']['rejections'])
+                self.assertEqual(bad_issue, original)
+
+    def test_legacy_report_does_not_fill_undeclared_basis_token(self):
+        reader, refs, raw = self.prepared()
+        reader.delivery.skill_defined_scope = False
+        raw['issues'][0].update(reasoning=f'参考 {{basis:{refs[0]}}}', basis_refs=[])
+        original = copy.deepcopy(raw)
+        result = gate.validate_report(None, 'run', raw, self.registry, model_delivery=reader.delivery)
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('issue_invalid_placeholder_or_text', str(result['audit']['rejections']))
+        self.assertEqual(result['output_object']['issues'][0]['basis_refs'], [])
+        self.assertFalse(result['audit'].get('reference_normalizations'))
+        self.assertEqual(raw, original)
+
     def test_record_prompt_uses_structured_basis_without_text_marker_instructions(self):
         tools = [dict(type='function', function=dict(name=n)) for n in ('search_skill_kb', 'read_skill_kb_section')]
         for version in (

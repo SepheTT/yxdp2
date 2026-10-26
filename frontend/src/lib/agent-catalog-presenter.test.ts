@@ -25,7 +25,7 @@ const ppi = {
     contract_schema_version: "v2",
     mode: "job",
     entry_label: "开始表格规则筛查",
-    result_surface: "table_batch_report",
+    result_surface: "artifact_preview",
     supports_inline_edit: false,
     export_formats: ["markdown", "pdf"],
     history_mode: "runs",
@@ -33,14 +33,14 @@ const ppi = {
     accepts_file_types: ["xlsx", "xls", "csv"],
     requires_upload: true,
   },
-  output_object_types: ["table_batch_report"],
+  output_object_types: ["artifact"],
 } satisfies AgentCatalogItem;
 
 assert.equal(agentCategoryLabel("medication_review"), "用药点评");
 assert.equal(agentDistributionLabel(ppi.distribution_scope), "全院可用");
 assert.equal(agentInputSummary(ppi.launch_contract), "上传 XLSX / XLS / CSV 文件");
-assert.equal(agentOutputSummary(ppi), "批量点评报告");
-assert.equal(agentUseModeLabel(ppi.launch_contract), "表格批量");
+assert.equal(agentOutputSummary(ppi), "可预览结果与产物");
+assert.equal(agentUseModeLabel(ppi.launch_contract), "任务");
 assert.equal(isAgentCatalogDisabledError({ status: 404, detail: "agent_catalog_disabled" }), true);
 assert.equal(isAgentCatalogDisabledError({ status: 404, detail: "agent_not_available" }), false);
 assert.equal(hasActiveAgentCatalogFilters({ query: "", category: "all", filter: "all" }), false);

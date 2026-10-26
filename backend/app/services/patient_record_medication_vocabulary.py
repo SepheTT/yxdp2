@@ -29,8 +29,25 @@ def normalize_width(text):
                    for c in str(text or ''))
 
 
+def is_product_name_qualifier(value):
+    """Recognize formulation/number qualifiers, never brand/manufacturer aliases.
+
+    The existing drug_names/drug_aliases resources contain 白蛋白结合型,
+    冻干型, (II), (9AA), (18AA-V-SF). Preserve these structural classes,
+    rather than enumerating individual drugs. Unknown annotations stay opaque.
+    Width mapping deliberately does not merge distinct Unicode Roman symbols.
+    A bare strength such as (0.25g) stays a note: strengths compare separately.
+    """
+    value = re.sub(r'\s+', '', normalize_width(value))
+    return bool(re.fullmatch(
+        r'(?:[\u4e00-\u9fff]+型|脂质体|微球|微乳|肠溶|缓释|控释|'
+        r'[IVXLCDM]+|[Ⅰ-Ⅻⅰ-ⅻ]+|'
+        r'(?=[A-Za-z0-9Ⅰ-Ⅻⅰ-ⅻ-]*\d)(?=[A-Za-z0-9Ⅰ-Ⅻⅰ-ⅻ-]*[A-Za-zⅠ-Ⅻⅰ-ⅻ])'
+        r'[A-Za-z0-9Ⅰ-Ⅻⅰ-ⅻ]+(?:-[A-Za-z0-9Ⅰ-Ⅻⅰ-ⅻ]+)*)', value))
+
+
 def strip_name_notes(name):
-    """Strip only balanced terminal notes after a nonempty name, retaining each.
+    """Strip balanced terminal annotations, preserving product-name qualifiers.
 
     Procurement, manufacturer, brand and purpose notes are opaque annotations.
     Width is normalized before matching, including mixed-width pairs. Original
@@ -41,6 +58,8 @@ def strip_name_notes(name):
     while True:
         match = re.search(r'\(([^()]+)\)\s*$', normalize_width(base))
         if not match or not base[:match.start()].strip():
+            break
+        if is_product_name_qualifier(match.group(1)):
             break
         notes.insert(0, base[match.start():match.end()].strip())
         base = base[:match.start()].rstrip()

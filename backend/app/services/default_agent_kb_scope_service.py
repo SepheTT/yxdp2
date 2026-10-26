@@ -458,7 +458,7 @@ def resolve_default_agent_kb_doc_ids(
     scope = kb_scope if isinstance(kb_scope, dict) else {}
     explicit_doc_ids = _normalize_id_list(scope.get("doc_ids"))
     explicit_collection_ids = _normalize_id_list(scope.get("collection_ids"))
-    file_ids = _normalize_id_list(runtime_file_ids)
+    file_ids = _normalize_id_list([*(runtime_file_ids or []), *(scope.get("file_ids") or [])])
     has_explicit = bool(explicit_doc_ids or explicit_collection_ids or file_ids)
 
     # 2. Current-turn explicit references win (deliberate per-turn signal), even

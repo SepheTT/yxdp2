@@ -1,0 +1,93 @@
+[
+  {
+    "run_id": "d029f1e3-40ef-49aa-9406-23f0985b1b6d",
+    "step_types": {
+      "material_medication_lookup": 1,
+      "material_prefetch": 1,
+      "material_json_format": 1,
+      "material_model_delivery": 1,
+      "material_draft_check": 1,
+      "material_medication_kb_delivery": 1,
+      "material_label_coverage": 1,
+      "material_run_budget": 1,
+      "patient_record_result_contract": 1
+    },
+    "unchecked_dimensions": {
+      "indication": 1,
+      "dose": 1,
+      "frequency": 1,
+      "duration": 1,
+      "route": 1,
+      "solvent": 1,
+      "duplication": 1,
+      "interaction": 1,
+      "contraindication": 1,
+      "antimicrobial": 1
+    },
+    "not_checked_rows": 1,
+    "basis_gap_rows": 17,
+    "contract_degraded_items": [
+      null
+    ]
+  },
+  {
+    "run_id": "8bdf8e90-6360-45be-8539-8b82e1fddf2b",
+    "step_types": {
+      "material_medication_lookup": 1,
+      "material_prefetch": 1,
+      "material_json_format": 1,
+      "material_model_delivery": 1,
+      "material_draft_check": 1,
+      "material_medication_kb_delivery": 1,
+      "material_label_coverage": 1,
+      "material_run_budget": 1,
+      "patient_record_result_contract": 1
+    },
+    "unchecked_dimensions": {
+      "dose": 2,
+      "solvent": 2,
+      "duplication": 2,
+      "interaction": 2,
+      "contraindication": 2,
+      "frequency": 1,
+      "duration": 1
+    },
+    "not_checked_rows": 0,
+    "basis_gap_rows": 8,
+    "contract_degraded_items": [
+      null
+    ]
+  },
+  {
+    "run_id": "06d62e32-63e0-4228-a358-5b96c3975bfa",
+    "step_types": {
+      "material_medication_lookup": 1,
+      "material_prefetch": 1,
+      "material_json_format": 2,
+      "material_model_delivery": 2,
+      "material_json_parse_error": 1,
+      "material_draft_check": 2,
+      "material_medication_kb_delivery": 1,
+      "material_label_coverage": 1,
+      "material_run_budget": 1,
+      "patient_record_result_contract": 1
+    },
+    "unchecked_dimensions": {
+      "indication": 1,
+      "dose": 1,
+      "frequency": 1,
+      "duration": 1,
+      "route": 1,
+      "solvent": 1,
+      "duplication": 1,
+      "interaction": 1,
+      "contraindication": 1,
+      "antimicrobial": 1
+    },
+    "not_checked_rows": 1,
+    "basis_gap_rows": 16,
+    "contract_degraded_items": [
+      null
+    ]
+  }
+]

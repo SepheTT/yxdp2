@@ -1601,6 +1601,18 @@ class TestPatchLibraryFile(unittest.TestCase):
         conn = _mock_conn()
         result = patch_library_file(conn, file_id="f1", user_id="u1", display_name="new.pdf")
         self.assertEqual(result["original_name"], "new.pdf")
+        # The knowledge document title moves with the file name: Source Q&A
+        # refuses to read a document whose title differs from the shown name.
+        self.assertEqual(2, mock_exec.call_count)
+        sql, params = mock_exec.call_args_list[1].args[1:3]
+        self.assertIn("UPDATE kb_documents SET doc_title", sql)
+        self.assertEqual(("new.pdf", "f1"), params)
+
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_move_without_rename_keeps_document_title(self, mock_one, mock_exec):
+        mock_one.side_effect = [_user_file(), _user_file()]
+        patch_library_file(_mock_conn(), file_id="f1", user_id="u1", folder_id=None)
         mock_exec.assert_called_once()
 
     @patch(f"{_FILE_SVC}.execute")
@@ -1682,6 +1694,8 @@ class TestPatchLibraryFile(unittest.TestCase):
 
 class TestSoftDeleteFile(unittest.TestCase):
     def setUp(self):
+        docs = patch(f"{_FILE_SVC}.fetch_all", return_value=[])
+        docs.start(); self.addCleanup(docs.stop)
         guard = patch(f"{_FILE_SVC}._file_capability_references", return_value={"skill_count": 0, "delete_blockers": []})
         guard.start()
         self.addCleanup(guard.stop)
@@ -1701,25 +1715,6 @@ class TestSoftDeleteFile(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             soft_delete_file(_mock_conn(), file_id="f1", user_id="u1")
         self.assertIn("ALREADY_DELETED", str(ctx.exception))
-
-    @patch(f"{_FILE_SVC}._delete_remote_doc_indexes")
-    @patch(f"{_FILE_SVC}.execute")
-    @patch(f"{_FILE_SVC}.fetch_all")
-    @patch(f"{_FILE_SVC}.fetch_one")
-    def test_chat_upload_delete_cleans_kb_records(self, mock_one, mock_all, mock_exec, mock_remote_delete):
-        mock_one.return_value = _user_file(source_channel="chat_upload")
-        mock_all.return_value = [{"doc_id": "d1"}, {"doc_id": "d2"}]
-
-        soft_delete_file(_mock_conn(), file_id="f1", user_id="u1")
-
-        sql_calls = [call.args[1] for call in mock_exec.call_args_list]
-        self.assertEqual(mock_remote_delete.call_count, 2)
-        mock_remote_delete.assert_any_call("d1")
-        mock_remote_delete.assert_any_call("d2")
-        self.assertIn("DELETE FROM kb_chunks WHERE doc_id = %s", sql_calls)
-        self.assertIn("DELETE FROM kb_documents WHERE source_file_id = %s", sql_calls)
-        self.assertIn("UPDATE files SET lifecycle_status = 'deleted' WHERE file_id = %s", sql_calls)
-
 
 # ─── References ──────────────────────────────────────────────────────
 

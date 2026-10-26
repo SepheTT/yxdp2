@@ -1,0 +1,99 @@
+[
+  {
+    "name": "正式批量-975afb2d-不存在-4459ee6d",
+    "run_id": "dc7577c5-34c4-499f-a06d-3bd079354452",
+    "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+    "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1",
+    "status": "success",
+    "analysis_completion": null
+  },
+  {
+    "name": "原版单跑-4459ee6d",
+    "http": 200,
+    "run_id": "39b2134f-45b5-46d8-9b19-b7c22b9130cb",
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "purpose": "studio_eval",
+    "status": "success",
+    "analysis_completion": "completed"
+  },
+  {
+    "name": "无年份日期差-ddacf3e9",
+    "http": 200,
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "43a8eb7b-68d1-46a7-b6cf-1986d2c5829e",
+    "run_id": "f168499e-c940-4061-93ef-ba6fd3b184db",
+    "status": "success",
+    "analysis_completion": "completed"
+  },
+  {
+    "name": "材料计算-7e68b798",
+    "http": 200,
+    "run_id": "4e40ebab-91c8-46e3-9d02-c9dd0e28a3e2",
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "purpose": "studio_eval",
+    "status": "success",
+    "analysis_completion": "completed"
+  },
+  {
+    "name": "批量子项-0",
+    "run_id": "0e01933b-0f36-4dae-8fd3-67344586e504",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "status": "success",
+    "analysis_completion": "completed"
+  },
+  {
+    "name": "批量子项-2",
+    "run_id": "2509e30e-baea-4a63-910e-fb47767f032d",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "status": "failed",
+    "analysis_completion": null
+  },
+  {
+    "name": "材料计算-ddacf3e9",
+    "http": 200,
+    "run_id": "c8d0f736-4157-4dc6-9e5c-b8300d9dd978",
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "purpose": "studio_eval",
+    "status": "success",
+    "analysis_completion": "partial"
+  },
+  {
+    "name": "正式批量-975afb2d-不存在-4459ee6d",
+    "run_id": "cc4d04d4-4991-4daa-b537-e8af464b812a",
+    "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+    "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1",
+    "attempt": 2,
+    "status": "success",
+    "analysis_completion": null
+  },
+  {
+    "name": "无年份日期差-范围修正-ddacf3e9",
+    "http": 200,
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "43a8eb7b-68d1-46a7-b6cf-1986d2c5829e",
+    "run_id": "cea4e5df-4d05-48e1-a488-78d5be605fde",
+    "status": "success",
+    "analysis_completion": "completed"
+  },
+  {
+    "name": "批量子项-0",
+    "run_id": "5bdebbd5-4c23-4b11-b06c-3d13b29e3936",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "status": "success",
+    "analysis_completion": "completed"
+  },
+  {
+    "name": "批量子项-2",
+    "run_id": "38545fcb-e3c0-4c13-872b-70e0c07e8ba5",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "status": "success",
+    "analysis_completion": "completed"
+  }
+]

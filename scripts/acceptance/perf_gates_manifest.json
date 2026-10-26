@@ -1,0 +1,5 @@
+{
+  "全文检索大范围召回与性能门禁（泛词候选粗筛、300份范围）": [
+    "tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests"
+  ]
+}

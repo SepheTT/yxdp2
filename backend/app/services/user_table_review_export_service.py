@@ -1,6 +1,8 @@
 """Human-facing generic table export. Legacy PPI rendering stays separate."""
 import json
+import re
 from openpyxl import Workbook
+from openpyxl.utils import column_index_from_string
 from app.services.batch_export_presentation import append_row, finish_workbook, STATE_LABELS, readable_value
 
 EXECUTION_LABELS = {'success': '已完成', 'completed': '已完成', 'running': '审核中',
@@ -14,27 +16,60 @@ def object_label(item):
     return item.get('group_key') or f"第{item['row_indices'][0]}行"
 
 
+def source_columns(items):
+    """Mapped columns of the uploaded table, in their original left-to-right order."""
+    order = {}
+    for obj in items:
+        for ref in (obj.get('cell_refs') or {}).values():
+            letters = re.match(r'[A-Z]+', str(ref.get('coordinate') or ''))
+            if ref.get('field') and letters:
+                order.setdefault(ref['field'], column_index_from_string(letters[0]))
+        for row in obj.get('rows') or []:
+            for field in row.get('fields') or {}:
+                order.setdefault(field, 10 ** 6)
+    return sorted(order, key=order.get)
+
+
+def source_values(obj, columns):
+    """One cell per column for the whole object; differing row values are all kept, in row order."""
+    values = []
+    for column in columns:
+        seen = [str(v) for v in dict.fromkeys((r.get('fields') or {}).get(column) for r in obj.get('rows') or [])
+                if v not in (None, '')]
+        values.append('；'.join(seen))
+    return values
+
+
 def label(value):
     return {**STATE_LABELS, **COMPLETION_LABELS, 'not_required': '本项不要求',
             'issue': '问题提示', 'no_concern': '未见可疑', 'out_of_scope': '范围外'}.get(value, value or '')
 
 
 def render_workbook(projection):
+    if projection.get('check_runner_summary') is not None or any(
+            (i.get('result') or {}).get('check_runner_report') for i in projection['items']):
+        return render_check_runner_workbook(projection)
     from app.services.table_review_export_service import _manual_reasons, _basis_check, _basis_text
     from app.services.check_items_contract import LABELS
-    from app.services.runtime_limits import stop_label
+    from app.services.runtime_limits import pending_reason, stop_label
     book = Workbook()
     results = book.active
     results.title = '点评结果'
-    append_row(results, ['序号', '对象', '原行', '检查项', '结论状态', '结论', '原因', '建议动作', '依据核对', '缺口', '药师审核'])
+    # The uploaded table's own columns follow, so results can be grouped by them (科室, 医生…).
+    columns = source_columns(projection['items'])
+    result_head = ['序号', '对象', '原行', '检查项', '结论状态', '结论', '原因', '建议动作', '依据核对', '缺口', '药师审核']
+    overview_head = ['对象', '原行', '总体结论', '问题提示项', '需人工项', '执行状态', '未完成原因']
+    taken = set(result_head) | set(overview_head)
+    source_head = [('原表' + c) if c in taken else c for c in columns]
+    append_row(results, result_head + source_head)
     overview = book.create_sheet('逐对象汇总')
-    append_row(overview, ['对象', '原行', '总体结论', '问题提示项', '需人工项', '执行状态', '未完成原因'])
+    append_row(overview, overview_head + source_head)
     sources = book.create_sheet('原文依据')
     append_row(sources, ['对象', '原行', '条目', '检查项', '依据角色', '文档', '物理页', '原文', '原页'])
     checks = book.create_sheet('检查状态')
     append_row(checks, ['对象', '完成状态', '停止原因', '药师审核'])
     completion = book.create_sheet('完成度')
-    append_row(completion, ['对象', '检查项', '完成状态', '未完成原因'])
+    append_row(completion, ['对象', '检查项', '完成状态', '需人工/未检查原因'])
     technical = book.create_sheet('技术明细')
     append_row(technical, ['对象', '类别', '运行编号', '明细'])
 
@@ -52,6 +87,7 @@ def render_workbook(projection):
         identities[obj.get('item_key', obj['item_index'])] = name
         identities[str(obj['item_index'])] = name
         rows = '、'.join(map(str, obj['row_indices']))
+        source_cells = source_values(obj, columns)
         result = obj.get('result') or {}
         report = result.get('check_items_report') or {}
         items = report.get('items') if report else result.get('findings') or []
@@ -72,7 +108,7 @@ def render_workbook(projection):
             missing = '\n'.join(unresolved)
         issue_count = sum(i.get('conclusion_code') == 'issue' or i.get('verdict') == '不合理' for i in items)
         manual_count = sum(i.get('conclusion_code') in ('manual_required', 'not_checked') or i.get('verdict') == '需人工' for i in items)
-        append_row(overview, [name, rows, result.get('verdict') or report.get('overall_verdict'), issue_count, manual_count, execution, missing])
+        append_row(overview, [name, rows, result.get('verdict') or report.get('overall_verdict'), issue_count, manual_count, execution, missing] + source_cells)
         audit(name, '对象执行与原表', {k: obj.get(k) for k in ('item_index', 'item_key', 'rows', 'execution_status', 'status', 'attempt', 'error_code', 'safe_reason')})
         if result:
             audit(name, '结果元信息（附注不参与总体结论）', {k:v for k,v in result.items() if k not in ('findings','check_items_report')})
@@ -98,11 +134,11 @@ def render_workbook(projection):
             status = LABELS.get(item.get('conclusion_code'), item.get('verdict') or '需人工')
             basis_check = item.get('evidence_floor_verdict') or _basis_check(basis)
             append_row(results, [number, name, rows, check, status, item.get('conclusion') or item.get('verdict'),
-                item.get('reason'), item.get('recommendation') or item.get('建议动作'), label(basis_check), gaps, '待药师审核'])
+                item.get('reason'), item.get('recommendation') or item.get('建议动作'), label(basis_check), gaps, '待药师审核'] + source_cells)
             if report:
                 detailed_ids.add(item.get('object_id'))
                 completed = item.get('completion_state') or ('not_checked' if item.get('conclusion_code') == 'not_checked' else 'manual_required' if item.get('conclusion_code') == 'manual_required' else 'done')
-                append_row(completion, [name, check, label(completed), item.get('reason') if completed != 'done' else ''])
+                append_row(completion, [name, check, label(completed), pending_reason(item) if completed != 'done' else ''])
             # Preserve proposed judgement, original evidence status and custom columns.
             audit(name, '检查项完整记录', item)
             for source in basis:
@@ -121,4 +157,74 @@ def render_workbook(projection):
     for sheet in (sources, checks, completion):
         if sheet.max_row == 1:
             book.remove(sheet)
+    from app.services.batch_export_presentation import append_check_completion
+    append_check_completion(book, projection)
     return finish_workbook(book, last_sheet='技术明细')
+
+
+def render_check_runner_workbook(projection):
+    from app.services.check_runner.report import basis_gap_details, source_matches, visible_cells, clear_count
+    from app.services.check_runner.tools import REGISTRY
+    book = Workbook()
+    results = book.active; results.title = '检查结果'
+    checklist = book.create_sheet('核查清单')
+    declarations = {c['check_id']: c['label'] for c in projection.get('check_runner_checks', [])}
+    # The display policy decides what is listed; counted-only cells go to one "其余" column.
+    has_counted = any(clear_count((i.get('result') or {}).get('check_runner_report') or {}) for i in projection['items'])
+    for item in projection['items']:
+        value = (item.get('result') or {}).get('check_runner_report') or {}
+        declarations.update({c['check_id']: c['label'] for c in value.get('checks', [])})
+    if has_counted:
+        displayed_checks = set()
+        for item in projection['items']:
+            value = (item.get('result') or {}).get('check_runner_report') or {}
+            displayed_checks.update(c['check_id'] for c in (
+                visible_cells(value) if clear_count(value) else value.get('checks', [])))
+        declarations = {key: label for key, label in declarations.items() if key in displayed_checks}
+    append_row(results, ['对象', '原行', '总体结论', *declarations.values(), '执行状态', '未完成原因',
+                         *(['其余检查'] if has_counted else [])])
+    append_row(checklist, ['对象', '检查项', '条目', '结论', '说明', '缺口', '原表行', '依据标题', '依据原文', '资料缺口'])
+    pair_sheets = {}
+    for item in projection['items']:
+        value = (item.get('result') or {}).get('check_runner_report') or {}
+        name = object_label(item)
+        cells = visible_cells(value)
+        state = item.get('execution_status') or item.get('status')
+        missing = item.get('safe_reason') or ('尚未取得报告' if not value else
+            '部分检查未完成' if state == 'failed' or value.get('completion', {}).get('technical_incomplete') else '')
+        append_row(results, [name, '、'.join(map(str, item['row_indices'])), (item.get('result') or {}).get('verdict'),
+            *['\n'.join(f"{c['target_label']}：{c['code_label']}" for c in cells if c['check_id'] == key) for key in declarations],
+            EXECUTION_LABELS.get(state, '执行状态待核对'), missing,
+            *([f'其余 {clear_count(value)} 项未见问题' if clear_count(value) else ''] if has_counted else [])])
+        checks = {c['check_id']: c['label'] for c in value.get('checks', [])}
+        units = {u['unit_id']: u for u in value.get('units', [])}
+        basis = {b['basis_id']: b for b in value.get('basis', [])}
+        gaps = basis_gap_details(value)
+        for cell in cells:
+            unit_ids = list(dict.fromkeys([cell['target_id'], *cell['unit_ids']]))
+            if cell['target_id'] not in units:
+                unit_ids = list(units)
+            originals = [u for key in unit_ids if (u := units.get(key)) is not None]
+            location = '\n'.join(f"{u['source']['sheet']} · 第{u['source']['row']}行：{u['text']}"
+                if source_matches(value, u, item.get('cell_refs')) else '原表行未对上，待人工核对' for u in originals)
+            selected = [basis[key] for key in cell['basis_ids'] if key in basis]
+            reasons = '\n'.join(f"{g['module_label']}：{g['reason_label']}" +
+                (f"（{g['reason_code']}）" if g['reason_label'] == '其他原因' else '')
+                for g in gaps if g['unit_id'] in unit_ids)
+            append_row(checklist, [name, checks[cell['check_id']], cell['target_label'], cell['code_label'],
+                cell['explanation'], cell.get('gap_label'), location,
+                '\n'.join(b['title'] for b in selected), '\n\n'.join(b['text'] for b in selected), reasons])
+        modules = value.get('pair_modules', []) or (['drug_interaction_db'] if value.get('pairs') else [])
+        for module in modules:
+            if module not in pair_sheets:
+                sheet = book.create_sheet(REGISTRY[module].label)
+                append_row(sheet, ['对象', '检查项', '条目一', '条目二', '状态', '分级', '机制原文', '来源与许可'])
+                pair_sheets[module] = sheet
+            for pair in value.get('pairs', []):
+                append_row(pair_sheets[module], [name, checks.get(pair['check_id']),
+                    units.get(pair['unit_a'], {}).get('text', pair['unit_a']),
+                    units.get(pair['unit_b'], {}).get('text', pair['unit_b']), pair['status_label'],
+                    pair['level_label'], pair.get('mechanism'), pair.get('source')])
+    from app.services.batch_export_presentation import append_check_completion
+    append_check_completion(book, projection)
+    return finish_workbook(book)

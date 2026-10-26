@@ -44,9 +44,10 @@ using a weak model in a real run.
 
 - `search-kb-evidence-token-demo-v1`: minimal platform-KB example. It should pass
   the static readiness check.
-- `ppi-single-agentic-v2`: script-heavy professional example. It should pass the
-  static readiness check, but it has a high step budget and still depends on the
-  model following a long Chinese domain prompt.
+- `ppi-single-agentic`: script-heavy professional example. It should pass the
+  static readiness check, but it warns about a high step budget and about having
+  no `references/required_checks.json`, and it still depends on the model
+  following a long Chinese domain prompt.
 
 ## Practical Guidance
 

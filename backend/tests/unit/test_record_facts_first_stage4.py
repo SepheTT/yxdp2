@@ -48,20 +48,105 @@ class CalculationBindings(unittest.TestCase):
         reader, _, draft = self.calculation_report()
         self.assertEqual(reader.finish(draft)['output_object']['issues'][0]['record_evidence_status'], 'verified')
 
-    def test_wrong_ref_is_local_and_not_repaired(self):
-        reader, _, draft = self.calculation_report()
-        draft['facts'][0]['record_refs'][0]['source_ref'] = 'nonexistent'
+    def assert_host_calculation(self, reader, calc, draft, *, warning=True):
+        expected = copy.deepcopy(reader.delivery.facts[calc['fact_id']]['record_refs'])
+        original = copy.deepcopy(draft)
+        canonical = copy.deepcopy(draft)
+        canonical['facts'] = [copy.deepcopy(reader.delivery.facts[calc['fact_id']])]
+        baseline = reader.finish(canonical)
         result = reader.finish(draft)
-        self.assertFalse(result['output_object']['issues'])
-        self.assertEqual(result['status'], 'success', result['audit'])
-        self.assertIn('calculation_source_binding_mismatch', [r['reason'] for r in result['audit']['rejections']])
+        self.assertEqual(draft, original)
+        self.assertEqual(result['audit']['rejections'], [])
+        self.assertEqual('calculation_refs_from_host' in result['audit']['warnings'], warning)
+        fact = result['output_object']['facts'][0]
+        self.assertEqual(fact['record_evidence_status'], 'verified')
+        self.assertEqual(fact['assertion'], calc['text'])
+        self.assertEqual(fact['source_type'], 'platform_calculation')
+        self.assertEqual([(r['source_ref'], r['start'], r['end']) for r in fact['record_refs']],
+                         [(r['source_ref'], r['subrange']['start'], r['subrange']['end']) for r in expected])
+        # The fixture leaves its medication ledger unchecked in both reports.
+        self.assertEqual(result['output_object']['record_evidence_status'],
+                         baseline['output_object']['record_evidence_status'])
+        self.assertNotIn('degraded_items_to_manual', result['audit'])
+        self.assertEqual(result['output_object']['issues'][0]['record_evidence_status'], 'verified')
 
-    def test_wrong_interval_is_local_and_not_repaired(self):
-        reader, _, draft = self.calculation_report()
+    def test_two_shortened_calculations_do_not_make_the_report_partial(self):
+        reader, calc, draft = self.calculation_report()
+        # Exercise validate_report without an unrelated medication ledger.
+        reader.delivery.ledger_mode = 'not_applicable'
+        second_id = 'calc_second'
+        reader.delivery.computations[second_id] = copy.deepcopy(calc)
+        reader.delivery.computations[second_id]['fact_id'] = second_id
+        reader.delivery.facts[second_id] = dict(copy.deepcopy(reader.delivery.facts[calc['fact_id']]), fact_id=second_id)
+        short_ref = dict(source_ref=draft['facts'][0]['record_refs'][0]['source_ref'])
+        draft['facts'] = [dict(fact_id=fid, record_refs=[short_ref]) for fid in (calc['fact_id'], second_id)]
+        draft['issues'][0]['fact_ids'].append(second_id)
+        result = gate.validate_report(None, 'run', draft, self.registry, model_delivery=reader.delivery)
+        self.assertEqual(result['audit']['rejections'], [])
+        self.assertIn('calculation_refs_from_host', result['audit']['warnings'])
+        self.assertEqual(len(result['output_object']['facts']), 2)
+        self.assertTrue(all(f['source_type'] == 'platform_calculation' for f in result['output_object']['facts']))
+        self.assertEqual(result['output_object']['record_evidence_status'], 'verified')
+
+    def test_wrong_ref_uses_host_binding(self):
+        reader, calc, draft = self.calculation_report()
+        draft['facts'][0]['record_refs'][0]['source_ref'] = 'nonexistent'
+        self.assert_host_calculation(reader, calc, draft)
+
+    def test_wrong_interval_uses_host_binding(self):
+        reader, calc, draft = self.calculation_report()
         draft['facts'][0]['record_refs'][0]['subrange']['start'] += 1
+        self.assert_host_calculation(reader, calc, draft)
+
+    def test_one_short_source_does_not_drop_the_other_calculation_input(self):
+        reader, calc, draft = self.calculation_report()
+        self.assertEqual(len(draft['facts'][0]['record_refs']), 2)
+        draft['facts'][0]['record_refs'] = [dict(source_ref=draft['facts'][0]['record_refs'][0]['source_ref'])]
+        self.assert_host_calculation(reader, calc, draft)
+
+    def test_omitted_or_empty_calculation_refs_use_host_binding(self):
+        for refs in (None, []):
+            with self.subTest(refs=refs):
+                reader, calc, draft = self.calculation_report()
+                if refs is None:
+                    draft['facts'] = [dict(fact_id=calc['fact_id'])]
+                else:
+                    draft['facts'][0]['record_refs'] = refs
+                self.assert_host_calculation(reader, calc, draft, warning=False)
+
+    def test_host_binding_still_requires_actually_delivered_ranges(self):
+        reader, _, draft = self.calculation_report()
+        reader.delivery.ranges.clear()
         result = reader.finish(draft)
         self.assertFalse(result['output_object']['issues'])
-        self.assertEqual(result['status'], 'success', result['audit'])
+        self.assertIn('ref_not_delivered_to_model', [r['reason'] for r in result['audit']['rejections']])
+
+    def test_unread_calculation_is_not_stripped_from_mixed_issue_as_sourceless(self):
+        reader, calc, draft = self.calculation_report()
+        good = copy.deepcopy(draft['facts'][0])
+        good['fact_id'] = 'good'
+        good['record_refs'] = good['record_refs'][:1]
+        draft['facts'].append(good)
+        draft['facts'][0]['record_refs'] = []
+        draft['issues'][0]['fact_ids'].append('good')
+        # The ordinary fact keeps its delivered input, the calculation loses
+        # its other required input. Its empty model refs are still host-bound.
+        reader.delivery.ranges.pop(calc['record_refs'][1]['source_ref'])
+        result = reader.finish(draft)
+        self.assertIn('good', [f['fact_id'] for f in result['output_object']['facts']])
+        self.assertEqual(result['output_object']['issues'], [])
+        self.assertIn('issue_fact_not_verified', str(result['audit']['rejections']))
+        self.assertNotIn('issue_kept_without_sourceless_fact', result['audit']['warnings'])
+
+    def test_calculation_id_does_not_authorize_new_prose_or_assertion(self):
+        reader, calc, draft = self.calculation_report()
+        draft['facts'][0]['assertion'] = '虚构用药99999mg'
+        draft['issues'][0]['problem'] = '虚构用药99999mg'
+        result = reader.finish(draft)
+        fact = result['output_object']['facts'][0]
+        self.assertEqual(fact['assertion'], calc['text'])
+        self.assertIn('patient_record_model_text_unverified', result['audit']['warnings'])
+        self.assertEqual(result['output_object']['issues'][0]['prose_check'], 'unreferenced_mentions')
 
     def test_cross_run_and_version_remain_fatal(self):
         for field in ('general_run_id', 'version_id'):

@@ -1,0 +1,33 @@
+{
+  "source": "backend/tests/unit/test_record_facts_first_stage4.py",
+  "source_sha256": "4d8356074a8ede15fe1ad7ed06eca314058375c5bccb1faf4965eac46a9e6f4e",
+  "additional_source": "backend/tests/unit/test_record_calc_yearless_dates.py",
+  "additional_source_sha256": "5a0682c4b33e37075d6582030edde614b7d0e481872b14c38958d9a17decc434",
+  "method": "现有合成单测，跳过会启动 Redis/PG 的统一 bootstrap；拒绝全部网络；合成临时文件仅在本工作区；未修改后端或测试源文件",
+  "tests": [
+    "tests.unit.test_record_facts_first_stage4.CalculationBindings",
+    "tests.unit.test_record_calc_yearless_dates",
+    "tests.unit.test_record_finding_rejection_diagnostics",
+    "tests.unit.test_record_repeat_stop_completion.RepeatStopCompletionTests",
+    "tests.unit.test_record_findings_self_stop",
+    "tests.unit.test_check_result_completion",
+    "tests.unit.test_patient_record_result_contract"
+  ],
+  "tests_run": 149,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "passed": true,
+  "real_model_calls": 0,
+  "real_database_calls": 0,
+  "failed_tests": [],
+  "source_hashes": {
+    "tests.unit.test_record_facts_first_stage4.CalculationBindings": "4d8356074a8ede15fe1ad7ed06eca314058375c5bccb1faf4965eac46a9e6f4e",
+    "tests.unit.test_record_calc_yearless_dates": "5a0682c4b33e37075d6582030edde614b7d0e481872b14c38958d9a17decc434",
+    "tests.unit.test_record_finding_rejection_diagnostics": "e274b2c5f4f90b5bdefac98fb84e6c54765613fc1792dbf698e3ce58eaf1a26d",
+    "tests.unit.test_record_repeat_stop_completion.RepeatStopCompletionTests": "40f71b381495feca01c92d423ac435bb430d24d9fdb5df7688338c0377d15281",
+    "tests.unit.test_record_findings_self_stop": "53533241ed331260e544ae890c4b318b26c02e6c860d3167b56d882d8d2123b1",
+    "tests.unit.test_check_result_completion": "caf344d404e1328c8be6282d71b12f365ae167f26cb4e7034bd51cf1a500d44f",
+    "tests.unit.test_patient_record_result_contract": "13f162f1ab69cb883c5117cb79f515438e49ad025e786186de5c38d900a96d67"
+  }
+}

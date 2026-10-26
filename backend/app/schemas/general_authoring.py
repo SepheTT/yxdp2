@@ -8,8 +8,15 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, RootModel, field_validator, model_validator, model_serializer
 
 
+from app.schemas.author_shape import AuthorShape
 from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS, validate_authoring_message
 from app.services.per_check_packet_contract import PacketCheckFields, PacketExecution, LocalRule, ObjectScope, CHECK_FIELDS
+from app.services.check_runner.contract import CheckDeclaration as RunnerCheckDeclaration, ScopeDeclaration, CheckRunnerMarker
+
+from app.services.check_items_contract import normalize_required_reference_tools
+
+RequiredReferenceTools = Annotated[list[Literal['check_drug_interactions', 'read_drug_label']],
+    Field(min_length=1), AfterValidator(normalize_required_reference_tools)]
 
 AuthoringMessage = Annotated[str, AfterValidator(validate_authoring_message), Field(max_length=AUTHORING_MAX_MESSAGE_CHARS)]
 
@@ -55,7 +62,46 @@ class OrganizedTableCheck(PacketCheckFields):
     label: str = Field(min_length=1)
     instruction: str = Field(min_length=1)
     source_quote: str = Field(min_length=1)
+    scope_text: str = Field(default='每组', min_length=1)
+    scope_mode: Literal['each', 'group'] = 'group'
+    tools: list[str] = Field(default_factory=list)
+    no_concern_requires_tools: RequiredReferenceTools | None = None
     no_concern_basis_roles: list[Literal['object_original','reference_original']] = Field(default_factory=lambda: ['object_original'])
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        for key in (*CHECK_FIELDS, 'no_concern_requires_tools', 'scope_text', 'scope_mode', 'tools'):
+            if value.get(key) is None or (key in ('scope_text', 'scope_mode', 'tools') and key not in self.model_fields_set):
+                value.pop(key, None)
+        return value
+
+    @model_validator(mode='after')
+    def validate_no_concern_roles(self):
+        if self.no_concern_basis_roles not in (['object_original'], ['object_original','reference_original']):
+            raise ValueError('check_items_table_roles_invalid')
+        return self
+
+
+class TableCheckOrganizeItem(BaseModel):
+    """Model-authored checklist only; packet content belongs to the host."""
+    model_config = {'extra': 'ignore'}
+    label: str = Field(min_length=1)
+    instruction: str = Field(min_length=1)
+    source_quote: str
+    scope_text: str = Field(default='每组', min_length=1)
+    scope_mode: Literal['each', 'group'] = 'group'
+    tools: list[str] = Field(default_factory=list)
+    no_concern_requires_tools: RequiredReferenceTools | None = None
+    no_concern_basis_roles: list[Literal['object_original','reference_original']] = Field(default_factory=lambda: ['object_original'])
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        for key in ('scope_text', 'scope_mode', 'tools', 'no_concern_requires_tools'):
+            if key not in self.model_fields_set or value.get(key) is None:
+                value.pop(key, None)
+        return value
 
     @model_validator(mode='after')
     def validate_no_concern_roles(self):
@@ -69,7 +115,7 @@ class TableChecksOrganizeOutput(BaseModel):
     model_config = {'extra':'forbid'}
     turn_type: Literal['checks','ask']
     assistant_text: str = ''
-    checks: list[OrganizedTableCheck] = Field(default_factory=list)
+    checks: list[TableCheckOrganizeItem] = Field(default_factory=list)
 
 
 class CheckDeclaration(PacketCheckFields):
@@ -80,39 +126,46 @@ class CheckDeclaration(PacketCheckFields):
     source_quote: str | None = None
     assessed_basis_roles: list[Literal['object_original','reference_original']]
     scope_basis_roles: list[Literal['object_original','reference_original']]
+    no_concern_requires_tools: RequiredReferenceTools | None = None
     no_concern_basis_roles: list[Literal['object_original','reference_original']] | None = None
 
     @model_serializer(mode='wrap')
     def serialize(self,handler):
         value=handler(self)
-        for key in ('source_quote','no_concern_basis_roles', *CHECK_FIELDS):
+        for key in ('source_quote','no_concern_basis_roles', 'no_concern_requires_tools', *CHECK_FIELDS):
             if value.get(key) is None: value.pop(key,None)
         return value
+
+
+from app.services.result_display import ResultDisplay, is_check_contract
 
 
 class ResultContract(BaseModel):
     model_config = {"extra": "forbid"}
 
-    kind: Literal["text", "json", "file", "patient_record_report", "table_review_report"]
+    kind: Literal["text", "json", "file", "patient_record_report", "table_review_report", "check_runner_report"]
     description: str = Field(min_length=1)
     required_keys: list[str] = Field(default_factory=list)
     export_formats: list[Literal["xlsx"]] | None = None
-    schema_version: Literal['check_items/v1'] | None = None
+    schema_version: Literal['check_items/v1', 'check_runner/v1'] | None = None
     object_collection: Literal['medication_entries', 'table_objects'] | None = None
-    checks: list[CheckDeclaration] | None = Field(default=None,min_length=1,max_length=100)
+    scopes: list[ScopeDeclaration] | None = None
+    result_scope: Literal['issues', 'all'] | None = None
+    display: ResultDisplay | None = Field(default=None, description="检查结果展示规矩；缺省详列问题、需人工与没查成，正常、不适用和范围外只计数。")
+    checks: list[CheckDeclaration] | list[RunnerCheckDeclaration] | None = Field(default=None,min_length=1,max_length=100)
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         result = handler(self)
         if not self.export_formats:
             result.pop('export_formats', None)
-        for key in ('schema_version','object_collection','checks'):
+        for key in ('schema_version','object_collection','checks','scopes','result_scope','display'):
             if result.get(key) is None:
                 result.pop(key,None)
         return result
 
     @model_validator(mode="after")
-    def validate_required_keys(self) -> "ResultContract":
+    def validate_required_keys(self, info: ValidationInfo) -> "ResultContract":
         normalized = [item.strip() for item in self.required_keys if item.strip()]
         if len(normalized) != len(set(normalized)):
             raise ValueError("result_contract.required_keys must be unique")
@@ -121,6 +174,18 @@ class ResultContract(BaseModel):
         if self.kind != "json" and normalized:
             raise ValueError("required_keys is only valid for json results")
         self.required_keys = normalized
+        if is_check_contract(self.model_dump()):
+            self.display = self.display or ResultDisplay()
+        if self.schema_version == 'check_runner/v1':
+            from app.services.check_runner.contract import is_marker, validate_contract
+            if not is_marker((info.context or {}).get('check_runner')):
+                raise ValueError('check_runner_marker_mismatch')
+            if self.result_scope is None:
+                self.result_scope = 'issues'
+            validate_contract(self.model_dump())
+            return self
+        if self.result_scope is not None or self.scopes is not None or self.kind == 'check_runner_report' or any(isinstance(c, RunnerCheckDeclaration) for c in (self.checks or [])):
+            raise ValueError('check_runner_marker_mismatch')
         if self.schema_version is not None:
             from app.services.check_items_contract import validate_declaration
             validate_declaration(self.model_dump())
@@ -154,6 +219,14 @@ class AuthoringOutputSchema(BaseModel):
     fields: list[AuthoringOutputField] = Field(default_factory=list)
     model_config_values: dict[str, Any] = Field(default_factory=dict, alias="model_config")
     result_contract: ResultContract
+    author_shape: AuthorShape | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        if value.get('author_shape') is None:
+            value.pop('author_shape', None)
+        return value
 
     @model_validator(mode="after")
     def validate_output_fields(self) -> "AuthoringOutputSchema":
@@ -229,6 +302,7 @@ class EvidenceRequirement(BaseModel):
 class SkillDraftSpec(BaseModel):
     model_config = {"extra": "forbid"}
 
+    check_runner: CheckRunnerMarker | None = None
     runtime_mode: AuthoringRuntimeMode
     input_schema: AuthoringInputSchema
     output_schema: AuthoringOutputSchema
@@ -255,9 +329,29 @@ class SkillDraftSpec(BaseModel):
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
-        for key in ('packet_execution', 'shared_instructions', 'local_rules', 'object_scope'):
+        for key in ('packet_execution', 'shared_instructions', 'local_rules', 'object_scope', 'check_runner'):
             if value.get(key) is None:
                 value.pop(key, None)
+        return value
+
+    @field_validator('output_schema', mode='before')
+    @classmethod
+    def validate_result_marker(cls, value, info: ValidationInfo):
+        marker = info.data.get('check_runner')
+        return AuthoringOutputSchema.model_validate(value, context={**(info.context or {}),
+            'check_runner': marker.model_dump() if marker is not None else None})
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_stale_check_runner_marker(cls, value: Any) -> Any:
+        """The marker follows its contract: an edit that removes the contract also removes the marker.
+
+        The reverse is never inferred; a check_runner contract still requires the marker set by authoring.
+        """
+        if isinstance(value, dict) and value.get('check_runner') is not None:
+            contract = ((value.get('output_schema') or {}).get('result_contract') or {}) if isinstance(value.get('output_schema'), dict) else {}
+            if contract.get('schema_version') != 'check_runner/v1' and contract.get('kind') != 'check_runner_report':
+                value = {k: v for k, v in value.items() if k != 'check_runner'}
         return value
 
     @model_validator(mode="before")
@@ -302,6 +396,8 @@ class SkillDraftSpec(BaseModel):
         self.template = config.get('template')
         self.material_plan = config.get('material_plan')
         packet_config = {}
+        if self.check_runner is not None:
+            packet_config['check_runner'] = self.check_runner.model_dump()
         if self.object_scope is not None:
             packet_config['object_scope'] = self.object_scope.model_dump()
             from app.services.check_items_contract import PER_OBJECT_MARKER

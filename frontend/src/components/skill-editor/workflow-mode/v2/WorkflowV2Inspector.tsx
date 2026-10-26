@@ -991,7 +991,7 @@ function NodeForm(props: Props) {
               id="iteration-concurrency"
               type="number"
               min={1}
-              max={4}
+              max={catalog.limits.max_iteration_concurrency}
               value={config<number>(node, "max_concurrency", 1)}
               disabled={readOnly}
               onChange={(event) => set({ max_concurrency: Number(event.target.value) })}

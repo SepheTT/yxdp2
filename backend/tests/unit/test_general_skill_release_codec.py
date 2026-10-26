@@ -443,11 +443,11 @@ class GeneralSkillArchiveTests(unittest.TestCase):
             archive = write_archive(Path(raw), bundle={"skill.pkg.json": b'{"model":"MiniMax-M2.7"}'})
             self.assert_archive_error(archive, "general_skill_forbidden_model")
 
-    def test_selection_schema_and_old_family_are_unchanged(self):
+    def test_selection_schema_keeps_general_and_rejects_retired_family(self):
         from app.api.v1.skill_assets import ContentReleaseSelectionRequest
         self.assertEqual(ContentReleaseSelectionRequest(family="general_skill", skill_id="s", skill_version_id="v").family, "general_skill")
-        from app.services.content_release_service import _V1_PILOT_EXECUTABLES
-        self.assertNotIn("general_fixture", _V1_PILOT_EXECUTABLES)
+        with self.assertRaises(ValueError):
+            ContentReleaseSelectionRequest(family="clinical_method_bundle", skill_id="s", skill_version_id="v")
 
     def test_missing_inner_files_bad_json_unknown_field_and_prefix_overlap(self):
         for mode, code in (("missing", "general_skill_payload_files_missing"),

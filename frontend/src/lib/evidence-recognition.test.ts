@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isControlledExcerptPublication, documentAnswerEnvelopeFromMessage, documentAnswerCopyText } from "./document-grounded-chat";
 import { groupEvidenceForDisplay } from "./evidence-display-groups";
-import { recognitionCore, recognitionLabel, recognitionNote } from "./evidence-recognition";
+import { FIGURE_TEXT_NOTICE, recognitionCore, recognitionLabel, recognitionNote } from "./evidence-recognition";
 import type { ControlledLimitedExplanationPublication } from "./document-grounded-chat";
 import type { EvidenceRecognition } from "./evidence-recognition";
 
@@ -54,4 +54,25 @@ duplicate.excerpts.push(other);
 duplicate.evidence_status_by_source_ref[other.source_ref] = structuredClone(Object.values(duplicate.evidence_status_by_source_ref)[0]);
 duplicate.evidence_status_by_source_ref[other.source_ref].issue_codes = ["different-limitation"];
 assert.equal(groupEvidenceForDisplay(duplicate)[0].rows.length, 2, "row-local limitations cannot be merged away");
+// Exact Host output, kept current by backend test_deep_retrieval_figure_text.
+const figure = JSON.parse(readFileSync("../backend/tests/fixtures/chat_figure_text_publication.json", "utf8"));
+const figurePublication = figure.publication;
+assert.ok(isControlledExcerptPublication(structuredClone(figurePublication)), "figure text publication is accepted");
+const figureNote = recognitionNote(figurePublication.evidence_status_by_source_ref, figurePublication.excerpts);
+assert.ok(figurePublication.body_markdown.endsWith(figureNote), "frontend note equals the Host-rendered note");
+assert.ok(figureNote.includes(`引用 1：${FIGURE_TEXT_NOTICE}`));
+for (const mutation of ["human", "notice", "node", "type", "structure"]) {
+  const copy: Record<string, any> = structuredClone(figurePublication);
+  const snap = Object.values(copy.evidence_status_by_source_ref)[0] as Record<string, any>;
+  if (mutation === "human") snap.human_review = "verified";
+  if (mutation === "notice") snap.notice = "图中文字：已人工核对。";
+  if (mutation === "node") snap.scope.node_id = "other-node";
+  if (mutation === "type") copy.excerpts[0].source_type = "paragraph";
+  if (mutation === "structure") copy.excerpts[0].structural_ref.text_only = false;
+  assert.equal(isControlledExcerptPublication(copy), false, mutation);
+}
+const figureGroups = groupEvidenceForDisplay(figurePublication, [figure.display], figure.message_id);
+assert.equal(figureGroups.length, 1);
+assert.equal(figureGroups[0].organized, true, "figure text keeps the organized unit view");
+assert.equal(figureGroups[0].rows[0].excerpt.source_type, "figure_text");
 console.log("recognition version/replay/copy/grouping guards: passed");

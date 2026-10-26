@@ -1,0 +1,76 @@
+{
+  "code_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+  "run_count": 1,
+  "report_count": 1,
+  "bindings_ok": 1,
+  "report_completions": {
+    "completed": 1
+  },
+  "citations": {
+    "total": 2,
+    "same_record_ok": 2,
+    "verbatim_ok": 2,
+    "delivered_ok": 2,
+    "eligible_ok": 2,
+    "passed": 2
+  },
+  "basis": {},
+  "tools": {},
+  "model_audit": [
+    {
+      "run_id": "cddd603e-db9b-44c5-8e6e-186d42b443e4",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 1
+    }
+  ],
+  "model_totals": {
+    "calls": 1,
+    "minimax_calls": 0,
+    "non_qwen_calls": 0,
+    "missing_raw_endpoint": 0
+  },
+  "new_objects": {
+    "skills": 0,
+    "skill_versions": 0,
+    "encounter_run_bindings": 1,
+    "qa_contexts": 67,
+    "returned_sources": 47,
+    "output_files": 0
+  },
+  "runs": [
+    {
+      "name": "用药材料补证-29项",
+      "http": 200,
+      "run_id": "cddd603e-db9b-44c5-8e6e-186d42b443e4",
+      "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+      "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+      "purpose": "studio_eval",
+      "material_count": 29,
+      "attempt": 1,
+      "source_run_id": "d029f1e3-40ef-49aa-9406-23f0985b1b6d",
+      "request_sha256": "444077d2bee1a0117449d16babb29d45e4ac8e4733d4dbe60450b96a4e56e830",
+      "code_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+      "status": "success",
+      "analysis_completion": "completed",
+      "strict_success": true
+    }
+  ],
+  "strict_success_run_ids": [
+    "cddd603e-db9b-44c5-8e6e-186d42b443e4"
+  ],
+  "material_blocks": 5,
+  "consistent_blocks": 5,
+  "result_completion_http": {
+    "404": 1
+  },
+  "result_completion_states": {},
+  "coverage_incomplete_gap_count": 0,
+  "coverage_incomplete_gaps_without_reasons": 0,
+  "coverage_incomplete_reasons": {},
+  "stop_reasons": {},
+  "get_report_unchanged": true,
+  "fingerprint_unchanged": true,
+  "assets_unchanged": true
+}

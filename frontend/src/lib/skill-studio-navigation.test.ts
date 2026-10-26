@@ -4,16 +4,15 @@
  */
 import {
   buildStudioReturnView,
-  buildEvalWorkbenchHref,
   getLegacySkillStudioEntryHref,
   getSkillStudioEditorHref,
   getSkillStudioEditorLabel,
   getSkillStudioProductProfileHref,
+  importedEditorHref,
   normalizeRunReturnHref,
   skillRunDetailHref,
   normalizeStudioEditorHref,
   normalizeStudioReturnHref,
-  withStudioEvalContext,
   withStudioReturnTo,
 } from "./skill-studio-navigation";
 
@@ -49,7 +48,7 @@ test("normalizeStudioReturnHref keeps valid studio paths", () => {
 test("normalizeStudioReturnHref keeps safe skill return paths", () => {
   assert(normalizeStudioReturnHref("/skills?status=published") === "/skills?status=published");
   assert(normalizeStudioReturnHref("/my-skills") === "/my-skills");
-  assert(normalizeStudioReturnHref("/skill-packages/pkg-1") === "/skill-packages/pkg-1");
+  assert(normalizeStudioReturnHref("/skill-packages/pkg-1") === "/skill-studio");
   assert(normalizeStudioReturnHref("/agents/skill-1") === "/agents/skill-1");
 });
 
@@ -60,11 +59,11 @@ test("normalizeStudioReturnHref rejects external and non-studio paths", () => {
 
 test("normalizeStudioEditorHref allows prompt, flow, chart, and generic editor paths for same skill", () => {
   assert(
-    normalizeStudioEditorHref("skill-1", "/skill-studio/prompt/skill-1?returnTo=%2Fskill-studio")
-      === "/skill-studio/prompt/skill-1?returnTo=%2Fskill-studio",
+    normalizeStudioEditorHref("skill-1", "/skill-studio/create?skill_id=skill-1&returnTo=%2Fskill-studio")
+      === "/skill-studio/create?skill_id=skill-1&returnTo=%2Fskill-studio",
   );
   assert(normalizeStudioEditorHref("skill-1", "/skill-studio/flow/skill-1") === "/skill-studio/flow/skill-1");
-  assert(normalizeStudioEditorHref("skill-1", "/skill-studio/chart/skill-1") === "/skill-studio/chart/skill-1");
+  assert(normalizeStudioEditorHref("skill-1", "/skill-studio/create?skill_id=skill-1") === "/skill-studio/create?skill_id=skill-1");
   assert(normalizeStudioEditorHref("skill-1", "/skills/skill-1/edit") === "/skills/skill-1/edit");
 });
 
@@ -75,8 +74,8 @@ test("normalizeStudioEditorHref falls back to generic editor when no explicit st
 
 test("normalizeStudioEditorHref keeps an explicit per-surface fallback when provided", () => {
   assert(
-    normalizeStudioEditorHref("skill-1", "/skill-studio/prompt/skill-2", "/skill-studio/prompt/skill-1")
-      === "/skill-studio/prompt/skill-1",
+    normalizeStudioEditorHref("skill-1", "/skill-studio/prompt/skill-2", "/skill-studio/create?skill_id=skill-1")
+      === "/skill-studio/create?skill_id=skill-1",
   );
   assert(
     normalizeStudioEditorHref("skill-1", "https://example.com/editor", "/skill-studio/flow/skill-1")
@@ -86,22 +85,22 @@ test("normalizeStudioEditorHref keeps an explicit per-surface fallback when prov
 
 test("withStudioReturnTo injects sanitized returnTo into local hrefs", () => {
   assert(
-    withStudioReturnTo("/skill-studio/prompt/skill-1", "/skill-studio?type=workflow")
-    === "/skill-studio/prompt/skill-1?returnTo=%2Fskill-studio%3Ftype%3Dworkflow",
+    withStudioReturnTo("/skill-studio/create?skill_id=skill-1", "/skill-studio?type=workflow")
+    === "/skill-studio/create?skill_id=skill-1&returnTo=%2Fskill-studio%3Ftype%3Dworkflow",
   );
 });
 
 test("product profile deep links use the editor that owns the product tab", () => {
   assert(
     getSkillStudioProductProfileHref("skill-1")
-    === "/skill-studio/prompt/skill-1?tab=product",
+    === "/skills/skill-1",
   );
   assert(
     withStudioReturnTo(
       getSkillStudioProductProfileHref("skill-1"),
       "/skills/agent-exposure",
     )
-    === "/skill-studio/prompt/skill-1?tab=product&returnTo=%2Fskills%2Fagent-exposure",
+    === "/skills/skill-1?returnTo=%2Fskills%2Fagent-exposure",
   );
 });
 
@@ -121,58 +120,27 @@ test("legacy editor deep links preserve supported cross-editor tabs", () => {
 
   assert(
     getLegacySkillStudioEntryHref(chartSkill, "product")
-    === "/skill-studio/prompt/skill-1?tab=product",
+    === "/skills/skill-1",
   );
   assert(
     getLegacySkillStudioEntryHref(chartSkill, "external-api")
-    === "/skill-studio/prompt/skill-1?tab=external-api",
+    === "/skills/skill-1",
   );
   assert(
     getLegacySkillStudioEntryHref(chartSkill, null)
-    === "/skill-studio/chart/skill-1",
+    === "/skill-studio/create?skill_id=skill-1",
   );
 });
 
-test("buildEvalWorkbenchHref carries sanitized returnTo and editorHref", () => {
-  const href = buildEvalWorkbenchHref("skill-1", "/skill-studio?sort=updated", "/skills/skill-1/edit");
-  assert(
-    href
-    === "/skill-studio/eval/skill-1?returnTo=%2Fskill-studio%3Fsort%3Dupdated&editorHref=%2Fskills%2Fskill-1%2Fedit",
-  );
-});
-
-test("buildEvalWorkbenchHref falls back to generic editor when editorHref is missing or invalid", () => {
-  const href = buildEvalWorkbenchHref("skill-1", "/skill-studio?sort=updated", "https://example.com/editor");
-  assert(
-    href
-    === "/skill-studio/eval/skill-1?returnTo=%2Fskill-studio%3Fsort%3Dupdated&editorHref=%2Fskills%2Fskill-1%2Fedit",
-  );
-});
-
-test("withStudioEvalContext preserves the target path while adding sanitized params", () => {
-  const href = withStudioEvalContext(
-    "/skill-studio/eval/skill-1/benchmark",
-    "skill-1",
-    "/skill-studio?view=workflow",
-    "/skill-studio/prompt/skill-1",
-  );
-  assert(
-    href
-    === "/skill-studio/eval/skill-1/benchmark?returnTo=%2Fskill-studio%3Fview%3Dworkflow&editorHref=%2Fskill-studio%2Fprompt%2Fskill-1",
-  );
-});
-
-test("withStudioEvalContext preserves existing target query params", () => {
-  const href = withStudioEvalContext(
-    "/skill-studio/eval/skill-1?tab=compare",
-    "skill-1",
-    "/skill-studio?view=workflow",
-    "/skill-studio/prompt/skill-1",
-  );
-  assert(
-    href
-    === "/skill-studio/eval/skill-1?tab=compare&returnTo=%2Fskill-studio%3Fview%3Dworkflow&editorHref=%2Fskill-studio%2Fprompt%2Fskill-1",
-  );
+test("imported skills continue in the form on the exact version; flows keep the canvas", () => {
+  assert(importedEditorHref({ skill_id: "s 1", version_id: "v/1", pack_format: "prompt_md" }, "skill")
+    === "/skill-studio/create?skill_id=s+1&version_id=v%2F1");
+  assert(normalizeStudioEditorHref("s 1", importedEditorHref({ skill_id: "s 1", version_id: "v1" }, "skill"))
+    === "/skill-studio/create?skill_id=s+1&version_id=v1");
+  assert(importedEditorHref({ skill_id: "s", version_id: "v", pack_format: "general_workflow_v2" }, "skill")
+    === "/skill-studio/flow/s?format=general_workflow_v2&version_id=v");
+  assert(importedEditorHref({ skill_id: "s", version_id: "v" }, "workflow")
+    === "/skill-studio/flow/s?format=general_workflow_v2&version_id=v");
 });
 
 test("buildStudioReturnView strips studio context params but keeps list controls", () => {
@@ -195,7 +163,7 @@ test("getSkillStudioEditorHref routes workflow, chart, and prompt skills", () =>
     updated_at: "2026-05-12T00:00:00Z",
   } as const;
 
-  assert(getSkillStudioEditorHref(base) === "/skill-studio/prompt/skill-1");
+  assert(getSkillStudioEditorHref(base) === "/skill-studio/create?skill_id=skill-1");
   assert(getSkillStudioEditorLabel(base) === "编辑");
   assert(
     getSkillStudioEditorHref({ ...base, skill_category: "workflow" })
@@ -203,15 +171,15 @@ test("getSkillStudioEditorHref routes workflow, chart, and prompt skills", () =>
   );
   assert(
     getSkillStudioEditorHref({ ...base, execution_profile: "medical_strict", runtime_adapter: "clinical_case" })
-    === "/skill-studio/chart/skill-1",
+    === "/skill-studio/create?skill_id=skill-1",
   );
   assert(
     getSkillStudioEditorHref({ ...base, execution_profile: "medical_strict", runtime_adapter: "clinical_table_batch" })
-    === "/skill-studio/chart/skill-1",
+    === "/skill-studio/create?skill_id=skill-1",
   );
   assert(
     getSkillStudioEditorLabel({ ...base, execution_profile: "medical_strict", runtime_adapter: "clinical_case" })
-    === "工作台",
+    === "编辑",
   );
 });
 

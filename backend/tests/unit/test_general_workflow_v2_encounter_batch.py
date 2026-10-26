@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 from app.services import general_workflow_v2_service as service
 from app.services import general_workflow_v2_executors as executors
 from app.services.encounter_batch_workflow import fixed_batch_definition
+from app.schemas.skill_runs import BATCH_OBJECT_MAX
 from app.services.workflow_v2_encounter_input import encounter_value, encounter_list
 
 
@@ -24,9 +25,9 @@ class TypedEncounterContracts(unittest.TestCase):
                    {**record, 'version_id': 123}, {**record, 'encounter_id': ' e'}]
         for value in invalid:
             with self.subTest(value=value), self.assertRaises(ValueError): encounter_value(value)
-        fifty = [{'encounter_id': str(i), 'version_id': 'v'} for i in range(50)]
-        self.assertEqual(encounter_list(fifty), fifty)
-        for value in ([], fifty + [record], [record, record], json.dumps(fifty)):
+        hundred = [{'encounter_id': str(i), 'version_id': 'v'} for i in range(BATCH_OBJECT_MAX)]
+        self.assertEqual(encounter_list(hundred), hundred)
+        for value in ([], hundred + [record], [record, record], json.dumps(hundred)):
             with self.assertRaises(ValueError): encounter_list(value)
         with self.assertRaisesRegex(ValueError, 'duplicate'):
             encounter_list([record, {'encounter_id': 'alias', 'version_id': 'v'}], resolve_id=lambda _: 'e')

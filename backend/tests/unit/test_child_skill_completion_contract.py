@@ -932,10 +932,12 @@ class TestActivationGateParity(unittest.TestCase):
         """A published row must not be mintable through a route that skips the gate."""
         import inspect
 
-        from app.services import bootstrap, skill_asset_import_service, skill_service
+        from app.services import bootstrap, content_deployment_service, skill_service
         from app.services.skill_normalizer import publish_gate
 
-        for module in (bootstrap, skill_asset_import_service, skill_service, publish_gate):
+        self.assertNotIn("create_skill_version", inspect.getsource(bootstrap))
+        self.assertIn("publish_version", inspect.getsource(content_deployment_service))
+        for module in (skill_service, publish_gate):
             with self.subTest(module=module.__name__):
                 self.assertIn(
                     "assert_child_completion_contract", inspect.getsource(module)

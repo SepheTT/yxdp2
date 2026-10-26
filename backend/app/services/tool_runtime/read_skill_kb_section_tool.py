@@ -13,7 +13,9 @@ from app.services.document_retrieval_gateway import (
     AuthorizationContext, RequestedScope, resolve_retrieval_scope, open_canonical_children,
 )
 from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult, ToolSpec, Realm
-from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids, redact_search_skill_kb_trace_payload
+from app.services.tool_runtime.kb_delivery import figure_text_notice
+from app.services.tool_runtime.search_skill_kb_tool import (
+    _resolve_bound_doc_ids, redact_search_skill_kb_trace_payload, remember_returned)
 
 
 def redact_result(payload):
@@ -24,9 +26,16 @@ def redact_result(payload):
 
 NAME = 'read_skill_kb_section'
 MAX_CHARS = 12000
+# Ingested units are layout-sized (a line, a heading, one table row). A read that
+# opens the container of a hit (its table, section or paragraph group) is bounded
+# by characters; this only stops a pathological run of empty units.
+CONTAINER_MAX_UNITS = 200
 SPEC = ToolSpec(NAME, Realm.HOST_DB, 'read', False, True, required_context=('user_id', 'is_admin'))
 SCHEMA = {'type': 'function', 'function': {'name': NAME,
-    'description': '读取绑定资料的完整一节或后续原文。用检索返回的source_chunk_id定位，或指定document_name与page_no/section_path。按原文顺序交付，continuation非空时续读；只有本次交付内容可引用，不能声称已读完整文档。',
+    'description': ('读取绑定资料的原文。用检索返回的source_chunk_id定位：命中表格的某一行时交付整张表（表题与全部行），命中图中文字时交付该图全部文字；'
+                    '命中正文时交付所在小节（一次读得完时）或所在段落组。需要整表或整段时直接读取，不要换词重复检索同一内容。'
+                    '也可指定document_name与section_path读整节，或与page_no从该页读起；document_name须与绑定资料标题完全一致。'
+                    '按原文顺序交付，continuation非空时续读；只有本次交付内容可引用，不能声称已读完整文档。'),
     'parameters': {'type': 'object', 'properties': {
         'source_chunk_id': {'type': 'string'}, 'document_name': {'type': 'string'},
         'page_no': {'type': 'integer', 'minimum': 1}, 'section_path': {'type': 'array', 'items': {'type': 'string'}},
@@ -39,19 +48,50 @@ def _list(value):
     return json.loads(value) if isinstance(value, str) else (value or [])
 
 
+def container_read(units, paths, start):
+    """What the hit at units[start] opens -> (scope, section_path, units): its whole
+    table or figure; else its section when one read holds it; else its paragraph
+    group; else the rest of its page."""
+    ref = _ref(units[start])
+    for key, scope in (('table_id', 'table'), ('figure_id', 'figure')):
+        if ref.get(key):
+            # Caption, header and every row (or every figure node), in original order.
+            return scope, [], [u for u in units if _ref(u).get(key) == ref[key]]
+    section = paths[start]
+    if section:
+        members = [u for u, path in zip(units, paths) if path[:len(section)] == section]
+        if sum(u.get('chars') or 0 for u in members) <= MAX_CHARS:
+            return 'section', section, members
+    parent = units[start].get('semantic_parent_id')
+    if parent:
+        return 'paragraph_group', [], [u for u in units if u.get('semantic_parent_id') == parent]
+    page = units[start]['page_no']
+    return 'page', [], [u for u in units[start:] if u['page_no'] == page]
+
+
+def _ref(unit):
+    value = (unit or {}).get('source_ref_json')
+    return (json.loads(value) if isinstance(value, str) else value) or {}
+
+
 def ordered_children(conn, exact):
-    # Blocks and tables have independent order_index sequences. Projection
+    # Blocks and tables have independent order_index sequences; figure text takes
+    # its figure's block. Projection
     # page_order_index locates both within the original page; windows then
     # retain their deterministic order. Never sort by hash/id.
-    return fetch_all(conn, '''SELECT c.kb_chunk_id,c.page_no,c.section_path_json,c.source_unit_id,
-          c.source_ref_json,COALESCE(b.order_index,t.order_index) AS ir_order,c.page_order_index,c.window_index
+    return fetch_all(conn, '''SELECT c.kb_chunk_id,c.page_no,c.section_path_json,c.source_unit_id,c.semantic_parent_id,
+          length(COALESCE(c.evidence_text,c.chunk_text,'')) AS chars,
+          c.source_ref_json,COALESCE(b.order_index,t.order_index,fb.order_index) AS ir_order,c.page_order_index,c.window_index
         FROM kb_chunks c
         LEFT JOIN document_blocks b ON b.parse_run_id=c.parse_run_id
           AND b.block_id=(c.source_ref_json::jsonb->>'block_id')
         LEFT JOIN document_tables t ON t.parse_run_id=c.parse_run_id
           AND t.table_id=(c.source_ref_json::jsonb->>'table_id')
+        LEFT JOIN document_figures f ON f.parse_run_id=c.parse_run_id
+          AND f.figure_id=(c.source_ref_json::jsonb->>'figure_id')
+        LEFT JOIN document_blocks fb ON fb.parse_run_id=c.parse_run_id AND fb.block_id=f.source_block_id
         WHERE c.doc_id=%s AND c.parse_run_id=%s AND c.projection_id=%s
-        ORDER BY c.page_no,COALESCE(c.page_order_index,b.order_index,t.order_index),
+        ORDER BY c.page_no,COALESCE(c.page_order_index,b.order_index,t.order_index,fb.order_index),
           ir_order,c.window_index,c.chunk_order''',
         (exact.doc_id, exact.active_parse_run_id, exact.active_projection_id))
 
@@ -138,6 +178,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 units = state['units']
                 start_page = state['start_page']
                 section = state['section']
+                read_scope = state.get('read_scope')
             else:
                 anchor = None
                 if args.get('source_chunk_id'):
@@ -208,17 +249,21 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 # section requests and the ordinary reader keep the old scope.
                 if anchor and max_units == 1 and not args.get('section_path'):
                     section = []
-                # A named section starts at its first unit, including content
-                # before the searched child. Page-only navigation reads onward.
-                if section:
-                    start = next((i for i,path in enumerate(paths) if path[:len(section)] == section), None)
-                    if start is None:
-                        raise ValueError('section_not_found')
-                selected = []
-                for i in range(start, len(units)):
-                    if section and paths[i][:len(section)] != section:
-                        break
-                    selected.append(units[i])
+                read_scope = None
+                if anchor and not args.get('section_path') and max_units != 1:
+                    read_scope, section, selected = container_read(units, paths, start)
+                else:
+                    # A named section starts at its first unit, including content
+                    # before the searched child. Page-only navigation reads onward.
+                    if section:
+                        start = next((i for i,path in enumerate(paths) if path[:len(section)] == section), None)
+                        if start is None:
+                            raise ValueError('section_not_found')
+                    selected = []
+                    for i in range(start, len(units)):
+                        if section and paths[i][:len(section)] != section:
+                            break
+                        selected.append(units[i])
                 if any(u['ir_order'] is None for u in selected):
                     raise ValueError('section_order_unavailable')
                 chosen = [u['kb_chunk_id'] for u in selected]
@@ -274,7 +319,8 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 remaining = sum(p['end']-p['start'] for p in ranges)
             metadata = fetch_one(conn, 'SELECT doc_title FROM kb_documents WHERE doc_id=%s', (exact.doc_id,))
             results, pending_hits = [], []
-            while index < len(ids) and remaining > 0 and len(results) < (len(ids) if prefetch else max_units):
+            unit_cap = len(ids) if prefetch else CONTAINER_MAX_UNITS if read_scope else max_units
+            while index < len(ids) and remaining > 0 and len(results) < unit_cap:
                 hits = open_canonical_children(conn, resolved_scope=scope, exact_scope=exact, chunk_ids=[ids[index]])
                 if len(hits) != 1:
                     raise ValueError('section_child_unavailable')
@@ -286,7 +332,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 if served:
                     item = dict(doc_title=metadata['doc_title'], page_no=hit['page_no'], content=served,
                         source_chunk_id=hit['chunk_id'], section_path=_list(hit.get('section_path_json')),
-                        delivered_start=offset, delivered_end=end)
+                        delivered_start=offset, delivered_end=end, **figure_text_notice(hit))
                     results.append(item)
                     pending_hits.append({**hit, 'doc_title': metadata['doc_title'], 'text': served, 'chunk_text': served,
                                          'delivered_start':offset, 'delivered_end':end})
@@ -308,6 +354,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
             if index < len(ids):
                 continuation = uuid.uuid4().hex
                 cursors[continuation] = dict(exact=asdict(exact), ids=ids, index=index, offset=offset, units=units, start_page=start_page, section=section,ranges=ranges,
+                    read_scope=read_scope,
                     primary=state.get('primary') if state else not args.get('supplemental'))
             if token:
                 cursors.pop(token, None)
@@ -322,12 +369,13 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 next_page_no=next_page, next_offset=offset, complete=complete, notice=notice)
             # Only this cursor chain's scope is complete, never infer whole-book
             # coverage from a later-page or named-section read.
-            progress['scope'] = 'section' if section else 'document_tail'
+            progress['scope'] = read_scope or ('section' if section else 'document_tail')
             if section_item:
                 progress.update(scope='document_object',item_key=section_item['item_key'],
                     primary=bool(state.get('primary') if state else not args.get('supplemental'))
                     and (ranges==section_item['primary'] or ranges==section_item.get('repair_ranges')))
             dispatch.kb_read_progress[exact.doc_id + (':supplemental' if section_item and not progress['primary'] else '')] = progress
+            remember_returned(dispatch, results)
             dispatch.kb_search_audit.append(dict(status='success' if results else 'empty', tool=NAME,
                 results=[{'doc_title':r['doc_title'], 'page_no':r['page_no']} for r in results]))
             return ToolDispatchResult(dict(ok=True, results=results, total=len(results), continuation=continuation,
@@ -349,6 +397,13 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     item_key=section_item['item_key'],primary=False,complete=False,reason='boundary_pending',
                     notice='边界补读未完成：'+str(exc)+'；本段须继续或人工对照。')
             payload=dict(ok=False,error=str(exc))
+            if (str(exc)=='section_document_ambiguous_or_unavailable' and not locals().get('section_item')
+                    and locals().get('scope') is not None):
+                # Name the readable documents; otherwise a guessed name (often the checked object itself) is retried blindly.
+                titles=[(fetch_one(conn,'SELECT doc_title FROM kb_documents WHERE doc_id=%s',(e.doc_id,)) or {}).get('doc_title')
+                        for e in scope.canonical_scopes]
+                payload.update(available_documents=[t for t in titles if t],
+                    notice='document_name须为available_documents中的标题之一；检查对象本身不是绑定资料，其原文已随输入交付。')
             if 'section_item' in locals() and section_item:
                 fixes=dict(section_cursor_unknown='continuation须复制工具实际返回的非空编号；主范围已全部给出，没有续读编号请直接提交整理行。',
                     section_anchor_not_bound='source_chunk_id须复制工具返回的source_chunk_id，不能填source_ref；补读相邻范围可仅传supplemental=true。')

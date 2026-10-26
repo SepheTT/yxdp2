@@ -11,7 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.core.config import get_settings
 from app.core.database import execute, fetch_one, get_conn, init_db, utc_now_iso
 from app.services.skill_normalizer.restriction import (
-    check_restriction_trigger,
     consume_approval_token,
     grant_approval_token,
     lift_restriction,
@@ -71,41 +70,6 @@ class TestSkillNormalizerRestriction(unittest.TestCase):
         )
         return skill_id, version_id
 
-    def test_two_non_accept_resolutions_enable_publish_restricted(self) -> None:
-        with get_conn() as conn:
-            skill_id, version_id = self._insert_skill(conn)
-            for idx, action in enumerate(("rollback_to_prev", "downgrade_to_draft"), start=1):
-                execute(
-                    conn,
-                    """
-                    INSERT INTO nl_authoring_alerts(
-                      alert_id, skill_version_id, metric_name, threshold, observed_value,
-                      created_at, resolved_at, resolved_by, resolved_action
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    (
-                        str(uuid.uuid4()),
-                        version_id,
-                        "empty_evidence_ratio",
-                        0.3,
-                        0.6,
-                        utc_now_iso(),
-                        f"2026-04-1{idx}T00:00:00+00:00",
-                        "reviewer-1",
-                        action,
-                    ),
-                )
-            notifications: list[str] = []
-            active = check_restriction_trigger(
-                conn,
-                skill_id=skill_id,
-                notifier=lambda user_id, task_name, payload: notifications.append(user_id),
-            )
-            row = fetch_one(conn, "SELECT publish_restricted FROM skills WHERE skill_id = %s", (skill_id,))
-            self.assertTrue(active)
-            self.assertTrue(row["publish_restricted"])
-            self.assertIn("owner-1", notifications)
-            conn.rollback()
 
     def test_grant_and_consume_token_is_single_use(self) -> None:
         with get_conn() as conn:

@@ -20,6 +20,7 @@ from app.services.document_retrieval_projection_service import (
     DEFAULT_V3_TOKEN_OVERLAP,
     DETERMINISTIC_UNICODE_TOKENIZER_VERSION,
     LEXICAL_ANALYZER_VERSION,
+    TABLE_CONTINUATION_POLICY,
     ProjectionV3Error,
     analyze_search_text,
     build_document_retrieval_projection,
@@ -1215,7 +1216,7 @@ class DocumentProjectionV3BuilderTests(unittest.TestCase):
         self.assertEqual(projection, replay)
         self.assertEqual(
             projection["projection_identity_hash"],
-            canonical_hash({"base_projection_identity_hash": ingest_contract.retrieval_projection_identity_hash(
+            canonical_hash({"base_projection_identity_hash": canonical_hash({"base_projection_identity_hash": ingest_contract.retrieval_projection_identity_hash(
                 document_ir_hash=ir["ir_hash"],
                 annotation_hash=annotation["annotation_hash"],
                 embedding_model="embed-local",
@@ -1225,6 +1226,7 @@ class DocumentProjectionV3BuilderTests(unittest.TestCase):
                 token_overlap=4,
                 parent_max_tokens=96,
             ), "reading_group_policy": "verified-cross-page-reading/v1"}),
+                "table_continuation_policy": TABLE_CONTINUATION_POLICY}),
         )
         validate_document_retrieval_projection_v3(
             projection,

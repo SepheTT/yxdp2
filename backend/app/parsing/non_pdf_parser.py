@@ -135,7 +135,9 @@ def _parse_plain_text(path: Path) -> ParseResult:
 
 
 def _clean_text(value: str) -> str:
-    cleaned = (value or "").replace("\r\n", "\n").replace("\r", "\n")
+    # NUL carries no text and PostgreSQL text columns reject it; one stray
+    # byte in a saved web page used to fail the whole document's indexing.
+    cleaned = (value or "").replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n")
     cleaned = re.sub(r"[ \t]+", " ", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()
@@ -455,6 +457,11 @@ def parse_non_pdf_document(path: Path) -> ParseResult:
         text = _extract_xls_text(path)
     elif suffix in {".csv", ".tsv"}:
         text = _extract_csv_text(path, delimiter="\t" if suffix == ".tsv" else ",")
+    elif suffix in {".html", ".htm"}:
+        # A saved page indexed as raw source put tags, scripts and the site's
+        # menus into search and answers; keep only its readable text.
+        from app.parsing.html_text import html_text
+        text = html_text(path.read_bytes().decode("utf-8", errors="ignore"))
     else:
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")

@@ -53,7 +53,7 @@ def _new_deep_agent_policy(spec: dict[str, Any]) -> dict[str, Any]:
     contract = (spec.get("output_schema") or {}).get("result_contract") or {}
     policy = {
         "sandbox_image": "skill-runtime:latest",
-        "allow_code_execution": spec.get("execution_protocol") != "tool_runtime_v1" or contract.get("kind") not in {"text", "json", "table_review_report"},
+        "allow_code_execution": spec.get("execution_protocol") != "tool_runtime_v1" or contract.get("kind") not in {"text", "json", "table_review_report", "check_runner_report"},
         "allowed_paths": ["/input", "/work", "/output"],
         "network_enabled": False,
     }
@@ -140,6 +140,23 @@ class ResourceBindingError(ValueError):
     reason_code = "resource_binding_invalid"
 
 
+def bindable_file_where(*, user_id: str, is_admin: bool, table_alias: str = "f") -> tuple[str, list[Any]]:
+    """The one file predicate deciding whether a library file may be bound as an
+    authoring resource. Pickers filter with it so they never offer what binding rejects."""
+    from app.services.visibility_policy import visibility_where_for_files
+
+    vis_sql, vis_params = visibility_where_for_files(
+        user_id=user_id,
+        is_admin=is_admin,
+        table_alias=table_alias,
+    )
+    return (
+        f"{table_alias}.lifecycle_status = 'active'"
+        f" AND {exclude_private_source_channels(f'{table_alias}.source_channel')}"
+        f" AND {vis_sql}"
+    ), vis_params
+
+
 def _resolve_resources(
     conn,
     *,
@@ -147,15 +164,9 @@ def _resolve_resources(
     user_id: str,
     is_admin: bool,
 ) -> list[dict[str, Any]]:
-    from app.services.visibility_policy import visibility_where_for_files
-
     resolved: list[dict[str, Any]] = []
     seen: set[str] = set()
-    vis_sql, vis_params = visibility_where_for_files(
-        user_id=user_id,
-        is_admin=is_admin,
-        table_alias="f",
-    )
+    bindable_sql, bindable_params = bindable_file_where(user_id=user_id, is_admin=is_admin)
     for resource in resources:
         file_id = str(resource.get("file_id") or "").strip()
         role = str(resource.get("role") or "").strip()
@@ -172,13 +183,11 @@ def _resolve_resources(
             FROM files f
             LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
             WHERE f.file_id = %s
-              AND f.lifecycle_status = 'active'
-              AND {exclude_private_source_channels('f.source_channel')}
-              AND {vis_sql}
+              AND {bindable_sql}
             ORDER BY d.created_at DESC NULLS LAST
             LIMIT 1
             """,
-            (file_id, *vis_params),
+            (file_id, *bindable_params),
         )
         name = str((row or {}).get('original_name') or resource.get('display_name') or file_id)
         if not row:
@@ -566,7 +575,12 @@ def _output_schema(spec: dict[str, Any]) -> dict[str, Any]:
         "model_config": dict(raw.get("model_config") or {}),
         "result_contract": dict(raw.get("result_contract") or {}),
     }
+    if raw.get("author_shape") is not None:
+        from app.schemas.author_shape import AuthorShape
+        schema["author_shape"] = AuthorShape.model_validate(raw["author_shape"]).model_dump()
     normalize_result_contract(spec.get("input_schema"), schema)
+    from app.services.result_display import normalize_display
+    normalize_display(schema["result_contract"])
     return schema
 
 
@@ -603,6 +617,8 @@ def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
            and draft.get('object_type') == 'skill' else {}),
         **({'document_batch_intent': document_intent}
            if draft.get('object_type')=='skill' and document_table_choices((draft.get('brief') or {}).get('choices',{})) else {}),
+        **({'document_batch_intent': {**document_intent, 'columns': draft['form_source']['declared_columns']}}
+           if (draft.get('form_source') or {}).get('processing') == 'document' else {}),
         **({'form_source': draft['form_source']} if draft.get('form_source') else {}),
         **({'workflow_cards': draft['form_source']['workflow_cards']}
            if (draft.get('form_source') or {}).get('mode') == 'workflow' else {}),
@@ -770,6 +786,11 @@ def _draft_skill_config(draft):
     config = {k:spec[k] for k in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format") if spec.get(k)}
     config.update({k:spec[k] for k in CONTENT_FIELDS if k in spec})
     contract = (spec.get('output_schema') or {}).get('result_contract') or {}
+    # The marker follows its contract; a revision that removed the contract leaves no stale marker.
+    if contract.get('schema_version') == 'check_runner/v1' or contract.get('kind') == 'check_runner_report':
+        from app.services.check_runner.contract import declaration
+        config['check_runner'] = spec.get('check_runner')
+        declaration(dict(spec, skill_config=config))
     if contract.get('schema_version') == 'check_items/v1':
         from app.services.check_items_contract import validate_declaration, TABLE_MARKER, MARKER, PER_OBJECT_MARKER
         validate_declaration(contract)
@@ -963,18 +984,8 @@ def _editor_contract(
             ),
         }
 
-    if not is_admin:
-        query = (
-            "mode=revise&object_type=skill"
-            f"&skill_id={encoded_skill_id}"
-            f"&version_id={encoded_version_id}"
-        )
-        return {"editor_kind": "conversation", "editor_url": f"/skill-studio/ai-create?{query}"}
-    suffix = f"&version_id={encoded_version_id}" if encoded_version_id else ""
-    return {
-        "editor_kind": "prompt",
-        "editor_url": f"/skill-studio/prompt/{encoded_skill_id}?from=general_authoring{suffix}",
-    }
+    query = f"skill_id={encoded_skill_id}&version_id={encoded_version_id}"
+    return {"editor_kind": "form", "editor_url": f"/skill-studio/create?{query}"}
 
 
 def _editor_url(object_type: str, skill_id: str, version_id: str = "", workflow_format: str = "") -> str:
@@ -1201,6 +1212,7 @@ def _stage_deep_agent_package(
     *,
     draft: dict[str, Any],
     user_id: str,
+    declarations: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     """Stage a fresh, version-owned package/bundle directory.
 
@@ -1210,7 +1222,7 @@ def _stage_deep_agent_package(
     """
     from app.services.local_skill_package_service import import_local_skill_package
 
-    uploads, composed = _deep_agent_package_uploads(draft)
+    uploads, composed = _deep_agent_package_uploads(draft, declarations=declarations)
     imported = import_local_skill_package(conn, owner_user_id=user_id, files=uploads)
     package_id = str(imported["package_id"])
     try:
@@ -1240,8 +1252,12 @@ def _verify_staged_bundle(conn, package_id, composed):
     return root
 
 
-def _deep_agent_package_uploads(draft):
-    """Unique package entry for create/stage; form serialization stays byte exact."""
+def _deep_agent_package_uploads(draft, *, declarations=None):
+    """Unique package entry for create/stage; form serialization stays byte exact.
+
+    A form edit that keeps the baseline runtime passes the baseline's own
+    declarations and writes its prompt (original frontmatter + edited body) as is.
+    """
     from app.services.local_skill_package_service import LocalPackageUpload
     from app.services.authoring_bundle_asset_service import compose_bundle, restore_bundle, restore_operations
     import yaml
@@ -1251,7 +1267,10 @@ def _deep_agent_package_uploads(draft):
     header = dict(name=draft['display_name'], execution_profile='general_flexible', runtime_mode='deep_agent',
                   execution_protocol=spec.get('execution_protocol') or 'code_block_v1')
     skill_md = '---\n' + yaml.safe_dump(header, allow_unicode=True, sort_keys=False) + '---\n\n' + str(spec.get('system_prompt') or '').strip() + '\n'
-    if draft.get('form_source'):
+    preserved = (draft.get('form_source') or {}).get('preserved_runtime')
+    if preserved:
+        skill_md = str(spec.get('system_prompt' if spec.get('runtime_mode') == 'deep_agent' else 'prompt_template') or '')
+    elif draft.get('form_source'):
         from app.services.authoring_form_assembler import serialize_form_skill_md
         skill_md = serialize_form_skill_md(draft['display_name'], spec['system_prompt'])
     composed = None
@@ -1259,7 +1278,7 @@ def _deep_agent_package_uploads(draft):
         frozen = restore_bundle(draft['bundle_asset_state'])
         composed = compose_bundle(frozen, skill_md=skill_md.encode('utf-8'),
             text_files={f['path']: f['content'] for f in text_files}, operations=restore_operations(draft['bundle_asset_state']),
-            declarations=dict(execution_protocol=header['execution_protocol'], agent_policy=_new_deep_agent_policy(spec),
+            declarations=declarations if preserved else dict(execution_protocol=header['execution_protocol'], agent_policy=_new_deep_agent_policy(spec),
                 input_schema=_input_schema(spec.get('input_schema') or {}), output_schema=_output_schema(spec),
                 tool_runtime_tools=spec.get('tool_runtime_tools') or [], skill_config=_draft_skill_config(draft),
                 template=spec.get('template'), material_plan=spec.get('material_plan'), evidence_required=spec.get('evidence_required', False)))
@@ -1313,16 +1332,16 @@ def _revise_deep_agent_skill(
     skill_id = str(base["skill_id"])
     meta = _authoring_meta(draft)
     contract = (spec.get("output_schema") or {}).get("result_contract") or {}
-    if (contract.get("schema_version") == "check_items/v1"
-            and contract.get("kind") == "table_review_report"
-            and contract.get("object_collection") == "table_objects"):
+    checker = spec.get("check_runner") == {"version": 1} and contract.get("schema_version") == "check_runner/v1"
+    items = contract.get("schema_version") == "check_items/v1" and contract.get("object_collection") == "table_objects"
+    if checker or items:
         baseline = fetch_one(conn, """SELECT authoring_meta_json FROM skill_versions
             WHERE skill_id=%s AND skill_version_id=%s""", (skill_id, base["version_id"]))
         baseline_meta = loads_json((baseline or {}).get("authoring_meta_json"), {}) or {}
         if baseline_meta.get("table_batch_intent"):
-            # Keep the confirmed two-entry intent, but never reuse the old
-            # batch entry: publication must bind this revision's exact version.
-            meta["table_batch_intent"] = {"draft_id": draft["draft_id"] + "_table"}
+            # Publication versions the baseline's wrapper with this exact child.
+            meta["table_batch_intent"] = {"draft_id": draft["draft_id"] + "_table",
+                                          "base_version_id": base["version_id"]}
     package_id: str | None = None
     try:
         package_id, bundle_root = _stage_deep_agent_package(conn, draft=draft, user_id=user_id)
@@ -1387,6 +1406,91 @@ def _revise_deep_agent_skill(
                         "error_kind": type(cleanup_exc).__name__,
                     },
                 )
+        raise
+
+
+def _revise_preserved_skill(
+    conn,
+    *,
+    draft: dict[str, Any],
+    base: dict[str, Any],
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, str]:
+    """A form edit of a version the form did not build: copy that exact Version row.
+
+    Only the prose (logic_notes and the package SKILL.md, frontmatter untouched),
+    the package files and the authoring provenance change. Runtime mode, protocol,
+    policy, tools, schemas, config and contracts are the baseline's own bytes.
+    Bindings are skill-level and never written by a revise.
+    """
+    from pathlib import Path
+    from app.core.database import utc_now_iso
+    from app.core.database_pg import skill_versions
+    from app.services.general_authoring_session_service import version_declarations
+    from app.services.skill_service import _run_deep_agent_preflight
+
+    skill_id = str(base["skill_id"])
+    original = fetch_one(conn, "SELECT * FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s",
+                         (skill_id, str(base["version_id"])))
+    if not original:
+        raise ValueError("base_version_conflict")
+    deep = original.get("runtime_mode") == "deep_agent"
+    spec = draft.get("skill_spec") or {}
+    prompt = str(spec.get("system_prompt" if deep else "prompt_template") or "")
+    package_id: str | None = None
+    try:
+        package_id, bundle_root = _stage_deep_agent_package(
+            conn, draft=draft, user_id=user_id, declarations=version_declarations(original) if deep else None)
+        meta = {k: v for k, v in (loads_json(original.get("authoring_meta_json"), {}) or {}).items()
+                if k not in ("bundle_assets", "encounter_trial_approval")}
+        meta.update({k: v for k, v in _authoring_meta(draft).items()
+                     if k not in ("evidence_required", "environment_requirements", "bundle_assets")})
+        # Carry the baseline identity, never its completed child-version backlink.
+        if "table_batch_intent" in meta:
+            meta["table_batch_intent"] = {"draft_id": draft["draft_id"] + "_table",
+                                          "base_version_id": base["version_id"]}
+            meta.pop("table_batch_entry", None)
+        if isinstance(meta.get("document_batch_intent"), dict):
+            meta["document_batch_intent"] = {**meta["document_batch_intent"], "draft_id": draft["draft_id"] + "_sections"}
+        if draft.get("bundle_assets"):
+            meta["bundle_assets"] = draft["bundle_assets"]
+        version_id = str(uuid.uuid4())
+        changed = {
+            "skill_version_id": version_id, "version_label": "authoring-revise", "logic_notes": prompt,
+            "authoring_meta_json": dumps_json(meta), "is_published": 0, "default_agent_auto_select_enabled": False,
+            "release_note": None, "package_id": package_id, "bundle_root_path": bundle_root,
+            "skill_md_path": str(Path(bundle_root) / "SKILL.md"), "skill_md_file_id": None,
+            "runtime_status": "pending" if deep else None, "runtime_error_text": None,
+            "bundle_status": "staging" if original.get("bundle_status") is not None else None,
+            "snapshot_digest": None, "snapshot_path": None, "last_dryrun_run_id": None,
+            "dryrun_approved_at": None, "created_at": utc_now_iso(),
+        }
+        bundle = loads_json(original.get("authoring_bundle_json"), None)
+        if "table_batch_intent" in meta and isinstance(bundle, dict) and isinstance(bundle.get("authoring_meta"), dict):
+            bundle["authoring_meta"]["table_batch_intent"] = deepcopy(meta["table_batch_intent"])
+            bundle["authoring_meta"].pop("table_batch_entry", None)
+            changed["authoring_bundle_json"] = dumps_json(bundle)
+        copied = [c.name for c in skill_versions.columns if c.name not in changed]
+        execute(
+            conn,
+            f"INSERT INTO skill_versions ({', '.join([*changed, *copied])}) "
+            f"SELECT {', '.join(['%s'] * len(changed) + copied)} FROM skill_versions "
+            "WHERE skill_id = %s AND skill_version_id = %s",
+            (*changed.values(), skill_id, str(base["version_id"])),
+        )
+        if deep:
+            # Same readiness the trial needs; the publish gate stays the baseline's own.
+            version = fetch_one(conn, "SELECT * FROM skill_versions WHERE skill_version_id = %s", (version_id,))
+            _run_deep_agent_preflight(conn, version_id, dict(version or {}))
+        if draft.get("bundle_asset_state"):
+            from app.services.authoring_bundle_asset_service import _load_baseline, restore_bundle, verify_upload_sources
+            _load_baseline(restore_bundle(draft["bundle_asset_state"]))
+            verify_upload_sources(conn, draft["bundle_asset_state"], user_id=user_id, is_admin=is_admin)
+        return {"skill_id": skill_id, "version_id": version_id, **({"_package_id": package_id} if draft.get("bundle_asset_state") else {})}
+    except Exception:
+        if package_id:
+            _cleanup_authoring_package(package_id)
         raise
 
 
@@ -1515,12 +1619,17 @@ def _apply_session_candidate(
                 result = revise_general_workflow_v2_version(
                     conn, draft=draft, base=base, user_id=user_id, is_admin=is_admin
                 )
+            elif (draft.get("form_source") or {}).get("preserved_runtime"):
+                result = _revise_preserved_skill(conn, draft=draft, base=base, user_id=user_id, is_admin=is_admin)
             elif str((draft.get("skill_spec") or {}).get("runtime_mode")) == "deep_agent":
                 result = _revise_deep_agent_skill(
                     conn, draft=draft, base=base, user_id=user_id, is_admin=is_admin
                 )
             else:
                 result = _revise_default_skill(conn, draft=draft, base=base, is_admin=is_admin, user_id=user_id)
+            if (draft.get('form_source') or {}).get('processing') == 'document':
+                from app.services.document_section_organize import materialize_wrapper
+                result = materialize_wrapper(conn, child=result, draft=draft, user_id=user_id, is_admin=is_admin, base=base)
     return {
         **result,
         **_editor_contract(

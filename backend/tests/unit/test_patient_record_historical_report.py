@@ -37,7 +37,7 @@ class HistoricalReportPG(unittest.TestCase):
                     if allowed:
                         result = router.get_skill_run_detail(conn, run_id, user_id=actor, role='member',
                             department=None, is_department_head=False)
-                        self.assertEqual(result['analysis_result']['record_version_status'], 'voided')
+                        self.assertEqual(result['record_version_status'], 'voided')
                         self.assertEqual(result['analysis_result']['output'], '历史结果')
                     else:
                         with self.assertRaises(router.SkillRunRouteError):

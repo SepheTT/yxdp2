@@ -86,63 +86,6 @@ class TestPhase1TraceIntegration(unittest.TestCase):
         self.assertEqual(result["trace_version"], PHASE1_TRACE_VERSION)
         self.assertEqual(result["workflow_trace"][0]["node_id"], "skill_1")
 
-    @patch("app.services.review_service._build_doctor_report", return_value={})
-    @patch("app.services.review_service._derive_clinical_outcome", return_value="ok")
-    @patch("app.services.review_service.fetch_all", return_value=[])
-    @patch("app.services.review_service.fetch_one")
-    @patch("app.services.review_access_policy.check_review_read_access", return_value=None)
-    def test_get_review_detail_exposes_unified_trace(
-        self,
-        _mock_acl,
-        mock_fetch_one,
-        _mock_fetch_all,
-        _mock_outcome,
-        _mock_report,
-    ):
-        from app.services.review_service import get_review_detail
-
-        mock_fetch_one.side_effect = [
-            {
-                "run_id": "run-1",
-                "case_id": "case-1",
-                "review_types_json": '["stroke_medication_review"]',
-                "status": "blocked",
-                "final_outcome": "normal",
-                "overall_risk_level": None,
-                "overall_summary": None,
-                "error_text": None,
-                "warning_text": None,
-                "trace_json": json.dumps(
-                    {
-                        "trace_version": PHASE1_TRACE_VERSION,
-                        "run_type": "review",
-                        "retrieval_trace": [{"finding_id": "f-1"}],
-                    }
-                ),
-                "trace_version": PHASE1_TRACE_VERSION,
-                "platform_context_json": None,
-                "created_at": "2026-04-12T00:00:00Z",
-                "started_at": None,
-                "ended_at": None,
-                "duration_ms": None,
-                "owner_user_id": "system",
-                "visibility_scope": "user",
-                "approval_status": "none",
-                "department_id": None,
-            },
-            {
-                "case_name": "Case 1",
-                "patient_id_masked": "p-1",
-            },
-            None,
-        ]
-
-        detail = get_review_detail(MagicMock(), "run-1")
-
-        self.assertIsNotNone(detail)
-        assert detail is not None
-        self.assertEqual(detail["trace_version"], PHASE1_TRACE_VERSION)
-        self.assertEqual(detail["trace"]["retrieval_trace"][0]["finding_id"], "f-1")
 
     def test_normalize_general_run_detail_keeps_trace_top_level_only(self):
         from app.services.skill_run_router_service import _normalize_general_run_detail
@@ -167,38 +110,3 @@ class TestPhase1TraceIntegration(unittest.TestCase):
         self.assertNotIn("workflow_trace", detail["analysis_result"])
         self.assertEqual(detail["trace"]["workflow_trace"][0]["node_id"], "n-1")
         self.assertEqual(detail["trace_version"], PHASE1_TRACE_VERSION)
-
-    @patch("app.graph.nodes.audit_persist.execute")
-    @patch("app.graph.nodes.audit_persist.build_audit_payload")
-    def test_audit_persist_writes_review_trace_on_success(
-        self,
-        mock_build_audit_payload,
-        mock_execute,
-    ):
-        from app.graph.nodes.audit_persist import audit_persist
-
-        mock_build_audit_payload.return_value = {
-            "skill_version_bundle": {"versions": ["v1"]},
-            "kb_snapshot_id": "kb-1",
-            "model_name": "legacy-model-x",
-            "model_version": "2026-04",
-            "prompt_hash": "hash-1",
-            "retrieval_trace": [{"finding_id": "f-1"}],
-            "final_report_hash": "rep-1",
-        }
-        state = {
-            "run_id": "run-1",
-            "report": {"findings": [{"evidence": [{"source_scope": "kb"}]}]},
-            "retrieval_trace": [{"finding_id": "f-1"}],
-            "skill_versions_used": ["v1"],
-            "llm_events": [{"task": "run_reasoning_units"}],
-            "warnings": [],
-            "errors": [],
-            "flags": {"blocked": False},
-        }
-
-        audit_persist(state, MagicMock())
-
-        update_calls = [call for call in mock_execute.call_args_list if "UPDATE review_runs" in call.args[1]]
-        self.assertEqual(len(update_calls), 1)
-        self.assertEqual(update_calls[0].args[2][1], PHASE1_TRACE_VERSION)

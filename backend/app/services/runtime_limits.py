@@ -11,11 +11,19 @@ import math
 QWEN_CAPACITY = dict(accepted_input_tokens=191239, effective_input_tokens=100000,
                      output_tokens=16384, source='runtime-limits-audit:2026-10-09:5.1; L7 56643 pass/113242 fail')
 STOP_LABELS = dict(input_cap='单次输入已达到模型的有效容量',
+    findings_complete='已转为提交报告，检查覆盖范围仍需核对',
+    tool_call_repeated='工具和参数连续重复，已停止继续读取',
+    tool_call_incomplete='工具连续执行失败，已转为提交已保存结果',
+    repeated_empty_search='重复检索未取得新资料，已停止继续读取',
+    report_output_truncated='报告输出被截断，尚未完整提交',
+    item_submission_correction='部分检查结果提交不合格，已转为收尾',
+    findings_required='连续读取原文后未记录发现，已停止继续读取',
     cumulative_input_cap='本次累计输入额度已用完', time_cap='本次检查时间已用完',
     max_steps='本次工具次数已用完', max_rounds='本次模型轮次已用完',
     model_attempt_cap='本次模型调用次数已用完', cancelled='用户已停止本次检查',
     finalize_output_truncated='收尾答复过长，未能完整保存',
     finalize_empty_output='模型未返回可保存的答复',
+    provider_error='模型服务中途报错，未能继续检查',
     object_timeout='该对象的检查时间已用完',object_cancelled='该对象检查已停止',
     record_object_parent_budget_exhausted='本次检查时间已用完')
 
@@ -86,7 +94,6 @@ def target_run_limits(target):
     if workflow.get('model_capacity'):
         return {**workflow['model_capacity'],'enforce_input':True}
     marker = (loads_json(row['inputs_json'], {}) or {}).get('_table_review', {})
-    frozen = marker.get('runtime_limits') if marker.get('kind') == 'ppi_table_review/v1' else frozen
     if isinstance(frozen, dict) and frozen.get('schema_version') == 'runtime-limits/v1':
         return frozen
     # Historical runs have no capacity snapshot; retain their original guards.
@@ -106,8 +113,12 @@ def freeze_pool(conn, run_id, frozen):
         (dumps_json(dict(limits=frozen, estimated=0, actual=0, attempts=0, actual_attempts=0)), run_id))
 
 
-def reserve_pool(target, payload):
-    """Atomic admission prevents N children from independently spending C."""
+def reserve_pool(target, payload, tokens=None):
+    """Atomic admission prevents N children from independently spending C.
+
+    ``tokens`` is the owning loop's growth estimate for this request; usage
+    later records what the provider actually computed (cache hits excluded).
+    """
     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
     loop = ACTIVE_TOOL_LOOP_BUDGET.get()
     if loop is not None and loop.max_total_input is None:
@@ -119,7 +130,7 @@ def reserve_pool(target, payload):
     run_id = source.get('general_run_id') if isinstance(source, dict) else None
     if not run_id:
         return None
-    tokens = estimate_tokens(payload)
+    tokens = estimate_tokens(payload) if tokens is None else tokens
     with get_conn() as conn:
         row = fetch_one(conn, '''SELECT p.run_id,p.options_json FROM general_runs r JOIN general_runs p
             ON p.run_id IN (r.run_id,r.parent_run_id)
@@ -142,7 +153,9 @@ def reserve_pool(target, payload):
 
 
 def record_pool_usage(reservation, usage):
-    if not reservation or not isinstance(usage, dict) or type(usage.get('prompt_tokens')) is not int:
+    from app.llm.usage import billable_prompt_tokens
+    billable = billable_prompt_tokens(usage)
+    if not reservation or billable is None:
         return
     from app.core.database import get_conn, execute
     with get_conn() as conn:
@@ -150,7 +163,7 @@ def record_pool_usage(reservation, usage):
             '{_runtime_input_pool,actual}',to_jsonb((options_json::jsonb #>>
             '{_runtime_input_pool,actual}')::bigint+%s)),
             '{_runtime_input_pool,actual_attempts}',to_jsonb((options_json::jsonb #>> '{_runtime_input_pool,actual_attempts}')::bigint+1))::text WHERE run_id=%s''',
-            (max(0,usage['prompt_tokens']),reservation['run_id']))
+            (billable,reservation['run_id']))
         conn.commit()
 
 
@@ -209,7 +222,77 @@ def freeze_version(conn, version, *, record=False):
     budget.update(model_name=target.model_name if isinstance(target.model_name, str) else None,
         model_id=resolved.model_id if isinstance(getattr(resolved, 'model_id', None), str) else None,
         config_version=resolved.config_version if type(getattr(resolved, 'config_version', None)) is int else None)
+    if record:
+        # The skill alone has no encounter identity. Launch completes this
+        # snapshot after bind_run, in the same transaction as the run INSERT.
+        budget.update(record_text_chars=None, record_text_chars_source=None,
+            record_text_chars_unavailable_reason='record_binding_unavailable',
+            C_base=budget['C'], C_source='original_formula')
     return budget
+
+
+def record_text_budget(frozen, text_basis):
+    """Only single-record cumulative input changes; all other guards survive."""
+    budget = deepcopy(frozen)
+    if budget.get('route') != 'record':
+        return budget
+    for key in ('record_text_chars', 'record_text_chars_source',
+                'record_text_chars_unavailable_reason', 'record_text_version_id',
+                'record_text_parse_run_id', 'record_text_source_kind'):
+        if key in text_basis:
+            budget[key] = text_basis[key]
+    chars = budget.get('record_text_chars')
+    budget['C_base'] = budget.get('C_base', budget['C'])
+    budget.setdefault('C_source', 'original_formula')
+    if type(chars) is int and chars >= 0:
+        budget['C'] = min(1080000, max(budget['C_base'], 4 * chars))
+        budget['C_source'] = 'record_text_formula'
+        # Retain the derivation of C_base for the audit, including inherited
+        # workflow limits. Do not repeatedly append on snapshot reuse.
+        if 'C=min(1080000,' not in budget['formula']:
+            budget['formula'] = budget['formula'].replace('; C=', '; C_base=') + (
+                '; C=min(1080000,max(C_base,ceil(4*record_text_chars)))')
+    return budget
+
+
+def freeze_bound_record_limits(conn, run_id, context):
+    """Finish the launch freeze using bind_run's locked, authoritative parse."""
+    from app.core.database import fetch_one, execute, loads_json, dumps_json
+    from app.services.check_items_contract import PER_OBJECT_MARKER
+    from psycopg import Error
+    row = fetch_one(conn, 'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s', (run_id,))
+    snapshot = loads_json((row or {}).get('skill_version_snapshot_json'), {}) or {}
+    frozen = snapshot.get('_runtime_limits')
+    if not isinstance(frozen, dict) or frozen.get('route') != 'record':
+        return
+    basis = dict(record_text_chars=None, record_text_chars_source=None,
+        record_text_chars_unavailable_reason='record_binding_unavailable')
+    if (snapshot.get('_material_plan_snapshot') or {}).get('record_reading_contract') == PER_OBJECT_MARKER:
+        # These runs rederive a shared pool by object count at prefetch. Never
+        # apply the single-record cap to that parent or its cloned children.
+        basis['record_text_chars_unavailable_reason'] = 'per_object_budget_unchanged'
+    elif context and context.get('version_id') and context.get('parse_run_id'):
+        basis.update(record_text_version_id=context['version_id'],
+            record_text_parse_run_id=context['parse_run_id'],
+            record_text_source_kind=context.get('source_kind', 'pdf'))
+        try:
+            with conn.transaction():
+                size = fetch_one(conn, '''SELECT count(*) AS unit_count,
+                    sum(char_length(full_text)) AS text_chars
+                    FROM document_content_units WHERE parse_run_id=%s''', (context['parse_run_id'],))
+            if size and size['unit_count'] and type(size['text_chars']) is int and size['text_chars'] >= 0:
+                basis.update(record_text_chars=size['text_chars'],
+                    record_text_chars_source='document_content_units.full_text:sum(char_length),bound_parse_run_id',
+                    record_text_chars_unavailable_reason=None)
+            else:
+                basis['record_text_chars_unavailable_reason'] = 'bound_parse_content_units_unavailable'
+        except Error:
+            # The savepoint preserves the launch transaction. Never include
+            # provider/SQL exception text or patient text in the audit.
+            basis['record_text_chars_unavailable_reason'] = 'bound_parse_text_query_failed'
+    snapshot['_runtime_limits'] = record_text_budget(frozen, basis)
+    execute(conn, 'UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+        (dumps_json(snapshot), run_id))
 
 
 def freeze_workflow_limits(conn, definition, manifest):
@@ -239,10 +322,16 @@ def apply_budget(loop, frozen, *, objects=None):
     budget = frozen if objects is None else derive_budget(
         {k:frozen[k] for k in ('S','O','capacity_source')}, route=frozen['route'],
         checks=frozen['checks'], objects=objects, concurrency=frozen['concurrency'])
+    if objects is not None:
+        budget = record_text_budget(budget, frozen)
     loop.max_input = budget['S']
     loop.max_output = budget['O']
     if budget['route'] != 'general' or loop.max_total_input is not None:
         loop.max_total_input = budget['C']
+        if objects is None and budget.get('object_count', 1) > 1:
+            # One object of a batch: its fair share of the shared pool, so a heavy
+            # object degrades only itself instead of starving the objects after it.
+            loop.max_total_input = -(-budget['C'] // budget['object_count'])
     loop.max_seconds = budget['item_seconds'] if objects is None else budget['T'] - 600
     if frozen.get('parent_deadline_at'):
         from datetime import datetime, timezone
@@ -263,11 +352,41 @@ def parent_seconds(seconds, snapshot):
     return min(seconds,max(0,(datetime.fromisoformat(deadline.replace('Z','+00:00'))-datetime.now(timezone.utc)).total_seconds()))
 
 
+def pending_reason(item):
+    """The platform's own reason an item is not 已核对; the model's reasoning stays on the item."""
+    if item['conclusion_code'] == 'not_checked':
+        return (item.get('reason') or '尚未形成该项检查结论').removeprefix('【未检查】')
+    from app.services.evidence_floor_service import ITEM_REASONS
+    reasons = item.get('review_reasons') or [
+        '模型判为需人工，理由见该项' if g == 'manual_required' else ITEM_REASONS.get(g, g)
+        for g in item.get('gap_reasons') or []]
+    return '；'.join(dict.fromkeys(r for r in reasons if r)) or '模型判为需人工，理由见该项'
+
+
+def conclusion_notice(rows):
+    """rows: dicts with status (done / manual_required / not_checked), label, reason.
+
+    需人工 is a delivered conclusion; only 未检查 means the check did not finish."""
+    n = {k: sum(r['status'] == k for r in rows) for k in ('done', 'manual_required', 'not_checked')}
+    head = (f"已给出结论 {len(rows)-n['not_checked']}/{len(rows)} 项"
+            f"（已核对 {n['done']}，需人工 {n['manual_required']}" + (f"，未检查 {n['not_checked']}" if n['not_checked'] else '') + '）')
+    parts = []
+    for status, title in (('not_checked', '未检查'), ('manual_required', '需人工')):
+        groups = {}
+        for r in rows:
+            if r['status'] == status:
+                key = (r['label'], r['reason'])
+                groups[key] = groups.get(key, 0) + 1
+        if groups:
+            parts.append(title + '：' + '；'.join(f'{label} {count} 项——{reason}' for (label, reason), count in groups.items()))
+    return head + ''.join('。' + p for p in parts)
+
+
 def completion_summary(report):
-    c = report['completion']
-    reasons = list(dict.fromkeys(i.get('reason') or '尚未形成可核对结论' for i in report['items']
-        if i['conclusion_code'] in ('manual_required','not_checked')))
-    return f"完成 {c['resolved_pairs']}/{c['expected_pairs']} 项，未完成原因：" + ('；'.join(reasons) or '无')
+    return conclusion_notice([dict(status=i.get('completion_state') or (
+        'not_checked' if i['conclusion_code'] == 'not_checked' else
+        'manual_required' if i['conclusion_code'] == 'manual_required' or i.get('gap_reasons') else 'done'),
+        label=i['check_label'], reason=pending_reason(i)) for i in report['items']])
 
 
 def text_coverage(checks, output, *, stop_reason=None):
@@ -351,9 +470,18 @@ def workflow_cumulative(graph, skills):
 
 def table_completion(projection, marker):
     """Public coverage is independent of the ledger's persistence success."""
+    if projection.get('check_runner_summary') is not None or any(
+            (i.get('result') or {}).get('check_runner_report') for i in projection['items']):
+        from app.services.check_runner.report import table_summary
+        summary = table_summary(projection)
+        cells = summary['cells']
+        expected, resolved = cells['expected'], cells['judged']
+        return dict(expected=expected, submitted=expected-cells['not_checked'], resolved=resolved,
+            missing=cells['not_checked'], status=summary['status'], items=summary['items'],
+            pending_scope=summary['pending_scope'],
+            notice=f"已判断 {resolved}/{expected} 格；尚待范围判断 {summary['pending_scope']['objects']} 个对象、{summary['pending_scope']['rows']} 行")
     frozen = marker.get('runtime_limits') or {}
-    checks = (frozen.get('checks', []) if marker['kind']=='ppi_table_review/v1' else
-              [c for b in frozen.values() for c in b.get('checks', [])])
+    checks = [c for b in frozen.values() for c in b.get('checks', [])]
     rows = []
     for item in projection['items']:
         result = item.get('result') or {}
@@ -361,7 +489,7 @@ def table_completion(projection, marker):
         if nested:
             rows.extend(dict(object_id=i['object_id'],check_id=i['check_id'],label=i['check_label'],
                 status='done' if i['conclusion_code'] in ('issue','no_concern','not_applicable','out_of_scope') and not i['gap_reasons'] else
-                    'not_checked' if i['conclusion_code']=='not_checked' else 'manual_required',reason=i['reason']) for i in nested['items'])
+                    'not_checked' if i['conclusion_code']=='not_checked' else 'manual_required',reason=pending_reason(i)) for i in nested['items'])
             continue
         delivered = item.get('checks', result.get('findings', []))
         declarations = checks or [dict(check_id=str(i),label=d.get('check_label',d.get('check_key','审核结果'))) for i,d in enumerate(delivered)] or [dict(check_id='legacy',label='审核结果')]
@@ -370,9 +498,7 @@ def table_completion(projection, marker):
                 (d.get('check_label'),d.get('check_key'))),None)
             if found is None and not checks and len(delivered)==1:
                 found=delivered[0]
-            if marker['kind']=='ppi_table_review/v1' and item.get('status')=='skipped' and item.get('execution_status')=='success':
-                state='done'; reason='宿主已确认无PPI，本项不适用'
-            elif found is None:
+            if found is None:
                 state='not_checked'
                 reason=item.get('safe_reason') or (stop_label(item.get('error_code')) if item.get('error_code') else '该检查项尚未交付结论')
             elif found.get('verdict')=='需人工' or found.get('gap_reasons'):
@@ -382,7 +508,6 @@ def table_completion(projection, marker):
             rows.append(dict(object_id=str(item['item_index']),check_id=check['check_id'],label=check['label'],status=state,reason=reason))
     resolved=sum(r['status']=='done' for r in rows)
     submitted=sum(r['status']!='not_checked' for r in rows)
-    reasons=list(dict.fromkeys(r['reason'] for r in rows if r['status']!='done'))
     return dict(expected=len(rows),submitted=submitted,resolved=resolved,missing=len(rows)-submitted,
-        status='complete' if resolved==len(rows) else 'partial' if resolved else 'not_completed',items=rows,
-        notice=f'完成 {resolved}/{len(rows)} 项，未完成原因：'+('；'.join(reasons) or '无'))
+        status='complete' if submitted==len(rows) else 'partial' if submitted else 'not_completed',items=rows,
+        notice=conclusion_notice(rows))

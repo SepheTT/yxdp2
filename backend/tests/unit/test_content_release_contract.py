@@ -24,8 +24,8 @@ class ContentReleaseContractTests(unittest.TestCase):
     def _asset(self) -> dict:
         return {
             "asset_type": "skill",
-            "asset_key": "skill:chart_qc_0603",
-            "family": "clinical_method_bundle",
+            "asset_key": "skill:sample_skill",
+            "family": "general_workflow_v2",
             "content_hash": sha256_uri(b"method"),
             "required": True,
             "dependencies": [],
@@ -39,7 +39,7 @@ class ContentReleaseContractTests(unittest.TestCase):
         override_payload: bytes | None = None,
         symlink: bool = False,
     ) -> Path:
-        payload_path = "payload/skills/chart_qc_0603/package.json"
+        payload_path = "payload/skills/sample_skill/package.json"
         payload = b'{"method":"chart-qc"}'
         files = [
             {
@@ -54,7 +54,7 @@ class ContentReleaseContractTests(unittest.TestCase):
             target_environment_key="hospital-a",
             created_at="2026-08-09T00:00:00Z",
             target_git_commit_sha="66c1c3e58182209582072f8a0cbf0e6c3df0e7c5",
-            target_schema_capabilities=["content_release_v1"],
+            target_schema_capabilities=["content_release_v1", "content_release_general_skills_v1"],
             assets=[self._asset()],
             files=files,
         )
@@ -95,7 +95,7 @@ class ContentReleaseContractTests(unittest.TestCase):
             self.assertEqual(validated.manifest["release_id"], "release-1")
             destination = root / "extracted"
             extract_validated_content_archive(archive, destination)
-            payload = destination / "payload/skills/chart_qc_0603/package.json"
+            payload = destination / "payload/skills/sample_skill/package.json"
             self.assertEqual(payload.read_bytes(), b'{"method":"chart-qc"}')
             self.assertEqual(stat.S_IMODE(payload.stat().st_mode), 0o600)
 
@@ -127,7 +127,7 @@ class ContentReleaseContractTests(unittest.TestCase):
                 target_environment_key="hospital-a",
                 created_at="2026-08-09T00:00:00Z",
                 target_git_commit_sha="66c1c3e58182209582072f8a0cbf0e6c3df0e7c5",
-                target_schema_capabilities=["content_release_v1"],
+                target_schema_capabilities=["content_release_v1", "content_release_general_skills_v1"],
                 assets=[self._asset()],
                 files=files,
             )
@@ -160,7 +160,7 @@ class ContentReleaseContractTests(unittest.TestCase):
                 target_environment_key="hospital-a",
                 created_at="2026-08-10T00:00:00Z",
                 target_git_commit_sha="66c1c3e58182209582072f8a0cbf0e6c3df0e7c5",
-                target_schema_capabilities=["content_release_v1"],
+                target_schema_capabilities=["content_release_v1", "content_release_general_skills_v1"],
                 assets=[asset],
                 files=[
                     {

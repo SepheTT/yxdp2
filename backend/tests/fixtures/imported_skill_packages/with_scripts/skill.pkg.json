@@ -1,0 +1,7 @@
+{
+  "runtime_mode": "deep_agent",
+  "execution_protocol": "tool_runtime_v1",
+  "tool_runtime_tools": ["search_skill_kb"],
+  "input_schema": {"fields": [{"key": "text", "label": "要统计的文字", "type": "textarea", "required": true}]},
+  "output_schema": {"result_contract": {"kind": "text", "description": "字数和段落数"}}
+}

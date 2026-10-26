@@ -1,10 +1,8 @@
 "use client";
 
 import { FileWarning } from "lucide-react";
-import type { CaseReviewReportV1, ExternalRunResult, RecordFindingsReportV1 } from "@/lib/api";
-import { CaseReviewReportResultView } from "./CaseReviewReportResultView";
-import { RecordFindingsResultView } from "./RecordFindingsResultView";
-import { externalResultDebugString, isRecordFindingsResult } from "./result-utils";
+import type { ExternalRunResult } from "@/lib/api";
+import { externalResultDebugString } from "./result-utils";
 
 type Props = {
   result: ExternalRunResult | null | undefined;
@@ -30,14 +28,6 @@ export function ExternalRunResultView({ result }: Props): JSX.Element {
         <div>result 数据不可用（schema 异常或 legacy 脏数据）。</div>
       </div>
     );
-  }
-
-  if (result.schema_version === "case_review_report/v1") {
-    return <CaseReviewReportResultView result={result as CaseReviewReportV1} />;
-  }
-
-  if (isRecordFindingsResult(result)) {
-    return <RecordFindingsResultView result={result as RecordFindingsReportV1} />;
   }
 
   return (

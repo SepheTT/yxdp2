@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,7 +42,7 @@ function gitTrackedPages(): string[] {
     cwd: repoRoot,
     encoding: "utf8",
   }).split("\n")
-    .filter((line) => line.endsWith("/page.tsx"))
+    .filter((line) => line.endsWith("/page.tsx") && existsSync(join(repoRoot, line)))
     .map((line) => line.replace(/^frontend\//, ""))
     .sort();
 }
@@ -156,6 +156,6 @@ const unreachable = PRODUCT_CAPABILITIES.filter((entry) => !capabilityHasReachab
 if (unreachable.length) fail("capabilities without a visible or contextual entry", unreachable);
 
 const releaseEntry = PRODUCT_CAPABILITIES.find((entry) => entry.route === "/releases");
-if (!releaseEntry) fail("/releases is missing from the registry");
+if (releaseEntry) fail("已停用的发布中心不应继续登记");
 
 console.log(`Phase 0 capability registry gate passed: ${physical.length} physical = ${tracked.length} tracked = ${registered.length} registered routes.`);

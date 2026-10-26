@@ -42,7 +42,7 @@ from app.services.library_access_service import (
 from app.services.document_ingest_contract import unicode_tokenizer_v1
 from app.services.document_find_text import LAYOUT_WHITESPACE, layout_find_key
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir_view
-from app.services.document_retrieval_projection_service import build_table_row_context
+from app.services.document_retrieval_projection_service import build_table_row_context, table_row_context_view
 from app.services.agent_runtime_contracts import canonical_sha256
 from app.services.document_structure_contract import graph_qa_eligible, FIGURE_TEXT_KIND, FIGURE_TEXT_POLICY, figure_text_from_ref
 from app.retrieval.query_priority_terms import (
@@ -1425,6 +1425,37 @@ def open_canonical_children(
     )
 
 
+def open_cited_children(
+    conn: Any,
+    *,
+    resolved_scope: ResolvedRetrievalScope,
+    cited_scope: CanonicalDocumentScope,
+    chunk_ids: list[str],
+) -> list[dict[str, Any]]:
+    """Read exact children of the version an earlier answer cited, when a rebuild has
+    since superseded it. Authorization still comes from the current sealed scope; the
+    cited version must have been live for this document (its rows are retained)."""
+    from app.services.document_version_scope_service import was_live_projection
+
+    if (
+        resolved_scope._seal is not _RESOLVED_SCOPE_SEAL
+        or cited_scope.doc_id not in {scope.doc_id for scope in resolved_scope.canonical_scopes}
+    ):
+        raise DocumentRetrievalGatewayError("untrusted_resolved_scope")
+    if not was_live_projection(conn, cited_scope.doc_id, cited_scope.active_parse_run_id,
+                               cited_scope.active_projection_id):
+        raise DocumentRetrievalGatewayError("cited_version_not_live")
+    ids = _clean_ids(chunk_ids)
+    if not ids or len(ids) != len(chunk_ids) or len(ids) > 8:
+        raise DocumentRetrievalGatewayError("canonical_child_selection_invalid")
+    return fetch_evidence(
+        conn,
+        exact_chunk_ids=ids,
+        exact_evidence_scope=cited_scope,
+        historical_doc_ids=resolved_scope._historical_doc_ids,
+    )
+
+
 def browse_canonical_children(
     conn: Any,
     *,
@@ -1670,6 +1701,10 @@ def _trusted_structural_ref(hit: dict[str, Any]) -> dict[str, Any]:
             "paired_structure_kind": paired_kind,
             "paired_structure_hash": paired_hash,
             "linearization_hash": raw.get("linearization_hash"),
+            # Only continuation-v2 rows render from the continuation view; older
+            # references keep their stored shape so revalidation still matches.
+            **({"serialized_evidence_kind": raw["serialized_evidence_kind"]}
+               if raw.get("serialized_evidence_kind") == "table_row/continuation-v2" else {}),
         }
     if unit_kind not in {"figure_node", "figure_edge"}:
         return {}
@@ -1803,14 +1838,15 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
             continue
         if unit_kind == "table_row":
             unit_id = str(structural_ref.get("table_id") or "")
+            row_ir = table_row_context_view(ir, structural_ref)
             table = next(
-                (value for value in ir.get("tables") or [] if str(value.get("table_id") or "") == unit_id),
+                (value for value in row_ir.get("tables") or [] if str(value.get("table_id") or "") == unit_id),
                 None,
             )
             row_id = str(structural_ref.get("row_id") or "")
             table_rows = [
                 value
-                for value in ir.get("table_rows") or []
+                for value in row_ir.get("table_rows") or []
                 if str(value.get("table_id") or "") == unit_id
             ]
             row = next(
@@ -1819,7 +1855,7 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
             )
             cells_by_id = {
                 str(value.get("cell_id") or ""): value
-                for value in ir.get("table_cells") or []
+                for value in row_ir.get("table_cells") or []
                 if str(value.get("table_id") or "") == unit_id
                 and str(value.get("cell_id") or "")
             }
@@ -1899,6 +1935,9 @@ def _drop_unhydrated_structural_candidates(candidates: list[dict[str, Any]]) -> 
         or str(candidate["structural_ref"].get("structure_hydration_status") or "")
         == "exact"
     ]
+    # Hydration may have stopped before the public freeze; a kept candidate
+    # must look exactly like its later Open re-read.
+    _freeze_public_structural_refs(candidates)
 
 
 def _validated_candidates(

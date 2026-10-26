@@ -9,7 +9,16 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
+import sys
 import unittest
+
+# scripts/evidence_qa_rc1_e_real_reviewer pulls in sibling scripts by bare name
+# (they are run as `python scripts/...`); make that importable when this module
+# runs alone instead of relying on another test having extended sys.path.
+SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 
 from app.services import document_source_limited_explanation_service as service
 from app.services.document_source_quote_publication_service import (

@@ -1,0 +1,192 @@
+"""Counterexamples: coverage is neither lifecycle success nor evidence quality."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+from io import BytesIO
+import json
+from pathlib import Path
+import unittest
+from openpyxl import load_workbook
+
+from app.services.check_result_completion import derive, batch_counts, explanation, table_projection, saved_trace, for_saved_run
+from app.services.table_review_export_service import check_items_workbook_bytes, structured_workbook_bytes
+
+
+def check_report(codes):
+    items = [dict(object_id='o', check_id=str(n), object_name='合成对象', check_label=f'检查{n}',
+        conclusion_code=code, conclusion='合成结论', reason='合成原因', recommendation='人工核对',
+        gap_reasons=['依据不足'] if code == 'manual_required' else [], basis=[],
+        basis_status=dict(object_original='verified', reference_original='not_found'), evidence_floor_verdict='需人工',
+        clinical_review_status='pending_pharmacist_review') for n,code in enumerate(codes)]
+    return dict(schema_version='check_items/v1', items=items, clinical_review_status='pending_pharmacist_review',
+        completion=dict(expected_pairs=len(items), addressed_pairs=len(items), resolved_pairs=0,
+            model_submitted_pairs=len(items), host_missing_pairs=0, stop_reason=None, status='not_completed', counts={}))
+
+
+class CompletionTests(unittest.TestCase):
+    def test_all_manual_are_delivered_and_completed(self):
+        c = derive(check_report(['manual_required'] * 3), status='success')
+        self.assertEqual(c['label'], '已完成，需人工 3 项')
+        self.assertFalse(c['pending'])
+        self.assertFalse(c['can_claim_clear'])
+
+    def test_missing_item_and_duplicate_pair_cannot_claim_complete(self):
+        r = check_report(['no_concern'])
+        r['completion']['expected_pairs'] = 2
+        self.assertEqual(derive(r)['state'], 'incomplete')
+        r['items'] *= 2
+        self.assertEqual(derive(r)['state'], 'incomplete')
+        r = check_report(['manual_required'])
+        r['items'][0]['origin'] = 'host_missing'
+        self.assertEqual(derive(r)['state'], 'incomplete')
+
+    def test_no_denominator_zero_issues_is_unknown(self):
+        r = dict(encounter_ref={'version_id':'synthetic'}, facts=[], issues=[], gaps=[], ledger_status='not_applicable',
+            analysis_completion='completed', material_coverage=dict(expected_complete=True, expected_count=9, delivered_count=9))
+        c = derive(r, status='success')
+        self.assertEqual(c['label'], '结果已生成，覆盖范围待核对')
+        self.assertIsNone(c['expected'])
+        self.assertFalse(c['can_claim_clear'])
+
+    def test_incomplete_keeps_verified_issue_and_manual_issue(self):
+        r = dict(encounter_ref={'version_id':'synthetic'}, facts=[], gaps=[], ledger_status='partial',
+            ledger=[dict(entry_id='a', name='合成药物', verdict='issue:I1', dimensions={
+                'dose':dict(verdict='not_checked', reason='尚未检查')})],
+            material_coverage=dict(expected_complete=True), issues=[
+                dict(problem='已核实问题', record_evidence_status='verified', basis_status='source_verified'),
+                dict(problem='保留但需人工问题', evidence_floor_verdict='需人工', record_evidence_status='partial', basis_status='verified')])
+        before = deepcopy(r)
+        c = derive(r)
+        self.assertEqual(c['state'], 'incomplete')
+        self.assertEqual(c['issue_count'], 1)
+        self.assertEqual(c['manual_count'], 1)
+        self.assertIn('保留但需人工问题', explanation(c))
+        self.assertEqual(r, before, 'never rewrite saved reports or seals')
+
+    def test_stops_are_interruptions_and_unchanged_closeout_is_not_coverage_proof(self):
+        for stop in ('tool_call_repeated', 'findings_required', 'time_cap'):
+            r = check_report(['no_concern'])
+            r['completion']['stop_reason'] = stop
+            c = derive(r)
+            self.assertEqual(c['state'], 'incomplete')
+            self.assertNotIn('本次未能形成完整结果', explanation(c))
+        r['completion']['stop_reason'] = None
+        c = derive(r, trace=dict(agent_trace=dict(steps=[dict(step='findings_complete_submit',
+            trigger='unchanged_findings', stop_reason='findings_complete')])))
+        # Like an explicit finish, the closeout neither interrupts nor proves coverage:
+        # the saved ledger decides.
+        self.assertEqual(c['state'], 'complete')
+        self.assertEqual(derive(dict(encounter_ref='e', facts=[], issues=[]), trace=dict(agent_trace=dict(
+            steps=[dict(step='findings_complete_submit', trigger='unchanged_findings')])))['state'], 'coverage_unknown')
+
+    def test_citation_downgrade_is_manual_not_unchecked_but_unnamed_history_stays_unfinished(self):
+        removed = dict(code='coverage_incomplete', fact_ids=[], removed_issue=dict(problem='合成问题'),
+            detail='问题 I1 已移除，需人工复核；原因：问题正文或引用写法不对')
+        def record(generic):
+            return dict(encounter_ref='e', facts=[], issues=[], gaps=[removed, generic])
+        named = dict(code='coverage_incomplete', fact_ids=[], reasons=['degraded_to_manual'], detail='部分结论依据不足，已逐条降为需人工核对')
+        c = derive(record(named))
+        self.assertEqual(c['state'], 'coverage_unknown')
+        self.assertEqual(c['manual_count'], 1)
+        self.assertIn('问题 I1 已移除', explanation(c))
+        self.assertEqual(derive(record(dict(named, reasons=['degraded_to_manual', 'interrupted'])))['state'], 'incomplete')
+        legacy = dict(code='coverage_incomplete', fact_ids=[], detail='存在未交付原文、未完成检查或预算收尾，需人工复核')
+        self.assertEqual(derive(record(legacy))['state'], 'incomplete')
+
+    def test_manual_issue_label_is_a_short_title_and_scope_note_is_not_unchecked(self):
+        issue = dict(problem='儿童单次剂量未按体重核对：患者体重（{fact:f6}），实际单次用量（{fact:f4}、{fact:f5}）偏高',
+            record_evidence_status='partial', basis_status='verified', evidence_floor_verdict='需人工')
+        c = derive(dict(encounter_ref='e', facts=[], issues=[issue], gaps=[]))
+        self.assertEqual(c['manual'][0]['label'], '儿童单次剂量未按体重核对')
+        self.assertEqual(c['pending'], [])
+        self.assertIn('没有可逐项对照的检查清单', c['scope_note'])
+        self.assertIn(c['scope_note'], explanation(c))
+
+    def test_normal_finish_is_not_listed_as_a_stop(self):
+        r = check_report(['no_concern'])
+        r['completion']['stop_reason'] = 'findings_complete'
+        self.assertEqual(derive(r)['stop_reasons'], [])
+
+    def test_legacy_agent_trace_column_is_used_without_rewriting_the_unified_trace(self):
+        row = dict(trace_json='{"result_submission":{"seal":"synthetic"}}',
+            agent_trace_json=json.dumps(dict(steps=[dict(tool='tool_loop_finalize', reason='tool_call_repeated')])))
+        before = deepcopy(row)
+        c = derive(check_report(['no_concern']), trace=saved_trace(row))
+        self.assertEqual(c['state'], 'incomplete')
+        self.assertIn('工具和参数连续重复', explanation(c))
+        self.assertEqual(row, before)
+
+    def test_table_batch_and_author_rows_share_the_same_scope_failure(self):
+        from app.services.skill_result_view_service import _row
+        report = check_report(['no_concern'])
+        result = dict(check_items_report=report, verdict='合理')
+        item = dict(item_index=0, item_key='k', status='success', execution_status='success',
+            profile='user_table_review/v1', child_id=None, legacy_verdict='合理',
+            result_json=json.dumps(dict(result=result)), frozen_input_json=json.dumps(dict(gaps=[dict(reason='group_key_missing')])))
+        row = _row(item, None, [], label='合成组')
+        projection = table_projection(dict(status='success', items=[dict(item_index=0,status='success',result=result,
+            gaps=[dict(reason='group_key_missing')])]))
+        self.assertEqual(row['result_completion'], projection['items'][0]['result_completion'])
+        self.assertEqual(row['display'], '未完成')
+
+    def test_missing_historical_check_report_is_unknown_but_file_generation_is_unchanged(self):
+        c = for_saved_run(dict(status='success', options_json=json.dumps(dict(_table_object_binding=dict(item_key='k')))))
+        self.assertEqual(c['state'], 'coverage_unknown')
+        c = for_saved_run(dict(status='success', skill_version_snapshot_json=json.dumps(dict(
+            output_schema_json=dict(result_contract=dict(kind='patient_record_report'))))))
+        self.assertEqual(c['state'], 'coverage_unknown')
+        self.assertIsNone(for_saved_run(dict(status='success', output_object=dict(files=['synthetic']))))
+
+    def test_manual_kept_issue_gets_its_own_excel_area_with_sources(self):
+        from tests.unit.test_batch_check_export import report, item
+        from app.services.batch_check_service import project_item
+        from app.services.batch_check_export_service import workbook_bytes
+        row = project_item(item(), dict(run_id='c', status='success'), report())
+        row['issues'][0].update(evidence_floor_verdict='需人工', evidence_floor_reasons=['部分出处不足'],
+            original_sources=[dict(excerpt='合成已核实出处')])
+        book = load_workbook(BytesIO(workbook_bytes(dict(items=[row], counts={}, status='success', unfinished=False))))
+        self.assertIn('合成已核实出处', str(list(book['待人工问题'].values)))
+        self.assertIn('部分出处不足', str(list(book['待人工问题'].values)))
+
+    def test_batch_numbers_close_and_unknown_is_its_own_bucket(self):
+        values = [derive(check_report(['no_concern'])), derive(check_report(['manual_required'])),
+            derive(check_report(['not_checked'])), derive(), derive(status='running')]
+        c = batch_counts(values)
+        self.assertEqual((c['completed'],c['manual'],c['incomplete'],c['processing'],c['coverage_unknown']), (2,1,1,1,1))
+        self.assertEqual(c['total'], c['completed']+c['coverage_unknown']+c['incomplete']+c['processing'])
+        self.assertEqual(c['label'], '共 5 份 = 已完成 2（其中需人工 1） + 覆盖待核对 1 + 未完成 1 + 处理中 1')
+
+    def test_checker_manual_is_not_technical_missing(self):
+        r = dict(schema_version='check_runner/v1', units=[dict(status='decided')], checks=[],
+            cells=[dict(code='manual_required', explanation='出处不足')], completion=dict(total=1, technical_incomplete=False))
+        self.assertEqual(derive(r)['label'], '已完成，需人工 1 项')
+        r['cells'][0]['gap'] = 'not_submitted'
+        self.assertEqual(derive(r)['state'], 'incomplete')
+        r['cells'] = []; r['completion']['total'] = 0; r['units'][0]['status'] = 'pending'
+        self.assertEqual(derive(r)['state'], 'incomplete')
+
+    def test_document_manual_rows_vs_unread_sections(self):
+        r = dict(sections=[dict(section_index=1,status='complete',gaps=[])], rows=[dict(status='需人工', review_reasons=['出处不足'])])
+        self.assertEqual(derive(r)['label'], '已完成，需人工 1 项')
+        r['sections'].append(dict(section_index=2,status='partial',gaps=['unread_source']))
+        self.assertEqual(derive(r)['state'], 'incomplete')
+        self.assertIn('补资料', explanation(derive(r)))
+
+    def test_page_contract_and_excel_use_same_label_and_keep_issue(self):
+        report = check_report(['issue', 'not_checked'])
+        before = deepcopy(report)
+        c = derive(report)
+        book = load_workbook(BytesIO(check_items_workbook_bytes(report)))
+        self.assertEqual(book['检查状态']['B2'].value, c['label'])
+        self.assertIn(explanation(c), str(list(book['完成度'].values)))
+        self.assertIn('合成结论', str(list(book['逐项明细'].values)))
+        self.assertEqual(report, before)
+
+    def test_shared_frontend_fixture_is_the_backend_contract(self):
+        fixtures = json.loads((Path(__file__).parents[1]/'fixtures/check_result_completion.json').read_text())
+        for case in fixtures:
+            with self.subTest(case=case['name']):
+                self.assertEqual(derive(case['report'], status=case['status']), case['completion'])
+
+
+if __name__ == '__main__':
+    unittest.main()

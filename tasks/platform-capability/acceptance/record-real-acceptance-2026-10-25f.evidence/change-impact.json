@@ -1,0 +1,39 @@
+{
+  "previous_revision": "6f3b8b8aba28323df009969dd213e4b42dcfd85c",
+  "user_base": "c72ad5668",
+  "current_revision": "1a473bae3332c30c44df0605b1e5d2d9eb5f07f5",
+  "changed_dependencies": [
+    "patient_record_result_contract.py",
+    "user_table_review.py"
+  ],
+  "backend_changes": [
+    "backend/app/api/v1/patient_records.py",
+    "backend/app/services/batch_check_export_service.py",
+    "backend/app/services/batch_check_service.py",
+    "backend/app/services/batch_export_presentation.py",
+    "backend/app/services/check_result_completion.py",
+    "backend/app/services/material_blocks/skill_input.py",
+    "backend/app/services/patient_record_result_contract.py",
+    "backend/app/services/runtime_capability_acceptance.json",
+    "backend/app/services/runtime_limits.py",
+    "backend/app/services/skill_result_view_service.py",
+    "backend/app/services/skill_run_router_service.py",
+    "backend/app/services/table_review_export_service.py",
+    "backend/app/services/table_review_service.py",
+    "backend/app/services/tool_loop_budget.py",
+    "backend/app/services/user_table_review.py",
+    "backend/app/services/user_table_review_export_service.py",
+    "backend/tests/fixtures/check_result_completion.json",
+    "backend/tests/unit/test_batch_check_export.py",
+    "backend/tests/unit/test_batch_check_summary_pg.py",
+    "backend/tests/unit/test_check_result_completion.py",
+    "backend/tests/unit/test_check_runner_summary_export.py",
+    "backend/tests/unit/test_record_facts_first_stage4.py",
+    "backend/tests/unit/test_record_finding_rejection_diagnostics.py",
+    "backend/tests/unit/test_record_findings_self_stop.py",
+    "backend/tests/unit/test_record_repeat_stop_completion.py",
+    "backend/tests/unit/test_runtime_limits_derived.py",
+    "backend/tests/unit/test_s3_record_index_partial.py",
+    "backend/tests/unit/test_skill_result_view_pg.py"
+  ]
+}

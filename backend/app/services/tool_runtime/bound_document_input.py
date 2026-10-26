@@ -3,11 +3,12 @@
 Only navigation and old report projection are record-specific. No DeliverySet,
 material-plan execution or record model-attempt envelope is installed here.
 """
+import re
 from copy import deepcopy
 from types import SimpleNamespace
 
 from fastapi import HTTPException
-from app.services.material_blocks.skill_input import RecordSkillInput, config, default_plan
+from app.services.material_blocks.skill_input import RecordSkillInput, config, default_plan, CATALOGUE_INPUT_RATIO, medication_summary
 from app.services.material_blocks.transaction import material_connection_scope
 from app.services.material_blocks.assembly import MATERIAL_FETCH, MATERIAL_CACHE
 from app.services.material_blocks.run_budget import estimate_tokens
@@ -15,7 +16,65 @@ from app.services.tool_runtime.document_delivery import DocumentDelivery, encode
 from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
 
 
+DIRECTORY_INSTRUCTION = ('本次病历较大，首条只交付{directory}计数（material_summary）；用药清单未随本消息交付。'
+    'patient_record_medication_list 按 cursor 分页读取用药清单（page_size 不超过100，has_more=true 时用 next_cursor 继续）；'
+    '目录其他页与章节用 read_skill_kb_section（source_kind=record, operation=directory, level, cursor）翻页；'
+    '原文用通用读节/续读工具按需读取。导航不能引用，原文只有实际交付后可引用；没取到清单或原文的对象写未检查，不得推测。')
+
+
+def correctable_record_error(adapter, name, args, exc):
+    """A record tool's argument error the model can fix, as its tool result; None when fatal.
+
+    The single record tool boundary for every record input adapter. Authority
+    is rechecked first, so a scope or identity failure still ends the run.
+    """
+    from app.services.check_items_contract import ItemIdentityError
+    from app.services.patient_record_run_context import revalidate
+    from app.services.tool_runtime.registry import ToolDispatchResult
+    record_tool = name.startswith('patient_record_') or (
+        name in ('read_skill_kb_section', 'search_skill_kb') and args.get('source_kind') == 'record')
+    correctable = (isinstance(exc, (ValueError, TypeError)) and not isinstance(exc, ItemIdentityError)
+        or isinstance(exc, HTTPException) and (exc.status_code == 422
+            or exc.detail == 'PATIENT_RECORD_SOURCE_INVALID'))
+    if not record_tool or not correctable:
+        return None
+    revalidate(adapter.conn, adapter.context)
+    reason = _argument_error_reason(exc)
+    # Without the actual reason the model retries the same call until the
+    # repeat guard stops the run.
+    key = reason.upper()
+    if args.get('continuation') and 'CURSOR' in key:
+        key += ' CONTINUATION'  # continuation tokens are resolved as stored cursors
+    hint = next((text for name, text in ARGUMENT_HINTS if name in key), GENERIC_ARGUMENT_HINT)
+    return ToolDispatchResult(dict(ok=False, error='record_tool_arguments_invalid',
+        error_code='record_tool_arguments_invalid', reason=reason, retryable=True, citation_eligible=False,
+        notice='请修正参数后重试：' + hint))
+
+
+ARGUMENT_HINTS = (
+    ('CONTINUATION', 'continuation 只能使用本运行最近返回的有效值，未知或失效时去掉 continuation 并按页码重新读取。'),
+    ('CURSOR', 'cursor 只能填同一工具上一次返回的 next_cursor，且其余参数（keywords、include_other_text、category、page_size 等）'
+        '必须与上一次完全相同；要换关键词或每页条数，就去掉 cursor 从第一页重新查。'),
+    ('KEYWORDS', 'keywords 须为非空词语列表，每个词不超过 100 字。'),
+)
+GENERIC_ARGUMENT_HINT = ('先查目录确认物理页码和单元ID；非表格单元使用 representation=full_text；'
+    'continuation 只能使用本运行最近返回的有效值，未知或失效时去掉 continuation 并按页码重新读取；'
+    '分页范围和数值须符合工具参数约束。')
+
+
+def _argument_error_reason(exc):
+    """The error code or failing parameter names; never argument values or record text."""
+    from pydantic import ValidationError
+    if isinstance(exc, ValidationError):
+        return ';'.join(f"{'.'.join(str(p) for p in e['loc'])}:{e['type']}" for e in exc.errors())[:300]
+    detail = str(exc.detail if isinstance(exc, HTTPException) else exc.args[0] if exc.args else '')
+    return detail if re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', detail) else type(exc).__name__
+
+
 class BoundDocumentInput(RecordSkillInput):
+    # Bound reads keep every frozen object location as the delivery contract.
+    DELIVERY_LOCATIONS = None
+
     def __init__(self, *, conn, run_id, context, version, tool_set, registry, loop_budget,
                  prompt, user_input, cancelled=lambda:False):
         self.conn, self.run_id, self.context = conn, run_id, deepcopy(context)
@@ -30,6 +89,8 @@ class BoundDocumentInput(RecordSkillInput):
         self.delivery = DocumentDelivery(self.registry, loop_budget, self.steps)
         self.preparation = SimpleNamespace(enumerated_objects={}, navigation_pages={}, enumeration_complete={})
         self.materials, self.prefetch_messages = [], []
+        self.input_mode, self.withheld_materials = 'fast', []
+        medication_pages, directory_pages = [], []
         self.enumeration_pages = {}
         self.last_output_hash = None
         from app.services.material_blocks.contracts import validate_plan
@@ -78,6 +139,7 @@ class BoundDocumentInput(RecordSkillInput):
                         source_locations_pending=max(0,len(obj.get('sources', []))-8))
                 self.returned('patient_record_medication_list', payload, dict(cursor=cursor,page_size=50))
                 self.prefetch_messages.append(dict(role='user',content=encoded(payload)))
+                medication_pages.append(payload)
                 for row in ([self.object_scope['object']] if self.object_scope is not None else payload.get('items', [])):
                     if not row.get('entry_id'):
                         raise ValueError('record_medication_navigation_fragment_unavailable')
@@ -111,6 +173,7 @@ class BoundDocumentInput(RecordSkillInput):
                 payload = self.dispatch('read_skill_kb_section', args).payload
                 self.returned('read_skill_kb_section',payload,args)
                 self.prefetch_messages.append(dict(role='user',content=encoded(payload)))
+                directory_pages.append((level, cursor, payload))
                 if payload.get('next_cursor') is None:
                     break
                 cursor = payload['next_cursor']
@@ -123,18 +186,26 @@ class BoundDocumentInput(RecordSkillInput):
         self.index_snapshot = deepcopy(self.index_objects())
         from app.services.material_blocks.record_index import catalogue
         self.record_index = catalogue(self.index_snapshot)
-        # Full navigation must fit before any raw prefetch is attempted. Never
-        # silently shrink the frozen denominator to fit a request.
+        # Navigation above half the per-call cap starts from directory page 1
+        # and counts; the frozen denominator never shrinks to fit a request.
         base = [dict(role='system',content=prompt),dict(role='user',content=user_input)]
         def tokens():
             return estimate_tokens(loop_budget.payload(base+self.messages(),tool_set.schemas,{}))
-        if not self.per_object and tokens() > loop_budget.max_input:
-            raise ValueError('record_navigation_exceeds_platform_input_budget')
+        threshold = int(loop_budget.max_input * CATALOGUE_INPUT_RATIO)
+        estimates = {}
+        if not self.per_object:
+            estimates['fast'] = tokens()
+            if estimates['fast'] > threshold:
+                self._directory_input(medication_pages, directory_pages, keep_directory=True)
+                estimates['catalogue'] = tokens()
+                if estimates['catalogue'] > threshold:
+                    self._directory_input(medication_pages, directory_pages, keep_directory=False)
+                    estimates['summary'] = tokens()
         locations = dict.fromkeys((s['page_no'],s['unit_id']) for row in self.delivery.expected.values()
             for s in row.get('sources', []) if s.get('unit_id') and (s.get('page_no') or s.get('locator',{}).get('kind')=='snapshot_detail'))
         if self.object_scope is not None:
             self._prefetch_scoped_originals(tokens)
-        for page,unit in ([] if self.per_object else locations):
+        for page,unit in ([] if self.per_object or self.input_mode != 'fast' else locations):
             if tokens() > loop_budget.max_input * .5:
                 break
             args = dict(source_kind='record',page_no=page,unit_id=unit,max_chars=2000)
@@ -158,10 +229,24 @@ class BoundDocumentInput(RecordSkillInput):
                     raise ValueError('record_supplement_exceeds_platform_input_budget')
         self.steps.append(dict(step='bound_document_prefetch', execution_owner='python_skill_tool_loop',
             expected_entry_ids=list(self.delivery.expected),expected_complete=self.delivery.expected_complete,
-            prepared_messages=len(self.prefetch_messages),input_tokens_estimated=tokens()))
+            prepared_messages=len(self.prefetch_messages),input_tokens_estimated=tokens(),
+            input_mode=self.input_mode,threshold_tokens=threshold,estimated_tokens=estimates))
         self.steps.append(dict(step='record_loop_budget', max_input=loop_budget.max_input,
             max_attempts=loop_budget.max_attempts,max_total_input=loop_budget.max_total_input,
             owner='tool_loop_budget',record_attempt_envelope=False))
+
+    def _directory_input(self, medication_pages, directory_pages, *, keep_directory):
+        """Directory page 1 and counts only. Unsent pages stay host-frozen and
+        never count as delivered navigation; the model pages on demand."""
+        first = medication_pages[0] if medication_pages else {}
+        summary = dict(citation_eligible=False,
+            medications=medication_summary(first, self.delivery, getattr(self, 'medication_projection_status', None)),
+            directory=[dict(level=level or 'root', total=payload.get('total'), has_more=payload.get('next_cursor') is not None)
+                       for level, cursor, payload in directory_pages if cursor == 0])
+        kept = [dict(role='user',content=encoded(directory_pages[0][2]))] if keep_directory and directory_pages else []
+        self.prefetch_messages = kept + [dict(role='user',content=encoded(dict(material_summary=summary,
+            instruction=DIRECTORY_INSTRUCTION.format(directory='目录第1页与' if kept else ''))))]
+        self.input_mode = 'catalogue' if keep_directory else 'summary'
 
     def _prefetch_scoped_originals(self, tokens):
         """Read lossless physical units through their owner; never synthesize originals.
@@ -249,11 +334,12 @@ class BoundDocumentInput(RecordSkillInput):
         if self.conn is not None and len(attempts) > 1:
             from app.core.database import fetch_all
             prior_ids = [a['child_run_id'] for a in attempts[:-1]]
-            prior = fetch_all(self.conn, 'SELECT prompt_tokens FROM llm_call_audit WHERE run_id=ANY(%s)', (prior_ids,))
+            prior = fetch_all(self.conn, 'SELECT prompt_tokens,cached_prompt_tokens FROM llm_call_audit WHERE run_id=ANY(%s)', (prior_ids,))
             self.loop_budget.attempts = len(prior)
-            # Unknown provider usage consumes the maximum, never a fresh allowance.
-            self.loop_budget.total_input = sum(r['prompt_tokens'] if r['prompt_tokens'] is not None
-                                              else self.loop_budget.max_input for r in prior)
+            # Actual compute (cache hits excluded), as for the live loop. Unknown
+            # provider usage consumes the maximum, never a fresh allowance.
+            self.loop_budget.total_input = sum(max(0, r['prompt_tokens'] - (r.get('cached_prompt_tokens') or 0))
+                                              if r['prompt_tokens'] is not None else self.loop_budget.max_input for r in prior)
         self.steps.append(dict(step='record_object_scope',object_id=obj['entry_id'],
             parent_run_id=self.object_scope['snapshot']['run_id'],
             parent_snapshot_hash=self.object_scope['snapshot']['snapshot_hash']))
@@ -356,27 +442,13 @@ class BoundDocumentInput(RecordSkillInput):
             raise
 
     def _dispatch_correctable(self, name, args):
-        # The single record tool boundary covers both the slim and generic
-        # reader. Recheck authority before returning any correctable error.
         try:
             return self._dispatch(name, args)
         except Exception as exc:
-            from app.services.check_items_contract import ItemIdentityError
-            from app.services.patient_record_run_context import revalidate
-            from app.services.tool_runtime.registry import ToolDispatchResult
-            record_tool = name.startswith('patient_record_') or (
-                name in ('read_skill_kb_section', 'search_skill_kb') and args.get('source_kind') == 'record')
-            correctable = (isinstance(exc, (ValueError, TypeError)) and not isinstance(exc, ItemIdentityError)
-                or isinstance(exc, HTTPException) and (exc.status_code == 422
-                    or exc.detail == 'PATIENT_RECORD_SOURCE_INVALID'))
-            if not record_tool or not correctable:
+            fixable = correctable_record_error(self, name, args, exc)
+            if fixable is None:
                 raise
-            revalidate(self.conn, self.context)
-            return ToolDispatchResult(dict(ok=False, error='record_tool_arguments_invalid',
-                error_code='record_tool_arguments_invalid', retryable=True, citation_eligible=False,
-                notice='请修正参数后重试：先查目录确认物理页码和单元ID；非表格单元使用 representation=full_text；'
-                    'continuation 只能使用本运行最近返回的有效值，未知或失效时去掉 continuation 并按页码重新读取；'
-                    '分页范围和数值须符合工具参数约束。'))
+            return fixable
 
     def _dispatch(self, name, args):
         if self.cancelled():

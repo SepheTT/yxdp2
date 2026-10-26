@@ -52,8 +52,42 @@ def reader_fixture(docs, row):
 
 
 class Selection(unittest.TestCase):
+    def test_request_completeness_ignores_only_provably_unrelated_pending_products(self):
+        request = dict(name='某药口服溶液', approval_number='A')
+        for product, complete in [
+                (dict(generic_name='另一药片', approval_number='B'), True),
+                (dict(generic_name='某药片', approval_number='B'), False),
+                (dict(generic_name='另一药片', approval_number='A'), False),
+                (dict(approval_number='B'), False), ({}, False),
+                (dict(generic_name='  '), False)]:
+            with self.subTest(product=product):
+                self.assertEqual(cards.identities_complete([dict(product=product)], request), complete)
+
+    def test_unrelated_unconfirmed_documents_do_not_mask_absence(self):
+        docs = [document(name='另一药片',reason='label_unconfirmed')[0]]
+        choice = cards.catalog_choice(dict(name='某药片'), docs, {}, None, True)
+        self.assertEqual(choice['reason_codes'], ['no_drug_label'])
+        related_pending = [document(name='某药片',reason='label_unconfirmed')[0]]
+        self.assertEqual(cards.catalog_choice(dict(name='某药片'), related_pending, {}, None, False)['reason_codes'],
+                         ['label_unconfirmed'])
+        superseded = [document(name='另一药片',reason='label_superseded')[0]]
+        self.assertEqual(cards.catalog_choice(dict(name='某药片'), superseded, {}, None, True)['reason_codes'],
+                         ['label_catalog_unavailable'])
+
     def choice(self,row,docs,**kwargs):
         return cards.select(row,[d[0] for d in docs],**kwargs)
+
+    def test_shared_strength_rules_select_without_changing_printed_identity(self):
+        from tests.unit.test_label_specification import EQUIVALENT, DIFFERENT
+        for expected, cases in ((True, EQUIVALENT), (False, DIFFERENT)):
+            for request, stored in cases:
+                with self.subTest(request=request, stored=stored):
+                    specs = stored if isinstance(stored, list) else [stored]
+                    doc = document(specs=specs)
+                    before = deepcopy(doc)
+                    result = self.choice(dict(name='某药口服溶液', specifications=request), [doc])
+                    self.assertEqual(result['selected'] is not None, expected)
+                    self.assertEqual(doc, before)
 
     def test_procurement_modifier_keeps_salt_combination_and_exact_form(self):
         a=document(name='注射用头孢噻肟钠'); b=document('b',name='头孢噻肟片')
@@ -100,6 +134,39 @@ class Selection(unittest.TestCase):
         row = dict(name='某药(钠盐)口服溶液')
         self.assertEqual(cards.product_input(row)['generic_name'], '某药(钠盐)')
         self.assertIsNone(self.choice(row, [document()])['selected'])
+
+    def test_product_qualifiers_survive_and_select_only_the_named_variant(self):
+        from app.services.patient_record_medication_vocabulary import strip_name_notes
+        for stem, qualifier in [('注射用紫杉醇', '白蛋白结合型'), ('注射用某药', '冻干型'),
+                ('某药注射液', '脂质体'), ('某药片', 'II'), ('某药片', 'Ⅲ'),
+                ('复方氨基酸注射液', '9AA'), ('复方氨基酸注射液', '18AA-V-SF')]:
+            with self.subTest(qualifier=qualifier):
+                name = stem + '（' + qualifier + '）'
+                qualified = document('q', name=name)
+                other = document('other', name=stem + '(I)')
+                plain = document('plain', name=stem)
+                self.assertEqual(strip_name_notes(name + '（国采）'), (stem + '(' + qualifier + ')', ['（国采）']))
+                result = self.choice(dict(name=name + '（国采）'), [plain, other, qualified])
+                self.assertEqual(result['selected']['doc_id'], 'q')
+                self.assertEqual(self.choice(dict(name=stem), [qualified, other])['reason_codes'], ['needs_product_confirmation'])
+                self.assertEqual(self.choice(dict(name=stem), [plain, qualified])['reason_codes'], ['needs_product_confirmation'])
+                self.assertIsNone(self.choice(dict(name=stem + '(IV)'), [qualified])['selected'])
+                self.assertEqual(qualified[0]['card']['product']['generic_name'], name)
+
+    def test_missing_qualifier_cannot_be_filled_by_hospital_preference(self):
+        a = document(name='某药片(I)'); b = document('b', name='某药片(II)')
+        pref = dict(products={'p': dict(hospital_id='here', doc_id='b', card_revision=2,
+            card_hash=b[0]['card_hash'], source_snapshot=b[0]['card']['source_snapshot'])})
+        self.assertEqual(self.choice(dict(name='某药片'), [a,b], preferences=pref,
+            hospital_id='here')['reason_codes'], ['needs_product_confirmation'])
+
+    def test_actual_notes_are_still_opaque_and_not_product_qualifiers(self):
+        from app.services.patient_record_medication_vocabulary import strip_name_notes
+        for note in ('进口', '国产', '限二线', '某品牌', '厂家', '冲洗用'):
+            with self.subTest(note=note):
+                self.assertEqual(strip_name_notes('某药片（' + note + '）'), ('某药片', ['（' + note + '）']))
+                self.assertEqual(self.choice(dict(name='某药片（' + note + '）'), [document(name='某药片')])['reason_codes'],
+                    ['needs_product_confirmation'])
 
     def test_confirmed_default_excluded_card_is_not_eligible(self):
         d, row, _ = document()

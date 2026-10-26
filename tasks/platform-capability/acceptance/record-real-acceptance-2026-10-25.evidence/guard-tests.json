@@ -1,0 +1,22 @@
+{
+  "source": "backend/tests/unit/test_record_findings_self_stop.py",
+  "source_sha256": "967412489c69da1ed5e2c6bffc6c9d6ed6eca05ee323eaed99538abc886c8389",
+  "method": "现有合成单测，跳过会启动 Redis/PG 的统一 bootstrap；拒绝全部网络；合成临时文件仅在本工作区；未修改后端或测试源文件",
+  "tests": [
+    "test_seventh_original_read_is_blocked_before_dispatch_and_delivery",
+    "test_successful_finding_resets_read_and_block_counts",
+    "test_third_block_finalizes_with_findings_required_and_preserves_unread_coverage",
+    "test_findings_required_completion_follows_real_coverage_like_repeat_stop",
+    "test_findings_disabled_does_not_gate_original_reads",
+    "test_search_and_reference_reads_are_not_gated_or_reset_blocks",
+    "test_same_round_reads_gate_sequentially_and_successful_finding_reopens"
+  ],
+  "tests_run": 7,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "passed": true,
+  "real_model_calls": 0,
+  "real_database_calls": 0,
+  "failed_tests": []
+}

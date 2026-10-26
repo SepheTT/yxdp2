@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 from typing import Any
+
+from app.services.agent_runtime_contracts import canonical_sha256
 
 SCHEMA = "document-evidence-recognition/v1"
 BLOCK_SCHEMA = "document-evidence-recognition/v2"
@@ -21,8 +22,8 @@ Reader-facing expression: give the supported answer directly, with a short plain
 
 
 def object_hash(value: Any) -> str:
-    return "sha256:" + hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
-        separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    # RFC 8785, the form the Agent Runtime uses (30.0 and 30 hash alike).
+    return "sha256:" + canonical_sha256(value)
 
 
 def text_hash(value: str) -> str:
@@ -107,6 +108,18 @@ def table_snapshot(candidate: dict, table: dict, row: dict, cells: dict) -> dict
 
 
 def validate_snapshot(snapshot: Any, unit: dict, document: dict) -> None:
+    if isinstance(snapshot, dict) and snapshot.get("schema_version") == FIGURE_TEXT_SCHEMA:
+        # A published excerpt carries content_hash where a read unit carries evidence_text_hash.
+        try:
+            expected = figure_text_snapshot({"chunk_id": unit.get("chunk_id"),
+                "evidence_text_hash": unit.get("content_hash")}, unit.get("structural_ref"))
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ValueError("evidence_recognition_invalid") from exc
+        if (unit.get("source_type") != "figure_text" or snapshot != expected
+                or any(not expected["scope"][k] or expected["scope"][k] != document.get(k)
+                       for k in ("document_id", "parse_run_id", "projection_id"))):
+            raise ValueError("evidence_recognition_invalid")
+        return
     if isinstance(snapshot, dict) and snapshot.get("schema_version") == BLOCK_SCHEMA:
         scope = snapshot.get("scope")
         if (unit.get("source_type") == "table_row"
@@ -167,6 +180,9 @@ def recognition_note(statuses: dict, excerpts: list[dict] | None = None) -> str:
     refs = [u["source_ref"] for u in excerpts if u["source_ref"] in statuses] if excerpts is not None else sorted(statuses)
     for index, ref in enumerate(refs, 1):
         status = statuses[ref]
+        if status["schema_version"] == FIGURE_TEXT_SCHEMA:
+            lines.append(f"引用 {index}：{FIGURE_TEXT_NOTICE}")
+            continue
         if status["schema_version"] == BLOCK_SCHEMA:
             if status["issue_codes"]:
                 lines.append(f"引用 {index}：PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。")
@@ -185,7 +201,9 @@ def recognition_note(statuses: dict, excerpts: list[dict] | None = None) -> str:
 def extend_publication(publication: dict, statuses: dict) -> dict:
     if not statuses:
         return publication
-    versions = BLOCK_VERSIONS if any(s.get("schema_version") == BLOCK_SCHEMA for s in statuses.values()) else VERSIONS
+    # Block and figure-text statuses both describe non-table units.
+    versions = BLOCK_VERSIONS if any(s.get("schema_version") in {BLOCK_SCHEMA, FIGURE_TEXT_SCHEMA}
+                                     for s in statuses.values()) else VERSIONS
     version = next((v for v, (old, _, _) in versions.items() if old == publication["schema_version"]), None)
     if version is None:
         raise ValueError("evidence_recognition_version_invalid")

@@ -176,6 +176,8 @@ class Preparation:
         self.available_tools = available_tools
         self.cancelled = cancelled
         self.original_cache = {}
+        # Set by the skill loop, whose request carries only SENT_SOURCE_FIELDS.
+        self.sent_originals = False
         self.projection_cache = {}
         self.projection_gaps = {}
         self.medication_rows = None
@@ -245,20 +247,38 @@ class Preparation:
     def original(self, location, max_packages=2):
         key = encoded(location)
         if key in self.original_cache: return self.original_cache[key]
+        from app.services.patient_record_slim_tools import full_source
         items = []; continuation = None
         for _ in range(max_packages):
             args = {'continuation': continuation} if continuation else location
             payload = self.call('patient_record_read_original', args)
             for row in payload.get('items', []):
-                source = row.get('source', {})
+                source = full_source(payload, row.get('source', {}))
                 if source.get('citation_eligible') is not True: raise ValueError('MATERIAL_ORIGINAL_NOT_CITABLE')
-                items.append(dict(text=row['text'], source=source, quality=row.get('quality'),
-                    usage_restrictions=row.get('usage_restrictions', []), structure_defect=row.get('structure_defect')))
+                original = dict(text=row['text'], source=source, quality=row.get('quality', payload.get('quality')),
+                    usage_restrictions=row.get('usage_restrictions', []), structure_defect=row.get('structure_defect'))
+                # Charge the block budget for what the model is sent: the skill
+                # loop drops receipt host state (~350 chars each) before sending,
+                # so measuring it here crowded out whole objects.
+                items.append(sent_original(original) if self.sent_originals else original)
             continuation = payload.get('continuation') if payload.get('has_more') else None
             if not continuation: break
         result = (items, continuation)
         self.original_cache[key] = result
         return result
+
+
+# Source fields a facts-first model request carries; the rest is receipt host state.
+SENT_SOURCE_FIELDS = ('source_ref','start','end','page_no','unit_id','unit_length','version_id','parse_run_id','locator','citation_eligible')
+
+
+def sent_original(original):
+    """Project one original to its facts-first sent form, in place."""
+    original['source'] = {k:v for k,v in original['source'].items() if k in SENT_SOURCE_FIELDS}
+    for key in ('quality','usage_restrictions','structure_defect'):
+        if original.get(key) is None or original.get(key) == []:
+            original.pop(key, None)
+    return original
 
 
 def drop_satisfied_required_gaps(material):
@@ -269,6 +289,16 @@ def drop_satisfied_required_gaps(material):
     material['gaps'] = [g for g in material.get('gaps', []) if not (
         g.get('code') == 'required_fact_not_delivered' and str(g.get('field') or '') in delivered)]
     return material
+
+
+def object_location(source):
+    """Frozen object locator. Row offsets (char_start/char_end) keep the same
+    range the fast path cites, so a later on-demand window can deliver it."""
+    location = {k:source[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in source}
+    for key in ('start', 'end'):
+        if key not in location and type(source.get('char_' + key)) is int:
+            location[key] = source['char_' + key]
+    return location
 
 
 def gap(code, **fields):
@@ -411,7 +441,7 @@ def assemble(preparation, block, params, max_chars):
             if params.get('document_types'):
                 for doc,_ in p.rows('patient_record_overview', {}):
                     if doc.get('type') in params['document_types']:
-                        if doc.get('source_kind')=='mda_medcase': locations.extend({'unit_id':uid} for uid in doc['unit_ids'])
+                        if doc.get('source_kind')=='mda_medcase': locations.append({'record_document_id':doc['document_id']})
                         else: locations.extend({'page_no':page} for page in range(doc['start_page'], doc['end_page']+1))
             if not locations: result['gaps'].append(gap('page_selection_missing'))
             skill_loop = getattr(p.delivery, 'skill_defined_scope', False)
@@ -456,8 +486,7 @@ def assemble(preparation, block, params, max_chars):
                 identity = ('m_' + row['entry_id']) if kind == 'medications' else kind + '_' + re.sub(r'[^\w-]', '-', str(row.get('fact_id')))
                 p.enumerated_objects.setdefault((block.id, identity), dict(
                     block_id=block.id, object_id=identity, entry_id=row.get('entry_id'),
-                    locations=[{k:s[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in s}
-                               for s in row.get('sources', [])], record_refs=[]))
+                    locations=[object_location(s) for s in row.get('sources', [])], record_refs=[]))
                 if getattr(p.delivery, 'skill_defined_scope', False):
                     fields = row.get('fields') or row
                     p.enumerated_objects[(block.id, identity)].update(
@@ -565,8 +594,7 @@ def assemble(preparation, block, params, max_chars):
                 expected += 1
                 p.enumerated_objects[(block.id, identity)].update(dict(
                     block_id=block.id, object_id=identity, entry_id=row.get('entry_id'),
-                    locations=[{k:s[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in s}
-                               for s in row.get('sources', [])],
+                    locations=[object_location(s) for s in row.get('sources', [])],
                     record_refs=[]))
                 # Continue enumerating meds after the visible block fills, but
                 # never read discarded entries merely to mint receipts.

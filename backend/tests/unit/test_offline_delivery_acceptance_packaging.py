@@ -244,6 +244,11 @@ class OfflineDeliveryAcceptancePackagingTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("placeholder\n", encoding="utf-8")
 
+        # The validator loads the same trusted helper shipped by the packager.
+        (root / "scripts/lib/deployment_profile.py").write_text(
+            (REPO_ROOT / "scripts/lib/deployment_profile.py").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+
         manifest = {
             "schema_version": "hospital-offline-delivery/v1",
             "application": {
@@ -257,9 +262,9 @@ class OfflineDeliveryAcceptancePackagingTests(unittest.TestCase):
             },
             "deployment_profile": {
                 "profile_id": "test",
-                "external_skills": [{"external_skill_id": "chart_qc_0519.v1", "required": True}],
+                "skills": [], "external_skills": [],
             },
-            "expected_external_skill_ids": ["chart_qc_0519.v1"],
+            "expected_external_skill_ids": [],
             "scripts_included": [
                 "check-env.sh",
                 "install.sh",

@@ -47,8 +47,6 @@ RELATED_COUNT_QUERIES: list[tuple[str, str]] = [
     ("skill_market_listings",           "SELECT COUNT(*) AS n FROM skill_market_listings WHERE skill_id = %s"),
     ("skill_kb_bindings",               "SELECT COUNT(*) AS n FROM skill_kb_bindings WHERE skill_id = %s"),
     ("skill_data_tables",               "SELECT COUNT(*) AS n FROM skill_data_tables WHERE skill_id = %s"),
-    ("skill_eval_iterations",           "SELECT COUNT(*) AS n FROM skill_eval_iterations WHERE skill_id = %s"),
-    ("skill_eval_cases",                "SELECT COUNT(*) AS n FROM skill_eval_cases WHERE skill_id = %s"),
     ("general_runs",                    "SELECT COUNT(*) AS n FROM general_runs WHERE skill_id = %s"),
     ("external_skill_exposures",        "SELECT COUNT(*) AS n FROM external_skill_exposures WHERE skill_id = %s"),
     ("skill_version_external_interfaces","SELECT COUNT(*) AS n FROM skill_version_external_interfaces WHERE skill_id = %s"),
@@ -109,18 +107,6 @@ def cleanup_extra_restrict_refs(conn: Any, skill_id: str) -> None:
     execute(conn, "DELETE FROM skill_version_external_interfaces WHERE skill_id = %s", (skill_id,))
     execute(conn, "DELETE FROM skill_publish_approval_tokens WHERE skill_id = %s", (skill_id,))
     execute(conn, "DELETE FROM publish_attempt_audit WHERE skill_id = %s", (skill_id,))
-    execute(
-        conn,
-        """DELETE FROM chart_qc_consistency_gate_runs
-           WHERE skill_version_id IN (SELECT skill_version_id FROM skill_versions WHERE skill_id = %s)""",
-        (skill_id,),
-    )
-    execute(
-        conn,
-        """DELETE FROM method_dryrun_runs
-           WHERE skill_version_id IN (SELECT skill_version_id FROM skill_versions WHERE skill_id = %s)""",
-        (skill_id,),
-    )
     # qc_run.skill_id is nullable — NULL it instead of deleting historical runs
     execute(conn, "UPDATE qc_run SET skill_id = NULL WHERE skill_id = %s", (skill_id,))
     # skill_packages.materialized_skill_id is nullable — NULL it

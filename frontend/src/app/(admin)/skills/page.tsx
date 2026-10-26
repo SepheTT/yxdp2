@@ -371,14 +371,6 @@ export default function SkillsPage(): JSX.Element {
                         ) : null}
                       </div>
                       <div className="flex flex-wrap gap-3 text-badge">
-                        {lastUrlImportResult.package_id ? (
-                          <Link
-                            href={`/skill-packages/${lastUrlImportResult.package_id}`}
-                            className="text-info-fg hover:underline"
-                          >
-                            查看 Package
-                          </Link>
-                        ) : null}
                         {lastUrlImportResult.listing_id ? (
                           <Link href="/admin-market" className="text-info-fg hover:underline">
                             查看 Listing 管理
@@ -410,9 +402,7 @@ export default function SkillsPage(): JSX.Element {
                   <Button variant="outline" size="sm" onClick={() => setRepoDrawerOpen(true)}>
                     浏览仓库
                   </Button>
-                  <Button variant="ghost" size="sm" asChild>
-                    <Link href="/skill-packages">查看能力包</Link>
-                  </Button>
+
                 </div>
               </div>
 
@@ -476,17 +466,6 @@ export default function SkillsPage(): JSX.Element {
                         <Badge variant="secondary">{lastLocalImportResult.pack_format}</Badge>
                         <Badge variant="outline">{lastLocalImportResult.compatibility_status}</Badge>
                         <Badge variant="outline">{lastLocalImportResult.ingest_mode}</Badge>
-                      </div>
-                      <div className="flex flex-wrap gap-3 text-badge">
-                        <Link
-                          href={`/skill-packages/${lastLocalImportResult.package_id}`}
-                          className="text-info-fg hover:underline"
-                        >
-                          打开能力包详情
-                        </Link>
-                        <Link href="/skill-packages" className="text-info-fg hover:underline">
-                          查看能力包列表
-                        </Link>
                       </div>
                     </AlertDescription>
                   </Alert>

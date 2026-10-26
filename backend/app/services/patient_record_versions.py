@@ -90,12 +90,20 @@ def processing_view(conn, row):
         if row.get('source_kind')!='mda_medcase': raise
         from fastapi import HTTPException
         raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT')
+    from app.services.patient_record_facts_storage import current_for_run, run_ready
+    try:
+        has_published = bool(current_for_run(conn, row, run))
+        ready = has_published or bool(run_ready(conn, row, run))
+    except (ValueError, OSError, KeyError):
+        # An unreadable snapshot means "not ready to run", never an unreadable progress page.
+        has_published = ready = False
+    classification = {**progress['facts'], 'has_published': has_published, 'run_ready': ready}
     if row.get('source_kind') == 'mda_medcase':
         return {'recognition': {'status':run['parse_status'], **progress},
-                'directory':progress['document_structure'],'classification':{'status':'unavailable'}}
+                'directory':progress['document_structure'],'classification':classification}
     return {'recognition': {'status': run['parse_status'], **{k: progress[k] for k in
                 ('total_pages', 'processed_pages', 'success_pages', 'failed_pages', 'pending_pages')}},
-            'directory': progress['document_structure'], 'classification': progress['facts']}
+            'directory': progress['document_structure'], 'classification': classification}
 
 
 def confirmations(conn, eid, owner):

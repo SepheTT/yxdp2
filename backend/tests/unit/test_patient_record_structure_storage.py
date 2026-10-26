@@ -63,6 +63,18 @@ class StructureStorageTests(api.PatientRecordApiTests):
             store.process_step(sid)
             self.assertEqual(self.client().get(base+'/documents').status_code,200)
 
+    def test_one_job_steps_until_complete_within_budget(self):
+        _,_,sid=self.create()
+        store.process_steps(sid,budget=0)  # an exhausted budget still runs exactly one checkpointed step
+        with self.connection() as conn:
+            row=conn.execute('SELECT status,state_json FROM patient_record_structures WHERE structure_id=%s',(sid,)).fetchone()
+        self.assertEqual(row['status'],'pending')
+        self.assertIsNotNone(json.loads(row['state_json'])['nodes'])
+        store.process_steps(sid)
+        with self.connection() as conn:
+            row=conn.execute('SELECT status,error_code FROM patient_record_structures WHERE structure_id=%s',(sid,)).fetchone()
+        self.assertEqual(row['status'],'complete',row['error_code'])
+
     def test_old_ruleset_pending_running_complete_are_replaced_on_dispatch(self):
         from app.services import patient_record_structure as structure
         for status in ('pending','running','complete'):
@@ -206,6 +218,61 @@ class StructureStorageTests(api.PatientRecordApiTests):
             path.write_text('{}')
             self.assertEqual(self.client().get(f'/api/v1/patient-records/versions/{v}/documents').status_code,409)
         finally: path.write_bytes(before)
+
+    def create_unreadable(self):
+        # Every delivery fails, including both automatic retries: recognition ends with no usable page.
+        with patch.object(parse,'parse_batch',side_effect=ValueError('injected recognition failure')):
+            with fitz.open() as doc:
+                for i in range(3): doc.new_page().insert_text((50,50),'Unreadable page '+str(i))
+                response=self.upload(payload=doc.tobytes())
+            v=response.json()['data']['version_id']
+            for _ in range(parse.MAX_RETRIES+1):
+                with self.connection() as conn:
+                    run=conn.execute('SELECT parse_run_id FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()['parse_run_id']
+                    conn.execute('UPDATE patient_record_parse_batches SET available_at=0 WHERE parse_run_id=%s',(run,))
+                    batches=conn.execute("SELECT batch_id FROM patient_record_parse_batches WHERE parse_run_id=%s AND status='pending'",(run,)).fetchall()
+                for b in batches: parse.process_batch(b['batch_id'])
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT parse_status FROM document_parse_runs WHERE parse_run_id=%s',(run,)).fetchone()['parse_status'],'failed')
+            task=conn.execute('SELECT * FROM patient_record_structures WHERE version_id=%s',(v,)).fetchone()
+        return v,run,task
+
+    def test_unreadable_recognition_settles_structure_and_retried_pages_rebuild_it(self):
+        v,run,task=self.create_unreadable()
+        self.assertEqual((task['status'],task['error_code']),('failed','STRUCTURE_NO_READABLE_PAGES'))
+        self.assertNotIn(task['structure_id'],[j['structure_id'] for j in store.pending()])
+        base=f'/api/v1/patient-records/versions/{v}'
+        data=self.client().get(base+'/progress').json()['data']
+        self.assertEqual(data['recognition_status'],'complete')
+        self.assertEqual((data['document_structure']['status'],data['document_structure']['error_code']),
+                         ('failed','STRUCTURE_NO_READABLE_PAGES'))
+        retried=self.client().post(base+'/retry',json={'page_numbers':[1,2,3]})
+        self.assertEqual(retried.json()['data']['scheduled_pages'],[1,2,3])
+        with self.connection() as conn:
+            batches=conn.execute("SELECT batch_id FROM patient_record_parse_batches WHERE parse_run_id=%s AND status='pending'",(run,)).fetchall()
+        for b in batches: parse.process_batch(b['batch_id'])
+        with self.connection() as conn:
+            current=store.current_row(conn,v,run)
+        self.assertNotEqual(current['structure_id'],task['structure_id'])
+        self.assertEqual(self.drain(current['structure_id'])['status'],'complete')
+        self.assertEqual(self.client().get(base+'/documents').json()['data']['failed_pages'],[])
+
+    def test_already_stuck_unreadable_structure_heals_through_dispatch_even_when_voided(self):
+        for void in (False,True):
+            with self.subTest(voided=void):
+                v,_,task=self.create_unreadable(); sid=task['structure_id']
+                with self.connection() as conn:
+                    # Shape left by the old schedule(): queued as work, never claimed.
+                    conn.execute("UPDATE patient_record_structures SET status='pending',error_code=NULL,attempts=0 WHERE structure_id=%s",(sid,))
+                if void:
+                    self.assertEqual(self.client().post(f'/api/v1/patient-records/versions/{v}/void',json={'revision':1}).status_code,200)
+                self.assertIn(sid,[j['structure_id'] for j in store.pending()])
+                with patch.object(store,'call_model',side_effect=AssertionError('nothing to structure')):
+                    store.process_step(sid)
+                with self.connection() as conn:
+                    row=conn.execute('SELECT * FROM patient_record_structures WHERE structure_id=%s',(sid,)).fetchone()
+                self.assertEqual((row['status'],row['error_code']),('failed','STRUCTURE_NO_READABLE_PAGES'))
+                self.assertNotIn(sid,[j['structure_id'] for j in store.pending()])
 
 
 for name in dir(api.PatientRecordApiTests):

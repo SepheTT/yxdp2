@@ -13,6 +13,7 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one
 from app.services.agent_runtime_contracts import canonical_sha256
+from app.services.document_structure_contract import FIGURE_TEXT_POLICY
 from app.services.document_source_quote_publication_service import (
     MODE,
     SCOPE_CONTEXT_TYPE,
@@ -602,6 +603,11 @@ def enrollment_contract_version() -> str:
     )
 
 
+def _with_figure_text(document_context: dict[str, Any]) -> dict[str, Any]:
+    """New contracts grant figure text per document; frozen older ones lack the key."""
+    return {**document_context, "figure_text_policy": FIGURE_TEXT_POLICY}
+
+
 class AgentControlledExcerptContractError(ValueError):
     def __init__(self, code: str, *, status_code: int = 422) -> None:
         super().__init__(code)
@@ -759,7 +765,7 @@ def enroll_controlled_publication_contract(
         get_settings().document_source_quote_semantic_external_authorized
     )
     context = {
-        **context,
+        **_with_figure_text(context),
         "medical_evidence_contract": {
             "schema_version": "medical-document-evidence-contract/v2",
             "supported_source_types": ["paragraph", "heading", "table_row"],
@@ -923,13 +929,13 @@ def enroll_controlled_publication_scope_contract(
     for file_id in normalized_files:
         try:
             documents.append(
-                resolve_library_document_chat_context(
+                _with_figure_text(resolve_library_document_chat_context(
                     conn,
                     file_id=file_id,
                     user_id=actor_user_id,
                     is_admin=is_admin,
                     bind_controlled_excerpt_experiment=False,
-                )
+                ))
             )
         except ValueError as exc:
             raise AgentControlledExcerptContractError(str(exc), status_code=409) from exc
@@ -1043,6 +1049,7 @@ def build_composable_qfo_contract(
     pinned_document_context: dict[str, Any] | None = None,
     user_request: str = "",
     selected_source_classes: bool = False,
+    include_supplemental_sources: bool = False,
 ) -> dict[str, Any] | None:
     """Freeze current readable canonical KB members for one ordinary Agent run.
 
@@ -1077,16 +1084,22 @@ def build_composable_qfo_contract(
         requested_docs = {str(pinned_document_context["source_document_id"])}
         collection_ids = []
     selected = sorted(readable & requested_docs) if requested_docs else sorted(readable)
+    from app.services.supplemental_answer_source_service import KEY as SOURCES_KEY, freeze_sources, source_contexts
+    source_context = {"scope_kind": "fixed_document"} if pinned_document_context is not None else {}
+    supplemental = freeze_sources(actor_user_id=actor_user_id, scope=scope,
+        context=source_context, question=user_request) if include_supplemental_sources else {}
+    independent = source_contexts({SOURCES_KEY: supplemental})
     if not selected:
         if pinned_document_context is not None:
             raise ValueError("DOCUMENT_SOURCE_QA_FORBIDDEN")
-        return None
+        if not independent:
+            return None
     params: list[Any] = [selected]
     collection_clause = ""
     if collection_ids:
         collection_clause = " AND f.folder_id=ANY(%s)"
         params.append(collection_ids)
-    rows = [] if pinned_document_context is not None else fetch_all(
+    rows = [] if pinned_document_context is not None or not selected else fetch_all(
         conn,
         """SELECT d.doc_id,f.file_id
              FROM kb_documents d
@@ -1098,29 +1111,30 @@ def build_composable_qfo_contract(
         + " ORDER BY d.doc_id,f.file_id",
         tuple(params),
     )
-    documents: list[dict[str, Any]] = [dict(pinned_document_context)] if pinned_document_context is not None else []
+    documents: list[dict[str, Any]] = [_with_figure_text(pinned_document_context)] if pinned_document_context is not None else []
     for row in rows:
         try:
             documents.append(
-                resolve_library_document_chat_context(
+                _with_figure_text(resolve_library_document_chat_context(
                     conn,
                     file_id=str(row["file_id"]),
                     user_id=actor_user_id,
                     is_admin=is_admin,
                     bind_controlled_excerpt_experiment=False,
-                )
+                ))
             )
         except ValueError:
             # One unusable canonical member must not disable ordinary Chat.
             # It is omitted from this run's immutable evidence scope.
             continue
-    if not documents:
+    if not documents and not independent:
         return None
     strategy = str(get_settings().document_source_quote_retrieval_strategy or "lexical_only")
     context = bind_controlled_excerpt_publication({
         "context_type": SCOPE_CONTEXT_TYPE,
         "scope_kind": "knowledge_base",
         "documents": documents,
+        **({SOURCES_KEY: supplemental} if include_supplemental_sources else {}),
         "document_count": len(documents),
         "collection_ids": collection_ids,
         "medical_evidence_contract": {
@@ -1146,7 +1160,7 @@ def build_composable_qfo_contract(
         context[BINDING_KEY] = dict(pinned_document_context[BINDING_KEY])
         context["scope_kind"] = "fixed_document"
         context = bind_controlled_excerpt_publication(context)
-    from app.services.agent_composable_delivery_service import freeze_delivery_requirement
+    from app.services.agent_composable_delivery_service import freeze_delivery_requirement, label_title_aliases
     history = fetch_all(conn,
         "SELECT role,content FROM chat_messages WHERE session_id=%s AND role IN ('user','assistant') AND message_type='text' ORDER BY seq",
         (chat_session_id,)) if user_request else []
@@ -1157,7 +1171,11 @@ def build_composable_qfo_contract(
         user_request, documents, history,
         selected_document_ids=sorted(requested_docs) if requested_docs else None,
         selected_source_classes=selected_source_classes,
+        title_aliases=label_title_aliases(conn, documents) if user_request else None,
     )
+    if include_supplemental_sources and context["delivery_requirement"].get("target_document_ids"):
+        context[SOURCES_KEY] = freeze_sources(actor_user_id=actor_user_id, scope=scope,
+            context=context, question=user_request)
     # New requests alone bind the notice to the real request/session/history.
     context["delivery_requirement"]["notice_request_binding"] = {
         "chat_session_id": chat_session_id, "actor_user_id": actor_user_id,

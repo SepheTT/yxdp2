@@ -670,7 +670,7 @@ class Enhanced:
             raw = await self.call('revision', 'default_agent_turn_v1', [
                 {'role':'system','content':system},
                 {'role':'user','content':json.dumps(revision_payload,ensure_ascii=False)}], deadline)
-            from app.services.source_qa_contract import CITATION_FORMAT_POLICY
+            from app.services.source_qa_contract import CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2
             # Record shapes only: never persist revised patient prose for diagnosis.
             body = raw.get('body', '') if isinstance(raw, dict) else ''
             tokens = re.findall(r'\[S[^\]]*\]', body) if isinstance(body, str) else []
@@ -681,10 +681,11 @@ class Enhanced:
                          'page' if re.fullmatch(r'\[S[1-9][0-9]*\s*,\s*P[1-9][0-9]*\]', token) else 'other')
                 formats[shape] += 1
             self.receipt['revision_citation'] = dict(formats=formats, syntax_gate='pending',
-                frozen_normalization=self.frozen.get('citation_format_policy') == CITATION_FORMAT_POLICY)
+                frozen_normalization=self.frozen.get('citation_format_policy') in CITATION_FORMAT_POLICIES)
             try:
                 revised = parse_answer(json.dumps(raw,ensure_ascii=False),sources,transport_complete=True,
-                    normalize_citation_ranges=self.frozen.get('citation_format_policy') == CITATION_FORMAT_POLICY)
+                    normalize_citation_ranges=self.frozen.get('citation_format_policy') in CITATION_FORMAT_POLICIES,
+                    normalize_citation_lists=self.frozen.get('citation_format_policy') == CITATION_FORMAT_POLICY_V2)
             except ValueError as exc:
                 self.receipt['revision_citation'].update(syntax_gate='rejected', error_code=str(exc))
                 raise

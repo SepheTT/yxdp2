@@ -234,11 +234,39 @@ def _terms(config):
     return tuple(dict.fromkeys((*DEFAULT_CONCLUSION_TERMS, *config.get('conclusion_terms', []), *fmt.get('values', []))))
 
 
+def _table_row(line):
+    return line.lstrip().startswith('|') and line.count('|') >= 2
+
+
+def _table_structure_lines(lines):
+    structure = set()
+    for i, line in enumerate(lines):
+        if re.fullmatch(r'\s*\|(?:\s*:?-+:?\s*\|)+\s*', line):
+            structure.add(i)
+            if i and _table_row(lines[i - 1]):
+                structure.add(i - 1)
+    return structure
+
+
+def _without_table_structure(text):
+    lines = text.splitlines(keepends=True)
+    structure = _table_structure_lines(lines)
+    return ''.join(line for i, line in enumerate(lines) if i not in structure)
+
+
+def _without_tallies(text, terms):
+    for term in terms:
+        text = re.sub(re.escape(term) + r'\s*(?:数量|数|合计|共计|共|计)?\s*[:：=]?\s*\d+\s*'
+                      r'(?:张|项|例|份|条|个|处|人次|次)?(?!\s*[\d.a-zA-Zμ%/])', '', text)
+    return text
+
+
 def business_verdict(text):
-    clean = re.sub(r'\*\*|__|`', '', str(text or ''))
+    clean = re.sub(r'\*\*|__|`', '', _without_table_structure(str(text or '')))
     clean = re.sub(r'《[^》]*》', '', clean)
     clean = re.sub(r'(?:未发现|未见|不存在|并非|不是|不据此判|不判)\s*不合理', '', clean)
     clean = re.sub(r'(?:无|不)需人工(?:核实|核对|复核)?', '', clean)
+    clean = _without_tallies(clean, (*DEFAULT_CONCLUSION_TERMS, '需人工'))
     if '需人工' in clean:
         return '需人工'
     if re.search(r'(?:^|[:：]|结论为|判定为|判为|故判)\s*不合理', clean):
@@ -247,7 +275,7 @@ def business_verdict(text):
 
 
 def _judgement(text, config):
-    clean = re.sub(r'\*\*|__|`', '', text)
+    clean = re.sub(r'\*\*|__|`', '', _without_table_structure(text))
     clean = re.sub(r'《[^》]*》', '', clean)
     if SUMMARY_LINE.match(clean) or re.search(r'结论\s*[:：]\s*合理', clean):
         return True
@@ -255,6 +283,9 @@ def _judgement(text, config):
         # Explicitly negated judgements do not become negative findings merely
         # because they contain a default keyword. No domain inference here.
         candidate = re.sub(r'(?:未发现|未见|不存在|并非|不是)\s*' + re.escape(term), '', clean)
+        # A tally such as "不合理数量：0" or "不合理 3 张" counts judgements made
+        # elsewhere; it is not a judgement itself. "不合理：40mg" still is.
+        candidate = _without_tallies(candidate, (term,))
         if term in candidate:
             return True
     return False
@@ -264,12 +295,20 @@ def _sections(text, config):
     # A numbered heading always starts a new check, including a neutral one:
     # its citations may never support the previous negative check.
     lines = text.splitlines(keepends=True)
+    structure = _table_structure_lines(lines)
     has_summary = any(SUMMARY_LINE.match(re.sub(r'\*\*|__|`', '', line)) for line in lines)
     def judgement(value):
         return _judgement(value, config) or (has_summary and business_verdict(value) == '需人工')
     starts = []
+    table_boundaries = []
     offset = 0
-    for line in lines:
+    for index, line in enumerate(lines):
+        if _table_row(line):
+            table_boundaries.extend((offset, offset + len(line)))
+            if index not in structure and judgement(line):
+                starts.append(offset)
+            offset += len(line)
+            continue
         clean = re.sub(r'\*\*|__|`', '', line)
         is_heading = bool(re.match(r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]|[-*]\s)\s*', clean))
         # Bullet fields belong to the same item; its reason and citation must
@@ -293,8 +332,13 @@ def _sections(text, config):
     check_start = None
     for index, start in enumerate(starts):
         end = starts[index+1] if index+1 < len(starts) else len(text)
+        # Each data row is an independent check. Neither table headings nor
+        # adjacent neutral rows may supply its verdict or evidence.
+        end = min((p for p in table_boundaries if start < p < end), default=end)
         end = start + len(text[start:end].rstrip())
         section = text[start:end].strip()
+        if _table_row(section.splitlines()[0]):
+            check_start = None
         numbered = bool(re.match(r'^\s*(?:#{1,6}\s*)?\d+[.、)）]\s*', section))
         if numbered:
             check_start = start
@@ -399,7 +443,17 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
         finding = _check(section, config=config, records=records or {'rows': []}, sources=list(sources), run_id=run_id, rejected_claims=rejected_claims)
         findings.append(finding)
         if finding['gap_reasons']:
-            patches.append((start, end, '【需人工】' + section + '\n原因：' + ' '.join(finding['review_reasons']) + '\n'))
+            reason = '\n原因：' + ' '.join(finding['review_reasons']) + '\n'
+            if _table_row(section.splitlines()[0]):
+                patches.append((start, end, re.sub(r'^(\s*\|\s*)', r'\1【需人工】', section)))
+                table_end = start
+                for line in raw[start:].splitlines(keepends=True):
+                    if not _table_row(line):
+                        break
+                    table_end += len(line)
+                patches.append((table_end, table_end, '\n' + reason))
+            else:
+                patches.append((start, end, '【需人工】' + section + reason))
     # A material extraction may have no numbering or judgement keywords. Its
     # explicit original-text claims still need the same two-origin check. An
     # existing source-only QA requirement retains its stricter answer floor.
@@ -577,6 +631,10 @@ def persisted_deliveries(child):
 
 
 ITEM_REASONS = {
+    'reference_tool_not_called': '本项要求的参考资料工具未调用，未能核对',
+    'reference_tool_unverified': '参考资料未能核对',
+    'reference_tool_basis_missing': '本项缺少所需参考资料工具回执的引用',
+    'rule_inconsistent': '独立复核发现结论与技能规则或所引原文矛盾，需按规则重判或改判需人工。',
     'object_original_not_for_object': '所引病历原文未定位到本药品对象，需人工核实。',
     'object_original_basis_missing':'缺少本项病历对象原文依据',
     'reference_original_basis_missing':'缺少本项规范资料原文依据',
@@ -593,11 +651,60 @@ ITEM_REASONS = {
 }
 
 
+REFERENCE_TOOL_GAPS = frozenset({'reference_tool_not_called', 'reference_tool_unverified', 'reference_tool_basis_missing'})
+
+
+def reference_tool_gaps(item, check, basis):
+    if item.get('proposed_conclusion_code', item['conclusion_code']) != 'no_concern':
+        return []
+    gaps = []
+    for tool in check.get('no_concern_requires_tools', []):
+        state = item.get('host_reference_checks', {}).get(tool)
+        # Before finalization the run-local observations have not been attached yet.
+        if state is None:
+            continue
+        # Enhancement only: an unusable library blocks; an uncalled tool (e.g. one drug,
+        # no pair) or uncovered drug keeps the original judgement; a found interaction must be cited.
+        if state['unverified']:
+            gaps.append('reference_tool_unverified')
+        if state.get('hit') and not any(b.get('channel') == tool for b in basis):
+            gaps.append('reference_tool_basis_missing')
+    return list(dict.fromkeys(gaps))
+
+
+REFERENCE_REASON_LABELS = {
+    'ddi_package_not_installed': '相互作用库未安装',
+    'ddi_package_unavailable': '相互作用库不可用', 'ddi_package_hash_mismatch': '相互作用库哈希不符',
+    'label_package_unavailable': '说明书库未安装或不可用', 'label_package_hash_mismatch': '说明书库哈希不符',
+    'no_drug_label': '未找到说明书', 'section_heading_missing': '未找到说明书章节',
+}
+
+
+def reference_review_reason(gap, item):
+    if gap != 'reference_tool_unverified':
+        return ITEM_REASONS[gap]
+    from app.services.ddi_library import STATUS_NOTES
+    details = []
+    for state in item.get('host_reference_checks', {}).values():
+        for entry in state['unverified']:
+            if 'a' in entry:
+                text = f"{entry['a']}+{entry['b']}：" + STATUS_NOTES.get(entry['status'], entry.get('note') or '未能核对')
+            else:
+                text = (entry.get('name') or '参考资料') + '：' + '、'.join(
+                    REFERENCE_REASON_LABELS.get(r, '资料未能核对（'+r+'）') for r in entry.get('reason_codes', []))
+            if text not in details:
+                details.append(text)
+    return ITEM_REASONS[gap] + '：' + '；'.join(details[:10]) + (f'；等 {len(details)-10} 对' if len(details) > 10 else '')
+
+
 def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=()):
     """The sole explicit-item floor. No judgement words or report-wide matching."""
     from copy import deepcopy
     from app.services.check_items_contract import ROLES, LABELS
     item = deepcopy(draft)
+    if item.get('host_reference_checks') and item.get('proposed_conclusion_code') == 'no_concern':
+        item['conclusion_code'] = item['proposed_conclusion_code']
+        item['conclusion'] = item['proposed_conclusion']
     code = item['conclusion_code']
     required = (check['no_concern_basis_roles'] if code == 'no_concern' and 'no_concern_basis_roles' in check else
                 check['scope_basis_roles'] if code in ('not_applicable','out_of_scope') else
@@ -611,6 +718,7 @@ def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=(
     roles = (*ROLES, 'local_rule_original') if local_policy else ROLES
     statuses = {}
     gaps = list(extra_gaps)
+    gaps.extend(reference_tool_gaps(item, check, basis))
     if not item['reason'].startswith('【'+LABELS[code]+'】'):
         gaps.append('conclusion_reason_inconsistent')
     for role in roles:
@@ -642,14 +750,16 @@ def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=(
                  code == 'not_checked' and 'conclusion_reason_inconsistent' in gaps):
         item.update(proposed_conclusion_code=code, proposed_conclusion=item['conclusion'],
             conclusion_code='manual_required', conclusion='需人工核查：'+item['conclusion'])
+    review_reasons = [reference_review_reason(g, item) if g in REFERENCE_TOOL_GAPS
+        else ITEM_REASONS.get(g, REASONS.get(g, g)) for g in gaps]
     item.update(basis=deepcopy(basis), basis_status=statuses, gap_reasons=gaps,
         rejected_citations=deepcopy(list(rejected)), unverified_mentions=deepcopy(list(literal_gaps)),
         evidence_floor_verdict='需人工' if gaps else '已核对依据', origin='model',
-        clinical_review_status='pending_pharmacist_review',review_reasons=[ITEM_REASONS.get(g,REASONS.get(g,g)) for g in gaps])
+        clinical_review_status='pending_pharmacist_review',review_reasons=list(review_reasons))
     finding = dict(object_id=item['object_id'], check_id=item['check_id'], conclusion=item['conclusion'],
         reason=item['reason'], verdict=item['evidence_floor_verdict'],
         require='source_text' if 'reference_original' in required or alternatives else 'record', require_roles=list(required),
-        basis=deepcopy(basis), gap_reasons=gaps, review_reasons=[ITEM_REASONS.get(g,REASONS.get(g,g)) for g in gaps],
+        basis=deepcopy(basis), gap_reasons=gaps, review_reasons=list(review_reasons),
         rejected_citations=deepcopy(list(rejected)))
     if local_policy:
         finding['basis_policy'] = dict(all_of=list(required), any_of=alternatives)

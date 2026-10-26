@@ -1,15 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getLegacySkillStudioEntryHref } from "@/lib/skill-studio-navigation";
-import { useAuth } from "@/lib/auth-context";
-import { canAccessProductCapability, matchProductCapability } from "@/lib/product-capabilities";
-import { toast } from "sonner";
+import { EncounterTrialReview } from "@/components/skills/EncounterTrialReview";
+import { RecordBatchDraft } from "@/components/skills/RecordBatchDraft";
+import { PublishControls } from "./PublishControls";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import TestRunner from "@/components/skill-editor/TestRunner";
 import { EncounterSelector, type EncounterInput } from "@/components/skill-run/EncounterSelector";
@@ -18,7 +15,7 @@ import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePrevie
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { ApiRequestError, cancelSavedVersionPreview, downloadLibraryFile, getLibraryFileTextPreview,
-  getPublishGateReadinessFromError, getSavedVersionPreview, getSkillDetail, listSkillVersions, publishSkillVersion,
+  getPublishGateReadinessFromError, getSavedVersionPreview, listSkillVersions,
   uploadChatFiles, type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
 import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
 
@@ -35,16 +32,6 @@ export function publishError(error: unknown): string {
   if (gate) return gate.message_zh;
   const raw = error instanceof ApiRequestError ? error.detail || error.error_code || error.message
     : error instanceof Error ? error.message : "暂时无法发布，请稍后重试。";
-  const reasons: Record<string, string> = {
-    encounter_trial_fact_check_required: "病历试跑还需要管理员核对事实来源，请在专业编辑器中完成核对后发布。",
-    encounter_trial_admin_approval_required: "病历试跑需要管理员确认，请联系管理员核对。",
-    encounter_trial_real_model_required: "病历发布需要真实模型试跑结果，请重新试跑。",
-    encounter_trial_version_changed: "版本内容已变化，请重新试跑并核对。",
-    encounter_trial_report_gate_required: "病历报告的来源或逐项覆盖未通过检查，请核对结果。",
-    encounter_trial_approval_invalid: "病历试跑确认已失效，请在专业编辑器中重新核对。",
-    encounter_trial_approval_audit_required: "病历试跑缺少确认记录，请在专业编辑器中重新核对。",
-  };
-  if (reasons[raw]) return reasons[raw];
   if (raw.includes("sandbox")) return "当前版本还没有通过运行环境验证，请在专业编辑器中检查并完成验证。";
   if (error instanceof ApiRequestError && error.status === 403) return "你目前没有发布这项能力的权限，请联系管理员。";
   return `发布未完成：${raw}`;
@@ -54,12 +41,11 @@ function isEncounterReport(value: unknown): boolean {
   return !!report && typeof report === "object" && !!report.encounter_ref && Array.isArray(report.facts) && Array.isArray(report.issues);
 }
 function resultDetail(detail: SavedVersionPreviewDetail): SkillRunDetail {
-  return { run_id: detail.run_id, runner_scope: "general", status: detail.status, events: [],
+  return { run_id: detail.run_id, runner_scope: "general", status: detail.status, events: [], result_view: detail.result_view,
     error: detail.error_text ? savedVersionPreviewErrorMessage(detail.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null,
     knowledge_grounding: detail.knowledge_grounding, warnings: detail.warnings,
     analysis_result: detail.output || detail.output_object || detail.artifacts.length ? {
       output: detail.output, output_object: detail.output_object, artifacts: detail.artifacts,
-      // Only a real encounter report uses the patient-record renderer; check_items/v1 is recognised by its own
       // schema, and plain material runs may still carry an evidence object that must render as normal output.
       ...(isEncounterReport(detail.output_object) ? { patient_record_report: {} } : {}),
     } : null };
@@ -87,53 +73,80 @@ export function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
   </div>;
 }
 
-export function TrialCompare({ version, form, files, stale, previewRunId, recordPreview, disabled, onPublishingChange, onPublished }: {
+export type StartedTrial = { runId: string; versionId: string; label: string; input: { inputs: Record<string, unknown>; input_files: string[] } };
+
+export function TrialCompare({ version: singleVersion, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished, onPublishedChange, checklist = [], onTrialStarted }: {
   version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
-  stale: boolean; previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void; onPublished?: (versionId: string) => Promise<void>;
+  stale: boolean;
+  /** The page's own next step towards a fresh draft (check, then generate); an expired trial offers it in place. */
+  regenerate: { ready: boolean; blocked: boolean; run: () => Promise<unknown> };
+  previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void; onPublished?: (versionId: string) => Promise<void>;
+  /** Whether this exact version is published, also when it was published before the page opened. */
+  onPublishedChange?: (published: boolean) => void;
+  /** What the author checked or left before publishing; listed, never blocking. */
+  checklist?: string[];
+  /** Each new trial, with the exact input it ran on, so a round can be run again on a later version. */
+  onTrialStarted?: (trial: StartedTrial) => void;
 }) {
-  const { user } = useAuth();
-  const [professionalHref, setProfessionalHref] = useState<string | null>(null);
-  const professionalEntry = professionalHref ? matchProductCapability(professionalHref.split("?")[0]) : undefined;
-  const canOpenProfessional = !!user && !!professionalEntry && canAccessProductCapability(professionalEntry, { role: user.role === "admin" ? "admin" : user.role === "member" ? "member" : "viewer", accessProfile: user.access_profile });
+  const documentEntry = form.processing === "document" ? singleVersion.document_batch_entry : undefined;
+  const version = documentEntry || singleVersion;
   const [input, setInput] = useState("");
   const [uploadedInput, setUploadedInput] = useState<Pick<LibraryFile, "file_id" | "original_name"> | null>(null);
   const [uploadingInput, setUploadingInput] = useState(false);
   const [inputFile, setInputFile] = useState(form.assets.find(a => a.role === "input_sample")?.file_id || "");
   const [encounter, setEncounter] = useState<EncounterInput | null>(null);
+  const [encounterLabel, setEncounterLabel] = useState("");
   const [detail, setDetail] = useState<SavedVersionPreviewDetail | null>(null);
   const [linking, setLinking] = useState(false);
   const [running, setRunning] = useState(false);
   const [token, setToken] = useState(0);
   const [inputStale, setInputStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [checked, setChecked] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
-  const [releaseNote, setReleaseNote] = useState("");
-  const [scope, setScope] = useState("正在读取使用范围…");
-  const obsolete = stale || inputStale;
+  const [publishWarnings, setPublishWarnings] = useState<string[]>([]);
+  useEffect(() => { onPublishedChange?.(published); }, [published]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [approval, setApproval] = useState<import('@/lib/api').EncounterTrialReadiness | null>(null);
+  const [batchEntry, setBatchEntry] = useState<import('@/lib/api').RecordBatchEntry | null>(null);
+  const [batchMessage, setBatchMessage] = useState<string | null>(null);
+  const obsolete = stale || inputStale || form.processing === "document" && !documentEntry;
   const active = uploadingInput || running || detail?.status === "running" || detail?.status === "queued";
   const current = useRef({ obsolete, disabled, form }); current.current = { obsolete, disabled, form };
   const runEpoch = useRef(0);
+  const inputText = useRef<HTMLTextAreaElement>(null);
   const hasRun = useRef(false);
   const seenRun = useRef<string | null>(null);
   const record = useRef(recordPreview); record.current = recordPreview;
+  const started = useRef(onTrialStarted); started.current = onTrialStarted;
   const valid = !obsolete && !disabled && !active && !linking && trialCanPublish(detail, version);
-  const editorUrl = `/skills/${encodeURIComponent(version.skill_id)}/edit?version_id=${encodeURIComponent(version.version_id)}&tab=advanced${onPublished ? `&returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}` : ""}`;
-  const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : { input };
-  const inputFiles = form.processing === "encounter" || !inputFile ? [] : [inputFile];
+  const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : form.processing === "document" ? { notes: input } : { input };
+  // Only a material run reads a file; a table skill reads one object's text, so a file would be silently ignored.
+  const inputFiles = form.processing === "material" && inputFile ? [inputFile] : [];
+  const runInput = useRef({ inputs, inputFiles, label: "" });
+  // Rows copied from a sheet often start with its header; a data row (it has numbers) names the trial better.
+  const firstLine = (form.processing === "table" ? input.split("\n").find(line => /\d/.test(line)) : undefined) ?? input.trim().split("\n")[0];
+  runInput.current = { inputs, inputFiles, label: form.processing === "encounter" ? encounterLabel
+    : (firstLine.trim().replace(/\s+/g, " ").slice(0, 24) || files[inputFile]?.original_name || uploadedInput?.original_name || "") };
   const outputSamples = form.assets.filter(a => a.role === "output_sample");
+  // A trial with nothing to read only asks for material; its "success" must not become the publish evidence.
+  const startTrial = () => {
+    if (form.processing !== "encounter" && form.processing !== "document" && !input.trim() && !inputFiles.length) {
+      // The alert sits above this field; focusing it brings both into view from the buttons below.
+      setError("还没有试跑材料：请填写本次输入文字，或选择、上传输入文件后再试跑。"); inputText.current?.focus(); return;
+    }
+    hasRun.current = true; setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
+  };
 
-  useEffect(() => { if (obsolete) { setChecked(false); setConfirmOpen(false); } }, [obsolete]);
   useEffect(() => {
-    let live = true; setProfessionalHref(null);
-    void getSkillDetail(version.skill_id).then(skill => { if (live) {
-      setProfessionalHref(getLegacySkillStudioEntryHref(skill, "advanced"));
-      setScope(({ user: "仅本人", shared: "共享", system: "系统" } as Record<string, string>)[skill.visibility_scope || ""] || "请在专业编辑器中核对使用范围");
-    } }).catch(() => { if (live) setScope("暂时无法读取使用范围，请在专业编辑器中核对"); });
+    let live = true;
+    setPublished(false); setBatchEntry(null); setBatchMessage(null); setPublishWarnings([]);
     void listSkillVersions(version.skill_id).then(versions => {
-      if (live && versions.some(item => item.skill_version_id === version.version_id && item.is_published)) setPublished(true);
+      if (live) {
+        const saved = versions.find(item => item.skill_version_id === version.version_id);
+        if (saved?.is_published) setPublished(true);
+        const entry = saved?.authoring_meta?.record_batch_entry as import('@/lib/api').RecordBatchEntry | undefined;
+        if (entry) setBatchEntry(entry);
+      }
     }).catch(() => { /* A failed read is not proof of publication; the publish gate still owns transitions. */ });
     return () => { live = false; };
   }, [version.skill_id, version.version_id]);
@@ -158,7 +171,7 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   }, [running, detail, version]);
   function changeInput(action: () => void) {
     if (active || publishing) return;
-    action(); if (detail || hasRun.current) setInputStale(true); setChecked(false);
+    action(); if (detail || hasRun.current) setInputStale(true);
   }
   const onRunChange = useCallback((snapshot: { runId: string | null; running: boolean; detail: SavedVersionPreviewDetail | null; error?: string | null }) => {
     setRunning(snapshot.running);
@@ -170,42 +183,42 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
     if (!snapshot.running && !snapshot.detail && !snapshot.error) setError("未能读取完整试跑记录，请重新试跑；本次输出不能用于发布。");
     if (snapshot.runId && snapshot.runId !== seenRun.current && !current.current.obsolete) {
       seenRun.current = snapshot.runId; setLinking(true);
+      const { inputs: ran, inputFiles: ranFiles, label } = runInput.current;
+      started.current?.({ runId: snapshot.runId, versionId: version.version_id, label,
+        input: { inputs: JSON.parse(JSON.stringify(ran)), input_files: [...ranFiles] } });
       void record.current(snapshot.runId).catch(() => setError("试跑已保留，但未能关联到填写草稿，重新打开时可能无法恢复；当页仍可核对真实结果。"))
         .finally(() => setLinking(false));
     }
   }, [version]);
-  async function publish() {
-    if (!checked || !valid || !detail || publishing) return;
-    setPublishing(true); onPublishingChange?.(true); setError(null);
-    const source = runEpoch.current;
-    try {
-      const latest = await getSavedVersionPreview(detail.run_id);
-      if (!trialCanPublish(latest, version) || current.current.obsolete || current.current.disabled || source !== runEpoch.current) {
-        setChecked(false); setError("试跑结果已失效，请重新试跑并核对。"); return;
-      }
-      const result = await publishSkillVersion(version.skill_id, version.version_id, releaseNote);
-      setPublished(true); setConfirmOpen(false); toast.success("能力已发布");
-      if (result.warnings?.length) setError(result.warnings.join("；"));
-      await onPublished?.(version.version_id);
-    } catch (reason) { setError(publishError(reason)); }
-    finally { setPublishing(false); onPublishingChange?.(false); }
-  }
   return <Card className="min-w-0" data-testid="authoring-trial"><CardHeader><CardTitle className="text-base">试跑与发布</CardTitle>
     <p className="text-sm text-muted-foreground">草稿已保存。使用实际输入试跑，对照结果后再发布。</p>
-    {canOpenProfessional ? <a className="text-sm text-primary underline" href={editorUrl}>高级配置与试跑核对（专业编辑器）</a> : <p className="text-sm text-muted-foreground">专业编辑器仅供管理员使用；你可以在本页试跑与发布。</p>}</CardHeader>
+    {form.processing === "document" && <div className="space-y-2 text-sm" aria-label="文档逐段入口">
+      <p>自动流程：切段 → 逐段 → 汇总。整理对象是依据资料中选定的所有文档，运行时只填写补充说明。</p>
+      {documentEntry ? <p>逐段入口已生成：<a className="underline" href={documentEntry.editor_url}>打开逐段入口</a>；下方试跑使用此入口。</p>
+        : <p role="alert">逐段入口暂不可用，请重新打开草稿后核对。</p>}
+      <p><a className="underline" href={singleVersion.editor_url}>查看单段技能</a>；发布时先核对并发布单段版本，再发布逐段入口。</p>
+    </div>}
+    </CardHeader>
     <CardContent className="min-w-0 space-y-4">
-      {obsolete && <p role="status" className="rounded-md border p-3 text-sm">已过期，需重新生成并试跑</p>}
+      {obsolete && <p role="status" className="rounded-md border p-3 text-sm">{stale ? "草稿已过期，需重新生成后再试跑" : "试跑输入已改，结果已过期，请重新试跑"}</p>}
       {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}
+      {published && publishWarnings.length > 0 && <p role="status" className="text-sm">{publishWarnings.join('；')}</p>}
+      {!published && checklist.length > 0 && <section aria-label="发布前" className="space-y-1 rounded-md border border-faint p-3 text-sm">
+        <h3 className="font-medium">发布前</h3>
+        {checklist.map(item => <p key={item} className={item.startsWith("!") ? "text-warning-fg" : ""}>{item.replace(/^[✓!]\s*/, "")}{item.startsWith("!") ? "（可以先发布，之后补）" : ""}</p>)}
+      </section>}
+      {published && <PublishHandoff skillId={version.skill_id} versionId={version.version_id} processing={form.processing || "material"} />}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
-        {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onChange={value => changeInput(() => setEncounter(value))} />}
-        <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : "本次输入文字"}
-          <Textarea value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
-        {form.processing !== "encounter" && <label className="block space-y-2 text-sm">输入样例文件
+        {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onLabel={setEncounterLabel} onChange={value => changeInput(() => setEncounter(value))} />}
+        <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
+          <Textarea ref={inputText} value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
+        {form.processing === "table" && <p className="text-sm text-muted-foreground">这里只试跑一个对象：粘贴表格中的一行，或同一编号的几行。整张 Excel/CSV 请发布后用自动生成的“·表格批量”入口运行。</p>}
+        {form.processing === "material" && <label className="block space-y-2 text-sm">输入样例文件
           <select aria-label="输入样例文件" className="h-10 w-full min-w-0 rounded-md border bg-background px-3" value={inputFile}
             disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInputFile(event.target.value))}>
             <option value="">不使用文件</option>{uploadedInput && <option value={uploadedInput.file_id}>{uploadedInput.original_name}</option>}{form.assets.filter(a => a.role === "input_sample").map(a => <option key={a.file_id} value={a.file_id}>{files[a.file_id]?.original_name || "文件信息暂不可用"}</option>)}
           </select></label>}
-        {form.processing === "material" && <label className="block space-y-2 text-sm">上传本次输入文件（可与文字同时使用）
+        {form.processing === "material" && <label className="block space-y-2 text-sm">上传本次输入文件（PDF、Word .docx、文本 .txt/.md，可与文字同时使用）
           <input type="file" accept=".pdf,.docx,.txt,.md" disabled={stale || active || publishing || disabled}
             onChange={async event => {
               const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
@@ -222,24 +235,33 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
               finally { setUploadingInput(false); }
             }} />
         </label>}
-        <TestRunner promptTemplate="" inputs={inputs} inputFiles={inputFiles} modelConfig={{ model: "", temperature: 0, max_tokens: 0 }}
+        <TestRunner runtimeMode={documentEntry ? "workflow" : "deep_agent"} promptTemplate="" inputs={inputs} inputFiles={inputFiles} modelConfig={{ model: "", temperature: 0, max_tokens: 0 }}
           skillId={version.skill_id} skillVersionId={version.version_id} savedVersionPreview hideControls autoRunToken={token}
-          beforeRun={() => !current.current.obsolete && !current.current.disabled} onSavedVersionRunChange={onRunChange} />
+          beforeRun={() => {
+            if (current.current.obsolete) { setError("草稿已过期，试跑没有开始。请先重新生成。"); return false; }
+            return !current.current.disabled;
+          }} onSavedVersionRunChange={onRunChange} />
         <div className="flex flex-wrap gap-2">
           {active ? <Button variant="outline" disabled={!detail?.run_id} onClick={() => {
             if (detail) void cancelSavedVersionPreview(detail.run_id).then(() => getSavedVersionPreview(detail.run_id)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
-          }}>停止试跑</Button> : valid ? <><Button onClick={() => { setChecked(false); setError(null); setConfirmOpen(true); }}>发布能力</Button>
-            <Button variant="outline" disabled={linking} onClick={() => { hasRun.current = true; setChecked(false); setDetail(null); setError(null); runEpoch.current += 1; setToken(v => v + 1); }}>重新试跑</Button></>
-            : <Button disabled={stale || disabled || publishing || linking} onClick={() => {
-              hasRun.current = true; setChecked(false); setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
-            }}>开始试跑</Button>}
+          }}>停止试跑</Button> : valid ? <><PublishControls version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking || form.processing === "encounter" && !approval?.approved}
+              formatError={publishError} onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
+              onPublished={async (id, entry, message, warnings) => { setBatchEntry(entry || null); setBatchMessage(message || null); setPublishWarnings(warnings || []); setPublished(true); await onPublished?.(id); }} />
+            <Button variant="outline" disabled={linking} onClick={startTrial}>重新试跑</Button></>
+            : stale ? <Button disabled={regenerate.blocked || publishing || linking} onClick={() => void regenerate.run()}>
+              {regenerate.ready ? "重新生成" : "重新核对并准备草稿"}</Button>
+            : <Button disabled={disabled || publishing || linking} onClick={startTrial}>开始试跑</Button>}
         </div>
       </>}
+      {published && form.processing === 'encounter' && <RecordBatchDraft key={`${version.skill_id}:${version.version_id}`} skillId={version.skill_id}
+        versionId={version.version_id} entry={batchEntry} message={batchMessage} disabled={disabled || publishing} />}
       <div data-testid="trial-compare" className={`grid min-w-0 gap-4 ${outputSamples.length ? "lg:grid-cols-2" : ""}`}>
         <section aria-label="试跑结果" className="min-w-0 space-y-3 overflow-x-auto"><h3 className="font-medium">试跑结果</h3>
           {detail ? <RunResultRenderer markdownOutput detail={resultDetail(detail)} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} />
             : <p role="status" className="text-sm text-muted-foreground">{active ? "正在试跑，结果会从保存的运行记录读取…" : "试跑后在这里查看结果、来源与生成文件。"}</p>}
           <p className="text-xs text-muted-foreground">发布后在对话结果面板可下载 Markdown（.md）、Word（.doc）或 PDF；这里显示试跑正文和实际生成的文件。</p>
+          {form.processing === "encounter" && <EncounterTrialReview skillId={version.skill_id} versionId={version.version_id}
+            runId={detail?.run_id} revision={detail?.status} disabled={obsolete || active || disabled || publishing || !trialCanPublish(detail, version)} onChange={setApproval} />}
           {detail?.status === "cancelled" && <p role="status">试跑已停止，请重新试跑。</p>}
         </section>
         {outputSamples.length > 0 && <section aria-label="输出样例" className="min-w-0 space-y-3"><h3 className="font-medium">输出样例</h3>
@@ -248,17 +270,35 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
           </TabsList>{outputSamples.map(a => <TabsContent key={a.file_id} value={a.file_id}><OutputSample id={a.file_id} file={files[a.file_id]} /></TabsContent>)}</Tabs>
         </section>}
       </div>
-      <Dialog open={confirmOpen && !obsolete} onOpenChange={open => { if (!publishing) setConfirmOpen(open); }}>
-        <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto"><DialogHeader><DialogTitle>确认发布能力</DialogTitle>
-          <DialogDescription>发布的是这次试跑对应的已保存版本。平台仍会检查发布条件。</DialogDescription></DialogHeader>
-          <p className="break-words text-sm">{form.name} · 使用范围：{scope}</p>
-          <p className="text-xs text-muted-foreground">请核对检查项、试跑结果、输出样例及目录。保存在文件库的外部文件尚未进入目录。</p>
-          <label className="space-y-2 text-sm">版本说明（选填）<Textarea value={releaseNote} disabled={publishing} onChange={event => setReleaseNote(event.target.value)} /></label>
-          <label className="flex items-start gap-2 text-sm"><Checkbox aria-label="我已看过检查项和试跑结果" checked={checked} disabled={publishing}
-            onCheckedChange={value => setChecked(value === true)} />我已看过检查项和试跑结果</label>
-          {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}
-          <DialogFooter><Button disabled={!checked || !valid || publishing} onClick={() => void publish()}>{publishing ? "正在发布…" : "确认发布"}</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
+
     </CardContent></Card>;
+}
+
+/** After publishing: where the published skill is actually used. */
+function PublishHandoff({ skillId, versionId, processing }: { skillId: string; versionId: string; processing: string }) {
+  const run = `/skills/${encodeURIComponent(skillId)}/run`;
+  const records = `/skill-runs?skill_id=${encodeURIComponent(skillId)}`;
+  // A whole sheet runs through the table batch entry published with this version, not the single-sheet page.
+  const [batchRun, setBatchRun] = useState<string | null>(null);
+  useEffect(() => {
+    if (processing !== "table") return;
+    let live = true;
+    void listSkillVersions(skillId).then(versions => {
+      const entry = versions.find(item => item.skill_version_id === versionId)?.authoring_meta?.table_batch_entry as { skill_id?: string } | undefined;
+      if (live && entry?.skill_id) setBatchRun(`/skills/${encodeURIComponent(entry.skill_id)}/run`);
+    }).catch(() => { /* the single-sheet page still opens */ });
+    return () => { live = false; };
+  }, [skillId, versionId, processing]);
+  return <section aria-label="发布后怎么用" className="space-y-1 rounded-md border border-faint p-3 text-sm">
+    <h3 className="font-medium">发布后怎么用</h3>
+    {processing === "encounter" ? <>
+      <p>· 打开一份病历 → “运行能力”：<a className="underline" href="/patient-records">去病历中心</a></p>
+      <p>· 病历中心勾选多份 → “批量检查”</p>
+    </> : processing === "table" ? <>
+      <p>· 上传整张表格，逐张跑完再汇总：{batchRun ? <a className="underline" href={batchRun}>打开表格批量</a> : "表格批量入口正在生成，稍后在“我的能力”里找“·表格批量”"}</p>
+      <p>· 只看一张：<a className="underline" href={run}>打开运行页</a></p>
+    </>
+      : <p>· 填写输入后运行：<a className="underline" href={run}>打开运行页</a></p>}
+    <p>· 所有结果都在“运行记录”里查、改、导出：<a className="underline" href={records}>打开运行记录</a></p>
+  </section>;
 }

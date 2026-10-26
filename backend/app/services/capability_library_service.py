@@ -75,6 +75,28 @@ _PUBLIC_REASON_MAP = {
 }
 
 
+def _is_table_review_entry(version: dict[str, Any] | None) -> bool:
+    """Same rule the run page uses to open the table preparation surface."""
+    if not version:
+        return False
+    from app.services.user_table_review import qualified_definition as user_table_definition
+    definition = loads_json(version.get("compiled_dsl_json"), {})
+    return bool(user_table_definition(definition))
+
+
+def _table_batch_run_entry(version: dict[str, Any] | None, runtime_map: dict[str, Any]) -> str | None:
+    """The run page of a one-object table skill's published "·表格批量" entry, if the viewer may run it."""
+    meta = loads_json((version or {}).get("authoring_meta_json"), {}) or {}
+    entry = meta.get("table_batch_entry") if isinstance(meta, dict) else None
+    batch_id = str((entry or {}).get("skill_id") or "") if isinstance(entry, dict) else ""
+    batch = runtime_map.get(batch_id) or {}
+    batch_version = batch.get("version") or {}
+    if not batch_id or not batch.get("can_run") or not _is_table_review_entry(batch_version):
+        return None
+    return (f"/skills/{quote(batch_id, safe='')}/run"
+            f"?skill_version_id={quote(str(batch_version.get('skill_version_id') or ''), safe='')}")
+
+
 def _owner_id(skill: dict[str, Any]) -> str:
     return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
 
@@ -101,6 +123,13 @@ def form_version_source(version: dict[str, Any] | None) -> dict[str, Any] | None
     source = meta.get('form_source')
     return source if (meta.get('schema_version') == 'general_authoring_apply_v1'
                       and isinstance(source, dict) and source.get('form_draft_id')) else None
+
+
+def preserved_form_version(skill: dict[str, Any], version: dict[str, Any] | None) -> bool:
+    """A non-workflow general version the form did not build; the form edits only its prose and files."""
+    return (bool(version) and form_version_source(version) is None
+            and str(skill.get('execution_profile') or '') == 'general_flexible'
+            and str(version.get('runtime_mode') or 'default') in {'default', 'deep_agent'})
 
 
 def _candidate_rows(
@@ -254,23 +283,6 @@ def derive_ability_kind(
     return "skill"
 
 
-def _is_chart_studio_skill(skill: dict[str, Any], version: dict[str, Any] | None) -> bool:
-    # Input labels (case/record) describe the user's material, not its editor.
-    if form_version_source(version):
-        return False
-    runtime_adapter = str((version or {}).get("runtime_adapter") or "").strip()
-    execution_profile = str(skill.get("execution_profile") or "").strip()
-    source = (_version_object(version, 'runtime_bundle').get('compatibility') or {}).get('source')
-    return bool(
-        source in {'chart_studio', 'legacy_chart_studio_create', 'legacy_chart_studio_update',
-                   'clinical_event_studio_create', 'clinical_event_studio_update'}
-        or (
-            execution_profile == "medical_strict"
-            and runtime_adapter in {"clinical_case", "clinical_event", "clinical_table_batch"}
-        )
-    )
-
-
 def _workflow_requires_fixed_view(version: dict[str, Any]) -> bool:
     # Mirror the existing V2 form's representability boundary, using the host
     # registry rather than a second list of clinical/fixed node names.
@@ -333,15 +345,12 @@ def derive_editor_contract(
             reason = "fixed_workflow_read_only" if _workflow_requires_fixed_view(version) else "not_owner" if not can_manage else None
             return {"editor_kind": "workflow_v2", "editor_url": url if not reason else None,
                     "view_url": url + "&view=readonly" if reason else None, "blocked_reason": reason}
-        if workflow_format in {"general_workflow_v1", "workflow_v1", ""} and can_manage:
-            return {"editor_kind": "workflow_legacy",
-                    "editor_url": f"/skill-studio/flow/{skill_id}?version_id={version_id}", "blocked_reason": None}
         return {"editor_kind": "none", "editor_url": None, "blocked_reason": "not_owner" if not can_manage else "workflow_format_unsupported"}
 
     if not can_manage:
         return {"editor_kind": "none", "editor_url": None, "blocked_reason": "not_owner"}
     form_version = editable_version or runnable_version
-    if form_version_source(form_version):
+    if form_version_source(form_version) or preserved_form_version(skill, form_version):
         return {'editor_kind': 'form', 'editor_url': '/skill-studio/create'
                 f"?skill_id={quote(str(skill.get('skill_id') or ''), safe='')}"
                 f"&version_id={quote(str(form_version.get('skill_version_id') or ''), safe='')}",
@@ -349,24 +358,10 @@ def derive_editor_contract(
     if not editable_version:
         return {"editor_kind": "none", "editor_url": None, "blocked_reason": "no_editable_draft"}
 
-    skill_id = quote(str(skill.get("skill_id") or ""), safe="")
-    version_id = quote(str(editable_version.get("skill_version_id") or ""), safe="")
-    if _is_chart_studio_skill(skill, editable_version):
-        if role != "admin":
-            return {"editor_kind": "chart_studio", "editor_url": None, "blocked_reason": "admin_editor_only"}
-        return {
-            "editor_kind": "chart_studio",
-            "editor_url": f"/skill-studio/chart/{skill_id}?version_id={version_id}",
-            "blocked_reason": None,
-        }
-
     return {
-        "editor_kind": "conversation",
-        "editor_url": (
-            "/skill-studio/ai-create?mode=revise&object_type=skill"
-            f"&skill_id={skill_id}&version_id={version_id}"
-        ),
-        "blocked_reason": None,
+        "editor_kind": "none",
+        "editor_url": None,
+        "blocked_reason": "non_form_authoring_unsupported",
     }
 
 
@@ -542,6 +537,8 @@ def list_capability_library(
             launch_contract=inferred_contract,
         )
         execution_route = resolve_default_agent_execution_route(preferred_entry_shell)
+        table_review_entry = _is_table_review_entry(runnable_version)
+        table_batch_run_entry = _table_batch_run_entry(runnable_version, runtime_map)
         listing_tags = _safe_tags(listing.get("tags"))
         display = {
             "name": str(profile.get("display_name") if is_agent else skill.get("skill_name") or "未命名能力"),
@@ -683,6 +680,8 @@ def list_capability_library(
             "execution_route": execution_route,
             "entry_shell_policy": entry_shell_policy,
             "preferred_entry_shell": preferred_entry_shell,
+            "table_review_entry": table_review_entry,
+            "table_batch_run_entry": table_batch_run_entry,
             "output_object_types": output_types,
             "agent_detail_available": agent_detail_available,
             "_search_terms": [

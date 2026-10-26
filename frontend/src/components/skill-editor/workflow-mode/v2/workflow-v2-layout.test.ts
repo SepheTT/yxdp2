@@ -89,28 +89,6 @@ const kept = displayNodePositions(authored);
 assert.deepEqual(kept.get("a"), { x: 40, y: 60 }, "an authored layout is drawn exactly as stored");
 assert.deepEqual(kept.get("c"), { x: 760, y: 60 }, "an authored layout is drawn exactly as stored");
 
-// -- the candidate frame owns the height, and says so --------------------------
-//
-// Matching the frame's height to the canvas's own floor by hand is what failed:
-// the graph panel was sized by the step library's content, not by either
-// number. The frame therefore has to be a *definite* height and the canvas has
-// to be told it is embedded, which is what makes it fill that height instead of
-// flooring itself. The mechanism is asserted on the rendered tree in
-// `WorkflowV2CanvasEmbedded.dom.test.tsx`; this only pins the wiring.
-
-const candidateSource = readFileSync(join(HERE, "components/skill-studio/authoring/AuthoringCandidateView.tsx"), "utf8");
-
-const v2Frame = candidateSource.indexOf("<WorkflowV2Canvas");
-assert.ok(v2Frame > 0, "the candidate view renders the V2 canvas");
-const frameMarkup = candidateSource.slice(Math.max(0, v2Frame - 400), v2Frame);
-assert.match(frameMarkup, /h-\[\d+rem\]/, "the candidate canvas frame declares a definite height");
-assert.match(frameMarkup, /overflow-hidden/, "and it clips, which is why the canvas may not overflow it");
-assert.match(
-  candidateSource.slice(v2Frame, v2Frame + 500),
-  /\bembedded\b/,
-  "the canvas is told it is in a clipping review frame; it never measures the window itself",
-);
-
 // -- the editor toolbar is not nested into the global 60px header -------------
 
 const editorSource = readFileSync(
@@ -126,6 +104,7 @@ assert.equal(
   false,
   "children handed to the shared 60px header cannot wrap and cut the title off",
 );
+assert.ok(editorSource.includes('/skill-studio/create?mode=workflow'), 'new workflows enter the form');
 const toolbarIndex = editorSource.indexOf('data-testid="workflow-v2-toolbar"');
 const mainIndex = editorSource.indexOf("<Main className=\"space-y-3 px-4 pb-4 pt-3\">");
 assert.ok(toolbarIndex > 0 && mainIndex > 0 && toolbarIndex > mainIndex, "the toolbar lives in the page body");
@@ -133,14 +112,5 @@ assert.ok(
   editorSource.slice(toolbarIndex, toolbarIndex + 400).includes("flex-wrap"),
   "the toolbar may take a second row at 1280 instead of overflowing",
 );
-
-// -- the creation page speaks business language -------------------------------
-
-const shellSource = readFileSync(join(HERE, "components/skill-studio/authoring/CapabilityAuthoringShell.tsx"), "utf8");
-for (const leaked of ["Redis", "数据库中没有"]) {
-  assert.equal(shellSource.includes(leaked), false, `creation copy must not expose ${leaked}`);
-}
-assert.ok(shellSource.includes("草稿会暂时保留 24 小时"), "the draft's lifetime is stated in business language");
-assert.ok(shellSource.includes("放弃后不会创建能力或版本"), "discarding is stated in business language");
 
 console.log("workflow-v2-layout: ok");

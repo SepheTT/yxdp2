@@ -49,7 +49,7 @@ class SkillResourcesServiceTests(unittest.TestCase):
             self.fail(f"unexpected fetch_one query: {query}")
 
         with patch("app.services.skill_resources_service.fetch_one", side_effect=fake_fetch_one), \
-            patch("app.services.skill_resources_service.fetch_all", return_value=[]), \
+            patch("app.services.skill_resources_service.fetch_all", return_value=[{"doc_id": "doc-1", "is_searchable": True}]), \
             patch(
                 "app.services.skill_resources_service.list_skill_bindings",
                 return_value=[

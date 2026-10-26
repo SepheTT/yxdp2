@@ -30,7 +30,7 @@ def read_sample_structure(conn, selection: SampleSelection | None, *, user_id: s
         return SampleStructure(status='unconfirmed', selection=selection)
     try:
         file_hash = hashlib.sha256(path.read_bytes()).hexdigest()
-        structure = table.inspect_table(path, selection.sheet, generic=True,
+        structure = table.inspect_table(path, selection.sheet,
                                        confirmed_header_rows=selection.header_rows)
         return SampleStructure(status='confirmed', selection=selection, file_hash=file_hash,
             sheet=structure['sheet'], header_rows=tuple(structure['header_rows']),
@@ -92,10 +92,6 @@ def compare_dependencies(contract: InputContractFact, sample: SampleStructure, *
                 source = 'exact_name'
                 status = ('ambiguous' if len(columns) > 1 else 'present' if columns else
                           'unknown' if any(not _names(c) for c in sample.columns) else 'missing')
-                # Existing prescription aliases can be offered, but cannot prove presence.
-                aliases = tuple(c.column for c in sample.columns
-                    if any(alias in _names(c) for alias in table.ALIASES.get(key, ()))
-                    and c.column not in columns)
         message = {
             'present': '已找到对应列；未检查每行值是否齐全。',
             'missing': ('当前已确认的样例列名未找到合同所需对应项，请核对映射。' if requirement else

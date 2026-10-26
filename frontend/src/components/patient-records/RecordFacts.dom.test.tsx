@@ -230,6 +230,27 @@ test("pending, failure, published gaps, and not-started states keep the original
   void pending;
 });
 
+test("paused classification without published facts says the original stays readable", async () => {
+  const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  data = {};
+  structureStatus = "complete";
+  currentSummary = { ...baseSummary, has_published: false,
+    facts: { status: "paused", label: "整理分类信息（已暂停）", completed: 0, total: 0, failed: 0 } };
+  const intervals: unknown[] = [];
+  const original = window.setInterval;
+  Object.defineProperty(window, "setInterval", { configurable: true, value: (...args: unknown[]) => { intervals.push(args); return 0; } });
+  try {
+    render(<RecordFacts versionId="paused" onLocate={() => {}} onPage={() => {}} />);
+    await waitFor(() => assert.ok(screen.getByText("分类信息已暂停整理，原文仍可查阅")));
+    assert.equal(screen.queryByText("文书目录整理完成后会自动开始。"), null);
+    assert.equal(intervals.length, 0);
+  } finally {
+    Object.defineProperty(window, "setInterval", { configurable: true, value: original });
+    cleanup();
+  }
+});
+
 test("HIS eight dimensions show exact detail sources, gaps and closed runtime entries", async () => {
   const { cleanup, render, screen, waitFor, fireEvent } = await import("@testing-library/react");
   const { RecordFacts } = await import("./RecordFacts");

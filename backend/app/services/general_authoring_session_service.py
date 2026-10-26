@@ -876,7 +876,7 @@ def _projected_model_config(raw: Any) -> dict[str, Any]:
     return projected
 
 
-def _projected_result_contract(raw: Any) -> dict[str, Any]:
+def _projected_result_contract(raw: Any, *, check_runner=None) -> dict[str, Any]:
     """Keep a real authoring contract; otherwise fall back to text.
 
     A historical version's output JSON Schema is *not* evidence that the skill
@@ -888,19 +888,19 @@ def _projected_result_contract(raw: Any) -> dict[str, Any]:
 
     if isinstance(raw, dict) and raw:
         try:
-            return ResultContract.model_validate(raw).model_dump()
+            return ResultContract.model_validate(raw, context={'check_runner': check_runner}).model_dump()
         except ValidationError:
             pass
     return dict(_BASELINE_FALLBACK_RESULT_CONTRACT)
 
 
-def _projected_output_schema(raw: Any) -> dict[str, Any]:
+def _projected_output_schema(raw: Any, *, check_runner=None) -> dict[str, Any]:
     schema = raw if isinstance(raw, dict) else {}
     return {
         "source": "prompt_editor",
         "fields": _projected_fields(schema.get("fields")),
         "model_config": _projected_model_config(schema.get("model_config")),
-        "result_contract": _projected_result_contract(schema.get("result_contract")),
+        "result_contract": _projected_result_contract(schema.get("result_contract"), check_runner=check_runner),
     }
 
 
@@ -985,7 +985,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
             # projection metadata such as skill_meta, which is not editable
             # authoring input and must not show up as a false deletion.
             "input_schema": _projected_input_schema(input_schema),
-            "output_schema": _projected_output_schema(output_schema),
+            "output_schema": _projected_output_schema(output_schema, check_runner=(loads_json(row.get("skill_config_json"), {}) or {}).get("check_runner")),
         }
         if runtime_mode == "default":
             spec["prompt_template"] = str(row.get("logic_notes") or "")
@@ -1009,7 +1009,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
         from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
         spec["tool_runtime_tools"] = (load_tool_runtime_tools(row.get("tool_runtime_tools_json")) or {}).get("enabled_tools", [])
         baseline_config = loads_json(row.get("skill_config_json"), {}) or {}
-        for key in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format"):
+        for key in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", "check_runner"):
             if key in baseline_config:
                 spec[key] = deepcopy(baseline_config[key])
         spec["external_operations"] = candidate_external_operations(
@@ -1062,22 +1062,30 @@ def _projected_environment(version_row: dict[str, Any]) -> list[dict[str, Any]]:
     return projected
 
 
+def version_declarations(version_row):
+    """The exact Version's runtime declarations that its package manifest must agree with."""
+    config = loads_json(version_row.get("skill_config_json"), {}) or {}
+    meta = loads_json(version_row.get("authoring_meta_json"), {}) or {}
+    from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
+    # skill_meta is host projection metadata the importer adds next to the
+    # package's own output_schema; it is never a package declaration.
+    output_schema = {k: v for k, v in (loads_json(version_row.get("output_schema_json"), {}) or {}).items() if k != "skill_meta"}
+    return {"execution_protocol": version_row.get("execution_protocol") or "code_block_v1",
+            "agent_policy": loads_json(version_row.get("agent_policy_json"), {}) or {},
+            "input_schema": loads_json(version_row.get("input_schema_json"), {}) or {},
+            "output_schema": output_schema,
+            "skill_config": config, "template": config.get("template"), "material_plan": config.get("material_plan"),
+            "evidence_required": meta.get("evidence_required", False),
+            "tool_runtime_tools": (load_tool_runtime_tools(version_row.get("tool_runtime_tools_json")) or {}).get("enabled_tools", [])}
+
+
 def _freeze_version_bundle(conn, version_row):
     from pathlib import Path
     from app.services.authoring_bundle_asset_service import freeze_bundle, BundleAssetError
     from app.services.skill_service import _resolve_version_bundle_root
     from app.services.skill_snapshot_service import get_version_snapshot, _version_snapshot_dir
 
-    config = loads_json(version_row.get("skill_config_json"), {}) or {}
-    meta = loads_json(version_row.get("authoring_meta_json"), {}) or {}
-    from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
-    declarations = {"execution_protocol": version_row.get("execution_protocol") or "code_block_v1",
-                    "agent_policy": loads_json(version_row.get("agent_policy_json"), {}) or {},
-                    "input_schema": loads_json(version_row.get("input_schema_json"), {}) or {},
-                    "output_schema": loads_json(version_row.get("output_schema_json"), {}) or {},
-                    "skill_config": config, "template": config.get("template"), "material_plan": config.get("material_plan"),
-                    "evidence_required": meta.get("evidence_required", False),
-                    "tool_runtime_tools": (load_tool_runtime_tools(version_row.get("tool_runtime_tools_json")) or {}).get("enabled_tools", [])}
+    declarations = version_declarations(version_row)
     try:
         skill_id, version_id = version_row['skill_id'], version_row['skill_version_id']
         if version_row.get('is_published'):
@@ -1498,7 +1506,7 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 统一目录选择规则：以本轮 v2 entries 的 selectable、精确版本/变体与 binding.selectable_as 为准；可用只是满足前提可接线，不代表真实业务验收通过。unknown、淘汰或不可用绑定不得推荐。当前只有“检查一份病历”有样板；普通用户不能选试用样板或积木。没有样板的其他 Skill 和 Workflow 继续按原方式创建，不要求虚构样板。
 
 病历能力创作通用指南（业务检查范围由用户与其知识资料决定，平台不提供专科规则）：
-- 绑定一次就诊的 skill，其最终输出由宿主报告契约规定（encounter_ref/facts/issues/notes/ledger/gaps），skill 不自定义顶层输出字段；真实用药问题写在 issues，范围与无法检查的说明写在 notes，不计问题。逐药台账支持 not_applicable，必须给固定 category_code 和短 reason，单列不适用，不计已查或未查。result_contract 使用 kind=patient_record_report，required_keys 留空。
+- 绑定一次就诊的 skill，其最终输出由宿主报告契约规定（encounter_ref/facts/issues/notes/ledger/gaps），skill 不自定义顶层输出字段；真实用药问题写在 issues，范围与无法检查的说明写在 notes，不计问题。已查未见且无原文的说明写 notes，fact_ids 为空，不自建 fact；缺病历材料时写 gaps 的 record_evidence_missing。逐药台账支持 not_applicable，必须给固定 category_code 和短 reason，单列不适用，不计已查或未查。result_contract 使用 kind=patient_record_report，required_keys 留空。
 - 仅从 runtime_capability_catalog 的 available=true 项选择 tool_runtime_tools 工具 ID。病历工具需要一个 required=true 的 encounter 输入；encounter 只允许在输入中，运行必须 deep_agent+tool_runtime_v1、evidence_required=true、JSON 结果。
 - 用户要检查一份病历时，从本轮 runtime_capability_catalog.templates 的可选样板开始，照它填写专业要点、template 和 material_plan；系统按声明先备材料，你只写判断方法。
 - 材料只能从目录的 material_blocks 中选。没有合适材料就说明缺口，不编造积木。先写的材料优先保留；最重要的写前面，指定页原文按需放最后。
@@ -1663,7 +1671,12 @@ def validate_candidate_for_session(
     if (session.get('form_source') or {}).get('mode') == 'workflow':
         from app.services.workflow_form_service import validate_workflow_form_source
         selection_errors.extend(validate_workflow_form_source(conn, session, candidate, user_id=user_id, is_admin=is_admin))
-    if session.get('form_source') and session['form_source'].get('mode', 'ability') == 'ability':
+    # A revision never carries bindings: they stay on the skill and submit strips
+    # them, so check the chosen basis against the bindings the host keeps.
+    bound = candidate if str(session.get('operation') or 'create') != 'revise' else {**candidate, 'resources': session.get('resources') or []}
+    # A form edit that keeps the baseline's runtime has no form choices to route.
+    if (session.get('form_source') and session['form_source'].get('mode', 'ability') == 'ability'
+            and not session['form_source'].get('preserved_runtime')):
         from app.services.skill_brief import make_brief, route_errors, choice_errors
         source = session['form_source']
         live = _brief_catalog(conn, user_id=user_id, is_admin=is_admin)
@@ -1673,12 +1686,12 @@ def validate_candidate_for_session(
         if refreshed['platform_gaps']:
             selection_errors.append('form_contract_unavailable')
         if source['processing'] != 'material':
-            selection_errors.extend(choice_errors(refreshed, candidate))
+            selection_errors.extend(choice_errors(refreshed, bound))
     if session.get("brief"):
         from app.services.skill_brief import assert_coverage, make_brief, choice_errors, route_errors
         try:
             assert_coverage(session, candidate)
-            selection_errors.extend(choice_errors(session["brief"], candidate))
+            selection_errors.extend(choice_errors(session["brief"], bound))
             brief = session["brief"]
             refreshed = make_brief(brief["raw_text"], brief["choices"], brief_catalog, revision=brief["revision"],
                 resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"],table_checks=brief.get("table_checks"))
@@ -2448,7 +2461,11 @@ def run_turn(
         client = None if deterministic else llm_client or LLMClient()
         if paired_table:
             from app.services.skill_brief import build_table_reviewer_candidate
-            candidate = build_table_reviewer_candidate(session)
+            try:
+                candidate = build_table_reviewer_candidate(session)
+            except ValueError as exc:
+                # A table reviewer is judged item by item; it needs the confirmed checklist.
+                raise AuthoringError('candidate_invalid', str(exc)) from exc
             summary, trace = '已准备单对象审核草稿。发布此版本后自动生成关联的表格批量草稿，无需再次填写需求。', []
         elif table_brief:
             from app.services.user_table_review import definition
@@ -2901,6 +2918,56 @@ def _organize_table_checks(conn, session, *, user_id, llm_client=None):
     return organize_checks(conn, session, raw=session['brief']['raw_text'], user_id=user_id, llm_client=llm_client)
 
 
+def _quote_text_with_offsets(text):
+    """Normalize typography only, retaining offsets into the untouched source."""
+    punctuation = str.maketrans({'“': '"', '”': '"', '「': '"', '」': '"', '『': '"', '』': '"',
+        '‘': "'", '’': "'", '。': '.', '、': ',', '【': '[', '】': ']'})
+    chars, offsets = [], []
+    for index, char in enumerate(text):
+        if char.isspace():
+            continue
+        if 0xFF01 <= ord(char) <= 0xFF5E:
+            char = chr(ord(char) - 0xFEE0)
+        chars.append(char.translate(punctuation))
+        offsets.append(index)
+    return ''.join(chars), offsets
+
+
+def _align_check_quotes(checks, raw):
+    normalized, offsets = _quote_text_with_offsets(raw)
+
+    def locate(text):
+        needle, _ = _quote_text_with_offsets(text)
+        start = normalized.find(needle) if needle else -1
+        if start < 0:
+            return None, 'source_quote_not_found'
+        if normalized.find(needle, start + 1) >= 0:
+            return None, 'source_quote_ambiguous'
+        return raw[offsets[start]:offsets[start + len(needle) - 1] + 1], None
+
+    errors = []
+    for number, check in enumerate(checks, 1):
+        quote = check['source_quote']
+        if quote.strip() and quote in raw:
+            continue
+        span, reason = locate(quote)
+        if reason == 'source_quote_not_found':
+            # A check's rule often sits in two places of the author's text (the numbered line plus a later
+            # paragraph); the model joins them. Each part must still be a unique verbatim part of the text,
+            # and the first part (the check's own line) becomes the anchor.
+            parts = [part for part in re.split(r'\n+', quote) if len(_quote_text_with_offsets(part)[0]) >= 4]
+            located = [locate(part) for part in parts] if len(parts) > 1 else []
+            if located and all(found for found, _ in located):
+                span, reason = located[0][0], None
+            elif located:
+                reason = next(r for found, r in located if not found)
+        if reason:
+            errors.append(dict(item=number, reason_code=reason))
+        else:
+            check['source_quote'] = span
+    return errors
+
+
 def organize_checks(conn, session, *, raw, user_id, llm_client=None):
     """Creation model organizes explicit requirements before the user confirms C.
 
@@ -2908,30 +2975,53 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None):
     tools. Failed/ambiguous output leaves the requirement card unchanged.
     """
     from app.schemas.general_authoring import TableChecksOrganizeOutput
-    from app.services.skill_brief import table_check_declaration
+    from app.services.skill_brief import scoped_table_checks
+    from app.services.check_runner.tools import REGISTRY
     client = llm_client or LLMClient()
     resolved = _assert_route_stable(conn, session)
-    from pydantic import ValidationError
-    try:
-        draft, _ = client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK,resolved=resolved,
-        output_model=TableChecksOrganizeOutput,source_context=_turn_source_context(session['session_id'],user_id),
-        context=dict(object_type='table_checks',user_requirement=raw,
-            instruction='只整理用户明确写出的业务检查要点，语义归并成检查清单，不机械按换行切分。'
+    context = dict(object_type='table_checks',user_requirement=raw,
+            platform_modules=[dict(name=name, purpose=tool.purpose) for name, tool in REGISTRY.items()],
+            instruction='只整理用户明确写出的检查要点，语义归并成检查清单，不机械按换行切分。'
                 '不要把输出字段、资料来源、展示要求当作检查项，不新增专业标准或阈值。'
                 '返回turn_type=checks及checks列表：每项含简短label、instruction（检查什么、怎么判断，只用用户写的内容）'
-                '和从需求原文逐字复制的source_quote。no_concern_basis_roles默认为[object_original]；用户要求该项判未发现问题也必须引用资料原文时，填[object_original,reference_original]，不得省略对象原文。用户没写出任何可检查的要点时返回turn_type=ask并在assistant_text说明需要补写什么。'))
-    except ValidationError as exc:
-        raise AuthoringError('candidate_invalid', '检查清单整理结果格式不完整，请重试；仍失败请把检查要点逐条写明。') from exc
-    if draft.get('turn_type') != 'checks' or not draft.get('checks'):
-        raise AuthoringError('candidate_invalid', draft.get('assistant_text') or '请写明业务检查要点。')
+                '和从需求原文逐字复制的source_quote。scope_text保留范围原话及条件，scope_mode填each（逐个）或group（整组）；'
+                '未写范围时scope_text填每组、scope_mode填group。检查项需要用到下列平台能力时，在tools填其名字，未用到填空列表。'
+                '若该项未发现问题必须以参考库已核对结果为依据，填写no_concern_requires_tools工具名数组，仅可check_drug_interactions/read_drug_label；例如相互作用检查依赖check_drug_interactions。不依赖时省略，不填空数组。'
+                'no_concern_basis_roles默认为[object_original]；用户要求该项判未发现问题也必须引用资料原文时，填[object_original,reference_original]，不得省略对象原文。用户没写出任何可检查的要点时返回turn_type=ask并在assistant_text说明需要补写什么。')
+    for attempt in range(2):
+        try:
+            draft, _ = client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK, resolved=resolved,
+                output_model=TableChecksOrganizeOutput, source_context=_turn_source_context(session['session_id'],user_id),
+                context=deepcopy(context))
+        except ValidationError as exc:
+            raise AuthoringError('checks_output_invalid', '检查清单整理结果格式不完整，请把检查要点逐条写明后重试。') from exc
+        if draft.get('turn_type') != 'checks' or not draft.get('checks'):
+            raise AuthoringError('checks_empty', '未整理出检查项，请写明检查要点后重试。')
+        errors = _align_check_quotes(draft['checks'], raw)
+        if not errors:
+            break
+        if attempt == 1:
+            detail = '；'.join(f"第 {e['item']} 项的原话" +
+                ('在原文里找不到' if e['reason_code'] == 'source_quote_not_found' else '在原文里有多处匹配，无法唯一定位') +
+                f"（{e['reason_code']}）" for e in errors)
+            raise AuthoringError('checks_source_quote_invalid', detail + '，请检查是否改动过原文，或把对应检查要点逐条写明。')
+        context.update(quote_errors=errors, previous_checks=draft['checks'], instruction=context['instruction'] +
+            '上次整理中quote_errors所列检查项的原话未通过定位。请重新返回完整清单，对这些项逐字复制原文中可唯一定位的完整片段，不改写标点或空白。')
     checks = [dict(c, check_id=f'check_{i}',
                    no_concern_basis_roles=c.get('no_concern_basis_roles',['object_original']))
               for i, c in enumerate(draft['checks'], 1)]
-    contract = table_check_declaration(checks)
-    if any(not isinstance(c.get('source_quote'),str) or not c['source_quote'].strip() or c['source_quote'] not in raw
-           for c in contract['checks']):
-        raise AuthoringError('candidate_invalid','检查项必须对应你写出的检查要点原文，请重新整理。')
-    return contract['checks']
+    from app.services.check_runner.contract import authoring_enabled, legacy_checks
+    if not authoring_enabled():
+        contract = {'checks': legacy_checks(checks)}
+        if any(not isinstance(c.get('source_quote'),str) or not c['source_quote'].strip() or c['source_quote'] not in raw
+               for c in contract['checks']):
+            raise AuthoringError('candidate_invalid','检查项必须对应你写出的检查要点原文，请重新整理。')
+        return contract['checks']
+    try:
+        rows, _ = scoped_table_checks(checks, source_text=raw)
+    except ValueError as exc:
+        raise AuthoringError('candidate_invalid', '检查项及范围必须对应你写出的检查要点，请重新整理。') from exc
+    return rows
 
 
 def operate_bundle_asset(conn, *, session_id, payload, user_id, is_admin=False, store=None):

@@ -370,6 +370,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     config = normalize_material_config(config, input_schema,
         runtime_mode=version_meta.get('runtime_mode') or 'deep_agent',
         execution_protocol=version_meta.get('execution_protocol') or 'tool_runtime_v1')
+    from app.services.result_display import display_from_version, display_instruction
+    prompt += display_instruction(display_from_version(version_meta))
     agent_prompt = prompt
     report_base_prompt = prompt
     if config.get('template'):
@@ -715,7 +717,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     # Reasons only, never the model text: why each draft passed or not.
                     steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=final_only,
                         status=checked['status'], content_chars=len(content), json_repaired=json_repaired,
-                        rejections=[dict(path=r['path'], reason=str(r['reason'])[:120]) for r in checked['audit']['rejections']],
+                        rejections=[dict(path=r['path'], reason=str(r['reason'])[:120],
+                            **({'source_ref': r['source_ref']} if 'source_ref' in r else {})) for r in checked['audit']['rejections']],
                         ledger_diagnostics=checked['audit'].get('ledger_shape_diagnostics', []),
                         repairs=checked['audit'].get('repairs', []),
                         local_rejections=checked['audit'].get('local_rejections', []),

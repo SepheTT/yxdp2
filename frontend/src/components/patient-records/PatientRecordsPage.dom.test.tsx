@@ -23,6 +23,7 @@ for (const [path, exports] of [
   ["@/components/layout/main", { Main: ({ children }: { children: React.ReactNode }) => <main>{children}</main> }],
   ["@/components/patient-records/BatchRecordLaunch", { BatchRecordLaunch: () => <p>批量运行</p> }],
   ["@/lib/api", {
+    BATCH_OBJECT_MAX: 100,
     getFeatureFlagsResult: async () => ({ flags: { chat: false } }),
     listPatientRecordVersions: async () => { ownLoads++; return { items: versions, total: versions.length }; },
     listPatientRecordEncounters: async () => ({ items: [{ encounter_id: "own", created_at: "2026", identifier_summary: [], version_count: 1 }], total: 1 }),

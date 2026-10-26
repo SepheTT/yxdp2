@@ -335,6 +335,7 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
     cfg = object_value(version, 'skill_config')
     if not run_id or not version.get('skill_version_id') or not content_hash:
         raise ValueError('packet_version_identity_required')
+    from app.services.result_display import display_for
     snapshot = dict(mode=MODE, packet_spec_version=1, execution_available=True,
         run_id=run_id, skill_version_id=version['skill_version_id'], content_hash=content_hash,
         skill_id=version.get('skill_id'),
@@ -342,6 +343,7 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
             ('logic_notes', 'clinical_intent', 'system_prompt', 'prompt_template') if k in version},
         packet_spec=deepcopy(cfg['packet_execution']), shared_instructions=cfg.get('shared_instructions'),
         local_rules=deepcopy(cfg.get('local_rules', [])), object_scope=deepcopy(cfg.get('object_scope')), checks=contract['checks'],
+        display=display_for(contract),
         object_collection=contract['object_collection'], input_schema=deepcopy(object_value(version, 'input_schema')),
         field_catalog=catalog, references=references, limits=dict(max_checks=100, max_pairs=10000))
     snapshot['packet_spec_hash'] = digest({k: v for k, v in snapshot.items() if k != 'run_id'})

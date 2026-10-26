@@ -263,7 +263,7 @@ _MAX_FILE_SIZE = 50 * 1024  # 50 KB for SKILL.md
 _MAX_GITHUB_JSON_BYTES = 72 * 1024 * 1024
 _MAX_REMOTE_FILES = 256
 _MAX_REDIRECTS = 5
-_ALLOWED_EXECUTION_PROFILES = {"medical_strict", "general_flexible"}
+_ALLOWED_EXECUTION_PROFILES = {"general_flexible"}
 
 # Bundle directories that make a skill a "bundle"
 _BUNDLE_DIRS = frozenset({"scripts", "references", "assets"})
@@ -934,16 +934,7 @@ def _validate_frontmatter(meta: dict[str, Any]) -> None:
     if explicit_ep is not None:
         ep = str(explicit_ep).strip()
         if ep not in _ALLOWED_EXECUTION_PROFILES:
-            raise ValueError("frontmatter invalid execution_profile: must be medical_strict or general_flexible")
-    else:
-        has_pharma = any(str(k).startswith("pharma-") for k in meta)
-        has_review_type = bool(meta.get("review_type"))
-        ep = "medical_strict" if (has_pharma or has_review_type) else None
-
-    if ep == "medical_strict":
-        rt = meta.get("review_type") or meta.get("pharma-review-type") or ""
-        if not rt:
-            raise ValueError("frontmatter missing required field: review_type (required for medical_strict)")
+            raise ValueError("frontmatter invalid execution_profile: must be general_flexible")
 
 
 def _infer_execution_profile(meta: dict[str, Any]) -> str:
@@ -951,9 +942,7 @@ def _infer_execution_profile(meta: dict[str, Any]) -> str:
     explicit_ep = meta.get("execution_profile") or meta.get("pharma-profile")
     if explicit_ep:
         return str(explicit_ep).strip()
-    has_pharma = any(str(k).startswith("pharma-") for k in meta)
-    has_review_type = bool(meta.get("review_type"))
-    return "medical_strict" if (has_pharma or has_review_type) else "general_flexible"
+    return "general_flexible"
 
 
 # ─── Bundle download ────────────────────────────────────────────────
@@ -1112,8 +1101,6 @@ def fetch_remote_skill_package(
     content = _download_skill_md(owner, repo, resolved_ref, full_path)
     meta, body = _parse_frontmatter(content)
     _validate_frontmatter(meta)
-    if _infer_execution_profile(meta) == "medical_strict":
-        raise ValueError("medical_strict skills cannot be imported from external sources")
 
     tree_entries = _get_skill_dir_tree(owner, repo, resolved_ref, prefix, skill_path)
     bundle_info = _detect_bundle(tree_entries)
@@ -1726,8 +1713,6 @@ def refresh_from_source(
     _validate_frontmatter(meta)
 
     ep = _infer_execution_profile(meta)
-    if ep == "medical_strict":
-        raise ValueError("medical_strict skills cannot be imported from external sources")
 
     # Get tree and detect bundle
     tree_entries = _get_skill_dir_tree(owner, repo, resolved_ref, prefix, skill_path)

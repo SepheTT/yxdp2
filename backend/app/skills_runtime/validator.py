@@ -3,10 +3,6 @@ from __future__ import annotations
 from typing import Any
 
 
-_HARD_THRESHOLDS: dict[str, int] = {
-    "stroke_medication_review": 8,
-    "pneumonia_medication_review": 5,
-}
 
 
 def _to_float(value: Any) -> float | None:
@@ -21,7 +17,7 @@ def _to_float(value: Any) -> float | None:
 def validate_compiled_skill(
     dsl: dict[str, Any],
     review_type: str = "",
-    execution_profile: str = "medical_strict",
+    execution_profile: str = "general_flexible",
 ) -> tuple[str, list[str]]:
     rules = dsl.get("rules", [])
 
@@ -46,12 +42,6 @@ def validate_compiled_skill(
     )
     if decision_count < 3:
         errors.append(f"validation_error_decision_count: decision_rule_count={decision_count} < 3")
-
-    threshold = _HARD_THRESHOLDS.get(str(review_type or "").strip())
-    if threshold is not None and decision_count < threshold:
-        errors.append(
-            f"validation_error_decision_count: decision_rule_count={decision_count} < {threshold} for {review_type}"
-        )
 
     placeholder_count = 0
     for rule in rules:

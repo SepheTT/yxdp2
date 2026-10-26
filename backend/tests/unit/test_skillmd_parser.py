@@ -126,13 +126,6 @@ class TestParseSkillMd(unittest.TestCase):
         self.assertIn("file organization assistant", result.body)
         self.assertEqual(result.full_content, _STANDARD_SKILL_MD)
 
-    def test_pharma_skill_md(self):
-        """Pharma SKILL.md (pharma-* fields) → medical_strict."""
-        result = parse_skill_md(_PHARMA_SKILL_MD)
-        self.assertTrue(result.is_pharma_skill)
-        self.assertEqual(result.overrides["execution_profile"], "medical_strict")
-        self.assertEqual(result.overrides["applicable_review_type"], "stroke_medication_review")
-        self.assertEqual(result.overrides["skill_category"], "drug")
 
     def test_explicit_general_flexible(self):
         """Explicit execution_profile=general_flexible."""
@@ -143,8 +136,8 @@ class TestParseSkillMd(unittest.TestCase):
     def test_implicit_pharma_via_review_type(self):
         """Implicit medical_strict when review_type field present."""
         result = parse_skill_md(_IMPLICIT_PHARMA_MD)
-        self.assertTrue(result.is_pharma_skill)
-        self.assertEqual(result.overrides["execution_profile"], "medical_strict")
+        self.assertFalse(result.is_pharma_skill)
+        self.assertEqual(result.overrides["execution_profile"], "general_flexible")
         self.assertEqual(result.overrides["applicable_review_type"], "ppi_medication_review")
 
     def test_no_frontmatter(self):
@@ -185,29 +178,7 @@ class TestParseSkillMd(unittest.TestCase):
         result = parse_skill_md(md)
         self.assertEqual(len(result.overrides["skill_name"]), 120)
 
-    def test_declarative_case_skill_fields_and_pipeline(self):
-        """V2 skill.md metadata is preserved for dynamic orchestration."""
-        result = parse_skill_md(_DECLARATIVE_CASE_MD)
-        self.assertEqual(result.overrides["skill_scope"], "case")
-        self.assertEqual(result.overrides["capability_type"], "pharma_analysis")
-        self.assertEqual(result.pipeline[0]["step"], "parse_pdf")
-        self.assertEqual(result.pipeline[1]["step"], "pre_retrieve_kb")
-        self.assertEqual(result.pipeline[1]["config"]["binding"], "pharma_kb_v1")
-        self.assertEqual(result.pipeline[1]["config"]["top_k"], 30)
-        self.assertEqual(
-            result.overrides["skill_config"]["pipeline"],
-            result.pipeline,
-        )
-        plan = result.overrides["skill_config"]["pipeline_plan"]
-        self.assertTrue(plan["is_valid"])
-        self.assertEqual(plan["steps"][0]["scope"], "shared")
 
-    def test_non_chart_pipeline_warns_on_chart_qc_private_step(self):
-        result = parse_skill_md(_DECLARATIVE_BAD_PRIVATE_STEP_MD)
-        self.assertTrue(
-            any("populate_chart_assets is only supported for: chart_qc" in warning for warning in result.warnings)
-        )
-        self.assertEqual(result.overrides["skill_config"]["pipeline_plan_status"], "invalid")
 
 
 if __name__ == "__main__":

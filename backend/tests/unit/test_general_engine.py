@@ -57,7 +57,8 @@ class TestPreLifespanWriteFence(unittest.TestCase):
             app.state.startup_complete = previous_startup_state
             app.dependency_overrides.clear()
 
-        self.assertEqual(response.status_code, 410)
+        # The retired route is gone (404/405); a 500 would mean the write fence was queried before startup.
+        self.assertIn(response.status_code, (404, 405))
 
 
 # ─── API Tests ───────────────────────────────────────────────────────
@@ -291,6 +292,24 @@ class TestCallLlmRaw(unittest.TestCase):
 
         self.assertEqual(strip_internal_tool_markup(complete), "真实前文\n\n真实后文")
         self.assertEqual(strip_internal_tool_markup(incomplete), "保留这段\n")
+
+    def test_strip_internal_tool_markup_removes_dsml_calls_wrapper_variants(self):
+        from app.llm.output_sanitizer import strip_internal_tool_markup
+        from app.services.general_agent_runtime_service import _extract_code_block
+
+        dsml = (
+            '<｜｜DSML｜｜ calls>\n'
+            '<｜｜DSML｜｜ invoke name="bash">\n'
+            '<｜｜DSML｜｜ parameter name="command" string="true">cat /skill/references/a.md</｜｜DSML｜｜ parameter>\n'
+            '</｜｜DSML｜｜ invoke>\n'
+            '</｜｜DSML｜｜ calls>'
+        )
+        self.assertEqual(strip_internal_tool_markup(dsml).strip(), "")
+        self.assertEqual(strip_internal_tool_markup(dsml.replace(" calls", "function_calls")).strip(), "")
+        mixed = '```python\nprint(1)\n```\n' + dsml
+        cleaned = strip_internal_tool_markup(mixed)
+        self.assertNotIn("DSML", cleaned)
+        self.assertIsNotNone(_extract_code_block(cleaned))
 
     def test_strip_internal_tool_markup_preserves_ordinary_chinese_and_code(self):
         from app.llm.output_sanitizer import strip_internal_tool_markup
@@ -1074,41 +1093,15 @@ class TestToolCallProtocolFailurePropagation(unittest.TestCase):
 # ─── Regression Tests ────────────────────────────────────────────────
 
 
-class TestMedicalReviewUnchanged(_GeneralTestBase):
-    """T-G12: POST /reviews create path is explicitly deprecated."""
+class TestMedicalReviewRetired(_GeneralTestBase):
+    """T-G12: the retired POST /reviews create and batch routes are no longer registered."""
 
-    def test_medical_review_create_returns_410(self):
-        """T-G12: POST /reviews now returns an explicit deprecation response."""
-        resp = self.client.post("/api/v1/reviews", json={})
-        self.assertEqual(resp.status_code, 410)
-        self.assertEqual(resp.headers.get("deprecation"), "true")
-        self.assertEqual(resp.json()["detail"]["error"], "reviews_create_deprecated")
-
-    def test_medical_review_batch_returns_410(self):
-        """T-G12: POST /reviews/batch now returns an explicit deprecation response."""
-        resp = self.client.post("/api/v1/reviews/batch", json={"file_ids": [], "skill_ids": []})
-        self.assertEqual(resp.status_code, 410)
-        self.assertEqual(resp.headers.get("deprecation"), "true")
-        self.assertEqual(resp.json()["detail"]["error"], "reviews_batch_deprecated")
+    def test_medical_review_create_and_batch_are_gone(self):
+        for path, body in (("/api/v1/reviews", {}), ("/api/v1/reviews/batch", {"file_ids": [], "skill_ids": []})):
+            with self.subTest(path=path):
+                self.assertIn(self.client.post(path, json=body).status_code, (404, 405))
 
 
-class TestGeneralBlockedViaReviews(unittest.TestCase):
-    """T-G13: _apply_engine_routing permanently rejects general skills."""
-
-    @patch("app.services.review_service.route_by_profile", return_value="general")
-    @patch("app.services.review_service._resolve_engine_profile", return_value="general_flexible")
-    @patch("app.services.review_service.get_settings")
-    def test_general_blocked_via_reviews(self, mock_settings, mock_resolve, mock_route):
-        """T-G13: general skills via /reviews -> ValueError mentioning /general-tasks."""
-        mock_settings.return_value.feature_skill_profile_router = True
-        mock_settings.return_value.feature_general_engine = True
-
-        from app.services.review_service import _apply_engine_routing
-
-        conn = MagicMock()
-        with self.assertRaises(ValueError) as ctx:
-            _apply_engine_routing(conn, ["sk-1"], ["ppi_medication_review"])
-        self.assertIn("/general-tasks", str(ctx.exception))
 
 
 class TestCommitBeforeThread(unittest.TestCase):

@@ -82,6 +82,18 @@ class Sections(unittest.TestCase):
         self.assertEqual(result['reason_codes'],['section_heading_missing'])
         self.assertEqual([h['section_name'] for h in result['results']],['用法用量','儿童用药'])
 
+    def test_record_reader_selects_normalized_strength_and_delivers_original(self):
+        from tests.unit.test_label_catalog import document, reader_fixture
+        row = dict(name='某药口服溶液', manufacturer='甲厂', specification='0.3g')
+        printed = '每粒装0.3g(相当于饮片1.90g)'
+        doc = document(specs=[printed], text='【用法用量】本院原文。')
+        with reader_fixture([doc, document('other', specs=['0.03g'])], row) as reader:
+            result = reader(row, sections=['用法用量'])
+        self.assertEqual(result['matched_doc_ids'], ['d'])
+        self.assertEqual(result['reason_codes'], [])
+        self.assertEqual(result['results'][0]['content'], '【用法用量】本院原文。')
+        self.assertEqual(doc[0]['card']['product']['specifications'], [printed])
+
     def test_missing_verdict_eight_carriers_from_category_or_reason(self):
         rows=[dict(entry_id=str(i),reason='作为溶媒使用') for i in range(8)]
         rows[0]=dict(entry_id='0')

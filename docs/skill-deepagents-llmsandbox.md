@@ -1,11 +1,8 @@
-# 双引擎 Skill Runtime 方案
+# 通用 Skill Runtime 与代码执行隔离
 
 ## Summary
 
-保留现有两类 skill，不新增第三类：
-
-- `medical_strict`：继续走现有严格 DSL / graph 工作流，禁止 agent runtime 与代码执行
-- `general_flexible`：保留现有 prompt 模式，并新增可选 `deep_agent` 子模式
+当前执行配置只接受 `general_flexible`，通用执行由 `general_task_service` 派发；`deep_agent` 与 `tool_runtime_v1` 的实际能力、文件边界和失败语义以当前代码为准。
 
 `deep_agent` 只作为 `general_flexible` 的运行子模式存在，不替换整个平台 skill 内核。运行时使用：
 
@@ -14,20 +11,19 @@
 - `gVisor`：生产环境容器 runtime 加固
 - `DuckDB + openpyxl/xlrd + 文档解析依赖`：文件处理能力
 
-v1 目标不是“完全兼容 Claude Skills”，而是让通用类 skill 获得受控的 agent/code-exec 能力，同时不破坏现有医疗 strict 链路、文件绑定、知识库、审计和 general prompt skill。
+v1 目标不是“完全兼容 Claude Skills”，而是让通用类 skill 获得受控的 agent/code-exec 能力，保留文件绑定、知识库、审计和通用技能的约束。
 
 ## Key Changes
 
 ### 1. Skill 模型与配置
 
-- 保留现有 `execution_profile = medical_strict | general_flexible`
+- `execution_profile = general_flexible`
 - 在 `skill_versions` 上新增：
   - `runtime_mode = default | deep_agent`
   - `agent_policy_json`
   - `runtime_status = ready | failed`
   - `runtime_error_text`
 - 约束：
-  - `medical_strict` 只能使用 `runtime_mode=default`
   - `general_flexible` 默认 `runtime_mode=default`
   - 只有 `general_flexible` 才允许选 `deep_agent`
   - `runtime_mode=deep_agent` 的版本，`runtime_status` 必须为 `ready` 才可执行；`failed` 状态的版本在 `list_review_skills`、Chat 自动匹配、`run_skill` 中均视为不可运行（runnable=false），执行时返回 400
@@ -74,7 +70,6 @@ v1 目标不是“完全兼容 Claude Skills”，而是让通用类 skill 获�
 ### 2. 生成、编辑、发布规则
 
 - Skill 创建/编辑时决定默认运行模式：
-  - 医疗类 skill：运行模式隐藏，固定 strict
   - 通用类 skill：可选 `Prompt` 或 `Deep Agent`
 - 运行时权限规则：
   - `prompt -> deep_agent` 不允许通过调用参数临时升权
@@ -85,11 +80,6 @@ v1 目标不是“完全兼容 Claude Skills”，而是让通用类 skill 获�
 
 ### 3. 运行时分流
 
-- `medical_strict`
-  - 完全保持现状
-  - 继续走 `compiled_dsl_json` + graph workflow
-  - 不接入 Deep Agents
-  - 不接入代码执行
 - `general_flexible + runtime_mode=default`
   - 完全保持现状
   - 继续走 `build_system_prompt()` + `call_llm_raw()`
@@ -233,13 +223,11 @@ v1 目标不是“完全兼容 Claude Skills”，而是让通用类 skill 获�
   - `general_agent_runtime_service`
   - `sandbox_backend_adapter`
 - 新增运行时约束：
-  - 当 `execution_profile="medical_strict"` 时，提交 `runtime_mode="deep_agent"` 直接 400
   - 当 `runtime_mode="deep_agent"` 且 `safe_mode=true` 时，拒绝执行并返回 `deep_agent_disabled` 错误
   - 当 `runtime_mode="deep_agent"` 且 `runtime_status!="ready"` 时，拒绝执行并返回 400
 
 ## Test Plan
 
-- 医疗类 skill 创建、发布、执行完全不变
 - 通用类 `runtime_mode=default` 的 skill 执行结果与当前行为一致
 - 通用类 `runtime_mode=deep_agent` 可读取绑定的 Excel / PDF / Word / txt 文件并返回结果
 - `deep_agent` 无法读取未绑定文件、仓库文件、环境变量、宿主路径
@@ -260,11 +248,10 @@ v1 目标不是“完全兼容 Claude Skills”，而是让通用类 skill 获�
 - 后台 `general_runs` 对 `deep_agent` 的 queued/running/succeeded/failed 流转正确
 - 结果页能看到 artifacts、warnings、runtime_mode
 - 审计日志能追踪所用文件、关键命令和输出产物
-- 现有 library upload / file binding / chat reference / medical review 主流程不回归
+- 现有 library upload / file binding / chat reference / 病历中心主流程不回归
 
 ## Assumptions And Defaults
 
-- v1 不改 `medical_strict` 的任何执行语义
 - v1 不做 Claude Skill bundle 安装兼容，只做通用 skill 的 deep-agent 子模式
 - v1 不启用子代理、网页工具、外网访问
 - v1 允许 agent 在 sandbox 内临时写 Python 并执行

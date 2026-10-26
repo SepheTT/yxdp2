@@ -897,6 +897,7 @@ def list_files(
     category: Optional[str] = Query(default=None),
     scope: Optional[str] = Query(default=None),
     reference_documents_only: bool = Query(default=False),
+    authoring_bindable_only: bool = Query(default=False),
     folder_id: Optional[str] = Query(default=None),
     q: Optional[str] = Query(default=None),
     lifecycle_status: Optional[str] = Query(default=None),
@@ -922,6 +923,7 @@ def list_files(
             category=category,
             scope=scope,
             reference_documents_only=reference_documents_only,
+            authoring_bindable_only=authoring_bindable_only,
             folder_id=folder_id,
             q=q,
             lifecycle_status=lifecycle_status,
@@ -1990,6 +1992,7 @@ def get_folders(
     count_for_picker: bool = Query(default=False),
     category: Optional[str] = Query(default=None),
     reference_documents_only: bool = Query(default=False),
+    authoring_bindable_only: bool = Query(default=False),
     q: Optional[str] = Query(default=None),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
@@ -2004,6 +2007,7 @@ def get_folders(
         kwargs['file_filters'] = dict(
             scope=effective_scope, category=category, q=q,
             reference_documents_only=reference_documents_only,
+            authoring_bindable_only=authoring_bindable_only,
             lifecycle_status="active", storage_status="usable",
             hide_system_kb=not _system_kb_enabled(),
         )
