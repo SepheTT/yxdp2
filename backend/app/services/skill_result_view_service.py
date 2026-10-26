@@ -19,13 +19,99 @@ def completion_view(view, report, *, status=None, trace=None, completion=None):
     """Attach scope beside the author's fields and human edit marks, never save it."""
     from app.services.check_result_completion import derive, is_check_result
     if not is_check_result(report) and completion is None:
-        return view
+        return with_attention(view)
     c = completion or derive(report, status=status, trace=trace)
     view = {**view, 'result_completion': c}
     # The author's conclusion stays; only an unfinished check may not wear it.
     if view.get('conclusion') and c['state'] == 'incomplete':
         view['conclusion'] = {**view['conclusion'], 'display': c['label']}
-    return view
+    return with_attention(view)
+
+
+# Presentation only. Saved coverage, author fields and evidence checks are untouched.
+ATTENTION_WORDS = {
+    '结果已生成，覆盖范围待核对': '无法确认是否查全。',
+    '这个技能没有可逐项对照的检查清单，平台无法确认是否全部查完，请人工核对覆盖范围': '这个技能没有逐项检查清单，无法确认是否查全。',
+    '有方面没查成，已查出的问题照常列出': '部分内容没查完，已查出的问题仍保留。',
+    '没查全的地方：有病历事实没对上原文': '部分病历内容没能对上原文，已查出的问题仍保留。',
+    'patient_record_unreferenced_mentions': '部分病历内容没能对上原文，已查出的问题仍保留。',
+    '平台底线规则变化：缺少本次已核对依据的判断改为需人工。': '有些判断缺少核对过的依据，已列为待人工判断。',
+}
+
+
+def attention_text(text):
+    import re
+    text = str(text or '').strip()
+    if text in ATTENTION_WORDS:
+        return ATTENTION_WORDS[text]
+    text = text.replace('病历事实部分未完整核对，需人工核实。', '部分病历内容还没核实清楚')
+    text = re.sub(r'独立复核发现结论与技能规则或所引原文矛盾，需按规则重判或改判(?:需人工|人工)。?',
+                  '再次核对时发现判断与检查要求或所引原文不一致，需要重新判断。', text)
+    text = re.sub(r'^经平台核对需人工确认的问题（(\d+) 条）：', r'以下 \1 条问题待核对：', text)
+    text = text.removeprefix('没查全的地方：')
+    return text
+
+
+def attention_messages(view):
+    """Group plain-language reasons; keep source categories and every original for review."""
+    messages = {}
+    def add(text, source, group=None, originals=None):
+        original = str(text or '').strip()
+        text = attention_text(original)
+        if not text:
+            return
+        key = ' '.join(text.split())
+        item = messages.setdefault(key, dict(text=text, sources=[], group=group or 'manual', originals=[]))
+        for value in originals or [original]:
+            if value not in item['originals']:
+                item['originals'].append(value)
+        if source not in item['sources']:
+            item['sources'].append(source)
+    c = view.get('result_completion') or {}
+    label, scope = c.get('label'), c.get('scope_note')
+    if scope or c.get('state') not in ('complete', 'processing'):
+        add(scope or label, 'coverage', 'coverage', [v for v in (label, scope) if v])
+    for reason in c.get('stop_reasons') or []:
+        add('停止原因：' + reason, 'coverage', 'coverage')
+    for category in ('pending', 'manual'):
+        for item in c.get(category) or []:
+            text = f"{item['label']}：{item['reason']}"
+            step = item.get('next_step')
+            if step and step != '人工核对':
+                text += '；下一步：' + step
+            add(text, category, 'coverage' if category == 'pending' else 'manual',
+                [f"{item['label']}：{item['reason']}；下一步：{step}"])
+    notes = view.get('notes') or []
+    generic = '有方面没查成，已查出的问题照常列出'
+    gaps = [n for n in notes if n.startswith('没查全的地方：')]
+    for note in notes:
+        if note == generic and gaps:
+            continue
+        coverage = note.startswith('没查全的地方：') or note == generic
+        text = attention_text(note)
+        if gaps and note == gaps[0] and generic in notes and '已查出的问题仍保留' not in text:
+            text += '；已查出的问题仍保留。'
+        add(text, 'notes', 'coverage' if coverage else 'manual', [note] + ([generic] if gaps and note == gaps[0] and generic in notes else []))
+    if view.get('state') != 'done':
+        for reason in view.get('reasons') or []:
+            add(reason, 'reasons')
+    for i, warning in enumerate(view.get('warning_messages') or []):
+        raw = (view.get('warning_originals') or [])[i:i+1]
+        add(warning, 'warnings', 'coverage' if warning == ATTENTION_WORDS['patient_record_unreferenced_mentions'] else 'manual', raw)
+    return list(messages.values())
+
+
+def with_attention(view):
+    return {**view, 'attention': attention_messages(view)}
+
+
+def with_run_warnings(view, warnings, *, admin=False):
+    import re
+    warnings = list(dict.fromkeys(str(w) for w in warnings or [] if w))
+    plain = [attention_text(w) if re.search(r'[\u3400-\u9fff]', w) or w in ATTENTION_WORDS
+             else '运行留下了一条未说明原因的提示，请联系管理员查看。' for w in warnings]
+    return with_attention({**view, 'warning_messages': plain, 'warning_originals': warnings,
+                           'attention_technical': warnings if admin else []})
 
 
 class ResultViewError(ValueError):
@@ -54,11 +140,11 @@ def author_view(author_result, edits=(), *, editable=False) -> dict:
     sections = [dict(key=s.key, title=s.title, cited=s.cited, text=(view.get('sections') or {}).get(s.key, ''),
                      sources=(view.get('sources') or {}).get(s.key, []), unverified=s.key in (view.get('unverified') or []),
                      edit=view['edits'].get('sections.' + s.key)) for s in shape.sections]
-    return dict(schema=VIEW_SCHEMA, source='author', kind=shape.kind, show=shape.show, state=state,
+    return with_attention(dict(schema=VIEW_SCHEMA, source='author', kind=shape.kind, show=shape.show, state=state,
                 state_label=STATE_LABEL.get(state, ''), reasons=list(view.get('reasons') or []),
                 notes=list(view.get('notes') or []), conclusion=conclusion,
                 fields=fields, sections=sections, refs=view.get('refs') or {}, revision=view['revision'],
-                stale_edits=view['stale_edits'], editable=editable, organized=view.get('organized') is not False)
+                stale_edits=view['stale_edits'], editable=editable, organized=view.get('organized') is not False))
 
 
 def run_view(conn, run_id, *, user_id, role) -> dict:
@@ -71,7 +157,7 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
     if error:
         raise ResultViewError('access_denied', 403)
     run = fetch_one(conn, '''SELECT run_id, skill_id, skill_version_id, user_id, status, created_at, ended_at,
-        author_result_json,output_object_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s''', (run_id,))
+        author_result_json,output_object_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json FROM general_runs WHERE run_id=%s''', (run_id,))
     if not run:
         raise ResultViewError('result_not_found', 404)
     header = dict(run_id=run['run_id'], skill_id=run['skill_id'], skill_version_id=run['skill_version_id'],
@@ -81,7 +167,7 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
         editable = role == 'admin' or run['user_id'] == user_id
         view = completion_view(author_view(author_result, run_edits(conn, run_id), editable=editable),
             loads_json(run.get('output_object_json'), {}), completion=for_saved_run(run))
-        return dict(view, header=header)
+        return dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin'), header=header)
     return dict(schema=VIEW_SCHEMA, source='legacy', header=header, state=None, editable=False)
 
 
@@ -153,7 +239,7 @@ def _raw_row(item, child, edits, *, label, readable=True) -> dict:
     row.update({key: (child or {}).get(key) if readable else None for key in ('started_at', 'ended_at', 'duration_ms')})
     author_result = loads_json((child or {}).get('author_result_json'), None) if readable else None
     if isinstance(author_result, dict) and author_result.get('shape'):
-        view = author_view(author_result, edits)
+        view = with_run_warnings(author_view(author_result, edits), loads_json((child or {}).get('warnings_json'), []))
         conclusion = view['conclusion']['display'] if view['conclusion'] else (view['state_label'] or '完成')
         if view['state'] != 'done':
             conclusion = view['state_label'] or PENDING
@@ -216,7 +302,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
         WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index''',
         (parent_run_id, list(BATCH_PROFILES)))
     ids = [i['child_id'] for i in items if i['child_id']]
-    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, skill_version_id, output_object_json, started_at, ended_at, duration_ms,
+    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, skill_version_id, output_object_json, started_at, ended_at, duration_ms,
         options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
         options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id,
         CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN
@@ -293,6 +379,13 @@ def _source_text(view, sources) -> str:
     return '\n'.join(parts)
 
 
+def attention_explanation(view):
+    titles = {'coverage': '没查全的地方（需要人工核对）', 'manual': '需要人工核对的问题'}
+    messages = attention_messages(view)
+    return '\n'.join(titles[group] + '：' + '；'.join(m['text'] for m in messages if m['group'] == group)
+                     for group in titles if any(m['group'] == group for m in messages))
+
+
 def author_rows_xlsx(shape: dict, rows: list[dict]) -> bytes:
     """One row per object; the author's columns in order, edited values, sources last."""
     from openpyxl import Workbook
@@ -320,12 +413,14 @@ def _author_sheet(book, title, shape, rows):
             append_row(sheet, [row['label'], row['display']] + [''] * len(parts) + ['；'.join(row.get('reasons') or []), '', '']
                 + ([completion_text] if with_completion else []))
             continue
+        if c:
+            completion_text = '；'.join([c['label'], *[m['text'] for m in attention_messages(view) if m['group'] == 'coverage']])
         values = {f['key']: f for f in view['fields']} if view['fields'] else {s['key']: s for s in view['sections']}
         cells = [_cell(values[key].get('value', values[key].get('text'))) for key, _ in parts]
         sources = '\n'.join(filter(None, (_source_text(view, values[key]['sources']) for key, _ in parts)))
         edited = [p for p, e in ((('conclusion', (view['conclusion'] or {}).get('edit')),) + tuple(
             (v.get('label') or v.get('title'), v.get('edit')) for v in values.values())) if e]
-        note = '；'.join(view['reasons'] if view['state'] != 'done' else view['notes'])
+        note = attention_explanation(view)
         conclusion = view.get('conclusion') or {}
         if conclusion.get('edit') and conclusion.get('value') != conclusion.get('display'):
             note += '；人工修改结论：' + str(conclusion.get('value') or '') + '（覆盖情况另列）'

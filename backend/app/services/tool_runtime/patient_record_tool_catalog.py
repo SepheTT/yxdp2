@@ -3,6 +3,8 @@
 Gateway projection is contract-only: no profile, grant or pi executor wiring.
 """
 import asyncio
+import math
+import re
 import uuid
 from copy import deepcopy
 from dataclasses import dataclass
@@ -31,8 +33,13 @@ def safe_record_args(args, *, tool_name):
     """Bound single-run observability, never source refs, cursors or question text."""
     result = redact_args(args)
     page = args.get('page_no')
-    if tool_name == 'patient_record_read_original' and type(page) is int and page > 0:
-        result['page_no'] = page
+    if tool_name == 'patient_record_read_original':
+        if isinstance(page, str) and re.fullmatch(r'[0-9]+', page) and len(page) <= 4300:
+            page = int(page)
+        elif type(page) is float and math.isfinite(page) and page.is_integer():
+            page = int(page)
+        if type(page) is int and page > 0:
+            result['page_no'] = page
     words = args.get('keywords')
     if tool_name == 'patient_record_search' and isinstance(words, list) and all(isinstance(word, str) for word in words):
         remaining, bounded = 400, []

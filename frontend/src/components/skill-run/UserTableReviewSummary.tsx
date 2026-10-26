@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
 import { isCancellableSkillRunStatus, isTerminalSkillRunStatus } from './skillRunStatus';
 import { Button } from '@/components/ui/button';
-import { getTableReviewSummary, getTableReviewItem, downloadTableReview, downloadResultView, cancelSkillRun, continueBatchCheck, rerunFailedTableGroups } from '@/lib/api';
+import { getTableReviewSummary, getTableReviewItem, downloadTableReview, downloadResultView, cancelSkillRun, rerunFailedTableGroups } from '@/lib/api';
 import { BatchResultTable } from '@/components/result-view/BatchResultTable';
 import { MarkedText } from '@/components/result-view/MarkedText';
 import { CheckItemsReport, type CheckItemsReportValue } from './CheckItemsReport';
@@ -13,19 +13,13 @@ import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerRep
 import { CheckRunnerSummary, type CheckRunnerSummaryValue } from './CheckRunnerSummary';
 type Basis = { kind: 'record'; row: number; column_name: string; value: string; quote: string } | { kind?: 'kb'; source_ref: string; document_name: string; page_no: number; quote: string };
 type Finding = { verdict: string; reason: string; basis?: Basis[]; [key: string]: unknown };
-type Item = { verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
-type Summary = { completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts; owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[] };
-// Mirrors the backend: an unfinished object (failed or still queued) may run again until its third attempt.
-const MAX_OBJECT_ATTEMPTS = 3;
-function rerunnable(item: Item) {
-  return ['pending', 'queued', 'running', 'failed', 'technical_failures'].includes(item.execution_status || item.status)
-    && (item.attempt ?? 0) < MAX_OBJECT_ATTEMPTS;
-}
+type Item = { retry_available?: boolean; verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
+type Summary = { can_continue?: boolean; completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts; owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[] };
 export function tableReviewDownloadName(date = new Date()) {
   const pad = (n: number) => String(n).padStart(2,'0');
   return `表格审核结果-${date.getFullYear()}${pad(date.getMonth()+1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}.xlsx`;
 }
-export function UserTableReviewSummary({ runId, runStatus }: { runId: string; runStatus?: string }) {
+export function UserTableReviewSummary({ runId, runStatus, embedded = false, onReady, onOverviewChange }: { onOverviewChange?: (overview: import("react").ReactNode) => void; onReady?: (ready: boolean) => void; runId: string; runStatus?: string; embedded?: boolean }) {
   const { user } = useAuth();
   const [stopPhase,setStopPhase]=useState<'idle' | 'requesting' | 'waiting'>('idle');
   const stopRequest = useRef<string | null>(null);
@@ -46,14 +40,14 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
     try {
       const value = await getTableReviewSummary(runId) as unknown as Summary;
       if (currentRun.current !== runId || request !== requestNumber.current) return;
-      setSummary(value); setUpdatedAt(new Date()); setError(''); setRefreshes(count => count + 1);
+      setSummary(value); onReady?.(true); setUpdatedAt(new Date()); setError(''); setRefreshes(count => count + 1);
       if (isTerminalSkillRunStatus(value.status) && !stopInFlight.current) { setStopPhase('idle'); stopRequest.current = null; }
     } catch {
-      if (currentRun.current === runId && request === requestNumber.current) setError('读取结果失败，请稍后重试。');
+      if (currentRun.current === runId && request === requestNumber.current) { onReady?.(false); setError('读取结果失败，请稍后重试。'); }
     } finally {
       inFlight.current.set(runId,(inFlight.current.get(runId) || 1)-1);
     }
-  },[runId]);
+  },[runId,onReady]);
   useEffect(()=>{ setSummary(null); setUpdatedAt(null); setStopPhase('idle'); stopRequest.current = null; stopInFlight.current = false; setActionError(''); void refresh(); return () => { requestNumber.current++; }; },[refresh]);
   const status = summary?.status || runStatus || '';
   const active = isCancellableSkillRunStatus(status);
@@ -75,13 +69,12 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
       finally { URL.revokeObjectURL(url); }
     } catch { setActionError('导出失败，请核对权限后重试。'); } finally { setBusy(false); }
   }
-  async function retry() { if (!canExecute || busy) return; setActionError(''); setBusy(true); try { await continueBatchCheck(runId); await refresh(); } catch { setActionError('重跑未完成对象没成功，请刷新结果确认审核已结束后重试；每个对象最多尝试三次。'); } finally { setBusy(false); } }
   async function rerunFailed(count: number) {
     if (!canExecute || busy) return;
     if (!window.confirm(`将重新审核 ${count} 个失败组，已成功的组保留原结果、不会重跑。完成后本批次合并为一份结果。确定继续吗？`)) return;
     setActionError(''); setBusy(true);
     try { await rerunFailedTableGroups(runId); await refresh(); }
-    catch { setActionError('只重审失败组没成功，请刷新结果确认审核已结束、表格未改动后重试。'); }
+    catch { setActionError('重跑失败的没成功，请刷新结果确认审核已结束、表格未改动后重试。'); }
     finally { setBusy(false); }
   }
   async function stop() {
@@ -98,19 +91,23 @@ export function UserTableReviewSummary({ runId, runStatus }: { runId: string; ru
       setActionError('停止审核没成功，请稍后重试；也可以刷新结果确认当前状态。');
     }
   }
-  const failedGroups = summary?.items.filter(i => (i.execution_status || i.status) === 'failed').length || 0;
-  return <section className="space-y-4" data-testid="user-table-summary"><h2 className="font-semibold">表格审核结果</h2>
-    <div className="flex gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button><Button disabled={!summary || busy} onClick={()=>void download()}>下载 Excel</Button>{active || stopPhase !== 'idle' ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止审核'}</Button> : summary?.items.some(rerunnable) && isTerminalSkillRunStatus(status) ? <Button disabled={busy || !canExecute} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void retry()}>重跑未完成对象</Button> : null}{!active && stopPhase === 'idle' && isTerminalSkillRunStatus(status) && failedGroups > 0 ? <Button variant="outline" disabled={busy || !canExecute} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>只重审失败组（{failedGroups} 组）</Button> : null}</div>
+  const failedGroups = summary?.items.filter(i => i.retry_available === true).length || 0;
+  return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="user-table-summary"><h2 className="font-semibold">多份运行结果</h2>
+    <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button>
+      {!embedded && <Button disabled={!summary || busy} variant="outline" onClick={()=>void download()}>导出 Excel</Button>}
+      {!embedded && (active || stopPhase !== 'idle') ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止'}</Button> : null}
+      <Button variant="outline" disabled={busy || !canExecute || !summary?.can_continue || failedGroups === 0 || active || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>重跑失败的</Button><span className="self-center text-xs text-muted-foreground">只重跑执行失败或未运行的，已保存的报告保留。</span>
+    </div>
     {error || actionError ? <p role="alert">{actionError || error}</p> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {stopPhase === 'waiting' ? <p role="status">已请求停止，正在等待审核结束；结果会自动刷新。</p> : null}
     {active && <p className="text-sm" role="status">自动刷新中 · {updatedAt ? `上次更新 ${updatedAt.toLocaleTimeString('zh-CN',{hour12:false})}` : '正在读取首个结果'}</p>}
-    {summary?.check_runner_summary && <CheckRunnerSummary summary={summary.check_runner_summary}/>}
-    {summary && !active && summary.completion ? <p role="status" className="text-sm">{summary.completion.notice}</p> : null}
+    {summary?.check_runner_summary && <details><summary className="cursor-pointer text-sm text-muted-foreground">检查明细汇总</summary><CheckRunnerSummary summary={summary.check_runner_summary}/></details>}
+    {summary && !active && summary.completion ? <details><summary className="cursor-pointer text-sm text-muted-foreground">逐项检查情况</summary><p className="text-sm">{summary.completion.notice}</p></details> : null}
     {/* The table reads its rows at once, alongside the summary; later summary refreshes reload it. */}
-    <BatchResultTable runId={runId} refreshKey={refreshes > 1 ? refreshes : 0}
+    {summary && <BatchResultTable runId={runId} onOverviewChange={onOverviewChange} refreshKey={refreshes > 1 ? refreshes : 0}
       legacyDetail={row => { const item = summary?.items.find(i => i.item_index === row.item_index);
-        return item ? <TableObjectReport runId={runId} item={item} active={active} /> : <p role="status">{summary ? "这一份还没有结果。" : "正在读取…"}</p>; }} />
+        return item ? <TableObjectReport runId={runId} item={item} active={active} /> : <p role="status">{summary ? "这一份还没有结果。" : "正在读取…"}</p>; }} />}
   </section>;
 }
 

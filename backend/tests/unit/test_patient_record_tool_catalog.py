@@ -131,3 +131,20 @@ class CatalogTests(CatalogFixture):
         with patch.object(evidence,'execute') as write:
             evidence.mark_returned(None,self.ctx,'call',{'citations':[source]})
         write.assert_not_called();self.assertNotIn('returned',source)
+
+class SafePageProjectionTests(unittest.TestCase):
+    def test_normalizes_only_positive_integer_pages_in_bound_original_tool(self):
+        for raw in [28, '28', '0028', 28.0]:
+            with self.subTest(raw=raw):
+                args={'page_no':raw,'cursor':'private','source_ref':'private'}
+                got=catalog.safe_record_args(args, tool_name='patient_record_read_original')
+                self.assertEqual(got, {'parameter_names':['cursor','page_no','source_ref'],'page_no':28})
+                self.assertIs(type(got['page_no']),int)
+                self.assertNotIn('page_no',catalog.safe_record_args(args,tool_name='patient_record_search'))
+                self.assertEqual(catalog.redact_args(args),{'parameter_names':['cursor','page_no','source_ref']})
+
+    def test_drops_bool_fraction_nonfinite_sign_space_and_nondecimal_strings(self):
+        for raw in [True,False,None,0,-1,0.0,-2.0,2.5,float('inf'),float('-inf'),float('nan'),
+                    '', '0','-2','+2',' 2','2 ','2.0','2e1','２８','28页',{},[]]:
+            with self.subTest(raw=raw):
+                self.assertNotIn('page_no',catalog.safe_record_args({'page_no':raw},tool_name='patient_record_read_original'))

@@ -1,166 +1,65 @@
 "use client";
 
-import { useState } from "react";
-import { AlertCircle, CheckCircle2, Clock3, FileText, Loader2, Search, Settings2 } from "lucide-react";
-import type { SkillRunProgressEvent, SkillRunEvent } from "@/lib/api";
-import { getUnifiedSkillRunEvents } from "@/lib/api";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { getSkillRunEventStatusMeta, getSkillRunStatusMeta, isTerminalSkillRunStatus } from "./skillRunStatus";
+import { AlertCircle, CheckCircle2, Clock3, Loader2 } from 'lucide-react';
+import type { SkillRunProgressEvent } from '@/lib/api';
+import { isTerminalSkillRunStatus } from './skillRunStatus';
+import { callParameters, phaseElapsed, modelElapsed, groupBusinessProgressEvents, pairProcessCalls, PROCESS_PHASES, runDuration, type ProcessCall } from './runProcess';
+export { groupBusinessProgressEvents } from './runProcess';
 
-function formatTime(value?: string | null): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString("zh-CN", { hour12: false });
+const labels = { done: '已完成', rejected: '被退回', active: '进行中', unknown: '未确认完成' };
+function Icon({ state }: { state: ProcessCall['state'] }) {
+  if (state === 'active') return <Loader2 aria-label="进行中" className="size-4 animate-spin" />;
+  if (state === 'done') return <CheckCircle2 aria-label="已完成" className="size-4 text-success-fg" />;
+  if (state === 'rejected') return <AlertCircle className="size-4 text-warning-fg" />;
+  return <Clock3 className="size-4 text-muted-foreground" />;
 }
-
-function eventIcon(event: SkillRunProgressEvent) {
-  const status = String(event.status || "").toLowerCase();
-  if (["failed", "error", "blocked", "cancelled"].includes(status)) return <AlertCircle className="size-4" />;
-  if (["success", "succeeded", "done", "completed"].includes(status)) return <CheckCircle2 className="size-4" />;
-  if (event.category === "artifact") return <FileText className="size-4" />;
-  if (event.category === "tool" || event.category === "validation") return <Search className="size-4" />;
-  if (status === "running" || status === "progress") return <Loader2 className="size-4 animate-spin" />;
-  return <Clock3 className="size-4" />;
-}
-
-export function groupBusinessProgressEvents(events: SkillRunProgressEvent[]): SkillRunProgressEvent[] {
-  const projected: SkillRunProgressEvent[] = [];
-  const workflowGroupIndex = new Map<string, number>();
-  for (const event of [...events].sort((left, right) => left.seq - right.seq)) {
-    const mergeable = event.category === "workflow" && event.group.startsWith("workflow_step:");
-    const existingIndex = mergeable ? workflowGroupIndex.get(event.group) : undefined;
-    if (existingIndex === undefined) {
-      projected.push(event);
-      if (mergeable) workflowGroupIndex.set(event.group, projected.length - 1);
-      continue;
-    }
-    const first = projected[existingIndex];
-    projected[existingIndex] = {
-      ...event,
-      event_id: first.event_id || event.event_id,
-      seq: first.seq,
-      created_at: first.created_at || event.created_at,
-    };
-  }
-  return projected;
-}
-
-function TechnicalEventDetails({ runId }: { runId: string }) {
-  const [open, setOpen] = useState(false);
-  const [events, setEvents] = useState<SkillRunEvent[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleOpen = async (next: boolean) => {
-    setOpen(next);
-    if (!next || events.length > 0 || loading) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await getUnifiedSkillRunEvents(runId);
-      setEvents(response.items || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "技术记录加载失败");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <Collapsible open={open} onOpenChange={(next) => void handleOpen(next)}>
-      <div className="rounded-[10px] border border-dashed border-faint bg-secondary">
-        <CollapsibleTrigger asChild>
-          <Button variant="ghost" className="h-auto w-full justify-between px-4 py-3">
-            <span className="flex items-center gap-2 text-sm">
-              <Settings2 className="size-4" />
-              技术信息（仅能力作者与管理员）
-            </span>
-            <span className="text-xs text-muted-foreground">{open ? "收起" : "展开"}</span>
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className="space-y-2 border-t border-faint px-4 py-4">
-            {loading ? <div className="text-sm text-muted-foreground">正在加载技术记录…</div> : null}
-            {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
-            {events.map((event) => (
-              <div key={event.event_id} className="rounded-[8px] border border-faint bg-surface px-3 py-3 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">#{event.seq}</Badge>
-                  <code>{event.event_type}</code>
-                  <span className="text-muted-foreground">{event.label}</span>
-                </div>
-                {event.detail ? <p className="mt-2 whitespace-pre-wrap text-muted-foreground">{event.detail}</p> : null}
-              </div>
-            ))}
-          </div>
-        </CollapsibleContent>
-      </div>
-    </Collapsible>
-  );
-}
-
-export function RunExecutionLog({
-  runId,
-  events,
-  runStatus,
-  eventCount,
-  technicalAccess = false,
-}: {
-  runId: string;
-  events: SkillRunProgressEvent[];
-  runStatus?: string | null;
-  eventCount?: number;
-  technicalAccess?: boolean;
+export function RunExecutionLog({ events, runStatus, durationMs, eventCount, batchParent = false }: {
+  runId: string; events: SkillRunProgressEvent[]; runStatus?: string | null;
+  durationMs?: number | null; eventCount?: number; technicalAccess?: boolean; batchParent?: boolean;
 }) {
-  const statusMeta = getSkillRunStatusMeta(runStatus);
   const terminal = isTerminalSkillRunStatus(runStatus);
-  const displayedEvents = groupBusinessProgressEvents(events);
-
-  return (
-    <div className="space-y-4" data-testid="run-execution-log">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 className="text-base font-semibold">执行记录</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            像对话一样按时间说明执行到哪一步、得到了什么结果。
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge variant={statusMeta.badge}>{statusMeta.label}</Badge>
-          <Badge variant="outline">{eventCount ?? events.length} 条</Badge>
-        </div>
-      </div>
-
-      <div className="max-h-[680px] space-y-3 overflow-y-auto pr-1" aria-label="业务执行记录">
-        {displayedEvents.length > 0 ? displayedEvents.map((event) => {
-          const eventStatus = getSkillRunEventStatusMeta(event.status);
-          return (
-            <article key={event.event_id || `${runId}-${event.seq}`} className="flex gap-4 rounded-[12px] border border-faint bg-surface px-4 py-4">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-full border border-faint bg-secondary text-primary">
-                {eventIcon(event)}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  {event.created_at ? <time className="text-xs tabular-nums text-muted-foreground">{formatTime(event.created_at)}</time> : null}
-                  <h3 className="text-sm font-medium text-foreground">{event.title}</h3>
-                  <Badge variant={eventStatus.badge} className="text-[10px]">{eventStatus.label}</Badge>
-                </div>
-                {event.summary ? <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{event.summary}</p> : null}
-              </div>
-            </article>
-          );
-        }) : (
-          <div className="rounded-[12px] border border-dashed border-faint px-4 py-10 text-center text-sm text-muted-foreground">
-            {terminal ? "本次运行没有可展示的业务记录。" : "运行开始后，执行进度会逐段显示在这里。"}
-          </div>
-        )}
-      </div>
-
-      {technicalAccess ? <TechnicalEventDetails runId={runId} /> : null}
-    </div>
-  );
+  // Parent authorization does not grant access to individual records or queries.
+  const visible = batchParent ? events.filter(e => ['workflow', 'system'].includes(e.category)) : events;
+  const calls = pairProcessCalls(visible, runStatus);
+  const completeEvents = eventCount == null || eventCount === events.length;
+  const thinking = terminal && !batchParent && completeEvents ? modelElapsed(calls, durationMs) : null;
+  const stages = PROCESS_PHASES.map(phase => ({ phase, calls: calls.filter(c => c.phase === phase) })).filter(s => s.calls.length);
+  const business = groupBusinessProgressEvents(visible.filter(e => !['tool', 'llm'].includes(e.category) && (!calls.length || e.category !== 'system')));
+  const activePhase = [...calls].reverse().find(c => c.state === 'active')?.phase;
+  return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="run-execution-log">
+    <div className="flex justify-between gap-3"><h2 className="font-semibold">做了哪些事</h2>
+      <span className="text-sm text-muted-foreground">{batchParent ? '批量进度' : `共 ${stages.length} 个阶段 · ${calls.length} 次调用`}</span></div>
+    {durationMs != null ? <p className="text-sm text-muted-foreground">共用时 {runDuration(durationMs)}{thinking != null ? `，其中模型思考/整理约 ${runDuration(thinking)}` : ''}</p> : null}
+    {stages.map(stage => {
+      const unknown = stage.calls.some(c => c.state === 'unknown' || (c.state === 'active' && terminal));
+      const rejected = stage.calls.filter(c => c.state === 'rejected').length;
+      const state = !terminal && stage.phase === activePhase ? 'active' : unknown || stage.calls.some(c => c.state === 'active') ? 'unknown' : rejected ? 'rejected' : 'done';
+      const params = [...new Set(stage.calls.flatMap(callParameters))];
+      const elapsed = completeEvents ? phaseElapsed(stage.calls) : null;
+      return <article key={stage.phase} className="flex items-start gap-3 border-t border-faint py-3" data-phase={stage.phase}>
+        <Icon state={state} /><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold">{stage.phase} · {stage.calls.length} 次</h3>
+          {params.length ? <p className="mt-1 flex flex-wrap gap-1">{params.map(p => <span key={p} className="rounded bg-secondary px-2 text-xs leading-6">{p}</span>)}</p> : null}
+          <p className="text-sm text-muted-foreground">{labels[state]}{rejected ? ` · ${rejected} 次被退回` : ''}</p></div>
+        <span className="text-xs text-muted-foreground">{runDuration(elapsed)}</span>
+      </article>;
+    })}
+    {stages.length > 1 ? <p className="text-xs text-muted-foreground">各阶段可能交错，用时不能相加。</p> : null}
+    {business.map(e => {
+      const state = ['success','done','succeeded','completed'].includes(e.status) ? 'done' : ['failed','error','blocked','cancelled'].includes(e.status) ? 'rejected' : terminal ? 'unknown' : 'active';
+      return <article key={e.event_id || e.seq} className="flex gap-3 border-t border-faint py-3">
+        <Icon state={state === 'active' && (activePhase || e.seq !== business[business.length - 1]?.seq) ? 'unknown' : state} />
+        <div><h3 className="text-sm font-medium">{e.title}</h3>{e.summary ? <p className="text-sm text-muted-foreground">{e.summary}</p> : null}{state === 'unknown' ? <p className="text-xs">未确认完成</p> : null}</div>
+      </article>;
+    })}
+    {!visible.length ? <p className="text-sm text-muted-foreground">暂时没有保存的执行过程。</p> : null}
+    {!batchParent && <details className="border-t border-faint pt-3">
+      <summary className="cursor-pointer text-sm text-muted-foreground">显示每一次调用（{calls.length} 次，含模型每轮思路）</summary>
+      <div className="mt-3 space-y-3">{[...calls.map(c => ({ seq: c.start?.seq || c.event.seq, call: c })), ...visible.filter(e => e.category === 'llm').map(event => ({ seq: event.seq, thought: event }))].sort((a,b) => a.seq-b.seq).map(item => 'call' in item ?
+        <div key={`call-${item.seq}`} className="border-b border-faint pb-2 text-sm" data-testid="process-call">
+          <span className="font-medium">{item.call.start?.title || item.call.event.title}</span> · {labels[item.call.state]} · {runDuration(item.call.end?.duration_ms)}
+          {callParameters(item.call).length ? <p>{callParameters(item.call).join('、')}</p> : null}
+          <p className="text-muted-foreground">{item.call.event.summary || item.call.event.title}</p>
+        </div> : <div key={`thought-${item.seq}`} className="text-sm text-muted-foreground"><p>{item.thought.title}</p><p className="whitespace-pre-wrap">{item.thought.summary || '这一轮没有保存思路文字。'}</p></div>)}</div>
+    </details>}
+  </section>;
 }

@@ -231,7 +231,7 @@ class RunDetailTests(unittest.TestCase):
     def test_single_uses_actual_executed_version_operator_and_file(self):
         row=dict(skill_id='single',skill_version_id='old',skill_name='能力',version_label='v2',
                  operator_display_name='成员',input_files_json='[{"file_id":"f","original_name":"材料.pdf"}]')
-        with patch.object(router,'fetch_one',side_effect=[row,None]):
+        with patch.object(router,'fetch_one',side_effect=[row,None]), patch('app.services.published_version_display.published_version_numbers',return_value={}):
             result=router._run_display_metadata(None,'r',{'inputs':{}})
         self.assertEqual(result['capability_version_id'],'old');self.assertEqual(result['capability_version_label'],'v2')
         self.assertEqual(result['operator_display_name'],'成员');self.assertEqual(result['object_display_name'],'材料.pdf')
@@ -241,7 +241,7 @@ class RunDetailTests(unittest.TestCase):
         for marker,node in [('_batch_check','check_record'),('_table_review','judge')]:
             graph={'frozen_dependencies':{'skills':{node:{'skill_id':'single','skill_version_id':'old'}}}}
             row=dict(skill_id='wrapper',skill_version_id='wv',compiled_dsl_json=json.dumps(graph))
-            with patch.object(router,'fetch_one',side_effect=[row,dict(skill_id='single',skill_version_id='old',skill_name='单份能力',version_label='v3'),None]) as fetch:
+            with patch.object(router,'fetch_one',side_effect=[row,dict(skill_id='single',skill_version_id='old',skill_name='单份能力',version_label='v3'),None]) as fetch, patch('app.services.published_version_display.published_version_numbers',return_value={}):
                 result=router._run_display_metadata(None,'r',{'inputs':{marker:{'kind':'batch'}}})
             self.assertEqual(result['capability_name'],'单份能力');self.assertEqual(result['capability_version_label'],'v3')
             self.assertEqual(result['wrapper_skill_id'],'wrapper');self.assertEqual(result['wrapper_version_id'],'wv')
@@ -278,7 +278,7 @@ class ObservabilityTests(unittest.TestCase):
         self.assertLessEqual(sum(map(len,safe['keywords'])),400)
         for value in ['private-ref','private-cursor','private-question']:
             self.assertNotIn(value,json.dumps(safe))
-        for page in [True,0,-1,'2',2.5]:
+        for page in [True,0,-1,'-2','2.5',2.5]:
             self.assertNotIn('page_no',catalog.safe_record_args({'page_no':page}, tool_name='patient_record_read_original'))
         self.assertNotIn('keywords',catalog.safe_record_args({'keywords':['ok',2]}, tool_name='patient_record_search'))
         self.assertEqual(set(catalog.redact_args(args)),{'parameter_names'})

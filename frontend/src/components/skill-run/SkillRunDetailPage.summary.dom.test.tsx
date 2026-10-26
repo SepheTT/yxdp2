@@ -101,9 +101,9 @@ async function batchCase() {
   const summary = within(section);
   const rows = () => [...section.querySelectorAll("tbody tr")];
   await waitFor(() => assert.equal(rows().length, 3));
-  assert.equal(view.getByRole("tab", { name: "工作区" }).getAttribute("aria-selected"), "true");
-  assert.match(section.textContent || "", /已保存 3 \/ 3/);
-  for (const name of ["全部 3", "发现问题 1", "未见问题 1", "没查成 1"]) assert.ok(summary.getByRole("button", { name }));
+  assert.equal(view.getByRole("tab", { name: "结果" }).getAttribute("aria-selected"), "true");
+  assert.match(view.container.textContent || "", /已保存 3 \/ 3/);
+  for (const name of ["全部 3", "发现问题 1", "未见问题 1", "没查成 1"]) assert.ok(view.getByRole("button", { name }));
   assert.doesNotMatch(view.container.textContent || "", /分析结果包含 1 个字段/);
   for (const [i, item] of batchSummary.items.entries()) {
     const sheet = await openRecord(rows()[i]);
@@ -112,7 +112,7 @@ async function batchCase() {
     await closeRecord();
   }
   assert.deepEqual(reads, [{ kind: "batch", runId: detail.run_id }]);
-  fireEvent.click(summary.getByRole("button", { name: "下载 Excel" }));
+  fireEvent.click(view.getByRole("button", { name: "导出 Excel" }));
   await waitFor(() => assert.equal(downloads.length, 1));
   assert.deepEqual(exportsCalled, [{ kind: "result-view", runId: detail.run_id }, { kind: "batch", runId: detail.run_id }]);
   assert.deepEqual(downloads, [{ blob, filename: "批量检查.xlsx" }]);
@@ -122,7 +122,7 @@ async function batchCase() {
   await waitFor(() => assert.ok(summary.getByRole("alert")));
   assert.equal(summary.queryByTestId("batch-result-table"), null);
   assert.equal(rows().length, 0);
-  assert.equal((summary.getByRole("button", { name: "下载 Excel" }) as HTMLButtonElement).disabled, true);
+  assert.equal((view.getByRole("button", { name: "导出 Excel" }) as HTMLButtonElement).disabled, true);
   denyBatch = false;
   cleanup();
   console.log("PASS batch page: workbench, table rows/counts, per-record sheet links, export fallback, revoked access");
@@ -171,9 +171,9 @@ async function queuedBatchCase() {
   await waitFor(() => assert.ok(view.queryByTestId("batch-check-summary")));
   const section = view.getByTestId("batch-check-summary");
   await waitFor(() => assert.equal(section.querySelectorAll("tbody tr").length, 3));
-  assert.match(section.textContent || "", /已保存 0 \/ 3/);
-  assert.ok(within(section).getByRole("button", { name: "运行中 3" }));
-  assert.match(view.container.textContent || "", /批次尚未完成/);
+  assert.match(view.container.textContent || "", /已保存 0 \/ 3/);
+  assert.ok(view.getByRole("button", { name: "运行中 3" }));
+  assert.match(view.container.textContent || "", /已出的结果先显示/);
   for (const row of [...section.querySelectorAll("tbody tr")]) {
     assert.equal(within(await openRecord(row)).queryAllByRole("link", { name: "查看子报告" }).length, 0);
     await closeRecord();

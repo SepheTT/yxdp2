@@ -12,7 +12,7 @@ const {PatientRecordReport} = require('./PatientRecordReport');
 const {CheckItemsReport} = require('./CheckItemsReport');
 const {CheckCompletion} = require('./CheckCompletion');
 const {AuthorResult,sectionsWordHtml} = require('../result-view/AuthorResult');
-const {completionText} = require('@/lib/check-result-completion');
+const {resultAttention} = require('../result-view/resultAttention');
 const cases = JSON.parse(readFileSync('../backend/tests/fixtures/check_result_completion.json','utf8'));
 afterEach(cleanup);
 
@@ -32,7 +32,8 @@ test('同一后端结论用于病历、逐项、作者页面与 Word，不能从
       revision:0,stale_edits:[],editable:false,result_completion:c};
     const author = render(<AuthorResult runId="synthetic" view={view} />);
     assert.ok(author.getAllByText(c.label).length);
-    assert.ok(sectionsWordHtml(view).includes(completionText(c)), 'Word uses all the same reasons and next steps');
+    const word = sectionsWordHtml(view);
+    for (const message of resultAttention(view)) assert.ok(word.includes(message.text), 'Word uses every same reason and next step after display deduplication');
     cleanup();
   }
 });

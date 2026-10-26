@@ -33,7 +33,7 @@ function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
 }
 
-export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOutput = false }: { markdownOutput?: boolean; detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
+export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOutput = false, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange }: { onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
   const [rawOpen, setRawOpen] = useState(false);
   // Edits replace the shown author result in place; a new detail (refresh) resets it.
   const [edited, setAuthorView] = useState<{ runId: string; view: AuthorResultView } | null>(null);
@@ -90,11 +90,11 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
       />
   </>;
 
-  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} />;
+  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} />;
 
 
   if ((analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1') {
-    return <BatchCheckSummary runId={detail.run_id} />;
+    return <BatchCheckSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} />;
   }
 
   return (
@@ -118,15 +118,10 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
       ) : null}
 
       {authorView ? <>
-        <AuthorResult runId={detail.run_id} view={authorView} onChange={view => setAuthorView({ runId: detail.run_id, view })} />
-        {/* The run's own result stays one click away; when it could not be arranged, it is what the reader needs. */}
-        <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false} data-testid="original-record">
-          <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成结果样子，下面是原始记录" : "查看原始记录"}</summary>
-          <div className="mt-4 space-y-6">{original}</div>
-        </details>
+        <AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} />
       </> : original}
 
-      {warnings.length > 0 ? (
+      {!authorView && warnings.length > 0 ? (
         <section className="space-y-2">
           <h2 className="flex items-center gap-2 text-base font-semibold text-warning-fg">
             <AlertTriangle className="size-4" />
@@ -161,6 +156,13 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
       ) : null}
 
       {detail.platform_context ? <PlatformContextSection context={detail.platform_context} /> : null}
+      {authorView ? <>
+        {/* The run's own result stays one click away; when it could not be arranged, it is what the reader needs. */}
+        <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false} data-testid="original-record">
+          <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成结果样子，下面是原始记录" : "查看模型原始输出"}</summary>
+          <div className="mt-4 space-y-6">{original}</div>
+        </details>
+      </> : null}
     </div>
   );
 }

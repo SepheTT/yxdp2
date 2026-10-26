@@ -242,3 +242,15 @@ test('historical chat route redirects without API calls and keeps exact and repe
  assert.equal(url.searchParams.get('empty'),'');assert.equal(url.searchParams.has('missing'),false);assert.equal(calls.length,0);
  cleanup();pushes.length=0;render(<Redirect params={{skillId:'s'}}/>);assert.deepEqual(pushes,['/skills/s/run']);
 });
+
+test('rerun handoff rejects frozen versions that are no longer runnable without substituting current version',async()=>{
+ const {hydrateRunPreselection}=require('./run-preselection') as typeof import('./run-preselection');
+ const {prepareRunAgain}=require('./runResultActions') as typeof import('./runResultActions');
+ const resources=[{encounter_id:'e0',version_id:'retired-frozen-version'},{encounter_id:'e2',version_id:'v2'}];
+ prepareRunAgain({run_id:'parent',material_encounters:resources} as any);
+ await openRun({batchSelectionKey:'rerun-parent'});
+ await screen.findByText('预选病历版本还在整理或已不可用，请重新选择病历。');
+ assert.equal((screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement).disabled,true);
+ assert.equal(calls.filter(c=>['single','batch'].includes(c.name)).length,0);
+ await assert.rejects(hydrateRunPreselection(resources,'s'),/预选病历版本还在整理或已不可用/);
+});

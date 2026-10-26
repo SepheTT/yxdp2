@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
 from app.core.execution_settings import batch_concurrency, MAX_ITERATION_CONCURRENCY
 from fastapi import HTTPException
-from app.core.database import dumps_json, loads_json, execute, fetch_one, utc_now_iso
+from app.core.database import dumps_json, loads_json, execute, fetch_one, fetch_all, utc_now_iso
 from app.services.general_workflow_v2_executors import NodeFailure, RuntimeValue, NodeResult, WorkflowReceiptRegistry
 from app.services.table_review_result_contract import bind_guideline_delivery, TableReviewProtocolError, _normalized
 
@@ -801,6 +801,17 @@ def summary(conn,run_id,*,user_id):
                           child_run=saved.get('child_run'),error_code=r['error_code'],safe_reason=r.get('safe_reason')))
     projection = dict(kind=PROFILE,run_id=run_id,status=row['status'],counts=dict(counts),items=items,
                 unfinished=any(i['execution_status'] in ('pending','running') for i in items))
+    # Display eligibility only; the locked rerun path rechecks executor and material state.
+    child_ids = [i['child_run']['run_id'] for i in items if (i.get('child_run') or {}).get('run_id')]
+    child_statuses = {c['run_id']: c['status'] for c in fetch_all(conn,
+        'SELECT run_id,status FROM general_runs WHERE run_id=ANY(%s)', (child_ids,))} if child_ids else {}
+    live_children = any(child_statuses.get(i['child_run']['run_id']) in ('queued', 'running', 'cancel_requested')
+        or (i['child_run']['run_id'] not in child_statuses and i['execution_status'] == 'running')
+        for i in items if (i.get('child_run') or {}).get('run_id'))
+    terminal = row['status'] in ('success', 'partial_failed', 'failed', 'blocked', 'cancelled')
+    projection['can_continue'] = terminal and not live_children and any(i['execution_status'] != 'success' for i in items)
+    for item in items:
+        item['retry_available'] = projection['can_continue'] and item['execution_status'] != 'success'
     from app.services.check_runner.contract import declaration
     from app.services.check_runner.report import table_summary, basis_gap_details
     declarations = []

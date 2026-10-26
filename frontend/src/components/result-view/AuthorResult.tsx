@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import {CheckCompletion} from "@/components/skill-run/CheckCompletion";
-import {completionText} from "@/lib/check-result-completion";
+import { resultAttention, attentionGroups } from "./resultAttention";
 import { ApiRequestError, editResultView, type AuthorResultView, type ResultEditMark, type ResultSource } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,7 +48,8 @@ const escapeHtml = (text: string) => text.replace(/[&<>"]/g, c => ({ "&": "&amp;
 /** A written result as a Word document: what is shown, edits included, sources listed under each section. */
 export function sectionsWordHtml(view: AuthorResultView): string {
   const parts: string[] = [];
-  if (view.result_completion) parts.push(`<p>${escapeHtml(completionText(view.result_completion))}</p>`);
+  const attention = resultAttention(view);
+  if (attention.length) parts.push(`<h2>需要你看一下的</h2>${attentionGroups(attention).map(g => `<h3>${escapeHtml(g.title)}</h3><ul>${g.items.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul>`).join("")}`);
   if (view.conclusion) parts.push(`<p><b>${escapeHtml(view.conclusion.label)}：</b>${escapeHtml(view.conclusion.display)}</p>`);
   if (view.conclusion?.edit && view.conclusion.value !== view.conclusion.display) {
     parts.push(`<p>人工修改结论：${escapeHtml(view.conclusion.value || '')}（检查覆盖情况另列）</p>`);
@@ -67,8 +67,7 @@ export function sectionsWordHtml(view: AuthorResultView): string {
     });
     if (cited.length) parts.push(`<p style="font-size:12px;color:#555">出处：${cited.map(escapeHtml).join("；")}</p>`);
   }
-  if (view.state !== "done" && view.reasons.length) parts.push(`<p style="color:#8a5a00">${view.reasons.map(escapeHtml).join("；")}</p>`);
-  if (view.notes.length) parts.push(`<p style="color:#8a5a00">${view.notes.map(escapeHtml).join("；")}</p>`);
+
   return parts.join("\n");
 }
 
@@ -88,7 +87,7 @@ export function SourcePanel({ id, source, refs }: { id: string | null; source?: 
   </div>;
 }
 
-export function AuthorResult({ runId, view, onChange }: { runId: string; view: AuthorResultView; onChange?: (view: AuthorResultView) => void }) {
+export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [] }: { warnings?: unknown[]; runId: string; view: AuthorResultView; onChange?: (view: AuthorResultView) => void; showExport?: boolean }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [busy, setBusy] = useState(false);
@@ -125,11 +124,12 @@ export function AuthorResult({ runId, view, onChange }: { runId: string; view: A
     </div>;
   }
 
+  const attention = resultAttention(view, warnings);
   const stateBadge = view.state === "done" ? null
     : <Badge variant={view.state === "not_checked" ? "danger" : "warning"}>{view.state_label || PENDING}</Badge>;
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
     <div className="min-w-0 flex-[999_1_560px] space-y-5">
-      {view.result_completion && <CheckCompletion value={view.result_completion} />}
+
       {view.stale_edits.length ? <p role="status" className="text-sm text-warning-fg">原结果已重新生成，之前的 {view.stale_edits.length} 处修改没有带过来。</p> : null}
       {view.conclusion ? <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
@@ -144,20 +144,24 @@ export function AuthorResult({ runId, view, onChange }: { runId: string; view: A
         {editor("conclusion", [...view.conclusion.options, PENDING])}
         <EditNote mark={view.conclusion.edit} />
       </div> : stateBadge}
-      {view.state !== "done" && view.reasons.length ? <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-sm">
-        {view.reasons.map(reason => <p key={reason}>{reason}</p>)}</div> : null}
-      {view.notes.length ? <div className="text-sm text-warning-fg">{view.notes.map(note => <p key={note}>{note}</p>)}</div> : null}
+      {attention.length ? <section aria-label="需要你看一下的" className="rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm leading-7">
+        <h2 className="font-semibold">需要你看一下的</h2>
+        {attentionGroups(attention).map(group => <div key={group.title} className="mt-2">
+          <h3 className="font-medium">{group.title}</h3><ul className="list-disc pl-5">{group.items.map((item, i) => <li key={i} data-sources={item.sources.join(',')}>{item.text}</li>)}</ul>
+        </div>)}
+        {view.attention_technical?.length ? <details className="mt-3 border-t border-warning-border pt-2 text-xs"><summary className="cursor-pointer">技术详情</summary><pre className="whitespace-pre-wrap break-all">{view.attention_technical.join('\n')}</pre></details> : null}
+      </section> : null}
       {view.fields.map(field => {
         const path = `values.${field.key}`;
         const value = Array.isArray(field.value) ? field.value : field.value ? [field.value] : [];
         return <section key={field.key} className="space-y-1">
-          <div className="flex items-center gap-2"><h3 className="text-sm text-muted-foreground">{field.label}</h3>
+          <div className="flex items-center gap-2"><h3 className="text-base font-semibold">{field.label}</h3><SourceChips ids={field.sources} refs={view.refs} selected={selected} onSelect={setSelected} />
             {view.editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline" onClick={() =>
               setEditing({ path, value: field.type === "choice" ? (field.multi ? [...value] : value[0] || "") : String(field.value || ""), reason: "" })}>改这一格</button> : null}</div>
           {editing?.path === path ? editor(path, field.type === "choice" ? field.options : undefined, field.multi) : field.type === "choice"
             ? <div className="flex flex-wrap gap-1">{value.length ? value.map(v => <Badge key={v} variant="outline">{v}</Badge>) : <span className="text-sm text-muted-foreground">—</span>}</div>
             : <p className="whitespace-pre-wrap break-words text-[15px] leading-8">{value[0] || <span className="text-muted-foreground">—</span>}
-                <SourceChips ids={field.sources} refs={view.refs} selected={selected} onSelect={setSelected} /></p>}
+</p>}
           {field.unverified ? <p className="text-xs text-warning-fg">这一格的出处没有对上本次已核对的依据</p> : null}
           <EditNote mark={field.edit} />
         </section>;
@@ -165,11 +169,11 @@ export function AuthorResult({ runId, view, onChange }: { runId: string; view: A
       {view.sections.map(section => {
         const path = `sections.${section.key}`;
         return <section key={section.key} className="space-y-1">
-          <div className="flex items-center gap-2"><h3 className="text-base font-semibold">{section.title}</h3>
+          <div className="flex items-center gap-2"><h3 className="text-base font-semibold">{section.title}</h3><SourceChips ids={section.sources} refs={view.refs} selected={selected} onSelect={setSelected} />
             {view.editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline" onClick={() =>
               setEditing({ path, value: section.text, reason: "" })}>改这一段</button> : null}</div>
           {editing?.path === path ? editor(path) : <p className="whitespace-pre-wrap break-words text-[15px] leading-8">{section.text || <span className="text-muted-foreground">—</span>}
-            <SourceChips ids={section.sources} refs={view.refs} selected={selected} onSelect={setSelected} /></p>}
+</p>}
           {section.unverified ? <p className="text-xs text-warning-fg">这一段的出处没有对上本次已核对的依据</p> : null}
           <EditNote mark={section.edit} />
         </section>;
@@ -177,7 +181,7 @@ export function AuthorResult({ runId, view, onChange }: { runId: string; view: A
       {view.show === "problems_only" && view.kind === "row" ? <p className="border-t border-faint pt-3 text-xs text-muted-foreground">按作者设定只写有问题的方面。</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {edited ? <p className="text-xs text-muted-foreground">有人工修改；导出和计数都用改后的内容。</p> : null}
-      {view.kind === "sections" ? <Button size="sm" variant="outline" onClick={() => downloadBlob(
+      {showExport && view.kind === "sections" ? <Button size="sm" variant="outline" onClick={() => downloadBlob(
         new Blob(["\ufeff" + wrapWordHtml(sectionsWordHtml(view))], { type: "application/msword" }), "结果.doc")}>导出 Word</Button> : null}
     </div>
     <aside className="min-w-0 flex-[1_1_320px] rounded-md border border-faint p-4" aria-label="出处">
