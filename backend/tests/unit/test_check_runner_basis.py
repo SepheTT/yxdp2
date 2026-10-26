@@ -297,7 +297,7 @@ class SnapshotPGTests(unittest.TestCase):
 
     def freeze(self, run_id):
         with patch.object(label_catalog, 'inventory', return_value=[]), \
-             patch.object(label_catalog, 'catalog_complete', return_value=True), \
+             patch.object(label_catalog, 'incomplete_identities', return_value=[]), \
              patch.object(label_catalog, 'setting', return_value={}):
             label_catalog.freeze(self.conn, run_id, 'actor1', [])
         self.conn.commit()

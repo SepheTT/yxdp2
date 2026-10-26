@@ -215,9 +215,35 @@ class RecordReferenceFallbackTests(unittest.TestCase):
         hospital = dict(results=[dict(section_name='适应症', content='本院原文', source_ref='s1')], reason_codes=[], selection={})
         self.assertEqual(self.read(hospital)['results'], hospital['results'])
 
+    def test_selected_hospital_missing_section_keeps_reason_when_package_unavailable(self):
+        hospital = dict(results=[], matched_doc_ids=['d'], reason_codes=[], selection={})
+        with patch.object(tools, 'label_package', return_value=(None, ['label_package_unavailable'])):
+            out = self.read(hospital)
+        self.assertEqual(set(out['reason_codes']), {'label_section_missing:适应症', 'label_package_unavailable'})
+        self.assertEqual(out['results'], [])
+
+    def test_record_partial_hospital_read_fills_only_missing_section(self):
+        hospital = dict(results=[dict(section_name='适应症', content='本院部分', section_complete=False)],
+            matched_doc_ids=['d'], reason_codes=[], selection={})
+        out = self.read(hospital)
+        self.assertEqual(out['results'][0]['content'], '本院部分')
+        self.assertEqual(out['results'][1]['provider'], 'package')
+        self.assertIn('label_section_missing:适应症', out['reason_codes'])
+
 
 class ConfirmedLabelToolTests(unittest.TestCase):
     setUp = ToolResultTests.setUp
+
+    def test_selected_hospital_section_missing_retains_both_causes(self):
+        from tests.unit.test_label_catalog import document
+        args = dict(name='合成药片', sections=['适应症'])
+        for package_reason in ('label_package_unavailable', 'label_package_hash_mismatch'):
+            with self.subTest(reason=package_reason), self.hospital([document(name='合成药片')], args) as reader, \
+                    patch.object(tools, 'label_package', return_value=(None, [package_reason])):
+                out = self.read(reader, args)
+            self.assertIn('label_section_missing:适应症', out['reason_codes'])
+            self.assertIn(package_reason, out['reason_codes'])
+            self.assertFalse(out['results'])
     @contextmanager
     def hospital(self, docs, args):
         from tests.unit.test_label_catalog import reader_fixture

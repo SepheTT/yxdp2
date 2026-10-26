@@ -248,24 +248,43 @@ def declaration(run):
     return plan
 
 
-def catalog_complete(conn, actor):
-    """Unknown document identities cannot prove hospital-wide absence."""
+def incomplete_identities(conn, actor):
+    """Freeze diagnostic product metadata, including as-yet unclassified files."""
     from app.services.patient_record_run_context import load_user
     from app.services.library_access_service import resolve_readable_doc_ids
     user = load_user(conn, actor)
     ids = resolve_readable_doc_ids(conn, user_id=actor, is_admin=user.role == 'admin')
-    rows = fetch_all(conn, "SELECT identity_card_state FROM kb_documents WHERE doc_id=ANY(%s)", (ids,))
-    return all(r['identity_card_state'] == 'confirmed' for r in rows)
+    # Only possible labels: typed labels, drafts proposing a label, or files not
+    # yet classified. A pending guideline card names no product and never could.
+    rows = fetch_all(conn, '''SELECT identity_card_json,identity_card_draft_json FROM kb_documents
+        WHERE doc_id=ANY(%s) AND identity_card_state IS DISTINCT FROM 'confirmed'
+        AND (doc_type='drug_label' OR identity_card_draft_json->'proposed_changes'->>'doc_type'='drug_label'
+             OR (doc_type='other' AND identity_card_draft_json IS NULL))''', (ids,))
+    return [dict(product=deepcopy((r.get('identity_card_draft_json') or
+        r.get('identity_card_json') or {}).get('product') or {})) for r in rows]
+
+
+def identities_complete(identities, row=None):
+    return not any(row is None or not name_form(card['product'].get('generic_name'))[0]
+        or related(row, card) for card in identities)
+
+
+def catalog_complete(conn, actor, row=None):
+    """Only related or unidentified pending identities prevent an absence claim."""
+    return identities_complete(incomplete_identities(conn, actor), row)
 
 
 def catalog_choice(row, docs, prefs, hospital, complete):
     choice = select(row, docs, prefs, hospital)
-    if choice['reason_codes'] == ['no_drug_label']:
-        if not any(not d['reason'] for d in docs) and any(d['reason'] == 'label_unconfirmed' for d in docs):
+    if choice['reason_codes'] in (['no_drug_label'], ['no_exact_product_label']):
+        none_usable = not any(not d['reason'] for d in docs)
+        if any(d['reason'] == 'label_unconfirmed' and related(row, d['card']) for d in docs):
             choice['reason_codes'] = ['label_unconfirmed']
         elif not complete:
             choice['reason_codes'] = ['label_catalog_identity_incomplete']
-        elif docs and not any(not d['reason'] for d in docs):
+        elif (choice['reason_codes'] == ['no_drug_label'] and none_usable
+              and any(d['reason'] != 'label_unconfirmed' for d in docs)):
+            # Only superseded/excluded/unreadable cards: absence is not provable.
             choice['reason_codes'] = ['label_catalog_unavailable']
     return choice
 
@@ -283,7 +302,8 @@ def freeze(conn, run_id, actor, rows):
     if run.get('user_id') != actor or run.get('status') != 'running' or declaration(run).get('medication_kb_lookup') is not True:
         return
     docs = inventory(conn, actor)
-    complete = catalog_complete(conn, actor)
+    identities = incomplete_identities(conn, actor)
+    complete = identities_complete(identities)
     prefs = setting(conn, 'drug_label_preferences_v1')
     transition = setting(conn, 'drug_label_transition_v1')
     # Explicit preview is visible but NEVER authorizes draft original reads.
@@ -292,7 +312,7 @@ def freeze(conn, run_id, actor, rows):
     candidates = [d for d in docs if not d['reason'] and any(related(r, d['card']) for r in rows)]
     selections = {}
     for row in rows:
-        choice = catalog_choice(row, docs, prefs, hospital, complete)
+        choice = catalog_choice(row, docs, prefs, hospital, identities_complete(identities, row))
         choice.pop('selected')
         if not preview and 'label_unconfirmed' in choice['reason_codes']:
             choice['candidates'] = []
@@ -354,9 +374,11 @@ def _freeze_tool_scope(conn, run_id, actor):
     docs = inventory(conn, actor)
     prefs = setting(conn, 'drug_label_preferences_v1')
     transition = setting(conn, 'drug_label_transition_v1')
+    identities = incomplete_identities(conn, actor)
     options[TOOL_SCOPE_KEY] = dict(schema_version=SCHEMA, run_id=run_id, actor=actor,
         documents=docs, preferences=prefs, preferences_revision=prefs.get('revision', 0),
-        hospital_id=transition.get('hospital_id') or None, catalog_complete=catalog_complete(conn, actor),
+        hospital_id=transition.get('hospital_id') or None, catalog_complete=identities_complete(identities),
+        incomplete_identities=identities,
         transition=dict(mode='confirmed_only', unconfirmed_preview=False), declaration_hash=digest(declared))
     conn.execute('UPDATE general_runs SET options_json=%s WHERE run_id=%s', (json.dumps(options, ensure_ascii=False), run_id))
 

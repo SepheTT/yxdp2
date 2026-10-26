@@ -52,6 +52,28 @@ def reader_fixture(docs, row):
 
 
 class Selection(unittest.TestCase):
+    def test_request_completeness_ignores_only_provably_unrelated_pending_products(self):
+        request = dict(name='某药口服溶液', approval_number='A')
+        for product, complete in [
+                (dict(generic_name='另一药片', approval_number='B'), True),
+                (dict(generic_name='某药片', approval_number='B'), False),
+                (dict(generic_name='另一药片', approval_number='A'), False),
+                (dict(approval_number='B'), False), ({}, False),
+                (dict(generic_name='  '), False)]:
+            with self.subTest(product=product):
+                self.assertEqual(cards.identities_complete([dict(product=product)], request), complete)
+
+    def test_unrelated_unconfirmed_documents_do_not_mask_absence(self):
+        docs = [document(name='另一药片',reason='label_unconfirmed')[0]]
+        choice = cards.catalog_choice(dict(name='某药片'), docs, {}, None, True)
+        self.assertEqual(choice['reason_codes'], ['no_drug_label'])
+        related_pending = [document(name='某药片',reason='label_unconfirmed')[0]]
+        self.assertEqual(cards.catalog_choice(dict(name='某药片'), related_pending, {}, None, False)['reason_codes'],
+                         ['label_unconfirmed'])
+        superseded = [document(name='另一药片',reason='label_superseded')[0]]
+        self.assertEqual(cards.catalog_choice(dict(name='某药片'), superseded, {}, None, True)['reason_codes'],
+                         ['label_catalog_unavailable'])
+
     def choice(self,row,docs,**kwargs):
         return cards.select(row,[d[0] for d in docs],**kwargs)
 

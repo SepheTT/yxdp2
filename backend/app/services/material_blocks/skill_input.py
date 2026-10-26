@@ -943,8 +943,12 @@ class RecordSkillInput:
                 checkpoint=lambda: self.loop_budget.admit(self.loop_budget.payload([], [], {})))(row, sections=args['sections'])
         if any(reason in ('label_access_denied', 'label_source_changed') for reason in result['reason_codes']):
             raise HTTPException(409, 'PATIENT_RECORD_REFERENCE_SCOPE_CHANGED')
-        if not result['results']:
-            # No confirmed hospital label: fall back to the label package for the same product identity.
+        missing = [s for s in args['sections'] if not any(
+            r['section_name'] == s and r.get('section_complete', True) for r in result['results'])]
+        if result.get('matched_doc_ids'):
+            result['reason_codes'] += ['label_section_missing:' + s for s in missing]
+        if missing:
+            # Fill only undelivered sections; retain the hospital's gap reasons.
             from app.services.material_blocks.label_catalog import product_input
             from app.services.tool_runtime.reference_data_tools import label_package, package_sections
             package, reasons = label_package()
@@ -952,11 +956,12 @@ class RecordSkillInput:
                 product = product_input(row)
                 results, reasons = package_sections(package, dict(name=row.get('name') or product['generic_name'],
                     route=product['route'], specification=product['specifications'],
-                    approval_number=product['approval_number']), args['sections'], self.registry)
-                result['results'] = results
+                    approval_number=product['approval_number']), missing, self.registry)
+                result['results'].extend(results)
             result['reason_codes'] = list(dict.fromkeys([*result['reason_codes'], *reasons]))
         missing = set(args['sections']) - {r['section_name'] for r in result['results']}
-        result['reason_codes'] += ['label_section_missing:' + s for s in sorted(missing)]
+        result['reason_codes'] = list(dict.fromkeys([*result['reason_codes'],
+            *('label_section_missing:' + s for s in sorted(missing))]))
         return dict(ok=True, entry_id=args['entry_id'], **result)
 
     def calculate(self, args):

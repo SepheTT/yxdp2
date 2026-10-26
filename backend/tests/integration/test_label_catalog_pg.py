@@ -313,10 +313,39 @@ class CatalogPg(unittest.TestCase):
             for name, sections in [('不存在的药片', ['用法用量']), (self.row['name'], ['适应症'])]:
                 missing = built.dispatch('read_drug_label', dict(name=name, sections=sections)).payload
                 self.assertEqual(missing['results'], [])
+                self.assertIn('label_package_unavailable', missing['reason_codes'])
+                if name == self.row['name']:
+                    self.assertIn('label_section_missing:适应症', missing['reason_codes'])
                 self.assertFalse(dispatch.reference_tool_gaps)
             hit = built.dispatch('read_drug_label', dict(name=self.row['name'], sections=['用法用量'])).payload
             self.assertTrue(hit['results'])
             self.assertNotIn('reference_package_short_circuit', hit)
+
+    def test_absence_completeness_is_request_scoped_for_record_and_tool(self):
+        from app.services.tool_runtime import reference_data_tools as tools
+        # Keep a readable confirmed label so package absence cannot hide the tool.
+        self.conn.execute('''INSERT INTO kb_documents SELECT 'pending',doc_title,doc_type,source_file_id,is_searchable,
+            kb_tier,owner_user_id,department_id,visibility_scope,active_parse_run_id,active_retrieval_projection_id,
+            active_projection_hash,retrieval_tier,lifecycle_identity,lifecycle_hash,version_label,source_version_state,
+            'pending',1,NULL,%s::jsonb,default_retrieval_excluded FROM kb_documents WHERE doc_id='d' ''',
+            (json.dumps(dict(product=dict(generic_name='无关药片',approval_number='OTHER'))),))
+        absent = dict(self.row, name='缺货药片',approval_number='REQUEST')
+        for product, expected in [
+                (dict(generic_name='无关药片',approval_number='OTHER'), 'no_drug_label'),
+                (dict(generic_name='缺货药注射液',approval_number='OTHER'), 'label_catalog_identity_incomplete'),
+                (dict(generic_name='无关药片',approval_number='REQUEST'), 'label_catalog_identity_incomplete'),
+                (dict(approval_number='OTHER'), 'label_catalog_identity_incomplete')]:
+            with self.subTest(product=product), self.conn.transaction(force_rollback=True):
+                self.conn.execute("UPDATE kb_documents SET identity_card_draft_json=%s::jsonb WHERE doc_id='pending'",
+                    (json.dumps(dict(product=product)),))
+                cards.freeze(self.conn,'run','actor',[absent])
+                record = LabelReader(self.conn,'run','actor',HostReceiptRegistry(request_id='test',run_id='run'))(absent)
+                self.assertEqual(record['reason_codes'],[expected])
+                with patch.object(tools,'label_package',return_value=(None,['label_package_unavailable'])):
+                    built,dispatch,_=self.generic_tool()
+                    result=built.dispatch('read_drug_label',dict(name=absent['name'],approval_number='REQUEST',sections=['适应症'])).payload
+                self.assertIn(expected,result['reason_codes'])
+                self.assertFalse(dispatch.reference_tool_gaps)
 
     def test_generic_tool_scope_never_replaces_record_selections(self):
         self.freeze()

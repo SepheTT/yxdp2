@@ -89,10 +89,26 @@ class LibraryBatchDocTypeTests(unittest.TestCase):
         row = fetch_one(self.conn,'SELECT * FROM kb_documents WHERE doc_id=%s',(did,))
         self.assertEqual(row['identity_card_state'],'needs_review')
         self.assertEqual(row['identity_card_revision'],1)
-        self.assertEqual(row['identity_card_draft_json']['proposed_changes']['doc_type'],'guideline')
-        self.assertNotIn('precheck',row['identity_card_draft_json'])
-        self.assertEqual(row['identity_card_draft_json']['provenance']['proposed_changes.doc_type']['actor'],self.user)
+        self.assertIsNone(row['identity_card_draft_json'])
         self.assertEqual(row['identity_card_json'],{})
+
+    def test_same_type_preserves_draft_and_precheck(self):
+        fid,did = self.file()
+        draft = dict(proposed_changes=dict(doc_type='other'),precheck={'actor':'old'})
+        self.conn.execute('UPDATE kb_documents SET identity_card_draft_json=%s::jsonb WHERE doc_id=%s',
+            (json.dumps(draft),did))
+        self.change(fid,doc_type='other')
+        row = fetch_one(self.conn,'SELECT * FROM kb_documents WHERE doc_id=%s',(did,))
+        self.assertEqual(row['identity_card_draft_json'],draft)
+
+    def test_type_change_invalidates_unconfirmed_draft(self):
+        fid,did = self.file()
+        self.conn.execute('UPDATE kb_documents SET identity_card_draft_json=%s::jsonb WHERE doc_id=%s',
+            (json.dumps(dict(proposed_changes=dict(doc_type='other'),sections=[])),did))
+        self.change(fid,doc_type='drug_label')
+        row = fetch_one(self.conn,'SELECT * FROM kb_documents WHERE doc_id=%s',(did,))
+        self.assertIsNone(row['identity_card_draft_json'])
+        self.assertEqual(row['identity_card_state'],'pending')
 
     def test_chunks_and_retrieval_payload_do_not_duplicate_type_or_need_rebuilding(self):
         fid,did = self.file()
