@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ApiRequestError, archiveAuthoringForm, createAuthoringForm, getAuthoringForm,
-  listAuthoringForms, updateAuthoringForm, prepareAuthoringForm, generateAuthoringForm,
+  ApiRequestError, createAuthoringForm, getAuthoringForm,
+  listAuthoringForms, updateAuthoringForm, prepareAuthoringForm, generateAuthoringForm, draftAuthoringFormFromText,
   type AuthoringFormAssetRole, type AuthoringFormDraft, type AuthoringFormInput,
 } from "./api";
 
@@ -72,16 +72,6 @@ test("409 and 422 propagate without retrying or changing caller input", async ()
     });
   }
 });
-test("archive transports CAS and never targets library deletion", async () => {
-  await withFetch({ success: true, data: { ...draft, revision: 1, state: "archived" }, error: null }, 200, async (calls) => {
-    assert.equal((await archiveAuthoringForm("a/b", 0)).state, "archived");
-    assert.ok(calls[0].url.endsWith("/forms/a%2Fb?expected_revision=0"));
-    assert.equal(calls[0].init.method, "DELETE");
-    assert.equal(calls.length, 1);
-  });
-});
-
-
 test("prepare and generate bind the saved revision, checks review and explicit mode", async () => {
   const payload = { expected_revision: 2, prepared_hash: "prepared", checks_review_hash: "review", review_mode: "raw_only" as const };
   await withFetch({ success: true, data: { skill_id: "s", version_id: "v", editor_url: "/s" } }, 200, async (calls) => {
@@ -91,5 +81,20 @@ test("prepare and generate bind the saved revision, checks review and explicit m
     assert.ok(calls[0].url.endsWith("/forms/a%2Fb/prepare"));
     assert.ok(calls[1].url.endsWith("/forms/a%2Fb/generate"));
     assert.deepEqual(JSON.parse(String(calls[1].init.body)), payload);
+  });
+});
+test("describe first posts only the raw text and propagates the reason code", async () => {
+  const text = "  原话\r\n第二行 ";
+  const suggestion = { processing: "material", multi_step: false, name: "名称", fallback: false, fallback_reason: null, empty_sections: [],
+    sections: { purpose: "原话", input: "", checks: "", steps: "", output: "", basis: "", notes: "第二行" } };
+  await withFetch({ success: true, data: suggestion, error: null }, 200, async (calls) => {
+    assert.deepEqual(await draftAuthoringFormFromText(text), suggestion);
+    assert.ok(calls[0].url.endsWith("/general-authoring/forms/draft-from-text"));
+    assert.equal(calls[0].init.method, "POST");
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)), { text });
+  });
+  await withFetch({ detail: "route_unavailable" }, 409, async () => {
+    await assert.rejects(draftAuthoringFormFromText(text), (error: unknown) =>
+      error instanceof ApiRequestError && error.status === 409 && error.error_code === "route_unavailable");
   });
 });

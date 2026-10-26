@@ -101,7 +101,9 @@ class DocumentComposableTests(unittest.TestCase):
             "app.services.library_access_service.resolve_readable_doc_ids", return_value=["doc1", "other"]
         ), patch.object(contracts, "resolve_library_document_chat_context") as latest, patch.object(contracts, "fetch_all") as broad:
             contract = contracts.build_composable_qfo_contract(object(), chat_session_id="s", actor_user_id="u", is_admin=False, kb_scope={}, pinned_document_context=context())
-            self.assertEqual([context()], contract["document_context"]["documents"])
+            # New contracts add only the per-document figure text grant to the pinned member.
+            from app.services.document_structure_contract import FIGURE_TEXT_POLICY
+            self.assertEqual([{**context(), "figure_text_policy": FIGURE_TEXT_POLICY}], contract["document_context"]["documents"])
             self.assertEqual("fixed_document", contract["document_context"]["scope_kind"])
             from app.services.document_source_quote_publication_service import controlled_excerpt_binding_state
             self.assertEqual("bound", controlled_excerpt_binding_state(contract["document_context"]))

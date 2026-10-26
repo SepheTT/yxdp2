@@ -1,0 +1,37 @@
+[
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "skill_version_id": "43a8eb7b-68d1-46a7-b6cf-1986d2c5829e",
+    "is_published": 1,
+    "snapshot_digest": "sha256:a1707d5676cd406917919990e24e0fd8d841441592c2e4b35826fa30a56b7028"
+  },
+  {
+    "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+    "status": "published",
+    "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1",
+    "is_published": 1,
+    "snapshot_digest": "sha256:76fce88d9d516e8d69bed4ddd214546f98a86c1bac3498193675e8b764ba3e78"
+  },
+  {
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "status": "published",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "is_published": 1,
+    "snapshot_digest": "sha256:8edbbc2f29b32a5302ee17387b9b9246e429eaa222dfedc969da6a3a457a4269"
+  },
+  {
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "status": "archived",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "is_published": 1,
+    "snapshot_digest": "sha256:1c0b7c2a3342bfda1eb1a46e4c912cb859a92050c1a4257c53c151b3a905e42a"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "is_published": 0,
+    "snapshot_digest": "sha256:f7f13a6e159b4df1592737b6db08477372f67becb0e00606a107146270c6aa03"
+  }
+]

@@ -5,10 +5,9 @@ kb_chunks/retrieval_chunks nor Qdrant point payloads duplicate this field.
 """
 from __future__ import annotations
 
-import copy
 import uuid
 
-from app.core.database import fetch_one, utc_now_iso
+from app.core.database import fetch_one
 from app.services.document_identity_extractor import digest, load_document
 from app.services.document_identity_service import IdentityError, _event
 
@@ -45,19 +44,15 @@ def change_file_doc_type(conn, *, file_id, doc_type, actor, is_admin, batch_id, 
             raise IdentityError('IDENTITY_OPERATION_CONFLICT')
         return event['payload_json']['change']
     before = row['doc_type']
-    draft = copy.deepcopy(row.get('identity_card_draft_json'))
+    draft = row.get('identity_card_draft_json')
     if before != doc_type:
-        if draft:
-            draft['proposed_changes']['doc_type'] = doc_type
-            draft.pop('precheck', None)
-            draft.setdefault('provenance', {})['proposed_changes.doc_type'] = {
-                'manual_basis': reason, 'actor': actor, 'at': utc_now_iso(),
-            }
-        import json
+        # Type controls extraction (including immutable section anchors). A draft
+        # from the old type cannot be made current by editing its type field.
+        draft = None
         conn.execute('''UPDATE kb_documents SET doc_type=%s,
-            identity_card_draft_json=%s::jsonb,
+            identity_card_draft_json=NULL,
             identity_card_state=CASE WHEN identity_card_json IS NOT NULL THEN 'needs_review' ELSE 'pending' END
-            WHERE doc_id=%s''', (doc_type, json.dumps(draft, ensure_ascii=False) if draft else None, row['doc_id']))
+            WHERE doc_id=%s''', (doc_type, row['doc_id']))
     change = dict(file_id=file_id, doc_id=row['doc_id'], old_doc_type=before, new_doc_type=doc_type)
     conn.execute('UPDATE kb_documents SET identity_card_revision=identity_card_revision+1 WHERE doc_id=%s', (row['doc_id'],))
     _event(conn, row, operation_id=operation_id, action='batch_doc_type', actor=actor, reason=reason,

@@ -568,6 +568,7 @@ def capability_status_for_finalization(
     run_id: str,
     attempt_id: str,
     capability_executed: bool,
+    native_path_user_selected: bool = False,
 ) -> dict[str, Any] | None:
     """Derive display-only control/outcome from this attempt's durable effects.
 
@@ -609,7 +610,7 @@ def capability_status_for_finalization(
     # selection receipt. A durable discovery must not become a source-QA task
     # merely because enhanced QA is enabled for this chat.
     discovery = next((row for row in reversed(rows) if row.get("tool_name") == "list_skills"), None)
-    if discovery and not capability_executed and not any(row.get("tool_name") == "run_skill" for row in rows):
+    if discovery and not capability_executed and not native_path_user_selected and not any(row.get("tool_name") == "run_skill" for row in rows):
         result = discovery.get("result_json") or {}
         candidates = result.get("skills") if isinstance(result.get("skills"), list) else []
         verified_candidates = [
@@ -1002,6 +1003,9 @@ def finalize_default_agent_assistant(
             LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
             PREVIOUS_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
             PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+            SANDBOX_FILE_CALCULATION_DELIVERY_BASIS,
+            SANDBOX_FILE_CALCULATION_NOTICE,
+            sandbox_file_calculation_receipts,
         )
         from app.services.document_source_quote_publication_service import (
             revalidate_controlled_excerpt_sources_for_commit,
@@ -1020,6 +1024,9 @@ def finalize_default_agent_assistant(
             capability_executed=bool(
                 (host.get("capability_state_json") or {}).get("capability_executed")
             ),
+            native_path_user_selected=bool(
+                (host.get("capability_state_json") or {}).get("native_path_user_selected")
+            ),
         )
         if capability_status:
             artifact_projection["capability_status"] = capability_status
@@ -1027,6 +1034,10 @@ def finalize_default_agent_assistant(
             row for row in composable_qfo_rows
             if str((row.get("result_json") or {}).get("terminal_reason") or "")
             == COMPOSABLE_COMPLETION_TERMINAL_REASON
+            # Earlier file-calculation approvals grant no ordinary-candidate
+            # authority; they use the same persisted-preflight delivery below.
+            and ((row["result_json"].get("completion_preflight") or {}).get("delivery_basis")
+                 != SANDBOX_FILE_CALCULATION_DELIVERY_BASIS)
         ]
         if len(completion_rows) > 1:
             _fatal(conn, run_id, "agent_finalizer_completion_preflight_not_unique", now)
@@ -1037,30 +1048,6 @@ def finalize_default_agent_assistant(
         candidate_hash = hashlib.sha256(candidate_text.encode("utf-8")).hexdigest()
         candidate_preflight_approved = False
         approved_publications_hash: str | None = None
-        if completion_rows:
-            completion_row = completion_rows[0]
-            completion_result = dict(completion_row.get("result_json") or {})
-            completion = completion_result.get("completion_preflight")
-            candidate_preflight_approved = bool(
-                completion_row.get("status") == "succeeded"
-                and completion_row.get("effect_committed") is True
-                and completion_row.get("termination_eligible") is True
-                and completion_result.get("control") == "terminate"
-                and completion_result.get("terminal") is True
-                and completion_result.get("output") == candidate_text
-                and isinstance(completion, dict)
-                and completion.get("schema_version") in {
-                    LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
-                    PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
-                    PREVIOUS_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
-                    COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
-                }
-                and completion.get("evidence_requirement") == "not_required"
-                and completion.get("candidate_text_hash") == candidate_hash
-            )
-            if not candidate_preflight_approved:
-                _fatal(conn, run_id, "agent_finalizer_completion_preflight_invalid", now)
-            approved_publications_hash = str(completion.get("publications_hash") or "")
         guarded_publications: list[dict[str, Any]] = []
         failed_local_qfo_count = 0
         for qfo_row in composable_qfo_rows:
@@ -1106,12 +1093,96 @@ def finalize_default_agent_assistant(
             }
             for publication in guarded_publications
         ]
+        # No-publication status objects are not qualified source answers. All
+        # terminal paths recover the same Host-persisted candidate here; neither
+        # terminal output nor a model verdict supplies the file-calculation text.
+        execution_receipts = sandbox_file_calculation_receipts(frozen_target, rows)
+        preflight_round = None
+        preflight = None
+        if execution_receipts and not any(p.get("status") == "published" for p in guarded_publications):
+            preflight_round = fetch_one(
+                conn,
+                """SELECT round,response_json FROM agent_host_rounds
+                    WHERE runtime_run_id=%s AND attempt_id=%s
+                      AND response_json ? 'composable_completion_preflight'
+                    ORDER BY round DESC LIMIT 1""",
+                (run_id, str(body["attempt_id"])),
+            )
+            preflight = ((preflight_round or {}).get("response_json") or {}).get("composable_completion_preflight")
+        sandbox_delivery = bool(
+            isinstance(preflight, dict)
+            and isinstance(preflight.get("candidate_text"), str)
+            and preflight["candidate_text"].strip()
+            and hashlib.sha256(preflight["candidate_text"].encode("utf-8")).hexdigest()
+            == preflight.get("candidate_text_hash")
+        )
+        if completion_rows and not sandbox_delivery:
+            completion_row = completion_rows[0]
+            completion_result = dict(completion_row.get("result_json") or {})
+            completion = completion_result.get("completion_preflight")
+            candidate_preflight_approved = bool(
+                completion_row.get("status") == "succeeded"
+                and completion_row.get("effect_committed") is True
+                and completion_row.get("termination_eligible") is True
+                and completion_result.get("control") == "terminate"
+                and completion_result.get("terminal") is True
+                and completion_result.get("output") == candidate_text
+                and completion_result.get("output") == str(body["candidate_text"])
+                and isinstance(completion, dict)
+                and completion.get("schema_version") in {
+                    LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+                    PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+                    PREVIOUS_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+                    COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+                }
+                and completion.get("evidence_requirement") == "not_required"
+                and completion.get("candidate_text_hash") == candidate_hash
+            )
+            if not candidate_preflight_approved:
+                _fatal(conn, run_id, "agent_finalizer_completion_preflight_invalid", now)
+            approved_publications_hash = str(completion.get("publications_hash") or "")
         if (
             candidate_preflight_approved
             and approved_publications_hash != canonical_sha256(current_publications_snapshot)
         ):
             _fatal(conn, run_id, "agent_finalizer_completion_publication_set_drift", now)
-        if guarded_publications:
+        unfinished_status = next((str((r.get("result_json") or {}).get("parent_unfinished_status"))
+            for r in reversed(composable_qfo_rows) if (r.get("result_json") or {}).get("parent_unfinished_status")), "")
+        if sandbox_delivery:
+            candidate_text = preflight["candidate_text"]
+            candidate_hash = preflight["candidate_text_hash"]
+            final_text = candidate_text + SANDBOX_FILE_CALCULATION_NOTICE
+            if unfinished_status:
+                final_text += "\n\n" + unfinished_status
+            terminal_result = next((r["result_json"] for r in reversed(composable_qfo_rows)
+                if r["result_json"].get("terminal") is True), {})
+            completion = terminal_result.get("completion_preflight") or {}
+            artifact_projection["sandbox_file_calculation"] = {
+                "delivery_basis": SANDBOX_FILE_CALCULATION_DELIVERY_BASIS,
+                "candidate_text_hash": candidate_hash,
+                "source_round": preflight_round["round"],
+                "terminal_reason": terminal_result.get("terminal_reason"),
+                "parent_decision": terminal_result.get("parent_decision"),
+                "evidence_requirement": completion.get("evidence_requirement"),
+                "execution_receipts": execution_receipts,
+                "publications_hash": canonical_sha256(current_publications_snapshot),
+            }
+            artifact_projection["composable_evidence_completion"] = {
+                "completion_state": "no_publication",
+            }
+            artifact_projection["composable_response_parts"] = {
+                "schema_version": "default-agent-composable-response/v1",
+                "ordinary": {
+                    "kind": SANDBOX_FILE_CALCULATION_DELIVERY_BASIS,
+                    "text": final_text,
+                    "text_sha256": hashlib.sha256(final_text.encode("utf-8")).hexdigest(),
+                },
+                "publication_hashes": [],
+                "failed_local_qfo_count": failed_local_qfo_count,
+            }
+            evidence_refs = []
+            finalization_kind = "default_agent_composable_ordinary_v2"
+        elif guarded_publications:
             final_text, ordinary_response = _compose_composable_final_text(
                 candidate_text=str(body["candidate_text"]),
                 publications=guarded_publications,
@@ -1125,8 +1196,6 @@ def finalize_default_agent_assistant(
                 publications=guarded_publications,
                 failed_local_qfo_count=failed_local_qfo_count,
             )
-            unfinished_status = next((str((r.get("result_json") or {}).get("parent_unfinished_status"))
-                for r in reversed(composable_qfo_rows) if (r.get("result_json") or {}).get("parent_unfinished_status")), "")
             deadline_publication_hashes = {
                 (r["result_json"].get("publication_result") or {}).get("publication", {}).get("publication_hash")
                 for r in composable_qfo_rows if r.get("status") == "failed"

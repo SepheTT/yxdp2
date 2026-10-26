@@ -8,7 +8,7 @@ import {
   type PatientRecordDimension, type PatientRecordFact, type PatientRecordFactSource,
   type PatientRecordFactsSummary, type PatientRecordDocumentStructure,
 } from "@/lib/api";
-import { patientRecordError } from "@/lib/patient-records";
+import { patientRecordError, PATIENT_RECORD_FACTS_PAUSED_STATUS } from "@/lib/patient-records";
 
 const DIMENSIONS: { key: PatientRecordDimension; label: string }[] = [
   { key: "basic_info", label: "基本信息" },
@@ -244,7 +244,7 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
   }, [versionId, refresh]);
   useEffect(() => {
     const waitingNarrative = summary?.source_kind === "mda_medcase" && ["not_started", "running"].includes(summary.narrative_status || "");
-    if (!summary || (summary.has_published && !["pending", "running"].includes(summary.facts.status) && !waitingNarrative) || summary.facts.status === "failed" || structureStatus === "failed") return;
+    if (!summary || (summary.has_published && !["pending", "running"].includes(summary.facts.status) && !waitingNarrative) || summary.facts.status === "failed" || summary.facts.status === "paused" || structureStatus === "failed") return;
     const timer = window.setInterval(() => setRefresh((value) => value + 1), 2500);
     return () => window.clearInterval(timer);
   }, [summary, structureStatus]);
@@ -304,7 +304,7 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
       ) : null}
       {(!summary?.has_published || stage?.error_code === "provider_quota_exhausted") && stage ? (
         <div className="rounded-lg border border-border p-4 text-sm" role="status">
-          {stage.status === "not_started" ? (structureStatus === "failed"
+          {stage.status === "paused" ? PATIENT_RECORD_FACTS_PAUSED_STATUS : stage.status === "not_started" ? (structureStatus === "failed"
             ? "文书目录整理失败，分类信息无法生成。原文仍然可以查阅。"
             : "文书目录整理完成后会自动开始。") :
             stage.error_code === "provider_quota_exhausted" ? "模型账号额度不足，已暂停，充值后可继续" :

@@ -42,6 +42,7 @@ class CapabilityDecisionState:
     # catalog hit. Preserve that fact across the bounded retry so a later empty
     # keyword cannot be mistaken for global absence and reopen native tools.
     unavailable_matches_seen: bool = False
+    native_path_user_selected: bool = False
 
     def set_current_round(self, round_number: int) -> None:
         self.current_round = max(0, int(round_number or 0))
@@ -78,7 +79,7 @@ class CapabilityDecisionState:
     ) -> dict[str, Any] | None:
         """The existing Host dispatch for a frozen user selection, before inference."""
         target = self.frozen_target
-        if (not self.enabled or not isinstance(target, dict)
+        if (not self.enabled or self.native_path_user_selected or not isinstance(target, dict)
                 or target.get("source") not in {"requested", "default"}
                 or not target.get("skill_id") or not target.get("skill_version_id")):
             return None
@@ -119,6 +120,13 @@ class CapabilityDecisionState:
 
     def capability_execution_succeeded(self) -> bool:
         return self.capability_executed and self.capability_outcome == "success"
+
+    def capability_declined_payload(self) -> dict[str, Any]:
+        return {
+            "ok": False,
+            "code": "capability_declined_by_user",
+            "error": "用户选择不使用能力，请直接用原生工具处理原始请求",
+        }
 
     def capability_failed_native_block(self) -> dict[str, Any]:
         """Native side effects stay closed after the chosen capability failed.
@@ -265,6 +273,8 @@ class CapabilityDecisionState:
                 if self.capability_outcome == "success"
                 else self.capability_failed_native_block()
             )
+        if self.native_path_user_selected:
+            return None
         blocked = self.discovery_guard_payload()
         if blocked is not None:
             return blocked
@@ -294,6 +304,8 @@ class CapabilityDecisionState:
             return True
         if self.capability_executed:
             return True
+        if self.native_path_user_selected:
+            return True
         if self.decision_path_committed or self.requested_target() is not None:
             return True
         return self.phase == "delivered" and not self.delivered_candidates
@@ -315,6 +327,8 @@ class CapabilityDecisionState:
         if not self.enabled:
             return None
         if self.capability_executed:
+            return None
+        if self.native_path_user_selected:
             return None
         blocked = self.discovery_guard_payload()
         if blocked is not None:

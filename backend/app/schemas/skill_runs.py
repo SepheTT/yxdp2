@@ -4,6 +4,10 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, StrictStr, StrictBool, model_validator
 
+# Single source of a batch's object count, for table batches and record batches alike: the API,
+# input coercion, budget, both iteration nodes and the ledger constraint all read this value.
+BATCH_OBJECT_MAX = 300
+
 
 class EncounterInput(BaseModel):
     model_config = {"extra": "forbid"}
@@ -81,7 +85,7 @@ class BatchCheckCreateRequest(BaseModel):
     model_config = {"extra": "forbid"}
     skill_id: StrictStr = Field(min_length=1, max_length=160)
     skill_version_id: StrictStr = Field(min_length=1, max_length=160)
-    encounters: list[EncounterInput] = Field(min_length=1, max_length=50)
+    encounters: list[EncounterInput] = Field(min_length=1, max_length=BATCH_OBJECT_MAX)
     focus: StrictStr = Field(default="", max_length=4000)
     trial: StrictBool = False
 

@@ -1,0 +1,73 @@
+{
+  "method": "同一技能版本、general_input、材料声明、prefetch输入hash；deterministic_checks仅去掉跨运行fact_ids后按内容排序，全部计算结果及缺口逐字段比较，数值仅输出摘要hash。当前8项computed另由checks.py对来源独立复算。",
+  "runs": [
+    {
+      "name": "材料计算-7e68b798",
+      "previous_run_id": "6a4f3293-e2a2-4970-a896-f0ada71461ef",
+      "current_run_id": "d029f1e3-40ef-49aa-9406-23f0985b1b6d",
+      "same_skill_version": true,
+      "same_general_input": true,
+      "input_sha256": "d7b3325462070fd5905abf693c0c3e0b08fc445399c52141c9f94f58261c2569",
+      "same_material_declaration": true,
+      "material_declaration_sha256": "b2a0ed65e0c855748161b57b67d38969d7effca3b73d9d72017d35733cfe7db7",
+      "prefetch_declaration_hash_equal": true,
+      "prefetch_input_hash_equal": true,
+      "previous_result_sha256": "bda7bfcc8f54e468731a67bc4d71925cc0836120530b71deaf2b73d5076b2a7a",
+      "current_result_sha256": "bda7bfcc8f54e468731a67bc4d71925cc0836120530b71deaf2b73d5076b2a7a",
+      "same_results": true,
+      "previous_count": 132,
+      "current_count": 132,
+      "computed": 0,
+      "missing": 132,
+      "kinds": {}
+    },
+    {
+      "name": "材料计算-ddacf3e9",
+      "previous_run_id": "58cc9150-1745-4736-a34a-da529a74e9c9",
+      "current_run_id": "8bdf8e90-6360-45be-8539-8b82e1fddf2b",
+      "same_skill_version": true,
+      "same_general_input": true,
+      "input_sha256": "8897fbf2a7302d9dec7eeb5e2d0757aa4237e7f32f2ae8116616493a273c8574",
+      "same_material_declaration": true,
+      "material_declaration_sha256": "b2a0ed65e0c855748161b57b67d38969d7effca3b73d9d72017d35733cfe7db7",
+      "prefetch_declaration_hash_equal": true,
+      "prefetch_input_hash_equal": true,
+      "previous_result_sha256": "346d1760021a3932a060cf941375d5060974f7ba9e4ba6a5f633093883cf99c3",
+      "current_result_sha256": "346d1760021a3932a060cf941375d5060974f7ba9e4ba6a5f633093883cf99c3",
+      "same_results": true,
+      "previous_count": 58,
+      "current_count": 58,
+      "computed": 8,
+      "missing": 50,
+      "kinds": {
+        "daily_dose_per_kg": 1,
+        "order_duration": 2,
+        "order_start_stop": 2,
+        "single_dose_per_kg": 3
+      }
+    },
+    {
+      "name": "材料计算-7e68b798",
+      "previous_run_id": "6a4f3293-e2a2-4970-a896-f0ada71461ef",
+      "current_run_id": "06d62e32-63e0-4228-a358-5b96c3975bfa",
+      "same_skill_version": true,
+      "same_general_input": true,
+      "input_sha256": "d7b3325462070fd5905abf693c0c3e0b08fc445399c52141c9f94f58261c2569",
+      "same_material_declaration": true,
+      "material_declaration_sha256": "b2a0ed65e0c855748161b57b67d38969d7effca3b73d9d72017d35733cfe7db7",
+      "prefetch_declaration_hash_equal": true,
+      "prefetch_input_hash_equal": true,
+      "previous_result_sha256": "bda7bfcc8f54e468731a67bc4d71925cc0836120530b71deaf2b73d5076b2a7a",
+      "current_result_sha256": "bda7bfcc8f54e468731a67bc4d71925cc0836120530b71deaf2b73d5076b2a7a",
+      "same_results": true,
+      "previous_count": 132,
+      "current_count": 132,
+      "computed": 0,
+      "missing": 132,
+      "kinds": {}
+    }
+  ],
+  "all_same": true,
+  "computed": 8,
+  "unique_sample_computed": 8
+}

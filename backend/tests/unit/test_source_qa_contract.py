@@ -131,7 +131,9 @@ class SourceQaSelectedScopeTests(unittest.TestCase):
         self.assertTrue(resolve('依据所选三份资料回答。',docs,selected_document_ids=['a','b'],selected_source_classes=True)['needs_clarification'])
         self.assertTrue(resolve('依据所选两份资料和《不存在的版本》回答。',docs,selected_document_ids=['a','b'],selected_source_classes=True)['needs_clarification'])
         self.assertTrue(resolve('依据所选两份资料回答。',docs,selected_document_ids=[],selected_source_classes=True)['needs_clarification'])
-        self.assertTrue(resolve('依据所选两份资料回答。',docs,selected_document_ids=['a','b'])['needs_clarification'])
+        legacy=resolve('依据所选两份资料回答。',docs,selected_document_ids=['a','b'])
+        self.assertFalse(legacy['needs_clarification']);self.assertEqual([],legacy['target_document_ids'])
+        self.assertNotIn('selected_scope_resolution_policy',legacy)
 
 class SourceQaExactPagesTests(unittest.TestCase):
     def test_exact_location_does_not_prepare_query_embedding(self):

@@ -7,6 +7,7 @@ import re
 
 from app.core.database import fetch_all, fetch_one
 from app.services.document_identity_extractor import digest, snapshot
+from app.services.label_specification import specifications_match
 from app.services.patient_record_medication_vocabulary import strip_name_notes, normalize_width
 
 _PURPOSE = ContextVar('host_confirmed_label_read', default=None)
@@ -28,6 +29,9 @@ REASONS = {
     'label_pediatric_missing': '对应说明书儿童用药章未交付',
     'section_heading_missing': '对应说明书缺章',
     'label_order_unreliable': '对应说明书章节顺序异常',
+    'label_medication_not_frozen': '本次运行的说明书确认目录里没有为这个药选定说明书',
+    'label_package_hash_mismatch': '说明书数据包校验未通过，已停用',
+    'label_window_discontinuity': '说明书章节原文分段拼接不连续，未交付',
 }
 
 
@@ -48,6 +52,12 @@ def name_form(value):
     from app.services.material_blocks.label_sections import core_drug_name
     base, notes = strip_name_notes(str(value or ''))
     base = re.sub(r'\s+', '', base)
+    # A terminal product qualifier follows the dosage form, e.g. 片(II).
+    # Extract the form from the stem, then retain the qualifier in identity.
+    terminal = re.search(r'(?:\([^()]+\))+$', base)
+    qualifier = terminal.group() if terminal else ''
+    if terminal:
+        base = base[:terminal.start()]
     # The legacy helper strips arbitrary parentheses. Internal qualifiers may
     # identify a salt/combination and must survive exact-card comparison.
     core = norm(core_drug_name(base)) if not re.search(r'[()]', base) else None
@@ -57,7 +67,12 @@ def name_form(value):
     if base.startswith('注射用'):
         base, form = base[3:], form or '注射用'
     # Share the established affix normalization, retaining salts/combinations.
-    return core if core is not None else norm(base), form, notes
+    return (core if core is not None else norm(base)) + norm(qualifier), form, notes
+
+
+def name_family(name):
+    """Diagnostic family only; a missing qualifier never resolves variants."""
+    return re.sub(r'(?:\([^()]+\))+$', '', name)
 
 
 def route(value):
@@ -71,6 +86,13 @@ def route(value):
     if key in {'sc', '皮下注射'}:
         return 'sc'
     return key or None
+
+
+def route_matches_form(form, requested_route):
+    oral = form in {'片', '胶囊', '颗粒', '口服溶液', '口服液', '肠溶片', '肠溶胶囊', '缓释片', '分散片', '咀嚼片', '干混悬剂', '混悬液', '散剂', '散'}
+    injectable = form in {'注射用', '注射液', '注射剂', '注射用浓溶液'}
+    return (not requested_route or requested_route == 'oral' and oral
+        or requested_route in {'iv', 'im', 'sc'} and injectable)
 
 
 def product_input(row):
@@ -93,7 +115,7 @@ def group_key(row):
 def related(row, card):
     p = card.get('product') or {}
     request = product_input(row)
-    return (request['generic_name'] == name_form(p.get('generic_name'))[0] and bool(request['generic_name'])) or (
+    return (name_family(request['generic_name']) == name_family(name_form(p.get('generic_name'))[0]) and bool(request['generic_name'])) or (
         bool(request['approval_number']) and norm(request['approval_number']) == norm(p.get('approval_number')))
 
 
@@ -125,20 +147,19 @@ def select(row, documents, preferences=None, hospital_id=None):
         if any(request.get(k) and norm(request[k]) != norm(p.get(k)) for k in
                ('approval_number', 'manufacturer', 'marketing_authorization_holder', 'ingredient_qualifier')):
             continue
-        if request['generic_name'] != name_form(p.get('generic_name'))[0]:
+        card_name = name_form(p.get('generic_name'))[0]
+        if (request['generic_name'] != card_name and
+                (request['generic_name'] != name_family(request['generic_name'])
+                 or request['generic_name'] != name_family(card_name))):
             continue  # Approval number never erases a contradictory drug name.
         if request['dosage_form'] and norm(request['dosage_form']) != norm(form):
             continue
         # Injectable dosage forms alone do not authorize a particular injection route.
         if request['route']:
-            oral = form in {'片', '胶囊', '颗粒', '口服溶液', '口服液', '肠溶片', '肠溶胶囊', '缓释片', '分散片', '咀嚼片', '干混悬剂', '混悬液', '散剂', '散'}
-            injectable = form in {'注射用', '注射液', '注射剂', '注射用浓溶液'}
-            if (request['route'] == 'oral' and not oral or request['route'] in {'iv', 'im', 'sc'} and not injectable
-                    or request['route'] not in {'oral', 'iv', 'im', 'sc'}):
+            if not route_matches_form(form, request['route']):
                 continue
         specs = request['specifications']
-        specs = specs if isinstance(specs, list) else [specs] if specs else []
-        if specs and not set(map(norm, specs)) <= set(map(norm, p.get('specifications') or [])):
+        if not specifications_match(specs, p.get('specifications') or []):
             continue
         exact.append(d)
     if not exact:
@@ -148,6 +169,11 @@ def select(row, documents, preferences=None, hospital_id=None):
         reasons = list(dict.fromkeys(d['reason'] for d in exact))
         return dict(selected=None, candidates=[metadata(d) for d in exact], reason_codes=reasons, selection_reason=None)
     selection_reason = 'unique_exact_product'
+    # A site preference cannot fill in an omitted formulation/model qualifier.
+    if (request['generic_name'] == name_family(request['generic_name']) and
+            len({name_form(d['card']['product'].get('generic_name'))[0] for d in eligible}) > 1):
+        return dict(selected=None, candidates=[metadata(d) for d in eligible],
+            reason_codes=['needs_product_confirmation'], selection_reason=None)
     if not request['manufacturer'] and not request['marketing_authorization_holder']:
         preferred = []
         for pref in (preferences or {}).get('products', {}).values():
@@ -192,7 +218,9 @@ def inventory(conn, actor):
     result = []
     for row in rows:
         card = row.get('identity_card_json') or row.get('identity_card_draft_json') or {}
-        thin_card = {k: deepcopy(card.get(k)) for k in ('product', 'source_snapshot', 'sections') if k in card}
+        # Section anchors stay on the live card: a read re-checks card_hash first, so a frozen copy
+        # adds nothing, and freezing every readable label's anchors made each run ~29 MB.
+        thin_card = {k: deepcopy(card.get(k)) for k in ('product', 'source_snapshot') if k in card}
         result.append(dict(doc_id=row['doc_id'], card=thin_card, card_revision=row['identity_card_revision'],
             card_hash=digest(card), source_version=row.get('version_label'), source_snapshot=snapshot(row), reason=qualifies(row)))
     return result
@@ -211,27 +239,54 @@ def declaration(run):
     # automatic lookup block. The frozen version marker owns this capability.
     if frozen.get('record_reading_contract') in ('skill_loop_v1', 'bound_document_v1', 'bound_document_items_v1', 'bound_document_items_per_object_v1'):
         return {**plan, 'medication_kb_lookup': True}
+    if snap.get('_check_runner_contract') is not None:
+        from app.services.check_runner.contract import validate_contract
+        try:
+            contract = validate_contract(snap['_check_runner_contract'])
+        except ValueError:
+            return plan
+        if any('drug_label' in check['tools'] for check in contract['checks']):
+            return {**plan, 'medication_kb_lookup': True}
     return plan
 
 
-def catalog_complete(conn, actor):
-    """Unknown document identities cannot prove hospital-wide absence."""
+def incomplete_identities(conn, actor):
+    """Freeze diagnostic product metadata, including as-yet unclassified files."""
     from app.services.patient_record_run_context import load_user
     from app.services.library_access_service import resolve_readable_doc_ids
     user = load_user(conn, actor)
     ids = resolve_readable_doc_ids(conn, user_id=actor, is_admin=user.role == 'admin')
-    rows = fetch_all(conn, "SELECT identity_card_state FROM kb_documents WHERE doc_id=ANY(%s)", (ids,))
-    return all(r['identity_card_state'] == 'confirmed' for r in rows)
+    # Only possible labels: typed labels, drafts proposing a label, or files not
+    # yet classified. A pending guideline card names no product and never could.
+    rows = fetch_all(conn, '''SELECT identity_card_json,identity_card_draft_json FROM kb_documents
+        WHERE doc_id=ANY(%s) AND identity_card_state IS DISTINCT FROM 'confirmed'
+        AND (doc_type='drug_label' OR identity_card_draft_json->'proposed_changes'->>'doc_type'='drug_label'
+             OR (doc_type='other' AND identity_card_draft_json IS NULL))''', (ids,))
+    return [dict(product=deepcopy((r.get('identity_card_draft_json') or
+        r.get('identity_card_json') or {}).get('product') or {})) for r in rows]
+
+
+def identities_complete(identities, row=None):
+    return not any(row is None or not name_form(card['product'].get('generic_name'))[0]
+        or related(row, card) for card in identities)
+
+
+def catalog_complete(conn, actor, row=None):
+    """Only related or unidentified pending identities prevent an absence claim."""
+    return identities_complete(incomplete_identities(conn, actor), row)
 
 
 def catalog_choice(row, docs, prefs, hospital, complete):
     choice = select(row, docs, prefs, hospital)
-    if choice['reason_codes'] == ['no_drug_label']:
-        if not any(not d['reason'] for d in docs) and any(d['reason'] == 'label_unconfirmed' for d in docs):
+    if choice['reason_codes'] in (['no_drug_label'], ['no_exact_product_label']):
+        none_usable = not any(not d['reason'] for d in docs)
+        if any(d['reason'] == 'label_unconfirmed' and related(row, d['card']) for d in docs):
             choice['reason_codes'] = ['label_unconfirmed']
         elif not complete:
             choice['reason_codes'] = ['label_catalog_identity_incomplete']
-        elif docs and not any(not d['reason'] for d in docs):
+        elif (choice['reason_codes'] == ['no_drug_label'] and none_usable
+              and any(d['reason'] != 'label_unconfirmed' for d in docs)):
+            # Only superseded/excluded/unreadable cards: absence is not provable.
             choice['reason_codes'] = ['label_catalog_unavailable']
     return choice
 
@@ -249,7 +304,8 @@ def freeze(conn, run_id, actor, rows):
     if run.get('user_id') != actor or run.get('status') != 'running' or declaration(run).get('medication_kb_lookup') is not True:
         return
     docs = inventory(conn, actor)
-    complete = catalog_complete(conn, actor)
+    identities = incomplete_identities(conn, actor)
+    complete = identities_complete(identities)
     prefs = setting(conn, 'drug_label_preferences_v1')
     transition = setting(conn, 'drug_label_transition_v1')
     # Explicit preview is visible but NEVER authorizes draft original reads.
@@ -258,7 +314,7 @@ def freeze(conn, run_id, actor, rows):
     candidates = [d for d in docs if not d['reason'] and any(related(r, d['card']) for r in rows)]
     selections = {}
     for row in rows:
-        choice = catalog_choice(row, docs, prefs, hospital, complete)
+        choice = catalog_choice(row, docs, prefs, hospital, identities_complete(identities, row))
         choice.pop('selected')
         if not preview and 'label_unconfirmed' in choice['reason_codes']:
             choice['candidates'] = []
@@ -283,6 +339,79 @@ def load_scope(conn, run_id, actor):
     return scope
 
 
+TOOL_SCOPE_KEY = 'label_tool_catalog_scope'
+
+
+def tool_declaration(conn, run):
+    """The persisted run's exact version, never model-supplied capability flags."""
+    from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
+    version = fetch_one(conn, '''SELECT execution_protocol,tool_runtime_tools_json FROM skill_versions
+        WHERE skill_version_id=%s AND skill_id=%s''', (run.get('skill_version_id'), run.get('skill_id')))
+    if not version or version.get('execution_protocol') != 'tool_runtime_v1':
+        return None
+    declaration = load_tool_runtime_tools(version.get('tool_runtime_tools_json')) or {}
+    return declaration if 'read_drug_label' in declaration.get('enabled_tools', []) else None
+
+
+def freeze_tool_scope(conn, run_id, actor):
+    """Freeze readable card identities for on-demand tool queries, separately from record selections."""
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    if not run or run.get('user_id') != actor or run.get('status') != 'running':
+        return
+    from app.services.material_blocks.transaction import bounded_lock_wait
+    with bounded_lock_wait(conn):
+        _freeze_tool_scope(conn, run_id, actor)
+
+
+def _freeze_tool_scope(conn, run_id, actor):
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE', (run_id,))
+    if not run or run.get('user_id') != actor or run.get('status') != 'running':
+        return
+    declared = tool_declaration(conn, run)
+    if declared is None:
+        return
+    options = obj(run.get('options_json'))
+    if options.get(TOOL_SCOPE_KEY, {}).get('run_id') == run_id:
+        return
+    docs = inventory(conn, actor)
+    prefs = setting(conn, 'drug_label_preferences_v1')
+    transition = setting(conn, 'drug_label_transition_v1')
+    identities = incomplete_identities(conn, actor)
+    options[TOOL_SCOPE_KEY] = dict(schema_version=SCHEMA, run_id=run_id, actor=actor,
+        documents=docs, preferences=prefs, preferences_revision=prefs.get('revision', 0),
+        hospital_id=transition.get('hospital_id') or None, catalog_complete=identities_complete(identities),
+        incomplete_identities=identities,
+        transition=dict(mode='confirmed_only', unconfirmed_preview=False), declaration_hash=digest(declared))
+    conn.execute('UPDATE general_runs SET options_json=%s WHERE run_id=%s', (json.dumps(options, ensure_ascii=False), run_id))
+
+
+def load_tool_scope(conn, run_id, actor):
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    scope = obj((run or {}).get('options_json')).get(TOOL_SCOPE_KEY)
+    declared = tool_declaration(conn, run) if run and isinstance(scope, dict) else None
+    if (not run or run.get('user_id') != actor or not isinstance(scope, dict)
+            or scope.get('schema_version') != SCHEMA or scope.get('run_id') != run_id or scope.get('actor') != actor
+            or declared is None or scope.get('declaration_hash') != digest(declared)):
+        raise ValueError('label_catalog_scope_unavailable')
+    return scope
+
+
+def tool_catalog_available(conn, run_id, actor):
+    if conn is None or not hasattr(conn, 'execute') or not run_id or not actor:
+        return False
+    try:
+        scope = load_tool_scope(conn, run_id, actor)
+    except ValueError:
+        return False
+    live = {d['doc_id']: d for d in inventory(conn, actor)}
+    return bool(_live_pins(scope, live))
+
+
+def _live_pins(scope, live):
+    return {d['doc_id'] for d in scope['documents'] if not d['reason'] and d['doc_id'] in live
+        and not live[d['doc_id']]['reason'] and metadata(d) == metadata(live[d['doc_id']])}
+
+
 @contextmanager
 def _host_read(run_id, actor):
     token = _PURPOSE.set((run_id, actor))
@@ -295,7 +424,13 @@ def _host_read(run_id, actor):
 def purpose_pins(conn, run_id, actor):
     if _PURPOSE.get() != (run_id, actor):
         return None
-    scope = load_scope(conn, run_id, actor)
+    scopes = []
+    for loader in (load_scope, load_tool_scope):
+        try:
+            scopes.append(loader(conn, run_id, actor))
+        except ValueError:
+            pass
+    if not scopes:
+        raise ValueError('label_catalog_scope_unavailable')
     live = {d['doc_id']: d for d in inventory(conn, actor)}
-    return {d['doc_id'] for d in scope['documents'] if d['doc_id'] in live
-        and not live[d['doc_id']]['reason'] and metadata(d) == metadata(live[d['doc_id']])}
+    return set().union(*(_live_pins(scope, live) for scope in scopes))

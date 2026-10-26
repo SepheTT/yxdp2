@@ -36,7 +36,10 @@ class VerdictTests(unittest.TestCase):
         for code in gate.NOT_APPLICABLE_CATEGORIES:
             result = self.validate(code, host_rule=code == 'outside_requirement')
             self.assertEqual(result['output_object']['ledger'][0]['verdict'], 'not_applicable')
-            self.assertIn('不适用（溶媒/造影剂等）', result['output'])
+            # Display policy: the exempt row is counted on its own line, the unfinished one is listed.
+            self.assertIn('不适用 1 项', result['output'])
+            self.assertNotIn('同组溶媒', result['output'])
+            self.assertIn('没查成；治疗药未查完', result['output'])
             self.assertNotIn('见问题 plicable', result['output'])
             self.assertEqual(result['output_object']['ledger_status'], 'partial')
 

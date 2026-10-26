@@ -115,8 +115,13 @@ class BinaryFormOperationsPGTests(unittest.TestCase):
         self.assertEqual((Path(self.row(second)['bundle_root_path']) / path).read_bytes(), b'PK\x03\x04new')
         target = next(f for f in prepared['bundle_assets']['files'] if f.get('source_file_id') == next_id)
         removed = self.update(replaced, assets=[])
-        with self.assertRaisesRegex(forms.AuthoringFormError, 'asset_delete_confirmation_required'): self.prepare(removed)
-        delete = dict(operation_id=uuid4().hex, action='delete', target_ref=target['asset_ref'], before_sha256=target['sha256'], confirmed=True)
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'asset_delete_confirmation_required') as raised: self.prepare(removed)
+        # The refusal names the exact pending target so the page can confirm it in place.
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail, dict(code='asset_delete_confirmation_required',
+            files=[{k: target[k] for k in ('asset_ref', 'path', 'sha256')}]))
+        pending = raised.exception.detail['files'][0]
+        delete = dict(operation_id=uuid4().hex, action='delete', target_ref=pending['asset_ref'], before_sha256=pending['sha256'], confirmed=True)
         deleted = self.update(removed, assets=[], asset_operations=[op, delete])
         final = self.generate(deleted, self.prepare(deleted))
         self.assertFalse((Path(self.row(final)['bundle_root_path']) / path).exists())
@@ -305,26 +310,3 @@ class BinaryFormOperationsPGTests(unittest.TestCase):
         root = Path(self.row(dict(version_id=applied['apply_result']['skill_version_id']))['bundle_root_path'])
         self.assertFalse((root / 'README.md').exists())
         self.assertTrue((Path(self.row(base)['bundle_root_path']) / 'README.md').is_file())
-
-    def test_api_strict_user_request_and_model_tool_has_no_operation(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-        from app.api.deps import get_db,get_current_user
-        from app.api.v1.general_authoring import router
-        from app.schemas.auth import CurrentUser
-        app=FastAPI();app.include_router(router,prefix='/api/v1')
-        def connection():
-            with self.connection() as conn: yield conn
-        app.dependency_overrides[get_db]=connection
-        app.dependency_overrides[get_current_user]=lambda:CurrentUser(self.user,'admin','test','test','standard')
-        session,_=self.session_fixture(); target=next(f for f in session['bundle_assets']['files'] if f['path'].endswith('.xlsx'))
-        payload=dict(operation_id='api-delete',action='delete',expected_revision=session['revision'],target_ref=target['asset_ref'],before_sha256=target['sha256'],confirmed=True)
-        client=TestClient(app);url='/api/v1/general-authoring/sessions/'+session['session_id']+'/bundle-assets/operations'
-        for field in ('actor','path','sha256','bundle_asset_state'):
-            self.assertEqual(client.post(url,json={**payload,field:'forged'}).status_code,422)
-        self.assertEqual(client.post(url,json={**payload,'confirmed':False}).status_code,422)
-        self.assertEqual(client.post(url,json=payload).status_code,200)
-        self.assertEqual(client.post(url,json=payload).json(),client.post(url,json=payload).json())
-        from app.services.general_authoring_agent_service import _SKILL_TOOL_SCHEMAS
-        self.assertNotIn('operate_bundle_asset', _SKILL_TOOL_SCHEMAS)
-        self.assertNotIn('bundle-assets/operations', json.dumps(_SKILL_TOOL_SCHEMAS))

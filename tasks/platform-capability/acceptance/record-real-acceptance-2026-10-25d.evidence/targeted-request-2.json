@@ -1,0 +1,7 @@
+{
+  "name": "无年份日期差-范围修正-ddacf3e9",
+  "input_field": "focus_scope",
+  "focus_scope": "本次仅核对原文第3页的两个无年份日期之间的日期差（日期差不含首日，不推断疗程或临床适当性）。请调用 patient_record_read_original(page_no=3)，若有 continuation 请续读，找到原文中两个无年份日期。输入 value 照原文字面写、不补年份、不加前导零、不改写格式。关键：subrange 必须采用工具返回对应 source_ref 的已交付 excerpt 的原始 start/end 绝对偏移，可以直接用包含日期的整段已交付原文范围，不要手数日期位置或用相对片段偏移。对两个原文日期调用 calculate_record_values(operation=days_between,unit=datetime,output_unit=天)。若 computed，请把该返回的 fact_id、完整 calculation 对象原样放到最终 facts，assertion 用工具返回 text；record_refs 可以省略由宿主补。若 missing 请核对引用范围后最多修正一次，仍失败则如实说明，不重复循环。仅此一项，不扩大临床审查。",
+  "focus_sha256": "15536a87500b023387a0e6030521a92d05c64e3e0af3a3918f386507b63dcf48",
+  "reason": "前次两个子范围不含数字；使用工具交付的绝对范围重跑，已有资产不变"
+}

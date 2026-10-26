@@ -9,7 +9,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import get_settings
 from app.llm.integration import llm_compile_skill, llm_extract_patient_facts
-from app.tools.write_audit import build_audit_payload
 
 
 class LLMIntegrationTests(unittest.TestCase):
@@ -55,20 +54,6 @@ class LLMIntegrationTests(unittest.TestCase):
         self.assertEqual(len(output["rules"]), 1)
         self.assertEqual(meta.get("task"), "compile_skill")
 
-    def test_audit_payload_uses_llm_prompt_hashes(self) -> None:
-        payload = build_audit_payload(
-            run_id="run_test",
-            report={"summary": "ok"},
-            trace=[],
-            skill_versions=["v1"],
-            llm_events=[
-                {"prompt_hash": "aaa", "model_name": "qwen3-32b", "model_version": "phase1"},
-                {"prompt_hash": "bbb", "model_name": "qwen3-32b", "model_version": "phase1"},
-            ],
-        )
-        self.assertEqual(payload["model_name"], "qwen3-32b")
-        self.assertEqual(payload["model_version"], "phase1")
-        self.assertTrue(payload["prompt_hash"])
 
 
 if __name__ == "__main__":

@@ -196,8 +196,8 @@ class SectionPG(unittest.TestCase):
                 def execute_workflow():
                     return workflow.execute_general_workflow_v2(conn,parent_skill_id=entry['skill_id'],parent_run_id=run,skill_version_id=entry['version_id'],workflow_definition=graph,workflow_inputs={},input_text='',user_id=self.user,is_admin=True,safe_mode=True,runtime_file_ids=[],run_purpose='studio_eval',conn_factory=self.connection)
                 partial=execute_workflow()
-                self.assertEqual(partial['status'],'failed')
-                self.assertEqual(partial['error_stage'],'document_sections_incomplete')
+                self.assertEqual(partial['status'],'success')
+                self.assertFalse(partial.get('error_stage'))
                 self.assertEqual(partial['output_object']['completion']['status'],'partial')
                 self.assertEqual(len(partial['output_object']['rows']),34)
                 self.assertTrue(partial['trace']['evidence_floor']['needs_manual'])

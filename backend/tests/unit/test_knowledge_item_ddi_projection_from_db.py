@@ -5,10 +5,7 @@ import uuid
 from pathlib import Path
 
 from app.core.database import get_conn
-from app.graph.nodes.load_skill_version import load_skill_version
-from app.graph.nodes.run_prescription_review_engine import run_prescription_review_engine
 from app.services.knowledge_item_service import (
-    build_ppi_clopidogrel_state,
     import_v3a0_fixtures_to_db,
     load_json,
     project_db_ddi_item_to_asset,
@@ -76,31 +73,6 @@ class KnowledgeItemDdiProjectionFromDbTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "knowledge_item_not_hard_rule_candidate"):
                 project_db_ddi_item_to_asset(conn, DDI_ITEM_ID)
 
-    def test_projected_ddi_asset_runs_through_db_backed_v1a_loader_and_engine(self) -> None:
-        with get_conn() as conn:
-            projection = project_db_ddi_item_to_asset(conn, DDI_ITEM_ID)
-            self.asset_fixture.seed_skill(conn, asset_source_mode="asset", compiled_dsl={"rules": []})
-            collection_id = self.asset_fixture.seed_asset(
-                conn,
-                rules=projection.rules,
-                dictionaries=projection.dictionaries,
-            )
-            conn.commit()
-
-        state = build_ppi_clopidogrel_state()
-        state["runtime_options"] = {"selected_skill_ids": [self.asset_fixture.skill_id]}
-        with get_conn() as conn:
-            loaded = load_skill_version(state, conn)
-            result = run_prescription_review_engine(loaded, conn=conn)
-
-        self.assertFalse((loaded.get("flags") or {}).get("blocked"), loaded.get("errors"))
-        self.assertFalse((result.get("flags") or {}).get("blocked"), result.get("errors"))
-        self.assertEqual(result["asset_rule_source"]["collection_id"], collection_id)
-        self.assertEqual(result["asset_rule_source"]["content_hash"], projection.content_hash)
-        self.assertEqual(
-            [finding["rule_id"] for finding in result.get("findings") or []],
-            [f"v3a1_{DDI_ITEM_ID}_rule"],
-        )
 
 
 if __name__ == "__main__":

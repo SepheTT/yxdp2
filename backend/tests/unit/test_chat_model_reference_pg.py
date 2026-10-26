@@ -30,7 +30,8 @@ class ReferencePostgresTests(unittest.TestCase):
             runtime_event_seq bigint, created_at text, artifact_json text,
             UNIQUE(session_id,client_message_id), UNIQUE(session_id,seq))""")
         self.conn.execute("""CREATE TEMP TABLE chat_agent_turns (
-            turn_id text, chat_session_id text, runtime_run_id text, user_message_id text, state text, error_code text)""")
+            turn_id text, chat_session_id text, runtime_run_id text, user_message_id text, state text, error_code text,
+            dispatch_context_json jsonb DEFAULT '{}')""")
         self.conn.execute("CREATE TEMP TABLE agent_host_runs (runtime_run_id text, attempt_id text, state text)")
         self.conn.execute("""CREATE TEMP TABLE domain_tool_invocations (
             invocation_id text, run_id text, attempt_id text, tool_name text,
@@ -41,7 +42,7 @@ class ReferencePostgresTests(unittest.TestCase):
         self.conn.execute("""INSERT INTO chat_messages(message_id,session_id,seq,role,message_type,content,runtime_ref_id)
             VALUES ('prev','s',1,'user','text','原主题',NULL),('q','s',2,'user','text','其中的问题',NULL),
                    ('a','s',3,'assistant','text','资料不足','run:r:final')""")
-        self.conn.execute("INSERT INTO chat_agent_turns VALUES ('t','s','r','q','terminal',NULL)")
+        self.conn.execute("INSERT INTO chat_agent_turns(turn_id,chat_session_id,runtime_run_id,user_message_id,state,error_code) VALUES ('t','s','r','q','terminal',NULL)")
         self.conn.execute("INSERT INTO agent_host_runs VALUES ('r','attempt','terminal')")
         for i, row in enumerate([receipt("query"), missing()]):
             self.conn.execute("INSERT INTO domain_tool_invocations VALUES (%s,'r','attempt','document_source_quote',%s,'batch',%s)", (str(i), i, i))
@@ -93,6 +94,16 @@ class ReferencePostgresTests(unittest.TestCase):
              patch.object(service, "build_document_model_general_answer", side_effect=TimeoutError):
             self.action(is_admin=True)
             validate.assert_called_once_with(self.conn, binding, user_id="u", is_admin=True)
+
+    def test_native_continuation_reference_uses_original_execution_request(self):
+        self.conn.execute("UPDATE chat_messages SET content='都不用，直接处理' WHERE message_id='q'")
+        self.conn.execute("UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb",
+            (json.dumps({"execution_request": "统计上传文件", "capability_native_opt_out": True}),))
+        self.conn.commit()
+        with patch.object(service, "build_document_model_general_answer", return_value={
+            "answer_markdown": "原任务参考", "audit": {}}) as model:
+            self.assertEqual(self.action()["state"], "complete")
+        self.assertEqual(model.call_args.args[0], "统计上传文件")
 
     def test_failed_generation_is_durable_and_not_retried(self):
         with patch.object(service, "build_document_model_general_answer", side_effect=TimeoutError("private provider detail")) as model:

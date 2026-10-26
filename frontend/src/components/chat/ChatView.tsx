@@ -43,10 +43,12 @@ import {
   createFreshDedicatedSkillTask,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
+  dispatchCapabilityNativeSelection,
   guardCapabilitySelectionSubmit,
   shouldIgnoreCapabilitySelectionStop,
   terminalRunIdNeedingHydration,
 } from "@/components/chat/capabilitySelection";
+import { streamErrorBanner } from "@/components/chat/streamFinish";
 import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
 import { GroundedCitationMarkdown } from "@/components/chat/GroundedCitationMarkdown";
 import { PiChatExecutionRail } from "@/components/chat/PiChatExecutionRail";
@@ -307,6 +309,7 @@ export function PendingChatTurnStatus({
   pendingUserMessage,
   assistantHasDefaultAgentTool = false,
   requestUsesDirectEndpoint = false,
+  requestIsTask = false,
   kbFastProgress,
   runProgressByToolCall,
 }: {
@@ -316,6 +319,7 @@ export function PendingChatTurnStatus({
   pendingUserMessage?: Pick<Message, "id" | "role"> | null;
   assistantHasDefaultAgentTool?: boolean;
   requestUsesDirectEndpoint?: boolean;
+  requestIsTask?: boolean;
   kbFastProgress?: KbAnswerProgress | null;
   runProgressByToolCall: Record<string, RunProgressState>;
 }) {
@@ -359,7 +363,7 @@ export function PendingChatTurnStatus({
     >
       <PiChatExecutionRail
         activity={runProgressByToolCall[toolCallId]?.activity}
-        pendingKind={requestUsesDirectEndpoint ? "kb_fast_answer" : undefined}
+        pendingKind={requestUsesDirectEndpoint ? "kb_fast_answer" : requestIsTask ? "task" : undefined}
         pendingProgress={requestUsesDirectEndpoint ? kbFastProgress : undefined}
         onSelectRef={ignoreKnowledgeSourceSelection}
       />
@@ -690,6 +694,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       : "excerpt",
   );
   const [activeRequestTransport, setActiveRequestTransport] = useState<ChatRequestTransport | null>(null);
+  // A request carrying a capability or files goes through task handling, not answer verification.
+  const [activeRequestTaskRoute, setActiveRequestTaskRoute] = useState(false);
   const activeRequestTransportRef = useRef<ChatRequestTransport | null>(null);
   const evidenceFirstRequestActiveRef = useRef(false);
   const chatDataLengthRef = useRef(0);
@@ -697,9 +703,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const beginActiveRequest = useCallback((
     transport: ChatRequestTransport,
     answerMode?: KbAnswerMode | null,
+    taskRoute = false,
   ) => {
     activeRequestTransportRef.current = transport;
     setActiveRequestTransport(transport);
+    setActiveRequestTaskRoute(taskRoute);
     evidenceFirstRequestActiveRef.current = isOneShotEvidenceRequest(transport, answerMode);
     if (transport === "fast_answer") {
       kbFastProgressDataCursorRef.current = chatDataLengthRef.current;
@@ -758,6 +766,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     }
     return latestKbFastAnswerScope(initialMessages);
   });
+  const [includeLabelLibrary, setIncludeLabelLibrary] = useState<boolean | undefined>(initialSubmission?.includeLabelLibrary);
+  useEffect(() => { setIncludeLabelLibrary(initialSubmission?.includeLabelLibrary); }, [sessionId]);
   // Referenced library files — persist across messages until user removes them
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>(() => (
     initialSubmission?.referencedFiles.map((file) => ({
@@ -907,6 +917,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const composerSubmissionRef = useRef<{
     id: string;
     content: string;
+    /** The composer text as typed; it can differ from content (capability picker prompt). */
+    draft: string;
     requestedSkillId?: string;
     accepted: boolean;
     failed: boolean;
@@ -1065,12 +1077,21 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       if (pinnedInputs && Object.keys(pinnedInputs).length > 0) {
         body.pinned_inputs = pinnedInputs;
       }
+      const selectionBody = requestBody && typeof requestBody === "object"
+        ? requestBody as Record<string, unknown>
+        : {};
+      if (typeof selectionBody.retry_source_message_id === "string") {
+        body.retry_source_message_id = selectionBody.retry_source_message_id;
+        body.client_message_id = selectionBody.client_message_id;
+      }
+      if (selectionBody.capability_selection_decision === "native"
+        && typeof selectionBody.selection_source_turn_id === "string") {
+        body.selection_source_turn_id = selectionBody.selection_source_turn_id;
+        body.capability_selection_decision = "native";
+      }
       const requestedSkillId = requestedSkillIdForCurrentRequest(requestBody);
       if (requestedSkillId) {
         body.requested_skill_id = requestedSkillId;
-        const selectionBody = requestBody && typeof requestBody === "object"
-          ? requestBody as Record<string, unknown>
-          : {};
         if (typeof selectionBody.requested_skill_version_id === "string") {
           body.requested_skill_version_id = selectionBody.requested_skill_version_id;
         }
@@ -1082,14 +1103,19 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       if (requestedDocumentMode) {
         body.document_answer_mode = requestedDocumentMode;
       }
-      if (requestedSkillId || uploadedIds.length || session.default_skill_id || controlledEvidence) {
+      if (requestedSkillId || body.capability_selection_decision === "native" || uploadedIds.length || session.default_skill_id || controlledEvidence) {
         if (body.source_qa_mode !== undefined) body.source_qa_mode = "enhanced";
+      }
+      if (body.source_qa_mode === "source_qa") {
+        body.selected_document_ids = activeKbScope.selectedDocumentIds;
+        body.selected_collection_ids = activeKbScope.selectedCollectionIds;
+        if (includeLabelLibrary !== undefined) body.include_label_library = includeLabelLibrary;
       }
       return body;
     },
-    onFinish: (_message, options) => {
+    onFinish: (message, options) => {
       if (options.finishReason === "error") {
-        setStreamError("生成回复时出错，请重试");
+        setStreamError(streamErrorBanner(message));
       }
       finishActiveRequest(options.finishReason === "error" ? "error" : "success");
     },
@@ -1099,7 +1125,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         const submission = composerSubmissionRef.current;
         if (submission) {
           submission.accepted = true;
-          if (composerInputRef.current === submission.content) setInput("");
+          if (composerInputRef.current === submission.draft) setInput("");
           setMenuSkill((selected) => selected?.id === submission.requestedSkillId ? null : selected);
         }
         const sent = submittedFileIdsRef.current;
@@ -1136,7 +1162,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     initialSubmissionStartedRef.current = pending.submissionId;
     setStreamError(null);
     shouldFollowScrollRef.current = true;
-    beginActiveRequest(configuredRequestTransport, pending.answerMode);
+    beginActiveRequest(configuredRequestTransport, pending.answerMode,
+      Boolean(pending.requestedSkillId || pending.files.length || pending.referencedFiles.length));
     void append(
       {
         id: pending.submissionId,
@@ -1201,7 +1228,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       setSubmitting: setCapabilitySelectionSubmitting,
       clearInput: () => setInput(""),
       append: (message, options) => {
-        beginActiveRequest(configuredRequestTransport, kbAnswerMode);
+        beginActiveRequest(configuredRequestTransport, kbAnswerMode, true);
         return append(message, options);
       },
       confirmDedicated: (message) => window.confirm(message),
@@ -1215,6 +1242,20 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       },
     });
   }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode, router, setInput]);
+
+  const declineCapability = useCallback((selectionSourceTurnId: string) => {
+    return dispatchCapabilityNativeSelection(selectionSourceTurnId, {
+      status: statusRef.current,
+      lock: capabilitySelectionSubmittingRef,
+      setSubmitting: setCapabilitySelectionSubmitting,
+      clearInput: () => setInput(""),
+      append: (message, options) => {
+        beginActiveRequest(configuredRequestTransport, kbAnswerMode, true);
+        return append(message, options);
+      },
+      onError: () => setStreamError("无法继续直接处理，请重试"),
+    });
+  }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode, setInput]);
 
   const requestModelGeneral = useCallback((question: string) => {
     const normalized = question.trim();
@@ -1768,20 +1809,26 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
       const hasReferences = referencedFiles.length > 0;
       if (!input.trim() && !hasAttachments && !hasReferences) return;
-      beginActiveRequest(configuredRequestTransport, requestAnswerMode);
+      beginActiveRequest(configuredRequestTransport, requestAnswerMode,
+        Boolean(selectedMenuSkillId || session.default_skill_id || hasAttachments || hasReferences));
       // SDK handleSubmit clears input before HTTP acceptance and hides AbortError.
       // Own the draft until acceptance, including pre-request failures.
       const submission = {
         id: retryMessageId || (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
           ? crypto.randomUUID()
           : `composer-${Date.now()}-${Math.random().toString(16).slice(2)}`),
-        content: input,
+        // The prefilled "use capability X" prompt is a picker hint; the capability itself
+        // travels as requested_skill_id, so the capability receives only the instruction.
+        content: selectedMenuSkillId && menuSkill
+          ? input.slice(menuSkill.prefix.length).trim() || input
+          : input,
+        draft: input,
         requestedSkillId: selectedMenuSkillId,
         accepted: false,
         failed: false,
       };
       composerSubmissionRef.current = submission;
-      composerRetryMessageRef.current = { id: submission.id, content: submission.content };
+      composerRetryMessageRef.current = { id: submission.id, content: submission.draft };
       void append({ id: submission.id, role: "user", content: submission.content }, {
         ...(selectedMenuSkillId ? { body: { requested_skill_id: selectedMenuSkillId } } : {}),
       }).then(() => {
@@ -1813,6 +1860,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       kbAnswerMode,
       referencedFiles,
       selectCapability,
+      session.default_skill_id,
       setMessages,
       submitBlockedReason,
     ]
@@ -2094,7 +2142,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     }
     const pending = initialSubmissionRef.current;
     if (pending && !initialSubmissionAcceptedRef.current) {
-      beginActiveRequest(configuredRequestTransport, pending.answerMode);
+      beginActiveRequest(configuredRequestTransport, pending.answerMode,
+        Boolean(pending.requestedSkillId || pending.files.length || pending.referencedFiles.length));
       void reload({
         body: pending.requestedSkillId
           ? { requested_skill_id: pending.requestedSkillId }
@@ -2111,8 +2160,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       return;
     }
     beginActiveRequest(configuredRequestTransport, kbAnswerMode);
-    void reload();
-  }, [beginActiveRequest, configuredRequestTransport, input, kbAnswerMode, reload, startInitialSubmission, wrappedHandleSubmit]);
+    const lastUser = [...messages].reverse().find((message) => message.role === "user");
+    void reload(lastUser && session.runtime_kind === "pi_v1" ? {
+      body: { retry_source_message_id: lastUser.id, client_message_id: crypto.randomUUID() },
+    } : undefined);
+  }, [beginActiveRequest, configuredRequestTransport, input, kbAnswerMode, messages, session.runtime_kind, reload, startInitialSubmission, wrappedHandleSubmit]);
 
   useEffect(() => {
     if (!queuedFastRegeneration || kbAnswerMode !== "fast_answer" || status !== "ready") {
@@ -2503,6 +2555,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                         suppressStreamingBadge={requestUsesDirectEndpoint}
                         chatArtifactsEnabled={chatArtifactsEnabled}
                         isLatestAssistantMessage={idx === lastAssistantIdx}
+                        activeTaskRoute={idx === lastAssistantIdx && isStreaming && activeRequestTaskRoute}
                         isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
                         runProgressByToolCall={msgProgress}
                         documentMode={documentMode}
@@ -2516,6 +2569,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                         documentFeedbackHrefBase={documentFeedbackHrefBase}
                         sessionId={sessionId}
                         onSelectCapability={selectCapability}
+                        onDeclineCapability={declineCapability}
                         capabilitySelectionSubmitting={capabilitySelectionSubmitting}
                         modelGeneralQuestion={assistantQuestion}
                         onRequestModelGeneral={requestModelGeneral}
@@ -2571,6 +2625,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                   )),
                 )}
                 requestUsesDirectEndpoint={requestUsesDirectEndpoint}
+                requestIsTask={activeRequestTaskRoute}
                 kbFastProgress={kbFastProgress}
                 runProgressByToolCall={runProgressByToolCall}
               />
@@ -2607,6 +2662,9 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 
           {!documentMode && session.source_qa_enabled && session.session_type === "chat" && !readOnly ? (
             <SourceQaModeControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={status === "submitted" || status === "streaming"}
+              libraryAvailable={session.label_library_qa_available}
+              includeLibrary={includeLabelLibrary ?? !(activeKbScope.selectedDocumentIds.length || activeKbScope.selectedCollectionIds.length)}
+              onLibraryChange={setIncludeLabelLibrary}
               taskReason={menuSkill || session.default_skill_id || controlledEvidence || attachedFiles.some(f => f.fileId && !f.error) ? "已选择专用能力或附加文件，需要任务处理" : undefined} />
           ) : null}
           {controlledEvidence && !readOnly ? (
@@ -3042,18 +3100,20 @@ function CapabilitySelectionActions({
   chatStatus,
   submitting,
   onSelectCapability,
+  onDeclineCapability,
 }: {
   selection: AgentActivitySelection;
   chatStatus: string;
   submitting: boolean;
   onSelectCapability?: CapabilitySelectionHandler;
+  onDeclineCapability?: (selectionSourceTurnId: string) => void;
 }) {
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium text-foreground">
         {selection.reason === "ambiguous" ? "请选择最合适的能力" : "请确认是否使用此能力"}
       </div>
-      <div className="text-xs text-muted-foreground">点击候选，或回复编号</div>
+      <div className="text-xs text-muted-foreground">点击候选、回复编号，或选择‘都不用，直接处理’</div>
       <div className="grid gap-2">
         {selection.candidates.map((candidate, index) => (
           <div key={`${candidate.skillId}:${candidate.action}`} className="space-y-1">
@@ -3065,23 +3125,24 @@ function CapabilitySelectionActions({
                 chatStatus !== "ready"
                 || submitting
                 || !onSelectCapability
-                || candidate.action === "dedicated"
-                || !candidate.selectionSourceTurnId
+                || (candidate.action !== "dedicated" && !candidate.selectionSourceTurnId)
               }
               title={candidate.description}
               onClick={() => onSelectCapability?.(candidate, `使用能力：${candidate.name}`)}
             >
-              {candidate.action === "dedicated"
-                ? `${index + 1}. ${candidate.name} · 请从能力中心进入`
-                : capabilitySelectionCandidateLabel(candidate, index)}
+              {capabilitySelectionCandidateLabel(candidate, index)}
             </Button>
-            {candidate.action === "dedicated" && candidate.warning ? (
-              <div className="pl-2 text-[11px] leading-5 text-muted-foreground">
-                {candidate.warning}
-              </div>
-            ) : null}
           </div>
         ))}
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={chatStatus !== "ready" || submitting || !onDeclineCapability || !selection.candidates[0]?.selectionSourceTurnId}
+          onClick={() => onDeclineCapability?.(selection.candidates[0].selectionSourceTurnId!)}
+        >
+          都不用，直接处理
+        </Button>
       </div>
     </div>
   );
@@ -3105,6 +3166,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   suppressStreamingBadge = false,
   chatArtifactsEnabled = false,
   isLatestAssistantMessage = false,
+  activeTaskRoute = false,
   isInitialHistoryMessage = false,
   runProgressByToolCall = {},
   documentMode = false,
@@ -3116,6 +3178,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   documentFeedbackHrefBase,
   sessionId,
   onSelectCapability,
+  onDeclineCapability,
   capabilitySelectionSubmitting = false,
   modelGeneralQuestion = "",
   onRequestModelGeneral,
@@ -3142,6 +3205,8 @@ export const MessageBubble = React.memo(function MessageBubble({
   suppressStreamingBadge?: boolean;
   chatArtifactsEnabled?: boolean;
   isLatestAssistantMessage?: boolean;
+  /** The in-flight request carried a capability or files (task handling). */
+  activeTaskRoute?: boolean;
   isInitialHistoryMessage?: boolean;
   runProgressByToolCall?: Record<string, RunProgressState>;
   documentMode?: boolean;
@@ -3153,6 +3218,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   documentFeedbackHrefBase?: string;
   sessionId: string;
   onSelectCapability?: CapabilitySelectionHandler;
+  onDeclineCapability?: (selectionSourceTurnId: string) => void;
   capabilitySelectionSubmitting?: boolean;
   modelGeneralQuestion?: string;
   onRequestModelGeneral?: (question: string) => void;
@@ -3296,15 +3362,17 @@ export const MessageBubble = React.memo(function MessageBubble({
         autoOpenedRef={autoOpenedRef}
         hydratedRef={hydratedRef}
         runProgress={block.runProgress}
+        taskRoute={activeTaskRoute}
         defaultAgentResultPromoted={false}
         defaultAgentActivityCompact={false}
         onSelectCapability={onSelectCapability}
+        onDeclineCapability={onDeclineCapability}
         chatStatus={chatStatus}
         capabilitySelectionSubmitting={capabilitySelectionSubmitting}
         sessionId={sessionId}
       />
     );
-  }, [autoOpenedRef, capabilitySelectionSubmitting, chatStatus, hydratedRef, onOpenArtifact, onSelectCapability, sessionId]);
+  }, [autoOpenedRef, capabilitySelectionSubmitting, chatStatus, hydratedRef, onOpenArtifact, onSelectCapability, onDeclineCapability, sessionId]);
   const renderBlockNode = (block: (typeof messageBlocks)[number]) => (
     <MessageBlockRenderer
       key={block.id}
@@ -3349,6 +3417,7 @@ export const MessageBubble = React.memo(function MessageBubble({
       chatStatus={chatStatus}
       selectionSubmitting={capabilitySelectionSubmitting}
       onSelectCapability={onSelectCapability}
+      onDeclineCapability={onDeclineCapability}
       chatArtifactsEnabled={chatArtifactsEnabled}
       piExperience={isPiDefaultAgentTurn}
       knowledgeGrounding={isPiDefaultAgentTurn ? knowledgeGrounding : null}
@@ -3481,6 +3550,7 @@ export const MessageBubble = React.memo(function MessageBubble({
           {isPiDefaultAgentTurn ? (
             <PiChatExecutionRail
               activity={piActivity}
+              taskRoute={activeTaskRoute}
               grounding={knowledgeGrounding}
               selectedRef={selectedKnowledgeSourceRef}
               onSelectRef={setSelectedKnowledgeSourceRef}
@@ -3593,6 +3663,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   if (prev.chatStatus !== next.chatStatus) return false;
   if (prev.chatArtifactsEnabled !== next.chatArtifactsEnabled) return false;
   if (prev.isLatestAssistantMessage !== next.isLatestAssistantMessage) return false;
+  if (prev.activeTaskRoute !== next.activeTaskRoute) return false;
   if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
   if (prev.isStreaming !== next.isStreaming) return false; // streaming→complete must re-render for artifact parsing
   if (prev.suppressStreamingBadge !== next.suppressStreamingBadge) return false;
@@ -3600,6 +3671,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   if (prev.documentFeedbackEnabled !== next.documentFeedbackEnabled) return false;
   if (prev.sessionId !== next.sessionId) return false;
   if (prev.onSelectCapability !== next.onSelectCapability) return false;
+  if (prev.onDeclineCapability !== next.onDeclineCapability) return false;
   if (prev.capabilitySelectionSubmitting !== next.capabilitySelectionSubmitting) return false;
   if (prev.modelGeneralQuestion !== next.modelGeneralQuestion) return false;
   if (prev.onRequestModelGeneral !== next.onRequestModelGeneral) return false;
@@ -3717,9 +3789,11 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   defaultAgentResultPromoted = false,
   defaultAgentActivityCompact = false,
   onSelectCapability,
+  onDeclineCapability,
   chatStatus = "ready",
   capabilitySelectionSubmitting = false,
   sessionId,
+  taskRoute = false,
 }: {
   inv: {
     toolCallId: string;
@@ -3733,9 +3807,11 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   autoOpenedRef?: React.RefObject<Set<string>>;
   hydratedRef?: React.RefObject<boolean>;
   runProgress?: RunProgressState;
+  taskRoute?: boolean;
   defaultAgentResultPromoted?: boolean;
   defaultAgentActivityCompact?: boolean;
   onSelectCapability?: CapabilitySelectionHandler;
+  onDeclineCapability?: (selectionSourceTurnId: string) => void;
   chatStatus?: string;
   capabilitySelectionSubmitting?: boolean;
   sessionId: string;
@@ -3904,6 +3980,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
       chatStatus={chatStatus}
       submitting={capabilitySelectionSubmitting}
       onSelectCapability={onSelectCapability}
+      onDeclineCapability={onDeclineCapability}
     />
   ) : null;
 
@@ -3930,6 +4007,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     return (
       <AgentActivityCard
         runProgress={runProgress}
+        taskRoute={taskRoute}
         isComplete={isComplete}
         toolCallId={inv.toolCallId}
         actionSlot={defaultAgentResultPromoted ? null : capabilitySelectionActionSlot || defaultAgentActionSlot}
@@ -4151,6 +4229,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     prev.inv.args === next.inv.args &&
     prev.onOpenArtifact === next.onOpenArtifact &&
     prev.runProgress === next.runProgress &&
+    prev.taskRoute === next.taskRoute &&
     prev.defaultAgentResultPromoted === next.defaultAgentResultPromoted &&
     prev.defaultAgentActivityCompact === next.defaultAgentActivityCompact
   );

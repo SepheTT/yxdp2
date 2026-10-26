@@ -2,7 +2,7 @@
 
 **状态：Approved**  
 **适用范围：** `docs/architecture/` 下全部 v2.1 文档及后续 Codex 实施。  
-**优先级：** 本文件仅次于 `docs/00_READ_FIRST_FOR_CODER_CLAUDE.md` 与 `docs/METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md`。其他架构文档与本文件冲突时，以本文件为准。
+**优先级：** 本文件仅次于根目录 `00_READ_FIRST_FOR_CODER_CLAUDE.md` 与 `tasks/skill-framework-v2/goal-2026-10-16.md`。其他架构文档与本文件冲突时，以本文件为准。
 
 ## D-01 单机构部署
 
@@ -316,13 +316,7 @@ Epic 001 前不要求把任何历史 Skill 改造成产品试点。Phase 0 的�
 product_pilot_status=deferred_until_real_business_requirement
 ```
 
-真实 PPI 表格批量业务需求已在 Phase 2 被选定；截至 2026-07-20，当前状态更新为：
-
-```text
-product_pilot_status=ppi_table_batch_selected_activation_blocked
-```
-
-这表示 Catalog/Detail 代码已合并，但 PPI Profile 仍 disabled，结果/证据语义、产品与药师确认仍未关闭；不代表获准生产激活。
+当前表格批量由通用 `user_table_review` 工作流与固定版本检查器承载，PPI 规则属于技能资产。旧 PPI Product Profile 试点已退场；通用 Agent 产品开放继续按实际开放面验收。
 
 现有 Chat、Case、Workflow Skill 只用于只读数据审计和兼容性回归；不得为过门禁补 Product Profile、制造负向样本、改变 visibility 或包装成 Agent 产品。
 

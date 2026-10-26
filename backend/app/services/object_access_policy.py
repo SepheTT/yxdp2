@@ -102,8 +102,8 @@ def check_object_read_access(
         table, error = table_read_access(conn, id_value, user_id)
         if table:
             return error
-        from app.services.batch_check_service import batch_read_access
-        batch, error = batch_read_access(conn, id_value, user_id)
+        from app.services.batch_check_service import batch_parent_access
+        batch, error = batch_parent_access(conn, id_value, user_id)
         if batch:
             return error
         from app.services.patient_record_run_access import bound_run_read_access

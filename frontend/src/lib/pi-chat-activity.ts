@@ -1,13 +1,15 @@
 export const PI_CHAT_ACTIVITY_VERSION = "pi_chat_activity/v1" as const;
 
 export type PiChatActivityStatus = "running" | "success" | "degraded" | "failed" | "cancelled";
+/** "skipped": a host rule refused the step before it ran; its summary says why. */
+export type PiChatActivityActionStatus = PiChatActivityStatus | "skipped";
 
 export type PiChatActivityAction = {
   action_id: string;
   kind: "knowledge_search" | "skill_call" | "file_work" | "artifact_work" | "web_lookup" | "other_tool" | "finalization";
   title: string;
   summary?: string;
-  status: PiChatActivityStatus;
+  status: PiChatActivityActionStatus;
   started_at?: string | null;
   completed_at?: string | null;
   duration_ms?: number;
@@ -38,6 +40,7 @@ export type PiChatActivity = {
 };
 
 const STATUSES = new Set(["running", "success", "degraded", "failed", "cancelled"]);
+const ACTION_STATUSES = new Set([...STATUSES, "skipped"]);
 const KINDS = new Set([
   "knowledge_search", "skill_call", "file_work", "artifact_work",
   "web_lookup", "other_tool", "finalization",
@@ -94,7 +97,7 @@ export function parsePiChatActivity(value: unknown): PiChatActivity | null {
     const title = text(action.title, 200);
     const status = text(action.status, 20);
     const summaryText = action.summary === undefined ? "" : text(action.summary, 240);
-    if (!actionId || ids.has(actionId) || !KINDS.has(kind) || !title || !STATUSES.has(status)) return null;
+    if (!actionId || ids.has(actionId) || !KINDS.has(kind) || !title || !ACTION_STATUSES.has(status)) return null;
     if (action.summary !== undefined && !summaryText) return null;
     const startedAt = optionalIso(action.started_at);
     const completedAt = optionalIso(action.completed_at);
@@ -108,7 +111,7 @@ export function parsePiChatActivity(value: unknown): PiChatActivity | null {
       kind: kind as PiChatActivityAction["kind"],
       title,
       ...(summaryText ? { summary: summaryText } : {}),
-      status: status as PiChatActivityStatus,
+      status: status as PiChatActivityActionStatus,
       ...(startedAt !== undefined ? { started_at: startedAt } : {}),
       ...(completedAt !== undefined ? { completed_at: completedAt } : {}),
       ...(typeof duration === "number" ? { duration_ms: duration } : {}),

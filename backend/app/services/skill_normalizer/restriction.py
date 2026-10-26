@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import uuid
-from typing import Optional
+from typing import Callable, Optional
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
 from app.services.notify_service import notify_via_chat
 from app.services.skill_predicates import is_skill_drift
 
-from .alerting import AlertNotifier, is_non_accept_action
+AlertNotifier = Callable[[str, str, dict], None]
+
+
+def is_non_accept_action(action: str) -> bool:
+    return str(action or "").strip() in {"rollback_to_prev", "downgrade_to_draft"}
 
 
 def _load_skill_row(conn, *, skill_id: str) -> dict:

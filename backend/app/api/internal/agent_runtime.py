@@ -585,6 +585,9 @@ def controlled_no_tool_recovery(
                 capability_executed=bool(
                     (host.get("capability_state_json") or {}).get("capability_executed")
                 ),
+                native_path_user_selected=bool(
+                    (host.get("capability_state_json") or {}).get("native_path_user_selected")
+                ),
             )
             selection_required = bool(
                 capability_status and capability_status.get("kind") in {"selection_required", "selection_unresolved"}
@@ -647,6 +650,9 @@ def composable_completion_preflight(
                 conn, rows=rows, run_id=run_id, attempt_id=attempt_id,
                 capability_executed=bool(
                     (host.get("capability_state_json") or {}).get("capability_executed")
+                ),
+                native_path_user_selected=bool(
+                    (host.get("capability_state_json") or {}).get("native_path_user_selected")
                 ),
             )
             # The finalizer replaces any candidate with fixed Host selection

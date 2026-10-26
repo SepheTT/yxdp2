@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import re
+import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -122,6 +123,8 @@ class Settings:
     skill_asset_max_total_bytes: int
     skill_asset_max_file_count: int
     # M4 only: independent facts worker; OCR/document worker stays max_jobs=1.
+    # False pauses model fact extraction (HIS rule mapping still publishes).
+    patient_record_facts_enabled: bool
     patient_record_fact_record_calls: bool
     patient_record_fact_max_jobs: int  # default 2 concurrent generations per worker (shared hospital GPUs)
     patient_record_fact_concurrency: int  # default 4 in-flight requests per generation (shared hospital GPUs)
@@ -268,8 +271,6 @@ class Settings:
     skill_runs_create_accept: bool
     worker_metrics_port: int
     review_run_reaper_interval_seconds: int
-    nl_authoring_alert_scan_interval_seconds: int
-    nl_authoring_alert_renotify_after_hours: int
     general_authoring_turn_budget_seconds: float
     review_run_stale_running_minutes: int
     general_run_stale_heartbeat_seconds: float
@@ -279,14 +280,8 @@ class Settings:
     feature_system_kb_tab: bool
     feature_skill_market: bool
     runtime_policy_enforcement: str  # off | shadow | enforce
-    feature_product_registry_v1: bool
-    feature_product_registry_llm_intent: bool
     feature_product_shell_v1: bool
     feature_agent_catalog_v1: bool
-    feature_agent_workspace_v1: bool
-    feature_execution_view_v1: bool
-    feature_work_context_v1: bool
-    feature_clinical_table_batch: bool
     feature_launch_input_validator: bool
     feature_launch_contract_v2_infer: bool
     feature_selected_skill_snapshot_v1: bool
@@ -600,8 +595,34 @@ def _auto_jwt_secret() -> str:
     return secret
 
 
+def _unisolated_test_run() -> bool:
+    """A unittest/pytest run that did not load tests.support.test_env first.
+
+    Only test_env sets ``_yxdp2_test_isolated``. YXDP2_TEST_MODE and
+    ``_yxdp2_test_mode`` merely skip .env, and scripts that use a real database
+    on purpose set them too, so they say nothing about isolation.
+    """
+    if getattr(builtins, "_yxdp2_test_isolated", False):
+        return False
+    if "_pytest" in sys.modules:
+        return True
+    main = sys.modules.get("__main__")
+    if getattr(getattr(main, "__spec__", None), "name", None) == "unittest.__main__":
+        return True
+    return Path(getattr(main, "__file__", None) or "").name.startswith("test_")
+
+
 @lru_cache(maxsize=1)
 def _get_settings_cached() -> Settings:
+    if _unisolated_test_run():
+        # Unisolated settings resolve to the development PostgreSQL, Redis and storage.
+        raise RuntimeError(
+            "tests must run with tests.support.test_env isolation; this test run skipped it, "
+            "so settings would point at the development database, Redis and storage. "
+            "From the repository root run backend/.venv/bin/python -m unittest "
+            "backend.tests.unit.<module> (or -m unittest discover -s backend/tests); running a "
+            "test file directly or discovering from backend/tests/unit bypasses that setup."
+        )
     repo_root = _detect_repo_root()
     if not (os.getenv("YXDP2_TEST_MODE") == "1" or getattr(builtins, "_yxdp2_test_mode", False)):
         _load_env_file(repo_root / ".env")
@@ -663,6 +684,7 @@ def _get_settings_cached() -> Settings:
         skill_asset_max_file_bytes=int(os.getenv("SKILL_ASSET_MAX_FILE_BYTES", str(50 * 1024 * 1024))),
         skill_asset_max_total_bytes=int(os.getenv("SKILL_ASSET_MAX_TOTAL_BYTES", str(500 * 1024 * 1024))),
         skill_asset_max_file_count=int(os.getenv("SKILL_ASSET_MAX_FILE_COUNT", "2000")),
+        patient_record_facts_enabled=_parse_strict_bool_env("PATIENT_RECORD_FACTS_ENABLED", False),
         patient_record_fact_record_calls=_parse_strict_bool_env("PATIENT_RECORD_FACT_RECORD_CALLS", False),
         patient_record_fact_max_jobs=_strict_bounded_int_env("PATIENT_RECORD_FACT_MAX_JOBS", 2, minimum=1, maximum=64),
         patient_record_fact_concurrency=_strict_bounded_int_env("PATIENT_RECORD_FACT_CONCURRENCY", 4, minimum=1, maximum=128),
@@ -921,8 +943,6 @@ def _get_settings_cached() -> Settings:
         skill_runs_create_accept=os.getenv("SKILL_RUNS_CREATE_ACCEPT", "true").lower() in {"1", "true", "yes", "on"},
         worker_metrics_port=int(os.getenv("WORKER_METRICS_PORT", "8001")),
         review_run_reaper_interval_seconds=int(os.getenv("REVIEW_RUN_REAPER_INTERVAL_SECONDS", "60")),
-        nl_authoring_alert_scan_interval_seconds=int(os.getenv("NL_AUTHORING_ALERT_SCAN_INTERVAL_SECONDS", "86400")),
-        nl_authoring_alert_renotify_after_hours=int(os.getenv("NL_AUTHORING_ALERT_RENOTIFY_AFTER_HOURS", "48")),
         general_authoring_turn_budget_seconds=_bounded_float_env(
             "GENERAL_AUTHORING_TURN_BUDGET_SECONDS", 240.0, minimum=1.0,
         ),
@@ -939,14 +959,8 @@ def _get_settings_cached() -> Settings:
             "enforce",
             _VALID_RUNTIME_POLICY_ENFORCEMENT,
         ),
-        feature_product_registry_v1=os.getenv("FEATURE_PRODUCT_REGISTRY_V1", "true").lower() in {"1", "true", "yes", "on"},
-        feature_product_registry_llm_intent=os.getenv("FEATURE_PRODUCT_REGISTRY_LLM_INTENT", "false").lower() in {"1", "true", "yes", "on"},
         feature_product_shell_v1=os.getenv("FEATURE_PRODUCT_SHELL_V1", "true").lower() in {"1", "true", "yes", "on"},
         feature_agent_catalog_v1=os.getenv("FEATURE_AGENT_CATALOG_V1", "true").lower() in {"1", "true", "yes", "on"},
-        feature_agent_workspace_v1=os.getenv("FEATURE_AGENT_WORKSPACE_V1", "false").lower() in {"1", "true", "yes", "on"},
-        feature_execution_view_v1=os.getenv("FEATURE_EXECUTION_VIEW_V1", "false").lower() in {"1", "true", "yes", "on"},
-        feature_work_context_v1=os.getenv("FEATURE_WORK_CONTEXT_V1", "false").lower() in {"1", "true", "yes", "on"},
-        feature_clinical_table_batch=os.getenv("FEATURE_CLINICAL_TABLE_BATCH", "true").lower() in {"1", "true", "yes", "on"},
         feature_launch_input_validator=os.getenv("FEATURE_LAUNCH_INPUT_VALIDATOR", "false").lower() in {"1", "true", "yes", "on"},
         feature_launch_contract_v2_infer=os.getenv("FEATURE_LAUNCH_CONTRACT_V2_INFER", "false").lower() in {"1", "true", "yes", "on"},
         feature_selected_skill_snapshot_v1=os.getenv("FEATURE_SELECTED_SKILL_SNAPSHOT_V1", "false").lower() in {"1", "true", "yes", "on"},

@@ -17,7 +17,6 @@ from typing import Any, Optional
 from app.services.clinical_method_bundle_service import (
     CLINICAL_EVENT_RUNTIME_ADAPTER,
     CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER,
-    CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
 )
 from app.services.skill_config_service import infer_skill_scope
 
@@ -1137,8 +1136,6 @@ def _resolve_runner_scope(skill: dict[str, Any], version: Optional[dict[str, Any
 
     if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
         return "general"
-    if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
-        return "case"
     if runtime_adapter == CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER:
         return "case"
     if runtime_adapter == "clinical_case" or domain_engine == "clinical":
@@ -1178,24 +1175,6 @@ def _enrich_v2_fields(
     if runner_scope not in _VALID_RUNNER_SCOPES:
         runner_scope = "case"
 
-    if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
-        enriched.update(
-            {
-                "contract_schema_version": "v2",
-                "runner_scope": "case",
-                "result_surface": "table_batch_report",
-                "accepts_file_types": list(_TABLE_BATCH_FILE_TYPES),
-                "requires_upload": True,
-                "max_files_per_run": _DEFAULT_MAX_FILES_PER_RUN,
-                "max_file_size_mb": _DEFAULT_MAX_FILE_SIZE_MB,
-                "needs_kb_docs": True,
-                "needs_rule_assets": True,
-                "generates_rule_assets": False,
-                "uses_legacy_rule_reasoner": False,
-                "needs_case_pdf": False,
-            }
-        )
-        return enriched
 
     if runtime_adapter == CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER:
         enriched.update(
@@ -1227,13 +1206,14 @@ def _enrich_v2_fields(
         enriched["result_surface"] = "review_detail"
 
     from app.core.database import loads_json
-    meta = loads_json((version or {}).get("authoring_meta_json"), {}) or {}
+    from app.services.authoring_form_assembler import MATERIAL_FILE_TYPES, behavior_meta
+    meta = behavior_meta(loads_json((version or {}).get("authoring_meta_json"), {}) or {})
     meta = meta if isinstance(meta, dict) else {}
     form_source = meta.get("form_source") or {}
     form_source = form_source if isinstance(form_source, dict) else {}
     if (enriched.get("mode") == "chat" and form_source.get("processing") == "material"
             and not enriched.get("accepts_file_types")):
-        enriched["accepts_file_types"] = [".pdf", ".docx", ".txt", ".md"]
+        enriched["accepts_file_types"] = list(MATERIAL_FILE_TYPES)
         enriched["requires_upload"] = False
     accepts = _normalise_accepts(enriched.get("accepts_file_types"))
     if accepts is None:

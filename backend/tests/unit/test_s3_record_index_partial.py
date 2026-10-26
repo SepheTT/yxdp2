@@ -90,8 +90,129 @@ class S3RecordIndexPartialTests(unittest.TestCase):
         result = reader.finish(raw)
         self.assertEqual(result['status'], 'success', result['audit'])
         self.assertEqual(len(result['output_object']['facts']), 1)
-        self.assertEqual(len(result['output_object']['issues']), 1)
+        # The copy's text still cites the delivered basis, so it keeps that
+        # claim; only the fake declaration is stripped and flagged as manual.
+        kept, copied = result['output_object']['issues']
+        self.assertEqual(copied['basis_refs'], kept['basis_refs'])
+        self.assertEqual([r['claim']['source_ref'] for r in copied['basis_rejections']], ['fake-kb'])
+        self.assertEqual(copied['record_evidence_status'], 'partial')
         self.assertTrue(result['audit']['degraded_items_to_manual'])
+
+    def test_sourceless_fact_keeps_issue_with_verified_support_as_manual(self):
+        for omit_refs in (False, True):
+            with self.subTest(omit_refs=omit_refs):
+                reader, raw = self.checked_fixture()
+                fact = dict(fact_id='f10', dimension='course')
+                if not omit_refs:
+                    fact['record_refs'] = []
+                raw['facts'].append(fact)
+                raw['issues'][0]['fact_ids'].append('f10')
+                for field in gate.ISSUE_FIELDS:
+                    raw['issues'][0][field] += ' 未见继续用药原因 {fact:f10}'
+                original = copy.deepcopy(raw)
+                result = reader.finish(raw)
+                report = result['output_object']
+                self.assertEqual(result['status'], 'success', result['audit'])
+                self.assertEqual([f['fact_id'] for f in report['facts']], ['f1'])
+                self.assertEqual(len(report['issues']), 1)
+                issue = report['issues'][0]
+                self.assertEqual(issue['fact_ids'], ['f1'])
+                self.assertEqual(issue['record_evidence_status'], 'partial')
+                self.assertEqual(issue['evidence_floor_verdict'], '需人工')
+                self.assertEqual(issue['basis_status'], 'source_verified')
+                self.assertEqual(issue['prose_check'], 'matched')
+                for field in gate.ISSUE_FIELDS:
+                    self.assertNotIn('{fact:f10}', issue[field])
+                    self.assertIn('未见继续用药原因', issue[field])
+                    self.assertIn('【未核实，需人工】', issue[field])
+                self.assertIn('issue_kept_without_sourceless_fact', result['audit']['warnings'])
+                self.assertNotIn('issue_fact_not_verified', str(result['audit']['rejections']))
+                self.assertFalse(any('removed_issue' in g for g in report['gaps']))
+                self.assertEqual(submit_result(result, run_id='run')['verification_status'], 'needs_manual')
+                self.assertIn('【需人工】', result['output'])
+                self.assertEqual(raw, original)
+
+    def test_sourceless_fact_does_not_exempt_remaining_prose_from_mention_check(self):
+        reader, raw = self.checked_fixture()
+        raw['facts'].append(dict(fact_id='f10', dimension='course', record_refs=[]))
+        raw['issues'][0]['fact_ids'].append('f10')
+        raw['issues'][0]['reasoning'] = '未见99999mg的原因 {fact:f10}'
+        issue = reader.finish(raw)['output_object']['issues'][0]
+        self.assertEqual(issue['fact_ids'], ['f1'])
+        self.assertEqual(issue['prose_check'], 'unreferenced_mentions')
+        mention = next(m for m in issue['unreferenced_mentions'] if '99999' in m['text'])
+        self.assertEqual(issue[mention['field']][mention['start']:mention['end']], mention['text'])
+
+    def test_four_verified_facts_survive_sourceless_f10(self):
+        reader, raw = self.checked_fixture()
+        for fid in ('f5', 'f7', 'f9'):
+            raw['facts'].append(dict(copy.deepcopy(raw['facts'][0]), fact_id=fid))
+        raw['facts'].append(dict(fact_id='f10', dimension='course', record_refs=[]))
+        raw['issues'][0]['fact_ids'] = ['f1', 'f5', 'f7', 'f9', 'f10']
+        raw['issues'][0]['reasoning'] += ' 未见记载 {fact:f10}'
+        issue = reader.finish(raw)['output_object']['issues'][0]
+        self.assertEqual(issue['fact_ids'], ['f1', 'f5', 'f7', 'f9'])
+        self.assertEqual(issue['record_evidence_status'], 'partial')
+        self.assertEqual(issue['evidence_floor_verdict'], '需人工')
+
+    def test_delivered_fact_with_empty_model_refs_uses_existing_source_gate(self):
+        reader, raw = self.checked_fixture()
+        reader.delivery.facts_first = True
+        reader.delivery.facts['f1'] = copy.deepcopy(raw['facts'][0])
+        raw['facts'][0]['record_refs'] = []
+        result = reader.finish(raw)
+        self.assertEqual(result['output_object']['issues'][0]['record_evidence_status'], 'verified')
+        self.assertNotIn('issue_kept_without_sourceless_fact', result['audit']['warnings'])
+
+    def test_wrong_or_undeclared_fact_still_removes_mixed_issue(self):
+        for claim in (dict(source_ref='invented'), dict(source_ref='unread'),
+                dict(source_ref='record', excerpt='字面不符'),
+                dict(source_ref='record', subrange=dict(start=0, end=999)), 'undeclared'):
+            with self.subTest(claim=claim):
+                reader, raw = self.checked_fixture()
+                self.sources['unread'] = dict(self.source, source_ref='unread')
+                if claim != 'undeclared':
+                    raw['facts'].append(dict(fact_id='bad', dimension='course', record_refs=[claim]))
+                raw['facts'].append(dict(fact_id='f10', dimension='course', record_refs=[]))
+                raw['issues'][0]['fact_ids'] += ['bad', 'f10']
+                original = copy.deepcopy(raw['issues'][0])
+                result = reader.finish(raw)
+                self.assertEqual(result['output_object']['issues'], [])
+                removed = next(g['removed_issue'] for g in result['output_object']['gaps'] if 'removed_issue' in g)
+                self.assertEqual(removed, original)
+                self.assertIn('issue_fact_not_verified', str(result['audit']['rejections']))
+                self.assertNotIn('issue_kept_without_sourceless_fact', result['audit']['warnings'])
+
+    def test_all_sourceless_facts_still_remove_issue(self):
+        reader, raw = self.checked_fixture()
+        raw['facts'] = [dict(fact_id='f10', dimension='course', record_refs=[])]
+        raw['issues'][0].update(fact_ids=['f10'], problem='未见记载 {fact:f10}', trigger='{fact:f10}')
+        result = reader.finish(raw)
+        self.assertEqual(result['output_object']['issues'], [])
+        self.assertTrue(any('removed_issue' in g for g in result['output_object']['gaps']))
+        self.assertIn('issue_fact_not_verified', str(result['audit']['rejections']))
+
+    def test_stripped_fact_does_not_repair_other_invalid_placeholders(self):
+        for text in ('{fact:unknown}', '{fact:f10', '{fact: f10}', '{basis:unknown}'):
+            with self.subTest(text=text):
+                reader, raw = self.checked_fixture()
+                raw['facts'].append(dict(fact_id='f10', dimension='course', record_refs=[]))
+                raw['issues'][0]['fact_ids'].append('f10')
+                raw['issues'][0]['reasoning'] += ' {fact:f10} ' + text
+                result = reader.finish(raw)
+                self.assertEqual(result['output_object']['issues'], [])
+                self.assertIn('issue_invalid_placeholder_or_text', str(result['audit']['rejections']))
+
+    def test_delivered_fact_with_unread_sources_is_not_a_sourceless_fact(self):
+        reader, raw = self.checked_fixture()
+        reader.delivery.facts['delivered'] = dict(fact_id='delivered', dimension='course',
+            record_refs=[dict(source_ref='unread')])
+        raw['facts'].append(dict(fact_id='delivered', dimension='course', record_refs=[]))
+        raw['issues'][0]['fact_ids'].append('delivered')
+        result = reader.finish(raw)
+        self.assertEqual(result['output_object']['issues'], [])
+        self.assertIn('issue_fact_not_verified', str(result['audit']['rejections']))
+        self.assertNotIn('issue_kept_without_sourceless_fact', result['audit']['warnings'])
 
     def test_removed_issue_does_not_renumber_surviving_issue_or_allow_ledger_completion(self):
         reader, raw = self.checked_fixture()
@@ -195,9 +316,15 @@ class S3RecordIndexPartialTests(unittest.TestCase):
                     executors={n:(lambda args,n=n:dispatch(n,args)) for n in names})
                 material_plan = plan([declaration('record.medications'), declaration('record.diagnoses'),
                     declaration('record.procedures'), declaration('record.original_pages', {'document_types':['手术记录']})])
+                # Real samples run under the frozen production capacity, where
+                # their first request stays on the fast path (full catalogue).
+                from app.services.runtime_limits import apply_budget, derive_budget
+                loop_budget = ToolLoopBudget(SimpleNamespace())
+                apply_budget(loop_budget, derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),route='record',checks=[]))
                 reader = RecordSkillInput(conn=None,run_id='run',context=self.context,
                     version=dict(input_schema=INPUT,skill_config_json={'record_reading_contract':CONTRACT,'material_plan':material_plan}),
-                    tool_set=tools,registry=self.registry,loop_budget=ToolLoopBudget(SimpleNamespace()),prompt='system',user_input='check')
+                    tool_set=tools,registry=self.registry,loop_budget=loop_budget,prompt='system',user_input='check')
+                self.assertEqual(reader.input_mode, 'fast')
                 index = reader.record_index
                 self.assertLessEqual(size(index), INDEX_CHARS)
                 payload = json.loads(reader.message()['content'])

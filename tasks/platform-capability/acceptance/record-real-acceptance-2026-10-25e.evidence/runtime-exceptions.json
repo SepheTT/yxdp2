@@ -1,0 +1,101 @@
+{
+  "launch_rejections": [
+    {
+      "name": "材料计算-7e68b798",
+      "http": 422,
+      "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+      "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+      "error_code": "skill has no published version"
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "241ce996-2888-4a41-902a-b8b483b89b15",
+      "status": "success",
+      "completion": "completed",
+      "error_stage": null,
+      "has_error_text": false
+    },
+    {
+      "run_id": "d6594efc-6421-45c6-a8b3-16085d1f103f",
+      "status": "success",
+      "completion": "completed",
+      "error_stage": null,
+      "has_error_text": false
+    },
+    {
+      "run_id": "83d98b62-1611-4b90-ae16-79465edd7c69",
+      "status": "success",
+      "completion": "completed",
+      "error_stage": null,
+      "has_error_text": false
+    },
+    {
+      "run_id": "480e2f46-9e1f-48aa-b9dd-ac01da5c390d",
+      "status": "success",
+      "completion": null,
+      "error_stage": null,
+      "has_error_text": false
+    },
+    {
+      "run_id": "243dd335-acac-4332-ae00-00691f9f5bab",
+      "status": "success",
+      "completion": "completed",
+      "error_stage": null,
+      "has_error_text": false
+    },
+    {
+      "run_id": "68fad64d-5c90-4f7d-bdc5-c7a3c1eb6474",
+      "status": "success",
+      "completion": "completed",
+      "error_stage": null,
+      "has_error_text": false
+    },
+    {
+      "run_id": "27495846-b907-4adf-9425-cc619a1f537a",
+      "status": "success",
+      "completion": "partial",
+      "error_stage": null,
+      "has_error_text": false
+    },
+    {
+      "run_id": "6a4f3293-e2a2-4970-a896-f0ada71461ef",
+      "status": "success",
+      "completion": "completed",
+      "error_stage": null,
+      "has_error_text": false
+    },
+    {
+      "run_id": "e4f0670d-2948-415b-aa3e-23ea6a4feed4",
+      "status": "success",
+      "completion": "completed",
+      "error_stage": null,
+      "has_error_text": false
+    },
+    {
+      "run_id": "c2b32ef6-ca80-468c-9c9e-350161804ed4",
+      "status": "success",
+      "completion": null,
+      "error_stage": null,
+      "has_error_text": false
+    },
+    {
+      "run_id": "58cc9150-1745-4736-a34a-da529a74e9c9",
+      "status": "success",
+      "completion": "partial",
+      "error_stage": null,
+      "has_error_text": false
+    }
+  ],
+  "first_batch_partial": {
+    "run_id": "27495846-b907-4adf-9425-cc619a1f537a",
+    "contract_rejection": "issue_invalid_placeholder_or_text",
+    "count": 2
+  },
+  "first_glued_target": {
+    "run_id": "241ce996-2888-4a41-902a-b8b483b89b15",
+    "computed": 0,
+    "missing": 2
+  },
+  "followup": "保留首轮不足；第二轮批量两个有效子项completed；单元定位粘连2computed且2/2保留"
+}

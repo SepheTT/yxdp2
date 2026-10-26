@@ -1,5 +1,6 @@
 """PR3 real isolated PG + Redis, offline routes; no real model or service restart."""
 from tests.support import test_env  # noqa: F401
+from tests.support.shape_gate import lift_shape_gate
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -29,6 +30,7 @@ class WorkflowFormPG(unittest.TestCase):
     row = fixture.FormCompilePGTests.row
 
     def setUp(self):
+        lift_shape_gate(self)
         fixture.FormCompilePGTests.setUp(self)
         child_fixture.CardsPG.setUp(self)
 

@@ -9,26 +9,25 @@ import { patientRecordReportText } from "@/lib/patient-record-report";
 import type { CheckItemsReportValue } from "./CheckItemsReport";
 import { EvidenceFloorPanel } from "./EvidenceFloorPanel";
 import { AlertTriangle, FileText } from "lucide-react";
-import type { SkillRunDetail } from "@/lib/api";
+import type { AuthorResultView, SkillRunDetail } from "@/lib/api";
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
 import { type KnowledgeSourceOwner, skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
-import { RunReportTableBatch } from "@/components/RunReportTableBatch";
 import { StructuredResultPreview } from "@/components/shared/StructuredResultPreview";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
   getGeneralRunArtifacts,
   getSkillRunAnalysisResult,
-  getSkillRunReportCapabilities,
-  getSkillRunTableBatchReport,
 } from "./skillRunReportShell";
 import { getSkillRunStatusMeta } from "./skillRunStatus";
+import { AuthorResult } from "@/components/result-view/AuthorResult";
 import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRecordReport";
 import { UserTableReviewSummary } from './UserTableReviewSummary';
-import { TableReviewSummary } from './TableReviewSummary';
 import { BatchCheckSummary } from './BatchCheckSummary';
 import { RunArtifactDownload } from './RunArtifactDownload';
+import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
+import { DocumentSectionResult } from './DocumentSectionResult';
 
 function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
@@ -36,50 +35,32 @@ function displayName(value: Record<string, unknown>, index: number): string {
 
 export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOutput = false }: { markdownOutput?: boolean; detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
   const [rawOpen, setRawOpen] = useState(false);
+  // Edits replace the shown author result in place; a new detail (refresh) resets it.
+  const [edited, setAuthorView] = useState<{ runId: string; view: AuthorResultView } | null>(null);
   const analysis = getSkillRunAnalysisResult(detail);
+  const authorView = edited?.runId === detail.run_id ? edited.view : detail.result_view || null;
   const output = analysis.output;
   const artifacts = getGeneralRunArtifacts(detail);
-  const tableReport = getSkillRunTableBatchReport(detail);
-  const reportCapabilities = getSkillRunReportCapabilities(detail);
   const warnings = Array.from(new Set([
     ...(Array.isArray(detail.warnings) ? detail.warnings : []),
     ...(Array.isArray(analysis.warnings) ? analysis.warnings : []),
   ].filter(Boolean)));
   const statusMeta = getSkillRunStatusMeta(detail.status);
   const hasOutput = output !== undefined && output !== null && output !== "";
+  // A general run carries empty output/artifact/warning slots from the start; those are no result yet.
+  const hasAnalysis = Object.values(analysis).some(value => value !== undefined && value !== null && value !== ""
+    && !(Array.isArray(value) && value.length === 0)
+    && !(typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0));
+  const runnerReport = (analysis.output_object as {schema_version?: string; kind?: string} | undefined)?.schema_version === 'check_runner/v1'
+    && (analysis.output_object as {kind?: string}).kind === 'object' ? analysis.output_object as CheckRunnerReportValue : null;
+  const documentSections = (analysis.output_object as {kind?: string} | undefined)?.kind === "document_sections/v1" ? analysis.output_object : null;
   const patientReport = (analysis.patient_record_report || (analysis.output_object as {schema_version?: string} | undefined)?.schema_version === "check_items/v1") && analysis.output_object
     ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue | CheckItemsReportValue : null;
 
-  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} />;
-  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'ppi_table_review/v1') {
-    return <TableReviewSummary runId={detail.run_id} />;
-  }
-
-  if ((analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1') {
-    return <BatchCheckSummary runId={detail.run_id} />;
-  }
-
-  return (
-    <div className="space-y-6 rounded-[12px] border border-faint bg-surface px-5 py-5" data-testid="run-result-renderer">
-      {analysis.record_version_status === "voided" ? <Alert><AlertDescription>引用的病历版本已作废</AlertDescription></Alert> : null}
-      {detail.error ? (
-        <Alert variant="destructive">
-          <AlertDescription>
-            {detail.error_stage === "provider_quota_exhausted" ? "模型账号额度不足，已暂停，充值后可继续" : <>{detail.error_stage ? `${detail.error_stage}：` : ""}{detail.error}</>}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      <WorkflowCardRunResults snapshot={detail.skill_version_snapshot?.workflow_cards_display_snapshot}
-        trace={detail.workflow_trace} status={String(detail.status)} runId={detail.run_id} grounding={detail.knowledge_grounding} purpose={runPurpose} />
-
-      {!hasOutput && !detail.analysis_result && !detail.error ? (
-        <div className="rounded-[10px] border border-dashed border-faint px-4 py-10 text-center">
-          <Badge variant={statusMeta.badge}>{statusMeta.label}</Badge>
-          <p className="mt-3 text-sm text-muted-foreground">运行结果将在完成后显示在这里。</p>
-        </div>
-      ) : null}
-
-      {patientReport ? <PatientRecordReport report={patientReport} /> : hasOutput ? (
+  const original = <>
+      {documentSections ? <DocumentSectionResult value={{...(documentSections as Record<string, unknown>),result_completion:detail.result_completion}} />
+        : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
+        : patientReport ? <PatientRecordReport report={{...patientReport,result_completion:detail.result_completion || patientReport.result_completion}} /> : hasOutput ? (
         <section className="space-y-3" aria-labelledby="run-result-output-heading">
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
           {typeof output === "string" ? (
@@ -92,26 +73,58 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
             <StructuredResultPreview value={output} label="结构化结果" />
           )}
         </section>
-      ) : detail.analysis_result ? (
+      ) : hasAnalysis ? (
         <section className="space-y-3">
           <h2 className="text-base font-semibold text-primary">分析结果</h2>
           <StructuredResultPreview value={detail.analysis_result} label="分析结果" />
         </section>
       ) : null}
 
-      {reportCapabilities.canShowTableBatchReport ? (
-        <section className="space-y-3">
-          <h2 className="text-base font-semibold text-primary">表格结果</h2>
-          <RunReportTableBatch report={tableReport} runId={detail.run_id} />
-        </section>
-      ) : null}
 
-      <EvidenceFloorPanel value={analysis.evidence_floor} />
+
+      {!runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={analysis.evidence_floor} />}
 
       <AnswerSourcesWithPreview
         grounding={detail.knowledge_grounding}
         owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
       />
+  </>;
+
+  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} />;
+
+
+  if ((analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1') {
+    return <BatchCheckSummary runId={detail.run_id} />;
+  }
+
+  return (
+    <div className="space-y-6 rounded-[12px] border border-faint bg-surface px-5 py-5" data-testid="run-result-renderer">
+      {detail.record_version_status === "voided" ? <Alert><AlertDescription>引用的病历版本已作废</AlertDescription></Alert> : null}
+      {detail.error ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            {detail.error_stage === "provider_quota_exhausted" ? "模型账号额度不足，已暂停，充值后可继续" : <>{detail.error_stage ? `${detail.error_stage}：` : ""}{detail.error}</>}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <WorkflowCardRunResults snapshot={detail.skill_version_snapshot?.workflow_cards_display_snapshot}
+        trace={detail.workflow_trace} status={String(detail.status)} runId={detail.run_id} grounding={detail.knowledge_grounding} purpose={runPurpose} />
+
+      {!hasOutput && !hasAnalysis && !detail.error ? (
+        <div className="rounded-[10px] border border-dashed border-faint px-4 py-10 text-center">
+          <Badge variant={statusMeta.badge}>{statusMeta.label}</Badge>
+          <p className="mt-3 text-sm text-muted-foreground">运行结果将在完成后显示在这里。</p>
+        </div>
+      ) : null}
+
+      {authorView ? <>
+        <AuthorResult runId={detail.run_id} view={authorView} onChange={view => setAuthorView({ runId: detail.run_id, view })} />
+        {/* The run's own result stays one click away; when it could not be arranged, it is what the reader needs. */}
+        <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false} data-testid="original-record">
+          <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成结果样子，下面是原始记录" : "查看原始记录"}</summary>
+          <div className="mt-4 space-y-6">{original}</div>
+        </details>
+      </> : original}
 
       {warnings.length > 0 ? (
         <section className="space-y-2">

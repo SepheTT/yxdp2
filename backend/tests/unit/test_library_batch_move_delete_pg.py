@@ -196,6 +196,118 @@ class LibraryBatchMoveDeletePgTests(unittest.TestCase):
         self.conn.commit()
         return did
 
+    def test_delete_updates_document_flag_and_clears_only_kb_indexes(self):
+        from app.retrieval.pg_fts import get_retrieval_chunks_table, upsert_retrieval_chunks
+        fid = self.file(); did = self.document(fid)
+        other_file = self.file(); other_doc = self.document(other_file)
+        self.conn.execute('UPDATE kb_documents SET is_searchable=TRUE WHERE doc_id=ANY(%s)', ([did, other_doc],))
+        chunks = [dict(chunk_id='delete-test-' + d, source_scope='kb', doc_id=d,
+            text='synthetic', is_searchable=True, lifecycle_status='active') for d in (did, other_doc)]
+        upsert_retrieval_chunks(chunks, conn=self.conn)
+        table = get_retrieval_chunks_table()
+        self.addCleanup(self._remove_test_chunks, table, [did, other_doc])
+        self.conn.commit()
+        with patch('app.services.library_file_service._delete_remote_doc_indexes') as remote:
+            self.assertEqual(self.client.delete(f'/library/files/{fid}').status_code, 200)
+            remote.assert_called_once_with(did)
+        rows = self.conn.execute('SELECT doc_id,is_searchable,index_status FROM kb_documents WHERE doc_id=ANY(%s)',
+            ([did,other_doc],)).fetchall()
+        self.assertEqual({r['doc_id']:r['is_searchable'] for r in rows}, {did:False,other_doc:True})
+        self.assertTrue(all(r['index_status']=='success' for r in rows))
+        remaining = self.conn.execute(f'SELECT doc_id FROM {table} WHERE doc_id=ANY(%s)', ([did,other_doc],)).fetchall()
+        self.assertEqual([r['doc_id'] for r in remaining], [other_doc])
+        self.assertEqual(self.state(fid)['lifecycle_status'], 'deleted')
+        self.assertEqual(self.state(other_file)['lifecycle_status'], 'active')
+
+    def _remove_test_chunks(self, table, docs):
+        from app.core.database import get_conn
+        with get_conn() as conn:
+            conn.execute(f'DELETE FROM {table} WHERE doc_id=ANY(%s)', (docs,))
+            conn.commit()
+
+    def test_delete_follows_confirmed_reader_document_then_file_lock_order(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import threading
+        import time
+        from app.services.library_file_service import soft_delete_file
+        fid = self.file(); did = self.document(fid)
+        self.conn.execute('UPDATE kb_documents SET is_searchable=TRUE WHERE doc_id=%s', (did,))
+        self.conn.commit()
+        self.conn.execute('SELECT doc_id FROM kb_documents WHERE doc_id=%s FOR SHARE', (did,))
+        ready = threading.Event(); worker_pid = []
+        def delete():
+            with get_conn() as conn:
+                worker_pid.append(conn.execute('SELECT pg_backend_pid() AS pid').fetchone()['pid'])
+                ready.set()
+                return soft_delete_file(conn, file_id=fid, user_id=self.owner)
+        with patch('app.services.library_file_service._delete_remote_doc_indexes'), ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(delete)
+            try:
+                self.assertTrue(ready.wait(2))
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    waiting = self.conn.execute('SELECT wait_event_type FROM pg_stat_activity WHERE pid=%s',
+                        (worker_pid[0],)).fetchone()
+                    if waiting and waiting['wait_event_type'] == 'Lock':
+                        break
+                    # Refresh the statistics snapshot without ending the reader transaction.
+                    self.conn.execute('SELECT pg_stat_clear_snapshot()')
+                    time.sleep(.01)
+                else:
+                    self.fail('delete never waited for the confirmed reader document lock')
+                self.conn.execute("SET LOCAL lock_timeout='1s'")
+                self.conn.execute('SELECT file_id FROM files WHERE file_id=%s FOR SHARE', (fid,))
+            finally:
+                self.conn.rollback()
+            self.assertEqual(future.result(timeout=5)['lifecycle_status'], 'deleted')
+        self.assertFalse(self.conn.execute('SELECT is_searchable FROM kb_documents WHERE doc_id=%s', (did,)).fetchone()['is_searchable'])
+
+    def test_deleted_document_repair_scan_execute_and_repeat(self):
+        from contextlib import nullcontext, redirect_stdout
+        from io import StringIO
+        from scripts.ops import repair_deleted_file_documents as repair
+        from app.retrieval.pg_fts import get_retrieval_chunks_table, upsert_retrieval_chunks
+        deleted = self.file(lifecycle='deleted'); did = self.document(deleted)
+        failed = self.document(self.file(lifecycle='deleted'))
+        active = self.file(); aid = self.document(active)
+        archived = self.file(lifecycle='archived'); arid = self.document(archived)
+        self.conn.execute('UPDATE kb_documents SET is_searchable=TRUE WHERE doc_id=ANY(%s)', ([did,aid,arid],))
+        self.conn.execute("UPDATE kb_documents SET index_status='failed' WHERE doc_id=%s", (failed,))
+        table = get_retrieval_chunks_table()
+        upsert_retrieval_chunks([dict(chunk_id='repair-test-'+did, source_scope='kb', doc_id=did,
+            text='synthetic', is_searchable=True, lifecycle_status='active')], conn=self.conn)
+        self.addCleanup(self._remove_test_chunks, table, [did])
+        self.conn.commit()
+        original = self.conn.execute('SELECT * FROM kb_documents WHERE doc_id=ANY(%s) ORDER BY doc_id',
+            ([did,failed,aid,arid],)).fetchall()
+        self.conn.commit()
+        def run(mode):
+            output = StringIO()
+            with patch.object(repair, 'get_conn', return_value=nullcontext(self.conn)), redirect_stdout(output):
+                repair.main([mode])
+            result = json.loads(output.getvalue())
+            self.conn.rollback()
+            return result
+        scanned = run('--scan')
+        [record] = [r for r in scanned['records'] if r['doc_id']==did]
+        self.assertFalse(any(record['channel_visibility'].values()))
+        self.assertEqual(record['active_retrieval_chunk_count'], 1)
+        self.assertEqual(self.conn.execute('SELECT * FROM kb_documents WHERE doc_id=ANY(%s) ORDER BY doc_id',
+            ([did,failed,aid,arid],)).fetchall(), original)
+        self.conn.commit()
+        first = run('--execute')
+        self.assertIn(did, first['changed_doc_ids'])
+        self.assertEqual(first['after_count'], 0)
+        second = run('--execute')
+        self.assertEqual((second['before_count'],second['changed_count'],second['after_count']), (0,0,0))
+        now = self.conn.execute('SELECT * FROM kb_documents WHERE doc_id=ANY(%s) ORDER BY doc_id',
+            ([did,failed,aid,arid],)).fetchall()
+        expected = [dict(row, is_searchable=False) if row['doc_id']==did else row for row in original]
+        self.assertEqual(now, expected)
+        self.assertEqual(self.conn.execute(f'SELECT COUNT(*) AS n FROM {table} WHERE doc_id=%s', (did,)).fetchone()['n'], 1)
+        self.assertEqual(self.state(active)['lifecycle_status'], 'active')
+        self.assertEqual(self.state(archived)['lifecycle_status'], 'archived')
+
     def version(self, sid, published=False, **fields):
         vid = uuid.uuid4().hex
         allowed = {'method_source_doc_id','source_doc_ids_json','skill_md_file_id','authoring_meta_json','compiled_dsl_json','runtime_mode'}

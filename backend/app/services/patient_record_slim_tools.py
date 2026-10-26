@@ -18,7 +18,7 @@ NAVIGATION_NOTICE = '仅供导航，不能引用；返回有上限、可翻页�
 def overview(conn, ctx, version, run, args, call_id):
     documents = [dict(document_id=d.get('document_id'), type=d.get('document_type'),
                       title=d.get('title'), start_page=d.get('start_page'), end_page=d.get('end_page'),
-                      count=len(d.get('unit_ids', [])),**({k:d[k] for k in ('source_kind','unit_ids','detail_ids') if k in d} if ctx.get('source_kind')=='mda_medcase' else {})) for d in ctx['directory']['items']]
+                      count=len(d.get('unit_ids', [])),**({'source_kind':'mda_medcase'} if ctx.get('source_kind')=='mda_medcase' else {})) for d in ctx['directory']['items']]
     return paginate(args.tool, documents, {**old.metadata(conn, ctx), 'total': len(documents),
                     'notice': '计数不证明完整。' + NAVIGATION_NOTICE}, args.cursor, args.page_size)
 
@@ -83,10 +83,115 @@ def search_records(conn, ctx, version, run, args, call_id):
         citation_eligible=False, notice=NAVIGATION_NOTICE), args.cursor, args.page_size)
 
 
-PUBLIC_SOURCE_FIELDS = ('source_ref', 'qa_run_id', 'general_run_id', 'tool_call_id', 'returned_to',
-                        'encounter_id', 'version_id', 'parse_run_id',
-                        'page_no', 'unit_id', 'representation', 'start', 'end', 'citation_eligible', 'returned',
-                        'recognition', 'scan_origin', 'page_handwriting_signal')
+# Stated once per read_original response instead of on every unit.
+SHARED_SOURCE_FIELDS = ('qa_run_id', 'general_run_id', 'tool_call_id', 'encounter_id', 'version_id', 'parse_run_id',
+                        'page_no', 'citation_eligible')
+
+
+def full_source(payload, source):
+    """Host-side view of one compact source: the response's shared identity, the
+    defaults compact_source omits, then the unit's own fields. Authority stays the
+    server receipt: citation checks resolve source_ref against it, never this view."""
+    if not (isinstance(payload, dict) and payload.get('tool') == 'patient_record_read_original'):
+        return source
+    shared = {k: payload[k] for k in SHARED_SOURCE_FIELDS if k in payload}
+    if payload.get('source_kind') == 'mda_medcase':
+        shared.update({k: payload[k] for k in ('source_kind', 'quality') if k in payload}, page_no=None)
+    # Omitted unit_length means the whole unit was delivered from offset 0.
+    whole = {'unit_length': source['end']} if 'unit_length' not in source and source.get('start') == 0 \
+        and type(source.get('end')) is int else {}
+    return {**shared, 'representation': 'full_text', **whole, **source}
+
+
+def compact_source(source_ref, unit_id, representation, lo, end, length, unit_flags):
+    """Per-unit model view. Call identity, page and quality are stated once on
+    the response; the full receipt stays server-side for citation checks."""
+    return dict(source_ref=source_ref, unit_id=unit_id, start=lo, end=end,
+                **({'unit_length': length} if lo or end < length else {}),
+                **({'representation': representation} if representation != 'full_text' else {}), **unit_flags)
+
+
+def snapshot_read_original(conn, ctx, version, run, args, call_id):
+    """Pack snapshot ranges by actual serialized size; receipts keep their old
+    snapshot_continuation state and are minted only after the range fits."""
+    from app.services.patient_record_runtime_source import snapshot_material
+    from app.services.patient_record_output_budget import budget_for
+    snap, directory = snapshot_material(conn, version)
+    units = snap['units']; by_id = {u['unit_id']:u for u in units}
+    offset = 0; window_end = None
+    if args.page_no is not None or args.representation != 'full_text':
+        raise HTTPException(422, 'PATIENT_RECORD_SOURCE_UNSUPPORTED')
+    if args.continuation or args.source_ref:
+        receipt = evidence.lookup(conn, ctx, args.continuation or args.source_ref)
+        if not receipt:
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        if args.continuation:
+            state = receipt.get('snapshot_continuation')
+            if not state:
+                raise HTTPException(422, 'PATIENT_RECORD_CONTINUATION_INVALID')
+            selected, index, offset, window_end = state
+        else:
+            selected = [receipt['unit_id']]; index = 0
+        if args.unit_id and args.unit_id != selected[index]:
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        if args.match_context and not args.continuation:
+            offset, window_end = evidence.match_window(by_id[selected[0]]['full_text'], receipt['match_start'], receipt['match_end'])
+    else:
+        selected = [u['unit_id'] for u in units if
+            (not args.unit_id or u['unit_id'] == args.unit_id) and
+            (not args.record_document_id or any(d['document_id'] == args.record_document_id and u['unit_id'] in d['unit_ids'] for d in directory['items']))]
+        if not args.unit_id and not args.record_document_id:
+            raise HTTPException(422, 'PATIENT_RECORD_LOCATION_REQUIRED')
+        index = 0
+    if not selected or any(uid not in by_id for uid in selected):
+        raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+    document_id = next((d['document_id'] for d in directory['items'] if set(selected) <= set(d['unit_ids'])), None)
+    result = dict(status='complete', items=[], continuation=None, has_more=False, next_cursor=None,
+        source_kind='mda_medcase', quality='snapshot_original', citation_eligible=True,
+        **({'record_document_id':document_id} if document_id else {}),
+        notice='静态院内快照；不证明院内资料完整。每个 source_ref 仅证明对应 unit 的已交付区间。')
+    limit = budget_for(args.tool) - ENVELOPE_RESERVE
+    while index < len(selected) and len(result['items']) < args.page_size:
+        unit = by_id[selected[index]]; text = unit['full_text']
+        stop = min(len(text), window_end) if window_end is not None else len(text)
+        if offset >= stop:
+            index += 1; offset = 0
+            continue
+        end = min(stop, old.chunk_end(text, offset, budget_for(args.tool)))
+        date = (unit.get('content') or {}).get('visit_date')
+        def item_at(hi):
+            return dict(text=text[offset:hi], source=compact_source('0'*36, unit['unit_id'], 'full_text',
+                offset, hi, len(text), {'source_date':date} if date else {}))
+        # Include the continuation's worst-case width. The catalog's identity
+        # and ToolDispatchResult fields fit in the same envelope reserve as PDF.
+        def fits(hi):
+            return size({**result, 'items':[*result['items'], item_at(hi)],
+                         'continuation':'0'*36, 'has_more':True}) <= limit
+        if not fits(end):
+            left, right = offset+1, end
+            while left <= right:
+                middle = (left+right)//2
+                if fits(middle): left = middle+1
+                else: right = middle-1
+            if right <= offset:
+                if result['items']: break
+                raise ValueError('PATIENT_RECORD_ORIGINAL_METADATA_TOO_LARGE')
+            end = right
+        next_index, next_offset = (index+1, 0) if end == stop else (index, end)
+        state = [selected, next_index, next_offset, window_end] if next_index < len(selected) else None
+        source = evidence.register(conn, ctx, call_id, unit_id=unit['unit_id'], page_no=None,
+            representation='full_text', start=offset, end=end, text=text, quality='snapshot_original',
+            citation_eligible=True, snapshot_continuation=state, unit_length=len(text))
+        item = item_at(end)
+        item['source']['source_ref'] = source['source_ref']
+        # Provenance owns dates too; the planning value above only sizes JSON.
+        if source.get('source_date'): item['source']['source_date'] = source['source_date']
+        result['items'].append(item)
+        result['continuation'] = source['source_ref'] if state else None
+        index, offset = next_index, next_offset
+    result['has_more'] = bool(result['continuation'])
+    assert size(result) <= limit
+    return result
 
 
 def read_original(conn, ctx, version, run, args, call_id):
@@ -97,9 +202,7 @@ def read_original(conn, ctx, version, run, args, call_id):
     cursor from the server receipt, including legacy per-unit continuations.
     """
     if ctx.get('source_kind')=='mda_medcase':
-        result=old._snapshot_read_original(conn,ctx,version,run,args,call_id,byte_budget=1800,max_items=1)
-        result.update(has_more=bool(result['continuation']),next_cursor=None)
-        return result
+        return snapshot_read_original(conn, ctx, version, run, args, call_id)
     page = args.page_no; uid = args.unit_id; start = 0; rep = args.representation
     cursor = args.cursor; first = args.start_unit_id; last = args.end_unit_id; page_size = args.page_size
     window_end = None; provenance = {}; source = None
@@ -167,33 +270,32 @@ def read_original(conn, ctx, version, run, args, call_id):
         # Small units stay whole. Long units use lossless contiguous text ranges.
         while lo < hi:
             end = min(hi, lo + 2400)
-            item = dict(text=text[lo:end], quality=content['page']['quality_grade'],
-                        usage_restrictions=unit.get('usage_restrictions', []),
-                        structure_defect=unit.get('structure_defect'),
-                        source=dict(source_ref='0' * 36, qa_run_id=ctx['qa_run_id'], general_run_id=ctx['general_run_id'],
-                            encounter_id=ctx['encounter_id'], version_id=ctx['version_id'], parse_run_id=ctx['parse_run_id'],
-                            tool_call_id=call_id, returned_to=ctx['user_id'], page_no=page, unit_id=unit['unit_id'],
-                            representation=representation, start=lo, end=end, unit_length=len(text), citation_eligible=True, returned=True))
-            item['source'].update(
-                **({'recognition': 'ocr'} if old.unit_recognition(unit, content['page'], representation, physical=True) == 'ocr' else {}),
-                **({'scan_origin': True} if old.unit_scan_origin(unit, content['page'], representation, physical=True) else {}),
-                **({'page_handwriting_signal': True} if old.page_handwriting_signal(content['page']) else {}))
+            placeholder = lambda stop: compact_source('0' * 36, unit['unit_id'], representation, lo, stop, len(text), flags)
+            flags = {**({'recognition': 'ocr'} if old.unit_recognition(unit, content['page'], representation, physical=True) == 'ocr' else {}),
+                     **({'scan_origin': True} if old.unit_scan_origin(unit, content['page'], representation, physical=True) else {})}
+            item = dict(text=text[lo:end],
+                        **({'usage_restrictions': unit['usage_restrictions']} if unit.get('usage_restrictions') else {}),
+                        **({'structure_defect': unit['structure_defect']} if unit.get('structure_defect') is not None else {}),
+                        source=placeholder(end))
             # Count JSON escaping too (e.g. control characters cost six chars).
             limit = BUDGETS[args.tool] - ENVELOPE_RESERVE - 1000
             if size(item) > limit:
                 left, right = lo + 1, end
                 while left <= right:
                     middle = (left + right) // 2
-                    item['text'] = text[lo:middle]; item['source']['end'] = middle
+                    item['text'] = text[lo:middle]
+                    item['source'] = placeholder(middle)
                     if size(item) <= limit:
                         left = middle + 1
                     else:
                         right = middle - 1
                 if right <= lo:
                     raise ValueError('PATIENT_RECORD_ORIGINAL_METADATA_TOO_LARGE')
-                end = right; item['text'] = text[lo:end]; item['source']['end'] = end
-            plans.append((item, unit, text, lo, end, representation)); lo = end
-    meta = dict(status='complete' if plans else 'empty_page', page_no=page,
+                end = right; item['text'] = text[lo:end]
+                item['source'] = placeholder(end)
+            plans.append((item, unit, text, lo, end, representation, flags)); lo = end
+    meta = dict(status='complete' if plans else 'empty_page', page_no=page, quality=content['page']['quality_grade'],
+                citation_eligible=True, **({'page_handwriting_signal': True} if old.page_handwriting_signal(content['page']) else {}),
                 notice='每个 source_ref 仅证明对应 unit 的已交付区间；请核对原页，扫描/手写可能漏字，表格结构有风险时不可猜测错位含义。')
     result = paginate(args.tool, [p[0] for p in plans], meta, cursor, page_size)
     if any(item.get('kind') for item in result['items']):
@@ -202,18 +304,15 @@ def read_original(conn, ctx, version, run, args, call_id):
     selected = plans[cursor:cursor + len(result['items'])]
     saved = dict(unit_id=uid, start=start, representation=rep, first=first, last=last,
                  cursor=result['next_cursor'], window_end=window_end, page_size=page_size)
-    for item, unit, text, lo, end, representation in selected:
-        recognition = old.unit_recognition(unit, content['page'], representation, physical=True)
+    for item, unit, text, lo, end, representation, flags in selected:
         receipt = evidence.register(conn, ctx, call_id, unit_id=unit['unit_id'], page_no=page,
             representation=representation, start=lo, end=end, text=text,
             quality=unit.get('quality') or content['page']['quality_grade'], citation_eligible=True,
-            **provenance, **({'recognition': 'ocr'} if recognition == 'ocr' else {}),
-            **({'scan_origin': True} if old.unit_scan_origin(unit, content['page'], representation, physical=True) else {}),
+            **provenance, **flags,
             **({'page_handwriting_signal': True} if old.page_handwriting_signal(content['page']) else {}),
             **({'slim_read': saved, 'next_location': [page, unit['unit_id'], representation, end, uid is None]}
                if result['has_more'] and item is selected[-1][0] else {}))
-        item['source'] = {k: receipt[k] for k in PUBLIC_SOURCE_FIELDS if k in receipt}
-        item['source']['unit_length'] = len(text)
+        item['source']['source_ref'] = receipt['source_ref']
     result['continuation'] = result['items'][-1]['source']['source_ref'] if result['has_more'] else None
     return result
 

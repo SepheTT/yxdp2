@@ -145,13 +145,7 @@ const EXPECTED_ITEMS: [string, string][] = [
   ["能力管理", "/skills"],
   ["市场管理", "/admin-market"],
   ["内容发布", "/skill-assets"],
-  ["能力包", "/skill-packages"],
-  ["发布中心", "/releases"],
-  ["沙箱测试", "/sandbox"],
   ["曝光诊断", "/skills/agent-exposure"],
-  ["类型治理", "/skills/type-registry"],
-  ["能力目录", "/skills/capability-catalog"],
-  ["临床方法创建", "/skills/nl-author"],
 ];
 
 async function run() {
@@ -183,11 +177,14 @@ async function run() {
     return await waitFor(() => {
       const menu = dom.window.document.querySelector('[role="menu"]');
       assert.ok(menu, "the tools menu should open");
+      for (const route of ["/sandbox", "/skill-packages", "/skills/type-registry", "/skills/capability-catalog", "/skills/nl-author", "/skill-studio/chart"]) {
+        assert.equal(menu.querySelector(`a[href="${route}"]`), null, `retired entry ${route}`);
+      }
       return menu as HTMLElement;
     });
   }
 
-  // ── admin, product_registry_v1=false: 10 permanent entries, no matrix ──
+  // ── admin, product_registry_v1=false: 5 permanent entries, no matrix ──
   {
     const view = await mount("admin", false);
     const menu = await openTools(view);
@@ -198,7 +195,7 @@ async function run() {
         item.getAttribute("href") ?? item.querySelector("a")?.getAttribute("href"),
       ]),
       EXPECTED_ITEMS,
-      "ten permanent capability governance entries, in the frozen two-section order",
+      "five permanent capability governance entries, in the frozen two-section order",
     );
     const menuText = menu.textContent || "";
     for (const label of EXPECTED_SECTIONS) {
@@ -220,8 +217,8 @@ async function run() {
         item.textContent?.trim(),
         item.getAttribute("href") ?? item.querySelector("a")?.getAttribute("href"),
       ]),
-      [...EXPECTED_ITEMS, ["能力矩阵", "/skill-platform/capabilities"]],
-      "the matrix is appended to 诊断与高级治理 when the flag is on",
+      EXPECTED_ITEMS,
+      "retired matrix is absent regardless of stale flag",
     );
     cleanup();
   }
@@ -242,7 +239,7 @@ async function run() {
     cleanup();
   }
 
-  // ── the four unflagged governance pages stay reachable with studio and
+  // ── exposure diagnostics stays reachable with studio and
   //    catalog flags off: the menu is not gated by them ────────────────────
   {
     flags = { chat: true, skill_market: false, skill_studio: false, product_registry_v1: false };
@@ -256,7 +253,7 @@ async function run() {
     const menu = await openTools(view);
     const hrefs = [...within(menu).getAllByRole("menuitem")]
       .map((item) => item.getAttribute("href") ?? item.querySelector("a")?.getAttribute("href"));
-    for (const route of ["/skills/agent-exposure", "/skills/type-registry", "/skills/capability-catalog", "/skills/nl-author"]) {
+    for (const route of ["/skills/agent-exposure"]) {
       assert.ok(hrefs.includes(route), `${route} must stay reachable without skill_studio / agent_catalog_v1`);
     }
     cleanup();

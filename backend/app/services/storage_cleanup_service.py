@@ -14,7 +14,6 @@ _REFERENCE_TABLE_SPECS = (
     ("rule_asset_candidate_rows", "source_file_id"),
     ("rule_asset_sources", "source_file_id"),
     ("skill_data_tables", "source_file_id"),
-    ("sandbox_runs", "test_file_id"),
 )
 _FILE_ID_BATCH_SIZE = 500
 _CLEANUP_LOCK_TABLES = (
@@ -26,7 +25,6 @@ _CLEANUP_LOCK_TABLES = (
     "rule_asset_candidate_rows",
     "rule_asset_sources",
     "skill_data_tables",
-    "sandbox_runs",
 )
 
 

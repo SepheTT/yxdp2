@@ -30,7 +30,6 @@ import {
   type SkillRunProgressEvent,
   createUnifiedSkillRun,
   getSkillRunConfigV2,
-  getFeatureFlagsResult,
   getUnifiedSkillRunDetail,
   getUnifiedSkillRunProgress,
   listSkillBindings,
@@ -83,11 +82,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { AlertTriangle, ChevronDown, ChevronRight, FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { PilotStatusBanner, isTableBatchPilotReport, isTableBatchPilotSchema } from "@/components/PilotStatusBanner";
-import { DocumentSectionResult } from "./DocumentSectionResult";
-import { RunReportTableBatch } from "@/components/RunReportTableBatch";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
-import { ChartQc0603ResultPanel } from "@/components/skill-run/ChartQc0603ResultPanel";
 import { RunExecutionTimelinePanel } from "@/components/skill-run/RunExecutionTimelinePanel";
 import { RunExecutionLog } from "@/components/skill-run/RunExecutionLog";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
@@ -313,9 +309,6 @@ function outcomeLabel(outcome?: string | null): string {
   }
 }
 
-function isChartQc0603Config(config: SkillRunConfigV2 | null): boolean {
-  return String(config?.skill_code || "").trim() === "chart_qc_0603";
-}
 
 function riskBadgeVariant(
   risk?: string | null,
@@ -446,6 +439,7 @@ function groupKbBindingsByCollection(bindings: KbBinding[]): KbBindingCollection
 export function UnifiedSkillRunPage({
   skillId,
   versionId = null,
+  preselectedFileId = null,
   fixedEncounter = null,
   batchSelectionKey = null,
   batchInitiallyOpen = false,
@@ -457,6 +451,8 @@ export function UnifiedSkillRunPage({
    * form the user fills in and the version that executes are the same one.
    */
   versionId?: string | null;
+  /** A file handed over from Chat; the table preparation surface opens with it selected. */
+  preselectedFileId?: string | null;
   fixedEncounter?: EncounterInput | null;
   batchSelectionKey?: string | null;
   batchInitiallyOpen?: boolean;
@@ -479,10 +475,10 @@ export function UnifiedSkillRunPage({
   const [comorbiditiesText, setComorbiditiesText] = useState("");
   const [manualNotes, setManualNotes] = useState("");
   const [safeMode, setSafeMode] = useState(false);
-  const [rebuildMedicalRecordMap, setRebuildMedicalRecordMap] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [supplementaryBusy, setSupplementaryBusy] = useState(false);
   const [supplementaryFiles, setSupplementaryFiles] = useState<SupplementarySelection[]>([]);
+  const [recordReadiness, setRecordReadiness] = useState<Record<string, boolean>>({});
   const [workflowValues, setWorkflowValues] = useState<WorkflowV2FormValues>({});
   const [workflowResources, setWorkflowResources] = useState<WorkflowV2Resources>({});
   const [workflowFiles, setWorkflowFiles] = useState<WorkflowV2FileSelection>({});
@@ -512,7 +508,6 @@ export function UnifiedSkillRunPage({
   const [runEvents, setRunEvents] = useState<SkillRunProgressEvent[]>([]);
   const [runEventCount, setRunEventCount] = useState(0);
   const [technicalAccess, setTechnicalAccess] = useState(false);
-  const [executionViewEnabled, setExecutionViewEnabled] = useState(false);
   const [runRecordsOpen, setRunRecordsOpen] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const maintenanceStatus = useSkillRunsMaintenanceStatus();
@@ -525,15 +520,6 @@ export function UnifiedSkillRunPage({
     [config, currentUserRole],
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    void getFeatureFlagsResult().then((result) => {
-      if (!cancelled) setExecutionViewEnabled(Boolean(result.flags.execution_view_v1));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Only a version the host actually resolved may be submitted. If the pin did
   // not resolve, `can_run` is already false and the page shows the host's block
@@ -1109,7 +1095,7 @@ export function UnifiedSkillRunPage({
       );
     }
     if (supportsInlineCaseInput && Object.keys(normalizedInputs).length === 0) {
-      throw new Error("请先填写本次 PPI-Single点评的处方 JSON");
+      throw new Error("请先填写本次运行的 JSON 输入");
     }
     if (!supportsInlineCaseInput && !hasExistingCase && selectedFiles.length === 0) {
       throw new Error("病例能力需要选择已有病例，或先上传至少一个病例文件");
@@ -1162,7 +1148,6 @@ export function UnifiedSkillRunPage({
           strict_mode: true,
           evidence_detail_level: "full",
           allow_insufficient_judgement: true,
-          ...(isChartQc0603Config(config) ? { rebuild_medical_record_map: rebuildMedicalRecordMap } : {}),
           inline_input: supportsInlineCaseInput ? normalizedInputs : undefined,
         },
       },
@@ -1177,7 +1162,6 @@ export function UnifiedSkillRunPage({
     knownAllergies,
     manualNotes,
     patientIdMasked,
-    rebuildMedicalRecordMap,
     selectedKbCollectionIds,
     selectedKbDocIds,
     selectedCompanionSkillIds,
@@ -1555,11 +1539,7 @@ export function UnifiedSkillRunPage({
   }
 
   const analysisResult = asRecord(runDetail?.analysis_result);
-  const chartQc0603Result = asRecord(analysisResult.chart_qc_0603_result);
-  const hasChartQc0603Result = Object.keys(chartQc0603Result).length > 0;
   const generalOutput = analysisResult.output;
-  const documentSectionTable = asRecord(analysisResult.output_object);
-  const isDocumentSections = documentSectionTable.kind === "document_sections/v1";
   const hasGeneralOutput = generalOutput !== undefined && generalOutput !== null
     && (typeof generalOutput !== "string" || generalOutput.trim().length > 0);
   const generalArtifacts = Array.isArray(analysisResult.artifacts)
@@ -1579,7 +1559,6 @@ export function UnifiedSkillRunPage({
   const platformDocumentOutputs = asRecordArray(analysisResult.platform_document_outputs);
   const platformWarnings = caseWarnings.filter((warning) => asRecord(warning).node === "run_reasoning_units");
   const otherCaseWarnings = caseWarnings.filter((warning) => asRecord(warning).node !== "run_reasoning_units");
-  const isChartQc0603 = isChartQc0603Config(config);
   const needsCase = !supportsInlineCaseInput && (
     launchContract.runner_scope === "case" || Boolean(runContract.needs_case)
   );
@@ -1609,8 +1588,10 @@ export function UnifiedSkillRunPage({
   const traceFlags = runTrace && isObjectRecord(runTrace.flags) ? runTrace.flags : null;
   const unitOutcomes = runTrace && Array.isArray(runTrace.unit_outcomes) ? runTrace.unit_outcomes as CheckpointOutcome[] : null;
   const outcomeSummary = runTrace && isObjectRecord(runTrace.outcome_summary) ? runTrace.outcome_summary as unknown as OutcomeSummary : null;
-  // A flow has one entry — this page — so the chat-first hint never applies.
-  const runPrefersWorkspace = !isWorkflowRun && config.preferred_entry_shell === "chat";
+  // A flow has one entry — this page — so the chat-first hint never applies; nor does
+  // it to record or table skills, which run here (and in their batch entries).
+  const runPrefersWorkspace = !isWorkflowRun && !config.table_object_skill
+    && !generalFields.some(field => field.type === "encounter") && config.preferred_entry_shell === "chat";
   const generalPrimaryInputLabel = generalFields[0]?.label || "输入内容";
   const generalUploadTypeLabel = acceptsFileTypes.length > 0 ? acceptsFileTypes.join(", ") : "文件";
   const preparationItems = isWorkflowRun
@@ -1694,9 +1675,7 @@ export function UnifiedSkillRunPage({
     { label: "trace_flags", value: traceFlags },
     { label: "workflow_trace", value: workflowTrace },
   ];
-  const resultKindLabel = hasChartQc0603Result
-    ? "0603 质控结果"
-    : isTableBatchPilot
+  const resultKindLabel = isTableBatchPilot
       ? "表格批量报告"
       : runDetail?.runner_scope === "case"
         ? "病例结论"
@@ -1710,7 +1689,7 @@ export function UnifiedSkillRunPage({
     ? "运行完成不等于证据成立；病例结论仍以 findings、evidence 和 blocked 状态为准。"
     : "通用运行成功只代表任务完成，不自动代表医学证据成立。";
 
-  if (activeRunId && executionViewEnabled && config.skill_scope === "general") {
+  if (activeRunId && config.skill_scope === "general") {
     const handleRunAgain = () => {
       setActiveRunId(null);
       setRunDetail(null);
@@ -1745,13 +1724,16 @@ export function UnifiedSkillRunPage({
             durationLabel={runDetail ? formatDuration(runDetail.duration_ms) : null}
             onRefresh={refreshRun}
             onRunAgain={handleRunAgain}
-            workspace={runDetail ? (
-              <RunResultRenderer detail={runDetail} />
-            ) : (
-              <div className="rounded-[12px] border border-dashed border-faint bg-surface px-5 py-12 text-center text-sm text-muted-foreground">
-                正在准备运行结果…
-              </div>
-            )}
+            workspace={<>
+              <RecordRefreshNotice results={refreshResults} />
+              {runDetail ? (
+                <RunResultRenderer detail={runDetail} />
+              ) : (
+                <div className="rounded-[12px] border border-dashed border-faint bg-surface px-5 py-12 text-center text-sm text-muted-foreground">
+                  正在准备运行结果…
+                </div>
+              )}
+            </>}
             records={(
               <RunExecutionLog
                 runId={activeRunId}
@@ -1767,11 +1749,14 @@ export function UnifiedSkillRunPage({
     );
   }
 
-  if (['ppi_table_review/v1','user_table_review/v1'].includes(config.table_review_profile || '')) {
+
+
+  if (config.table_review_profile === 'user_table_review/v1') {
     return <><Header fixed /><Main><SkillRunsMaintenanceNotice status={maintenanceStatus} />
       <h1 className="mb-4 text-xl font-semibold">{config.skill_name}</h1>
       {config.can_run === false ? <p role="alert">{config.block_message}</p> : null}
-      <TableReviewPrepare generic={config.table_review_profile === 'user_table_review/v1'} key={config.selected_version_id} skillId={skillId} versionId={config.selected_version_id || ''}
+      <TableReviewPrepare key={config.selected_version_id} skillId={skillId} versionId={config.selected_version_id || ''}
+        preselectedFileId={preselectedFileId || undefined}
         canRun={config.can_run !== false && Boolean(config.selected_version_id) && maintenanceStatus?.create_accept !== false} />
     </Main></>;
   }
@@ -1979,9 +1964,11 @@ export function UnifiedSkillRunPage({
                         </Label>
                         {field.type === 'encounter' ? <EncounterSelector id={`workflow-input-${field.key}`}
                           value={workflowResources[field.key] as EncounterInput | null || null} fixed={fixedEncounter}
+                          onReadinessChange={(ready) => setRecordReadiness((prev) => prev[field.key] === ready ? prev : ({ ...prev, [field.key]: ready }))}
                           onChange={(value) => setWorkflowResources((prev) => ({ ...prev, [field.key]: value }))} />
                         : field.type === 'list<encounter>' ? <BatchEncounterSelector
                           value={Array.isArray(workflowResources[field.key]) ? workflowResources[field.key] as EncounterInput[] : []}
+                          onReadinessChange={(ready) => setRecordReadiness((prev) => prev[field.key] === ready ? prev : ({ ...prev, [field.key]: ready }))}
                           onChange={(value) => setWorkflowResources((prev) => ({ ...prev, [field.key]: value }))} />
                         : field.type === "boolean" ? (
                           <Select
@@ -2077,6 +2064,7 @@ export function UnifiedSkillRunPage({
                               <EncounterSelector id={field.key}
                                 value={typeof generalInputs[field.key] === "object" ? generalInputs[field.key] as EncounterInput : null}
                                 fixed={fixedEncounter}
+                                onReadinessChange={(ready) => setRecordReadiness((prev) => prev[field.key] === ready ? prev : ({ ...prev, [field.key]: ready }))}
                                 onChange={(value) => updateGeneralInput(field, value || "")} />
                             ) : field.type === "textarea" ? (
                               <Textarea
@@ -2181,24 +2169,6 @@ export function UnifiedSkillRunPage({
                       </AlertDescription>
                     </Alert>
 
-                    {isChartQc0603 ? (
-                      <div className="space-y-3">
-                        <Alert>
-                          <AlertDescription>
-                            如果病例需要 VLM OCR 但当前环境未启用，运行会在解析阶段停止；启用 OCR 后重新运行即可。
-                          </AlertDescription>
-                        </Alert>
-                        <div className="flex items-center justify-between rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                          <div className="space-y-1">
-                            <div className="text-sm font-medium">重新生成病历地图</div>
-                            <p className="text-xs leading-5 text-muted-foreground">
-                              关闭时优先复用当前病例已保存的病历地图；打开时会重新切分并覆盖当前地图。
-                            </p>
-                          </div>
-                          <Switch checked={rebuildMedicalRecordMap} onCheckedChange={setRebuildMedicalRecordMap} />
-                        </div>
-                      </div>
-                    ) : null}
 
                     {supportsInlineCaseInput ? (
                       <div className="grid gap-4" data-testid="case-inline-input-fields">
@@ -2454,7 +2424,9 @@ export function UnifiedSkillRunPage({
                   <Button
                     data-testid="create-run-button"
                     onClick={handleSubmit}
-                    disabled={submitting || Boolean(createRunBlockedMessage)}
+                    disabled={submitting || Boolean(createRunBlockedMessage) ||
+                      [...generalFields, ...workflowFields].some((field) =>
+                        (field.type === 'encounter' || field.type === 'list<encounter>') && recordReadiness[field.key] !== true)}
                   >
                     {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
                     {isWorkflowRun ? "运行流程" : "创建运行"}
@@ -2473,424 +2445,7 @@ export function UnifiedSkillRunPage({
             </Card>
           </div>
 
-          {activeRunId ? (
-            <Card className="rounded-md border-faint" data-testid="skill-run-status-card">
-              <CardHeader>
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                  <div className="space-y-2">
-                    <CardTitle>运行状态</CardTitle>
-                    <CardDescription>
-                      运行已创建，可在这里查看进度和结果。
-                    </CardDescription>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={runStatusMeta.badge} data-testid="skill-run-status-badge">
-                      {runStatusMeta.label}
-                    </Badge>
-                    <Link href={skillRunDetailHref(activeRunId, window.location.pathname + window.location.search)} data-testid="open-review-detail-link">
-                      <Button variant="outline" size="sm">
-                        <FileText className="mr-2 h-4 w-4" />
-                        {runDetail?.runner_scope === "case" ? "打开运行详情" : "查看详情"}
-                      </Button>
-                    </Link>
-                    <Button variant="outline" size="sm" onClick={refreshRun}>
-                      <RefreshCw className="mr-2 h-4 w-4" />
-                      刷新
-                    </Button>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                <div className="grid gap-4 md:grid-cols-4">
-                  <div className="rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                    <div className="text-xs text-muted-foreground">创建时间</div>
-                    <div className="mt-1 text-sm font-medium">{formatDateTime(runDetail?.created_at)}</div>
-                  </div>
-                  <div className="rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                    <div className="text-xs text-muted-foreground">开始时间</div>
-                    <div className="mt-1 text-sm font-medium">{formatDateTime(runDetail?.started_at)}</div>
-                  </div>
-                  <div className="rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                    <div className="text-xs text-muted-foreground">结束时间</div>
-                    <div className="mt-1 text-sm font-medium">{formatDateTime(runDetail?.ended_at)}</div>
-                  </div>
-                  <div className="rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                    <div className="text-xs text-muted-foreground">耗时</div>
-                    <div className="mt-1 text-sm font-medium">{formatDuration(runDetail?.duration_ms)}</div>
-                  </div>
-                </div>
 
-                {runDetail?.error ? (
-                  <Alert variant="destructive">
-                    <AlertDescription>
-                      {runDetail.error_stage === "provider_quota_exhausted" ? "模型账号额度不足，已暂停，充值后可继续" : <>{runDetail.error_stage ? `${runDetail.error_stage}: ` : ""}{runDetail.error}</>}
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
-
-                <RunExecutionTimelinePanel
-                  events={runEvents}
-                  runStatus={runDetail?.status}
-                />
-
-                {runDetail ? (
-                  <div className="space-y-3">
-                    <Label>结果总览</Label>
-                    <div className="grid gap-4 md:grid-cols-4">
-                      <div className="rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                        <div className="text-xs text-muted-foreground">运行状态</div>
-                        <div className="mt-2">
-                          <Badge variant={runStatusMeta.badge}>{runStatusMeta.label}</Badge>
-                        </div>
-                      </div>
-                      <div className="rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                        <div className="text-xs text-muted-foreground">结果类型</div>
-                        <div className="mt-1 text-sm font-medium">{resultKindLabel}</div>
-                      </div>
-                      <div className="rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                        <div className="text-xs text-muted-foreground">输出产物</div>
-                        <div className="mt-1 text-sm font-medium">{generalArtifacts.length} 个</div>
-                      </div>
-                      <div className="rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                        <div className="text-xs text-muted-foreground">警告</div>
-                        <div className="mt-1 text-sm font-medium">{resultWarningCount} 条</div>
-                      </div>
-                    </div>
-                    <p className="text-xs leading-5 text-muted-foreground">
-                      {resultEvidenceNote}
-                    </p>
-                  </div>
-                ) : null}
-
-                {hasChartQc0603Result ? (
-                  <div className="space-y-3">
-                    <Label>0603 质控结果</Label>
-                    <ChartQc0603ResultPanel result={chartQc0603Result} compact />
-                  </div>
-                ) : null}
-
-                {runDetail?.runner_scope === "case" && !hasChartQc0603Result && (caseOverallSummary || caseFinalOutcome || caseOverallRisk) ? (
-                  <div className="space-y-3">
-                    <Label>病例结论总览</Label>
-                    <div className="grid gap-4 md:grid-cols-3">
-                      <div className="rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                        <div className="text-xs text-muted-foreground">最终结论</div>
-                        <div className="mt-2">
-                          <Badge variant={outcomeBadgeVariant(caseFinalOutcome)}>
-                            {outcomeLabel(caseFinalOutcome)}
-                          </Badge>
-                        </div>
-                      </div>
-                      <div className="rounded-md border border-faint bg-surface-subtle px-4 py-3">
-                        <div className="text-xs text-muted-foreground">总体风险</div>
-                        <div className="mt-2">
-                          <Badge variant={riskBadgeVariant(caseOverallRisk)}>
-                            {caseOverallRisk || "-"}
-                          </Badge>
-                        </div>
-                      </div>
-                      <div className="rounded-md border border-faint bg-surface-subtle px-4 py-3 md:col-span-1">
-                        <div className="text-xs text-muted-foreground">平台文档输出</div>
-                        <div className="mt-1 text-sm font-medium">{platformDocumentOutputs.length} 个</div>
-                      </div>
-                    </div>
-                    {caseOverallSummary ? (
-                      <div className="rounded-md border border-faint bg-surface px-4 py-4 text-sm leading-6 text-muted-foreground">
-                        {caseOverallSummary}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {runDetail?.runner_scope === "general" && hasGeneralOutput ? (
-                  <div className="space-y-2">
-                    <Label>输出结果</Label>
-                    {isDocumentSections ? <DocumentSectionResult value={documentSectionTable} /> : typeof generalOutput === "string" ? (
-                      <pre className="max-h-[360px] overflow-auto rounded-md border border-faint bg-surface-subtle p-4 text-sm leading-6">
-                        {patientRecordReportText(generalOutput)}
-                      </pre>
-                    ) : (
-                      <StructuredResultPreview value={generalOutput} />
-                    )}
-                    <AnswerSourcesWithPreview
-                      grounding={runDetail?.knowledge_grounding}
-                      owner={skillRunKnowledgeSourceOwner(runDetail?.run_id || activeRunId)}
-                    />
-                  </div>
-                ) : null}
-
-                {generalArtifacts.length > 0 ? (
-                  <div className="space-y-2">
-                    <Label>输出产物</Label>
-                    <div className="grid gap-3 md:grid-cols-2">
-                      {generalArtifacts.map((artifact, index) => (
-                        (() => {
-                          const artifactName = String(artifact.name || "").trim()
-                            || fileNameOnly(artifact.path)
-                            || `输出产物 ${index + 1}`;
-                          const artifactType = String(
-                            artifact.type
-                            || artifact.kind
-                            || artifact.mime_type
-                            || "输出文件",
-                          );
-                          return (
-                            <div
-                              key={`${artifactName}-${index}`}
-                              className="rounded-md border border-faint bg-surface-subtle px-4 py-3 text-sm"
-                            >
-                              <div className="font-medium">{artifactName}</div>
-                              <div className="mt-1 text-xs text-muted-foreground">
-                                {artifactType}
-                              </div>
-                            </div>
-                          );
-                        })()
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-
-                {generalWarnings.length > 0 ? (
-                  <div className="space-y-2">
-                    <Label>运行警告</Label>
-                    <div className="space-y-2">
-                      {generalWarnings.map((warning, index) => (
-                        <Alert key={`${warning}-${index}`}>
-                          <AlertDescription><RunWarningContent warning={warning} /></AlertDescription>
-                        </Alert>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-
-                {workflowTrace.length > 0 ? (
-                  <WorkflowTracePanel trace={workflowTrace} mode="detail" defaultOpen={false} />
-                ) : null}
-
-                {unitOutcomes && unitOutcomes.length > 0 ? (
-                  <div className="space-y-2">
-                    <Label>执行明细</Label>
-                    <CheckpointOutcomesPanel
-                      outcomes={unitOutcomes}
-                      summary={outcomeSummary}
-                      llmEvents={llmEvents as Array<Record<string, unknown>>}
-                    />
-                  </div>
-                ) : null}
-
-                <DebugInfoPanel title="运行信息" items={runDebugItems} />
-
-                {runDetail?.runner_scope === "case" && platformDocumentOutputs.length > 0 ? (
-                  <div className="space-y-3">
-                    <Label>平台文档输出</Label>
-                    <div className="space-y-3">
-                      {platformDocumentOutputs.map((doc, index) => {
-                        const output = asRecord(doc.output);
-                        const sections = asRecordArray(output.sections);
-                        const keyPoints = asStringArray(output.key_points);
-                        const safetyWarnings = asStringArray(output.safety_warnings);
-                        const sourceQuotes = asStringArray(output.source_quotes);
-                        const errorMessage = typeof doc.error === "string" ? doc.error : "";
-                        const unitType = typeof doc.unit_type === "string" ? doc.unit_type : "summary";
-                        return (
-                          <div
-                            key={`platform-doc-${index}`}
-                            className="rounded-md border border-faint bg-surface px-4 py-4"
-                          >
-                            <div className="flex flex-wrap items-center gap-2">
-                              <div className="text-sm font-medium">
-                                {String(doc.unit_name || output.title || `文档输出 ${index + 1}`)}
-                              </div>
-                              <Badge variant="outline">{unitType}</Badge>
-                              {errorMessage ? <Badge variant="warning">校验未通过</Badge> : <Badge variant="success">已生成</Badge>}
-                            </div>
-                            {typeof output.title === "string" && output.title ? (
-                              <p className="mt-2 text-sm text-muted-foreground">{output.title}</p>
-                            ) : null}
-                            {typeof output.summary === "string" && output.summary ? (
-                              <div className="mt-3 rounded-md border border-faint bg-surface-subtle px-3 py-3 text-sm leading-6 text-muted-foreground">
-                                {output.summary}
-                              </div>
-                            ) : null}
-                            {typeof output.body === "string" && output.body ? (
-                              <div className="mt-3 rounded-md border border-faint bg-surface-subtle px-3 py-3 text-sm leading-6 text-muted-foreground">
-                                {output.body}
-                              </div>
-                            ) : null}
-                            {sections.length > 0 ? (
-                              <div className="mt-3 space-y-3">
-                                {sections.map((section, sectionIndex) => (
-                                  <div
-                                    key={`platform-doc-${index}-section-${sectionIndex}`}
-                                    className="rounded-md border border-faint bg-surface-subtle px-3 py-3"
-                                  >
-                                    <div className="text-sm font-medium">
-                                      {String(section.heading || `章节 ${sectionIndex + 1}`)}
-                                    </div>
-                                    {typeof section.content === "string" && section.content ? (
-                                      <p className="mt-2 text-sm leading-6 text-muted-foreground">{section.content}</p>
-                                    ) : null}
-                                    {typeof section.evidence_quote === "string" && section.evidence_quote ? (
-                                      <div className="mt-2 rounded-lg border border-faint bg-surface-subtle px-3 py-2 text-badge leading-5 text-muted-foreground">
-                                        病历原文：{section.evidence_quote}
-                                      </div>
-                                    ) : null}
-                                  </div>
-                                ))}
-                              </div>
-                            ) : null}
-                            {keyPoints.length > 0 ? (
-                              <div className="mt-3 space-y-2">
-                                <div className="text-xs font-medium text-muted-foreground">关键要点</div>
-                                <div className="space-y-2">
-                                  {keyPoints.map((point, pointIndex) => (
-                                    <div
-                                      key={`platform-doc-${index}-point-${pointIndex}`}
-                                      className="rounded-md border border-faint bg-surface-subtle px-3 py-2 text-sm leading-6 text-muted-foreground"
-                                    >
-                                      {point}
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            ) : null}
-                            {safetyWarnings.length > 0 ? (
-                              <div className="mt-3 space-y-2">
-                                <div className="text-xs font-medium text-muted-foreground">安全提醒</div>
-                                <div className="space-y-2">
-                                  {safetyWarnings.map((warning, warningIndex) => (
-                                    <Alert key={`platform-doc-${index}-warning-${warningIndex}`}>
-                                      <AlertDescription>{warning}</AlertDescription>
-                                    </Alert>
-                                  ))}
-                                </div>
-                              </div>
-                            ) : null}
-                            {sourceQuotes.length > 0 ? (
-                              <div className="mt-3 space-y-2">
-                                <div className="text-xs font-medium text-muted-foreground">病历原文引用</div>
-                                <div className="space-y-2">
-                                  {sourceQuotes.map((quote, quoteIndex) => (
-                                    <div
-                                      key={`platform-doc-${index}-quote-${quoteIndex}`}
-                                      className="rounded-md border border-faint bg-surface-subtle px-3 py-2 text-badge leading-5 text-muted-foreground"
-                                    >
-                                      {quote}
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            ) : null}
-                            {errorMessage ? (
-                              <Alert className="mt-3" variant="destructive">
-                                <AlertDescription>{errorMessage}</AlertDescription>
-                              </Alert>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
-
-                {runDetail?.runner_scope === "case" && platformWarnings.length > 0 ? (
-                  <div className="space-y-2">
-                    <Label>平台执行校验</Label>
-                    <div className="space-y-2">
-                      {platformWarnings.map((warning, index) => {
-                        return (
-                          <Alert key={`platform-warning-${index}`}>
-                            <AlertDescription><RunWarningContent warning={warning} /></AlertDescription>
-                          </Alert>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
-
-                {runDetail?.runner_scope === "case" && otherCaseWarnings.length > 0 ? (
-                  <div className="space-y-2">
-                    <Label>运行警告</Label>
-                    <div className="space-y-2">
-                      {otherCaseWarnings.map((warning, index) => {
-                        return (
-                          <Alert key={`case-warning-${index}`}>
-                            <AlertDescription><RunWarningContent warning={warning} /></AlertDescription>
-                          </Alert>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
-
-                {runDetail?.runner_scope === "case" && tableBatchReport.schema_version === "v2" ? (
-                  <div className="space-y-2">
-                    <Label>表格批量报告</Label>
-                    <RunReportTableBatch report={tableBatchReport} runId={activeRunId} />
-                  </div>
-                ) : null}
-
-                <DebugInfoPanel
-                  title="原始数据"
-                  description="分析结果、推断视图和 trace 数据默认收起，需要排障时再展开。"
-                  rawItems={runRawItems}
-                />
-
-                {runDetail?.platform_context && (
-                  <PlatformContextSection context={runDetail.platform_context} />
-                )}
-
-                <Collapsible open={runRecordsOpen} onOpenChange={setRunRecordsOpen}>
-                  <div className="rounded-md border border-dashed border-faint bg-surface">
-                    <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left">
-                      <div className="space-y-1">
-                        <div className="text-sm font-medium">完整执行记录</div>
-                        <div className="text-xs text-muted-foreground">
-                          按时间显示可向用户解释的执行步骤，不包含命令、路径或原始技术载荷。
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span>{runEvents.length} 条</span>
-                        {runRecordsOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
-                      </div>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <div className="space-y-3 border-t border-faint px-4 py-4">
-                        {runEvents.length > 0 ? (
-                          runEvents.map((event) => {
-                            const eventStatusMeta = getSkillRunEventStatusMeta(event.status);
-                            return (
-                              <div
-                                key={event.event_id}
-                                className="rounded-md border border-faint bg-surface-subtle px-4 py-3"
-                              >
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <Badge variant={eventStatusMeta.badge}>{eventStatusMeta.label}</Badge>
-                                  <span className="text-sm font-medium">{event.title}</span>
-                                  <span className="text-xs text-muted-foreground">#{event.seq}</span>
-                                </div>
-                                {event.summary ? (
-                                  <p className="mt-2 text-sm leading-6 text-muted-foreground">{event.summary}</p>
-                                ) : null}
-                                {event.created_at ? (
-                                  <p className="mt-2 text-xs text-muted-foreground">{formatDateTime(event.created_at)}</p>
-                                ) : null}
-                              </div>
-                            );
-                          })
-                        ) : (
-                          <div className="rounded-md border border-dashed border-faint px-4 py-6 text-sm text-muted-foreground">
-                            暂无事件；如果任务仍在运行，可以点击“刷新”继续查看。
-                          </div>
-                        )}
-                      </div>
-                    </CollapsibleContent>
-                  </div>
-                </Collapsible>
-              </CardContent>
-            </Card>
-          ) : null}
         </div>
       </Main>
     </>

@@ -22,12 +22,9 @@ from app.api.v1.scheduled_tasks import router as scheduled_tasks_router
 from app.api.v1.market import router as market_router
 from app.api.v1.files import router as files_router
 from app.api.v1.kb import router as kb_router
-from app.api.v1.reviews import router as reviews_router
 from app.api.v1.rule_assets import router as rule_assets_router
-from app.api.v1.sandbox import router as sandbox_router
 from app.api.v1.skill_test import router as skill_test_router
 from app.api.v1.skill_runs import router as skill_runs_router
-from app.api.v1.skill_normalizer import router as skill_normalizer_router
 from app.api.v1.skill_assets import router as skill_assets_router
 from app.api.v1.llm_registry import router as llm_registry_router
 from app.api.v1.settings import router as settings_router
@@ -365,6 +362,12 @@ async def startup() -> None:
                 except ValueError as exc:
                     # Missing Qwen disables patient model tasks, not raw-file reading.
                     logger.error("Patient-record model tasks unavailable: %s", exc)
+                from app.services.check_runner.llm import ensure_routes as ensure_check_runner_routes
+                try:
+                    with conn.transaction():
+                        ensure_check_runner_routes(conn)
+                except ValueError as exc:
+                    logger.error("Check runner model tasks unavailable: %s", exc)
                 visual_enabled = (
                     settings.knowledge_document_visual_policy != "disabled"
                     and settings.knowledge_document_visual_mode != "off"
@@ -422,8 +425,6 @@ async def startup() -> None:
             sandbox_janitor_result.get("removed"),
             sandbox_janitor_result.get("failed"),
         )
-    from app.services.review_service import janitor_cleanup_stale_review_runs
-    janitor_cleanup_stale_review_runs()
     from app.external.worker import janitor_cleanup_stale_external_runs
     with get_conn() as conn:
         janitor_cleanup_stale_external_runs(conn)
@@ -484,10 +485,8 @@ async def shutdown() -> None:
             await reconciler_task
         app.state.agent_runtime_reconciler_task = None
     from app.services.general_task_service import _EXECUTOR
-    from app.services.skill_eval_service import _EVAL_EXECUTOR
     await _stop_mcp_lifespan_if_needed()
     _EXECUTOR.shutdown(wait=False)
-    _EVAL_EXECUTOR.shutdown(wait=False)
     close_pool()
 
 
@@ -507,7 +506,6 @@ app.include_router(branding_router, prefix=settings.api_prefix)
 app.include_router(users_router, prefix=settings.api_prefix)
 app.include_router(departments_router, prefix=settings.api_prefix)
 app.include_router(files_router, prefix=settings.api_prefix)
-app.include_router(reviews_router, prefix=settings.api_prefix)
 app.include_router(rule_assets_router, prefix=settings.api_prefix)
 app.include_router(skills_from_blueprint_router, prefix=settings.api_prefix)
 app.include_router(skills_router, prefix=settings.api_prefix)
@@ -525,10 +523,11 @@ app.include_router(llm_registry_router, prefix=settings.api_prefix)
 
 from app.api.v1.library import router as library_router
 app.include_router(library_router, prefix=settings.api_prefix)
+from app.api.v1.label_library import router as label_library_router
+app.include_router(label_library_router, prefix=settings.api_prefix)
 from app.api.v1.vocabulary import router as vocabulary_router
 app.include_router(vocabulary_router, prefix=settings.api_prefix)
 app.include_router(patient_records_router, prefix=settings.api_prefix)
-app.include_router(sandbox_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(offline_delivery_status_router, prefix=settings.api_prefix)
 app.include_router(external_api_readiness_router, prefix=settings.api_prefix)
@@ -538,14 +537,11 @@ app.include_router(internal_agent_runtime_router)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(general_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_runs_router, prefix=settings.api_prefix)
-app.include_router(skill_normalizer_router, prefix=settings.api_prefix)
 app.include_router(skill_assets_router, prefix=settings.api_prefix)
 if settings.feature_scheduler:
     app.include_router(scheduled_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_test_router, prefix=settings.api_prefix)
 
-from app.api.v1.writing import router as writing_router
-app.include_router(writing_router, prefix=settings.api_prefix)
 
 from app.api.v1.skill_run import router as skill_run_router
 app.include_router(skill_run_router, prefix=settings.api_prefix)
@@ -554,8 +550,6 @@ app.include_router(skill_run_router, prefix=settings.api_prefix)
 from app.api.v1.features import router as features_router
 app.include_router(features_router, prefix=settings.api_prefix)
 
-from app.api.v1.skill_platform import router as skill_platform_router
-app.include_router(skill_platform_router, prefix=settings.api_prefix)
 
 # Managed external connections belong to the platform administration surface,
 # not to Skill Studio: a published Skill or Workflow must still resolve its
@@ -582,14 +576,8 @@ if settings.feature_skill_studio:
         raise RuntimeError(
             "STUDIO_TOKEN_SECRET or MCP_HMAC_SECRET must be set when FEATURE_SKILL_STUDIO is enabled"
         )
-    from app.api.v1.skill_studio import router as skill_studio_router
     from app.api.v1.general_authoring import router as general_authoring_router
-    from app.api.v1.skill_eval import router as skill_eval_router
-    from app.api.v1.chart_studio import router as chart_studio_router
-    app.include_router(skill_studio_router, prefix=settings.api_prefix)
     app.include_router(general_authoring_router, prefix=settings.api_prefix)
-    app.include_router(skill_eval_router, prefix=settings.api_prefix)
-    app.include_router(chart_studio_router, prefix=settings.api_prefix)
 
 if settings.feature_mcp:
     from app.api.v1.nanobot_admin import router as nanobot_router

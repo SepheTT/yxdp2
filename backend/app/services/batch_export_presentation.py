@@ -4,6 +4,32 @@ import json
 import re
 from openpyxl.styles import Alignment, Font
 
+
+def append_check_completion(book, projection):
+    """The same derived contract as the page, with actionable per-item gaps."""
+    from app.services.check_result_completion import derive, explanation, batch_counts
+    sheet = book.create_sheet('检查完成情况')
+    counts = projection.get('completion_counts')
+    objects = projection.get('items') if not projection.get('schema_version') else None
+    values = []
+    if objects is not None:
+        for item in objects:
+            result = item.get('result') or {}
+            report = result.get('check_items_report') or result.get('check_runner_report')
+            values.append(item.get('result_completion') or derive(report,
+                status=item.get('execution_status') or item.get('status'), reason=item.get('safe_reason')))
+        counts = counts or batch_counts(values)
+    if counts:
+        append_row(sheet, [counts['label']])
+    append_row(sheet, ['对象', '检查完成情况', '原因与下一步'])
+    if objects is not None:
+        for item, c in zip(objects, values):
+            append_row(sheet, [item.get('record_label') or item.get('group_key') or str(item.get('item_index', 0) + 1), c['label'], explanation(c)])
+    else:
+        c = projection.get('result_completion') or derive(projection)
+        append_row(sheet, ['', c['label'], explanation(c)])
+    return sheet
+
 EXCEL_CELL_LIMIT = 32767
 TRUNCATED_NOTE = '……（内容过长已截断，完整内容见运行详情）'
 STATE_LABELS = {
@@ -158,7 +184,7 @@ def register_export(conn, run_id, data, *, user_id, role):
     from app.core.database import fetch_one, execute, loads_json, dumps_json
     from app.services.general_agent_runtime_service import _persist_artifacts
     from app.services.artifact_file_validation import build_persist_receipt
-    from app.services.run_artifact_service import ensure_run_read_access, resolve_accessible_artifact_path
+    from app.services.run_artifact_service import ensure_run_read_access
     ensure_run_read_access(conn, run_id=run_id, user_id=user_id, role=role)
     relative = 'exports/batch-' + hashlib.sha256(data).hexdigest()[:24] + '.xlsx'
     candidate = {'path': relative, 'name': '批量结果.xlsx', 'type': 'file',
@@ -179,4 +205,8 @@ def register_export(conn, run_id, data, *, user_id, role):
         execute(conn, 'UPDATE general_runs SET output_artifacts_json=%s WHERE run_id=%s',
                 (dumps_json([*prior, *artifacts]), run_id))
     conn.commit()
-    return resolve_accessible_artifact_path(conn, run_id=run_id, artifact_path=relative, user_id=user_id, role=role)
+    # These bytes were just rendered from the caller's live, item-redacted
+    # projection. A later download of the saved snapshot goes through the
+    # strict artifact gate (every source still readable), since it may predate
+    # a revocation.
+    return Path(artifacts[0]['stored_path'])

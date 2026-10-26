@@ -30,7 +30,7 @@ ADMIN_VALIDATE_FORBIDDEN_REQUEST_FIELDS = (
     EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST - ADMIN_VALIDATE_PUBLIC_OPTION_FIELDS
 )
 SETUP_RESOLVABLE_BLOCKERS = frozenset({"CASE_REVIEW_KB_ALLOWLIST_REQUIRED"})
-_CLINICAL_REVIEW_ADAPTERS = {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
+_CLINICAL_REVIEW_ADAPTERS = frozenset({"case_review_pdf"})
 
 
 class ExternalExposureAdminError(Exception):
@@ -717,6 +717,8 @@ def _validated_runtime_options_for_adapter(
     )
 
 
+
+
 def _validate_case_review_runtime_options(
     conn: Any,
     *,
@@ -764,21 +766,9 @@ def _validate_case_review_runtime_options(
 
     try:
         from app.services.library_access_service import resolve_readable_doc_ids
-        from app.services.review_service import assert_kb_bindings_ready, validate_and_prepare_graph_input
-
-        review_types, validated_skill_ids = validate_and_prepare_graph_input(
-            conn,
-            selected_skill_ids,
-            user_id=facade_user_id,
-            role="member",
-        )
-        assert_kb_bindings_ready(
-            conn,
-            validated_skill_ids,
-            review_types,
-            strict_mode=True,
-            allow_case_only=False,
-        )
+        user = validate_facade_user(conn, facade_user_id)
+        if not user.get("is_active"):
+            raise ValueError("FACADE_USER_INACTIVE")
         readable_doc_ids = {
             str(doc_id)
             for doc_id in resolve_readable_doc_ids(conn, user_id=facade_user_id, is_admin=False)
@@ -954,8 +944,6 @@ def _validate_file_descriptors(exposure: dict[str, Any], files: list[Any]) -> li
         errors.append({"code": "FILES_NOT_ALLOWED", "message": "This exposure does not accept files."})
     if adapter_kind == "case_review_pdf" and len(files) != 1:
         errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires exactly one PDF file."})
-    if adapter_kind == "clinical_table_batch" and len(files) != 1:
-        errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires exactly one Excel/CSV file."})
     if adapter_kind == "general_file_skill" and not 1 <= len(files) <= 5:
         errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires 1-5 files."})
     if max_files and len(files) > max_files:

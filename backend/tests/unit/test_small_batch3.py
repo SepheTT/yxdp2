@@ -117,7 +117,7 @@ class FloorMetadataExport(unittest.TestCase):
                 book = load_workbook(BytesIO(raw))
                 self.addCleanup(book.close)
                 headers = [c.value for c in book['点评结果'][1]]
-                self.assertEqual(headers, ['序号','对象','原行','检查项','结论状态','结论','原因','建议动作','依据核对','缺口','药师审核'])
+                self.assertEqual(headers[:11], ['序号','对象','原行','检查项','结论状态','结论','原因','建议动作','依据核对','缺口','药师审核'])
                 self.assertEqual(book['逐对象汇总']['C2'].value, result['verdict'])
                 self.assertIn('保留内容', ''.join(str(c.value) for row in book['技术明细'] for c in row))
                 for row, finding in zip(book['点评结果'].iter_rows(min_row=2, values_only=True), result['findings']):

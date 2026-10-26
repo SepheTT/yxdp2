@@ -23,8 +23,10 @@ def filter_default_doc_ids(conn, doc_ids, *, historical_doc_ids=()):
     ids = list(dict.fromkeys(doc_ids))
     if not ids:
         return [], {}
-    rows = fetch_all(conn, 'SELECT doc_id,to_jsonb(d) AS source_state FROM kb_documents d WHERE doc_id=ANY(%s)', (ids,))
-    by_id = {r['doc_id']: r.get('source_state', r) for r in rows}
+    # eligibility_reason reads only these two nullable fields. Preserve their
+    # native NULL/boolean values without serializing unrelated document data.
+    rows = fetch_all(conn, 'SELECT doc_id,source_version_state,default_retrieval_excluded FROM kb_documents WHERE doc_id=ANY(%s)', (ids,))
+    by_id = {r['doc_id']: r for r in rows}
     keep, excluded = [], {}
     for doc in ids:
         reason = eligibility_reason(by_id[doc]) if doc in by_id else 'source_missing'

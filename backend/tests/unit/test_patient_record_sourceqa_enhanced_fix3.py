@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 from app.services.patient_record_sourceqa_enhanced import Enhanced
 from app.services.source_qa_contract import VERSION
 from app.services.source_qa_service import model_sources
-from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY, compact_payload
+from app.services.source_qa_model_view import VERSION_V1 as MODEL_VIEW_POLICY, compact_payload  # records stay on v1
 
 
 def source(index, *, large=False):

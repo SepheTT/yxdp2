@@ -427,10 +427,12 @@ class AuthoringFormPGTests(unittest.TestCase):
         from sqlalchemy import inspect
         columns = {c['name']: c for c in inspect(engine).get_columns('authoring_form_drafts')}
         self.assertEqual(set(columns), {'form_draft_id', 'owner_user_id', 'create_request_id', 'schema_version',
-                                       'revision', 'form_json', 'generation_json', 'state', 'created_at', 'updated_at'})
+                                       'revision', 'form_json', 'generation_json', 'assist_json', 'state', 'created_at', 'updated_at'})
         self.assertEqual(str(columns['form_draft_id']['type']), 'UUID')
         self.assertEqual(str(columns['form_json']['type']), 'JSONB')
         self.assertEqual(str(columns['generation_json']['type']), 'JSONB')
+        # The assistant's notes beside the form: optional, never part of it.
+        self.assertEqual((str(columns['assist_json']['type']), columns['assist_json']['nullable']), ('JSONB', True))
         self.assertEqual(columns['revision']['default'], '0')
         self.assertIn('editing', columns['state']['default'])
         self.assertIn('authoring_form_v1', columns['schema_version']['default'])

@@ -7,6 +7,8 @@ import {
   buildDefaultAgentRichPanelDataFromProjection,
   buildRunSkillAutoOpenPanelData,
   buildRunSkillPanelData,
+  checkRunnerReportFromRunSkillResult,
+  checkRunnerReportSummary,
   getRunSkillOutputDisplayType,
   parseRunSkillResult,
   type HiddenPinnedRunDownload,
@@ -16,6 +18,7 @@ import {
   sessionFilesFromRunSkillResult,
 } from "./run-skill-artifacts";
 import type { ArtifactMeta } from "./api";
+import type { CheckRunnerReportValue } from "@/components/skill-run/CheckRunnerReport";
 import { parsePiChatActivity } from "./pi-chat-activity";
 import {
   liveArtifactPanelData,
@@ -219,6 +222,10 @@ export type AssistantTurnView = {
   displayTitle?: string;
   summary?: string;
   bodies: TurnBody[];
+  /** Saved check reports from run_skill results; shown in place of their raw output. */
+  checkRunnerReports?: Array<{ key: string; report: CheckRunnerReportValue }>;
+  /** Skill runs of this turn; each is shown in its author shape when the skill has one. */
+  skillRunIds?: string[];
   primaryPanel?: ArtifactPanelData;
   actions: TurnAction[];
   activitySummary?: string;
@@ -1225,6 +1232,8 @@ function panelSummary(panel: ArtifactPanelData | null | undefined): string {
 function bodyFromTool(tool: ToolAnalysis): TurnBody | null {
   if (tool.toolName !== "run_skill" && !tool.isDefaultAgentChatInline) return null;
   if (!tool.formattedOutput || !tool.formattedOutputType) return null;
+  // The report renders from the saved object; its output is the same report as JSON.
+  if (checkRunnerReportFromRunSkillResult(tool.parsed)) return null;
   if (tool.panels.length > 0) return null;
   return {
     key: `${tool.toolCallId}:formatted-output`,
@@ -1443,6 +1452,19 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     && !isRecognizedTurnTool(block)
   ));
   const hasConsumedTool = consumedTools.length > 0;
+  // Pinned runs hide their run_skill part behind the persisted text, so read
+  // every run_skill result rather than only the consumed ones.
+  const checkRunnerReports = allToolBlocks
+    .filter((block) => cleanString(block.invocation.toolName) === "run_skill")
+    .flatMap((block) => {
+      const report = checkRunnerReportFromRunSkillResult(parseRunSkillResult(block.invocation.result));
+      return report ? [{ key: `${toolCallIdOf(block)}:check-runner-report`, report }] : [];
+    });
+
+  const skillRunIds = Array.from(new Set(allToolBlocks
+    .filter((block) => cleanString(block.invocation.toolName) === "run_skill")
+    .map((block) => parseRunSkillResult(block.invocation.result)?.run_id)
+    .filter((id): id is string => typeof id === "string" && id.length > 0)));
 
   const actions: TurnAction[] = [];
   const panels: ArtifactPanelData[] = [];
@@ -1576,7 +1598,11 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
   const hasCompactTerminalEnvelope = consumedTools.some((tool) => (
     tool.isDefaultAgentCompactEnvelope || tool.isDefaultAgentCompactTerminal
   ));
-  const summaryFromText = hasDefaultAgentChatInlineBody || compactBody || hasCompactTerminalEnvelope
+  // A check report states its own verdict; the adjacent text is only its
+  // persisted copy (raw JSON in older turns), never the visible summary.
+  const summaryFromText = checkRunnerReports.length > 0
+    ? checkRunnerReports.map(({ report }) => checkRunnerReportSummary(report)).join("；")
+    : hasDefaultAgentChatInlineBody || compactBody || hasCompactTerminalEnvelope
     ? ""
     : textSummaryFromBlocks(assistantText, { allowStructured: !resultUnits.length && bodies.length === 0 });
   const outputSummary = summarizeText(consumedTools.map((tool) => tool.formattedOutput).filter(Boolean).join("\n\n"));
@@ -1595,6 +1621,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     || hasArtifactResult
     || summary
     || bodies.length > 0
+    || checkRunnerReports.length > 0
     || consumedTools.some((tool) => tool.hasUsableResult)
   );
   const { status, flags } = deriveStatus({
@@ -1612,6 +1639,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     && actions.length === 0
     && activityDetails.length === 0
     && hiddenDownloads.length === 0
+    && checkRunnerReports.length === 0
     && assistantArtifacts.length === 0;
 
   const consumedBlockIds = new Set<string>();
@@ -1706,6 +1734,8 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     displayTitle,
     summary: status === "failed" ? reviewFailureSummary || summary : summary,
     bodies,
+    ...(checkRunnerReports.length > 0 ? { checkRunnerReports } : {}),
+    ...(skillRunIds.length > 0 ? { skillRunIds } : {}),
     primaryPanel: primaryPanel || undefined,
     actions,
     activitySummary: activityDetails[activityDetails.length - 1]?.summary || activityDetails[activityDetails.length - 1]?.title,

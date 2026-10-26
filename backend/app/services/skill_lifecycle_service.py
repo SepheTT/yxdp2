@@ -7,6 +7,7 @@ import logging
 from typing import Any, Optional
 
 from app.core.database import execute, fetch_all, fetch_one
+from app.services.seed_skill_policy import seed_policy
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,12 @@ def get_lifecycle_impact(conn: Any, skill_id: str) -> dict:
     can_restore = status == "archived"
     # can_delete: draft or archived, and no dependencies
     can_delete, block_reasons = _can_delete(status, impact)
+    policy = seed_policy(skill.get("skill_code"))
+    if policy is not None:
+        can_delete = False
+        block_reasons.insert(0, "系统内置能力只能归档，不能删除")
+        if policy.required:
+            can_archive = False
 
     return {
         "skill_id": skill_id,
@@ -115,6 +122,7 @@ def get_lifecycle_impact(conn: Any, skill_id: str) -> dict:
         "replacement_reason": skill.get("replacement_reason"),
         **impact,
         "can_archive": can_archive,
+        "archive_block_reasons": ["平台运行必需的系统内置能力不能归档"] if policy and policy.required else [],
         "can_restore": can_restore,
         "can_delete": can_delete,
         "delete_block_reasons": block_reasons,
@@ -152,14 +160,19 @@ def archive_skill(
     reason: str = "",
     replaced_by_skill_id: str | None = None,
     replacement_reason: str | None = None,
+    commit: bool = True,
+    allow_draft: bool = False,
 ) -> dict:
     """Archive a published skill. Returns skill + impact summary."""
     from app.services.chat_service import utc_now_iso
 
-    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s FOR UPDATE", (skill_id,))
     if not skill:
         raise ValueError("skill not found")
-    if skill.get("status") != "published":
+    policy = seed_policy(skill.get("skill_code"))
+    if policy and policy.required:
+        raise ValueError("平台运行必需的系统内置能力不能归档")
+    if skill.get("status") not in ({"published", "draft"} if allow_draft else {"published"}):
         raise ValueError("only published skills can be archived")
 
     replacement_id = str(replaced_by_skill_id or "").strip() or None
@@ -220,7 +233,8 @@ def archive_skill(
         (now, skill_id),
     )
 
-    conn.commit()
+    if commit:
+        conn.commit()
 
     impact = compute_lifecycle_impact(conn, skill_id)
     updated_skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
@@ -235,10 +249,45 @@ def archive_skill(
     }
 
 
+_LIFECYCLE_FIELDS = (
+    "status", "archived_at", "archived_by", "archived_reason",
+    "replaced_by_skill_id", "replaced_at", "replacement_reason", "updated_at",
+)
+
+
+def capture_lifecycle_state(conn: Any, skill_id: str) -> dict:
+    """Snapshot only lifecycle data, locking it until the caller commits."""
+    skill = fetch_one(conn, "SELECT " + ",".join(_LIFECYCLE_FIELDS) +
+                      " FROM skills WHERE skill_id=%s FOR UPDATE", (skill_id,))
+    if not skill:
+        raise ValueError("skill not found")
+    return {
+        "skill": dict(skill),
+        "listings": fetch_all(conn, "SELECT listing_id,status,updated_at FROM skill_market_listings "
+                              "WHERE skill_id=%s AND status='published' FOR UPDATE", (skill_id,)),
+        "tasks": fetch_all(conn, "SELECT task_id,is_active,next_run_at,updated_at FROM scheduled_tasks "
+                           "WHERE skill_id=%s AND is_active IS TRUE FOR UPDATE", (skill_id,)),
+    }
+
+
+def _restore_lifecycle_state(conn: Any, skill_id: str, state: dict) -> None:
+    skill = state["skill"]
+    if skill.get("status") not in {"published", "draft"}:
+        raise ValueError("invalid lifecycle restore state")
+    execute(conn, "UPDATE skills SET " + ",".join(f"{key}=%s" for key in _LIFECYCLE_FIELDS) +
+            " WHERE skill_id=%s", tuple(skill.get(key) for key in _LIFECYCLE_FIELDS) + (skill_id,))
+    for row in state.get("listings", []):
+        execute(conn, "UPDATE skill_market_listings SET status=%s,updated_at=%s "
+                "WHERE listing_id=%s AND skill_id=%s", (row["status"], row["updated_at"], row["listing_id"], skill_id))
+    for row in state.get("tasks", []):
+        execute(conn, "UPDATE scheduled_tasks SET is_active=%s,next_run_at=%s,updated_at=%s "
+                "WHERE task_id=%s AND skill_id=%s", (row["is_active"], row["next_run_at"], row["updated_at"], row["task_id"], skill_id))
+
+
 # ─── Restore ─────────────────────────────────────────────────────
 
 
-def restore_skill(conn: Any, skill_id: str) -> dict:
+def restore_skill(conn: Any, skill_id: str, *, commit: bool = True, previous_state: dict | None = None) -> dict:
     """Restore an archived skill to published."""
     from app.services.chat_service import utc_now_iso
 
@@ -247,6 +296,13 @@ def restore_skill(conn: Any, skill_id: str) -> dict:
         raise ValueError("skill not found")
     if skill.get("status") != "archived":
         raise ValueError("only archived skills can be restored")
+    if previous_state is not None:
+        # A content activation journal captures exactly the rows archive_skill changes.
+        # The deployment owner validates its provenance before calling this branch.
+        _restore_lifecycle_state(conn, skill_id, previous_state)
+        if commit:
+            conn.commit()
+        return dict(fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,)) or {})
     published_version = fetch_one(
         conn,
         "SELECT skill_version_id, input_schema_json FROM skill_versions WHERE skill_id = %s AND is_published = 1 LIMIT 1",
@@ -274,7 +330,8 @@ def restore_skill(conn: Any, skill_id: str) -> dict:
            WHERE skill_id = %s""",
         (now, skill_id),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
     return dict(fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,)) or {})
 
@@ -289,6 +346,13 @@ def guarded_delete_skill(conn: Any, skill_id: str, *, force: bool = False) -> di
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s FOR UPDATE", (skill_id,))
     if not skill:
         raise ValueError("skill not found")
+
+    if seed_policy(skill.get("skill_code")) is not None:
+        return {
+            "deleted": False,
+            "error": "SKILL_DELETE_BUILTIN_FORBIDDEN",
+            "message": "系统内置能力只能归档，不能删除",
+        }
 
     # Lock the skill and its versions before checking audit references: even
     # an audit with no version cannot race the check and subsequent deletion.
@@ -339,13 +403,9 @@ def guarded_delete_skill(conn: Any, skill_id: str, *, force: bool = False) -> di
         )
         # chat_sessions.pinned_skill_id → NULL (preserve session, just unpin)
         execute(conn, "UPDATE chat_sessions SET pinned_skill_id = NULL WHERE pinned_skill_id = %s", (skill_id,))
-        # Drop dependent rows
-        execute(conn, "DELETE FROM scheduled_tasks WHERE skill_id = %s", (skill_id,))
-        execute(conn, "DELETE FROM qc_run WHERE skill_id = %s", (skill_id,))
-        execute(conn, "DELETE FROM data_table_query_log WHERE skill_id = %s", (skill_id,))
-        execute(conn, "DELETE FROM skill_publish_approval_tokens WHERE skill_id = %s", (skill_id,))
         # NULL out (don't delete) skill_packages.materialized_skill_id
         execute(conn, "UPDATE skill_packages SET materialized_skill_id = NULL WHERE materialized_skill_id = %s", (skill_id,))
+        # Remaining dependent rows are removed by the catalog-driven deletion below in foreign-key order.
 
     from app.services.skill_service import delete_skill
     delete_skill(conn, skill_id)

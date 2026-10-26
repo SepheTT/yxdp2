@@ -14,7 +14,7 @@ from evaluate_weak_llm_readiness import evaluate_weak_llm_readiness
 
 
 ROOT = Path(__file__).resolve().parents[3]
-PPI_V2 = ROOT / "storage" / "skill-templates" / "ppi-single-agentic-v2"
+PPI_V1 = ROOT / "storage" / "skill-templates" / "ppi-single-agentic"
 TOKEN_DEMO = ROOT / "storage" / "skill-templates" / "search-kb-evidence-token-demo-v1"
 
 
@@ -29,13 +29,34 @@ class TestSkillAuthoringWeakLlmReadiness(unittest.TestCase):
         self.assertTrue(facts["has_output_result_path"])
         self.assertFalse(facts["has_script_guidance"])
 
-    def test_ppi_v2_is_static_ready_but_warns_about_high_step_budget(self):
-        result = evaluate_weak_llm_readiness(PPI_V2)
+    def test_script_heavy_ppi_is_static_ready_but_warns_about_high_step_budget(self):
+        # PPI v1 is script-heavy with max_steps > 60 but ships no required_checks.json;
+        # a copy with that file added covers the required-checks branch the retired v2
+        # package used to exercise.
+        result = evaluate_weak_llm_readiness(PPI_V1)
+
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(result["facts"]["weak_llm_readiness"]["has_required_checks"])
+        warning_codes = {item["code"] for item in result["warnings"]}
+        self.assertIn("weak_high_step_budget", warning_codes)
+        self.assertIn("weak_script_flow_without_required_checks", warning_codes)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "with_required_checks"
+            shutil.copytree(PPI_V1, package)
+            (package / "references" / "required_checks.json").write_text(
+                json.dumps({"required_checks": {"schema_version": "required_checks_v1",
+                                                "mode": "observe", "checks": []}}),
+                encoding="utf-8",
+            )
+
+            result = evaluate_weak_llm_readiness(package)
 
         self.assertTrue(result["ok"], result)
         self.assertTrue(result["facts"]["weak_llm_readiness"]["has_required_checks"])
         warning_codes = {item["code"] for item in result["warnings"]}
         self.assertIn("weak_high_step_budget", warning_codes)
+        self.assertNotIn("weak_script_flow_without_required_checks", warning_codes)
 
     def test_upload_skill_without_input_path_guidance_is_not_ready(self):
         with tempfile.TemporaryDirectory() as tmp:

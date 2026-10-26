@@ -1,5 +1,6 @@
 """Creation-assistant regressions; only synthetic assets and isolated PostgreSQL."""
 from tests.support import test_env  # noqa: F401
+import os
 import unittest
 from unittest.mock import patch
 
@@ -33,10 +34,12 @@ class AuthoringSelectionTests(unittest.TestCase):
         self.assertEqual(brief['platform_gaps'], [])
         self.assertEqual(brief['route']['object_type'], 'skill')
         brief['confirmation'] = {'content_hash':brief['content_hash'],'brief_revision':1}
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, '逐项检查清单'):
             build_table_reviewer_candidate({'brief':brief, 'resources':[]})
         brief['table_checks'] = [dict(check_id='review',label='审核',instruction='逐行审核，不估算；无依据需人工。')]
         candidate = build_table_reviewer_candidate({'brief':brief, 'resources':[]})
+        contract = candidate['skill_spec']['output_schema']['result_contract']
+        self.assertEqual((contract['kind'], contract['schema_version']), ('table_review_report', 'check_items/v1'))
         self.assertEqual(choice_errors(brief, candidate), [])
         self.assertEqual(candidate['skill_spec']['execution_protocol'], 'tool_runtime_v1')
         self.assertIn(brief['raw_text'], candidate['skill_spec']['system_prompt'])
@@ -166,7 +169,7 @@ class AuthoringGapsPG(unittest.TestCase):
             wrapper=conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(entry['skill_version_id'],)).fetchone()
             graph=json.loads(wrapper['compiled_dsl_json'])
             self.assertTrue(user_table_review.qualified_definition(graph))
-            self.assertFalse(wrapper['is_published'])
+            self.assertTrue(wrapper['is_published'])
             self.assertLess(len(graph['nodes'][2]['config']['body']['nodes'][0]['config']['template']), 1000)
             self.assertEqual(wrapper['validation_result'],'pass')
             child=graph['frozen_dependencies']['skills']['judge']
@@ -177,7 +180,7 @@ class AuthoringGapsPG(unittest.TestCase):
             self.model.chat_tools_exact.assert_not_called()
 
 
-    def test_revised_table_reviewer_publish_creates_own_exact_batch(self):
+    def test_revised_table_reviewer_publish_versions_original_exact_batch(self):
         from app.services import skill_service, user_table_review
         from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
         for published_base in (False, True):
@@ -199,7 +202,7 @@ class AuthoringGapsPG(unittest.TestCase):
                 vid = applied['apply_result']['skill_version_id']
                 row = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(vid,)).fetchone()
                 meta = json.loads(row['authoring_meta_json'])
-                self.assertEqual(meta['table_batch_intent'], {'draft_id':revised['session_id']+'_table'})
+                self.assertEqual(meta['table_batch_intent'], {'draft_id':revised['session_id']+'_table', 'base_version_id':base_vid})
                 self.assertNotIn('table_batch_entry',meta)
                 self.assertFalse(row['is_published'])
                 with self.assertRaisesRegex(ValueError,'not_published'):
@@ -208,10 +211,16 @@ class AuthoringGapsPG(unittest.TestCase):
                     (base_vid,)).fetchone(),before)
                 skill_service.publish_version(conn,sid,vid,None,user_id=self.user,is_admin=True)
                 entry = json.loads(conn.execute('SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(vid,)).fetchone()['authoring_meta_json'])['table_batch_entry']
+                self.assertEqual(entry['single_version_id'], vid)
+                if published_base:
+                    original_entry = json.loads(before['authoring_meta_json'])['table_batch_entry']
+                    self.assertEqual(entry['skill_id'], original_entry['skill_id'])
+                    self.assertNotEqual(entry['skill_version_id'], original_entry['skill_version_id'])
                 wrapper = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(entry['skill_version_id'],)).fetchone()
                 graph = json.loads(wrapper['compiled_dsl_json'])
                 self.assertTrue(user_table_review.qualified_definition(graph))
-                self.assertFalse(wrapper['is_published'])
+                # First shell or a follow of the published one: either way it is the platform's shell and follows.
+                self.assertTrue(wrapper['is_published'])
                 child = graph['frozen_dependencies']['skills']['judge']
                 self.assertEqual((child['skill_id'],child['skill_version_id']),(sid,vid))
                 self.assertEqual(materialize_table_batch_after_publish(conn,skill_id=sid,version_id=vid),entry)
@@ -252,6 +261,7 @@ class AuthoringGapsPG(unittest.TestCase):
                 (applied['apply_result']['skill_version_id'],)).fetchone()
             self.assertNotIn('table_batch_intent',json.loads(row['authoring_meta_json']))
             self.assertNotIn('table_review_contract',json.loads(row['skill_config_json']))
+            self.assertNotIn('check_runner',json.loads(row['skill_config_json']))
 
 
 class AuthoringResourceBoundaryTests(unittest.TestCase):

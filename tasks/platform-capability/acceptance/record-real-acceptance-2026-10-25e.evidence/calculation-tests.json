@@ -1,0 +1,22 @@
+{
+  "source": "backend/tests/unit/test_record_facts_first_stage4.py",
+  "source_sha256": "9c0099315997ad0717ccc48acf656b0caf53f538dedffeeb3753adac682eaaae",
+  "additional_source": "backend/tests/unit/test_record_calc_yearless_dates.py",
+  "additional_source_sha256": "5a0682c4b33e37075d6582030edde614b7d0e481872b14c38958d9a17decc434",
+  "method": "现有合成单测，跳过会启动 Redis/PG 的统一 bootstrap；拒绝全部网络；合成临时文件仅在本工作区；未修改后端或测试源文件",
+  "tests": [
+    "CalculationBindings（全部方法）",
+    "LiteralDates（全部方法）",
+    "LiteralDateTool（全部方法）",
+    "DateTrace（全部方法）",
+    "WrittenDatetimes（全部方法）"
+  ],
+  "tests_run": 31,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "passed": true,
+  "real_model_calls": 0,
+  "real_database_calls": 0,
+  "failed_tests": []
+}

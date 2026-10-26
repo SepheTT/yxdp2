@@ -7,11 +7,11 @@ from app.services import patient_record_slim_tools as slim, patient_record_qa_ev
 from app.services import patient_record_medication_tool as medication
 from app.services.patient_record_qa_contract import ToolInput
 from app.services.tool_runtime import patient_record_tool_catalog as catalog
-from tests.unit.test_patient_record_tool_catalog import CatalogTests
+from tests.unit.test_patient_record_tool_catalog import CatalogFixture
 from tests.unit.test_patient_record_medication_tool import fixture
 
 
-class OutputBudgetTests(CatalogTests):
+class OutputBudgetTests(CatalogFixture):
     def call(self, name, args):
         result = catalog.execute_general_tool(None, 'run', name, args)
         self.assertLessEqual(budget.size({'ok': True, **result}), budget.BUDGETS[name])

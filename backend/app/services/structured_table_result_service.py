@@ -5,13 +5,14 @@ from copy import deepcopy
 
 from app.services.evidence_floor_service import delivered_sources, REASONS
 from app.services.table_finding_evidence import delivered_quote_basis
+from app.services.table_submission_codec import expand_submission, original_ref
 
 
 TABLE_BASIS_PROMPT = (
     "## 表格结果合同（宿主要求）\n"
     "执行顺序：读一节→立即用append_table_rows提交这一节整理出的行→再读下一节。"
     "每批建议1至10行（长原文减少行数），一节超过一批时先分批提交完再续读。已提交的行会被平台保存；"
-    "不要等读完整本再输出整张表。提交后的原文历史会压缩为定位回执，不能据回执猜测原文；需复用原文时重新读取。columns固定，start_row为宿主已保存行数（从0开始）；"
+    "不要等读完整本再输出整张表。提交后的原文历史会压缩为定位回执，不能据回执猜测原文；需复用原文时重新读取。固定columns可省略（无合同首次须提供），start_row为宿主已保存行数（从0开始）；"
     "连续读取两次后宿主暂停续读，必须先提交新行；若本节确无条目，保持columns和start_row=已保存行数，"
     "提交rows=[]及no_entries_reason（一句话说明本节为何无条目，1至1000字），确认后可续读，不得编造行。"
     '最后只输出{"complete":true}，不得重发已保存的行。宿主累积并导出Excel。\n'
@@ -146,6 +147,11 @@ def mark_completion(table, floor, *, reason=None, reading_progress=()):
     return table, floor
 
 
+# Share of one request's input ceiling at which reads pause and history is compacted.
+INPUT_PRESSURE = .65
+CUMULATIVE_NOTICE_TIERS = (.65, .80)
+
+
 class TableRowAccumulator:
     """Run-local result storage, with row evidence checked when submitted."""
     def __init__(self, *, registry=None, run_id='', item_contract=None):
@@ -160,7 +166,13 @@ class TableRowAccumulator:
         self.item_snapshot = None
         self.item_rows, self.item_findings, self.item_digests = {}, {}, {}
         self.item_rejections = []
+        self.reference_tools_called = set()
+        self.reference_tools_hit = set()
+        self.reference_tools_unverified = {}
         self.item_correction_pending = set()
+        # Bound by the runtime for item ledgers: one fresh-context consistency review.
+        self.reviewer, self.review_rules, self.reviewed = None, '', False
+        self.warnings = []
         self.item_corrected = set()
         self.item_correction_counts = {}
         self.item_revalidate = None
@@ -209,14 +221,30 @@ class TableRowAccumulator:
         self.sent_hashes.update(self._digest(m.get('content')) for m in messages
                                 if m.get('role') == 'tool')
 
-    def returned(self, name, payload):
+    def returned(self, name, payload, args=None):
+        from app.services.tool_runtime.reference_data_tools import (
+            REFERENCE_DATA_TOOLS, DRUG_INTERACTION_TOOL, REFERENCE_PACKAGE_UNAVAILABLE)
+        if self.item_contract is not None and name in REFERENCE_DATA_TOOLS:
+            self.reference_tools_called.add(name)
+            unverified = self.reference_tools_unverified.setdefault(name, [])
+            # A reference library only adds evidence. Only an unusable library blocks a
+            # no-concern item; a drug the library does not cover is left to the skill rules.
+            if name == DRUG_INTERACTION_TOOL:
+                unverified.extend({k: deepcopy(pair.get(k)) for k in ('a', 'b', 'status', 'note')}
+                    for pair in payload.get('results', []) if pair.get('status') == 'db_unavailable')
+                if any(pair.get('status') == 'hit' for pair in payload.get('results', [])):
+                    self.reference_tools_hit.add(name)
+            codes = [c for c in payload.get('reason_codes') or [] if c in REFERENCE_PACKAGE_UNAVAILABLE]
+            if codes:
+                unverified.append(dict(reason_codes=codes,
+                    **(dict(name=(args or {}).get('name')) if name != DRUG_INTERACTION_TOOL else {})))
         if self.item_contract is not None and self.item_contract['object_collection'] == 'table_objects':
             self.item_input.delivery.returned(name, payload)
         if not payload.get('ok'):
             return
         if self.item_contract is not None and self.is_read(name) and not payload.get('results'):
             self.reads_since_submit += 1
-        if name in ('read_skill_kb_section', 'search_skill_kb') and payload.get('results'):
+        if self.is_read(name) and not name.startswith('patient_record_') and payload.get('results'):
             self.reads_since_submit += 1
             self.active_read_refs = {r.get('source_ref') for r in payload['results'] if isinstance(r, dict)}
             if name == 'read_skill_kb_section':
@@ -241,8 +269,12 @@ class TableRowAccumulator:
 
     def before_read(self, name, args):
         if self.item_contract is not None and self.item_contract['object_collection'] == 'table_objects':
-            # Finite checks need evidence before an immutable decision; the
-            # document extraction cadence would force premature submissions.
+            # Finite checks need evidence before an immutable decision, so the
+            # document cadence does not apply. Near the input budget, unsaved
+            # checks would all be lost: reads pause until the model saves.
+            if getattr(self, 'budget_pressure', False) and self.items_remaining() > 0:
+                return dict(ok=False, error='table_submit_required', saved_rows=len(self.item_rows),
+                    notice='输入额度已用到65%，读取暂停。先用append_table_rows保存依据已齐的项；依据不齐的项提交需人工并写明缺口。')
             return None
         if self.section_item is not None:
             # A frozen section object is already bounded; the read gate only
@@ -256,8 +288,62 @@ class TableRowAccumulator:
                 notice='续读已暂停，原continuation仍有效。先用append_table_rows保存新行；'
                     '若已读范围没有相关条目，提交rows=[]与no_entries_reason说明原因，禁止编造行。')
 
+    def _review_saved_items(self):
+        """Once, when every pair is saved: contradicting conclusions go back for one correction."""
+        if self.reviewer is None or self.reviewed or self.item_snapshot is None or self.items_remaining() > 0:
+            return
+        self.reviewed = True
+        from app.services.check_items_contract import LABELS
+        from app.services.consistency_review_service import checked, reason
+        labels = {c['check_id']: c['label'] for c in self.item_contract.get('checks') or []}
+        names = {f'item{i}': key for i, key in enumerate(self.item_rows)}
+        conclusions = [dict(key=name, label=labels.get(key[1], key[1]),
+            conclusion=LABELS[self.item_rows[key].get('proposed_conclusion_code', self.item_rows[key]['conclusion_code'])],
+            reason=self.item_rows[key].get('reason'),
+            quotes=[b.get('quote') for b in self.item_rows[key].get('basis') or [] if b.get('quote')][:6])
+            for name, key in names.items()]
+        findings, step = checked(self.reviewer, rules=self.review_rules, conclusions=conclusions,
+                                 allowed=tuple(LABELS.values()), warnings=self.warnings)
+        for name, finding in findings.items():
+            key = names[name]
+            item, record = self.item_rows[key], self.item_findings[key]
+            item['consistency_review'] = finding
+            if 'rule_inconsistent' not in item['gap_reasons']:
+                item['gap_reasons'].append('rule_inconsistent')
+            item['review_reasons'] = [*item.get('review_reasons', []), reason(finding)]
+            item.setdefault('proposed_conclusion_code', item['conclusion_code'])
+            item.setdefault('proposed_conclusion', item['conclusion'])
+            item.update(conclusion_code='manual_required', evidence_floor_verdict='需人工')
+            record.update(gap_reasons=list(item['gap_reasons']), review_reasons=list(item['review_reasons']), verdict='需人工')
+            if key not in self.item_corrected:
+                self.item_correction_pending.add(key)
+                self._count_item_correction(key, ['rule_inconsistent'])
+        self.steps.append(step)
+
+    def items_remaining(self):
+        if self.item_snapshot is None:
+            return 0
+        return len(self.item_snapshot['object_ids']) * len(self.item_snapshot['check_ids']) - len(self.item_rows)
+
+    def remaining_requirements(self):
+        """What each unsaved check still needs, read from the contract: the stop signal per item."""
+        if self.item_snapshot is None or self.item_contract is None:
+            return ''
+        saved = set(self.item_rows)
+        role = {'object_original': '对象原文', 'reference_original': '资料原文', 'local_rule_original': '本院规则原文'}
+        names = lambda roles: '+'.join(role.get(r, r) for r in roles)
+        parts = []
+        for check in self.item_contract.get('checks') or []:
+            if all((o, check['check_id']) in saved for o in self.item_snapshot['object_ids']):
+                continue
+            no_concern = check.get('no_concern_basis_roles') or check['assessed_basis_roles']
+            parts.append(f"{check['check_id']} {check['label']}（未见可疑需{names(no_concern)}；"
+                         f"问题需{names(check['assessed_basis_roles'])}）")
+        return ('未保存项及所需依据：' + '、'.join(parts) + '。已具备所需依据的项直接保存，不必再查。') if parts else ''
+
     def is_read(self, name):
-        return name in ('read_skill_kb_section', 'search_skill_kb') or (
+        from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS
+        return name in ('read_skill_kb_section', 'search_skill_kb', 'read_skill_rules', *REFERENCE_DATA_TOOLS) or (
             self.item_contract is not None and name.startswith('patient_record_'))
 
     def compact_history(self, messages, tools, kwargs, force=False):
@@ -265,62 +351,109 @@ class TableRowAccumulator:
         from app.services.tool_runtime.kb_delivery import delivered_text
         before = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
         count = 0
-        # Keep one original of each unsubmitted source available to the model.
-        # A delivery receipt authorizes a quote; it cannot teach the quote text.
-        latest = {}
-        for index, message in enumerate(messages):
-            if message.get('role') != 'tool':
-                continue
-            try:
-                payload = json.loads(message.get('content') or '')
-            except (TypeError, ValueError):
-                continue
-            if isinstance(payload, dict):
-                for hit in payload.get('results', []):
-                    if isinstance(hit, dict) and hit.get('source_ref') and delivered_text(hit):
-                        latest[hit['source_ref']] = index
-        for index, message in enumerate(messages):
-            if (message.get('role') != 'tool'
-                    or self._digest(message.get('content')) not in self.sent_hashes):
-                continue
-            try:
-                payload = json.loads(message.get('content') or '')
-            except (TypeError, ValueError):
-                continue
-            if not isinstance(payload, dict) or not isinstance(payload.get('results'), list):
-                continue
-            changed = False
-            for hit in payload['results']:
-                if (not isinstance(hit, dict) or not hit.get('source_ref') or
-                        (hit['source_ref'] not in self.submitted_refs
-                         and not getattr(self, 'submission_closing', False))):
+        original_messages = messages
+        compacted_hashes = set()
+        # Build a candidate first; rewriting sent history can lose the cached prefix.
+        if force or getattr(self, 'submission_closing', False) or before >= self.loop_budget.max_input * INPUT_PRESSURE:
+            messages = deepcopy(messages)
+            # Keep one original of each unsubmitted source available to the model.
+            # A delivery receipt authorizes a quote; it cannot teach the quote text.
+            latest = {}
+            for index, message in enumerate(messages):
+                if message.get('role') != 'tool':
                     continue
-                if (hit['source_ref'] not in self.submitted_refs
-                        and latest.get(hit['source_ref']) == index):
+                try:
+                    payload = json.loads(message.get('content') or '')
+                except (TypeError, ValueError):
                     continue
-                # Keep the latest read available for multiple submission batches.
-                # Advancing to another read closes that working section.
-                if not force and hit['source_ref'] in self.active_read_refs:
+                if isinstance(payload, dict):
+                    for hit in payload.get('results', []):
+                        if isinstance(hit, dict) and hit.get('source_ref') and delivered_text(hit):
+                            latest[hit['source_ref']] = index
+            # A read the model received before its latest save and never cited is
+            # stale: it had its chance. It shrinks to a receipt that can be re-read.
+            last_save = max((i for i, m in enumerate(messages) if m.get('role') == 'assistant' and any(
+                (c.get('function') or {}).get('name') == 'append_table_rows' for c in m.get('tool_calls') or [])), default=-1)
+            for index, message in enumerate(messages):
+                if (message.get('role') != 'tool'
+                        or self._digest(message.get('content')) not in self.sent_hashes):
                     continue
-                text = delivered_text(hit)
-                if not text:
+                try:
+                    payload = json.loads(message.get('content') or '')
+                except (TypeError, ValueError):
                     continue
-                reduced = deepcopy(hit)
-                reduced['previously_delivered_original'] = dict(source_ref=hit['source_ref'],
-                    page_no=hit.get('page_no'), chars=len(text),
-                    text_hash=hashlib.sha256(text.encode()).hexdigest(),
-                    notice='原文此前已实际交付，宿主保留完整依据；此处仅为回执，不得据此猜测原文。')
-                for key in ('content', 'quote_text', 'text', 'excerpt', 'snippet', 'parent_context'):
-                    reduced.pop(key, None)
-                if len(json.dumps(reduced, ensure_ascii=False)) >= len(json.dumps(hit, ensure_ascii=False)):
+                if not isinstance(payload, dict) or not isinstance(payload.get('results'), list):
                     continue
-                hit.clear()
-                hit.update(reduced)
-                changed = True
-            if changed:
-                message['content'] = json.dumps(payload, ensure_ascii=False)
-                self.sent_hashes.add(self._digest(message['content']))
-                count += 1
+                changed = False
+                stale = index < last_save and self.item_contract is not None
+                for hit in payload['results']:
+                    if (not isinstance(hit, dict) or not hit.get('source_ref') or
+                            (original_ref(self.registry, hit['source_ref']) not in self.submitted_refs and not stale
+                             and not getattr(self, 'submission_closing', False))):
+                        continue
+                    if (original_ref(self.registry, hit['source_ref']) not in self.submitted_refs and not stale
+                            and latest.get(hit['source_ref']) == index):
+                        continue
+                    # Keep the latest read available for multiple submission batches.
+                    # Advancing to another read closes that working section.
+                    if not force and original_ref(self.registry, hit['source_ref']) in self.active_read_refs:
+                        continue
+                    text = delivered_text(hit)
+                    if not text:
+                        continue
+                    reduced = deepcopy(hit)
+                    reduced['previously_delivered_original'] = dict(source_ref=hit['source_ref'],
+                        page_no=hit.get('page_no'), chars=len(text),
+                        text_hash=hashlib.sha256(text.encode()).hexdigest(),
+                        notice='原文此前已实际交付，宿主保留完整依据；此处仅为回执，不得据此猜测原文。'
+                            + ('如需引用，用read_skill_kb_section按source_chunk_id重新读取。'
+                               if original_ref(self.registry, hit['source_ref']) not in self.submitted_refs and hit.get('source_chunk_id') else ''))
+                    for key in ('content', 'quote_text', 'text', 'excerpt', 'snippet', 'parent_context'):
+                        reduced.pop(key, None)
+                    if len(json.dumps(reduced, ensure_ascii=False)) >= len(json.dumps(hit, ensure_ascii=False)):
+                        continue
+                    hit.clear()
+                    hit.update(reduced)
+                    changed = True
+                if changed:
+                    message['content'] = json.dumps(payload, ensure_ascii=False)
+                    compacted_hashes.add(self._digest(message['content']))
+                    count += 1
+        if count:
+            after = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
+            ratio = self.loop_budget.last_cache_hit_ratio
+            previous = self.loop_budget.last_request
+            if previous is not None:
+                from app.services.tool_loop_budget import _request_shape
+                shape = _request_shape(self.loop_budget.payload(original_messages, tools, kwargs))
+                # A changed tool list or earlier history rewrite already forfeits
+                # the prefix; this compaction has no further cache cost.
+                old_shape = previous[0]
+                if len(shape) < len(old_shape) or shape[:len(old_shape)] != old_shape:
+                    ratio = 0
+            # Without cache statistics require at least 30% savings. A measured
+            # cache hit estimates the full prefix lost on the next request.
+            profitable = before - after > before * (ratio if ratio is not None else 0.30)
+            # Compaction is required regardless of cache cost when, without it,
+            # this or the next round of the same growth would exceed the request
+            # ceiling, or this request would hit the cumulative cap, and the
+            # compacted request (computed in full) stays within both.
+            budget = self.loop_budget
+            growth = budget.admission_tokens(budget.payload(original_messages, tools, kwargs))
+            cap = budget.max_total_input
+            def stops(size, cost):
+                return size > budget.max_input or (cap is not None and
+                    budget.total_input + cost + budget._closing_reserve(size, cost) > cap)
+            necessary = ((before + growth > budget.max_input or stops(before, growth))
+                         and not stops(after, after))
+            if profitable or necessary:
+                for original, candidate in zip(original_messages, messages):
+                    if original != candidate:
+                        original['content'] = candidate['content']
+                self.sent_hashes.update(compacted_hashes)
+            else:
+                count = 0
+        messages = original_messages
         if count:
             self.steps.append(dict(tool='table_context_compaction', messages=count,
                 input_tokens_before=before,
@@ -328,26 +461,40 @@ class TableRowAccumulator:
                 evidence_policy=('actually_sent_only; host_originals_unchanged' if getattr(self, 'submission_closing', False)
                                  else 'actually_sent_and_submitted_only; host_originals_unchanged')))
         # Preserve sent history: changing reminders are appended after complete tool pairs.
-        pressure = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) >= self.loop_budget.max_input * .65
+        payload = self.loop_budget.payload(messages, tools, kwargs)
+        size = estimate_tokens(payload)
+        # Only request size pauses reads: compaction can relieve it. Cumulative
+        # use never decreases, so it only reminds once per tier; the hard stop
+        # stays with the cumulative cap and its closing reserve.
+        pressure = size >= self.loop_budget.max_input * INPUT_PRESSURE
+        cap = self.loop_budget.max_total_input
+        tier = 0
+        if cap is not None:
+            used = self.loop_budget.total_input + self.loop_budget._closing_reserve(
+                size, self.loop_budget.admission_tokens(payload))
+            tier = max((t for t in CUMULATIVE_NOTICE_TIERS if used >= cap * t), default=0)
         returned_ids = {m.get('tool_call_id') for m in messages if m.get('role') == 'tool'}
         pending_tools = any(call.get('id') not in returned_ids for m in messages
                             for call in m.get('tool_calls', []))
         if pending_tools:
             return
         table_items = self.item_contract is not None and self.item_contract['object_collection'] == 'table_objects'
+        self.budget_pressure = bool(table_items and pressure)
         remind = bool(tools and ((table_items and self.item_snapshot is not None) or
             (self.section_item is None and self.reads_since_submit and (self.reads_since_submit >= 2 or pressure))))
         if remind:
             count = len(self.table['rows']) if self.table else 0
             if table_items:
-                remaining = len(self.item_snapshot['object_ids']) * len(self.item_snapshot['check_ids']) - len(self.item_rows)
+                remaining = self.items_remaining()
                 content = (
                     f'[宿主逐项审核提醒] 已保存{len(self.item_rows)}项，尚余{remaining}项。'
-                    + ('请按以下具体原因纠正一次依据或标签失败项，可补读对应原文或改判需人工；start_row使用已保存项数；其他已保存项不可改写：'+json.dumps(self.item_correction_rows(),ensure_ascii=False) if self.item_correction_pending else
+                    + self.remaining_requirements()
+                    + ('请按以下具体原因纠正一次依据、标签或与规则矛盾的项，可补读对应原文、按规则原文重判或改判需人工；start_row使用已保存项数；其他已保存项不可改写：'+json.dumps(self.item_correction_rows(),ensure_ascii=False) if self.item_correction_pending else
                        '全部检查项已保存，请停止读取和提交行；宿主将结束循环，无需额外确认。' if remaining == 0 else
-                       '先取得待检查项所需原文，再用append_table_rows合并提交当前依据已齐的尚未保存项；依据未齐先补读，不要提前定稿；'
-                       '不要因读取次数提前定稿，不得重复或改写已保存项。无法判定的项明确提交需人工及缺口。'))
-                self._append_reminder(messages, content)
+                       '依据已齐的项立即用append_table_rows保存，再查下一项；依据未齐的项可补读，读不到对应原文就提交需人工并写明缺口；'
+                       '不得重复或改写已保存项。'
+                       + ('输入额度已用到65%，读取暂停，请先保存。' if pressure else '')))
+                self._append_reminder(messages, self._with_cumulative_notice(content, tier))
                 return
             content = (
                 f'[宿主表格提交提醒] 已连续读取{self.reads_since_submit}次，已保存{count}行。'
@@ -355,9 +502,15 @@ class TableRowAccumulator:
                 + '请先用append_table_rows提交已读资料中整理出的行，再读下一节；'
                 '已提交的行会被平台保存。每行仍须实际交付的source_ref与逐字原文，'
                 '连续两次读取后续读暂停；没有相关条目须提交rows=[]与no_entries_reason，禁止为了提交而编造行。')
-            self._append_reminder(messages, content)
+            self._append_reminder(messages, self._with_cumulative_notice(content, tier))
         elif self.reminder is not None:
             self.reminder = None
+
+    def _with_cumulative_notice(self, content, tier):
+        if tier <= getattr(self, 'cumulative_notice_tier', 0):
+            return content
+        self.cumulative_notice_tier = tier
+        return content + f'累计输入额度（含收尾预留）已用到{round(tier*100)}%，先把已查清的项保存，再继续查剩下的。'
 
     def _append_reminder(self, messages, content):
         if self.reminder is None or self.reminder['content'] != content:
@@ -380,6 +533,9 @@ class TableRowAccumulator:
     def append(self, args):
         if self.item_contract is not None:
             return self._append_items(args)
+        # Fixed columns are host-owned; the first uncontracted batch still declares them.
+        if isinstance(args, dict) and 'columns' not in args:
+            args = dict(args, columns=self.expected_columns or (self.table['columns'] if self.table else None))
         count = len(self.table['rows']) if self.table else 0
         expected = self.expected_columns or (self.table['columns'] if self.table else None)
         empty_paused = False
@@ -560,11 +716,13 @@ class TableRowAccumulator:
             gaps = [dict(code=g, reason=ITEM_REASONS[g]) for g in codes]
             for gap in gaps:
                 if gap['code'] == 'citation_rejected':
-                    gap['rejected_citations'] = [dict(deepcopy(r), reason=CITATION_CORRECTION_REASONS.get(
+                    gap['rejected_citations'] = [dict(deepcopy(r), reason=r.get('correction_hint') or CITATION_CORRECTION_REASONS.get(
                         r['code'], '该引用未通过来源/交付核验：'+r['code']+'；请补读有效原文或改判需人工'))
                         for r in item['rejected_citations']]
                 elif gap['code'] == 'literal_claim_unverified':
                     gap['unverified_mentions'] = deepcopy(item['unverified_mentions'])
+                elif gap['code'] == 'rule_inconsistent' and item.get('consistency_review'):
+                    gap.update(deepcopy(item['consistency_review']))
             rows.append(dict(object_id=o, check_id=c, code=codes[0], gap_codes=codes, gaps=gaps,
                 expected_prefix='【'+LABELS[item.get('proposed_conclusion_code',item['conclusion_code'])]+'】',
                 reason=item['reason'],
@@ -597,6 +755,12 @@ class TableRowAccumulator:
                 remaining_pairs=len(self.item_snapshot['object_ids'])*len(self.item_snapshot['check_ids'])-count,
                 notice=f'已保存{count}项；下一批start_row={count}。依据缺口的项已保留待人工；仅correction_rows所列项允许一次完整重交，其他已保存项不可改写。',
                 correction_rows=self.item_correction_rows(), correction_counts=deepcopy(self.item_correction_counts), **extra)
+        try:
+            args = expand_submission(args, registry=self.registry, columns=COLUMNS,
+                object_ids=self.item_snapshot['object_ids'],
+                frozen_object=getattr(self.item_input, 'frozen_object', None))
+        except ValueError as exc:
+            return receipt(False, error=str(exc), issues=[dict(field='basis.cell_ref', fix='使用当前对象唯一单元格引用，或source_ref与逐字quote。')])
         if (not isinstance(args, dict) or args.get('columns') != COLUMNS
                 or not isinstance(args.get('rows'),list) or len(args['rows']) > 100
                 or type(args.get('start_row')) is not int):
@@ -728,6 +892,7 @@ class TableRowAccumulator:
                 rejection.update(object_id=key[0],check_id=key[1])
             rejected.append(rejection)
         self.item_rejections.extend(rejected)
+        self._review_saved_items()
         self.saved_batches[start,batch_digest] = True
         # Keep legacy tool progress code usable without duplicating storage ownership.
         self.table = dict(columns=COLUMNS,rows=list(self.item_rows.values()))
@@ -736,11 +901,14 @@ class TableRowAccumulator:
 
     def _finish_items(self, output, *, reason=None):
         from app.services.check_items_contract import MARKER, SCHEMA, validate_snapshot
-        from app.services.evidence_floor_service import qualify_item
         validate_snapshot(self.item_snapshot)
         self.item_revalidate()
-        from app.services.check_items_contract import authorize_saved_sources
+        from app.services.check_items_contract import authorize_saved_sources, qualify_no_concern_reference_checks
         authorize_saved_sources(self)
+        qualify_no_concern_reference_checks(self.item_snapshot, self.item_rows, self.item_findings,
+            reference_tools_called=self.reference_tools_called,
+            reference_tools_unverified=self.reference_tools_unverified,
+            reference_tools_hit=self.reference_tools_hit)
         if not reason:
             try:
                 ack = json.loads(output)

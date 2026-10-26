@@ -85,6 +85,9 @@ export function PdfPageViewer({
     >
       {viewerUrl ? (
         <iframe
+          // The browser PDF viewer ignores a changed #page on the same document,
+          // so each page change mounts a fresh frame on the cached blob.
+          key={viewerUrl}
           ref={iframeRef}
           title={title}
           src={viewerUrl}

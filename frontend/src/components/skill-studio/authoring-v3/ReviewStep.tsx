@@ -1,0 +1,271 @@
+"use client";
+
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Textarea } from "@/components/ui/textarea";
+import { confirmAssistUnderstanding, reviewAuthoringRequirement, setAssistChoice,
+  type AbilityAuthoringFormInput, type AssistChoice, type AuthoringAssist, type AuthoringFormDraft, type AuthoringFormPrepared,
+  type AuthoringFormSectionKey, type PrepareAuthoringFormRequest, type ReferenceDataTool, type ReviewEdit, type ReviewIssue, type ReviewQuestion } from "@/lib/api";
+import { processingOptions, sections } from "./form-content";
+import { formError } from "./use-authoring-form";
+
+/** Kinds that make a result wrong or impossible; they come first and are marked as such. */
+const BLOCKING = new Set(["前后矛盾", "复制残留", "引用了没给出的内容", "平台做不到", "需要病历以外的数据"]);
+const REFERENCE_TOOLS: [ReferenceDataTool, string][] = [["check_drug_interactions", "相互作用库"], ["read_drug_label", "说明书库"]];
+const title = (key: AuthoringFormSectionKey) => sections.find(item => item.key === key)?.title.split(" · ")[0] || key;
+
+export type ReviewItem = { key: string; no: number; kind: "blocking" | "advice" | "question"; tag: string; text: string; why?: string;
+  quote?: string; quote2?: string; edit?: ReviewEdit | null; skip: string; section?: AuthoringFormSectionKey; suggestion?: string };
+
+/** One ordered list of what the author has to decide: what breaks the result first, then what to add, then advice. */
+export function reviewItems(issues: ReviewIssue[] = [], questions: ReviewQuestion[] = []): ReviewItem[] {
+  const blocking = issues.filter(i => BLOCKING.has(i.kind)), advice = issues.filter(i => !BLOCKING.has(i.kind));
+  const asIssue = (i: ReviewIssue, kind: "blocking" | "advice"): Omit<ReviewItem, "no"> => ({ key: i.key, kind, tag: kind === "blocking" ? "会让结果出错" : "建议",
+    text: i.problem, why: i.suggestion, quote: i.quote, quote2: i.quote2, edit: i.edit, skip: i.skip_effect || "" });
+  const asQuestion = (q: ReviewQuestion): Omit<ReviewItem, "no"> => ({ key: q.key, kind: "question", tag: "要你补一句", text: q.question, why: q.why,
+    edit: q.edit, skip: q.skip_effect || "", section: q.section, suggestion: q.suggestion });
+  return [...blocking.map(i => asIssue(i, "blocking")), ...questions.map(asQuestion), ...advice.map(i => asIssue(i, "advice"))]
+    .map((item, index) => ({ ...item, no: index + 1 }));
+}
+
+/** The section text after taking an edit, or null when it no longer fits the text as it is now. */
+export function applyEdit(current: string, edit: ReviewEdit): string | null {
+  if (edit.op === "append") return current.trim() ? `${current.replace(/\s+$/, "")}\n${edit.text}` : edit.text;
+  const at = current.indexOf(edit.find);
+  return at < 0 || current.indexOf(edit.find, at + 1) >= 0 ? null : current.slice(0, at) + edit.text + current.slice(at + edit.find.length);
+}
+/** Undoing a taken edit, when its text is still there exactly once. */
+export function revertEdit(current: string, edit: ReviewEdit): string | null {
+  if (edit.op === "replace") return applyEdit(current, { ...edit, find: edit.text, text: edit.find });
+  // An appended sentence went in on its own line (or alone in an empty section).
+  return applyEdit(current, { ...edit, op: "replace", find: `\n${edit.text}`, text: "" })
+    ?? applyEdit(current, { ...edit, op: "replace", find: edit.text, text: "" });
+}
+
+function Marked({ text, marks }: { text: string; marks: { quote: string; no: number; done: boolean }[] }) {
+  const found = marks.map(m => ({ ...m, at: m.quote ? text.indexOf(m.quote) : -1 })).filter(m => m.at >= 0).sort((a, b) => a.at - b.at);
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  for (const m of found) {
+    if (m.at < cursor) continue;
+    parts.push(text.slice(cursor, m.at));
+    parts.push(<Fragment key={`${m.no}-${m.at}`}><mark className={m.done ? "bg-secondary" : "bg-warning-bg"}>{m.quote}</mark>
+      <sup aria-label={`第 ${m.no} 条建议`} className="ml-0.5 rounded-full bg-warning-fg px-1 text-[10px] text-background">{m.no}</sup></Fragment>);
+    cursor = m.at + m.quote.length;
+  }
+  parts.push(text.slice(cursor));
+  return <p className="whitespace-pre-wrap break-words leading-7">{parts}</p>;
+}
+
+export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disabled, basisNames, onAssist, onChange, onPrepare, onOpenPicker, onSelectBasis, onBack, onNext }: {
+  draft: AuthoringFormDraft | null; form: AbilityAuthoringFormInput; prepared: AuthoringFormPrepared | null; assist: AuthoringAssist;
+  dirty: boolean; busy: boolean; disabled: boolean; basisNames: Record<string, string>;
+  onAssist: (next: AuthoringAssist) => void; onChange: (next: Partial<AbilityAuthoringFormInput>) => void;
+  onPrepare: (options?: Omit<PrepareAuthoringFormRequest, "expected_revision">) => Promise<unknown>; onOpenPicker: () => void; onSelectBasis: (ids: string[]) => void;
+  onBack: () => void; onNext: () => void;
+}) {
+  const [looking, setLooking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<AuthoringFormSectionKey | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  // Only the author's own typing makes the look out of date; taking a suggested change does not.
+  const [handEdited, setHandEdited] = useState(false);
+  const prepareAsked = useRef<number | null>(null);
+  const autoLooked = useRef<string | null>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const review = assist.review?.result;
+  const reviewAt = assist.review?.at || "";
+  const revision = draft?.revision ?? 0;
+  const items = review?.status === "done" ? reviewItems(review.issues, review.questions) : [];
+  const choices = assist.choices || {};
+  const chosen = (key: string) => choices[key]?.choice as AssistChoice | undefined;
+  const open = items.filter(item => !chosen(item.key)).length;
+  const preparedNow = !!prepared && prepared.source_revision === revision && !dirty;
+  const understood = !!assist.understanding?.hash && !!prepared?.checks_review_hash && assist.understanding.hash === prepared.checks_review_hash;
+  const lookedAtOlder = handEdited && !!assist.review && assist.review.revision !== revision;
+
+  async function look() {
+    if (!draft || dirty || looking) return;
+    setLooking(true); setError(null);
+    try {
+      const result = await reviewAuthoringRequirement(draft.form_draft_id, draft.revision);
+      if (result.assist) { onAssist(result.assist); setHandEdited(false); }
+    } catch (err) { setError(formError(err)); }
+    finally { setLooking(false); }
+  }
+  // The first look starts by itself once the description is saved; later looks are on request.
+  useEffect(() => {
+    if (!draft || dirty || assist.review || autoLooked.current === draft.form_draft_id) return;
+    autoLooked.current = draft.form_draft_id;
+    void look();
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+  // What the platform made of the checks comes from preparing the saved text; once per revision.
+  useEffect(() => {
+    if (!draft || dirty || busy || preparedNow || prepareAsked.current === revision) return;
+    prepareAsked.current = revision;
+    void onPrepare();
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (editing) editor.current?.focus(); }, [editing]);
+
+  async function choose(item: ReviewItem, choice: AssistChoice | null) {
+    if (!draft || !reviewAt) return;
+    try { onAssist((await setAssistChoice(draft.form_draft_id, item.key, choice, reviewAt)).assist); }
+    catch (err) { setError(formError(err)); }
+  }
+  // A question's change is the author's answer appended to its section; an issue's is the assistant's edit.
+  const editOf = (item: ReviewItem) => item.kind === "question" && item.section
+    ? { section: item.section, op: "append" as const, find: "", text: (answers[item.key] ?? item.suggestion ?? "").trim() } : item.edit;
+  function take(item: ReviewItem) {
+    const edit = editOf(item);
+    if (!edit || !edit.text) return;
+    const next = applyEdit(form[edit.section] || "", edit);
+    if (next === null) { setError("原文已经改过，这条改法对不上了。请点“我自己改”，或让助手再看一遍。"); return; }
+    onChange({ [edit.section]: next });
+    void choose(item, "apply");
+  }
+  function untake(item: ReviewItem) {
+    const edit = editOf(item);
+    const back = edit ? revertEdit(form[edit.section] || "", edit) : null;
+    if (edit && back !== null) onChange({ [edit.section]: back });
+    void choose(item, null);
+  }
+  function writeMyself(item: ReviewItem) {
+    const key = item.section || item.edit?.section || sections.find(s => item.quote && (form[s.key] || "").includes(item.quote))?.key || "notes";
+    setEditing(key);
+    void choose(item, "self");
+  }
+  async function understand() {
+    if (!draft || !preparedNow) return;
+    try { onAssist((await confirmAssistUnderstanding(draft.form_draft_id, draft.revision)).assist); }
+    catch (err) { setError(formError(err)); }
+  }
+
+  const marksFor = (key: AuthoringFormSectionKey) => items.flatMap(item => [item.quote, item.quote2].filter(Boolean)
+    .filter(q => (form[key] || "").includes(q!)).map(q => ({ quote: q!, no: item.no, done: !!chosen(item.key) })));
+  const processing = processingOptions.find(item => item.key === (form.processing || "material"));
+  const conclusion = review?.written?.["结论选项"];
+  const checks = preparedNow && prepared?.checks_status === "organized" ? prepared.checks : null;
+  const documents = review?.documents || [];
+  const ready = review?.status === "failed" ? understood : !!review && open === 0 && understood;
+
+  return <div className="space-y-4" data-testid="review-step">
+    {error && <p role="alert" className="rounded-md border p-3 text-sm text-danger-fg">{error}</p>}
+    <Card><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+      <CardTitle className="text-base">先看平台是不是这样理解的</CardTitle>
+      <div className="flex flex-wrap items-center gap-2">
+        {understood && <span role="status" className="rounded-full bg-secondary px-3 py-1 text-xs text-primary">你确认过了</span>}
+        <Button size="sm" variant={understood ? "outline" : "default"} disabled={disabled || !preparedNow || understood} onClick={() => void understand()}>理解对了</Button>
+        <Button size="sm" variant="outline" disabled={disabled} onClick={onBack}>处理对象不对，回 ① 改</Button>
+      </div></CardHeader>
+      <CardContent className="grid gap-x-8 gap-y-2 text-sm md:grid-cols-2">
+        <p><span className="text-muted-foreground">处理什么　</span>{processing?.title}</p>
+        <p><span className="text-muted-foreground">结论有几种　</span>{conclusion?.quote ? `“${conclusion.quote}”` : review ? "描述里没写结论有哪几种" : "助手看完后显示"}</p>
+        <div className="md:col-span-2"><span className="text-muted-foreground">查哪几方面　</span>
+          {!form.checks.trim() ? "描述里没写检查项" : checks ? checks.map(c => c.label).join(" · ")
+            : prepared?.checks_status === "failed" && preparedNow ? <span className="text-warning-fg">检查项没整理成，生成时按原文核对</span> : "正在整理检查项…"}
+          {checks && <p className="mt-1 text-xs text-muted-foreground">只是把你写的检查项分开列出，原文不变；分错了就改原文里的“检查项”一段。</p>}
+          {checks && form.processing === "table" && <details className="mt-2 text-xs">
+            <summary className="cursor-pointer">对“未见问题”的要求（可选，逐项设）</summary>
+            <p className="mt-1 text-muted-foreground">勾上后，这一项判“未见问题”时也必须有依据，平台会核对；改了要再点一次“理解对了”。</p>
+            <ul className="mt-2 space-y-2">{checks.map(check => <li key={check.check_id} className="space-y-1">
+              <p className="font-medium">{check.label}</p>
+              <label className="flex items-center gap-2"><Checkbox aria-label={`${check.label}未见问题须引资料`} disabled={disabled || busy}
+                checked={check.no_concern_basis_roles?.includes("reference_original") || false}
+                onCheckedChange={value => void onPrepare({ no_concern_reference_check_ids: checks.filter(item => item.check_id === check.check_id
+                  ? value === true : item.no_concern_basis_roles?.includes("reference_original")).map(item => item.check_id) })} />也须引用依据资料</label>
+              {REFERENCE_TOOLS.map(([tool, label]) => <label key={tool} className="flex items-center gap-2">
+                <Checkbox aria-label={`${check.label}未见问题需先查过${label}`} disabled={disabled || busy}
+                  checked={check.no_concern_requires_tools?.includes(tool) || false}
+                  onCheckedChange={value => { const tools = check.no_concern_requires_tools || [];
+                    void onPrepare({ no_concern_requires_tools: { [check.check_id]: value === true ? [...tools, tool] : tools.filter(name => name !== tool) } }); }} />
+                须先查过{label}</label>)}
+            </li>)}</ul></details>}</div>
+        <div className="md:col-span-2"><span className="text-muted-foreground">依据资料　</span>
+          {form.basis_file_ids.map(id => basisNames[id] || "已选资料").join("、") || "还没选"}
+          {documents.filter(d => !d.candidates.some(c => c.selected || form.basis_file_ids.includes(c.file_id))).map(doc => <span key={doc.name} className="ml-2">
+            ·《{doc.name.replace(/[《》]/g, "")}》{doc.status === "missing" ? <><span className="text-warning-fg">资料库里没有</span>
+              <button type="button" className="ml-1 underline" onClick={onOpenPicker}>从资料库选</button>
+              <a className="ml-1 underline" href="/library" target="_blank" rel="noreferrer">去上传</a></>
+              : doc.status === "not_ready" ? <span className="text-warning-fg">还没处理好</span>
+              : doc.candidates.length === 1 ? <button type="button" className="ml-1 underline" onClick={() => onSelectBasis([doc.candidates[0].file_id])}>选上</button>
+              : <button type="button" className="ml-1 underline" onClick={onOpenPicker}>有几份相近的，去选</button>}</span>)}
+          <button type="button" className="ml-2 underline" onClick={onOpenPicker}>选资料</button></div>
+        {review?.split?.needed && <p className="text-warning-fg md:col-span-2">像是几件不同时间或不同用途的事，建议拆成：{review.split.parts.join("；")}</p>}
+      </CardContent></Card>
+
+    <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <Card className="min-w-0"><CardHeader><CardTitle className="text-base">你的描述（原话，可以直接改）</CardTitle>
+        <p className="text-xs text-muted-foreground">黄色是助手提到的地方，数字对应右边的建议。点一段就能改，改完自动保存。</p></CardHeader>
+        <CardContent className="space-y-4 text-sm" aria-label="你的描述">
+          {sections.map(section => {
+            const text = form[section.key] || "";
+            const label = section.title.split(" · ")[0];
+            if (editing === section.key) return <div key={section.key} className="space-y-2">
+              <label htmlFor={`doc-${section.key}`} className="text-xs text-muted-foreground">{label}</label>
+              <Textarea id={`doc-${section.key}`} ref={editor} rows={Math.min(16, Math.max(4, text.split("\n").length + 1))} value={text}
+                disabled={disabled} onChange={event => { setHandEdited(true); onChange({ [section.key]: event.target.value }); }} />
+              <Button size="sm" variant="outline" onClick={() => setEditing(null)}>改好了</Button></div>;
+            if (!text.trim()) return null;
+            return <section key={section.key} className="group space-y-1">
+              <div className="flex items-center justify-between gap-2"><h3 className="text-xs text-muted-foreground">{label}</h3>
+                <button type="button" className="text-xs underline opacity-70 group-hover:opacity-100" disabled={disabled}
+                  onClick={() => setEditing(section.key)}>改这一段</button></div>
+              <Marked text={text} marks={marksFor(section.key)} /></section>;
+          })}
+          {sections.some(s => !(form[s.key] || "").trim()) && <p className="text-xs text-muted-foreground">还没写的：
+            {sections.filter(s => !(form[s.key] || "").trim()).map(s => <button key={s.key} type="button" className="ml-2 underline"
+              onClick={() => setEditing(s.key)}>{s.title.split(" · ")[0]}</button>)}</p>}
+        </CardContent></Card>
+
+      <section aria-label="助手的建议" className="min-w-0 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-medium">助手的建议：每条选一下</h2>
+          {review?.status === "done" && <span className="rounded-full bg-secondary px-3 py-1 text-xs">已选 {items.length - open} / {items.length}</span>}</div>
+        {looking && <p role="status" className="text-sm">助手正在看你的描述，大约一分钟…</p>}
+        {!looking && !review && <p role="status" className="text-sm text-muted-foreground">{dirty ? "描述保存后，助手会整段看一遍。" : "还没看过。"}</p>}
+        {review?.status === "failed" && <p role="alert" className="text-sm">这次没看成。可以再看一遍，也可以先往下走。</p>}
+        {review?.status === "done" && !items.length && <p className="text-sm text-muted-foreground">没有要你决定的。</p>}
+        {lookedAtOlder && <p role="status" className="rounded-md border p-3 text-sm">你自己改过描述，下面的建议是改之前看的；想按新内容再看，点下面“让助手再看一遍”。</p>}
+        {items.map(item => {
+          const choice = chosen(item.key);
+          const edit = item.kind === "question" ? null : item.edit;
+          return <article key={item.key} aria-label={`第 ${item.no} 条建议`} className={`space-y-2 rounded-md border p-3 text-sm ${choice ? "border-faint" : item.kind === "blocking" ? "border-danger-border" : ""}`}>
+            <div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-warning-fg px-2 text-xs text-background">{item.no}</span>
+              <span className={`rounded-full px-2 text-xs ${item.kind === "blocking" ? "bg-danger-bg text-danger-fg" : item.kind === "question" ? "bg-warning-bg text-warning-fg" : "bg-secondary"}`}>{item.tag}</span>
+              {choice && <span className="text-xs text-muted-foreground">{choice === "apply" ? "已照着改" : choice === "self" ? "你自己改" : "先不管"}</span>}</div>
+            <p className="leading-6">{item.text}</p>
+            {item.kind === "question" && item.why && <p className="text-xs text-muted-foreground">{item.why}</p>}
+            {edit && <div className="space-y-1 rounded-md bg-secondary p-2 text-xs leading-5">
+              <p className="text-muted-foreground">改“{title(edit.section)}”：</p>
+              {edit.op === "replace" ? <p><span className="text-muted-foreground">改前　</span><del>{edit.find}</del></p> : null}
+              <p><span className="text-muted-foreground">{edit.op === "replace" ? "改后　" : "加一句　"}</span><ins className="no-underline">{edit.text}</ins></p></div>}
+            {!edit && item.kind !== "question" && item.why && <p className="text-xs text-muted-foreground">{item.why}</p>}
+            {item.kind === "question" && !choice && <label className="block space-y-1 text-xs text-muted-foreground">你的回答会加在“{title(item.section!)}”末尾
+              <Textarea rows={2} value={answers[item.key] ?? item.suggestion ?? ""} placeholder="用你的话写一句规则"
+                onChange={event => setAnswers(value => ({ ...value, [item.key]: event.target.value }))} /></label>}
+            {item.skip && <p className="text-xs text-warning-fg">不管会怎样：{item.skip}</p>}
+            <div className="flex flex-wrap gap-2">
+              {choice === "apply" ? <Button size="sm" variant="outline" disabled={disabled} onClick={() => untake(item)}>撤回这条改动</Button>
+                : choice ? <Button size="sm" variant="outline" disabled={disabled} onClick={() => void choose(item, null)}>重新选</Button>
+                : <>
+                  {(edit || item.kind === "question") && <Button size="sm" disabled={disabled || (item.kind === "question" && !(answers[item.key] ?? item.suggestion ?? "").trim())}
+                    onClick={() => take(item)}>{item.kind === "question" ? `写进“${title(item.section!)}”` : "照这样改"}</Button>}
+                  {item.kind !== "question" && <Button size="sm" variant="outline" disabled={disabled} onClick={() => writeMyself(item)}>我自己改</Button>}
+                  <Button size="sm" variant="ghost" disabled={disabled} onClick={() => void choose(item, "skip")}>先不管</Button></>}
+            </div>
+          </article>;
+        })}
+        <Button size="sm" variant="outline" disabled={disabled || looking || !draft || dirty} onClick={() => void look()}>{review ? "让助手再看一遍" : "让助手看一遍"}</Button>
+      </section>
+    </div>
+
+    <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4 shadow-sm">
+      <Button variant="ghost" onClick={onBack}>← 回到 ① 说需求</Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <p role="status" className="text-xs text-muted-foreground">{dirty ? "正在保存…" : !understood ? "先确认上面“平台是这样理解的”" : open ? `还有 ${open} 条没选（选“先不管”也算）` : review?.status === "failed" ? "助手这次没看成，可以先往下走" : "都选过了；“先不管”的会在发布前再提醒一次"}</p>
+        <Button disabled={!ready || dirty || busy} onClick={onNext}>处理完了，下一步：确认结果样子</Button>
+      </div>
+    </div>
+  </div>;
+}

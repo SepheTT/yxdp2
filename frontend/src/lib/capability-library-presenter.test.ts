@@ -43,7 +43,7 @@ const item: CapabilityLibraryItem = {
   launch_contract: {
     mode: "job",
     entry_label: "运行",
-    result_surface: "table_batch_report",
+    result_surface: "artifact_preview",
     supports_inline_edit: false,
     export_formats: [],
     history_mode: "runs",
@@ -51,7 +51,7 @@ const item: CapabilityLibraryItem = {
     accepts_file_types: ["xlsx"],
   },
   execution_route: "child_run",
-  output_object_types: ["table_batch_report"],
+  output_object_types: ["artifact"],
   agent_detail_available: true,
 };
 
@@ -63,7 +63,7 @@ assert.equal(parseCapabilityPage("3"), 3);
 assert.equal(parseCapabilityPage("0"), 1);
 assert.deepEqual(capabilityRelationLabels(item), ["我创建的", "已安装", "已共享"]);
 assert.equal(capabilityInputSummary(item), "上传 XLSX 文件");
-assert.equal(capabilityOutputSummary(item), "批量点评报告");
+assert.equal(capabilityOutputSummary(item), "可预览结果与产物");
 assert.equal(capabilityUnavailableLabel("viewer_browse_only"), "只读，可浏览");
 assert.equal(capabilityCurrentHref("/my-skills", "presentation=agent&page=2"), "/my-skills?presentation=agent&page=2");
 

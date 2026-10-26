@@ -35,9 +35,12 @@ class RuntimePG(SnapshotPGBase):
     def record(self,body='甲药 1 mg\n😀',*,empty=False):
         raw=self.seed(body=body,empty=empty);result=self.read(raw);v=self.freeze(result);eid=self.confirm(v['version_id'])
         return raw,v,eid
-    def bound(self,v,eid):
-        run=self.host_run(self.owner)
+    def bound(self,v,eid,*,source_only=False):
+        run=self.source_only_run() if source_only else self.host_run(self.owner)
         with self.connection() as c:context=contexts.bind_run(c,run,eid,v['version_id'])
+        if source_only:
+            self.assertIsNone(context['generation_id'])
+            self.assertTrue(context['structure_id'])
         return run,context
     create=fpg.HisFactsPGTests.create
     drain=fpg.HisFactsPGTests.drain
@@ -118,7 +121,7 @@ class RuntimePG(SnapshotPGBase):
             for source in sources:self.assertIsNone(reports._record_ref(c,run,dict(source_ref=source['source_ref']),model_delivery=reader.delivery)[1])
 
     def test_bound_section_continuations_complete_and_run_local_actual_send(self):
-        raw,v,eid=self.record('前😀\n'*3500);run,context=self.bound(v,eid)
+        raw,v,eid=self.record('前😀\n'*3500);run,context=self.bound(v,eid,source_only=True)
         with self.connection() as c:
             registry=HostReceiptRegistry(request_id=run,run_id=run,scope=SCOPE_SKILL_KB)
             reader=BoundRecordReader(c,SimpleNamespace(run_id=run,user_id=self.owner,encounter_context=context),registry)
@@ -143,7 +146,7 @@ class RuntimePG(SnapshotPGBase):
             record,reason=reports._record_ref(c,run,dict(source_ref=ref));self.assertIsNone(reason)
             self.assertIsNone(record['page_no']);self.assertIn('snapshot/details',record['original_source_url'])
     def test_slim_unit_and_document_read_obey_budget_and_continue_without_loss(self):
-        raw,v,eid=self.record('甲😀\n'*3500);run,context=self.bound(v,eid)
+        raw,v,eid=self.record('甲😀\n'*3500);run,context=self.bound(v,eid,source_only=True)
         with self.connection() as c:
             args=dict(record_document_id=context['directory']['items'][0]['document_id']);text=''
             while True:
@@ -156,7 +159,7 @@ class RuntimePG(SnapshotPGBase):
             search=execute_general_tool(c,run,'patient_record_search',dict(keywords=['甲']))
             self.assertFalse(search['citation_eligible'])
     def test_receipt_security_live_authority_window_and_forged_locator(self):
-        raw,v,eid=self.record();run,context=self.bound(v,eid)
+        raw,v,eid=self.record();run,context=self.bound(v,eid,source_only=True)
         with self.connection() as c:
             qa,_,_=contexts.new_qa_context(c,run)
             uid=context['directory']['items'][0]['unit_ids'][0]
@@ -197,7 +200,7 @@ class RuntimePG(SnapshotPGBase):
             bad=copy.deepcopy(hits);bad[0]['locators'][0]['detail_id']='fake'
             with self.assertRaises(ValueError):index.hydrate(c,frozen,v,run,bad)
     def test_sourceqa_publication_to_pg_and_new_read_keeps_old_chat_and_report(self):
-        raw,v,eid=self.record();run,context=self.bound(v,eid)
+        raw,v,eid=self.record();run,context=self.bound(v,eid,source_only=True)
         with self.connection() as c:
             qa,_,_=contexts.new_qa_context(c,run)
             units=index.page_units(c,context,v,dict(parse_run_id=v['parse_run_id']),None)

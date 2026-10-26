@@ -731,9 +731,8 @@ def _post_chat_completion_to_target(
             from app.services.runtime_limits import reserve_pool, record_pool_usage
             from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
             loop = ACTIVE_TOOL_LOOP_BUDGET.get()
-            if loop:
-                loop.reserve_attempt(payload)
-            pool_reservation = reserve_pool(target, payload)
+            loop_reserved = loop.reserve_attempt(payload) if loop else None
+            pool_reservation = reserve_pool(target, payload, tokens=loop_reserved)
             started = time.monotonic()
             status_code: int | None = None
             usage: dict[str, Any] = {}
@@ -770,6 +769,8 @@ def _post_chat_completion_to_target(
                 )
                 usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
                 record_pool_usage(pool_reservation, usage)
+                if loop:
+                    loop.record_usage(loop_reserved, usage)
                 elapsed_ms = int((time.monotonic() - started) * 1000)
                 # Response-shape evidence is captured before the caller sanitizes
                 # anything, so an empty answer can still be classified later.

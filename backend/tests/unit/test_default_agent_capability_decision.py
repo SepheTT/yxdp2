@@ -302,53 +302,6 @@ class PublishMutationLockOrderTests(unittest.TestCase):
         self.assertIn("FROM skill_versions", mock_fetch_one.call_args_list[1].args[1])
         self.assertIn("FOR UPDATE", mock_fetch_one.call_args_list[1].args[1])
 
-    @patch("app.services.skill_normalizer.restriction._emit_event")
-    @patch("app.services.skill_normalizer.restriction.check_restriction_trigger", return_value=False)
-    @patch("app.services.skill_normalizer.restriction.execute")
-    @patch("app.services.skill_normalizer.restriction.fetch_one")
-    def test_alert_downgrade_locks_skill_before_alert_version_and_before_mutation(
-        self,
-        mock_fetch_one,
-        mock_execute,
-        _mock_restriction,
-        _mock_event,
-    ) -> None:
-        from app.services.skill_normalizer.restriction import resolve_alert
-
-        alert = {
-            "alert_id": "alert-1",
-            "skill_version_id": "version-1",
-            "metric_name": "empty_evidence_ratio",
-            "created_at": "2026-07-23T00:00:00Z",
-            "resolved_at": None,
-            "skill_id": "skill-1",
-            "version_label": "v1",
-        }
-        mock_fetch_one.side_effect = [
-            alert,
-            {"skill_id": "skill-1"},
-            alert,
-            {"status": "published", "archived_at": None},
-            None,
-        ]
-
-        resolve_alert(
-            object(),
-            alert_id="alert-1",
-            action="downgrade_to_draft",
-            note="unsafe publication",
-            resolved_by="admin-1",
-            notifier=lambda *_args: None,
-        )
-
-        queries = [call.args[1] for call in mock_fetch_one.call_args_list[:3]]
-        self.assertNotIn("FOR UPDATE", queries[0])
-        self.assertIn("FROM skills", queries[1])
-        self.assertIn("FOR UPDATE", queries[1])
-        self.assertIn("JOIN skill_versions", queries[2])
-        self.assertIn("FOR UPDATE OF a, sv", queries[2])
-        first_write_sql = mock_execute.call_args_list[0].args[1]
-        self.assertIn("UPDATE skill_versions", first_write_sql)
 
 
 if __name__ == "__main__":

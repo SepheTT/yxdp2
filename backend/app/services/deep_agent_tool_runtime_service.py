@@ -5,7 +5,9 @@ path so new protocol failures cannot regress existing skills.
 """
 from __future__ import annotations
 from app.llm.provider_quota import find_quota_error
+from app.services.check_runner import TrialOptions
 
+import httpx
 import json
 from copy import deepcopy
 import logging
@@ -61,6 +63,9 @@ from app.services.tool_runtime.registry import (
     build_runtime_tool_set,
 )
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+from app.services.tool_runtime.reference_data_tools import (
+    REFERENCE_DATA_TOOLS, SPECS as REFERENCE_SPECS, build_reference_tool,
+)
 from app.services.tool_runtime.evidence_contract import (
     finalize_result_json_evidence_contract,
     is_evidence_contract_result_json_path,
@@ -192,6 +197,9 @@ _TERMINAL_RESULT_FAILURE_TEXT = {
     "completion_validator_unavailable": "所选能力的完成校验器不可用，暂不能自动执行。",
 }
 _TOOL_RUNTIME_DEFAULT_MAX_TOKENS = 4000
+# Item submissions (append_table_rows) carry reasons for several items in one
+# call; at 4000 output tokens such calls were cut off and nothing was saved.
+_ITEM_SUBMISSION_MAX_TOKENS = 8000
 _CONSTRAINED_HTML_MAX_TOKENS = 3000
 # One encounter report carries facts, issues and a ledger row per drug; the
 # generic 4k tool-runtime default truncated real reports (L7, sample 5).
@@ -1020,7 +1028,7 @@ def _build_document_runtime_prewarm(version_meta: dict[str, Any], input_dir: Pat
     source_file, parsed_text = source
     # Opt-in LLM section classifier — only the chat deep-agent prewarm
     # path forwards classifier="llm" when DOCUMENT_SECTION_LLM_CLASSIFIER_ENABLED
-    # is on. LangGraph review workflow and other callers stay on "regex".
+    # is on. Other callers stay on "regex".
     classifier_requested = "llm" if getattr(get_settings(), "document_section_llm_classifier_enabled", False) else "regex"
     scan_bundle = build_document_scan_bundle(
         parsed_text=parsed_text,
@@ -1637,6 +1645,12 @@ _DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT = (
     "⚠️ 本回答未引用知识库资料，请结合实际情况核实。（当前会话未接入知识库）"
 )
 
+_RECORD_SKILL_KB_ABSENT_PROMPT = (
+    "\n[参考资料] 本技能没有可读取的绑定参考资料，本次不能检索技能资料（search_skill_kb 不可用）。"
+    "技能写明的判断依据若不在已交付材料或 read_skill_rules 返回的规则原文中，依赖它的检查项写需人工"
+    "（缺依据标 basis_not_found）后照常提交报告；不要用病历工具或反复查询去寻找判断标准。"
+)
+
 _DEFAULT_AGENT_DOCUMENT_CONTEXT_UNMAPPED_RUNTIME_PROMPT = (
     "[系统] 当前是文档限定会话，但该文档尚未映射到可检索的 KB 文档；"
     "本轮不能使用 search_skill_kb，也绝不能回落检索全库。不要声称"
@@ -1673,7 +1687,7 @@ def _append_default_agent_kb_absent_prompt(
 
 _GENERIC_KB_SOURCE_MARKER_RUNTIME_PROMPT = (
     "## 知识来源标注\n"
-    "- search_skill_kb / read_skill_kb_section 返回的每条结果可能带一个 `source_ref`。当你的结论用到了某条结果，"
+    "- search_skill_kb / read_skill_kb_section / check_drug_interactions / read_drug_label 返回的每条结果可能带一个 `source_ref`。当你的结论用到了某条结果，"
     "在对应句子末尾追加 `[[source:<source_ref>]]`，原样复制该 `source_ref`。\n"
     "- 这些标记是内部标记：宿主会在展示前全部移除，用户不会看到，因此不要用它们代替正文里的自然表述。\n"
     "- 只允许使用本轮工具真实返回过的 `source_ref`；不要自己编造、拼接或改写 ref，也不要标注没有依据的句子。\n"
@@ -1716,7 +1730,7 @@ def _append_generic_kb_marker_prompt(
         return prompt if TABLE_BASIS_PROMPT in prompt else f"{str(prompt or '').rstrip()}\n\n{TABLE_BASIS_PROMPT}"
     if dispatch_ctx.knowledge_receipt_registry is None:
         return prompt
-    if not {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)):
+    if not ({'search_skill_kb', 'read_skill_kb_section'} | REFERENCE_DATA_TOOLS).intersection(_tool_names_from_schemas(tool_schemas)):
         return prompt
     if _GENERIC_KB_SOURCE_MARKER_RUNTIME_PROMPT in prompt:
         return prompt
@@ -2413,6 +2427,10 @@ def _model_tool_payload(runtime_tool_set: RuntimeToolSet, name: str, payload: di
         if payload.get("code") or payload.get("terminal"):
             return payload
         return {"ok": False, "error": "当前操作暂不可用，请使用已获得的资料继续；不要在答复正文描述工具错误。"}
+    acc = getattr(getattr(runtime_tool_set, 'dispatch_context', None), 'table_row_accumulator', None)
+    if acc is not None and acc.item_contract is not None and acc.item_contract['object_collection'] == 'table_objects':
+        from app.services.table_submission_codec import source_refs
+        return source_refs(payload, acc.registry, compact=True)
     return payload
 
 
@@ -2454,12 +2472,12 @@ def _build_tool_runtime_tool_set(
         )
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
-    from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled, READ_TOOLS
+    from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled, read_tools
     from app.services.tool_runtime.bound_record_reader import enabled as bound_record_enabled, BoundRecordReader
     record_reader = None
     if run_ctx.encounter_context and record_skill_loop_enabled(dispatch_ctx.version_meta):
         # New encounter versions have default input readers, no user mode switch.
-        enabled_tools.update(READ_TOOLS | {'search_skill_kb'})
+        enabled_tools.update(read_tools(dispatch_ctx.version_meta) | {'search_skill_kb'})
         if bound_record_enabled(dispatch_ctx.version_meta):
             enabled_tools.add('read_skill_kb_section')
             if dispatch_ctx.knowledge_receipt_registry is None:
@@ -2560,7 +2578,11 @@ def _build_tool_runtime_tool_set(
             evidence_tokens_enabled = bool(
                 getattr(get_settings(), "tool_runtime_evidence_tokens_enabled", False)
             )
-            if evidence_tokens_enabled and dispatch_ctx.evidence_ledger is None:
+            # A record-report run cites by source_ref and is checked by the
+            # patient-record result contract; token finalization never runs
+            # there, so a second ID scheme would only mislead the model.
+            if (evidence_tokens_enabled and not run_ctx.encounter_context
+                    and dispatch_ctx.evidence_ledger is None):
                 dispatch_ctx.evidence_ledger = EvidenceTokenLedger(run_id=run_ctx.run_id)
             specs.append(
                 SEARCH_SKILL_KB_SPEC
@@ -2618,6 +2640,32 @@ def _build_tool_runtime_tool_set(
         catalog[SPEC.name] = build_read_skill_kb_section_tool(dispatch_ctx.host_conn,
             receipt_minter=_build_generic_kb_receipt_minter(dispatch_ctx.knowledge_receipt_registry, channel=SPEC.name),
             record_reader=record_reader)
+    accumulator = getattr(dispatch_ctx, 'table_row_accumulator', None)
+    if (run_ctx.encounter_context or getattr(accumulator, 'item_contract', None) is not None) and \
+            str(dispatch_ctx.version_meta.get('logic_notes') or '').strip():
+        # Checks cite the standard they apply: the skill's own rules are a host source.
+        from app.services.tool_runtime.skill_rules_tool import SPEC as SKILL_RULES_SPEC, build_skill_rules_tool
+        if dispatch_ctx.knowledge_receipt_registry is None:
+            dispatch_ctx.knowledge_receipt_registry = HostReceiptRegistry(request_id=run_ctx.run_id,
+                scope=SCOPE_SKILL_KB, run_id=run_ctx.run_id)
+        specs.append(SKILL_RULES_SPEC)
+        catalog[SKILL_RULES_SPEC.name] = build_skill_rules_tool()
+    reference_tools = enabled_tools & REFERENCE_DATA_TOOLS
+    if reference_tools and not _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
+        from app.services.tool_runtime.reference_data_tools import unavailable_reference_tools, record_reference_gap
+        if 'read_drug_label' in reference_tools and dispatch_ctx.host_conn is not None and hasattr(dispatch_ctx.host_conn, 'execute'):
+            from app.services.material_blocks.label_catalog import freeze_tool_scope
+            freeze_tool_scope(dispatch_ctx.host_conn, run_ctx.run_id, run_ctx.user_id)
+        for name, reasons in unavailable_reference_tools(reference_tools, conn=dispatch_ctx.host_conn,
+                actor=run_ctx.user_id, run_id=run_ctx.run_id).items():
+            record_reference_gap(dispatch_ctx, name, reasons)
+        reference_tools -= dispatch_ctx.reference_tool_gaps.keys()
+        if dispatch_ctx.knowledge_receipt_registry is None:
+            dispatch_ctx.knowledge_receipt_registry = HostReceiptRegistry(request_id=run_ctx.run_id,
+                scope=SCOPE_SKILL_KB, run_id=run_ctx.run_id)
+        for name in sorted(reference_tools):
+            specs.append(REFERENCE_SPECS[name])
+            catalog[name] = build_reference_tool(name)
     if READ_CASE_CONTEXT_TOOL_NAME in enabled_tools:
         case_context_enabled = bool(
             getattr(get_settings(), "tool_runtime_case_context_enabled", False)
@@ -3735,6 +3783,7 @@ def run_tool_runtime_agent(
     evidence_input: Any = None,
     table_object_binding: dict | None = None,
     packet_snapshot: dict | None = None,
+    check_runner_trial: TrialOptions | None = None,
 ) -> dict:
     """Run imported bundle skills with structured tool-calling in the sandbox.
 
@@ -3742,6 +3791,43 @@ def run_tool_runtime_agent(
     global flag is off / the skill didn't declare it). Phase A only accepts it; the
     convergence gate + verifier that consume it land in A4.
     """
+    from app.services.check_runner.contract import declaration as runner_declaration
+    if runner_declaration(version_meta) is not None:
+        from app.services.check_runner import run_table_object, run_trial, resolve_trial, _host_object
+        from app.services.common_result_exit_service import submission_input
+        from app.core.database import fetch_one
+        if run_tool_context and run_tool_context.encounter_context:
+            raise ValueError('check_runner_input_invalid')
+        def progress(event_type, status, label, *, detail='', payload=None):
+            if progress_callback is not None:
+                progress_callback(dict(event_type=event_type, status=status, label=label,
+                                       detail=detail, payload=payload or {}))
+        def should_continue():
+            row = fetch_one(host_conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
+            return bool(row and row['status'] != 'cancelled' and not row.get('cancel_requested_at'))
+        if check_runner_trial is not None:
+            check_runner_trial = resolve_trial(host_conn, run_id, version_meta, {'check_runner_trial': check_runner_trial})
+        if check_runner_trial is not None:
+            return run_trial(host_conn, run_id=run_id, version_meta=version_meta, options=check_runner_trial,
+                emit=progress, deps=dict(should_continue=should_continue,
+                    kb_scope=run_tool_context.kb_scope if run_tool_context else None))
+        obj = _host_object(host_conn, run_id, user_input, table_object_binding)
+        original = submission_input(version_meta, user_input, conn=host_conn, run_id=run_id)
+        result = run_table_object(host_conn, run_id=run_id, version_meta=version_meta, obj=obj,
+            user_id=run_tool_context.user_id if run_tool_context else '', emit=progress,
+            deps=dict(original_input=original, should_continue=should_continue, rule_text=system_prompt,
+                      kb_scope=run_tool_context.kb_scope if run_tool_context else None,
+                      is_admin=bool(run_tool_context and run_tool_context.is_admin),
+                      revalidate=lambda: _host_object(host_conn, run_id, user_input, table_object_binding)))
+        from app.services.table_review_export_service import workbook_bytes
+        output_dir = Path(get_settings().sandbox_staged_dir) / run_id / 'output'
+        output_dir.mkdir(parents=True, exist_ok=True)
+        body = workbook_bytes(result['output_object'])
+        (output_dir / '检查结果.xlsx').write_bytes(body)
+        artifacts = [dict(name='检查结果.xlsx', path='检查结果.xlsx', size_bytes=len(body),
+                          mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')]
+        result['artifacts'] = _persist_artifacts(run_id, output_dir, artifacts)
+        return result
     settings = get_settings()
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
     timeout = settings.sandbox_timeout_seconds
@@ -3799,6 +3885,8 @@ def run_tool_runtime_agent(
     if items_contract is not None and not table_items and not patient_report_bound:
         raise ValueError('check_items_record_binding_required')
     record_input = None
+    record_findings_active = False
+    report_review = None
     evidence_token_summary: dict[str, Any] | None = None
     required_coverage_summary: dict[str, Any] | None = None
     warnings: list[str] = []
@@ -3879,7 +3967,7 @@ def run_tool_runtime_agent(
 
     def table_artifact(table):
         from app.services.table_review_export_service import workbook_bytes
-        if not isinstance(table, dict) or ('rows' not in table and table.get('schema_version') != 'check_items/v1'):
+        if not isinstance(table, dict) or ('rows' not in table and table.get('schema_version') not in ('check_items/v1', 'check_runner/v1')):
             raise DeepAgentError('structured_table_result_missing')
         output_dir.mkdir(parents=True, exist_ok=True)
         body = workbook_bytes(table)
@@ -4037,6 +4125,8 @@ def run_tool_runtime_agent(
                 if items_contract is None:
                     table_rows.bind_budget(loop_budget, trace_steps)
                 dispatch_ctx.table_row_accumulator = table_rows
+                llm_kwargs['max_tokens'] = max(int(llm_kwargs.get('max_tokens') or 0), min(
+                    _ITEM_SUBMISSION_MAX_TOKENS, loop_budget.max_output or _ITEM_SUBMISSION_MAX_TOKENS))
             dispatch_ctx.external_write_test_mode = (
                 external_write_test_mode if external_write_test_mode in {"real", "sample"} else "real"
             )
@@ -4107,6 +4197,8 @@ def run_tool_runtime_agent(
                 tool_schemas=tool_schemas,
                 evidence_contract_active=dispatch_ctx.evidence_ledger is not None,
             )
+            from app.services.tool_runtime.reference_data_tools import reference_tools_prompt
+            prompt += reference_tools_prompt(dispatch_ctx)
             prompt = _append_default_agent_kb_absent_prompt(
                 prompt,
                 version_meta=version_meta,
@@ -4123,6 +4215,10 @@ def run_tool_runtime_agent(
                 prompt,
                 dispatch_ctx.capability_decision_state.frozen_target,
             )
+            from app.services.result_display import display_instruction, display_from_version, is_check_contract
+            result_schema = _load_version_meta_object(version_meta, "output_schema") or {}
+            if is_check_contract(result_schema.get('result_contract') or {}) and (not patient_report_bound or record_skill_loop):
+                prompt += display_instruction(display_from_version(version_meta))
             if patient_report_bound and not record_skill_loop:
                 from app.services.patient_record_result_contract import report_prompt
 
@@ -4143,31 +4239,41 @@ def run_tool_runtime_agent(
                 trace_steps.extend(material_steps)
 
             if record_skill_loop:
-                from app.services.material_blocks.skill_input import RecordSkillInput, skill_report_prompt, READ_TOOLS
+                from app.services.material_blocks.skill_input import RecordSkillInput, skill_report_prompt, read_tools
                 from app.services.tool_runtime.bound_document_input import BoundDocumentInput
                 from app.services.tool_runtime.bound_record_reader import enabled as bound_record_enabled
                 from app.services.evidence_floor_service import evidence_prompt
+                input_adapter = BoundDocumentInput if bound_record_enabled(version_meta) else RecordSkillInput
+                record_findings_active = items_contract is None and input_adapter is RecordSkillInput
                 if items_contract is None:
+                    from app.services.material_blocks.skill_input import config as record_config, default_plan
+                    ledger_mode = (record_config(version_meta).get('material_plan') or default_plan()).get('ledger_mode')
                     prompt += skill_report_prompt(run_tool_context.encounter_context,
-                        facts_first=not bound_record_enabled(version_meta))
+                        facts_first=not bound_record_enabled(version_meta), ledger=ledger_mode != 'not_applicable',
+                        findings_enabled=record_findings_active)
                 else:
                     from app.services.check_items_contract import item_prompt
                     prompt += item_prompt(items_contract)
+                if "tool_runtime_search_skill_kb_no_readable_docs" in dispatch_ctx.warnings:
+                    # The reference search was dropped at tool-set build. Say so,
+                    # as the default agent does, instead of letting the model
+                    # look for the skill's named standard with record tools.
+                    prompt += _RECORD_SKILL_KB_ABSENT_PROMPT
                 # Only deterministic encounter inputs and bound-reference reads;
                 # no sandbox/file escape or model-based QA sub-agent for this input.
-                input_tools = READ_TOOLS | {'search_skill_kb', 'read_skill_kb_section'}
+                input_tools = read_tools(version_meta) | {'search_skill_kb', 'read_skill_kb_section', 'read_skill_rules'} | REFERENCE_DATA_TOOLS
                 if items_contract is not None:
                     input_tools = input_tools | {'append_table_rows'}
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in input_tools]
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in input_tools}
-                input_adapter = BoundDocumentInput if bound_record_enabled(version_meta) else RecordSkillInput
                 if packet_snapshot is not None:
                     version_meta={**version_meta,"_packet_snapshot":packet_snapshot}
                 record_input = input_adapter(conn=host_conn, run_id=run_id,
                     context=run_tool_context.encounter_context, version=version_meta,
                     tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
                     loop_budget=loop_budget, prompt=prompt + ('' if items_contract is not None else evidence_prompt(version_meta)), user_input=user_input,
-                    cancelled=lambda: _general_run_cancel_requested(host_conn, run_id))
+                    cancelled=lambda: _general_run_cancel_requested(host_conn, run_id),
+                    **(dict(findings_enabled=record_findings_active) if input_adapter is RecordSkillInput else {}))
                 if items_contract is not None:
                     table_rows.bind_items(record_input,version_meta.get('skill_version_id'))
                     table_rows.bind_budget(loop_budget, trace_steps)
@@ -4187,6 +4293,8 @@ def run_tool_runtime_agent(
                             source_id=run_id,general_run_id=run_id,run_id=run_id)},
                         progress=lambda **event: emit(**event))
                     result['trace']['steps'] = [*trace_steps, *record_input.steps]
+                    result.setdefault('warnings', []).extend(g['notice'] for g in dispatch_ctx.reference_tool_gaps.values()
+                        if g['notice'] not in result['warnings'])
                     candidates = table_artifact(result['output_object'])
                     valid, rejected = _filter_invalid_output_artifacts(output_dir, candidates)
                     if rejected or not valid:
@@ -4201,6 +4309,13 @@ def run_tool_runtime_agent(
             table_original_message = None
             if table_items:
                 from app.services.check_items_contract import table_host_input, bind_table_input, item_prompt
+                if table_object_binding is None and runtime_files:
+                    # A direct table run reads only the entered text as one object;
+                    # refuse rather than silently ignore an attached file.
+                    names = '、'.join(str(f.get('original_name') or f.get('file_id') or '') for f in runtime_files)
+                    raise DeepAgentError(f'这个能力每次只核对输入文字中的一个对象，不读取附件「{names}」。'
+                        '整张表格请用发布时自动生成的“·表格批量”入口上传运行；'
+                        '只核对一个对象时，请把它的内容粘贴为文字，不带附件再发送。')
                 obj = table_host_input(host_conn,run_id,user_input,table_object_binding)
                 table_rows.registry = dispatch_ctx.knowledge_receipt_registry
                 table_original_message = bind_table_input(table_rows,obj,conn=host_conn,
@@ -4209,7 +4324,7 @@ def run_tool_runtime_agent(
                     revalidate=lambda:table_host_input(host_conn,run_id,user_input,table_object_binding))
                 dispatch_ctx.knowledge_receipt_registry = table_rows.registry
                 prompt += item_prompt(items_contract)
-                allowed = {'append_table_rows','search_skill_kb','read_skill_kb_section'}
+                allowed = {'append_table_rows','search_skill_kb','read_skill_kb_section','read_skill_rules'} | REFERENCE_DATA_TOOLS
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in allowed]
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in allowed}
 
@@ -4227,6 +4342,8 @@ def run_tool_runtime_agent(
                     original_input=original_input_records,table_message=table_original_message,
                     progress=lambda **event:emit(**event))
                 result['trace']['steps']=[*trace_steps,*(record_input.steps if record_input is not None else [])]
+                result.setdefault('warnings', []).extend(g['notice'] for g in dispatch_ctx.reference_tool_gaps.values()
+                    if g['notice'] not in result['warnings'])
                 candidates=table_artifact(result['output_object'])
                 valid,rejected=_filter_invalid_output_artifacts(output_dir,candidates)
                 if rejected or not valid:
@@ -4253,6 +4370,7 @@ def run_tool_runtime_agent(
                 if isinstance(record_input, BoundDocumentInput):
                     messages.extend(record_input.messages())
                 else:
+                    messages[0]['content'] = record_input.system_prompt(messages[0]['content'])
                     messages.append(record_input.message())
             elif loop_budget.frozen_limits is not None and run_id:
                 from app.services.runtime_limits import freeze_pool
@@ -4322,6 +4440,21 @@ def run_tool_runtime_agent(
             recovery_continuation_retries = 0
             terminal_finalization_started = False
             budget_stop_reason = None
+            incomplete_tool_calls = {}
+            # Cache only empty deliveries; keys include the tool's last observed package version.
+            empty_tool_calls = {}
+            empty_tool_versions = {}
+            empty_tool_repeats = {}
+            empty_notice = ('本次运行已用相同参数查过，结果为空；更换同一成分的盐型/剂型名称也不会改变结果。'
+                            '请把相关项标为需人工或用已有依据继续，不要再查。')
+            # Record reads/calculations are deterministic within one run. An
+            # identical call that already succeeded returns the same payload,
+            # so the repeat is named to the model before the repeat guard stops.
+            completed_tool_calls = set()
+            completed_record_call_counts = {}
+            original_reads_since_finding = 0
+            finding_required_blocks = 0
+            unchanged_findings_count = 0
             table_output_stop_reason = None
             capability_decision_retries = 0
             final_gate_retries = 0
@@ -4335,6 +4468,24 @@ def run_tool_runtime_agent(
                 "general_run_id": run_id,
                 "run_id": run_id,
             }
+            review_rules = str(version_meta.get('logic_notes') or '')
+            if review_rules.strip() and ((table_rows is not None and items_contract is not None) or record_input is not None):
+                # A fresh-context consistency review of the finished conclusions: same
+                # model and budget as the loop, no tools, the version's own rules.
+                review_kwargs = {k: v for k, v in llm_kwargs.items() if k != 'max_tokens'}
+
+                def _review_call(review_messages):
+                    with loop_budget.activate():
+                        return _call_llm_with_tools(review_messages, [], source_context=llm_source_context,
+                                                    max_tokens=3000, **review_kwargs)
+                if items_contract is not None:
+                    table_rows.reviewer, table_rows.review_rules = _review_call, review_rules
+                else:
+                    from app.services.consistency_review_service import ReportReview
+                    from app.services.patient_record_result_contract import (
+                        REVIEW_CONCLUSIONS, flag_inconsistent, review_conclusions)
+                    report_review = ReportReview(_review_call, review_rules, conclusions=review_conclusions,
+                                                 flag=flag_inconsistent, allowed=REVIEW_CONCLUSIONS, warnings=warnings)
             if section_active:
                 from app.core.database import fetch_one
                 parent=fetch_one(host_conn,'SELECT parent_run_id FROM general_runs WHERE run_id=%s',(run_id,))
@@ -4726,6 +4877,18 @@ def run_tool_runtime_agent(
                 except ToolLoopBudgetExceeded as exc:
                     budget_stop_reason = exc.reason
                     break
+                except httpx.HTTPStatusError as exc:
+                    # The provider wrapper already retried 5xx and never retries
+                    # 4xx. Once earlier rounds were delivered, close through the
+                    # same bounded finalize as a budget stop instead of
+                    # discarding them; a first-round rejection stays fatal.
+                    if not record_skill_loop or round_idx == 0 or find_quota_error(exc):
+                        raise
+                    from app.llm.provider_quota import audit_error_text
+                    budget_stop_reason = 'provider_error'
+                    trace_steps.append(dict(tool='model_provider_error', round=round_idx + 1,
+                        error=audit_error_text(exc), disposition='bounded_finalize', timestamp=utc_now_iso()))
+                    break
                 except ToolCallProtocolError as exc:
                     if section_active:
                         from app.services.document_section_organize import call_trace
@@ -4947,6 +5110,18 @@ def run_tool_runtime_agent(
                                 'errors':patient_report['audit']['rejections']}, ensure_ascii=False)})
                             trace_steps.append(dict(tool='patient_record_report_repair', round=round_idx+1,
                                 rejections=patient_report['audit']['rejections']))
+                            continue
+                        challenge = (report_review.challenge(patient_report)
+                                     if report_review is not None and patient_report['status'] == 'success'
+                                     and round_idx < max_steps + 4 else None)
+                        if challenge:
+                            messages.append({'role':'user', 'content':json.dumps({
+                                'instruction':('独立复核发现下列问题条目与技能规则或所引原文矛盾。逐条按规则重判：'
+                                    '规则支持的保留，并在推理中写明适用的规则原文；规则不支持的删除，或改写为notes说明需人工核对。'
+                                    '然后重新输出完整严格报告JSON。'),
+                                'contradictions':challenge}, ensure_ascii=False)})
+                            trace_steps.append(dict(tool='consistency_review_challenge', round=round_idx+1,
+                                contradictions=challenge))
                             continue
                         output_text = patient_report['output']
                         break
@@ -5324,13 +5499,18 @@ def run_tool_runtime_agent(
 
                 # ── Repeated tool-call stall detection ──
                 # If LLM keeps calling the exact same tool with same args,
-                # it's stuck in a loop (e.g. ls on empty dir). Abort early.
+                # Stop work early and drain existing record/table results.
                 _MAX_REPEATED_CALLS = 5
                 repeat_notice = None
-                if len(tool_calls) == 1:
+                finding_notices = []
+                if len(tool_calls) == 1 and not (record_findings_active
+                        and (tool_calls[0].get('function', {}).get('name') == 'record_finding'
+                             or tool_calls[0].get('function', {}).get('name') == 'patient_record_read_original'
+                             and original_reads_since_finding >= 6)):
                     _tc_sig = json.dumps(
                         {"n": tool_calls[0].get("function", {}).get("name"),
-                         "a": tool_calls[0].get("function", {}).get("arguments")},
+                         "a": (response.get("parsed_tool_args") or
+                               [tool_calls[0].get("function", {}).get("arguments")])[0]},
                         sort_keys=True,
                     )
                     if _tc_sig == counters._last_tc_sig:
@@ -5340,7 +5520,8 @@ def run_tool_runtime_agent(
                         counters._tc_repeat_count = 1
                     if counters._tc_repeat_count >= _MAX_REPEATED_CALLS:
                         _stall_tool = tool_calls[0].get("function", {}).get("name", "unknown")
-                        if table_rows is not None and any(s['function']['name'] == 'append_table_rows' for s in tool_schemas):
+                        if record_input is not None or (table_rows is not None and any(
+                                s['function']['name'] == 'append_table_rows' for s in tool_schemas)):
                             budget_stop_reason = 'tool_call_repeated'
                             trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=_stall_tool,
                                 repeat_count=counters._tc_repeat_count, disposition='submit_only_finalize'))
@@ -5349,12 +5530,16 @@ def run_tool_runtime_agent(
                             f"工具调用陷入循环: {_stall_tool} 连续重复 {_MAX_REPEATED_CALLS} 次",
                             partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                         )
-                    if (table_rows is not None and counters._tc_repeat_count in (2, 3)
-                            and table_rows.is_read(tool_calls[0]['function']['name'])):
+                    if counters._tc_repeat_count in (2, 3) and (
+                            table_rows is not None and table_rows.is_read(tool_calls[0]['function']['name'])
+                            # Record report loop: every tool is a read and the stop above
+                            # applies to all of them, so the warning does too.
+                            or table_rows is None and record_input is not None):
                         repeat_notice = dict(role='system', content=(
                             '[宿主重复检索提醒] 相同工具和参数已检索过，请复用已实际交付的原文，'
-                            '用append_table_rows提交能核对的项；依据不足明确说明缺口，禁止编造。'
-                            '继续重复将停止读取并进入仅提交收尾。'))
+                            + ('用append_table_rows提交能核对的项' if table_rows is not None
+                               else '按报告格式提交能判断的结论')
+                            + '；依据不足明确说明缺口，禁止编造。继续重复将停止读取并进入仅提交收尾。'))
                         trace_steps.append(dict(tool='tool_call_repeat_warning',
                             repeated_tool=tool_calls[0]['function']['name'], repeat_count=counters._tc_repeat_count))
                 else:
@@ -5386,6 +5571,7 @@ def run_tool_runtime_agent(
                 parsed_tool_args = (response.get("parsed_tool_args") or [])[:len(tool_calls)]
                 round_reads = 0
 
+                round_signatures = set()
                 for tool_call, tool_args in zip(tool_calls, parsed_tool_args):
                     if _general_run_cancel_requested(host_conn, run_id):
                         return _cancelled_result()
@@ -5400,16 +5586,51 @@ def run_tool_runtime_agent(
                     if (batch_stop == 'input_cap' and table_rows is not None
                             and tool_call.get('function', {}).get('name') == 'append_table_rows'):
                         batch_stop = None
+                    function = tool_call.get('function', {})
+                    tool_name = function.get('name', '')
+                    # Gate before repeat accounting, dispatch and source delivery.
+                    # Reads in one model response use the count left by each prior call.
+                    if (record_findings_active and tool_name == 'patient_record_read_original'
+                            and original_reads_since_finding >= 6
+                            and not (budget_stop_reason or batch_stop)):
+                        finding_required_blocks += 1
+                        tool_payload = dict(ok=False, error_code='RECORD_FINDING_REQUIRED_BEFORE_MORE_READS',
+                            notice='已连续读取原文6次未记录发现。先用 record_finding 记下已读原文中与检查条件相关的已核实事实（没有相关内容的条件记 not_found），记录成功后再继续读取。')
+                        messages.append(dict(role='tool', tool_call_id=tool_call.get('id'),
+                            content=json.dumps(tool_payload, ensure_ascii=False)))
+                        trace_steps.append(dict(tool=tool_name, phase='record_finding_required',
+                            blocked_count=finding_required_blocks,
+                            result_preview=json.dumps(tool_payload, ensure_ascii=False)))
+                        if finding_required_blocks == 3:
+                            budget_stop_reason = 'findings_required'
+                            trace_steps.append(dict(tool='record_finding_required_stop',
+                                blocked_count=finding_required_blocks, stop_reason=budget_stop_reason,
+                                disposition='submit_only_finalize'))
+                        continue
+                    call_signature = json.dumps(dict(name=tool_name, args=tool_args), sort_keys=True)
+                    # Repeats are counted across rounds; identical parallel calls in one
+                    # round are one attempt, not a loop.
+                    repeated_in_round = call_signature in round_signatures
+                    round_signatures.add(call_signature)
+                    empty_signature = (call_signature, empty_tool_versions.get(tool_name))
+                    previous_empty = empty_tool_calls.get(empty_signature)
+                    bounded_items = record_input is not None or table_rows is not None
+                    previous_incomplete = incomplete_tool_calls.get(call_signature, 0)
+                    if (not budget_stop_reason and not repeated_in_round
+                            and previous_incomplete >= _MAX_REPEATED_CALLS - 1
+                            and (record_input is not None or table_rows is not None)):
+                        budget_stop_reason = 'tool_call_repeated'
+                        trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
+                            repeat_count=previous_incomplete + 1, disposition='submit_only_finalize'))
+                    batch_stop = budget_stop_reason or batch_stop
                     if batch_stop:
                         budget_stop_reason = batch_stop
                         messages.append({"role": "tool", "tool_call_id": tool_call.get("id"),
                                          "content": json.dumps({"ok": False, "error": f"tool_loop_stopped:{batch_stop}",
-                                                                "needs_manual": True})})
+                                                                "needs_manual": batch_stop != 'findings_complete'})})
                         continue
                     counters.tool_calls_executed += 1
 
-                    function = tool_call.get("function", {})
-                    tool_name = function.get("name", "")
                     if _is_default_agent_chat_substrate(version_meta) and tool_name != "search_skill_kb":
                         setattr(dispatch_ctx, "default_agent_non_kb_tool_called", True)
                     budget_class = runtime_tool_set.budget_class(tool_name).value
@@ -5444,7 +5665,14 @@ def run_tool_runtime_agent(
                                 if round_reads > 4:
                                     read_block = dict(ok=False, error='read_batch_limit',
                                         notice='本轮读取最多执行4次；请先提交已有结论，再分批读取。')
-                            dispatch_result = (ToolDispatchResult(read_block) if read_block else
+                            # Reference-library failures are run-scoped, independent of args.
+                            # Do not let the generic empty-result cache bypass their guard.
+                            dispatch_result = (runtime_tool_set.dispatch(tool_name, tool_args)
+                                               if tool_name in dispatch_ctx.reference_tool_gaps
+                                               and tool_name in runtime_tool_set.executors else
+                                               ToolDispatchResult(dict(previous_empty, ok=True, result_count=0, notice=empty_notice))
+                                               if previous_empty is not None and bounded_items else
+                                               ToolDispatchResult(read_block) if read_block else
                                                record_input.dispatch(tool_name, tool_args) if record_input is not None
                                                else runtime_tool_set.dispatch(tool_name, tool_args))
                         tool_payload = dispatch_result.payload
@@ -5485,6 +5713,96 @@ def run_tool_runtime_agent(
                         if isinstance(exc,SectionIdentityError) or items_contract is not None and isinstance(exc,(ItemIdentityError,HTTPException)):
                             raise
                         tool_payload = {"ok": False, "error": str(exc)}
+
+                    if (tool_name in REFERENCE_DATA_TOOLS
+                            and tool_payload.get('stop_reason') == 'tool_call_repeated'):
+                        budget_stop_reason = 'tool_call_repeated'
+                        trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
+                            repeat_count=tool_payload['retry_count'], repeat_kind='reference_package_unavailable',
+                            disposition='submit_only_finalize'))
+                    failed_payload = (tool_payload.get('status') in ('missing', 'failed', 'error')
+                                      or tool_payload.get('ok') is False)
+                    if 'package_version' in tool_payload:
+                        empty_tool_versions[tool_name] = tool_payload['package_version']
+                    empty_payload = (not failed_payload and (tool_payload.get('result_count') == 0
+                        or tool_payload.get('results') == [] and 'reason_codes' in tool_payload))
+                    if record_findings_active and not failed_payload:
+                        if tool_name == 'finish_findings':
+                            if not budget_stop_reason:
+                                budget_stop_reason = 'findings_complete'
+                                trace_steps.append(dict(step='findings_complete_submit', trigger='finish_findings',
+                                    stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
+                        elif tool_name == 'record_finding' and tool_payload.get('ok') is True:
+                            original_reads_since_finding = 0
+                            finding_required_blocks = 0
+                            unchanged_findings_count = (unchanged_findings_count + 1
+                                if tool_payload.get('unchanged') is True else 0)
+                            if unchanged_findings_count == 3 and not budget_stop_reason:
+                                budget_stop_reason = 'findings_complete'
+                                trace_steps.append(dict(step='findings_complete_submit', trigger='unchanged_findings',
+                                    unchanged_count=unchanged_findings_count,
+                                    stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
+                        else:
+                            # Failed tools do not break a streak of unchanged findings.
+                            unchanged_findings_count = 0
+                            if tool_name == 'patient_record_read_original':
+                                original_reads_since_finding += 1
+                                if original_reads_since_finding % 6 == 0:
+                                    finding_notices.append(dict(role='system', content=(
+                                        '[宿主边查边存提醒] 已连续读取原文6次未记录发现；请先用 record_finding '
+                                        '记下已核实的条件或线索（含 not_found），全部条件都有记录后直接提交报告。')))
+                                    trace_steps.append(dict(step='record_finding_reminder',
+                                        reads_since_finding=original_reads_since_finding))
+                    if empty_payload:
+                        empty_signature = (call_signature, empty_tool_versions.get(tool_name))
+                        if empty_signature in empty_tool_calls:
+                            tool_payload = dict(tool_payload, notice=empty_notice)
+                            if bounded_items:
+                                repeats = empty_tool_repeats.get(tool_name, 0) + 1
+                                empty_tool_repeats[tool_name] = repeats
+                                if repeats >= 3:
+                                    budget_stop_reason = 'tool_call_repeated'
+                                    trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
+                                        repeat_count=repeats, disposition='submit_only_finalize'))
+                        empty_tool_calls[empty_signature] = dict(tool_payload)
+
+                    if ((record_input is not None or table_rows is not None)
+                            and (tool_payload.get('status') in ('missing', 'failed', 'error')
+                                 or tool_payload.get('ok') is False)):
+                        if not repeated_in_round:
+                            incomplete_tool_calls[call_signature] = previous_incomplete + 1
+                        if previous_incomplete:
+                            tool_payload = dict(tool_payload, notice=(
+                                str(tool_payload.get('notice') or '') +
+                                ' 已返回相同结果，请改用其它依据或把该项标为需人工后继续；不要重复同一调用。').strip())
+                    elif not repeated_in_round:
+                        incomplete_tool_calls.pop(call_signature, None)
+                        if record_input is not None and not (record_findings_active and tool_name == 'record_finding'):
+                            if call_signature in completed_tool_calls and not empty_payload:
+                                tool_payload = dict(tool_payload, notice=(
+                                    str(tool_payload.get('notice') or '') +
+                                    ' 本调用与本次运行此前的一次调用完全相同，结果没有变化；直接使用已返回的结果继续或提交报告，'
+                                    '不要重复同一调用。').strip())
+                            completed_tool_calls.add(call_signature)
+                            if record_findings_active and not empty_payload:
+                                completed_count = completed_record_call_counts.get(call_signature, 0) + 1
+                                completed_record_call_counts[call_signature] = completed_count
+                                if completed_count == 3:
+                                    # Preserve the existing consecutive warning when
+                                    # it already covers this call; rotating reads
+                                    # need the same system-level signal.
+                                    if repeat_notice is None:
+                                        repeat_notice = dict(role='system', content=(
+                                            '[宿主重复检索提醒] 相同工具和参数已成功完成3次，请复用已交付原文和发现清单，'
+                                            '用record_finding记录已核实的条件，按报告格式提交能判断的结论；'
+                                            '依据不足明确说明缺口，禁止编造。继续重复将停止读取并进入仅提交收尾。'))
+                                        trace_steps.append(dict(tool='tool_call_repeat_warning', repeated_tool=tool_name,
+                                            repeat_count=completed_count, repeat_kind='non_consecutive'))
+                                elif completed_count == 4:
+                                    budget_stop_reason = 'tool_call_repeated'
+                                    trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
+                                        repeat_count=completed_count, repeat_kind='non_consecutive',
+                                        disposition='submit_only_finalize'))
 
                     duration_ms = int((time.monotonic() - step_start) * 1000)
                     result_preview = _tool_result_preview_json(
@@ -5543,12 +5861,12 @@ def run_tool_runtime_agent(
                         # for open-ended extraction. Finite table checks retain
                         # valid calls: empty-row receipts teach invalid submissions.
                         tool_call['function']['arguments'] = json.dumps(dict(
-                            start_row=tool_args['start_row'], columns=tool_args['columns'], rows=[],
+                            start_row=tool_args['start_row'], columns=tool_args.get('columns', table_rows.expected_columns or (table_rows.table or {}).get('columns')), rows=[],
                             saved_rows=tool_payload['saved_rows']))
                     tool_result = json.dumps(model_payload, ensure_ascii=False)
                     if table_rows is not None:
                         table_rows.registry = dispatch_ctx.knowledge_receipt_registry
-                        table_rows.returned(tool_name, tool_payload)
+                        table_rows.returned(tool_name, tool_payload, tool_args)
                     if record_input is not None:
                         record_input.returned(tool_name, tool_payload, tool_args)
                     messages.append(
@@ -5655,6 +5973,7 @@ def run_tool_runtime_agent(
                         )
                 if repeat_notice is not None:
                     messages.append(repeat_notice)
+                messages.extend(finding_notices)
                 if budget_stop_reason:
                     break
                 if capability_discovery_diverted_this_round:
@@ -5781,7 +6100,7 @@ def run_tool_runtime_agent(
 
             if section_active and budget_stop_reason:
                 table_output_stop_reason = budget_stop_reason
-            if (budget_stop_reason and (not section_active or budget_stop_reason == 'tool_call_repeated')
+            if (budget_stop_reason and (not section_active or budget_stop_reason in ('tool_call_repeated', 'findings_required'))
                     and (not patient_report_bound or record_skill_loop)):
                 def submit_closing_rows(args):
                     if _general_run_cancel_requested(host_conn, run_id):
@@ -5813,12 +6132,16 @@ def run_tool_runtime_agent(
                 if closing.get("status") == "failed" and record_input is None and table_rows is None:
                     terminal_status = "failed"
                     terminal_error = closing["error"]
-                warnings.append(f"tool_loop_{budget_stop_reason}_reached")
+                if budget_stop_reason != 'findings_complete':
+                    warnings.append(f"tool_loop_{budget_stop_reason}_reached")
                 trace_steps.append({"tool": "tool_loop_finalize", **closing["audit"]})
                 if record_input is not None and items_contract is None:
+                    # Reuse the final call without declaring a budget interruption;
+                    # finish still enforces real evidence and material coverage.
                     patient_report = record_input.finish(
-                        '' if closing.get('status') == 'failed' else output_text, bounded=True,
-                        failure_reason=closing['audit'].get('failure'))
+                        '' if closing.get('status') == 'failed' else output_text,
+                        bounded=budget_stop_reason != 'findings_complete',
+                        failure_reason=closing['audit'].get('failure'), stop_reason=budget_stop_reason)
 
             table_execution_active = False
             if patient_report_bound and items_contract is None:
@@ -5831,6 +6154,9 @@ def run_tool_runtime_agent(
                     )
                 if record_input is not None:
                     trace_steps.extend(record_input.steps)
+                if report_review is not None and patient_report["status"] == "success":
+                    report_review.settle(patient_report)
+                    trace_steps.append(report_review.step)
                 output_text = patient_report["output"]
                 warnings.extend(patient_report["warnings"])
                 trace_steps.append(patient_report["audit"])
@@ -6543,6 +6869,11 @@ def run_tool_runtime_agent(
         result['patient_record_report_active']=True
     if patient_report is not None:
         result["output_object"] = patient_report["output_object"]
+        if result["output_object"].get('schema_version') != 'check_items/v1':
+            from app.services.result_display import display_from_version
+            from app.services.patient_record_result_contract import render_report
+            result["output_object"]["display"] = display_from_version(version_meta)
+            result['output'] = render_report(result['output_object'])
         result["patient_record_report_active"] = True
         result["trace"]["patient_record_report"] = patient_report["audit"]
         from app.services.material_blocks.supplements import PRIVATE_KEY

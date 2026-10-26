@@ -19,6 +19,7 @@ mock("@/components/layout/header", { Header: () => null });
 mock("@/components/layout/main", { Main: ({ children }: any) => <main>{children}</main> });
 mock("@/lib/api", {
   getFeatureFlags: async () => ({ system_kb_tab: systemEnabled }), getUserId: () => "owner",
+  getLabelLibraryPackage: async () => ({ available: false, package_version: null, data_license: null, source_label: null, label_count: 0 }),
   getLibraryFile: async (id: string) => { detailCalls.push(id); if (holdDetail) await new Promise<void>((resolve) => { releaseDetail = resolve; }); if (detailFailure) throw new Error("403"); return { file_id: id, owner_user_id: owner, source_channel: source, visibility_scope: source === "system_kb_upload" || source === "kb_upload" ? "system" : "user" }; },
 });
 mock("@/components/library/FolderTree", { __esModule: true, default: ({ onSelect, mode }: any) => <button onClick={() => onSelect("old-folder", mode === "system_kb" ? "system" : "user", "foreign-owner")}>选目录</button> });

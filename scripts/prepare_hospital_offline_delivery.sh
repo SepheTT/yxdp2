@@ -313,7 +313,7 @@ vi hospital.env
 ## Notes
 
 - `medai-release-fbf076d5.tar.gz` is the verified application package.
-- `runtime-seed-949668df-20260609-bound.tar.gz` contains the verified runtime data for chart_qc_0519 and chart_qc_0603 external APIs.
+- Skills to accept are selected from the shipped content-release manifest; runtime seed filenames do not define required skills.
 - `hospital.env` is the ONLY file operators edit; `.env.production` is
   generated (and backed up) by `install.sh` — never edit it by hand.
 - LLM/OCR/Embedding credentials must be entered in `hospital.env`; they are not exported in the seed package.
@@ -499,7 +499,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 sys.path.insert(0, str(Path(os.environ["PM_ROOT_DIR"]) / "scripts" / "lib"))
-from deployment_profile import default_deployment_profile  # noqa: E402
+from deployment_profile import default_deployment_profile, load_profile_from_manifest  # noqa: E402
 
 (
     target,
@@ -638,6 +638,9 @@ manifest = {
 with open(target, "w", encoding="utf-8") as f:
     json.dump(manifest, f, ensure_ascii=False, indent=2)
     f.write("\n")
+manifest["deployment_profile"] = load_profile_from_manifest(Path(target))
+manifest["expected_external_skill_ids"] = manifest["deployment_profile"]["expected_external_skill_ids"]
+Path(target).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
 
 # Pre-handover self-check: the same script ships in the delivery dir so the

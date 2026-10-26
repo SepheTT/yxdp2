@@ -1,5 +1,0 @@
-{
-  "dsl_schema_version": "clinical_case_compiled_dsl/v1",
-  "rules": [],
-  "runtime_note": "Platform reasoning_schema drives v0 pilot behavior; deterministic DSL rules are deferred."
-}

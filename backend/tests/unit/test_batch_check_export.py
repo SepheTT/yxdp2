@@ -5,7 +5,7 @@ import copy
 from io import BytesIO
 from openpyxl import load_workbook
 from pydantic import ValidationError
-from app.schemas.skill_runs import BatchCheckCreateRequest
+from app.schemas.skill_runs import BATCH_OBJECT_MAX, BatchCheckCreateRequest
 from app.services.batch_check_service import project_item
 from app.services.batch_check_export_service import workbook_bytes, text_cell
 
@@ -77,6 +77,7 @@ class BatchSummaryContracts(unittest.TestCase):
         excel = load_workbook(BytesIO(workbook_bytes(dict(items=[result], counts=dict(not_applicable=1,
             not_completed=0), status='success', unfinished=False))))
         self.assertEqual(excel['逐份汇总']['E2'].value, '无相关用药/不适用（检查已完成）')
+        self.assertEqual(result['result_completion']['state'], 'complete')
         self.assertEqual(excel['总体计数']['B2'].value, 1)
         for mutate in (
             lambda r: r['ledger'][0].update(verdict='not_checked', reason='未检查：材料未交付'),
@@ -141,7 +142,7 @@ class BatchSummaryContracts(unittest.TestCase):
         rows = [project_item(item(), {'run_id': 'c', 'status': 'success'}, report(), record_label=' =1+1'),
                 project_item({**item('pending'), 'item_index': 1}, None, None)]
         book = load_workbook(BytesIO(workbook_bytes({'items': rows, 'counts': {'total': 2, 'not_run': 1}, 'status': 'running', 'unfinished': True})))
-        self.assertEqual(book.sheetnames, ['逐份汇总', '总体计数', '未完成范围', '工具与引用'])
+        self.assertEqual(book.sheetnames, ['逐份汇总', '总体计数', '未完成范围', '工具与引用', '检查完成情况'])
         sheet = book['逐份汇总']
         self.assertEqual(sheet.max_row, 3)
         self.assertEqual(sheet['B2'].value, "' =1+1")
@@ -163,9 +164,9 @@ class BatchSummaryContracts(unittest.TestCase):
         self.assertEqual(text_cell(50), 50)
 
     def test_api_resource_limit_strict_shapes_and_dedup(self):
-        args = dict(skill_id='s', skill_version_id='v', encounters=[{'encounter_id': f'e{n}', 'version_id': f'v{n}'} for n in range(50)])
-        self.assertEqual(len(BatchCheckCreateRequest(**args).encounters), 50)
-        for resources in [[], args['encounters'] + [{'encounter_id': 'e50', 'version_id': 'v50'}],
+        args = dict(skill_id='s', skill_version_id='v', encounters=[{'encounter_id': f'e{n}', 'version_id': f'v{n}'} for n in range(BATCH_OBJECT_MAX)])
+        self.assertEqual(len(BatchCheckCreateRequest(**args).encounters), BATCH_OBJECT_MAX)
+        for resources in [[], args['encounters'] + [{'encounter_id': 'over', 'version_id': 'over'}],
                           [args['encounters'][0]] * 2, [{'encounter_id': 'e', 'version_id': 'v', 'user_id': 'admin'}]]:
             with self.assertRaises(ValidationError): BatchCheckCreateRequest(**{**args, 'encounters': resources})
         with self.assertRaises(ValidationError): BatchCheckCreateRequest(**args, is_admin=True)

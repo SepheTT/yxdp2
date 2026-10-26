@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from app.services import general_task_service as svc
 from app.services.material_blocks.run_budget import estimate_tokens
-from app.services.tool_loop_budget import ToolLoopBudget, _compact_result
+from app.services.tool_loop_budget import ToolLoopBudget, _compact_result, _FINAL_NO_TOOLS
 from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
 
 TOOLS = [{"type": "function", "function": {"name": "search_skill_kb",
@@ -126,14 +126,16 @@ class NativeLoopTests(unittest.TestCase):
                          {"content": "ignored", "tool_calls": [tool_call()]},
                          {"content": "partial", "finish_reason": "length"}):
             with self.subTest(response=response):
-                output, seen, executor = self.run_native([{"tool_calls": [tool_call()]}, response])
+                # A tool call while closing gets one plain retry, which calls a tool again.
+                retried = isinstance(response, dict) and bool(response.get("tool_calls"))
+                output, seen, executor = self.run_native([{"tool_calls": [tool_call()]}, response, *[response] * retried])
                 self.assertEqual(output["status"], "failed")
                 self.assertEqual(svc._runtime_result_terminal_status(output), "failed")
                 self.assertTrue(output["output"].strip())
                 self.assertIn("tool_loop_finalize_failed", output["error"])
                 self.assertNotIn("private provider error", output["output"])
                 self.assertEqual(executor.call_count, 1)
-                self.assertEqual(len(seen), 2)
+                self.assertEqual(len(seen), 2 + retried)
 
     def test_finalization_raises_small_round_output_cap(self):
         # Real case 2026-10-08: rounds used max_tokens=2000 and the 8-item final
@@ -195,6 +197,58 @@ class BudgetTests(unittest.TestCase):
         closing = budget.finalize(messages, call_model=call, kwargs={}, reason="time_cap")
         call.assert_not_called()
         self.assertEqual(closing["status"], "failed")
+
+    def test_a_tool_call_while_closing_gets_one_plain_retry(self):
+        tool_call = {"content": "", "tool_calls": [{"id": "c", "function": {"name": "search", "arguments": "{}"}}]}
+        messages = [{"role": "user", "content": "question"}]
+        call = Mock(side_effect=[tool_call, {"content": "按已读资料作答。"}])
+        closing = ToolLoopBudget(settings()).finalize(messages, call_model=call, kwargs={}, reason="cumulative_input_cap")
+        self.assertEqual(closing["output"], "按已读资料作答。")
+        self.assertTrue(closing["audit"]["tool_call_retry"])
+        retried = call.call_args_list[1].args
+        self.assertEqual(retried[1], [])
+        self.assertIn("工具已全部关闭", retried[0][-1]["content"])
+        call = Mock(side_effect=[tool_call, tool_call])
+        closing = ToolLoopBudget(settings()).finalize(messages, call_model=call, kwargs={}, reason="cumulative_input_cap")
+        self.assertEqual((closing["status"], closing["audit"]["failure"]), ("failed", "finalize_returned_tool_calls"))
+        self.assertEqual(call.call_count, 2)  # one retry only
+
+    def test_closing_retry_removes_tool_protocol_but_keeps_evidence_and_original_history(self):
+        messages = [dict(role='user', content='检查'),
+            dict(role='assistant', content='', tool_calls=[tool_call()]),
+            dict(role='tool', tool_call_id='call-1', content='{"source_ref":"real","quote":"原文"}')]
+        original = copy.deepcopy(messages)
+        requests = []
+        def call(msgs, tools, **kwargs):
+            requests.append(copy.deepcopy(msgs))
+            if len(requests) == 1:
+                return dict(content='', tool_calls=[tool_call()])
+            self.assertFalse(any(m.get('role') == 'tool' or 'tool_calls' in m or 'tool_call_id' in m for m in msgs))
+            self.assertIn(messages[-1]['content'], '\n'.join(m['content'] for m in msgs))
+            self.assertEqual(tools, [])
+            return dict(content='基于原文提交')
+        result = ToolLoopBudget(settings()).finalize(messages, call_model=call, kwargs={}, reason='findings_complete')
+        self.assertEqual(result['output'], '基于原文提交')
+        self.assertEqual(messages, original)
+        self.assertIn('tool_calls', requests[0][1])
+
+    def test_plain_retry_is_readmitted_after_history_rewrite(self):
+        budget = ToolLoopBudget(settings())
+        budget.max_total_input = 10000
+        budget.max_attempts = 10
+        requests = []
+        def call(messages, tools, **kwargs):
+            requests.append(copy.deepcopy(messages))
+            budget.reserve_attempt(budget.payload(messages, tools, kwargs))
+            appended = [*messages, dict(role='system', content=_FINAL_NO_TOOLS)]
+            # Exactly enough for append-only growth, insufficient for a rewrite.
+            growth = budget.admission_tokens(budget.payload(appended, [], kwargs))
+            budget.total_input = budget.max_total_input - growth
+            return dict(content='', tool_calls=[tool_call()])
+        result = budget.finalize([dict(role='assistant', tool_calls=[tool_call()], content='')],
+            call_model=call, kwargs={}, reason='max_steps')
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(result['audit']['failure'], 'cumulative_input_cap')
 
     def test_schemas_and_complete_transport_payload_are_admitted(self):
         budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=2000))

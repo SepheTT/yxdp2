@@ -1,0 +1,19 @@
+{
+  "method": "仅去跨运行fact_ids；相同冻结输入、材料声明、prefetch双hash与确定性结果逐字段比较；不保存原文或数值。",
+  "all_same": true,
+  "runs": [
+    {
+      "run_id": "cddd603e-db9b-44c5-8e6e-186d42b443e4",
+      "source_run_id": "d029f1e3-40ef-49aa-9406-23f0985b1b6d",
+      "material_count": 29,
+      "same_general_input": true,
+      "same_material_declaration": true,
+      "same_prefetch_input_hash": true,
+      "same_prefetch_declaration_hash": true,
+      "same_deterministic_results": true,
+      "normalized_results_sha256": "bda7bfcc8f54e468731a67bc4d71925cc0836120530b71deaf2b73d5076b2a7a",
+      "computed": 0,
+      "missing": 132
+    }
+  ]
+}

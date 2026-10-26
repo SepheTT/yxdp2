@@ -6,65 +6,24 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from app.services.batch_export_presentation import (text_cell, finish_workbook, append_audit_scope, append_row,
     readable_value as _readable_value, source_location as _source_location, tool_returns as _tool_returns, USER_TOOL_LABELS)
-from app.services.table_review_projection import COUNT_LABELS
 from app.services.table_review_service import summary
 from app.services.evidence_floor_service import REASONS
 
-STATUS_LABELS = {'skipped': '无PPI跳过', 'technical_failures': '技术失败', 'pending': '待处理',
-                 '合理': '合理', '不合理': '不合理', '需人工': '需人工'}
-
-
 def workbook_bytes(projection):
+    if projection.get('schema_version') == 'check_runner/v1' and projection.get('kind') == 'object':
+        from app.services.user_table_review_export_service import render_check_runner_workbook
+        ref = projection['binding']['table_ref']
+        return render_check_runner_workbook(dict(items=[dict(item_index=0, item_key=ref['item_key'],
+            group_key=projection['group']['label'], row_indices=ref['row_indices'],
+            execution_status='failed' if projection['completion']['technical_incomplete'] else 'success',
+            result=dict(verdict=projection['verdict'], check_runner_report=projection))]))
     if projection.get('schema_version') == 'check_items/v1':
         return check_items_workbook_bytes(projection)
     if 'columns' in projection and 'rows' in projection:
         return structured_workbook_bytes(projection)
     if projection.get('kind')=='user_table_review/v1':
         return user_workbook_bytes(projection)
-    book = Workbook()
-    records = book.active
-    records.title = '逐处方'
-    def append(sheet, values):
-        append_row(sheet, values)
-    append(records, ['序号', '处方号', '科室', '医生工号', '诊断', '状态', '药师审核', '药品行数',
-        'PPI行数', '原因与缺口', '技术错误', '尝试次数', '逻辑判断次数', 'HTTP尝试', '输入token', '输出token', '耗时ms'])
-    details = book.create_sheet('检查明细')
-    append(details, ['序号', '处方号', '检查类型', '初评', '可判性', '理由', '建议动作', '缺口', '指南出处及原文', '指南依据状态'])
-    drugs = book.create_sheet('药品明细')
-    append(drugs, ['序号', '处方号', '原行', '药名', '规格', '数量', '剂量', '频次', '途径', 'PPI', '供药天数', '计算式或缺口'])
-    for item in projection['items']:
-        fields, checks, cost = item['fields'], item['checks'], item['cost']
-        append(records, [item['item_index'] + 1, fields.get('prescription_id', ''), fields.get('department', ''),
-            fields.get('doctor_id', ''), fields.get('diagnoses', ''), STATUS_LABELS[item['status']], '待药师审核',
-            len(item['medications']), sum(m['drug_identity']['class'] == 'PPI' for m in item['medications']),
-            '\n'.join(c['reason'] for c in checks) + '\n' + '\n'.join(g['reason'] for g in item['gaps']),
-            item['error_code'], item['attempt'], *[cost.get(k) for k in
-                ('logical_calls', 'http_attempts', 'prompt_tokens', 'completion_tokens', 'duration_ms')]])
-        for check in checks:
-            basis = '\n\n'.join(f"{b['document_name']} 第{b['page_no']}页 [{b['document_id']}] {b['source_ref']}\n{b['quote']}" for b in check['basis'])
-            append(details, [item['item_index'] + 1, fields.get('prescription_id', ''), check.get('title', check['issue_type']),
-                check['verdict'], check['assessability'], check['reason'], check['recommendation'],
-                '\n'.join(check.get('gap_reasons', [])), basis, check.get('basis_status', '已引用指南' if check['basis'] else '未引用指南')])
-        for med in item['medications']:
-            f, supply = med['fields'], med['supply_days']
-            append(drugs, [item['item_index'] + 1, fields.get('prescription_id', ''), med['row'],
-                *[f.get(k, '') for k in ('raw_name', 'specification', 'quantity', 'dose', 'frequency', 'route')],
-                '是' if med['drug_identity']['class'] == 'PPI' else '否', supply.get('days'),
-                supply.get('formula') or supply.get('reason')])
-    totals = book.create_sheet('统计')
-    append(totals, ['分组', '统计项', *['数量' if k == 'total' else COUNT_LABELS[k] for k in
-        ('total', 'ppi_prescriptions', 'skipped', '合理', '不合理', '需人工', 'technical_failures', 'pending')]])
-    for key, value in projection['counts'].items():
-        append(totals, ['总体', COUNT_LABELS[key], value])
-    for name, key in [('科室', 'by_department'), ('医生工号', 'by_doctor')]:
-        for group in projection[key]:
-            append(totals, [name, group['label'], *[group[k] for k in
-                ('total', 'ppi_prescriptions', 'skipped', '合理', '不合理', '需人工', 'technical_failures', 'pending')]])
-    for group in projection['by_issue_type']:
-        append(totals, ['问题类型（受影响处方数，含需人工）', group['label'], group['prescriptions']])
-    append_audit_scope(book, projection)
-    append_completion_sheet(book,projection)
-    return finish_workbook(book)
+    raise ValueError('table_review_projection_invalid')
 
 
 def export_table(conn, run_id, *, user_id):
@@ -85,17 +44,36 @@ def structured_workbook_bytes(table):
         completion = table['completion']
         status = book.create_sheet('整理状态')
         append_row(status, ['整理状态', '已保存行数', '最后已核对依据页', '说明'])
-        append_row(status, ['未完成，需人工' if completion['status'] != 'complete' else '已完成整理',
-            completion['row_count'], completion['last_basis_page_no'], completion['notice']])
+        if table.get('sections'):
+            # Sectioned document results are checks with a section denominator.
+            from app.services.check_result_completion import derive, explanation
+            derived = derive(table)
+            append_row(status, [derived['label'],
+                completion['row_count'], completion['last_basis_page_no'], explanation(derived)])
+        else:
+            append_row(status, ['未完成，需人工' if completion['status'] != 'complete' else '已完成整理',
+                completion['row_count'], completion['last_basis_page_no'], completion['notice']])
     if table.get('sections'):
         segments=book.create_sheet('逐段完成')
-        append_row(segments,['来源段','章节','页段','状态','行数','原因与缺口','子运行','尝试','修复原子运行','补读交付'])
+        append_row(segments,['来源段','章节','页段','状态','行数','原因与缺口','子运行','尝试','修复原子运行','补读交付','按投影策略排除的单元','来源文档'])
         for segment in table['sections']:
-            append_row(segments,[segment['item_key'],' / '.join(segment['section_path']),str(segment['pages']),
-                segment['status'],segment['row_count'],str(segment.get('reason') or '')+' '+','.join(segment['gaps'])
-                + ('；需人工核对单元：'+json.dumps(segment['gap_units'],ensure_ascii=False) if segment.get('gap_units') else ''),
+            labels = {'complete': '有行完成', 'no_entries_declared': '无条目（模型声明）',
+                'partial': '部分完成', 'failed': '失败', 'pending': '待处理', 'running': '处理中'}
+            state = labels.get(segment['status'], segment['status'])
+            if segment.get('entry_status') == 'no_entries_declared' and segment['status'] != 'no_entries_declared':
+                state = '无条目（可读范围；模型声明）'
+            if segment.get('needs_manual'):
+                state += '；需人工核对'
+            gaps = '\n'.join(f"{u.get('unit_id') or u.get('chunk_id') or '未知单元'}（第{u.get('page_no') or '?'}页）："
+                + (u.get('excerpt') or '原文片段不可用，须打开原文核对') for u in segment.get('gap_units', []))
+            append_row(segments,[f"第{segment.get('section_index', '?')}段 · {segment.get('document_name') or segment.get('document_id') or ''} · {segment['item_key']}",' / '.join(segment['section_path']),str(segment['pages']),
+                state,segment['row_count'],str(segment.get('notice') or segment.get('reason') or '')+' '+','.join(segment['gaps'])
+                + ('；无条目说明：'+segment['no_entries_reason'] if segment.get('no_entries_reason') else '')
+                + ('；需人工核对单元：\n'+gaps if gaps else ''),
                 segment.get('child_run_id'),segment.get('attempt'),(segment.get('repair_of') or {}).get('child_run_id'),
-                json.dumps(segment.get('supplemental_deliveries',[]),ensure_ascii=False)])
+                json.dumps(segment.get('supplemental_deliveries',[]),ensure_ascii=False),
+                json.dumps(segment.get('excluded_units',[]),ensure_ascii=False),
+                segment.get('document_name') or segment.get('document_id') or ''])
     if table.get('reading_progress'):
         coverage = book.create_sheet('阅读范围')
         append_row(coverage, ['资料', '起始页', '最后交付页', '下一页', '阅读状态'])
@@ -174,7 +152,7 @@ def append_completion_sheet(book,projection):
         return
     sheet=book.create_sheet('总体完成度',0)
     append_row(sheet,[completion['notice']])
-    append_row(sheet,['对象','检查项','完成状态','未完成原因'])
+    append_row(sheet,['对象','检查项','完成状态','需人工/未检查原因'])
     labels={'done':'已完成','manual_required':'需人工','not_checked':'未检查'}
     for item in completion['items']:
         append_row(sheet,[item['object_id'],item['label'],labels[item['status']],item['reason']])
@@ -182,7 +160,9 @@ def append_completion_sheet(book,projection):
 
 def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     from app.services.check_items_contract import LABELS
-    from app.services.runtime_limits import completion_summary, stop_label
+    from app.services.runtime_limits import completion_summary, pending_reason, stop_label
+    from app.services.check_result_completion import derive, explanation
+    derived = report.get('result_completion') or derive({**report, 'schema_version':'check_items/v1'})
     table = report.get('table_review_contract') == 'frozen_table_items_v1'
     local = bool(report.get('coverage_snapshot', {}).get('local_rule_snapshot'))
     sheet = book.create_sheet(prefix+'逐项明细')
@@ -220,14 +200,15 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
             append_row(scope,['范围调用',usage['http_attempts'],'累计已知输入',usage['prompt_tokens'],'未知用量次数',usage['unknown_usage_attempts']])
         append_row(state,['范围已核对',c.get('scope_checked_pairs',0),'检查已执行',c.get('assessed_pairs',0),report.get('overall_verdict')])
     overview=book.create_sheet(prefix+'完成度', 0)
+    append_row(overview, [explanation(derived)])
     if report.get('object_scope'):
         append_row(overview,[report.get('overall_verdict') or '范围判断待药师核对'])
     append_row(overview,[completion_summary(report)])
-    append_row(overview,['对象','检查项','完成状态','未完成原因'])
+    append_row(overview,['对象','检查项','完成状态','需人工/未检查原因'])
     for item in report['items']:
         completion_state = item.get('completion_state') or ('not_checked' if item['conclusion_code']=='not_checked' else 'manual_required' if item['conclusion_code']=='manual_required' else 'done')
-        append_row(overview,[item['object_name'],item['check_label'],{'done':'已完成','manual_required':'需人工','not_checked':'未检查'}[completion_state],item['reason'] if completion_state!='done' else ''])
-    append_row(state,[record_label,*[c[k] for k in ('status','expected_pairs','addressed_pairs','resolved_pairs','model_submitted_pairs','host_missing_pairs','stop_reason')],'待药师审核'])
+        append_row(overview,[item['object_name'],item['check_label'],{'done':'已完成','manual_required':'需人工','not_checked':'未检查'}[completion_state],pending_reason(item) if completion_state!='done' else ''])
+    append_row(state,[record_label,derived['label'],*[c[k] for k in ('expected_pairs','addressed_pairs','resolved_pairs','model_submitted_pairs','host_missing_pairs','stop_reason')],'待药师审核'])
 
 
 def check_items_workbook_bytes(report):

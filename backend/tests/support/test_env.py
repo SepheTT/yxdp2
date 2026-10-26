@@ -46,7 +46,10 @@ def validate_test_pg_dsn(dsn: str) -> bool:
     host = str(parts.get("host") or "")
     dbname = str(parts.get("dbname") or "")
     if not _loopback_host(host) or not dbname.endswith("_test") or dbname == "pharmacy_review":
-        raise ValueError("test PostgreSQL requires a loopback host and a *_test database")
+        raise ValueError(
+            f"test PostgreSQL requires a loopback host and a *_test database; refused database "
+            f"{dbname or '<unspecified>'!r} on host {host or '<unspecified>'!r}"
+        )
     return True
 
 
@@ -222,6 +225,8 @@ def bootstrap() -> None:
     os.environ["RERANKER_ENABLED"] = "false"
     # Route tests exercise Skill Studio endpoints without inheriting local .env.
     os.environ["FEATURE_SKILL_STUDIO"] = "true"
+    # Existing record tests cover extraction; the paused path has its own tests.
+    os.environ["PATIENT_RECORD_FACTS_ENABLED"] = "true"
     os.environ["STUDIO_TOKEN_SECRET"] = "isolated-test-studio-secret"
     # Legacy queue tests use unscoped job IDs. The Redis server itself is private
     # to this test process; namespace-specific tests set their own runtime ID.
@@ -243,6 +248,8 @@ def bootstrap() -> None:
     _guard_network()
     _ensure_test_database(dsn)
     _guard_postgres()
+    # Application settings refuse to load in a unittest/pytest run without this marker.
+    builtins._yxdp2_test_isolated = True
     from app.core.database import init_db
 
     init_db()

@@ -121,7 +121,8 @@ export function groupEvidenceForDisplay(
         const key = exactKey([structure.table_id, structure.paired_structure_hash]);
         if (tableIdentity && tableIdentity !== key) return fallback();
         tableIdentity = key;
-      } else if (group.kind !== "fallback" && ![undefined, "paragraph", "heading"].includes(excerpt.source_type)) return fallback();
+      } else if (group.kind !== "fallback" && ![undefined, "paragraph", "heading"].includes(excerpt.source_type)
+        && !(group.kind === "unit" && excerpt.source_type === "figure_text")) return fallback();
       if (previous && item.relation === "continuous"
         && (excerpts.get(previous.source_ref)!.source_unit_id !== excerpt.source_unit_id
           || !previous.range || !item.range || previous.range[1] !== item.range[0]

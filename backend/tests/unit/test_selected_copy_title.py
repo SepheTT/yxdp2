@@ -13,7 +13,7 @@ def document(identity, title):
     return dict(source_document_id=identity, document_id=identity, document_title=title,
                 context_type='document_source_qa', source_owner_type='library_document',
                 library_file_id='f-'+identity, source_file_id='f-'+identity,
-                source_file_sha256='sha256:file', parse_run_id='parse',
+                source_file_sha256='sha256:file-'+identity, parse_run_id='parse',
                 document_ir_hash='sha256:ir', retrieval_projection_id='projection')
 
 
@@ -113,6 +113,7 @@ class BuilderAndFrozenTests(unittest.TestCase):
             if d in invalid:raise ValueError('unusable canonical member')
             return copy.deepcopy(docs[d])
         with patch.object(contracts,'composable_qfo_runtime_available',return_value=True), \
+             patch('app.services.agent_composable_delivery_service.label_title_aliases',return_value={}), \
              patch('app.services.library_access_service.resolve_readable_doc_ids',return_value=list(readable)), \
              patch.object(contracts,'fetch_all',side_effect=fetch), \
              patch.object(contracts,'resolve_library_document_chat_context',side_effect=resolve), \
@@ -159,7 +160,8 @@ class BuilderAndFrozenTests(unittest.TestCase):
         pinned=fixed.bind_document_context(document('d','借用制度(1).pdf'))
         c=self.build({'doc_ids':['other'],'collection_ids':['wrong']},pinned=pinned)
         self.assertEqual(['d'],self.requirement(c)['target_document_ids'])
-        self.assertEqual([pinned],c['document_context']['documents'])
+        from app.services.document_structure_contract import FIGURE_TEXT_POLICY
+        self.assertEqual([{**pinned,'figure_text_policy':FIGURE_TEXT_POLICY}],c['document_context']['documents'])
         with self.assertRaisesRegex(ValueError,'FORBIDDEN'):
             self.build(pinned=pinned,readable=['other'])
         bad=copy.deepcopy(pinned);bad['parse_run_id']='other'

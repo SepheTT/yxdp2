@@ -54,7 +54,7 @@ class ReadableWorkbookTests(unittest.TestCase):
     def test_chinese_finding_columns_and_readable_basis(self):
         book = self.book(); sheet = book['点评结果']
         self.assertEqual([c.value for c in sheet[1]],
-            ['序号','对象','原行','检查项','结论状态','结论','原因','建议动作','依据核对','缺口','药师审核'])
+            ['序号','对象','原行','检查项','结论状态','结论','原因','建议动作','依据核对','缺口','药师审核','用户字段甲','用户字段乙'])
         self.assertIn('已核对资料原文', sheet['I2'].value)
         self.assertIn('已核对对象原文', sheet['I2'].value)
         self.assertEqual(sheet['J2'].value, '\n'.join(REASONS[k] for k in ['source_text_required','citation_rejected']))
@@ -64,6 +64,18 @@ class ReadableWorkbookTests(unittest.TestCase):
         self.assertIn('用户附加列', audit)
         self.assertIn('child-id', audit)
         self.assertIn('version-id', audit)
+
+    def test_source_columns_follow_in_original_order_for_grouping(self):
+        data = projection()
+        data['items'][0]['cell_refs'] = {'r1': {'field': '用户字段乙', 'coordinate': 'B2'},
+                                         'r2': {'field': '用户字段甲', 'coordinate': 'C2'},
+                                         'r3': {'field': '序号', 'coordinate': 'A2'}}
+        data['items'][0]['rows'][0]['fields']['序号'] = '7'
+        book = self.book(data)
+        overview = [c.value for c in book['逐对象汇总'][1]]
+        self.assertEqual(overview[7:], ['原表序号', '用户字段乙', '用户字段甲'])
+        self.assertEqual([c.value for c in book['逐对象汇总'][2]][7:], ['7', '80mg', '原值甲；原值乙'])
+        self.assertEqual([c.value for c in book['点评结果'][2]][11:], ['7', '80mg', '原值甲；原值乙'])
 
     def test_audit_preserved_without_formula_execution_or_truncation(self):
         book = self.book()

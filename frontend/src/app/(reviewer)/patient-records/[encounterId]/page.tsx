@@ -1,4 +1,5 @@
 "use client";
+import { patientRecordRunReady, PATIENT_RECORD_FACTS_NOT_READY } from "@/lib/patient-records";
 
 import React from "react";
 import { RecordRunEntry, RecordRunResults } from "@/components/patient-records/RecordRunSection";
@@ -209,9 +210,10 @@ export default function PatientRecordDetailPage() {
                   unavailableReason={version.status !== "active" ? "这个版本已作废，请恢复后再提问。"
                     : !versions.find(item => item.version_id === version.version_id)?.is_readable
                       ? "病历还没有可读取的内容，处理完成后请刷新再提问。" : undefined} />
-                {version.source_kind !== "mda_medcase" || version.is_readable ? <RecordRunEntry key={version.version_id}
+                <RecordRunEntry key={version.version_id}
                   encounterId={encounter.resolved_encounter_id || encounter.encounter_id}
-                  versionId={version.version_id} disabled={!canWrite || version.status !== "active" || switching} /> : null}
+                  versionId={version.version_id} disabled={!canWrite || version.status !== "active" || switching}
+                  unavailableReason={!patientRecordRunReady(version) ? PATIENT_RECORD_FACTS_NOT_READY : undefined} />
                 <Button ref={versionTrigger} variant="outline" onClick={() => setPanelOpen(true)}>
                   上传版本 · 第 {version.upload_sequence} 版
                 </Button>
@@ -267,7 +269,16 @@ export default function PatientRecordDetailPage() {
                 setOriginalRequest((value) => value + 1);
                 setQuery({ page: String(next), unit: null });
               }}
-              onUpdate={(value) => setProgressStamp(`${value.updated_at}:${value.document_structure?.status ?? "waiting"}`)}
+              onUpdate={(value) => {
+                setProgressStamp(`${value.updated_at}:${value.document_structure?.status ?? "waiting"}:${value.facts?.status ?? "waiting"}`);
+                if (value.facts?.status === "published" && !patientRecordRunReady(version)) {
+                  void getPatientRecordVersion(version.version_id).then((detail) => {
+                    if (shownVersion.current?.version_id === detail.version_id) {
+                      setVersion(detail); shownVersion.current = detail;
+                    }
+                  }).catch(() => undefined);
+                }
+              }}
               onRetry={() => setReadingRefresh((value) => value + 1)}
               refreshKey={readingRefresh}
             />

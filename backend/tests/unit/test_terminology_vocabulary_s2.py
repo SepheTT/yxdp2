@@ -17,7 +17,6 @@ from app.services.terminology_vocabulary import VocabularySnapshot, _freeze, _pl
 from app.services.table_prescription_material import prepare_table_prescriptions
 from app.services.table_supply_days import compute_supply_days
 from tests.unit import test_patient_record_api as fixture
-from tests.unit.test_ppi_review_s1s2 import workbook, MAPPING
 
 
 class TerminologyStoragePG(unittest.TestCase):
@@ -312,32 +311,3 @@ class TerminologyStoragePG(unittest.TestCase):
                 with self.assertRaises(ValueError): store.resolve_snapshot(conn, ref)
             self.assertEqual(store.resolve_snapshot(conn, load_seed().ref).ref, load_seed().ref)
             with self.assertRaises(TypeError): a.payload['aliases'][0]['text'] = 'mutate'
-
-    def test_host_supply_material_rebuild_new_release_without_restart(self):
-        with self.connection() as conn: old = self.release(conn, self.a)
-        version = self.version(); self.confirmation(version, self.a['hospital_name_raw'])
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'synthetic.xlsx'; workbook(path, (1,))
-            wb = load_workbook(path); wb.active['I2'] = '院频'; wb.save(path); wb.close()
-            opts = dict(file_id='synthetic', sheet='synthetic', header_rows=[1], data_start_row=2, column_mapping=MAPPING)
-            material = prepare_table_prescriptions(path, terminology_snapshot=old, **opts)
-            self.assertEqual(material['prescriptions'][0]['medications'][0]['supply_days']['days'], '7')
-            marker = {'terminology_ref': old.ref}
-            with self.connection() as conn: new = self.release(conn, store.get_scope(conn, self.a['scope_id']), 'qd')
-            with self.connection() as conn:
-                selected = store.select_for_version(conn, version)['snapshot']
-                self.assertEqual(selected.ref, new.ref)
-                rebuilt = prepare_table_prescriptions(path, terminology_ref=old.ref,
-                    terminology_snapshot=store.resolve_snapshot(conn, old.ref), **opts)
-                self.assertEqual(table.digest(rebuilt), table.digest(material)); self.assertEqual(rebuilt, material)
-                latest = prepare_table_prescriptions(path, terminology_snapshot=selected, **opts)
-                self.assertEqual(latest['prescriptions'][0]['medications'][0]['supply_days']['days'], '14')
-                inputs = {'file': 'synthetic', 'mapping': json.dumps({k: v for k, v in opts.items() if k != 'file_id'})}
-                with patch('app.services.general_task_service._resolve_runtime_files', return_value=[{'stored_path': str(path)}]):
-                    self.assertEqual(table.read_material(conn, inputs, self.owner, marker), material)
-                    public = table.read_material(conn, inputs, self.owner)
-                self.assertEqual(public['terminology_ref']['scope_id'], 'public')
-                self.assertEqual(public['prescriptions'][0]['medications'][0]['supply_days']['status'], 'gap')
-            with self.assertRaises(ValueError): prepare_table_prescriptions(path, terminology_ref=new.ref, terminology_snapshot=old, **opts)
-            with self.assertRaises(ValueError): prepare_table_prescriptions(path, terminology_ref=old.ref, **opts)
-            self.assertEqual(compute_supply_days(dict(specification='20mg', quantity='14', dose='20mg', frequency='院频', route='口服'), snapshot=old)['days'], '7')

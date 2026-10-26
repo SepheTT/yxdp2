@@ -142,6 +142,28 @@ class LabelReader:
         choice = self.scope['selections'].get(cards.group_key(row))
         if not choice:
             return dict(results=[], matched_doc_ids=[], reason_codes=['label_medication_not_frozen'], selection={})
+        return self.read_choice(choice, sections)
+
+    def read_product(self, row, sections):
+        """Generic tool selection over the run's frozen, actor-readable card catalogue."""
+        from app.services.material_blocks import label_catalog as cards
+        try:
+            self.scope = cards.load_tool_scope(self.conn, self.run_id, self.actor)
+        except ValueError as exc:
+            return dict(results=[], matched_doc_ids=[], reason_codes=[str(exc)], selection={})
+        self.documents = self.scope['documents']
+        choice = cards.catalog_choice(row, self.documents, self.scope['preferences'],
+            self.scope['hospital_id'], cards.identities_complete(self.scope['incomplete_identities'], row)
+            if 'incomplete_identities' in self.scope else self.scope['catalog_complete'])
+        choice.pop('selected')
+        # Draft identities are not exposed by the generic tool.
+        if 'label_unconfirmed' in choice['reason_codes']:
+            choice['candidates'] = []
+        return self.read_choice(choice, sections)
+
+    def read_choice(self, choice, sections):
+        """Shared ACL refresh, card locks, original-section reads and receipt minting."""
+        from app.services.material_blocks import label_catalog as cards
         live_ids = {d['doc_id'] for d in cards.inventory(self.conn, self.actor)}
         if any(c['doc_id'] not in live_ids for c in choice['candidates']):
             return dict(results=[], matched_doc_ids=[], reason_codes=['label_access_denied'], selection={})
@@ -206,7 +228,8 @@ class LabelReader:
         if identity.active_parse_run_id != source['parse_run_id'] or identity.active_projection_id != source['projection_id']:
             raise ValueError('label_source_changed')
         results, reasons = [], []
-        sections = sorted(doc['card'].get('sections', []), key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
+        # The live card equals the frozen one (card_hash checked above); its anchors are the ones to read.
+        sections = sorted(live['identity_card_json'].get('sections', []), key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
         for section in sections:
             name = section['section_name']
             if name not in (PRIORITY if requested_sections is None else requested_sections):

@@ -60,7 +60,7 @@ class RecordSkillInputTests(unittest.TestCase):
             payload.update(results=[])
         return ToolDispatchResult(payload)
 
-    def make(self, material_plan=None, limits=None):
+    def make(self, material_plan=None, limits=None, *, findings_enabled=False):
         names = ('patient_record_medication_list','patient_record_list_records','patient_record_read_original','search_skill_kb')
         tool_set = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n,
             parameters=dict(type='object', properties={}))) for n in names],
@@ -69,7 +69,8 @@ class RecordSkillInputTests(unittest.TestCase):
             'record_reading_contract':CONTRACT, 'material_plan':material_plan or plan([declaration('record.diagnoses')])})
         budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=48000, **(limits or {})))
         return RecordSkillInput(conn=None, run_id='run', context=self.context, version=version,
-            tool_set=tool_set, registry=self.registry, loop_budget=budget, prompt='system', user_input='check')
+            tool_set=tool_set, registry=self.registry, loop_budget=budget, prompt='system', user_input='check',
+            findings_enabled=findings_enabled)
 
     def empty_report(self):
         return dict(encounter_ref={k:self.context[k] for k in ('encounter_id','version_id')}, facts=[], issues=[], notes=[], ledger=[], gaps=[])
@@ -152,6 +153,42 @@ class RecordSkillInputTests(unittest.TestCase):
                 with self.assertRaises(HTTPException): reader.dispatch('patient_record_read_original', {'page_no':1})
         reader.tool_set.executors['patient_record_read_original'] = lambda _:(_ for _ in ()).throw(HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID'))
         with self.assertRaises(HTTPException): reader.dispatch('patient_record_read_original', {'source_ref':'other-patient'})
+
+    def test_an_unresolvable_source_argument_goes_back_to_the_model_after_authority_is_rechecked(self):
+        reader = self.make()
+        reader.tool_set.executors['patient_record_read_original'] = lambda _:(_ for _ in ()).throw(
+            HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID'))
+        with patch('app.services.patient_record_run_context.revalidate') as revalidate:
+            refused = reader.dispatch('patient_record_read_original', {'source_ref':'mistyped'}).payload
+        revalidate.assert_called_once_with(None, self.context)
+        self.assertEqual((refused['ok'], refused['error_code'], refused['retryable']), (False, 'record_tool_arguments_invalid', True))
+        self.assertFalse(reader.delivery.ranges)
+        with patch('app.services.patient_record_run_context.revalidate', side_effect=HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')), \
+                self.assertRaises(HTTPException):  # authority lost: still fatal
+            reader.dispatch('patient_record_read_original', {'source_ref':'mistyped'})
+
+    def test_argument_errors_tell_the_model_the_actual_reason(self):
+        from pydantic import BaseModel
+        from app.services.patient_record_output_budget import paginate
+        from app.services.tool_runtime.patient_record_tool_catalog import redact_result
+        class Args(BaseModel):
+            cursor: int
+        reader = self.make()
+        cases = [
+            # A cursor from a search with other keywords or page_size is not a page start here.
+            (lambda: paginate('patient_record_search', [{'n': i} for i in range(5)], {}, cursor=3, page_size=2),
+             'PATIENT_RECORD_CURSOR_INVALID_KEEP_FILTERS_AND_PAGE_SIZE', 'next_cursor'),
+            (lambda: Args(cursor='第二页'), 'cursor:int_parsing', 'next_cursor'),
+            (lambda: (_ for _ in ()).throw(ValueError('第 3 页不存在：患者某某')), 'ValueError', '页码和单元ID'),
+        ]
+        for fail, reason, hint in cases:
+            with self.subTest(reason=reason):
+                reader.tool_set.executors['patient_record_read_original'] = lambda _, fail=fail: fail()
+                with patch('app.services.patient_record_run_context.revalidate'):
+                    refused = reader.dispatch('patient_record_read_original', {'page_no':1, 'cursor':3}).payload
+                self.assertEqual((refused['error_code'], refused['reason']), ('record_tool_arguments_invalid', reason))
+                self.assertIn(hint, refused['notice'])
+                self.assertEqual(redact_result(refused)['reason'], reason)
 
     def test_missing_weight_labs_and_partial_materials_remain_gaps(self):
         self.add_rows('procedure', 22)
@@ -271,9 +308,11 @@ class RecordSkillInputTests(unittest.TestCase):
         self.assertNotIn('result', missing)
 
     def test_input_and_time_caps_reserve_tool_free_finalization(self):
+        from app.services.material_blocks.run_budget import estimate_tokens
         budget = self.make().loop_budget
-        budget.total_input = budget.max_total_input - budget.max_input
         messages = [dict(role='user', content='资料')]
+        # Less room left than the tool-free closing request itself needs.
+        budget.total_input = budget.max_total_input - estimate_tokens(budget.payload(messages, [], {}))
         self.assertEqual(budget.stop_reason(messages, [], {}), 'cumulative_input_cap')
         budget.total_input = 0
         budget.clock = lambda:budget.started + budget.max_seconds - budget.reserve_seconds + 1
@@ -382,6 +421,156 @@ class RecordSkillInputTests(unittest.TestCase):
         self.assertIn('result_submission', result['trace'])
         self.assertEqual(result['output_object']['material_coverage']['pending_count'], 0)
 
+    # First-packet unread objects: the packet names their exact read arguments.
+    def pending_reader(self, count, max_chars=3000, shared=1):
+        self.add_rows('diagnosis', count)
+        for n, row in enumerate(self.rows['diagnosis']):
+            # `shared` objects per unit: one read delivers all of them.
+            location = dict(page_no=n//shared+1, unit_id=f'unit{n//shared}')
+            row['sources'][0].update(location)
+            self.sources[f'record-diagnosis-{n}'].update(location)
+        return self.make(plan([declaration('record.diagnoses', max_chars=max_chars)]))
+
+    def test_pending_reads_list_exact_read_arguments_of_unread_objects(self):
+        from app.services.material_blocks.skill_input import PENDING_READS_INSTRUCTION
+        reader = self.pending_reader(12)
+        coverage = reader.materials[0]['coverage']
+        self.assertGreater(coverage['pending_count'], 0)
+        unread = [o for o in reader.preparation.enumerated_objects.values()
+                  if not reader._object_delivered(o, self._probe(reader))]
+        expected = [{k:o['locations'][0][k] for k in ('page_no','unit_id')} for o in unread]
+        self.assertEqual(coverage['pending_reads'], expected)
+        self.assertNotIn('pending_reads_more', coverage)
+        delivered = {i['fact_id'] for i in reader.materials[0]['items']}
+        self.assertFalse({f"unit{o['object_id'].split('object')[-1]}" for o in reader.preparation.enumerated_objects.values()
+                          if o['object_id'] in delivered} & {r['unit_id'] for r in coverage['pending_reads']})
+        message = json.loads(reader.message()['content'])
+        self.assertTrue(message['instruction'].endswith(PENDING_READS_INSTRUCTION))
+        self.assertEqual(message['prepared_materials'][0]['coverage']['pending_reads'], expected)
+
+    def _probe(self, reader):
+        from app.services.material_blocks.assembly import DeliverySet
+        probe = DeliverySet(reader.context); probe.skill_defined_scope = True
+        for material in reader.materials: probe.receive('material', material)
+        return probe
+
+    def test_pending_reads_deduplicate_shared_locations_and_cap_at_limit(self):
+        from app.services.material_blocks.skill_input import PENDING_READS_LIMIT
+        reader = self.pending_reader(90, shared=2)
+        coverage = reader.materials[0]['coverage']
+        reads = coverage['pending_reads']
+        self.assertEqual(len(reads), PENDING_READS_LIMIT)
+        self.assertEqual(len({json.dumps(r, sort_keys=True) for r in reads}), len(reads))
+        probe = self._probe(reader)
+        units = {o['locations'][0]['unit_id'] for o in reader.preparation.enumerated_objects.values()
+                 if not reader._object_delivered(o, probe)}
+        self.assertGreater(coverage['pending_count'], len(units))  # two objects per unit
+        self.assertEqual(coverage['pending_reads_more'], len(units) - PENDING_READS_LIMIT)
+
+    def test_reading_listed_arguments_delivers_pending_objects(self):
+        reader = self.pending_reader(16, shared=2)
+        reads = reader.materials[0]['coverage']['pending_reads']
+        self.assertNotIn('pending_reads_more', reader.materials[0]['coverage'])
+        reader.input_sent([reader.message()])
+        self.assertGreater(reader.finish(self.empty_report())['output_object']['material_coverage']['pending_count'], 0)
+        for args in reads:
+            _, message = self.sent_tool(reader, 'patient_record_read_original', dict(args))
+            reader.input_sent([message])
+        result = reader.finish(self.empty_report())['output_object']['material_coverage']
+        self.assertEqual((result['expected_count'], result['pending_count']), (16, 0))
+        # Read arguments are navigation; the report keeps only counts.
+        for block in result['blocks']:
+            for key in ('coverage', 'prefetch_coverage'):
+                self.assertNotIn('pending_reads', block[key])
+
+    def test_no_pending_objects_keep_original_packet_and_instruction(self):
+        from app.services.material_blocks.skill_input import FAST_INSTRUCTION
+        reader = self.pending_reader(2)
+        coverage = reader.materials[0]['coverage']
+        self.assertEqual(set(coverage), {'expected_count', 'delivered_count', 'pending_count'})
+        self.assertEqual(coverage['pending_count'], 0)
+        self.assertEqual(json.loads(reader.message()['content'])['instruction'], FAST_INSTRUCTION)
+
+    # field_not_found is "not recorded" only once its search scope is delivered.
+    def add_basics(self, fields=(('年龄','60岁'),('性别','男'),('过敏史','否认'))):
+        for n, (name, value) in enumerate(fields):
+            text, ref = f'{name}：{value}', f'record-basic-{n}'
+            self.sources[ref] = dict(self.source, source_ref=ref, page_no=1, unit_id=f'b{n}', excerpt=text,
+                start=0, end=len(text), unit_length=len(text), content_hash=digest(text))
+            self.rows['basic_info'].append(dict(fact_id=f'basic{n}', quality='ok', fields=dict(name=name, value=value),
+                sources=[dict(page_no=1, unit_id=f'b{n}', start=0, end=len(text))]))
+
+    def issue_report(self, reader):
+        draft = self.empty_report()
+        fid = reader.materials[0]['items'][0]['fact_id']
+        draft['facts'] = [dict(fact_id=fid)]
+        draft['issues'] = [dict(problem='请核对 {fact:%s}' % fid, trigger='{fact:%s}' % fid, reasoning='见原文',
+            recommendation='请药师审核', fact_ids=[fid], basis_refs=[])]
+        return draft
+
+    def absent_weight_gaps(self, report):
+        return [g for g in report['gaps'] if g['code'] == 'record_evidence_missing' and '病历未记录体重' in g.get('detail', '')]
+
+    def test_absent_field_with_delivered_scope_completes_and_keeps_manual_gap(self):
+        self.add_basics()
+        reader = self.make(plan([declaration('record.basics')]))
+        self.assertIn(dict(code='field_not_found', field='体重'), reader.materials[0]['gaps'])
+        reader.input_sent([reader.message()])
+        result = reader.finish(self.issue_report(reader))
+        report = result['output_object']
+        self.assertEqual((result['status'], report['analysis_completion']), ('success', 'completed'), result['audit'])
+        gap, = self.absent_weight_gaps(report)
+        self.assertIn('依赖该字段的判断需人工', gap['detail'])
+        self.assertIn('信息缺口：' + gap['detail'], result['output'])
+        self.assertIn(dict(code='field_not_found', field='体重'), report['material_coverage']['blocks'][0]['gaps'])
+        # A weight-based calculation cannot be produced from a weight the record lacks.
+        source = self.sources['record-basic-0']
+        calc = reader.calculate(dict(operation='multiply', output_unit='mg', inputs=[dict(source_ref=source['source_ref'],
+            subrange=dict(start=0, end=source['end']), value='60', unit='kg')]))
+        self.assertEqual(calc['status'], 'missing')
+
+    def test_absent_field_with_undelivered_scope_stays_partial(self):
+        self.add_basics()
+        reader = self.make(plan([declaration('record.basics')]))
+        material = reader.materials[0]
+        material['items'] = material['items'][:2]
+        kept = {r['source_ref'] for i in material['items'] for r in i['record_refs']}
+        material['originals'] = [o for o in material['originals'] if o['source']['source_ref'] in kept]
+        reader.input_sent([reader.message()])
+        report = reader.finish(self.issue_report(reader))['output_object']
+        self.assertEqual(report['analysis_completion'], 'partial')
+        self.assertFalse(self.absent_weight_gaps(report))
+
+    def test_absent_field_without_enumerated_objects_stays_partial(self):
+        self.add_rows('diagnosis', 1)
+        reader = self.make(plan([declaration('record.diagnoses'), declaration('record.basics')]))
+        self.assertTrue(any(g['code'] == 'field_not_found' for g in reader.materials[1]['gaps']))
+        reader.input_sent([reader.message()])
+        report = reader.finish(self.issue_report(reader))['output_object']
+        self.assertEqual(report['analysis_completion'], 'partial')
+        self.assertFalse(self.absent_weight_gaps(report))
+
+    def test_settled_absence_leaves_other_incomplete_conditions(self):
+        self.add_basics()
+        self.add_rows('diagnosis', 2)
+        reader = self.make(plan([declaration('record.basics'), declaration('record.diagnoses')]))
+        diagnoses = reader.materials[1]
+        diagnoses['items'] = diagnoses['items'][:1]
+        kept = {r['source_ref'] for i in diagnoses['items'] for r in i['record_refs']}
+        diagnoses['originals'] = [o for o in diagnoses['originals'] if o['source']['source_ref'] in kept]
+        reader.input_sent([reader.message()])
+        undelivered = reader.finish(self.issue_report(reader))['output_object']
+        self.assertEqual(undelivered['analysis_completion'], 'partial')
+        self.assertTrue(self.absent_weight_gaps(undelivered))  # the gap itself is still named
+        delivered = self.make(plan([declaration('record.basics')]))
+        delivered.input_sent([delivered.message()])
+        for stop in ('time_cap', 'cumulative_input_cap'):
+            report = delivered.finish(self.issue_report(delivered), bounded=True, stop_reason=stop)['output_object']
+            self.assertEqual(report['analysis_completion'], 'partial')
+        delivered.preparation.enumeration_complete['record.basics'] = False
+        self.assertEqual(delivered.finish(self.issue_report(delivered))['output_object']['analysis_completion'], 'partial')
+
+
 
 class RecordSkillInputPG(unittest.TestCase):
     from tests.unit.test_skill_run_patient_record_result import PatientReportSavingPG as _base
@@ -453,7 +642,9 @@ class RecordSkillInputPG(unittest.TestCase):
             context, _, _ = start_run_context(conn, first)
             source = execute_general_tool(conn, first, 'patient_record_read_original', {'page_no':1})['items'][0]['source']['source_ref']
             original = execute_general_tool(conn, first, 'patient_record_read_original', {'source_ref':source})['items'][0]
-            self.assertEqual(original['source']['unit_length'], len(original['text']))
+            # A whole unit needs no unit_length; it is stated only for partial ranges.
+            self.assertEqual((original['source']['start'], original['source']['end']), (0, len(original['text'])))
+            self.assertNotIn('unit_length', original['source'])
             other = self.launch(conn, False)
             other_context, _, _ = start_run_context(conn, other)
             names = ('patient_record_read_original','patient_record_list_records')
@@ -463,5 +654,9 @@ class RecordSkillInputPG(unittest.TestCase):
                 version=dict(input_schema=INPUT, skill_config_json={'record_reading_contract':CONTRACT,
                     'material_plan':plan([declaration('record.original_pages', {'pages':[1]})])}),
                 tool_set=tool_set, registry=None, loop_budget=ToolLoopBudget(SimpleNamespace()), prompt='检查', user_input='分析')
-            with self.assertRaises(HTTPException): reader.dispatch('patient_record_read_original', {'source_ref':source})
+            # Another run's reference is a model argument error, as in the bound reader:
+            # returned for correction, and its original is never delivered.
+            refused = reader.dispatch('patient_record_read_original', {'source_ref':source}).payload
+            self.assertEqual((refused['ok'], refused['error_code']), (False, 'record_tool_arguments_invalid'))
             self.assertFalse(reader.delivery.ranges)
+

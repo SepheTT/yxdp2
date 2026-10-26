@@ -1,14 +1,16 @@
 "use client";
 import { localTime } from "@/lib/local-time";
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { listPatientRecordEncounters, listPatientRecordEncounterVersions,
+import { BATCH_OBJECT_MAX, listPatientRecordEncounters, listPatientRecordEncounterVersions,
   type PatientRecordEncounter, type PatientRecordVersion } from '@/lib/api';
-import { patientRecordDisplay, patientRecordError } from '@/lib/patient-records';
+import { patientRecordDisplay, patientRecordError, patientRecordRunReady, PATIENT_RECORD_FACTS_NOT_READY } from '@/lib/patient-records';
 import type { BatchResource } from './batch-check-types';
 
-export function BatchEncounterSelector({ value, onChange }: { value: BatchResource[]; onChange: (value: BatchResource[]) => void }) {
+export function BatchEncounterSelector({ value, onChange, onReadinessChange }: { value: BatchResource[]; onChange: (value: BatchResource[]) => void; onReadinessChange?: (ready: boolean) => void }) {
+  const readinessChanged = useRef(onReadinessChange);
+  readinessChanged.current = onReadinessChange;
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<{ items: PatientRecordEncounter[]; total: number }>({ items: [], total: 0 });
@@ -16,6 +18,8 @@ export function BatchEncounterSelector({ value, onChange }: { value: BatchResour
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const ready = value.length > 0 && value.every((item) => patientRecordRunReady(versions[item.encounter_id]?.find((v) => v.version_id === item.version_id)));
+  useEffect(() => { readinessChanged.current?.(ready); }, [ready, value, versions]);
   useEffect(() => {
     let live = true;
     setLoading(true); setError('');
@@ -34,7 +38,7 @@ export function BatchEncounterSelector({ value, onChange }: { value: BatchResour
     const missing = value.filter((item) => !versions[item.encounter_id]);
     void Promise.all(missing.map(async (item) => {
       const data = await listPatientRecordEncounterVersions(item.encounter_id);
-      return [item.encounter_id, data.items.filter((v) => v.status === 'active' && v.is_readable !== false)] as const;
+      return [item.encounter_id, data.items.filter((v) => v.status === 'active')] as const;
     })).then((entries) => {
       if (live && entries.length) setVersions((prev) => ({ ...prev, ...Object.fromEntries(entries) }));
     }).catch((e) => { if (live) setError(patientRecordError(e)); });
@@ -43,21 +47,22 @@ export function BatchEncounterSelector({ value, onChange }: { value: BatchResour
   return <div className="space-y-3" data-testid="batch-encounter-selector">
     <label className="block text-sm">搜索姓名、医院或号码<Input aria-label="搜索批量病历" value={query}
       onChange={(e) => { setQuery(e.target.value); setPage(0); }} /></label>
-    <p role="status" className="text-sm">已选 {value.length} / 50 份 · 每份固定一个病历版本</p>
+    <p role="status" className="text-sm">已选 {value.length} / {BATCH_OBJECT_MAX} 份 · 每份固定一个病历版本</p>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     {loading ? <p role="status">正在读取病历…</p> : result.items.map((r) => {
       const selected = value.some((v) => v.encounter_id === r.encounter_id);
       return <label key={r.encounter_id} className="flex items-center gap-2 rounded-md border border-border p-2 text-sm">
         <input type="checkbox" aria-label={`选择 ${patientRecordDisplay(r).title}`} checked={selected}
-          disabled={!r.default_readable_version_id || (!selected && value.length >= 50)}
+          disabled={r.default_run_ready !== true || !r.default_readable_version_id || (!selected && value.length >= BATCH_OBJECT_MAX)}
           onChange={() => onChange(selected ? value.filter((v) => v.encounter_id !== r.encounter_id)
             : [...value, { encounter_id: r.encounter_id, version_id: r.default_readable_version_id! }])} />
-        {patientRecordDisplay(r).title}{!r.default_readable_version_id ? ' · 暂无可读版本' : ''}
+        {patientRecordDisplay(r).title}{r.default_run_ready !== true ? ` · ${PATIENT_RECORD_FACTS_NOT_READY}` : ''}
       </label>;
     })}
     <div className="flex items-center gap-2"><Button type="button" variant="outline" disabled={loading || page === 0} onClick={() => setPage(page - 1)}>上一页</Button>
       <span className="text-sm">第 {page + 1} 页 · 共 {result.total} 份</span>
       <Button type="button" variant="outline" disabled={loading || (page + 1) * 50 >= result.total} onClick={() => setPage(page + 1)}>下一页</Button></div>
+    {value.length > 0 && !ready ? <p role="status">{PATIENT_RECORD_FACTS_NOT_READY}</p> : null}
     {value.map((item) => <div key={item.encounter_id} className="flex flex-wrap items-center gap-2 text-sm">
       <span>{labels[item.encounter_id] || '所选就诊'}</span>
       <select aria-label={`固定版本 ${item.encounter_id}`} className="h-9 max-w-full rounded-md border border-border bg-background px-2" value={item.version_id}

@@ -420,7 +420,7 @@ class GeneralLifecyclePGTests(unittest.TestCase):
         metadata=self.knowledge();file,doc=self.existing_document(metadata)
         before=fetch_one(self.conn,'SELECT * FROM kb_documents WHERE doc_id=%s',(doc['doc_id'],))
         dep=self.upload();self.assertEqual(self.preflight(dep)['status'],'preflight_passed');self.install(dep)
-        with patch('app.services.document_retrieval_gateway.search',return_value=type('Bundle',(),dict(candidates=[{'doc_id':doc['doc_id']}],trace={},receipt={}))()):
+        with patch('app.services.document_retrieval_gateway.search',return_value=type('Bundle',(),dict(candidates=[{'doc_id':doc['doc_id']}],trace={'retrieval_status':'complete'},receipt={}))()):
             result=service.reconcile_content_deployment(self.conn,dep,generation=1)
         self.assertEqual(result['status'],'validation_required',result)
         item=self.single(result);self.validate(dep,item,self.proof(dep,item))

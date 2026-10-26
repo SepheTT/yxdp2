@@ -165,3 +165,16 @@ class TestNonPdfParser(unittest.TestCase):
         self.assertEqual(
             result.metadata["coverage_status"], "complete_body_text_projection"
         )
+
+
+class HtmlNulTests(unittest.TestCase):
+    def test_saved_web_page_with_stray_nul_keeps_its_text(self):
+        # 10-22: a saved label page had two NUL bytes inside tracking script
+        # markup; indexing then failed for the whole document.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "甲硝唑片.html"
+            path.write_bytes("<p>【适应症】用于厌氧菌感染</p><a href='x'>\x00</a>".encode())
+            result = parse_non_pdf_document(path)
+        self.assertNotIn("\x00", result.text)
+        self.assertIn("【适应症】用于厌氧菌感染", result.text)
+        self.assertTrue(all("\x00" not in page["text"] for page in result.pages))

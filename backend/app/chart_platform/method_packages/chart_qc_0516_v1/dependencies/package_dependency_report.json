@@ -1,8 +1,0 @@
-{
-  "notes": [
-    "No immutable production kb_doc_ids are frozen in PR1.",
-    "External exposure must pin kb_doc_ids before go-live."
-  ],
-  "schema_version": "package-dependency-report/v1",
-  "status": "pr1_snapshot"
-}

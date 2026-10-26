@@ -126,14 +126,14 @@ require.cache[headerPath] = {
 } as never;
 
 
-const encounter = { encounter_id: "e1", uploaded_by: "u1", hospital: "测试医院", identifier_summary: [], version_count: 2, active_version_count: 2, default_readable_version_id: "v2" };
-const versions = [1, 2].map((n) => ({ version_id: `v${n}`, encounter_id: "e1", upload_sequence: n, status: "active", created_at: "2026-10-01" }));
+const encounter = { encounter_id: "e1", uploaded_by: "u1", hospital: "测试医院", identifier_summary: [], version_count: 2, active_version_count: 2, default_readable_version_id: "v2", default_run_ready: true };
+const versions = [1, 2].map((n) => ({ version_id: `v${n}`, encounter_id: "e1", upload_sequence: n, status: "active", processing: { classification: { status: "published", has_published: true } }, created_at: "2026-10-01" }));
 const { UnifiedSkillRunPage } = require("./UnifiedSkillRunPage");
 const { default: SkillRunEntryPage } = require("../../app/skills/[skillId]/run/page");
 const { RecordRunEntry, RecordRunResults } = require("../patient-records/RecordRunSection");
 const { RunResultRenderer } = require("./RunResultRenderer");
 const { render, screen, fireEvent, waitFor, cleanup } = require("@testing-library/react");
-const base = { skill_id: "skill_1", skill_code: "fixture", skill_category: "general", skill_name: "用药点评", skill_scope: "general", execution_profile: "general_flexible", runtime_mode: "deep_agent", selected_version_id: "sv1", selected_version_label: "v0.3", can_run: true, is_owner: true, preferred_entry_shell: "case_workspace", skill_config_json: {}, output_schema_json: {}, input_schema: { fields: [{ key: "record", label: "一次就诊", type: "encounter", required: true }, { key: "focus", label: "关注范围", type: "text" }] } } as RunConfig;
+const base = { skill_id: "skill_1", skill_code: "fixture", skill_category: "general", skill_name: "用药点评", skill_scope: "general", execution_profile: "general_flexible", runtime_mode: "deep_agent", selected_version_id: "sv1", selected_version_label: "v0.3", can_run: true, is_owner: true, preferred_entry_shell: "chat", skill_config_json: {}, output_schema_json: {}, input_schema: { fields: [{ key: "record", label: "一次就诊", type: "encounter", required: true }, { key: "focus", label: "关注范围", type: "text" }] } } as RunConfig;
 
 async function submit() {
   fireEvent.change(screen.getByLabelText("关注范围"), { target: { value: "关注用药" } });
@@ -153,6 +153,25 @@ async function addSupplement() {
 
 async function run() {
   runConfig = base;
+  const readyProjection = versions[0].processing;
+  versions[0].processing = { classification: { status: "pending", has_published: false } };
+  render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1", fixedEncounter: {encounter_id:"e1",version_id:"v1"} }));
+  await waitFor(() => assert.ok(screen.getByText("病历分类信息还在整理，完成后再运行")));
+  assert.equal((screen.getByRole("button", { name: "创建运行" }) as HTMLButtonElement).disabled, true);
+  fireEvent.click(screen.getByRole("button", { name: "创建运行" }));
+  assert.equal(calls.filter((c) => c.name === "create-run").length, 0);
+  cleanup(); calls.length = 0;
+  // A selectable unready version stays visible while the parent submit is disabled.
+  render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1" }));
+  await waitFor(() => assert.ok(screen.getByLabelText("选择一次就诊")));
+  fireEvent.change(screen.getByLabelText("选择一次就诊"), {target:{value:"e1"}});
+  await waitFor(() => assert.ok(screen.getByRole("option", {name:/^第 1 版/})));
+  fireEvent.change(screen.getByLabelText("病历版本"), {target:{value:"v1"}});
+  assert.ok(screen.getByText("病历分类信息还在整理，完成后再运行"));
+  assert.equal((screen.getByRole("button", {name:"创建运行"}) as HTMLButtonElement).disabled, true);
+  cleanup(); calls.length = 0;
+  versions[0].processing = readyProjection;
+  runConfig = base;
   render(React.createElement(RecordRunEntry, { encounterId: "e1", versionId: "v1", disabled: false }));
   fireEvent.click(screen.getByRole("button", { name: "运行能力" }));
   await waitFor(() => assert.ok(screen.getByRole("option", { name: "用药点评 · v0.3" })));
@@ -166,6 +185,8 @@ async function run() {
   render(React.createElement(SkillRunEntryPage, { params: { skillId: "skill_1" } }));
   await waitFor(() => assert.equal((screen.getByLabelText("病历版本") as HTMLSelectElement).value, "v1"));
   assert.ok((screen.getByLabelText("病历版本") as HTMLSelectElement).disabled);
+  assert.equal(!!screen.queryByText("当前能力更适合通过对话入口使用。"), false);
+  assert.equal(!!screen.queryByRole("link", {name:"打开对话入口"}), false);
   assert.deepEqual(calls.find((c) => c.name === "run-config")!.args, ["skill_1", "sv1"]);
   await addSupplement();
   const primary = await submit();
@@ -246,7 +267,7 @@ async function run() {
     { ...statuses, record_evidence_status: "verified", fact_id: "f1", assertion: "头孢噻肟钠2g", raw_fields: { dose: "2g" }, record_refs: [{ source_ref: "r1", page_no: 3, unit_id: "unit-3", excerpt: "头孢噻肟钠2g", scan_origin: true, page_handwriting_signal: true }] },
     { ...statuses, record_evidence_status: "blocked", fact_id: "blocked", assertion: "被阻断的伪造事实", raw_fields: {}, record_refs: [] },
   ], issues: [{ ...statuses, problem: "💊阿司匹林100mg", trigger: "{fact:f1}", reasoning: "请核对", recommendation: "药师审核", fact_ids: ["f1"], basis_refs: [], unreferenced_mentions: [{ field: "problem", text: "阿司匹林", start: 1, end: 5 }, { field: "problem", text: "100mg", start: 5, end: 10 }] }], gaps: [] };
-  render(React.createElement(RunResultRenderer, { detail: { run_id: "partial", status: "success", runner_scope: "general", events: [], analysis_result: { output: "未经投影的正文", output_object: report, patient_record_report: { contract: "patient_record" }, record_version_status: "voided" } } }));
+  render(React.createElement(RunResultRenderer, { detail: { run_id: "partial", status: "success", runner_scope: "general", events: [], record_version_status: "voided", analysis_result: { output: "未经投影的正文", output_object: report, patient_record_report: { contract: "patient_record" } } } }));
   assert.ok(screen.getByText("引用的病历版本已作废"));
   assert.ok(screen.getByRole("heading", { name: "已核实原文事实" }));
   assert.ok(screen.getByRole("heading", { name: "模型分析（待药师审核）" }));
@@ -256,6 +277,11 @@ async function run() {
   assert.equal(screen.getByRole("link", { name: "原文 · 第 3 页" }).getAttribute("href"), "/patient-records/e1?version=v1&page=3&unit=unit-3");
   assert.match(document.body.textContent || "", /扫描来源/);
   assert.match(document.body.textContent || "", /含手写/);
+  cleanup();
+  // A running record run has no result yet: neither its empty slots nor the live version label are shown as one.
+  render(React.createElement(RunResultRenderer, { detail: { run_id: "running", status: "running", runner_scope: "general", events: [], record_version_status: "active", analysis_result: { output: null, artifacts: [], warnings: [] } } }));
+  assert.ok(screen.getByText("运行结果将在完成后显示在这里。"));
+  assert.doesNotMatch(document.body.textContent || "", /record version status|active|分析结果|artifacts/);
   cleanup();
   // Source QA uses a virtual chunk as unit_id; only the excerpt's physical span is a page target.
   const ref = report.facts[0].record_refs[0];
@@ -278,17 +304,24 @@ async function run() {
     gaps: [{ code: "coverage_incomplete", fact_ids: [], detail: "逐药检查未完整覆盖" }] };
   render(React.createElement(RunResultRenderer, { detail: { run_id: "ledger", status: "success", runner_scope: "general", events: [], analysis_result: { output_object: ledgerReport, patient_record_report: {} } } }));
   assert.ok(screen.getByRole("heading", { name: "逐药检查台账" }));
-  for (const name of ["未见可疑", "见问题", "未检查"]) assert.ok(screen.getByRole("table", { name }));
+  for (const name of ["见问题", "没查成"]) assert.ok(screen.getByRole("table", { name }));
   const missing = screen.getByRole("alert");
   assert.match(missing.textContent || "", /缺失合成药/);
   assert.ok(missing.classList.contains("text-red-600"));
-  assert.ok(missing.compareDocumentPosition(screen.getByRole("table", { name: "未见可疑" })) & Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(missing.compareDocumentPosition(screen.getByRole("table", { name: "见问题" })) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(screen.getByRole("link", { name: "见问题 I1" }).getAttribute("href"), "#patient-record-issue-I1");
   assert.ok(document.getElementById("patient-record-issue-I1"));
   assert.match(document.body.textContent || "", /模型填写的原文字段未核实/);
   assert.equal(document.body.textContent?.includes("missing-m4"), false);
   assert.equal(document.querySelector('[title="missing-m4"]')?.textContent, "缺失合成药");
   assert.match(document.body.textContent || "", /逐药检查未完整覆盖/);
+  cleanup();
+  const scopedReport = { ...report, gaps: [{ code: "coverage_incomplete", fact_ids: [] }],
+    material_coverage: { expected_count: 242, delivered_count: 16, pending_count: 226, question_scoped: true } };
+  render(React.createElement(RunResultRenderer, { detail: { run_id: "scoped", status: "success", runner_scope: "general", events: [], analysis_result: { output_object: scopedReport, patient_record_report: {} } } }));
+  assert.match(document.body.textContent || "", /信息缺口：模型标注：部分内容未能完成核查，需人工复核/);
+  assert.equal(document.body.textContent?.includes("信息缺口：coverage_incomplete"), false);
+  assert.match(document.body.textContent || "", /病历条目：预先整理 242 条，本次按问题读取 16 条，其余未读取。/);
   cleanup();
   const supplementReport = {...report, facts:[{...report.facts[0],source_type:"supplemental_patient_data",record_refs:[{
     source_ref:"sup_1",excerpt:"体重60 kg",general_run_id:"supplement_run",channel:"supplemental_patient_data",document_name:"化验单.csv",location:{sheet:"Sheet1",row:2,cell:"B2"},page_no:null,

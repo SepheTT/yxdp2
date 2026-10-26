@@ -32,6 +32,7 @@ import { buildDocumentWorkbenchBackTarget } from "@/lib/document-distillation-wo
 import { groupEvidenceForDisplay, type EvidenceDisplayGroup } from "@/lib/evidence-display-groups";
 import { recognitionLabel, recognitionNote } from "@/lib/evidence-recognition";
 import { cn } from "@/lib/utils";
+import { LabelSourceDetails } from "./LabelSourceDetails";
 import { ReviewedAnswerText } from "./ReviewedAnswerText";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -431,7 +432,7 @@ export function reviewedComposableAnswerBody(envelope: DocumentAnswerEnvelope): 
   );
 }
 
-function GroupedEvidence({ group, variant = "composable" }: { group: EvidenceDisplayGroup; variant?: "composable" | "explanation" | "excerpt" }) {
+function GroupedEvidence({ group, sessionId, messageId, variant = "composable" }: { group: EvidenceDisplayGroup; sessionId: string; messageId: string; variant?: "composable" | "explanation" | "excerpt" }) {
   const { rows, document: owner } = group;
   const displays = rows.map(({ excerpt }) => excerpt.structural_ref?.table_context_binding?.display);
   const labels = [...new Set(displays.flatMap((display) => display?.target_row.cells.map((cell) => cell.label) || []))];
@@ -441,14 +442,14 @@ function GroupedEvidence({ group, variant = "composable" }: { group: EvidenceDis
     && display.target_row.cells.length > 0 && display.target_row.cells.every((cell) => !!cell.label)
     && new Set(display.target_row.cells.map((cell) => cell.label)).size === display.target_row.cells.length);
   const captions = [...new Set(displays.flatMap((display) => display?.captions || []))];
-  const pages = [...new Set(rows.map(({ excerpt }) => excerpt.page_no))].sort((a, b) => a - b);
+  const pages = [...new Set(rows.map(({ excerpt }) => excerpt.page_no))].filter((page): page is number => page !== null).sort((a, b) => a - b);
   const sourceTarget = owner?.source_file_id
     ? buildDocumentWorkbenchBackTarget({ entry: "library", libraryFileId: owner.source_file_id }) : null;
   return (
     <details open={variant === "excerpt" || undefined} className="min-w-0 border-l-2 border-primary/35 pl-3" data-testid="composable-evidence-group">
       <summary className="cursor-pointer text-sm leading-6 text-muted-foreground">
         <span className="font-medium text-foreground">{captions.join("；") || (group.table ? "原表相关内容" : group.label || "正文原文")}</span>
-        <span className="ml-2 text-xs">{owner?.document_title || "未命名文档"} · 第 {pages.join("、")} 页 · {rows.length} {group.table ? "行" : "条引用"}</span>
+        <span className="ml-2 text-xs">{owner?.document_title || "未命名文档"} · {pages.length ? `第 ${pages.join("、")} 页 · ` : ""}{rows.length} {group.table ? "行" : "条引用"}</span>
       </summary>
       {group.unresolved ? <p className="mt-2 text-xs text-muted-foreground">组织关系未确认；未补充章节或连续性关系。</p> : null}
       {group.table ? rows.map(({ recognition, sourceRefs }, i) => (
@@ -505,7 +506,8 @@ function GroupedEvidence({ group, variant = "composable" }: { group: EvidenceDis
         <summary className="cursor-pointer font-medium text-primary">完整原文与逐条出处{variant !== "composable" ? " · 技术详情" : ""}</summary>
         {rows.map(({ excerpt, sourceRefs }) => (
           <div key={sourceRefs.join(":")} className="mt-3 border-t border-faint pt-2">
-            <p>第 {excerpt.page_no} 页 · {excerpt.locator}</p>
+            <p>{excerpt.page_no != null ? `第 ${excerpt.page_no} 页 · ` : ""}{excerpt.locator}</p>
+            {excerpt.source_type === "label_package" && excerpt.source_metadata && <LabelSourceDetails sessionId={sessionId} messageId={messageId} sourceRef={excerpt.source_ref} metadata={excerpt.source_metadata}/> }
             <pre className="mt-1 whitespace-pre-wrap break-words leading-6" data-content-hash={excerpt.content_hash}>{excerpt.text}</pre>
             {excerpt.structural_ref?.table_context_binding?.display?.context_rows.map((row) => (
               <p key={row.row_id} className="mt-1 whitespace-pre-wrap">相邻原表行（关系待核）：{row.cells.map((cell) => `${cell.label}：${cell.value}`).join("；")}</p>
@@ -555,7 +557,7 @@ export function ComposableEvidenceActions({
               <p className="mt-1 text-xs text-muted-foreground">{lookupScopeLabel(publication)}</p>
             ) : null}
             <div className="mt-2 space-y-3">
-              {groupEvidenceForDisplay(publication, envelope.evidenceDisplay, envelope.messageId).map((group) => <GroupedEvidence key={group.key} group={group} />)}
+              {groupEvidenceForDisplay(publication, envelope.evidenceDisplay, envelope.messageId).map((group) => <GroupedEvidence key={group.key} group={group} sessionId={sessionId} messageId={envelope.messageId} />)}
             </div>
           </section>
         ))}
@@ -735,7 +737,7 @@ export function DocumentGroundedAnswerCard({
             <summary className="cursor-pointer text-sm font-medium text-primary">查看核验原文</summary>
             <div className="mt-3 space-y-4">
               {groupEvidenceForDisplay(controlledExplanation, envelope.evidenceDisplay, envelope.messageId).map((group) => (
-                <GroupedEvidence key={group.key} group={group} variant="explanation" />
+                <GroupedEvidence key={group.key} group={group} sessionId={sessionId} messageId={envelope.messageId} variant="explanation" />
               ))}
             </div>
           </details>
@@ -758,7 +760,7 @@ export function DocumentGroundedAnswerCard({
               <p className="mt-2 text-sm leading-7 text-muted-foreground">以下为完整核验原文，尚未进行资料解释或患者适用性判断。</p>
               <div className="mt-3 space-y-4">
                 {groupEvidenceForDisplay(controlledExcerpt, envelope.evidenceDisplay, envelope.messageId).map((group) => (
-                <GroupedEvidence key={group.key} group={group} variant="excerpt" />
+                <GroupedEvidence key={group.key} group={group} sessionId={sessionId} messageId={envelope.messageId} variant="excerpt" />
               ))}
               </div>
             </>

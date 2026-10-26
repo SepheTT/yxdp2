@@ -63,7 +63,7 @@ def _terminal(result: dict, *, unfinished: bool) -> dict:
 def attach(conn: Any, invocation: dict, result: dict) -> dict:
     if not enabled(invocation):
         return result
-    from app.services.agent_controlled_excerpt_tool_service import _encode_completion_preflight
+    from app.services.agent_controlled_excerpt_tool_service import _encode_completion_preflight, sandbox_execution_results
     frozen = invocation["frozen_target_json"]
     current_round = int(invocation["host_current_round"])
     remaining = max(0, int(frozen["composable_parent_runtime_contract"]["max_model_attempts"]) - current_round)
@@ -72,7 +72,8 @@ def attach(conn: Any, invocation: dict, result: dict) -> dict:
     # This current result is about to be persisted by the normal tool gateway.
     # Its preceding receipt set comes from the same causal reader as finalizer.
     completed = []
-    for row in [*_rows(conn, invocation), {"invocation_id": invocation["invocation_id"], "result_json": result}]:
+    prior_rows = _rows(conn, invocation)
+    for row in [*prior_rows, {"invocation_id": invocation["invocation_id"], "result_json": result}]:
         local = row.get("result_json") or {}
         if not local.get("local_completion") or local.get("phase") == "completion_review":
             continue
@@ -93,6 +94,7 @@ def attach(conn: Any, invocation: dict, result: dict) -> dict:
         "result_invocation_id": str(invocation["invocation_id"]), "result_state_hash": result["_host_state_hash"],
         "contract_hash": canonical_sha256(frozen["composable_qfo_contract"]),
         "user_request": request, "history_for_reference_only": list(reversed(history)),
+        **({"sandbox_execution_results": sandbox} if (sandbox := sandbox_execution_results(frozen, prior_rows)) else {}),
         "completed_results": completed, "task_and_dependency_state": invocation.get("orchestration_state_json") or {},
         "capability_state": invocation.get("capability_state_json") or {}, "remaining_parent_models": remaining,
         "candidate_text": "", "candidate_text_hash": __import__("hashlib").sha256(b"").hexdigest()}
@@ -225,7 +227,8 @@ def execute(conn: Any, invocation: dict, args: dict) -> dict:
             _error("request_binding_invalid")
         for item in boundary["completed_results"]:
             scope = item["request_scope"] or [0, len(boundary["user_request"])]
-            if work["kind"] != "evidence" and quote == boundary["user_request"][scope[0]:scope[1]]:
+            file_calculation = work["kind"] == "ordinary_text" and bool(boundary.get("sandbox_execution_results")) and not work["required_result_refs"]
+            if work["kind"] != "evidence" and not file_calculation and quote == boundary["user_request"][scope[0]:scope[1]]:
                 _error("closed_goal_replay")
         closed_evidence = work["kind"] == "evidence" and _closed_evidence_scope(
             boundary, _request_span(boundary, quote)

@@ -1,6 +1,0 @@
-{
-  "clinical_decision_status": "pending",
-  "notes": "Clinical/pharmacist signoff is not a merge gate for this internal pilot package.",
-  "product_validation_status": "pending",
-  "schema_version": "clinical-signoff/v1"
-}

@@ -1,0 +1,18 @@
+[
+  {
+    "name": "用药材料补证-29项",
+    "http": 200,
+    "run_id": "cddd603e-db9b-44c5-8e6e-186d42b443e4",
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "purpose": "studio_eval",
+    "material_count": 29,
+    "attempt": 1,
+    "source_run_id": "d029f1e3-40ef-49aa-9406-23f0985b1b6d",
+    "request_sha256": "444077d2bee1a0117449d16babb29d45e4ac8e4733d4dbe60450b96a4e56e830",
+    "code_revision": "788d05f030f0ca04b936171abf13d058ad04bb8b",
+    "status": "success",
+    "analysis_completion": "completed",
+    "strict_success": true
+  }
+]

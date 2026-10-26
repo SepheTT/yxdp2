@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.api.v1 import chart_studio, skills as skills_api
+from app.api.v1 import skills as skills_api
 from app.api.v1 import skills_from_blueprint
 from app.core import database_pg
 from app.schemas.auth import CurrentUser
@@ -42,8 +42,7 @@ class SkillLifecyclePr1BSchemaVisibilityTests(unittest.TestCase):
 
         self.assertIn("updated_by, visibility_scope", blueprint_source)
         self.assertIn('"user"', blueprint_source)
-        self.assertIn("status, visibility_scope", bootstrap_source)
-        self.assertIn('"system"', bootstrap_source)
+        self.assertNotIn("INSERT INTO skills", bootstrap_source)
         self.assertIn('"user"', github_source)
 
     @patch("app.api.v1.skills.get_skill_detail")
@@ -74,19 +73,6 @@ class SkillLifecyclePr1BSchemaVisibilityTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 404)
         mock_list_versions.assert_not_called()
 
-    def test_chart_studio_missing_visibility_is_not_public(self):
-        with self.assertRaises(HTTPException) as raised:
-            chart_studio._check_skill_visibility(
-                {
-                    "skill_id": "skill-1",
-                    "owner_user_id": "owner-1",
-                    "updated_by": "owner-1",
-                    "department_id": None,
-                },
-                _viewer(),
-            )
-
-        self.assertEqual(raised.exception.status_code, 404)
 
     def test_skill_resources_missing_visibility_is_not_public(self):
         with patch(

@@ -474,6 +474,7 @@ def _projection_content_signature(projection: dict[str, Any]) -> str:
     for chunk in projection.get("chunks") or []:
         parent = parents.get(str(chunk.get("semantic_parent_id") or ""), {})
         source_ref = dict(chunk.get("source_ref") or {})
+        source_ref.pop("projection_id", None)  # figure text refs bind their own version ID
         if "reading_group_id" in source_ref:
             source_ref["reading_group_id"] = reading_groups[source_ref["reading_group_id"]]
         chunks.append(
@@ -694,7 +695,8 @@ def _resolve_v3_derived_layers(
 
     embedding_identity = _embedding_identity_from_settings()
     from app.services.document_reading_group_service import READING_GROUP_POLICY
-    from app.services.document_structure_contract import FIGURE_TEXT_POLICY
+    from app.services.document_retrieval_projection_service import TABLE_CONTINUATION_POLICY
+    from app.services.document_structure_contract import FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY
     projection_identity = projection_v3_identity_hash(
         document_ir_hash=ir_hash,
         annotation_hash=str(annotation["annotation_hash"]),
@@ -705,7 +707,9 @@ def _resolve_v3_derived_layers(
             "parent_max_tokens": contract.PARENT_TOKEN_CAP,
             "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
             "reading_group_policy": READING_GROUP_POLICY,
+            "table_continuation_policy": TABLE_CONTINUATION_POLICY,
             "figure_text_policy": FIGURE_TEXT_POLICY,
+            "figure_caption_policy": FIGURE_CAPTION_POLICY,
         },
         lexical_analyzer_version=contract.LEXICAL_ANALYZER_VERSION,
         embedding_identity=embedding_identity,
@@ -3484,33 +3488,46 @@ def _resolve_parse_run(
                     parse_fact_identity_hash,
                 )
 
+    # A request owns exactly one parse run. A recovered request (its earlier
+    # attempt was killed before the run finished) resumes that run; an unfinished
+    # run never has committed structure rows, so parsing into it again is safe.
+    earlier = fetch_one(
+        conn,
+        "SELECT parse_run_id, parse_status FROM document_parse_runs WHERE origin_ingest_request_id = %s",
+        (request_id,),
+    )
+    if earlier and earlier["parse_status"] != "queued":
+        raise CanonicalIngestError(
+            contract.STAGE_REQUEST_CREATED, "request_parse_run_already_finished", str(earlier["parse_run_id"])
+        )
     # New version: create the row first so a crash still leaves an auditable
     # attempt, then parse, then fill in the facts.
-    parse_run_id = contract.new_parse_run_id()
+    parse_run_id = str(earlier["parse_run_id"]) if earlier else contract.new_parse_run_id()
     now = utc_now_iso()
-    execute(
-        conn,
-        """INSERT INTO document_parse_runs(
-             parse_run_id, source_document_id, origin_ingest_request_id, parse_input_identity_hash,
-             parse_fact_identity_hash,
-             parse_policy_snapshot_json, source_file_id, source_file_sha256, parse_strategy,
-             parse_status, graph_status, created_by, created_at, updated_at)
-           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued','not_applicable',%s,%s,%s)""",
-        (
-            parse_run_id,
-            doc_id,
-            request_id,
-            identity_hash,
-            parse_fact_identity_hash,
-            dumps_json(resolved_policy["snapshot"]),
-            document.get("source_file_id"),
-            document.get("file_sha256"),
-            str(resolved_policy["effective_strategy"]),
-            str(claimed.get("created_by") or "system"),
-            now,
-            now,
-        ),
-    )
+    if not earlier:
+        execute(
+            conn,
+            """INSERT INTO document_parse_runs(
+                 parse_run_id, source_document_id, origin_ingest_request_id, parse_input_identity_hash,
+                 parse_fact_identity_hash,
+                 parse_policy_snapshot_json, source_file_id, source_file_sha256, parse_strategy,
+                 parse_status, graph_status, created_by, created_at, updated_at)
+               VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued','not_applicable',%s,%s,%s)""",
+            (
+                parse_run_id,
+                doc_id,
+                request_id,
+                identity_hash,
+                parse_fact_identity_hash,
+                dumps_json(resolved_policy["snapshot"]),
+                document.get("source_file_id"),
+                document.get("file_sha256"),
+                str(resolved_policy["effective_strategy"]),
+                str(claimed.get("created_by") or "system"),
+                now,
+                now,
+            ),
+        )
     requests.record_incremental_request_identity(
         conn,
         request_id=request_id,
@@ -3535,7 +3552,10 @@ def _resolve_parse_run(
             if previous.get("structure_repair_id"):
                 raise CanonicalIngestError(contract.STAGE_PARSER_COMPLETED, "mineru_rebuild_preserve_manual_repair", doc_id)
             saved = ir_repo.load_document_ir(conn, str(document["active_parse_run_id"]))
-            if saved["document_ir"].get("mineru_content_policy") or not saved.get("raw_ocr_payload"):
+            # An ensure only reaches parsing when the parse fact identity changed
+            # (parser rules upgraded); the saved MinerU result of the same file is
+            # re-read under the current rules instead of sending the file again.
+            if not saved.get("raw_ocr_payload"):
                 saved = None
     def record_progress(progress):
         heartbeat.check()

@@ -20,7 +20,8 @@ class EncounterInputPGContracts(unittest.TestCase):
     client = fixture.PatientRecordApiTests.client
     upload = fixture.PatientRecordApiTests.upload
     encounter = fixture.PatientRecordApiTests.encounter
-    readable = m1.PatientRecordM1PGTests.readable
+    def readable(self):
+        return m1.PatientRecordM1PGTests.readable(self, for_run=True)
 
     def setUp(self):
         fixture.PatientRecordApiTests.setUp(self)
@@ -68,6 +69,32 @@ class EncounterInputPGContracts(unittest.TestCase):
             return tasks.create_general_task(conn, {'skill_id': self.sid, 'general_input': raw,
                 'input_files': files or [], 'case_id': case_id}, user_id=user)['run_id']
 
+    def test_unpublished_facts_reject_single_trial_and_batch_child_without_dispatch(self):
+        from app.services import encounter_skill_run_launch as launch
+        from app.services.patient_record_publish_service import version_fingerprint
+        parent_id = str(uuid.uuid4())
+        with self.connection() as conn:
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,created_at)
+                VALUES(%s,%s,%s,%s,'fixture','success','fixture')""", (parent_id,self.sid,self.svid,self.owner))
+        for entry in ('single', 'trial', 'batch_child'):
+            with self.subTest(entry=entry), self.connection() as conn:
+                conn.execute('UPDATE encounter_versions SET current_fact_generation_id=NULL WHERE version_id=%s', (self.vid,))
+                before = conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n']
+                with patch.object(tasks, 'run_skill_sync') as stream_executor:
+                    with self.assertRaises(HTTPException) as rejected:
+                        if entry == 'batch_child':
+                            with patch.object(launch, 'eligible_child', return_value=self.version):
+                                launch.create_child(conn, skill_id=self.sid, version_id=self.svid, inputs=self.raw(),
+                                    user_id=self.owner, parent_run_id=parent_id, content_hash=version_fingerprint(self.version))
+                        else:
+                            self.launch(conn, entry == 'trial')
+                    self.assertEqual(rejected.exception.status_code, 409)
+                    self.assertEqual(rejected.exception.detail['code'], 'PATIENT_RECORD_FACTS_NOT_READY')
+                    stream_executor.assert_not_called()
+                self.submit.submit.assert_not_called()
+                conn.commit()
+                self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], before)
+
     def test_queued_and_streaming_persist_same_frozen_binding_without_prompt_ids(self):
         rows = []
         for stream in (False, True):
@@ -91,6 +118,27 @@ class EncounterInputPGContracts(unittest.TestCase):
         self.assertEqual(rows[0], rows[1])
         self.submit.submit.assert_called_once()
 
+    def test_queued_and_streaming_freeze_text_size_from_the_bound_parse(self):
+        for stream in (False, True):
+            with self.subTest(stream=stream), self.connection() as conn:
+                run_id = self.launch(conn, stream)
+                row = conn.execute('SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',
+                                   (run_id,)).fetchone()
+                frozen = json.loads(row['skill_version_snapshot_json'])['_runtime_limits']
+                bound = conn.execute('SELECT context_json FROM encounter_run_bindings WHERE run_id=%s',
+                                     (run_id,)).fetchone()
+                context = json.loads(bound['context_json'])
+                size = conn.execute('SELECT sum(char_length(full_text)) AS n FROM document_content_units WHERE parse_run_id=%s',
+                                    (context['parse_run_id'],)).fetchone()['n']
+                self.assertEqual(frozen['record_text_chars'], size)
+                self.assertEqual(frozen['record_text_version_id'], context['version_id'])
+                self.assertEqual(frozen['record_text_parse_run_id'], context['parse_run_id'])
+                if size is None:  # a parse without content units keeps the original cap
+                    self.assertEqual((frozen['C'], frozen['record_text_chars_unavailable_reason']),
+                                     (frozen['C_base'], 'bound_parse_content_units_unavailable'))
+                else:
+                    self.assertEqual(frozen['C'], min(1080000, max(frozen['C_base'], 4*size)))
+
     def test_insert_and_binding_failures_rollback_together_even_if_caller_commits(self):
         from app.services import patient_record_run_context as contexts
         for stream in (False, True):
@@ -110,6 +158,24 @@ class EncounterInputPGContracts(unittest.TestCase):
                     conn.commit()
                     self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], before)
                     self.assertEqual(conn.execute('SELECT count(*) AS n FROM encounter_run_bindings').fetchone()['n'], bindings)
+
+    def test_a_busy_record_fails_the_streamed_start_instead_of_waiting_on_the_event_loop(self):
+        # Another request holds the record row and its commit waits for the loop this start runs on.
+        import time
+        with self.connection() as holder, self.connection() as conn:
+            holder.execute('SELECT version_id FROM encounter_versions WHERE version_id=%s FOR UPDATE', (self.vid,))
+            before = conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n']
+            conn.commit()
+            started = time.monotonic()
+            with self.assertRaises(ValueError) as caught:
+                self.launch(conn, True)
+            self.assertLess(time.monotonic() - started, 15)
+            self.assertEqual(str(caught.exception), streams.RECORD_BUSY)
+            conn.rollback()
+            holder.rollback()
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], before)
+            # Once the row is free the same start goes through.
+            self.assertTrue(self.launch(conn, True))
 
     def test_invalid_and_unauthorized_resources_rejected_in_both_paths(self):
         invalid = [{}, {'record': {}}, {'record': {'encounter_id': self.eid}},

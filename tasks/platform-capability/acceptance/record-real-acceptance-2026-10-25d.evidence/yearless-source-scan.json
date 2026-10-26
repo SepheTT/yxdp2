@@ -1,0 +1,42 @@
+[
+  {
+    "label": "R1",
+    "version_prefix": "7e68b798",
+    "unit_count": 173,
+    "yearless_candidate_counts": {
+      "MM-DD": 0,
+      "MM/DD": 0,
+      "M月D日": 0
+    }
+  },
+  {
+    "label": "R2",
+    "version_prefix": "ddacf3e9",
+    "unit_count": 4716,
+    "yearless_candidate_counts": {
+      "MM-DD": 9,
+      "MM/DD": 0,
+      "M月D日": 4
+    }
+  },
+  {
+    "label": "R3",
+    "version_prefix": "975afb2d",
+    "unit_count": 23,
+    "yearless_candidate_counts": {
+      "MM-DD": 0,
+      "MM/DD": 0,
+      "M月D日": 0
+    }
+  },
+  {
+    "label": "R4",
+    "version_prefix": "4459ee6d",
+    "unit_count": 28,
+    "yearless_candidate_counts": {
+      "MM-DD": 0,
+      "MM/DD": 0,
+      "M月D日": 0
+    }
+  }
+]

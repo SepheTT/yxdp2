@@ -1,0 +1,239 @@
+"""Form "describe first": split the author's plain words into the seven sections.
+
+Suggestion only: it writes neither the form nor any authoring draft (the page
+saves through the normal PUT); the platform's model-call audit record
+(force_audit) is still kept. The model copies spans and suggests
+processing/name; the host locates every span, joins each section with line
+breaks and puts all uncovered text into notes. Promise: no non-whitespace
+character of the original is lost, and the platform adds no non-whitespace
+character the original does not have. Whitespace is not preserved exactly
+(spans are joined with line breaks; whitespace between spans may be dropped).
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+import logging
+import re
+import unicodedata
+from uuid import uuid4
+
+from pydantic import ValidationError
+
+from app.llm.client import LLMClient
+from app.schemas.authoring_form import FormDescribeOutput
+from app.services import general_authoring_session_service as sessions
+from app.services.authoring_form_service import AuthoringFormError
+
+logger = logging.getLogger(__name__)
+
+SECTION_KEYS = ('purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes')
+# Same magnitude as one saved section / one bundle text file.
+DESCRIBE_TEXT_MAX_BYTES = 262144
+NAME_MAX_CHARS = 20
+
+# Section guide mirrors the form page's titles and hints; processing mirrors its type cards.
+_SECTION_GUIDE = [
+    dict(key='purpose', title='用途 · 什么时候用', hint='要帮谁完成什么工作，以及什么时候使用。'),
+    dict(key='input', title='输入说明', hint='要上传什么、从哪里取信息；同一条记录怎么认。'),
+    dict(key='checks', title='检查项和判断规则', hint='要查什么、凭什么判断；不知道时怎么办。'),
+    dict(key='steps', title='处理步骤', hint='按顺序的工作过程，数量或抽样范围。'),
+    dict(key='output', title='输出要求', hint='结果给谁看、需要哪些栏目、是否要下载文件。'),
+    dict(key='basis', title='依据资料说明', hint='判断应依照什么资料。'),
+    dict(key='notes', title='注意事项和举例', hint='容易误解的情况、例外，以及交给人工处理的情况。'),
+]
+_PROCESSING_OPTIONS = [
+    dict(key='material', title='一份材料', hint='读一份 PDF、Word 或文本文件，或一段文字，按要求整理结果；不能读 Excel/CSV 表格。'),
+    dict(key='document', title='按文档逐段整理', hint='整理依据资料中绑定的文档，自动切段、逐段整理，再按输出栏目汇总导出。'),
+    dict(key='table', title='表格逐行或分组', hint='上传 Excel/CSV 表格，逐行检查，或把同一编号等多行合在一起检查，再汇总。'),
+    dict(key='encounter', title='一次住院病历', hint='围绕一次住院的病历，逐项检查并整理报告。'),
+]
+_INSTRUCTION = (
+    '把用户用大白话写的工作描述分到表单七栏，只做分配，不改写、不补写、不总结。'
+    'sections 每栏是一个片段列表，每个片段都从 user_text 逐字复制：必须是原文中能唯一定位的连续一段，'
+    '不改动任何字、标点和空白；片段之间不能重叠，同一段不能放进两栏。一句话里含几栏的内容时，可以按逗号、分号拆成几个片段分别放。'
+    '按 section_guide 的说明对号入座：要查什么、怎么判断放检查项，结果给谁看、要哪些栏目放输出要求，用途只放做什么工作、什么时候用。'
+    '放不进任何栏的内容可以不放，平台会把它放进注意事项。'
+    'processing 按要处理的对象从 processing_options 选一个。'
+    '按文档逐段整理再汇总选择 document，这个固定过程的 multi_step 填 false。'
+    'multi_step：只有描述明显要由几个不同的能力先后完成时填 true；对表格每行或同组多行逐个检查再汇总、或对一份材料逐项检查，都是一个能力就能做完，填 false。'
+    'name：用用户原话里的说法起一个不超过20字的名称，不加原文没有的内容。'
+    '检查类默认只详列问题、需人工和没查成，正常项只计数；这是平台规矩，不要求用户补写。'
+    '用户说列出所有项或包括正常的仍只分到输出栏，不设置展示勾选；表单会另行提示用户。'
+)
+
+
+def _occurrences(raw: str, quote: str) -> list:
+    """Every span of one quote; tolerant of width/typography/whitespace like checklist quotes."""
+    found, start = [], raw.find(quote)
+    while start >= 0:
+        found.append((start, start + len(quote)))
+        start = raw.find(quote, start + 1)
+    if found:
+        return found
+    normalized, offsets = sessions._quote_text_with_offsets(raw)
+    needle, _ = sessions._quote_text_with_offsets(quote)
+    start = normalized.find(needle) if needle else -1
+    while start >= 0:
+        found.append((offsets[start], offsets[start + len(needle) - 1] + 1))
+        start = normalized.find(needle, start + 1)
+    return found
+
+
+# Sentence ends and separators (full and half width); quotes/brackets are decided by direction.
+_ENDING = set('。，、；：！？….,;:!?')
+_ASCII_QUOTES = set('"\'')
+
+
+def _closes(char: str, span_text: str) -> bool:
+    """Whether char ends the span before it: an ending mark, a right bracket or a closing quote."""
+    if char in _ASCII_QUOTES:
+        # Direction-less quote: it closes only a quote left open inside the span.
+        return span_text.count(char) % 2 == 1
+    return char in _ENDING or unicodedata.category(char) in ('Pe', 'Pf')
+
+
+def _opens(char: str) -> bool:
+    """Left brackets, opening quotes, and a direction-less quote not taken as a closer."""
+    return char in _ASCII_QUOTES or unicodedata.category(char) in ('Ps', 'Pi')
+
+
+# A line that only labels what follows: a markdown heading, a list marker, a bold caption.
+_STRUCTURE_LINE = re.compile(r'\s*(#{1,6}\s*\S[^\n]{0,40}|[-*•·]|\d{1,2}[.、)）]|\*\*[^*\n]{1,40}\*\*[:：]?)\s*')
+
+
+def _structure_tail(text: str) -> int:
+    """Where the trailing run of labelling lines (and blank lines) of text starts."""
+    lines = text.split('\n')
+    keep = len(lines)
+    while keep and (not lines[keep - 1].strip() or _STRUCTURE_LINE.fullmatch(lines[keep - 1])):
+        keep -= 1
+    if keep == len(lines):
+        return len(text)
+    # A list marker on the span's own line ("- " then the quote) belongs to it as well.
+    return len('\n'.join(lines[:keep])) + (1 if keep else 0)
+
+
+def place_sections(raw: str, quoted: dict) -> tuple[dict, list]:
+    """Host-side placement: locate spans, skip the ones that cannot be placed, keep every
+    uncovered character in notes. Errors list the skipped quotes; the rest are still placed."""
+    found, errors = [], []
+    for key in SECTION_KEYS:
+        for number, quote in enumerate(quoted.get(key) or [], 1):
+            if not quote.strip():
+                continue
+            spans = _occurrences(raw, quote)
+            if spans:
+                found.append((key, number, spans))
+            else:
+                errors.append(dict(section=key, item=number, reason_code='source_quote_not_found'))
+    taken = []
+
+    def free(span):
+        return all(span[1] <= other[0] or other[1] <= span[0] for other in taken)
+
+    # Unique quotes first, in source order; the later of two overlapping spans is skipped.
+    for key, number, spans in sorted((f for f in found if len(f[2]) == 1), key=lambda f: f[2][0]):
+        if free(spans[0]):
+            taken.append([spans[0][0], spans[0][1], key, number])
+        else:
+            errors.append(dict(section=key, item=number, reason_code='source_quote_overlap'))
+    # A repeated quote takes the first free occurrence after the section's previous quote
+    # (sections list quotes in reading order), else the first free one anywhere.
+    for key, number, spans in (f for f in found if len(f[2]) > 1):
+        after = max((s[1] for s in taken if s[2] == key and s[3] < number), default=0)
+        choice = next((s for s in spans if s[0] >= after and free(s)), None) or next(filter(free, spans), None)
+        if choice:
+            taken.append([choice[0], choice[1], key, number])
+        else:
+            errors.append(dict(section=key, item=number, reason_code='source_quote_ambiguous'))
+    spans = sorted(taken)
+    # Closing punctuation right after a span (a sentence's final "。", a closing quote) stays
+    # with it, and an opening quote/bracket right before a span stays with that span, rather
+    # than becoming notes lines; any other uncovered text goes to notes, in source order.
+    bounds = [0] + [edge for s in spans for edge in (s[0], s[1])] + [len(raw)]
+    extra = []
+    for gap in range(len(spans) + 1):
+        start, end = bounds[2 * gap], bounds[2 * gap + 1]
+        if gap:
+            previous = spans[gap - 1]
+            while start < end and _closes(raw[start], raw[previous[0]:start]):
+                start += 1
+            previous[1] = start
+        if gap < len(spans):
+            while end > start and _opens(raw[end - 1]):
+                end -= 1
+            # Headings, list markers and bold captions right before a span head that span,
+            # instead of becoming bare heading lines in notes.
+            label = start + _structure_tail(raw[start:end])
+            if raw[label:end].strip():
+                while raw[label].isspace():
+                    label += 1
+                end = label
+            spans[gap][0] = end
+        rest = raw[start:end]
+        if not rest.strip():
+            continue
+        lead = len(rest) - len(rest.lstrip())
+        extra.append([start + lead, start + lead + len(rest.strip()), 'notes', 0])
+    parts = {key: [] for key in SECTION_KEYS}
+    for start, end, key, _ in sorted(spans + extra):
+        parts[key].append(raw[start:end])
+    return {key: '\n'.join(parts[key]) for key in SECTION_KEYS}, errors
+
+
+def _result(output: dict | None, sections: dict, *, fallback_reason: str | None = None) -> dict:
+    output = output or dict(processing='material')
+    name = ' '.join((output.get('name') or '').split())[:NAME_MAX_CHARS]
+    return dict(processing=output['processing'], multi_step=bool(output.get('multi_step')), name=name,
+                sections=sections, empty_sections=[k for k in SECTION_KEYS if not sections[k].strip()],
+                fallback=fallback_reason is not None, fallback_reason=fallback_reason)
+
+
+def _fallback(text: str, output: dict | None, reason: str) -> dict:
+    # Whole text in purpose: the author keeps every word and splits it by hand.
+    return _result(output, {key: text if key == 'purpose' else '' for key in SECTION_KEYS}, fallback_reason=reason)
+
+
+def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> dict:
+    if '\x00' in text:
+        raise AuthoringFormError('form_text_invalid_character')
+    if not text.strip():
+        raise AuthoringFormError('form_describe_text_empty')
+    try:
+        size = len(text.encode('utf-8'))
+    except UnicodeEncodeError as exc:
+        raise AuthoringFormError('form_text_invalid_utf8') from exc
+    if size > DESCRIBE_TEXT_MAX_BYTES:
+        raise AuthoringFormError('form_describe_text_too_large')
+    # Same exact route and qualification gate as checklist organizing; route errors map to 409.
+    resolved = sessions._assert_route_stable(conn, {})
+    client = llm_client or LLMClient()
+    context = dict(object_type='form_sections', user_text=text, section_guide=_SECTION_GUIDE,
+                   processing_options=_PROCESSING_OPTIONS, instruction=_INSTRUCTION)
+    source = dict(source_kind='sandbox', source_id=f'general_authoring:form_describe_{uuid4().hex}', user_id=user_id)
+    output = None
+    for attempt in range(2):
+        try:
+            output, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, resolved=resolved,
+                output_model=FormDescribeOutput, source_context=source, context=deepcopy(context))
+        except Exception as exc:
+            reason = 'form_describe_output_invalid' if isinstance(exc, ValidationError) else 'form_describe_failed'
+            # Exception text and tracebacks may contain model output or the author's text.
+            logger.warning('form_describe_failed exception_type=%s cause_type=%s reason_code=%s',
+                type(exc).__name__, type(exc.__cause__).__name__ if exc.__cause__ else 'none', reason)
+            # A model failure is not the author's fault: keep their text and let them split it by hand.
+            # Route/qualification failures were raised above and still fail closed.
+            return _fallback(text, output, 'model_failed')
+        sections, errors = place_sections(text, output['sections'])
+        if not errors:
+            return _result(output, sections)
+        if attempt == 0:
+            context.update(quote_errors=errors, previous_sections=output['sections'], instruction=_INSTRUCTION +
+                '上次结果中 quote_errors 所列片段未通过定位（找不到、多处匹配或与其他片段重叠）。'
+                '请重新返回完整结果，这些片段改为逐字复制原文中可唯一定位、互不重叠的完整一段，不改写标点或空白。')
+    logger.info('form_describe_partial reason_codes=%s', ','.join(sorted({e['reason_code'] for e in errors})))
+    # Quotes that still cannot be placed leave their text in notes; the placed ones stand.
+    # Only when nothing at all was placed does the whole text go back to purpose.
+    if any(sections[key].strip() for key in SECTION_KEYS if key != 'notes'):
+        return _result(output, sections)
+    return _fallback(text, output, 'quote_unlocated')

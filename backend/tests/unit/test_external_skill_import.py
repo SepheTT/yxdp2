@@ -33,10 +33,6 @@ from app.services.sandbox_package_metadata import (
     normalize_npm_name,
     validate_python_spec,
 )
-from app.services.version_resolver import (
-    resolve_effective_version,
-    resolve_installed_version,
-)
 
 
 class TestCompatibilityScanner(unittest.TestCase):
@@ -828,105 +824,6 @@ class TestSkillCodeGeneration(unittest.TestCase):
         self.assertTrue(code.startswith("test_skill"))
 
 
-class TestVersionResolver(unittest.TestCase):
-    """Step 5: version_resolver.py tests."""
-
-    def test_medical_strict_latest_published(self):
-        """Test 21: medical_strict → latest published (unchanged)."""
-        mock_version = {"skill_version_id": "v1", "is_published": 1}
-        conn = MagicMock()
-        with patch("app.services.version_resolver.fetch_one", return_value=mock_version):
-            result = resolve_effective_version(
-                conn, "skill1", execution_profile="medical_strict"
-            )
-        self.assertEqual(result["skill_version_id"], "v1")
-
-    def test_general_flexible_no_install(self):
-        """Test 20: general_flexible, no install → None."""
-        skill_row = {
-            "skill_id": "skill1",
-            "status": "published",
-            "archived_at": None,
-            "visibility_scope": "user",
-            "owner_user_id": "owner1",
-            "updated_by": "owner1",
-            "execution_profile": "general_flexible",
-        }
-        conn = MagicMock()
-        with patch("app.services.version_resolver.fetch_all", return_value=[]), patch(
-            "app.services.version_resolver.fetch_one",
-            return_value=skill_row,
-        ):
-            result = resolve_effective_version(
-                conn, "skill1", execution_profile="general_flexible"
-            )
-        self.assertIsNone(result)
-
-    def test_general_flexible_with_install(self):
-        """Test 19: general_flexible with pin_version=True → uses installed_version_id."""
-        skill_row = {
-            "skill_id": "skill1",
-            "status": "published",
-            "archived_at": None,
-            "visibility_scope": "user",
-            "owner_user_id": "owner1",
-            "updated_by": "owner1",
-            "execution_profile": "general_flexible",
-        }
-        install_row = {"installed_version_id": "v2", "pin_version": True, "install_id": "i1", "install_user_id": "user1", "user_id": "user1", "listing_id": "l1"}
-        version_row = {"skill_version_id": "v2", "is_published": 1, "bundle_status": None}
-
-        conn = MagicMock()
-        with patch("app.services.version_resolver.fetch_all", return_value=[install_row]), patch(
-            "app.services.version_resolver.fetch_one",
-            side_effect=[skill_row, version_row],
-        ):
-            result = resolve_installed_version(conn, "skill1", user_id="user1")
-        self.assertEqual(result["skill_version_id"], "v2")
-
-    def test_general_flexible_unpinned_uses_latest(self):
-        """pin_version=False → latest published, not installed_version_id."""
-        skill_row = {
-            "skill_id": "skill1",
-            "status": "published",
-            "archived_at": None,
-            "visibility_scope": "user",
-            "owner_user_id": "owner1",
-            "updated_by": "owner1",
-            "execution_profile": "general_flexible",
-        }
-        install_row = {"installed_version_id": "v-old", "pin_version": False, "install_id": "i1", "install_user_id": "user1", "user_id": "user1", "listing_id": "l1"}
-        latest_row = {"skill_version_id": "v-new", "is_published": 1, "bundle_status": None}
-
-        conn = MagicMock()
-        with patch("app.services.version_resolver.fetch_all", return_value=[install_row]), patch(
-            "app.services.version_resolver.fetch_one",
-            side_effect=[skill_row, latest_row],
-        ):
-            result = resolve_installed_version(conn, "skill1", user_id="user1")
-        self.assertEqual(result["skill_version_id"], "v-new")
-
-    def test_general_flexible_bundle_not_ready(self):
-        """Pinned bundle version with bundle_status != 'ready' → None."""
-        skill_row = {
-            "skill_id": "skill1",
-            "status": "published",
-            "archived_at": None,
-            "visibility_scope": "user",
-            "owner_user_id": "owner1",
-            "updated_by": "owner1",
-            "execution_profile": "general_flexible",
-        }
-        install_row = {"installed_version_id": "v2", "pin_version": True, "install_id": "i1", "install_user_id": "user1", "user_id": "user1", "listing_id": "l1"}
-        version_row = {"skill_version_id": "v2", "is_published": 1, "bundle_status": "staging"}
-
-        conn = MagicMock()
-        with patch("app.services.version_resolver.fetch_all", return_value=[install_row]), patch(
-            "app.services.version_resolver.fetch_one",
-            side_effect=[skill_row, version_row],
-        ):
-            result = resolve_installed_version(conn, "skill1", user_id="user1")
-        self.assertIsNone(result)
 
 
 class TestPublishListing(unittest.TestCase):

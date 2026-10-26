@@ -10,7 +10,6 @@ from unittest.mock import patch
 from app.core.config import get_settings
 from app.services.skill_package_service import (
     get_skill_package,
-    list_skill_packages,
     list_skill_package_files,
     read_skill_package_file,
 )
@@ -167,29 +166,6 @@ class SkillPackageServiceTests(unittest.TestCase):
 
         assert result is not None
         self.assertEqual(result["bundle_root_path"], "/srv/private/package")
-
-    def test_list_skill_packages_filters_inferred_only_when_explicit_missing(self) -> None:
-        captured: dict[str, object] = {}
-
-        def fake_fetch_all(_conn: object, query: str, params: tuple[object, ...]) -> list[dict[str, object]]:
-            captured["query"] = query
-            captured["params"] = params
-            return []
-
-        with patch("app.services.skill_package_service.fetch_all", side_effect=fake_fetch_all):
-            result = list_skill_packages(
-                object(),
-                owner_user_id="doctor-1",
-                is_admin=False,
-                materialized_skill_id="skill-b",
-            )
-
-        self.assertEqual(result, [])
-        self.assertIn(
-            "(p.materialized_skill_id = %s OR (p.materialized_skill_id IS NULL AND inferred.skill_id = %s))",
-            str(captured["query"]),
-        )
-        self.assertEqual(captured["params"], (["doctor-1", "system", "default"], "skill-b", "skill-b"))
 
 
 if __name__ == "__main__":

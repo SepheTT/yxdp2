@@ -58,6 +58,16 @@ class FigureTextTests(unittest.TestCase):
         bad=copy.deepcopy(new);bad['figure_text_policy']='future';bad.pop('hash');bad['hash']=contract.digest(bad)
         with self.assertRaises(ValueError):contract.validate_frozen(bad)
 
+    def test_repairing_the_same_figure_text_again_is_not_nondeterministic(self):
+        # Each repair mints a new projection id, which figure text refs carry by contract.
+        from app.services.canonical_ingest_service import _projection_content_signature
+        ir=fixture();first=build(ir,POLICY);second=build(ir,POLICY)
+        second=json.loads(json.dumps(second).replace('drp-fixed','drp-second'))
+        self.assertEqual(_projection_content_signature(first),_projection_content_signature(second))
+        changed=copy.deepcopy(second)
+        next(c for c in changed['chunks'] if c['chunk_kind']=='figure_node')['source_ref']['node_id']='other'
+        self.assertNotEqual(_projection_content_signature(first),_projection_content_signature(changed))
+
 class FigureTextSafetyTests(unittest.TestCase):
     def setUp(self):
         from app.services import document_retrieval_gateway as gateway
@@ -192,8 +202,17 @@ class FigureTextSafetyTests(unittest.TestCase):
 
     def test_other_agent_tools_still_reject_figure_text(self):
         from app.services.agent_controlled_excerpt_tool_service import _supported_source_types
-        with self.assertRaisesRegex(ValueError,'source_type_policy_invalid'):
-            _supported_source_types({'supported_source_types':['paragraph','figure_text']})
+        policy={'supported_source_types':['paragraph','figure_text']}
+        # Without the document's own frozen grant (old contracts, other tools) it is still rejected.
+        for context in (None,{},{'figure_text_policy':'future'}):
+            with self.subTest(context=context),self.assertRaisesRegex(ValueError,'source_type_policy_invalid'):
+                _supported_source_types(policy,context)
+        granted={'figure_text_policy':POLICY}
+        self.assertEqual({'paragraph','figure_text'},_supported_source_types(policy,granted))
+        self.assertEqual({'paragraph','heading','table_row','figure_text'},
+            _supported_source_types({'supported_source_types':['paragraph','heading','table_row']},granted))
+        self.assertEqual({'paragraph','heading','table_row'},
+            _supported_source_types({'supported_source_types':['paragraph','heading','table_row']},{}))
 
     def test_policy_cannot_be_removed_from_new_projection(self):
         bad=copy.deepcopy(self.projection);bad['chunk_policy'].pop('figure_text_policy')

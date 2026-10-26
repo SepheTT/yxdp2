@@ -5,7 +5,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 
-ExecutionProfile = Literal["medical_strict", "general_flexible"]
+ExecutionProfile = Literal["general_flexible"]
 SkillScope = Literal["case", "general"]
 SkillKind = Literal["prompt", "package", "workflow"]
 DomainEngine = Literal["general", "clinical"]
@@ -48,7 +48,7 @@ class CreateSkillRequest(BaseModel):
     skill_code: str
     skill_category: str
     applicable_review_type: str
-    execution_profile: ExecutionProfile = "medical_strict"
+    execution_profile: ExecutionProfile = "general_flexible"
     skill_scope: Optional[SkillScope] = None
     capability_type: Optional[str] = None
     skill_kind: Optional[SkillKind] = None
@@ -65,9 +65,7 @@ RuntimeAdapter = Literal[
     "tool_runtime",
     "deep_agent",
     "workflow",
-    "clinical_case",
     "clinical_event",
-    "clinical_table_batch",
     "consult",
     "research",
     "compliance",

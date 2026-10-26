@@ -88,6 +88,44 @@ def draft_version(skill_id: str, *, runtime_mode: str = "default", fmt: str | No
 
 
 class CapabilityLibraryServiceTests(unittest.TestCase):
+    def test_editor_contract_role_and_specialized_editor_matrix(self):
+        from app.schemas.capability_library import CapabilityAuthoring
+
+        cases = [
+            # A general version the form did not build (e.g. imported) is edited in the form, runtime kept.
+            ('admin', 'skill', {}, {}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
+            ('member', 'skill', {}, {}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
+            ('admin', 'skill', {}, {'runtime_mode': 'deep_agent'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
+            ('admin', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
+            ('member', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
+            ('admin', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'none', None),
+            ('member', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'none', None),
+            ('admin', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v2","nodes":[]}'}, 'workflow_v2', '/skill-studio/flow/a%2Fb?format=general_workflow_v2&version_id=v%2F1'),
+            ('member', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v2","nodes":[]}'}, 'workflow_v2', '/skill-studio/flow/a%2Fb?format=general_workflow_v2&version_id=v%2F1'),
+            ('admin', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v1"}'}, 'none', None),
+        ]
+        for role, kind, skill_fields, version_fields, expected_kind, expected_url in cases:
+            with self.subTest(role=role, kind=expected_kind):
+                result = derive_editor_contract(
+                    {**skill('a/b', scope='user'), **skill_fields}, ability_kind=kind,
+                    editable_version={**draft_version('a/b'), 'skill_version_id': 'v/1', **version_fields},
+                    role=role, can_manage=True,
+                )
+                self.assertEqual(result['editor_kind'], expected_kind)
+                self.assertEqual(result['editor_url'], expected_url)
+                CapabilityAuthoring.model_validate(result)
+
+    def test_prompt_editor_preserves_management_and_version_gates(self):
+        for role in ('admin', 'member', 'viewer'):
+            with self.subTest(role=role):
+                result = derive_editor_contract(skill('s', scope='shared'), ability_kind='skill',
+                    editable_version=draft_version('s'), role=role, can_manage=False)
+                self.assertIsNone(result['editor_url'])
+                self.assertEqual(result['blocked_reason'], 'not_owner')
+        result = derive_editor_contract(skill('s', scope='user'), ability_kind='skill',
+            editable_version=None, role='admin', can_manage=True)
+        self.assertEqual(result['blocked_reason'], 'no_editable_draft')
+
     def test_unpublished_selector_requires_a_version_newer_than_current_publish(self):
         selected = {
             "skill_id": "skill-new-draft",
@@ -165,7 +203,9 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertIn("version_id=draft-dual", item["authoring"]["editor_url"])
         self.assertEqual(item["updated_at"], "2026-07-21T00:00:00Z")
 
-    def test_published_without_post_publish_draft_does_not_offer_old_version(self):
+    def test_published_without_post_publish_draft_revises_published_version_in_form(self):
+        # Like a form-built version, a published general version without a later
+        # draft is revised from that exact version; the form keeps its runtime.
         row = skill("published-only", scope="user", owner="member-1")
         result, _, _ = self.call(
             candidates=[row],
@@ -176,7 +216,8 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         item = result["items"][0]
         self.assertFalse(item["lifecycle"]["has_unpublished_changes"])
         self.assertIsNone(item["lifecycle"]["editable_version_id"])
-        self.assertIsNone(item["authoring"]["editor_url"])
+        self.assertEqual(item["authoring"]["editor_kind"], "form")
+        self.assertEqual(item["authoring"]["editor_url"], "/skill-studio/create?skill_id=published-only&version_id=version-published-only")
         self.assertEqual(item["updated_at"], row["updated_at"])
 
     def test_published_workflow_without_draft_opens_exact_published_version(self):
@@ -245,14 +286,6 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertIsNone(contract["view_url"])
         self.assertEqual(contract["blocked_reason"], "not_owner")
 
-    def test_real_fixed_ppi_definition_has_view_entry_not_edit_entry(self):
-        from app.services.ppi_review_workflow import fixed_definition
-        contract = derive_editor_contract(skill("ppi", scope="user"), ability_kind="workflow",
-            editable_version={"skill_version_id": "ppi-draft", "compiled_dsl": fixed_definition(["synthetic-guideline"])},
-            role="admin", can_manage=True)
-        self.assertIsNone(contract["editor_url"])
-        self.assertEqual(contract["blocked_reason"], "fixed_workflow_read_only")
-        self.assertIn("version_id=ppi-draft&view=readonly", contract["view_url"])
 
     def test_backend_form_types_match_existing_frontend_inspector_types(self):
         from pathlib import Path
@@ -300,9 +333,9 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         )
 
         authoring = result["items"][0]["authoring"]
-        self.assertEqual(authoring["editor_kind"], "workflow_legacy")
-        self.assertIn("version_id=draft-legacy", authoring["editor_url"])
-        self.assertNotIn("format=general_workflow_v2", authoring["editor_url"])
+        self.assertEqual(authoring["editor_kind"], "none")
+        self.assertIsNone(authoring["editor_url"])
+        self.assertEqual(authoring["blocked_reason"], "workflow_format_unsupported")
 
     def test_chart_editor_never_leaks_admin_route_to_member(self):
         row = skill("chart", scope="user", owner="member-1")
@@ -314,9 +347,9 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
             role="member",
             can_manage=True,
         )
-        self.assertEqual(contract["editor_kind"], "chart_studio")
+        self.assertEqual(contract["editor_kind"], "none")
         self.assertIsNone(contract["editor_url"])
-        self.assertEqual(contract["blocked_reason"], "admin_editor_only")
+        self.assertEqual(contract["blocked_reason"], "non_form_authoring_unsupported")
 
     def test_agent_and_skill_share_one_deduplicated_library_and_facets(self):
         rows = [
@@ -470,3 +503,19 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TableBatchRunEntryTests(unittest.TestCase):
+    def test_one_object_table_skill_points_at_its_runnable_batch_entry(self):
+        from app.services import capability_library_service as svc
+        single = {"authoring_meta_json": '{"table_batch_entry": {"skill_id": "batch-1"}}'}
+        batch = {"can_run": True, "version": {"skill_version_id": "bv1"}}
+        with patch.object(svc, "_is_table_review_entry", return_value=True):
+            self.assertEqual(svc._table_batch_run_entry(single, {"batch-1": batch}),
+                             "/skills/batch-1/run?skill_version_id=bv1")
+            # A batch entry the viewer cannot run, or one not listed, is not offered.
+            self.assertIsNone(svc._table_batch_run_entry(single, {"batch-1": {**batch, "can_run": False}}))
+            self.assertIsNone(svc._table_batch_run_entry(single, {}))
+        with patch.object(svc, "_is_table_review_entry", return_value=False):
+            self.assertIsNone(svc._table_batch_run_entry(single, {"batch-1": batch}))
+        self.assertIsNone(svc._table_batch_run_entry({"authoring_meta_json": "{}"}, {"batch-1": batch}))

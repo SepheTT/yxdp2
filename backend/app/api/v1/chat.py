@@ -241,6 +241,20 @@ def _compute_run_idle_seconds(conn, run_row: dict, *, now: Optional[datetime] = 
     return max(0, int((current_time - last_activity_at).total_seconds()))
 
 
+def _pinned_skill_summary_text(tool_result_data: dict) -> str:
+    """Assistant text persisted after a pinned run; never a raw structured report."""
+    value = tool_result_data.get("output_object")
+    if (
+        isinstance(value, dict)
+        and value.get("schema_version") == "check_runner/v1"
+        and value.get("kind") == "object"
+    ):
+        from app.services.check_runner.report import chat_text
+
+        return chat_text(value)
+    return str(tool_result_data.get("output") or "技能执行完成。")[:2000]
+
+
 def _build_recovered_pinned_skill_tool_result(
     skill_name: str,
     run_row: dict,
@@ -277,12 +291,19 @@ def _build_recovered_pinned_skill_tool_result(
         output = output.strip() or f"⚠️ 技能执行失败: {error_text}"
         if error_text and error_text not in warnings:
             warnings.append(error_text)
+    output_object = None
+    if run_row.get("output_object_json"):
+        try:
+            output_object = json.loads(run_row["output_object_json"])
+        except (json.JSONDecodeError, TypeError):
+            output_object = None
 
     payload = build_skill_tool_result(
         skill_name,
         {
             "run_id": run_row.get("run_id"),
             "output": output,
+            "output_object": output_object,
             "runtime_mode": run_row.get("runtime_mode") or "default",
             "artifacts": artifacts,
             "warnings": warnings,
@@ -681,8 +702,8 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
         conn,
         """
         SELECT gr.run_id, gr.status, gr.runtime_mode, gr.created_at, gr.started_at, gr.ended_at,
-               gr.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
-               gr.options_json,
+               gr.duration_ms, gr.error_text, gr.output, gr.output_object_json, gr.output_artifacts_json,
+               gr.warnings_json, gr.options_json,
                EXISTS (SELECT 1 FROM encounter_run_bindings erb WHERE erb.run_id=gr.run_id) AS patient_record_bound
         FROM general_runs gr
         WHERE gr.external_run_id IS NULL
@@ -1086,7 +1107,7 @@ def _fetch_referenced_rows(conn, file_ids: List[str], user_id: str, *, is_admin:
     rows = fetch_all(
         conn,
         f"""SELECT f.file_id, f.original_name, f.storage_backend, f.storage_key, f.stored_path, f.inline_context,
-                   f.visibility_scope, f.owner_user_id,
+                   f.visibility_scope, f.owner_user_id, f.source_channel,
                    EXISTS(
                        SELECT 1 FROM kb_documents kd
                        WHERE kd.source_file_id = f.file_id AND kd.is_searchable = TRUE
@@ -1951,11 +1972,13 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
     # the client clock (timezone drift / skew would otherwise mis-fire the
     # 45s stuck-run alert). ISO 8601 UTC.
     from datetime import datetime, timezone
+    from app.services.label_qa_source_service import availability as package_availability
     result = {
         **session_payload,
         "messages": ui_msgs,
         "artifactsEnabled": artifacts_on,
         "source_qa_enabled": source_qa_enabled_for_user(s, current_user.user_id),
+        "label_library_qa_available": package_availability()['available'],
         "runProgressByToolCall": run_progress,
         "server_now": datetime.now(timezone.utc).isoformat(),
     }
@@ -2657,6 +2680,7 @@ async def _handle_pinned_skill_turn(
     t0 = _time.time()
     run_id_override = ""
     last_progress_seq = 0
+    tool_call_id = ""
 
     def _persist_error_text(message: str) -> None:
         try:
@@ -3000,7 +3024,7 @@ async def _handle_pinned_skill_turn(
 
         # 8. Write assistant text summary
         duration_ms = int((_time.time() - t0) * 1000)
-        summary = str(tool_result_data.get("output") or "技能执行完成。")[:2000]
+        summary = _pinned_skill_summary_text(tool_result_data)
         with get_conn() as conn:
             assistant = append_message(
                 conn, session_id, "assistant", summary,
@@ -3022,6 +3046,23 @@ async def _handle_pinned_skill_turn(
     except Exception as exc:
         logger.exception("pinned skill turn error for session=%s", session_id)
         error_text = f"⚠️ 技能执行失败: {str(exc)[:200]}"
+        if tool_call_id:
+            # Close the tool call this turn opened; otherwise it stays "running" until stale recovery.
+            try:
+                tool_result_json = _build_recovered_pinned_skill_tool_result(
+                    skill["skill_name"],
+                    {"status": "failed", "runtime_mode": runtime_mode, "error_text": str(exc)[:200], "output": ""},
+                )
+                with get_conn() as conn:
+                    append_tool_result_if_absent(
+                        conn, session_id, "assistant", tool_result_json,
+                        tool_name="run_skill",
+                        tool_result_json=tool_result_json,
+                        tool_call_id=tool_call_id,
+                    )
+                yield format_tool_result(tool_call_id, tool_result_json)
+            except Exception:
+                logger.exception("failed to close pinned skill tool call for session=%s", session_id)
         _persist_error_text(error_text)
         # Flush any terminal run_progress events the service layer wrote to
         # general_run_events (status handled by _run_task:3342). Without this
@@ -4192,7 +4233,7 @@ def _validate_document_answer_mode(ingress_owner: str, mode: str) -> None:
 @router.get("/sessions/{session_id}/source-qa/{turn_id}/sources/{source_id}")
 def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
                          current_user: CurrentUser = Depends(get_current_user)):
-    from app.services.source_qa_service import load_turn, revalidate
+    from app.services.source_qa_service import load_turn, revalidate_for_view
     from app.services.source_qa_contract import object_value
     with get_conn() as conn:
         _require_session_owner(conn, session_id, current_user.user_id)
@@ -4204,14 +4245,37 @@ def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
             raise HTTPException(404, "source_qa_source_missing")
         source = state["sources"][source_id]
         try:
-            revalidate(conn, frozen, {source_id: source})
+            revalidate_for_view(conn, frozen, source)
         except ValueError as exc:
             if str(exc) == "reading_permission_denied":
                 raise HTTPException(403, "source_qa_source_permission_changed") from exc
             if str(exc) == "reading_source_unavailable":
                 raise HTTPException(404, "source_qa_source_unavailable") from exc
+            if str(exc) == 'label_source_package_changed':
+                raise HTTPException(409, 'label_source_package_changed') from exc
             raise HTTPException(409, "source_qa_source_changed") from exc
-        return {"text": source["text"], "title": source.get("doc_title"), "page": source.get("page_no"), "locator": source.get("paragraph_id")}
+        from app.services.label_qa_source_service import public_metadata
+        return {"text": source["text"], "title": source.get("doc_title"), "page": source.get("page_no"), "locator": source.get("paragraph_id"),
+                **(public_metadata(source) if source.get('source_type') == 'label_package' else {})}
+
+
+@router.get("/sessions/{session_id}/messages/{message_id}/evidence-sources/{source_ref}")
+def api_get_supplemental_evidence_source(
+    session_id: str,
+    message_id: str,
+    source_ref: str,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    from app.services.supplemental_answer_source_service import load_published_source
+    with get_conn() as conn:
+        _require_session_owner(conn, session_id, current_user.user_id)
+        try:
+            return load_published_source(conn, session_id=session_id, message_id=message_id,
+                source_ref=source_ref, actor=current_user.user_id)
+        except ValueError as exc:
+            code = str(exc)
+            status = 403 if code == 'reading_permission_denied' else 404 if code == 'independent_source_not_found' else 409
+            raise HTTPException(status, code) from exc
 
 
 @router.post("/sessions/{session_id}/fast-answer")
@@ -4326,6 +4390,13 @@ async def api_send_message(
 ):
     user_id = current_user.user_id
 
+    if req.capability_selection_decision is not None and (
+        not str(req.selection_source_turn_id or "").strip()
+        or req.requested_skill_id is not None
+        or req.requested_skill_version_id is not None
+    ):
+        raise HTTPException(422, "capability_selection_decision_invalid")
+
     # Resolve user role early (needed for file visibility + tool gate)
     _user_role = str(current_user.role or "member")
     try:
@@ -4423,10 +4494,16 @@ async def api_send_message(
         }
         if req.source_qa_mode is not None:
             request_identity["source_qa_mode"] = req.source_qa_mode
+        if req.include_label_library is not None:
+            request_identity['include_label_library'] = req.include_label_library
         if req.selection_source_turn_id:
             request_identity["selection_source_turn_id"] = str(
                 req.selection_source_turn_id
             ).strip()
+        if req.capability_selection_decision is not None:
+            request_identity["capability_selection_decision"] = req.capability_selection_decision
+        if req.retry_source_message_id:
+            request_identity["retry_source_message_id"] = req.retry_source_message_id
         try:
             with get_conn() as conn:
                 replay = replay_accepted_turn(
@@ -4479,7 +4556,7 @@ async def api_send_message(
     runtime_upload_ids = list(upload_ids)
     runtime_ref_ids = list(ref_ids)
     inherited_runtime_files = False
-    if not runtime_upload_ids and not runtime_ref_ids and not req.selection_source_turn_id and pinned_document_context is None:
+    if not runtime_upload_ids and not runtime_ref_ids and not req.selection_source_turn_id and not req.retry_source_message_id and pinned_document_context is None:
         with get_conn() as conn:
             runtime_upload_ids, runtime_ref_ids = _recent_session_runtime_file_ids(conn, session_id)
             if runtime_upload_ids or runtime_ref_ids:
@@ -4556,7 +4633,7 @@ async def api_send_message(
         )
 
     selected_direct = None
-    if ingress_owner == "pi_ordinary" and not req.selection_source_turn_id:
+    if ingress_owner == "pi_ordinary" and not req.selection_source_turn_id and not req.retry_source_message_id:
         selected_id = str(req.requested_skill_id or session.get("default_skill_id") or "").strip()
         if selected_id:
             with get_conn() as conn:
@@ -4642,7 +4719,7 @@ async def api_send_message(
                             source="requested",
                             version_id=str(req.requested_skill_version_id or "").strip() or None,
                         )
-                    elif default_target_id:
+                    elif default_target_id and req.capability_selection_decision != "native" and not req.retry_source_message_id:
                         structured_target = _freeze_default_agent_target(
                             conn,
                             skill_id=default_target_id,
@@ -4662,6 +4739,12 @@ async def api_send_message(
                             else {}
                         ),
                     }
+                    if req.include_label_library is not None:
+                        kb_scope['include_label_library'] = req.include_label_library
+                    if ref_ids:
+                        # Files the user explicitly referenced this turn bound the search;
+                        # one with no library document (a chat attachment) must not fall back to all.
+                        kb_scope['file_ids'] = list(ref_ids)
                     dispatch_context = {
                         "caller_role": _user_role,
                         "runtime_file_ids": list(runtime_upload_ids) + list(runtime_ref_ids),
@@ -4672,7 +4755,7 @@ async def api_send_message(
                         if structured_target:
                             raise HTTPException(409, "当前会话限定为文档问答，无法执行所选能力；请在普通聊天中使用该能力。")
                         dispatch_context.pop("structured_skill_target", None)
-                        dispatch_context["kb_scope"] = {"doc_ids": [pinned_document_context["source_document_id"]]}
+                        dispatch_context["kb_scope"] = {**kb_scope, "doc_ids": [pinned_document_context["source_document_id"]]}
                         dispatch_context["document_composable_context"] = pinned_document_context
                     from app.services.agent_controlled_excerpt_contract_service import (
                         load_controlled_publication_contract,
@@ -4720,12 +4803,14 @@ async def api_send_message(
                     qa_mode = resolve_mode(session, req.source_qa_mode,
                         enabled=source_qa_enabled_for_user(get_settings(), user_id),
                         has_skill=bool(structured_target),
-                        has_task=bool(session.get("default_skill_id") or structured_target or runtime_upload_ids or req.selection_source_turn_id
+                        has_task=bool(session.get("default_skill_id") or structured_target or runtime_upload_ids or req.selection_source_turn_id or req.retry_source_message_id
                             or controlled_contract or pinned_document_context))
                     dispatch_context["answer_mode"] = qa_mode
                     if qa_mode == "source_qa":
                         dispatch_context["source_qa"] = accept_context(conn, session=session,
-                            actor=user_id, is_admin=_user_role == "admin", question=req.content, scope=kb_scope)
+                            actor=user_id, is_admin=_user_role == "admin", question=req.content,
+                            scope={**kb_scope, **({'include_label_library': req.include_label_library}
+                                if req.include_label_library is not None else {})})
                     turn = accept_turn(
                         conn,
                         chat_session_id=session_id,
@@ -4740,6 +4825,8 @@ async def api_send_message(
                         selection_skill_version_id=str(
                             req.requested_skill_version_id or ""
                         ).strip() or None,
+                        capability_selection_decision=req.capability_selection_decision,
+                        retry_source_message_id=req.retry_source_message_id,
                     )
                     if req.source_qa_mode is not None and not turn.get("deduplicated"):
                         execute(conn, "UPDATE chat_sessions SET source_qa_preferences=%s::jsonb WHERE session_id=%s",
@@ -4890,12 +4977,16 @@ def api_list_models(
     current_user: CurrentUser = Depends(get_current_user),
 ):
     from app.services.agent_runtime_chat_adapter import AgentChatAdapterError, model_catalog
+    from app.services.label_qa_source_service import availability as package_availability
 
     try:
         with get_conn() as conn:
+            settings = get_settings()
+            source_qa_enabled = source_qa_enabled_for_user(settings, current_user.user_id)
             return {**model_catalog(conn, user_id=current_user.user_id, session_id=session_id),
-                "source_qa_enabled": source_qa_enabled_for_user(get_settings(), current_user.user_id),
-                "source_qa_default_enabled": source_qa_enabled_for_user(get_settings(), current_user.user_id) and get_settings().source_qa_default_enabled}
+                "source_qa_enabled": source_qa_enabled,
+                "source_qa_default_enabled": source_qa_enabled and settings.source_qa_default_enabled,
+                "label_library_qa_available": package_availability()['available'] if source_qa_enabled else False}
     except AgentChatAdapterError as exc:
         raise HTTPException(exc.status_code, exc.code) from exc
 

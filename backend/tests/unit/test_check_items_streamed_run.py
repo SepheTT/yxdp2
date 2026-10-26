@@ -2,6 +2,7 @@
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import json
+import re
 import unittest
 from unittest.mock import patch
 
@@ -9,13 +10,17 @@ from app.services import deep_agent_tool_runtime_service as runtime
 from app.services import general_task_service as tasks, skill_run_service as streams
 from app.services.check_items_contract import COLUMNS, MARKER
 from app.services.common_result_exit_service import verify_submission
+from app.services.consistency_review_service import PROMPT as REVIEW_PROMPT
 from app.services.material_blocks.supplements import public_projection
 from app.services.tool_runtime.registry import ToolDispatchResult
 from tests.unit import test_s3_record_trial_json as fixtures
 from tests.unit.test_check_items_contract import version as item_version
 
+ARRANGE_PROMPT = '你在把本次已经完成的检查或处理记录'
+
 
 class CheckItemsEntriesPG(unittest.TestCase):
+    shape = None
     setUpClass = classmethod(fixtures.SavedRecordTrialJSON.setUpClass.__func__)
     tearDownClass = classmethod(fixtures.SavedRecordTrialJSON.tearDownClass.__func__)
     connection = fixtures.SavedRecordTrialJSON.connection
@@ -30,6 +35,9 @@ class CheckItemsEntriesPG(unittest.TestCase):
         fixtures.SavedRecordTrialJSON.setUp(self)
         self.content['skill_config']['record_reading_contract'] = MARKER
         self.content['output_schema'] = item_version(2)['output_schema']
+        # Other suites borrow this setUp on their own classes, so the shape is read defensively.
+        if shape := getattr(self, 'shape', None):
+            self.content['output_schema'] = {**self.content['output_schema'], 'author_shape': shape}
         response = self.http.post(f'/api/v1/skills/{self.sid}/versions', json={
             **self.content, 'version_label': 'synthetic-items',
             'logic_notes': '离线合成检查；缺项需人工。'})
@@ -40,7 +48,9 @@ class CheckItemsEntriesPG(unittest.TestCase):
             self.version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
                                         (self.version_id,)).fetchone()
         self.calls = []
+        self.reviews = 0
         self.raw_result = None
+        self.arranged = 0
         self.real_execute = tasks._execute_deep_agent
 
     def exercise(self, entry, outcome):
@@ -55,6 +65,15 @@ class CheckItemsEntriesPG(unittest.TestCase):
                 total=1, next_cursor=None, status='complete'))
             return tools
         def model(messages, tools, **kwargs):
+            if str(messages[0].get('content')).startswith(ARRANGE_PROMPT):  # the author-shape arrangement after the run
+                self.arranged += 1
+                ids = re.findall(r'\b([PBRFS]\d+)', messages[1]['content'])
+                return dict(content='', tool_calls=[dict(id='arrange', type='function', function=dict(
+                    name='submit_result', arguments=json.dumps({'结论': '合理', '说明': '合成检查不适用',
+                                                                '_sources': {'说明': ids[:1]}}, ensure_ascii=False)))])
+            if messages[0].get('content') == REVIEW_PROMPT:  # the post-save consistency review, not a loop turn
+                self.reviews += 1
+                return dict(content='{"items":[]}', finish_reason='stop')
             self.calls.append(deepcopy(messages))
             results = [json.loads(m['content']) for m in messages if m.get('role') == 'tool']
             if not results:
@@ -128,6 +147,8 @@ class CheckItemsEntriesPG(unittest.TestCase):
         with self.connection() as conn:
             row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
         self.assertEqual(len(self.calls), 3)
+        # The real chain hands the skill's rules to the review once every item is saved.
+        self.assertEqual(self.reviews, 0 if outcome == 'missing' else 1)
         trace = json.loads(row['agent_trace_json'])
         self.assertTrue(trace['steps'])
         unified = json.loads(row['trace_json'])
@@ -148,6 +169,8 @@ class CheckItemsEntriesPG(unittest.TestCase):
             self.assertIn({'fatal': 'synthetic_source_identity_failure', 'tamper': 'check_items_host_submission_required',
                            'failed_result': 'synthetic_final_gate_failure'}[outcome], row['error_text'])
             self.assertIsNone(row['output_object_json'])
+            self.assertIsNone(row['author_result_json'])
+            self.assertEqual(self.arranged, 0)
             if outcome == 'fatal':
                 self.assertEqual(len(trace['check_items_audit']['accepted_items']), 2)
                 self.assertEqual(trace['source_identity_failure']['code'], 'synthetic_source_identity_failure')
@@ -167,6 +190,20 @@ class CheckItemsEntriesPG(unittest.TestCase):
             saved = dict(output=row['output'], output_object=report, trace=trace)
             self.assertTrue(verify_submission(saved, run_id=run_id, version_id=self.version_id,
                                              original_input=json.loads(row['inputs_json']), check_input=True))
+            if not self.shape:
+                self.assertIsNone(row['author_result_json'])
+                self.assertEqual(self.arranged, 0)
+                return
+            arranged = json.loads(row['author_result_json'])
+            self.assertEqual(self.arranged, 1)
+            self.assertEqual(arranged['shape']['fields'][0]['label'], '说明')
+            self.assertEqual(arranged['values'], {'why': '合成检查不适用'})
+            if outcome == 'missing':
+                self.assertEqual(arranged['state'], 'manual_required')
+                self.assertIn('有方面没查成，不能下没有问题的结论', arranged['reasons'])
+            else:
+                self.assertEqual((arranged['state'], arranged['conclusion']), ('done', '合理'), arranged['reasons'])
+                self.assertTrue(arranged['sources']['why'])
 
     def test_preview_stream_success(self): self.exercise('stream', 'success')
     def test_preview_stream_missing(self): self.exercise('stream', 'missing')
@@ -189,3 +226,17 @@ class CheckItemsEntriesPG(unittest.TestCase):
     def test_preview_stream_failed_result_keeps_error_and_steps(self): self.exercise('stream', 'failed_result')
     def test_queued_failed_result_keeps_error_and_steps(self): self.exercise('queue', 'failed_result')
     def test_sync_failed_result_keeps_error_and_steps(self): self.exercise('sync', 'failed_result')
+
+
+class ShapedCheckItemsEntriesPG(CheckItemsEntriesPG):
+    """The same three write sites with a confirmed author shape: arranged once, seal untouched."""
+    shape = dict(kind='row', conclusion=dict(label='结论', options=['合理', '不合理']),
+                 fields=[dict(key='why', label='说明', type='cited_text')])
+
+
+for _name in [n for n in dir(CheckItemsEntriesPG) if n.startswith('test_')]:
+    setattr(ShapedCheckItemsEntriesPG, _name, None)
+for _entry, _outcome in (('stream', 'success'), ('queue', 'success'), ('sync', 'success'),
+                         ('sync', 'missing'), ('queue', 'failed_result'), ('stream', 'tamper')):
+    setattr(ShapedCheckItemsEntriesPG, f'test_shaped_{_entry}_{_outcome}',
+            lambda self, e=_entry, o=_outcome: self.exercise(e, o))

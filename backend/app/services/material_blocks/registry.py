@@ -99,3 +99,11 @@ DEFINITIONS = (
         model_note='时长和每公斤剂量照抄用药清单里的computed_facts，不要自己计算；fact_ids 为输入出处；missing 为缺失输入，不能猜。'),
 )
 BLOCKS = {block.id: block for block in DEFINITIONS}
+
+FACT_TOOLS = frozenset(('patient_record_list_records', 'patient_record_medication_list'))
+
+
+def plan_needs_facts(plan):
+    """A medication ledger or any classification-backed block reads published facts."""
+    return plan.get('ledger_mode') != 'not_applicable' or any(
+        FACT_TOOLS.intersection(BLOCKS[declaration['block']].dependencies) for declaration in plan['blocks'])

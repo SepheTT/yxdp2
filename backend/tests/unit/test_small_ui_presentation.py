@@ -66,7 +66,8 @@ class SmallUIFrontendTests(unittest.TestCase):
         for name in ("skill-editor/SkillResourcePanel.bundle.dom.test.tsx",
                      "patient-records/PatientRecordsPage.dom.test.tsx",
                      "skill-run/RunWarningContent.dom.test.tsx",
-                     "skill-run/SkillRunDetailPage.summary.dom.test.tsx"):
+                     "skill-run/SkillRunDetailPage.summary.dom.test.tsx",
+                     "result-view/AuthorResult.dom.test.tsx"):
             result = subprocess.run([str(deps / ".bin/tsx"), "src/components/" + name],
                 cwd=frontend, env=env, text=True, capture_output=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

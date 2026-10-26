@@ -15,15 +15,12 @@ export function matchCalculationColumns(inspection: TableInspection): TableMappi
   return { ...mapping, supply_days_mapping: calc };
 }
 
+/** The host's grouping hint, until the user has chosen a grouping of their own. */
 export function groupingSuggestion(inspection: TableInspection, mapping: TableMapping) {
-  for (const column of inspection.columns) {
-    if (!/(号|编号|ID|id)$/.test(column.label)) continue;
-    const field = Object.keys(inspection.fields).find(key => mapping.column_mapping[key] === column.column);
-    if (!field) continue;
-    for (const duplicate of inspection.duplicate_values?.[column.column] || []) {
-      const count = duplicate.rows.filter(row => row >= mapping.data_start_row).length;
-      if (count > 1) return { field, label: column.label, value: duplicate.value, count };
-    }
-  }
-  return null;
+  const hint = inspection.group_suggestion;
+  if (!hint || mapping.group_key_field) return null;
+  const field = Object.keys(inspection.fields).find(key => mapping.column_mapping[key] === hint.column);
+  const label = inspection.columns.find(column => column.column === hint.column)?.label;
+  const count = hint.rows.filter(row => row >= mapping.data_start_row).length;
+  return field && label && count > 1 ? { field, label, value: hint.value, count, continuation: hint.continuation } : null;
 }

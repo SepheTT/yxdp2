@@ -55,7 +55,8 @@ def reference_sources(conn: Any, session_id: str, message_ids: list[str]) -> dic
         return {}
     sources = fetch_all(conn, """
         SELECT message.message_id, message.seq, turn.runtime_run_id, host.attempt_id,
-               question.message_id AS user_message_id, question.content AS question,
+               question.message_id AS user_message_id,
+               COALESCE(NULLIF(turn.dispatch_context_json->>'execution_request', ''), question.content) AS question,
                question.seq AS question_seq
           FROM chat_messages message
           JOIN chat_agent_turns turn ON turn.chat_session_id=message.session_id

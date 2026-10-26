@@ -6,7 +6,7 @@ import {
   getPatientRecordProgress, listPatientRecordPages, retryPatientRecordPages, resumePatientRecordFacts, retryPatientRecordSnapshot,
   type PatientRecordPage, type PatientRecordProgress as Progress,
 } from "@/lib/api";
-import { patientRecordError, patientRecordReadTime, EMPTY_HIS_MESSAGE } from "@/lib/patient-records";
+import { patientRecordError, patientRecordReadTime, EMPTY_HIS_MESSAGE, PATIENT_RECORD_FACTS_PAUSED_STATUS } from "@/lib/patient-records";
 import type { PageFilter } from "@/lib/patient-record-reading";
 
 export function progressText(progress: Progress): string {
@@ -50,10 +50,10 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
   }, [versionId, refresh, refreshKey]);
 
   useEffect(() => {
-    if (!progress || (progress.source_kind === "mda_medcase" && (progress.total_details === 0 || (progress.recognition_status === "complete" && ["complete", "failed"].includes(progress.document_structure?.status ?? "complete") && (!progress.facts || ["published","failed"].includes(progress.facts.status))))) || (progress.recognition_status === "complete" &&
+    if (!progress || (progress.source_kind === "mda_medcase" && (progress.total_details === 0 || (progress.recognition_status === "complete" && ["complete", "failed"].includes(progress.document_structure?.status ?? "complete") && (!progress.facts || ["published","failed","paused"].includes(progress.facts.status))))) || (progress.recognition_status === "complete" &&
         ["complete", "failed"].includes(progress.document_structure?.status ?? "complete") &&
         (progress.document_structure?.status === "failed" || !progress.facts ||
-          ["published", "failed"].includes(progress.facts.status)) &&
+          ["published", "failed", "paused"].includes(progress.facts.status)) &&
         (!progress.sourceqa_index || ["complete", "failed"].includes(progress.sourceqa_index.status)))) return;
     let active = true;
     const timer = window.setInterval(() => {
@@ -76,7 +76,8 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
     : qaIndex?.status === "failed" ? `失败：${qaIndex.reason || "请联系管理员"}` : "建立中";
   const facts = progress?.facts;
   const quotaPaused = facts?.error_code === "provider_quota_exhausted";
-  const factsText = quotaPaused ? "模型账号额度不足，已暂停，充值后可继续" : facts?.status === "published"
+  const factsText = quotaPaused ? "模型账号额度不足，已暂停，充值后可继续" : facts?.status === "paused"
+    ? PATIENT_RECORD_FACTS_PAUSED_STATUS : facts?.status === "published"
     ? facts.failed ? "部分未能整理" : "已整理"
     : facts?.status === "failed" || (facts?.failed && facts.completed === facts.total)
       ? "整理未完成，原文仍可查阅"

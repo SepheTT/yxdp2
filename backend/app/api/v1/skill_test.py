@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import get_db, get_user_id, require_role
 from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
-from app.core.database import execute, fetch_one, get_conn, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.chat_stream import stream_chat_completion
 from app.llm.data_stream_format import (
     data_stream_headers,
@@ -282,7 +282,8 @@ def _project_saved_version_preview(
                execution_protocol, run_purpose, output, error_text, error_stage,
                output_artifacts_json, output_object_json, warnings_json, workflow_trace_json,
                agent_trace_json, trace_json, trace_version,
-               started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json
+               started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json,
+               author_result_json
         FROM general_runs
         WHERE run_id = %s
         """,
@@ -336,6 +337,12 @@ def _project_saved_version_preview(
         payload["trace"] = agent_trace
     if workflow_trace is not None:
         payload["workflow_trace"] = workflow_trace
+    author_result = _loads('author_result_json', None)
+    if isinstance(author_result, dict) and author_result.get('shape'):
+        # A trial is shown exactly as the published result will be; the trial runner may edit it.
+        from app.services.author_result_edits import run_edits
+        from app.services.skill_result_view_service import author_view
+        payload['result_view'] = author_view(author_result, run_edits(conn, run_id), editable=True)
     snapshot = _loads('skill_version_snapshot_json', {}) or {}
     if isinstance(snapshot, dict):
         payload['skill_version_snapshot'] = {k: snapshot[k] for k in
@@ -346,6 +353,133 @@ def _project_saved_version_preview(
     if validated is not None:
         payload["knowledge_grounding"] = validated
     return payload
+
+
+class CheckRunnerTrialInspectRequest(BaseModel):
+    file_id: str = Field(min_length=1)
+    sheet: str | None = None
+
+
+class CheckRunnerTrialPreviewRequest(BaseModel):
+    file_id: str = Field(min_length=1)
+    mapping: dict
+
+
+def _require_check_runner_trial_version(conn, skill_id, version_id, current_user):
+    from app.services.check_runner.contract import declaration
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id=%s AND execution_profile='general_flexible'", (skill_id,))
+    if not skill or (current_user.role != 'admin' and
+            (skill.get('owner_user_id') or skill.get('updated_by')) != current_user.user_id):
+        raise HTTPException(404, 'Skill not found')
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
+    if not version:
+        raise HTTPException(404, 'Skill version not found')
+    try:
+        if declaration(dict(version)) is None:
+            raise ValueError('check_runner_trial_version_required')
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(422, 'check_runner_trial_version_required') from exc
+    return dict(version)
+
+
+@router.post('/{skill_id}/versions/{version_id}/trial-inspect')
+def api_inspect_check_runner_trial(skill_id: str, version_id: str, payload: CheckRunnerTrialInspectRequest,
+                                  conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.check_runner.contract import declaration
+    from app.services.check_runner.tools import REGISTRY
+    from app.services.table_review_entry_service import file_path, inspect_table
+    version = _require_check_runner_trial_version(conn, skill_id, version_id, current_user)
+    declared = declaration(version)
+    enabled = sorted({name for check in declared['checks'] for name in check['tools']})
+    try:
+        result = inspect_table(file_path(conn, payload.file_id, current_user.user_id, current_user.role == 'admin'), payload.sheet, generic=True)
+    except ValueError as exc:
+        raise HTTPException(422, 'check_runner_trial_mapping_invalid') from exc
+    return dict(result, scopes=declared['scopes'], tool_inputs=[dict(tool=name, label=REGISTRY[name].label,
+        inputs=[dict(key=key, label=label, required=required) for key, label, required in REGISTRY[name].inputs]) for name in enabled])
+
+
+@router.post('/{skill_id}/versions/{version_id}/trial-preview')
+def api_preview_check_runner_trial(skill_id: str, version_id: str, payload: CheckRunnerTrialPreviewRequest,
+                                  conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.check_runner import TrialOptions, _trial_material, _trial_digest
+    version = _require_check_runner_trial_version(conn, skill_id, version_id, current_user)
+    try:
+        options = TrialOptions.model_validate(dict(stage='list', file_id=payload.file_id, mapping=payload.mapping))
+        material = _trial_material(conn, dict(user_id=current_user.user_id, caller_is_admin=current_user.role == 'admin'), version, options)
+        stats = material['structure_preview']
+        return dict(counts=stats, ready=bool(stats['rows']), material_hash=_trial_digest(material),
+            mapping_hash=_trial_digest(options.mapping.model_dump()), file_hash=material['file_hash'],
+            samples=[dict(rows=o['row_indices'], fields={'分组键': o['group_key'] or ''}, gaps=o['gaps'],
+                          object_rows=o['rows']) for o in material['objects']])
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(422, 'check_runner_trial_mapping_invalid') from exc
+
+
+def _valid_check_runner_trial(row):
+    from app.services.check_runner.report import validate_report
+    try:
+        value = loads_json(row.get('output_object_json'), {})
+        option = loads_json(row.get('options_json'), {}).get('check_runner_trial', {})
+        if (row['status'] != 'success' or value.get('schema_version') != 'check_runner/v1'
+                or value.get('kind') != 'trial' or value.get('stage') not in ('list', 'fill')
+                or value['stage'] != option.get('stage') or value['coverage']['scope_pending']
+                or not isinstance(value['units'], list) or not value['units']
+                or value['coverage']['total'] != len(value['units'])
+                or any(u.get('status', 'decided') != 'decided' for u in value['units'])
+                or not isinstance(value['groups'], list) or not isinstance(value['objects'], list)
+                or any(not value['material'].get(k) for k in ('file_id', 'file_hash', 'mapping_hash', 'scope_decl_hash'))):
+            return None
+        if value['stage'] == 'fill':
+            if not value.get('list_run_id') or not value['objects']:
+                return None
+            for obj in value['objects']:
+                validate_report(obj, binding=obj['binding'])
+                if (obj['completion']['technical_incomplete'] or row.get('skill_version_id')
+                        and obj['binding']['skill_version_id'] != row['skill_version_id']):
+                    return None
+        elif value['objects']:
+            return None
+        return value
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def _project_check_runner_trial_status(conn, skill_id, version_id, *, user_id):
+    """Latest usable trials belong to this owner and this saved version only."""
+    from app.services.patient_record_run_access import bound_run_read_access
+    version = fetch_one(conn, '''SELECT v.skill_version_id FROM skill_versions v
+        JOIN skills s ON s.skill_id=v.skill_id WHERE s.skill_id=%s AND v.skill_version_id=%s
+        AND COALESCE(NULLIF(s.owner_user_id,''),s.updated_by)=%s''', (skill_id, version_id, user_id))
+    if not version:
+        raise HTTPException(404, 'Skill version not found')
+    stages = {}
+    for row in fetch_all(conn, '''SELECT run_id,skill_version_id,status,options_json,output_object_json,created_at
+        FROM general_runs WHERE user_id=%s AND skill_id=%s AND skill_version_id=%s
+        AND run_purpose='studio_eval' AND status='success' ORDER BY created_at DESC,run_id DESC''',
+        (user_id, skill_id, version_id)):
+        value = _valid_check_runner_trial(row)
+        if value is None or value['stage'] in stages:
+            continue
+        _, error = bound_run_read_access(conn, row['run_id'], user_id)
+        if error:
+            continue
+        # The owner's own run input lets a reload continue from the exact mapping that run confirmed.
+        mapping = loads_json(row.get('options_json'), {}).get('check_runner_trial', {}).get('mapping')
+        stages[value['stage']] = dict(run_id=row['run_id'], stage=value['stage'],
+            created_at=row['created_at'], output_object=value, mapping=mapping)
+        if len(stages) == 2:
+            break
+    status = 'fill' if 'fill' in stages else 'list' if 'list' in stages else None
+    return dict(skill_id=skill_id, skill_version_id=version_id, status=status,
+        label={'list': '列过清单', 'fill': '试填完成'}.get(status),
+        list_run=stages.get('list'), fill_run=stages.get('fill'))
+
+
+@router.get('/{skill_id}/versions/{version_id}/trial-status')
+def api_check_runner_trial_status(skill_id: str, version_id: str, conn=Depends(get_db),
+                                 current_user: CurrentUser = Depends(require_role('viewer'))):
+    return _project_check_runner_trial_status(conn, skill_id, version_id, user_id=current_user.user_id)
 
 
 def _resolve_prompt_template(
@@ -495,6 +629,12 @@ async def api_preview_saved_version(
     )
     if not version:
         raise HTTPException(status_code=404, detail="Skill version not found")
+    if isinstance(req.runtime_options, dict) and 'check_runner_trial' in req.runtime_options:
+        from app.services.check_runner import trial_inputs
+        try:
+            req.inputs = trial_inputs(dict(version), req.inputs, req.runtime_options['check_runner_trial'])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail='check_runner_trial_options_invalid') from exc
     missing = validate_inputs(dict(version), req.inputs)
     if missing:
         raise HTTPException(

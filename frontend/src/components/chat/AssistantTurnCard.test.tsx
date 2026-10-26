@@ -276,6 +276,35 @@ async function run() {
     assert.equal(view.getAllByRole("button", { name: /选择能力/ }).length, 2);
   });
 
+  await test("native opt-out button shares selection status and submission guards", () => {
+    for (const [chatStatus, submitting, hasOrigin] of [
+      ["ready", false, true], ["streaming", false, true], ["submitted", false, true],
+      ["ready", true, true], ["ready", false, false],
+    ] as const) {
+      cleanup();
+      const selected: string[] = [];
+      const view = render(<AssistantTurnCard
+        view={baseView({ kind: "activity", primaryContent: { kind: "progress", sourceBlockIds: [] } })}
+        artifactPanelState={{ isOpen: false }}
+        chatStatus={chatStatus}
+        selectionSubmitting={submitting}
+        selection={{ reason: "ambiguous", seq: 1, candidates: [{
+          skillId: "skill-1", skillVersionId: "v1", name: "能力一", action: "inline",
+          validatedTarget: { kind: "current_task", transport: "messages" }, launchSummary: "在当前任务中使用",
+          executionRoute: "child_run", selectionSourceTurnId: hasOrigin ? "origin-1" : undefined,
+        }] }}
+        onSelectCapability={() => undefined}
+        onDeclineCapability={(origin) => selected.push(origin)}
+      />);
+      const button = view.getByRole("button", { name: "都不用，直接处理" }) as HTMLButtonElement;
+      const disabled = chatStatus !== "ready" || submitting || !hasOrigin;
+      assert.equal(button.disabled, disabled);
+      fireEvent.click(button);
+      assert.deepEqual(selected, disabled ? [] : ["origin-1"]);
+      assert.ok(view.container.textContent?.includes("点击候选、回复编号，或选择‘都不用，直接处理’"));
+    }
+  });
+
   await test("one result surface keeps multiple distinct files", () => {
     const view = render(
       <AssistantTurnCard

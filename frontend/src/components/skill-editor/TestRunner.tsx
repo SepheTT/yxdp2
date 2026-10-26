@@ -508,8 +508,13 @@ export default function TestRunner({
   const lastAutoRunRef = useRef(0);
   useEffect(() => {
     if (autoRunToken <= 0 || autoRunToken === lastAutoRunRef.current) return;
-    lastAutoRunRef.current = autoRunToken;
-    void run();
+    // Start on the next task: development StrictMode mounts, unmounts and
+    // remounts effects, and that unmount aborts a request already in flight.
+    const timer = setTimeout(() => {
+      lastAutoRunRef.current = autoRunToken;
+      void run();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [autoRunToken, run]);
 
   const stop = useCallback(() => {

@@ -96,6 +96,8 @@ def get_effective_qwen36_thinking_mode(
     task_name: str | None = None,
 ) -> tuple[str, str]:
     """Resolve the task override before the global Qwen thinking default."""
+    if task_name in {'check_runner_scope_v1', 'check_runner_cells_v1', 'check_runner_items_v1'}:
+        return "disabled", "check_runner_required"
     if task_name == 'ppi_table_review_v1':
         return "disabled", "ppi_table_review_required"
     # Patient-record structured tasks use the source-QA non-thinking contract.

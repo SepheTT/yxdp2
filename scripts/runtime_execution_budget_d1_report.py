@@ -33,8 +33,6 @@ TARGET_PER_FAMILY = 4
 PPI_VALIDATORS = {
     "PPI-Single Agentic点评": ROOT
     / "storage/skill-templates/ppi-single-agentic/scripts/validate_result.py",
-    "PPI-Single Agentic点评V2": ROOT
-    / "storage/skill-templates/ppi-single-agentic-v2/scripts/validate_result.py",
 }
 
 

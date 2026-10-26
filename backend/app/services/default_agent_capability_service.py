@@ -130,6 +130,20 @@ def derive_default_agent_capability_action(
             "warning": None,
         }
 
+    if row.get("table_review_entry"):
+        # A table review needs its preparation surface (upload, column mapping,
+        # preview) before anything runs; that surface lives on the run page.
+        return {
+            "action": "dedicated",
+            "reason": None,
+            "target": {
+                "kind": "run_page",
+                "product_entry": f"/skills/{quote(skill_id, safe='')}/run?skill_version_id={quote(version_id, safe='')}",
+            },
+            "launch_summary": "打开该能力继续",
+            "warning": None,
+        }
+
     launch_contract = row.get("launch_contract") if isinstance(row.get("launch_contract"), dict) else {}
     target, target_error = _dedicated_target(
         skill_id=skill_id,
@@ -140,6 +154,9 @@ def derive_default_agent_capability_action(
     )
     if target is not None:
         pinned = target.get("kind") == "pinned_skill_chat"
+        if pinned and row.get("table_batch_run_entry"):
+            # A one-object table skill reads entered text only; a file goes to its batch entry.
+            target["table_batch_entry"] = str(row["table_batch_run_entry"])
         return {
             "action": "dedicated",
             "reason": None,

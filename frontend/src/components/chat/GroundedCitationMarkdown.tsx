@@ -2,6 +2,7 @@
 
 import React, { useMemo } from "react";
 import ReactMarkdown from "react-markdown";
+import { remarkPlainLatex } from "@/lib/plain-latex";
 import remarkGfm from "remark-gfm";
 import { CodeArtifact } from "./CodeArtifact";
 import {
@@ -116,7 +117,7 @@ export function GroundedCitationMarkdown({
     <div className={className}>
       <ReactMarkdown
         // Preserve literal ranges without changing the stored/cited content.
-        remarkPlugins={[[remarkGfm, { singleTilde: false }], plugin]}
+        remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkPlainLatex, plugin]}
         components={{
           pre({ children }) {
             const codeChild = React.Children.toArray(children).find(

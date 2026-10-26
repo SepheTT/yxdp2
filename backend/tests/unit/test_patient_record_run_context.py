@@ -25,8 +25,9 @@ class RunContextTests(unittest.TestCase):
         stack.enter_context(patch.object(contexts.processing,'bound_run',side_effect=lambda c,v:{'parse_run_id':v['parse_run_id']}))
         stack.enter_context(patch.object(contexts.processing,'page_rows',return_value=[{'status':'success','artifact_path':'fixture'}]))
         stack.enter_context(patch.object(contexts.chat,'page_manifest',side_effect=lambda *a:self.manifest))
-        stack.enter_context(patch.object(contexts.structures,'directory',return_value={'structure_id':'structure','items':[]}))
-        stack.enter_context(patch.object(contexts.facts,'current',return_value={'generation_id':'g1'}))
+        stack.enter_context(patch.object(contexts.structures,'directory',return_value={'structure_id':'structure','items':[],'document_structure':{'status':'complete'}}))
+        stack.enter_context(patch.object(contexts.structures,'current_row',return_value={'structure_id':'structure','status':'complete'}))
+        stack.enter_context(patch.object(contexts.facts,'current',return_value={'generation_id':'g1','structure_id':'structure'}))
 
     def fetch(self,c,sql,params):
         if 'FROM general_runs' in sql:return self.host
@@ -115,7 +116,7 @@ class VocabularyS3RunContext(RunContextTests):
     def test_run_and_qa_restore_generation_ref_after_current_generation_changes(self):
         from tests.support.vocabulary_s3 import context
         pinned=context()
-        with patch.object(contexts.facts,'current',return_value={'generation_id':'g1','snapshot_json':json.dumps({'terminology_context':pinned})}):
+        with patch.object(contexts.facts,'current',return_value={'generation_id':'g1','structure_id':'structure','snapshot_json':json.dumps({'terminology_context':pinned})}):
             bound=self.bind()
         self.assertEqual(bound['terminology_ref'],pinned['ref'])
         with patch.object(contexts.facts,'current',side_effect=AssertionError('restore must not select latest')):

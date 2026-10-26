@@ -16,16 +16,12 @@ def read_run(conn, run_id, *, user_id, role, department=None, is_department_head
     if not base:
         raise runs.SkillRunRouteError(404, '运行不存在。')
     scope = base['runner_scope']
-    if scope == 'general':
-        runs._ensure_general_engine_enabled()
-        error = check_object_read_access(conn, table_name='general_runs', id_column='run_id',
-            id_value=run_id, user_id=user_id, role=role, owner_column='user_id')
-        if error:
-            raise runs.SkillRunRouteError(404 if error == 'not_found' else 403, '没有权限查看这次运行。')
-        row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
-    else:
-        row = runs._ensure_case_skill_run_access(conn, run_id, user_id=user_id, role=role,
-            department=department, is_department_head=is_department_head, base_row=base)
+    runs._ensure_general_engine_enabled()
+    error = check_object_read_access(conn, table_name='general_runs', id_column='run_id',
+        id_value=run_id, user_id=user_id, role=role, owner_column='user_id')
+    if error:
+        raise runs.SkillRunRouteError(404 if error == 'not_found' else 403, '没有权限查看这次运行。')
+    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
     return scope, row
 
 
@@ -33,20 +29,6 @@ def prepare_rerun(conn, scope, row, *, user_id, role):
     """Validate frozen inputs before insertion; never fall back to latest version."""
     if row.get('external_run_id') or row.get('runtime_origin') == 'external_facade':
         raise ValueError('外部 API 调用不能从内部详情重跑，请返回外部 API 调用历史处理。')
-    if scope == 'case':
-        from app.services.review_service import _build_retry_review_payload
-        from app.services.launch_input_validator import validate_retry_launch_input_files
-        payload, _, _, snapshots = _build_retry_review_payload(conn, row['run_id'], user_id=user_id)
-        case = fetch_one(conn, 'SELECT case_version, case_status FROM review_cases WHERE case_id=%s', (row['case_id'],))
-        if not case or case.get('case_status') != 'active' or row.get('case_snapshot_version') != case.get('case_version'):
-            raise ValueError('原病例版本已变化，无法按原输入重跑。')
-        for snapshot in snapshots:
-            version = fetch_one(conn, 'SELECT is_published FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
-                (snapshot['skill_id'], snapshot['skill_version_id']))
-            if not version or not version['is_published']:
-                raise ValueError('原能力版本已下线，无法重跑。')
-        validate_retry_launch_input_files(conn, row['run_id'])
-        return payload
 
     from app.services.skill_run_service import resolve_public_run_target
     from app.services.general_task_service import _resolve_runtime_files
@@ -73,13 +55,14 @@ def prepare_rerun(conn, scope, row, *, user_id, role):
         general_input = deepcopy(marker['inputs'])
         from app.services.patient_record_publish_service import version_fingerprint
         expected = marker.get('version_fingerprint') if table else marker.get('wrapper_content_hash')
-        if not expected or version_fingerprint(target['version']) != expected:
+        if not expected:
+            raise ValueError('这次运行没有记录流程版本，无法按原版本重跑。')
+        if version_fingerprint(target['version']) != expected:
             raise ValueError('原流程版本已变化，无法按原版本重跑。')
         if table:
-            from app.services.table_review_service import digest, read_material
+            from app.services.table_review_service import digest
             from app.services.user_table_review import read_material as read_user_material
-            material = (read_user_material(conn, general_input, user_id) if table['kind'] == 'user_table_review/v1'
-                        else read_material(conn, general_input, user_id, table))
+            material = read_user_material(conn, general_input, user_id)
             if digest(material) != table['material_hash']:
                 raise ValueError('原表格内容已变化，无法按原输入重跑。')
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {})
@@ -144,8 +127,6 @@ async def rerun(conn, run_id, **actor):
         raise runs.SkillRunRouteError(409, '请等本次运行结束后再重跑。')
     try:
         prepare = prepare_rerun(conn, scope, row, user_id=actor['user_id'], role=actor['role'])
-        if scope == 'case':
-            return await runs.retry_case_skill_run(conn, run_id, reason='manual_rerun', user_id=actor['user_id'], role=actor['role'])
         from app.services.general_task_service import create_general_task
         result = create_general_task(conn, prepare, user_id=actor['user_id'], is_admin=actor['role'] == 'admin',
                                      skill_version_id=row['skill_version_id'])

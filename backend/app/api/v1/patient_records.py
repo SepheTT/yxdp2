@@ -139,6 +139,16 @@ def _encounter_view(conn, row: dict) -> dict:
         FROM encounter_identifiers WHERE encounter_id=ANY(%s) ORDER BY confirmed_at,identifier_id""",
         (versioning.members(conn, resolved),))
     active = sum(v['status'] == 'active' for v in rows)
+    selected = versioning.selection(rows)
+    default = next((v for v in rows if v['version_id']==selected['default_readable_version_id']), None)
+    default_run_ready = False
+    if default:
+        from app.services.patient_record_facts_storage import run_ready
+        from app.services.patient_record_processing import bound_run
+        try:
+            default_run_ready = bool(run_ready(conn, default, bound_run(conn, default)))
+        except (ValueError, OSError):
+            pass
     return {
         'encounter_id': row['encounter_id'], 'resolved_encounter_id': resolved,
         'redirect_required': resolved != row['encounter_id'],
@@ -149,7 +159,7 @@ def _encounter_view(conn, row: dict) -> dict:
         'identifier_summary': identifiers, 'display_summary': target['display_summary'],
         'encounter_time': target['encounter_time'], 'created_at': row['created_at'],
         'revision': row['revision'], 'resolved_revision': target['revision'],
-        **versioning.selection(rows), 'version_count': len(rows), 'active_version_count': active,
+        **selected, 'default_run_ready': default_run_ready, 'version_count': len(rows), 'active_version_count': active,
         'voided_version_count': len(rows)-active, 'voided': active == 0,
     }
 
@@ -373,14 +383,20 @@ def resolve_read_version(encounter_id: str, version_id: str | None = None,
 
 
 @router.get('/encounters/{encounter_id}/runs')
-def encounter_runs(encounter_id: str, version_id: str | None = None,
+def encounter_runs(encounter_id: str, version_id: str | None = None, skill_id: str | None = None,
+                   latest: bool = False,
                    limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
                    user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
+    """Runs on this record; latest=true gives each skill's newest run with how many runs it has."""
     from app.services.patient_record_run_access import bound_run_read_where
     encounter = _encounter(conn, encounter_id, user)
     family = versioning.members(conn, versioning.resolve(conn, encounter_id))
     acl, params = bound_run_read_where(user_id=user.user_id)
-    condition = f'b.encounter_id=ANY(%s) AND {acl}'
+    # Only runs the run page can open: formal runs on this record and each record of a record batch.
+    # Trials and the per-object parts of one record run are not analysis results of the record.
+    condition = (f"b.encounter_id=ANY(%s) AND {acl} AND gr.run_purpose='production_review'"
+                 " AND (gr.parent_run_id IS NULL OR EXISTS (SELECT 1 FROM workflow_v2_iteration_items i"
+                 " WHERE i.child_run_id=gr.run_id AND i.profile='encounter_batch_v1'))")
     params = [family, *params]
     if version_id:
         version = _version(conn, version_id, user)
@@ -388,24 +404,49 @@ def encounter_runs(encounter_id: str, version_id: str | None = None,
             raise HTTPException(404, 'PATIENT_RECORD_VERSION_NOT_FOUND')
         condition += ' AND b.version_id=%s'
         params.append(version_id)
+    if skill_id:
+        condition += ' AND gr.skill_id=%s'
+        params.append(skill_id)
     base = '''FROM encounter_run_bindings b JOIN general_runs gr ON gr.run_id=b.run_id
         JOIN encounter_versions v ON v.version_id=b.version_id
         JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
         JOIN skills s ON s.skill_id=gr.skill_id'''
-    total = fetch_one(conn, f'SELECT count(*) AS n {base} WHERE {condition}', tuple(params))['n']
-    rows = fetch_all(conn, f'''SELECT gr.run_id,gr.status,gr.created_at,gr.ended_at,
+    from app.services.skill_run_router_service import RUN_CONCLUSION_SQL
+    columns = f'''gr.run_id,gr.status,gr.created_at,gr.ended_at,
         gr.skill_id,gr.skill_version_id,s.skill_name,sv.version_label,
-        b.encounter_id,b.version_id,v.upload_sequence,v.status AS record_version_status,gr.output_object_json
-        {base} WHERE {condition} ORDER BY gr.created_at DESC,gr.run_id DESC LIMIT %s OFFSET %s''',
-        tuple([*params, limit, offset]))
+        b.encounter_id,b.version_id,v.upload_sequence,v.status AS record_version_status,gr.output_object_json,gr.options_json,gr.skill_version_snapshot_json,
+        ({RUN_CONCLUSION_SQL}) AS conclusion'''
+    if latest:
+        # Newest run per skill, paged by skill; the rest stays behind "历史 N 次".
+        ranked = f'''SELECT {columns}, count(*) OVER (PARTITION BY gr.skill_id) AS history_count,
+            row_number() OVER (PARTITION BY gr.skill_id ORDER BY gr.created_at DESC, gr.run_id DESC) AS rank
+            {base} WHERE {condition}'''
+        total = fetch_one(conn, f'SELECT count(*) AS n FROM ({ranked}) r WHERE r.rank=1', tuple(params))['n']
+        rows = fetch_all(conn, f'''SELECT * FROM ({ranked}) r WHERE r.rank=1
+            ORDER BY r.created_at DESC, r.run_id DESC LIMIT %s OFFSET %s''', tuple([*params, limit, offset]))
+        for row in rows:
+            row.pop('rank', None)
+    else:
+        total = fetch_one(conn, f'SELECT count(*) AS n {base} WHERE {condition}', tuple(params))['n']
+        rows = fetch_all(conn, f'''SELECT {columns}
+            {base} WHERE {condition} ORDER BY gr.created_at DESC,gr.run_id DESC LIMIT %s OFFSET %s''',
+            tuple([*params, limit, offset]))
     for row in rows:
         report = json.loads(row.pop('output_object_json') or '{}')
+        from app.services.check_result_completion import for_saved_run, list_summary
+        c = for_saved_run(dict(row, output_object=report))
+        row.pop('options_json', None)
+        row.pop('skill_version_snapshot_json', None)
         if not isinstance(report, dict):
             report = {}
         for key in ('record_evidence_status', 'basis_status'):
             row[key] = report.get(key)
-        row['clinical_review_status'] = 'pending_pharmacist_review'
+        from app.services.result_display import issue_count
+        row['issue_count'] = issue_count(report) if report else None
+        row['clinical_review_status'] = report.get('clinical_review_status')
         row['report_status'] = 'partial' if report.get('record_evidence_status') == 'partial' else row['status']
+        if c:
+            row['result_completion'] = list_summary(c)
     return ok({'items': rows, 'total': total})
 
 
@@ -882,7 +923,7 @@ def read_facts(version_id: str, dimension: str | None = None, page: int = Query(
 
 @router.post('/versions/{version_id}/facts/organize-narrative')
 def organize_patient_narrative(version_id: str, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
-    from app.services.patient_record_facts_storage import organize_narrative
+    from app.services.patient_record_facts_storage import organize_narrative, PAUSED
     version = _version(conn, version_id, user, lock=True)
     try:
         result = organize_narrative(conn, version)
@@ -890,6 +931,7 @@ def organize_patient_narrative(version_id: str, user: CurrentUser = Depends(_wri
         return ok(result)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         conn.rollback()
+        if str(exc) == PAUSED: raise HTTPException(409, PAUSED) from exc
         raise HTTPException(409, 'PATIENT_RECORD_NARRATIVE_NOT_READY') from exc
 
 

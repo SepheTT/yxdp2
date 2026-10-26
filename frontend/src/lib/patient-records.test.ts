@@ -14,13 +14,16 @@ import {
   parseRecordFilters,
   patientRecordDisplay,
   patientRecordError,
+  patientRecordRunReady,
+  versionStatusLabel,
+  PATIENT_RECORD_FACTS_PAUSED,
   uniqueIdentifiers,
   recordFilterUrl,
   safeListReturn,
   voidVersionDescription,
   type IdentityCandidate,
 } from "./patient-records";
-import type { PatientRecordEncounter } from "./api";
+import type { PatientRecordEncounter, PatientRecordVersion } from "./api";
 
 test("oversized medication index explains how to narrow the question", () => {
   assert.equal(patientRecordError({ status: 500, detail: "patient_record_initial_delivery_target_exceeded" }),
@@ -189,4 +192,32 @@ test("numbers confirmed by several versions are shown once", () => {
   ];
   assert.deepEqual(uniqueIdentifiers(items).map((i) => `${i.identifier_type}=${i.raw_value.trim()}`),
     ["medical_record_no=590905", "admission_count=7", "inpatient_no=7"]);
+});
+
+
+test("unchanged inpatient number and admission date preserve recognized bytes and need no basis", () => {
+  const found: IdentityCandidate[] = [
+    { candidate_id: "inpatient", field: "inpatient_no", value: "123456", snippet: "住院号123456", page_no: 1 },
+    { candidate_id: "date", field: "admission_date", value: "2026-10-20 ", snippet: "入院日期2026-10-20 ", page_no: 1 },
+  ];
+  const values = buildIdentityValues(found, initialCandidateSelection(found), {}, []);
+  assert.equal(values.length, 2);
+  assert.equal(needsModificationBasis(found, values), false);
+  assert.equal(values[1].value, found[1].value);
+  assert.equal(needsModificationBasis(found, buildIdentityValues(found, initialCandidateSelection(found), {inpatient_no: "654321"}, [])), true);
+});
+
+test("paused classification: runnable when the directory is ready, and the paused code has its own message", () => {
+  const version = (classification: NonNullable<PatientRecordVersion["processing"]>["classification"]) => ({
+    version_id: "v", status: "active", processing_status: "success",
+    processing: { recognition: { status: "success" }, classification },
+  }) as unknown as PatientRecordVersion;
+  assert.equal(patientRecordRunReady(version({ status: "paused", has_published: false, run_ready: true })), true);
+  assert.equal(patientRecordRunReady(version({ status: "paused", has_published: false, run_ready: false })), false);
+  // Older payloads without run_ready keep the published-facts rule.
+  assert.equal(patientRecordRunReady(version({ status: "published", has_published: true })), true);
+  assert.equal(patientRecordRunReady(version({ status: "pending", has_published: false })), false);
+  assert.equal(versionStatusLabel(version({ status: "paused", has_published: false, run_ready: true })), "可运行（分类信息已暂停）");
+  assert.equal(patientRecordError({ status: 409, detail: { code: "PATIENT_RECORD_FACTS_PAUSED" } }), PATIENT_RECORD_FACTS_PAUSED);
+  assert.equal(patientRecordError({ status: 409, detail: "PATIENT_RECORD_FACTS_PAUSED" }), PATIENT_RECORD_FACTS_PAUSED);
 });

@@ -23,11 +23,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional
 
 import httpx
 
 from app.core.config import get_settings
+from app.core.execution_settings import GENERAL_TASK_WORKERS
 from app.core.private_file_sources import exclude_private_source_channels
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.core.storage import FileResolverError, require_local_path, resolver_error_code
@@ -153,8 +154,8 @@ def _clean_ocr_html(text: str) -> str:
     text = _re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
-# Module-level singleton executor (max_workers=4 for single-tenant)
-_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="general-task")
+# Module-level singleton executor; the connection pool is sized from the same constant.
+_EXECUTOR = ThreadPoolExecutor(max_workers=GENERAL_TASK_WORKERS, thread_name_prefix="general-task")
 
 _DEFAULT_EXECUTION_PROTOCOL = "code_block_v1"
 _SUPPORTED_EXECUTION_PROTOCOLS = frozenset({"code_block_v1", "tool_runtime_v1"})
@@ -450,6 +451,14 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
     if packet_snapshot is not None:
         from app.services.per_check_packet_contract import public_packet_snapshot
         snapshot['packet_execution'] = public_packet_snapshot(packet_snapshot)
+    from app.services.check_runner.contract import declaration as check_runner_declaration
+    check_runner_contract = check_runner_declaration(version)
+    if check_runner_contract is not None:
+        snapshot['_check_runner_contract'] = check_runner_contract
+    from app.services.author_result_service import version_shape
+    shape = version_shape(version)
+    if shape is not None:
+        snapshot['author_shape'] = shape.model_dump()
     return {key: value for key, value in snapshot.items() if value is not None}
 
 
@@ -534,8 +543,186 @@ def _system_skill_no_install(skill: dict[str, Any], *, user_id: str, is_admin: b
     return str(skill.get("visibility_scope") or "user") == "system"
 
 
+# Stale: running with a silent heartbeat, or queued / batch-marked and older than
+# the age cutoff. A queued child of a live parent is that parent's backlog: the
+# parent dispatches it, so the age rule must not fail it before it gets a turn.
+_STALE_GENERAL_RUN_SQL = """status IN ('queued', 'running')
+             AND ((CASE WHEN status='running' THEN COALESCE(last_heartbeat_at, started_at::timestamptz, created_at::timestamptz) END < %s::timestamptz)
+                  OR ((status='queued' OR inputs_json LIKE '%%"_batch_check"%%' OR inputs_json LIKE '%%"_table_review"%%')
+                      AND COALESCE(started_at, created_at) < %s))
+             AND NOT (status='queued' AND parent_run_id IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM general_runs live_parent
+                 WHERE live_parent.run_id = general_runs.parent_run_id
+                   AND live_parent.status IN ('queued', 'running')))"""
+MAX_AUTO_RESUMES = 3
+_STALE_RUN_REASON = "服务重启或进程中断，运行已终止，可重新运行"
+_RESUME_EXHAUSTED_REASON = "服务重启或进程中断，已自动续跑 3 次仍未完成，可手动继续"
+_RESUMABLE_MARKERS = (("_table_review", "user_table_review/v1", "table"), ("_batch_check", "encounter_batch_v1", "batch"))
+
+
+def _stranded_batch_kind(row: dict) -> str | None:
+    inputs = loads_json(row.get("inputs_json"), {})
+    if not isinstance(inputs, dict):
+        return None
+    for key, marker_kind, kind in _RESUMABLE_MARKERS:
+        marker = inputs.get(key)
+        if isinstance(marker, dict) and marker.get("kind") == marker_kind:
+            return kind
+    return None
+
+
+def _executor_gone(conn: Any, row: dict) -> bool:
+    """Batch executors hold a session lock that PostgreSQL drops with their connection."""
+    from app.services.batch_check_service import recently_active
+    from app.services.workflow_v2_iteration_store import executor_lock
+    if row["status"] == "running" and recently_active(row):
+        return False
+    with executor_lock(conn, row["run_id"]) as free:
+        return bool(free)
+
+
+def _resume_attempts(row: dict) -> int:
+    options = loads_json(row.get("options_json"), {})
+    value = options.get("_resume_attempts") if isinstance(options, dict) else 0
+    return value if type(value) is int and value > 0 else 0
+
+
+def _fail_stale_run(conn: Any, row: dict, *, now: str, stale_params: tuple, heartbeat_seconds: float,
+                    reason: str = _STALE_RUN_REASON, reason_code: str = "heartbeat_timeout",
+                    claimed: bool = False, payload: dict | None = None) -> bool:
+    run_id = row["run_id"]
+    if claimed:
+        # Our own resume claim already fenced other janitors; continue refused it.
+        won = fetch_one(
+            conn,
+            """UPDATE general_runs
+               SET status = 'failed', error_text = %s, ended_at = %s, error_stage = %s
+               WHERE run_id = %s AND status IN ('queued', 'running', 'failed')
+               RETURNING run_id""",
+            (reason, now, reason, run_id),
+        )
+    else:
+        won = fetch_one(
+            conn,
+            """UPDATE general_runs
+               SET status = 'failed', error_text = %s, ended_at = %s,
+                   error_stage = %s
+               WHERE run_id = %s AND status = %s
+                 AND """ + _STALE_GENERAL_RUN_SQL + """
+               RETURNING run_id""",
+            (reason, now, reason, run_id, row["status"], *stale_params),
+        )
+    if not won:
+        return False
+    scheduled_task_id = str(row.get("scheduled_task_id") or "").strip()
+    if scheduled_task_id:
+        execute(
+            conn,
+            """UPDATE scheduled_tasks
+               SET current_run_id = NULL,
+                   lease_acquired_at = NULL,
+                   last_run_id = %s,
+                   last_run_status = 'failed',
+                   last_run_at = %s,
+                   total_runs = total_runs + 1,
+                   total_failures = total_failures + 1,
+                   updated_at = %s
+               WHERE task_id = %s AND current_run_id = %s""",
+            (run_id, now, now, scheduled_task_id, run_id),
+        )
+    append_general_run_event(
+        conn,
+        run_id,
+        event_type="failed",
+        status="error",
+        label="运行已过期",
+        detail=reason,
+        payload={"error_stage": reason, "reason_code": reason_code, "heartbeat_timeout_seconds": heartbeat_seconds,
+                 **(payload or {})},
+    )
+    logger.warning("Janitor marked stale general run as failed: %s", run_id)
+    return True
+
+
+def _resume_stranded_batch(conn: Any, row: dict, kind: str, *, now: str, stale_params: tuple,
+                           heartbeat_seconds: float) -> bool:
+    """Queue the original parent again through its own continue path.
+
+    Saved successes are never redone: continue_* re-enters the durable ledger.
+    The claim is one compare-and-set that bumps the counter and refreshes the
+    heartbeat while the status stays live: other janitors then read a fresh
+    heartbeat and skip the row. If this process dies before continue_* queues
+    the run, the heartbeat goes stale again and a later pass claims it again.
+    """
+    run_id = row["run_id"]
+    attempts = _resume_attempts(row)
+    if attempts >= MAX_AUTO_RESUMES:
+        won = _fail_stale_run(conn, row, now=now, stale_params=stale_params, heartbeat_seconds=heartbeat_seconds,
+                              reason=_RESUME_EXHAUSTED_REASON, reason_code="resume_attempts_exhausted")
+        conn.commit()
+        return won
+    # A child still running would be judged before it settles. It is reaped by
+    # its own heartbeat, and a later pass sees this parent again.
+    if fetch_one(conn, "SELECT 1 AS live FROM general_runs WHERE parent_run_id = %s AND status = 'running' LIMIT 1",
+                 (run_id,)) or not get_settings().skill_runs_create_accept:
+        conn.commit()
+        return False
+    from app.services.batch_check_service import STALE_SECONDS
+    silent_since = (datetime.now(timezone.utc) - timedelta(seconds=STALE_SECONDS)).isoformat()
+    # Same column and threshold as the stranded check above (recently_active).
+    claimed = fetch_one(
+        conn,
+        """UPDATE general_runs
+           SET options_json = jsonb_set(COALESCE(NULLIF(options_json, ''), '{}')::jsonb,
+                                        '{_resume_attempts}', to_jsonb(%s::int))::text,
+               last_heartbeat_at = %s::timestamptz
+           WHERE run_id = %s AND status = %s AND status IN ('queued', 'running')
+             AND COALESCE(last_heartbeat_at, started_at::timestamptz, created_at::timestamptz) < %s::timestamptz
+             AND COALESCE((COALESCE(NULLIF(options_json, ''), '{}')::jsonb ->> '_resume_attempts')::int, 0) = %s
+           RETURNING run_id""",
+        (attempts + 1, now, run_id, row["status"], silent_since, attempts),
+    )
+    conn.commit()
+    if not claimed:
+        return False
+    from fastapi import HTTPException
+    from app.services.batch_check_service import continue_batch
+    from app.services.table_review_service import continue_table
+    resume = continue_table if kind == "table" else continue_batch
+    try:
+        result = resume(conn, run_id, user_id=row["user_id"], janitor_claimed=True)
+    except Exception as exc:  # noqa: BLE001 - every refusal must end the stranded run visibly
+        conn.rollback()
+        code = str(exc.detail) if isinstance(exc, HTTPException) else str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+        logger.warning("Janitor could not resume stranded run %s: %s", run_id, code)
+        won = _fail_stale_run(conn, row, now=now, stale_params=stale_params, heartbeat_seconds=heartbeat_seconds,
+                              reason_code="resume_refused", claimed=True, payload={"resume_error": code[:120]})
+        conn.commit()
+        return won
+    if result.get("executor_active"):
+        conn.commit()
+        return False
+    append_general_run_event(
+        conn,
+        run_id,
+        event_type="queued",
+        status="queued",
+        label="已自动续跑",
+        detail="服务重启或进程中断后自动继续；已完成的部分不会重做",
+        payload={"reason_code": "executor_lost_resume", "resume_attempt": attempts + 1},
+    )
+    conn.commit()
+    logger.warning("Janitor resumed stranded run %s (attempt %s)", run_id, attempts + 1)
+    return True
+
+
 def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours: int = 2) -> int:
-    """Mark stale queued/running general runs as failed and release any task lease."""
+    """End stale queued/running runs; resume stranded table and record batches.
+
+    Phase one fails every other stale run (including stale batch children), so
+    phase two continues each stranded parent only after its children settled.
+    A batch parent is never failed while its executor lock is held.
+    """
     if conn is None:
         with get_conn() as managed_conn:
             cleaned = janitor_cleanup_stale_general_runs(managed_conn, max_age_hours=max_age_hours)
@@ -546,22 +733,21 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
     cutoff_iso = (current_time - timedelta(hours=max_age_hours)).isoformat()
     heartbeat_seconds = get_settings().general_run_stale_heartbeat_seconds
     heartbeat_cutoff = (current_time - timedelta(seconds=heartbeat_seconds)).isoformat()
+    stale_params = (heartbeat_cutoff, cutoff_iso)
     stale_rows = fetch_all(
         conn,
         """SELECT run_id, status, scheduled_task_id, started_at, inputs_json, last_heartbeat_at,
-                  COALESCE(started_at, created_at) AS activity_at
+                  user_id, options_json, COALESCE(started_at, created_at) AS activity_at
            FROM general_runs
-           WHERE status IN ('queued', 'running')
-             AND ((CASE WHEN status='running' THEN COALESCE(last_heartbeat_at, started_at::timestamptz, created_at::timestamptz) END < %s::timestamptz)
-                  OR ((status='queued' OR inputs_json LIKE '%%"_batch_check"%%' OR inputs_json LIKE '%%"_table_review"%%')
-                      AND COALESCE(started_at, created_at) < %s))""",
-        (heartbeat_cutoff, cutoff_iso),
+           WHERE """ + _STALE_GENERAL_RUN_SQL,
+        stale_params,
     )
     if not stale_rows:
         return 0
 
     now = utc_now_iso()
     cleaned = 0
+    stranded = []
     for row in stale_rows:
         from app.services.batch_check_service import active_long_batch
         from app.services.table_review_service import active_long_table
@@ -570,49 +756,20 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
         run_id = str(row.get("run_id") or "").strip()
         if not run_id:
             continue
-        reason = "服务重启或进程中断，运行已终止，可重新运行"
-        won = fetch_one(
-            conn,
-            """UPDATE general_runs
-               SET status = 'failed', error_text = %s, ended_at = %s,
-                   error_stage = %s
-               WHERE run_id = %s AND status = %s
-                 AND ((CASE WHEN status='running' THEN COALESCE(last_heartbeat_at, started_at::timestamptz, created_at::timestamptz) END < %s::timestamptz)
-                      OR ((status='queued' OR inputs_json LIKE '%%"_batch_check"%%' OR inputs_json LIKE '%%"_table_review"%%')
-                          AND COALESCE(started_at, created_at) < %s))
-               RETURNING run_id""",
-            (reason, now, reason, run_id, row['status'], heartbeat_cutoff, cutoff_iso),
-        )
-        if not won:
+        kind = _stranded_batch_kind(row)
+        if kind and row.get("user_id"):
+            # A held lock means a live executor (which enforces its own budget)
+            # or a janitor resuming it right now; neither may be failed here.
+            if _executor_gone(conn, row):
+                stranded.append((row, kind))
             continue
-        scheduled_task_id = str(row.get("scheduled_task_id") or "").strip()
-        if scheduled_task_id:
-            execute(
-                conn,
-                """UPDATE scheduled_tasks
-                   SET current_run_id = NULL,
-                       lease_acquired_at = NULL,
-                       last_run_id = %s,
-                       last_run_status = 'failed',
-                       last_run_at = %s,
-                       total_runs = total_runs + 1,
-                       total_failures = total_failures + 1,
-                       updated_at = %s
-                   WHERE task_id = %s AND current_run_id = %s""",
-                (run_id, now, now, scheduled_task_id, run_id),
-            )
-        append_general_run_event(
-            conn,
-            run_id,
-            event_type="failed",
-            status="error",
-            label="运行已过期",
-            detail=reason,
-            payload={"error_stage": reason, "reason_code": "heartbeat_timeout", "heartbeat_timeout_seconds": heartbeat_seconds},
-        )
-        logger.warning("Janitor marked stale general run as failed: %s", run_id)
-        cleaned += 1
+        if _fail_stale_run(conn, row, now=now, stale_params=stale_params, heartbeat_seconds=heartbeat_seconds):
+            cleaned += 1
     conn.commit()
+    for row, kind in stranded:
+        if _resume_stranded_batch(conn, row, kind, now=now, stale_params=stale_params,
+                                  heartbeat_seconds=heartbeat_seconds):
+            cleaned += 1
     return cleaned
 
 
@@ -928,11 +1085,10 @@ def _create_general_task_internal(
 
         definition = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {}) or {}
         from app.services.general_workflow_v2_service import workflow_v2_start_fields
-        from app.services.ppi_review_workflow import qualified_definition
         from app.services.user_table_review import qualified_definition as user_table_definition
-        # Both table profiles need the structured form at V2 start_input;
+        # Table workflows need the structured form at V2 start_input;
         # the rendered "file: ...\nmapping: ..." text cannot fill those fields.
-        table_workflow = qualified_definition(definition) or user_table_definition(definition)
+        table_workflow = user_table_definition(definition)
         resource_workflow = (runtime_mode == 'workflow' and definition.get('format') == 'general_workflow_v2'
             and (table_workflow or any(f['type'] in ('encounter', 'list<encounter>') for f in workflow_v2_start_fields(definition))))
         if resource_workflow:
@@ -1051,7 +1207,8 @@ def _create_general_task_internal(
     }
 
     task_options = dict(payload.get("options") or {})
-    for key in ('_runtime_input_pool','_workflow_runtime_limits'):
+    # Host-owned run state never seeds another run (pools, limits, resume count).
+    for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
         task_options.pop(key,None)
     task_options.pop("label_catalog_scope", None)
     task_options["_match_method"] = skill_match_method
@@ -1502,6 +1659,56 @@ def _file_role_safety_warning_codes(context: Any) -> list[str]:
     return codes
 
 
+# The arrangement has its own budget, still inside any parent deadline, and it stops calling the model
+# once the run is asked to cancel. The run's own result is saved either way. The budget must fit one
+# full-length answer (max_tokens 8000 at the ~50 tokens/s measured on qwen3.8-27b) plus a shorter
+# retry: at 60 seconds a 12-field shape (~4000 tokens, 62 s) was cut off every time.
+AUTHOR_RESULT_SECONDS = 300
+AUTHOR_RESULT_MIN_CALL_SECONDS = 10
+
+
+def _author_result_json(version: dict, result: dict, *, run_id: str, record_object_child: bool = False,
+                        limits: dict | None = None) -> str | None:
+    """The run's result arranged into the author's confirmed shape, or None.
+
+    Called once just before a successful terminal write. The sealed output and
+    output_object are never touched; record per-object children are parts of
+    one record and only their parent is arranged.
+    """
+    from app.services.author_result_service import not_organized, organize, version_shape
+    shape = version_shape(version)
+    if shape is None or record_object_child:
+        return None
+    from app.services.patient_record_publish_service import has_encounter_input
+    kwargs: dict[str, Any] = dict(model=_extract_model_config(version).get("model") or "", temperature=0.1, max_tokens=8000,
+        source_context={"source_kind": "general_run", "source_id": run_id, "general_run_id": run_id, "run_id": run_id})
+    if has_encounter_input(version):
+        kwargs["patient_record_run_id"] = run_id
+    # A run working for a parent (a batch object, an agent's call) also keeps the parent's deadline;
+    # limits are this run's own frozen limits, which may carry it when the version does not.
+    from app.services.runtime_limits import parent_seconds
+    deadline = time.monotonic() + parent_seconds(AUTHOR_RESULT_SECONDS, {'_runtime_limits': limits} if limits else version)
+
+    def cancelled() -> bool:
+        with get_conn() as conn:
+            stop = fetch_one(conn, "SELECT cancel_requested_at FROM general_runs WHERE run_id=%s", (run_id,))
+        return bool((stop or {}).get("cancel_requested_at"))
+
+    def call_model(messages, tools):
+        if deadline - time.monotonic() < AUTHOR_RESULT_MIN_CALL_SECONDS:
+            raise TimeoutError("author_result_budget_exhausted")
+        if cancelled():
+            raise RuntimeError("author_result_run_cancelled")
+        # The deadline and the cancel check hold for every transport replay inside the call too.
+        return _call_llm_with_tools(messages, tools, deadline=deadline, should_stop=cancelled, **kwargs)
+    try:
+        arranged = organize(version, result, call_model=call_model)
+    except Exception as exc:  # never lose the run's own result over the arrangement
+        logger.warning("author_result_failed run_id=%s exception_type=%s", run_id, type(exc).__name__)
+        arranged = not_organized(shape, "manual_required", "没能整理成作者的结果样子，请看原始记录")
+    return dumps_json(arranged)
+
+
 def run_skill_sync(
     conn: Any,
     *,
@@ -1652,6 +1859,7 @@ def run_skill_sync(
     now = utc_now_iso()
     run_id = run_id_override or str(uuid.uuid4())
 
+    run_limits = version.get('_runtime_limits')  # what this run is bound by; a new run's snapshot may add a parent deadline
     if frozen_row is not None:
         bound_files_snapshot = frozen_row.get('bound_files_snapshot_json')
         frc = loads_json(frozen_row.get('file_role_context_snapshot'), {}) or {}
@@ -1771,7 +1979,7 @@ def run_skill_sync(
 
         # Extract carry-over artifact dir before serializing options
         if not frozen_row and options_override:
-            for key in ('_runtime_input_pool','_workflow_runtime_limits'):
+            for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
                 options_override.pop(key,None)
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
         existing = fetch_one(conn, "SELECT run_id, options_json FROM general_runs WHERE run_id = %s", (run_id,))
@@ -1830,6 +2038,7 @@ def run_skill_sync(
                 if deadline_row:
                     version_snapshot['_runtime_limits']['parent_deadline_at'] = str(deadline_row['deadline_at'])
                     skill_version_snapshot_json = dumps_json(version_snapshot)
+        run_limits = version_snapshot.get('_runtime_limits') or run_limits
 
         if existing:
             execute(
@@ -2165,6 +2374,10 @@ def run_skill_sync(
             original_input=submission_input(version, input_text, conn=conn, run_id=run_id), run_id=run_id)
         if result.get('status') != 'cancelled':
             _validate_general_authoring_result_contract(version, result)
+        # Arranged before the cancel check below, so a stop during the model call still wins.
+        author_json = (_author_result_json(version, result, run_id=run_id, record_object_child=bool(frozen_record_object_run_id),
+                                           limits=run_limits)
+                       if _runtime_result_terminal_status(result) == 'success' else None)
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         ended_at = utc_now_iso()
 
@@ -2178,7 +2391,7 @@ def run_skill_sync(
         # the shape of the result) so a non-ECL run can never pick up the branch.
         ecl_active = result.get("evidence_convergence_active") is True
         structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
-                                    or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
+                                    or result.get('check_runner_report_active') is True or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
         run_cancel_row = fetch_one(
             conn,
             "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
@@ -2352,6 +2565,7 @@ def run_skill_sync(
         except OutputArtifactContractError as exc:
             setattr(exc, "partial_trace", result.get("trace"))
             raise
+        _success_params.append(author_json)
         _success_params.append(run_id)
         won = fetch_one(
             conn,
@@ -2359,7 +2573,7 @@ def run_skill_sync(
                SET status = 'success', output = %s, ended_at = %s, duration_ms = %s,
                    agent_trace_json = %s, output_artifacts_json = %s,
                    sandbox_session_id = %s, warnings_json = %s, workflow_trace_json = %s,
-                   trace_json = %s, trace_version = %s{_ecl_set}
+                   trace_json = %s, trace_version = %s{_ecl_set}, author_result_json = %s
                WHERE run_id = %s AND status = 'running'
                RETURNING run_id""",
             tuple(_success_params),
@@ -2872,6 +3086,17 @@ def _attach_workflow_child_grounding(
 
 def _validate_general_authoring_result_contract(version: dict[str, Any], result: dict[str, Any]) -> None:
     """Enforce only the narrow result contract written by general authoring."""
+    from app.services.check_runner import contract as runner_contract, report as runner_report
+    runner = runner_contract.declaration(version)
+    if runner is not None:
+        if result.get('output_object') is None and result.get('status') == 'failed':
+            return
+        if (result.get('output_object') or {}).get('kind') == 'trial':
+            from app.services.check_runner import validate_trial_submission
+            validate_trial_submission(result, version=version)
+            return
+        runner_report.validate_submission(result, version=version)
+        return
     if result.get('status') == 'failed':
         from app.services.check_items_contract import declaration
         if declaration(version) is not None:
@@ -2891,7 +3116,8 @@ def _validate_general_authoring_result_contract(version: dict[str, Any], result:
         # The encounter gate already validated the canonical JSON. Its rendered
         # output is prose and must not be parsed a second time as model JSON.
         return
-    authoring_meta = loads_json(version.get("authoring_meta_json"), {})
+    from app.services.authoring_form_assembler import behavior_meta
+    authoring_meta = behavior_meta(loads_json(version.get("authoring_meta_json"), {}))
     if not isinstance(authoring_meta, dict) or authoring_meta.get("schema_version") != "general_authoring_apply_v1":
         return
     if str(version.get("runtime_mode") or "default") == "workflow":
@@ -3595,6 +3821,7 @@ def _build_uploaded_file_tools(conn: Any, runtime_files: list[dict] | None):
                         "默认返回前 16000 字符。如果文件较大（truncated=true），"
                         "请使用 chunk_start/chunk_end 分批读取不同段落范围。\n"
                         "注意：一次调用即可获得足够信息，不要重复读取同一文件。\n"
+                        "PDF 内容带【第N页】标记，是原件的物理页码；写页码时以此为准，没有标记就不要写页码。\n"
                         f"可用文件：\n{file_list_desc}"
                     ),
                     "parameters": {
@@ -3671,7 +3898,7 @@ def _build_uploaded_file_tools(conn: Any, runtime_files: list[dict] | None):
                 total_chunks = (total_row or {}).get("cnt", 0)
 
                 query = (
-                    f"SELECT kc.chunk_order, kc.chunk_text FROM kb_chunks kc "
+                    f"SELECT kc.chunk_order, kc.page_no, kc.chunk_text FROM kb_chunks kc "
                     f"WHERE kc.doc_id = %s AND {_active}"
                 )
                 params: list = [doc_row["doc_id"]]
@@ -3687,7 +3914,16 @@ def _build_uploaded_file_tools(conn: Any, runtime_files: list[dict] | None):
                 query += " ORDER BY chunk_order"
                 chunks = fetch_all(conn, query, tuple(params))
                 if chunks:
-                    text = "\n\n".join(_clean_ocr_html(c["chunk_text"]) for c in chunks)
+                    # Mark each physical page where it starts so cited pages match the PDF.
+                    parts, last_page = [], None
+                    for c in chunks:
+                        page = c.get("page_no")
+                        body = _clean_ocr_html(c["chunk_text"])
+                        if page and page != last_page:
+                            body = f"【第{page}页】\n{body}"
+                            last_page = page
+                        parts.append(body)
+                    text = "\n\n".join(parts)
                     truncated = len(text) > _CONTENT_LIMIT
                     result_obj: dict = {
                         "ok": True,
@@ -4369,7 +4605,7 @@ def _parse_non_stream_tool_response(
 
 
 def _parse_stream_tool_response(
-    response_text: str,
+    response_text,
     *,
     strip_think: bool,
 ) -> dict[str, Any]:
@@ -4382,11 +4618,12 @@ def _parse_stream_tool_response(
     usage: dict[str, Any] = {}
     invalid_fragment: tuple[int, str | None] | None = None
 
-    for raw_line in response_text.splitlines():
+    lines = response_text.splitlines() if isinstance(response_text, str) else response_text
+    for raw_line in lines:
         line = raw_line.strip()
-        if not line.startswith("data: "):
+        if not line.startswith("data:"):
             continue
-        data_str = line[6:]
+        data_str = line[5:].strip()
         if data_str == "[DONE]":
             sse_done_seen = True
             break
@@ -4519,8 +4756,14 @@ def _call_llm_with_tools(
     source_context: dict[str, Any] | None = None,
     patient_record_run_id: str | None = None,
     response_format: dict[str, Any] | None = None,
+    deadline: float | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
-    """Call the LLM and return only a fully validated assistant response."""
+    """Call the LLM and return only a fully validated assistant response.
+
+    deadline (time.monotonic) bounds the whole call, transport replays and streaming included;
+    should_stop is asked before every attempt. Both are optional and unused by ordinary calls.
+    """
     settings = get_settings()
     if patient_record_run_id:
         from app.services.patient_record_models import skill_run_target
@@ -4610,13 +4853,32 @@ def _call_llm_with_tools(
             attempts = 1
     material_budget = ACTIVE.get() if patient_record_run_id else None
     request_timeout = max(settings.llm_timeout_seconds, 360) if patient_record_run_id else settings.llm_timeout_seconds
+    from app.core.execution_settings import stream_content_idle_seconds, stream_tool_args_idle_seconds
+    from app.llm.content_stream import content_lines, ContentIdleTimeout
+    from contextlib import closing
+    idle_seconds = stream_content_idle_seconds() if payload.get('stream') else None
+    tool_idle_seconds = stream_tool_args_idle_seconds() if payload.get('stream') else None
+    reuse_input_reservation = False
     with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
         for attempt in range(attempts):
-            if loop_budget:
-                loop_budget.reserve_attempt(payload)
-            from app.services.runtime_limits import reserve_pool, record_pool_usage
-            pool_reservation = reserve_pool(target, payload)
-            reserved = material_budget.reserve(payload, outer=True) if material_budget else None
+            if should_stop is not None and should_stop():
+                raise RuntimeError("llm_call_stopped")
+            if deadline is not None and deadline - time.monotonic() < 1:
+                raise TimeoutError("llm_call_deadline")
+            # A transport replay shares input admission, but still counts as
+            # an attempt and must pass the time, capacity and attempt guards.
+            if reuse_input_reservation:
+                if loop_budget:
+                    loop_budget.reserve_attempt(payload, retry_reserved=loop_reserved)
+                if material_budget:
+                    # Count the attempt; its input is already in `reserved`.
+                    material_budget.reserve(payload, outer=True, tokens=0)
+            else:
+                loop_reserved = loop_budget.reserve_attempt(payload) if loop_budget else None
+                from app.services.runtime_limits import reserve_pool, record_pool_usage
+                pool_reservation = reserve_pool(target, payload, tokens=loop_reserved)
+                reserved = material_budget.reserve(payload, outer=True, tokens=loop_reserved) if material_budget else None
+            reuse_input_reservation = False
             request_options = {}
             if loop_budget:
                 remaining = loop_budget.remaining()
@@ -4625,6 +4887,24 @@ def _call_llm_with_tools(
             if material_budget:
                 remaining = material_budget.remaining()
                 request_options["timeout"] = httpx.Timeout(min(request_timeout, remaining), connect=min(10.0, remaining))
+            if idle_seconds is not None:
+                timeout = request_options.get('timeout', httpx.Timeout(request_timeout, connect=10.0))
+                request_options['timeout'] = httpx.Timeout(
+                    connect=timeout.connect, read=min(timeout.read, max(idle_seconds, tool_idle_seconds)),
+                    write=timeout.write, pool=timeout.pool)
+            if deadline is not None:
+                left = max(0.1, deadline - time.monotonic())
+                timeout = request_options.get('timeout', httpx.Timeout(request_timeout, connect=10.0))
+                request_options['timeout'] = httpx.Timeout(**{part: min(getattr(timeout, part) or left, left)
+                                                              for part in ('connect', 'read', 'write', 'pool')})
+            attempt_params = dict(generation_params)
+            stream_metrics = {}
+            if idle_seconds is not None:
+                attempt_params['stream_timing'] = stream_metrics
+            if deadline is not None and deadline - time.monotonic() < 1:
+                # Admission above may have waited; a request that would start this late is not sent.
+                raise TimeoutError("llm_call_deadline")
+            resp = None
             started = time.monotonic()
             status_code: int | None = None
             try:
@@ -4632,6 +4912,7 @@ def _call_llm_with_tools(
                     target.url, settings=settings, resolved=getattr(target, "resolved", None), api_base=getattr(target, "api_base", target.url),
                     headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
                     json=payload,
+                    stream=bool(payload.get("stream")),
                     **request_options,
                 )
                 status_code = getattr(resp, "status_code", None)
@@ -4640,10 +4921,12 @@ def _call_llm_with_tools(
                     loop_budget.input_sent(payload['messages'])
                 try:
                     if payload.get("stream"):
-                        parsed_response = _parse_stream_tool_response(
-                            resp.text,
-                            strip_think=settings.llm_reasoning_split,
-                        )
+                        with closing(content_lines(resp, idle_seconds=idle_seconds,
+                                                   tool_idle_seconds=tool_idle_seconds,
+                                                   started=started, metrics=stream_metrics, deadline=deadline)) as lines:
+                            parsed_response = _parse_stream_tool_response(
+                                lines, strip_think=settings.llm_reasoning_split,
+                            )
                     else:
                         parsed_response = _parse_non_stream_tool_response(
                             resp.json(),
@@ -4660,10 +4943,18 @@ def _call_llm_with_tools(
                         usage=exc.usage,
                         error=exc,
                         generation_params=_tool_call_attempt_generation_params(
-                            generation_params,
+                            attempt_params,
                             error=exc,
                         ),
                     )
+                    # A truncated or invalid response was still computed.
+                    if loop_budget:
+                        loop_budget.record_usage(loop_reserved, exc.usage)
+                    if material_budget:
+                        material_budget.reconcile(reserved, exc.usage)
+                    record_pool_usage(pool_reservation, exc.usage)
+                    raise
+                except (httpx.TimeoutException, httpx.ReadError, httpx.RemoteProtocolError):
                     raise
                 except Exception as exc:  # noqa: BLE001
                     protocol_error = ToolCallProtocolError(
@@ -4681,7 +4972,7 @@ def _call_llm_with_tools(
                         usage={},
                         error=protocol_error,
                         generation_params=_tool_call_attempt_generation_params(
-                            generation_params,
+                            attempt_params,
                             error=protocol_error,
                         ),
                     )
@@ -4696,10 +4987,12 @@ def _call_llm_with_tools(
                     usage=parsed_response.get("usage") or {},
                     error=None,
                     generation_params=_tool_call_attempt_generation_params(
-                        generation_params,
+                        attempt_params,
                         response=parsed_response,
                     ),
                 )
+                if loop_budget:
+                    loop_budget.record_usage(loop_reserved, parsed_response.get("usage"))
                 if material_budget:
                     material_budget.reconcile(reserved, parsed_response.get("usage"))
                 record_pool_usage(pool_reservation, parsed_response.get("usage"))
@@ -4710,6 +5003,7 @@ def _call_llm_with_tools(
                 httpx.RemoteProtocolError,
                 httpx.ReadError,
             ) as exc:
+                reuse_input_reservation = True
                 last_error = exc
                 record_chat_completion_attempt(
                     target,
@@ -4720,20 +5014,21 @@ def _call_llm_with_tools(
                     elapsed_ms=int((time.monotonic() - started) * 1000),
                     usage={},
                     error=exc,
-                    generation_params=generation_params,
+                    generation_params=attempt_params,
                 )
                 if loop_budget and not loop_budget.finalizing and loop_budget.remaining() <= loop_budget.reserve_seconds:
                     raise ToolLoopBudgetExceeded("time_cap") from exc
                 if attempt >= attempts - 1:
                     break
-                backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
-                time.sleep(min(backoff, 4.0))
+                if not isinstance(exc, ContentIdleTimeout):
+                    backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
+                    time.sleep(min(backoff, 4.0))
             except ProviderQuotaExhausted as exc:
                 record_chat_completion_attempt(
                     target, logical_call_id=logical_call_id, retry_index=attempt,
                     request_hash_value=req_hash, status_code=exc.status_code,
                     elapsed_ms=int((time.monotonic()-started)*1000), usage={},
-                    error=exc, generation_params=generation_params,
+                    error=exc, generation_params=attempt_params,
                 )
                 raise
             except httpx.HTTPStatusError as exc:
@@ -4755,7 +5050,7 @@ def _call_llm_with_tools(
                     elapsed_ms=int((time.monotonic() - started) * 1000),
                     usage={},
                     error=audit_error,
-                    generation_params=generation_params,
+                    generation_params=attempt_params,
                 )
                 if exc.response.status_code >= 500:
                     last_error = exc
@@ -4765,6 +5060,9 @@ def _call_llm_with_tools(
                     time.sleep(min(backoff, 4.0))
                 else:
                     raise
+            finally:
+                if resp is not None:
+                    resp.close()
 
     raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
 
@@ -5384,10 +5682,11 @@ def _execute_deep_agent(
         "output_object_types_json": version.get("output_object_types_json"),
         "evidence_convergence_json": version.get("evidence_convergence_json"),
         "completion_contract": completion_resolution.to_public_dict(),
+        # The skill's own rules: citable (read_skill_rules) and the consistency review's standard.
+        "logic_notes": version.get("logic_notes"),
     }
-    from app.services.material_blocks.skill_input import config as input_config
-    if input_config(version).get('local_rules'):
-        version_meta['logic_notes'] = version.get('logic_notes')
+    if 'evidence_required' in version:
+        version_meta['evidence_required'] = version['evidence_required']
     if conn is not None:
         frozen_limits_row = fetch_one(conn, "SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
         version_meta["_runtime_limits"] = loads_json((frozen_limits_row or {}).get("skill_version_snapshot_json"), {}).get("_runtime_limits")
@@ -5433,6 +5732,9 @@ def _execute_deep_agent(
 
     if execution_protocol == "tool_runtime_v1":
         from app.services.tool_runtime.run_tool_context import RunToolContext
+        from app.services.check_runner import resolve_trial
+
+        trial = resolve_trial(conn, run_id, version_meta, runtime_options)
 
         encounter_context = None
         if conn is not None and fetch_one(conn, "SELECT run_id FROM encounter_run_bindings WHERE run_id=%s", (run_id,)):
@@ -5487,6 +5789,7 @@ def _execute_deep_agent(
             ),
         )
         return run_tool_runtime_agent(
+            check_runner_trial=trial,
             packet_snapshot=(runtime_options or {}).get('_packet_execution'),
             run_id=run_id,
             system_prompt=system_prompt,
@@ -5817,6 +6120,9 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 original_input=submission_input(version, user_message, conn=conn, run_id=run_id), run_id=run_id)
             if result.get('status') != 'cancelled':
                 _validate_general_authoring_result_contract(version, result)
+            # Arranged before the cancel check below, so a stop during the model call still wins.
+            author_json = (_author_result_json(version, result, run_id=run_id)
+                           if _runtime_result_terminal_status(result) == 'success' else None)
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             ended_at = utc_now_iso()
 
@@ -5831,7 +6137,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
             structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
-                                        or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
+                                        or result.get('check_runner_report_active') is True or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
                 agent_trace=result.get("trace"),
@@ -5870,6 +6176,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             ]
             if structured_result_active:
                 _term_params.append(dumps_json(result.get("output_object")))
+            _term_params.append(author_json if final_status == "success" else None)
             _term_params.append(run_id)
             won = fetch_one(
                 conn,
@@ -5878,7 +6185,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                        error_text = %s, error_stage = %s,
                        agent_trace_json = %s, output_artifacts_json = %s,
                        sandbox_session_id = %s, warnings_json = %s,
-                       workflow_trace_json = %s, trace_json = %s, trace_version = %s{_ecl_set}
+                       workflow_trace_json = %s, trace_json = %s, trace_version = %s{_ecl_set},
+                       author_result_json = %s
                    WHERE run_id = %s AND status = 'running'
                    RETURNING run_id""",
                 tuple(_term_params),
@@ -6029,7 +6337,8 @@ def _build_system_prompt(
     # Prompt editor stores template in logic_notes
     logic_notes = version.get("logic_notes")
     if logic_notes and logic_notes.strip():
-        meta = loads_json(version.get('authoring_meta_json'), {}) or {}
+        from app.services.authoring_form_assembler import behavior_meta
+        meta = behavior_meta(loads_json(version.get('authoring_meta_json'), {}) or {})
         base = logic_notes if meta.get('form_source') else logic_notes.strip()
     else:
         content = None
@@ -6618,7 +6927,9 @@ def _call_llm_raw_messages_envelope(
 
         data = post_chat_completion(
             task_name="general_task",
-            model_override=effective_model,
+            # Only an explicit model pins the call; otherwise the platform route decides,
+            # the same model the run budget was sized for.
+            model_override=model or None,
             source_context=source_context,
             messages=messages,
             temperature=effective_temperature,

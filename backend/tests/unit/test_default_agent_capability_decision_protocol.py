@@ -1715,6 +1715,51 @@ class CapabilityDiscoveryCeilingTests(unittest.TestCase):
         self.assertEqual(submitted[0]["candidate_ids"], ids[:2])
 
 
+class NativeCapabilityOptOutTests(unittest.TestCase):
+    def test_opt_out_opens_native_and_execution_paths_without_rediscovery(self) -> None:
+        for enabled_opt_out in (False, True):
+            with self.subTest(opt_out=enabled_opt_out):
+                state = CapabilityDecisionState(enabled=True, native_path_user_selected=enabled_opt_out)
+                state.set_current_round(1)
+                state.record_pending([_snapshot("skill-1")])
+                state.deliver_pending_for_round(2)
+                self.assertEqual(state.native_path_guard_payload() is None, enabled_opt_out)
+                self.assertEqual(state.execution_path_guard_payload() is None, enabled_opt_out)
+                self.assertEqual(state.execution_path_resolved(), enabled_opt_out)
+        state = CapabilityDecisionState(enabled=True, native_path_user_selected=True)
+        self.assertIsNone(state.native_path_guard_payload())
+        self.assertIsNone(state.execution_path_guard_payload())
+
+    def test_opt_out_rejects_orchestration_without_executing_or_recovering_selection(self) -> None:
+        run_ctx, ctx = _run_ctx(), _dispatch_ctx()
+        state = ctx.capability_decision_state
+        state.native_path_user_selected = True
+        state.set_current_round(1)
+        state.record_pending([_snapshot("skill-1")])
+        state.deliver_pending_for_round(2)
+        tools = build_runtime_tool_set([], {}, run_ctx=run_ctx, dispatch_ctx=ctx)
+        before = (ctx.orchestration_state.list_skills_calls, ctx.orchestration_state.child_runs_started)
+        for name in ("list_skills", "request_skill_selection", "run_skill"):
+            with self.subTest(tool=name):
+                result = tools.dispatch(name, {})
+                self.assertEqual(result.payload["code"], "capability_declined_by_user")
+                self.assertFalse(state.terminal)
+        self.assertEqual(before, (ctx.orchestration_state.list_skills_calls, ctx.orchestration_state.child_runs_started))
+        with patch("app.services.tool_runtime.orchestration_tools._project_capabilities") as project:
+            self.assertIsNone(build_host_recovery_selection(run_ctx, ctx))
+            project.assert_not_called()
+        # The executor's own pre-dispatch gate also refuses before argument/source resolution.
+        executor = build_orchestration_tool_catalog()["run_skill"].build_executor(run_ctx, ctx)
+        self.assertEqual(executor({}).payload["code"], "capability_declined_by_user")
+
+    def test_opt_out_cannot_bypass_failed_capability_lock(self) -> None:
+        state = CapabilityDecisionState(enabled=True, native_path_user_selected=True)
+        state.record_capability_execution(skill_id="skill-1", outcome="failed")
+        self.assertEqual(state.native_path_guard_payload()["code"], "capability_execution_failed_native_locked")
+        self.assertIsNone(state.execution_path_guard_payload())
+        self.assertTrue(state.execution_path_resolved())
+
+
 class ExecutedCapabilityGuardTests(unittest.TestCase):
     """Once a capability ran, its outcome — not the discovery phase — rules.
 

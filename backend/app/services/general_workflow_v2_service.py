@@ -1486,17 +1486,16 @@ def validate_general_workflow_v2_definition(
         if dead:
             validator.fail(CODE_GRAPH_INVALID, f"steps cannot reach 输出: {', '.join(dead)}")
 
-    from app.services.ppi_review_workflow import qualified_definition
     from app.services.user_table_review import qualified_definition as user_table_definition
     from app.services.document_section_organize import qualified_definition as document_definition
     if any(n.get('type') in ('document_prepare','document_merge') for n in node_map.values()) and not document_definition(workflow):
         validator.fail(CODE_DEFINITION_INVALID, '文档对象操作仅用于冻结的逐段整理组合')
     validator.document_profile = document_definition(workflow)
-    validator.table_profile = qualified_definition(workflow) or user_table_definition(workflow)
+    validator.table_profile = user_table_definition(workflow)
     if (any(n.get('type') in ('table_prepare', 'table_review_result') for n in node_map.values())
             or any(c.get('type') in ('table_prepare', 'table_review_result') for n in node_map.values()
                    for c in ((n.get('config') or {}).get('body') or {}).get('nodes', []))) and not validator.table_profile:
-        validator.fail(CODE_GRAPH_INVALID, 'table bindings require a controlled PPI or generic user table composition')
+        validator.fail(CODE_GRAPH_INVALID, 'table bindings require a generic user table composition')
     scope = _Scope(name="top", node_map=node_map, outputs={}, upstream=upstream)
     validator.node_execution_estimate = len(node_map)
     for node_id in topo:
@@ -2136,8 +2135,7 @@ def _v_iteration(validator, node, spec, config, scope) -> dict[str, OutputField]
     if not _types_compatible(items_type, "list<*>"):
         validator.fail("workflow_iteration_input_invalid", f"逐项处理 requires a list, got {items_type}", node_id=node_id, field="items_ref")
     concurrency = config.get("max_concurrency")
-    # table_profile is established by an exact execution hash, not a node label.
-    limit = 60 if getattr(validator, "table_profile", False) else MAX_ITERATION_CONCURRENCY
+    limit = MAX_ITERATION_CONCURRENCY
     if isinstance(concurrency, bool) or not isinstance(concurrency, int) or not 1 <= concurrency <= limit:
         validator.fail(
             "workflow_iteration_body_invalid",
@@ -3511,24 +3509,9 @@ def match_workflow_v2_proof_runs(
     hashes = workflow_v2_hashes(workflow_definition)
     required_write_skills = workflow_v2_write_capable_skill_node_ids(workflow_definition)
     allowed_users = {value for value in (str(owner_user_id or "").strip(),) if value}
-    from app.services.ppi_review_workflow import qualified_definition
-    if qualified_definition(workflow_definition):
-        # Compare the same profile-local target that the executor actually used.
-        from app.services.table_review_service import resolve_model
-        from app.services.general_workflow_v2_executors import NodeFailure
-        try:
-            _, current_model_snapshot = resolve_model(conn, f'publish:{version_id}')
-        except NodeFailure as exc:
-            if exc.code != 'workflow_table_model_unqualified':
-                raise
-            # All publish entrypoints map business ValueErrors to 4xx. Keep
-            # executor failures inside the runtime, not at this gate boundary.
-            raise ValueError(f'cannot publish: {exc.code} — {exc}; '
-                             '请配置路由并通过健康检查，再对当前版本完成一次完整测试') from exc
-    else:
-        _, current_model_snapshot = resolve_workflow_v2_model(
-            workflow_definition, run_id=f"publish:{version_id}"
-        )
+    _, current_model_snapshot = resolve_workflow_v2_model(
+        workflow_definition, run_id=f"publish:{version_id}"
+    )
 
     rows = fetch_all(
         conn,
@@ -3543,12 +3526,22 @@ def match_workflow_v2_proof_runs(
         """,
         (skill_id, version_id),
     )
+    from app.services.batch_check_service import fixed_batch_child
+    fixed_batch = fixed_batch_child(conn, workflow_definition) is not None
     matched_runs: list[str] = []
     matched_details: list[dict[str, Any]] = []
     covered_write_nodes: set[str] = set()
     covered_write_skills: set[str] = set()
     for row in rows:
-        if str(row.get("user_id") or "") not in allowed_users:
+        actor_id = str(row.get("user_id") or "")
+        if fixed_batch:
+            # Fixed compositions can only be trialled/published by administrators,
+            # including when the platform generated the draft for a member.
+            actor = fetch_one(conn, 'SELECT role,is_active,access_profile FROM users WHERE user_id=%s', (actor_id,))
+            if (not actor or actor.get('role') != 'admin' or actor.get('is_active') is not True
+                    or actor.get('access_profile') == 'chat_first'):
+                continue
+        elif actor_id not in allowed_users:
             continue
         snapshot = loads_json(row.get("skill_version_snapshot_json"), {}) or {}
         proof = snapshot.get("workflow_v2_proof") if isinstance(snapshot, dict) else None
@@ -3596,6 +3589,70 @@ def match_workflow_v2_proof_runs(
     }
 
 
+def _first_table_shell_source(conn: Any, workflow_definition: Any, *, single_version_id: str) -> dict[str, Any] | None:
+    from app.services.user_table_review import FOLLOW_INSTRUCTIONS, ITERATION_ID, definition
+    try:
+        loop = next(n for n in workflow_definition['nodes'] if n['id'] == ITERATION_ID)
+        judge = next(n for n in loop['config']['body']['nodes'] if n['id'] == 'judge')
+        keys = list((judge['config'].get('input_mapping') or {}).keys())
+        skill_id = judge['config']['skill_id']
+    except (KeyError, StopIteration, TypeError):
+        return None
+    if judge.get('type') != 'skill' or len(keys) != 1 or judge['config'].get('skill_version_id') != single_version_id:
+        return None
+    single = fetch_one(conn, '''SELECT is_published FROM skill_versions
+        WHERE skill_id=%s AND skill_version_id=%s''', (skill_id, single_version_id))
+    if not single or not single['is_published']:
+        return None
+    canonical = definition(FOLLOW_INSTRUCTIONS, reviewer=dict(skill_id=skill_id, skill_version_id=single_version_id,
+        input_key=keys[0]), max_concurrency=loop['config'].get('max_concurrency'))
+    if compute_execution_definition_hash(canonical) != compute_execution_definition_hash(workflow_definition):
+        return None
+    return dict(single_version_id=single_version_id, replaced_batch_version_id=None)
+
+
+def table_batch_follow_publish_source(
+    conn: Any, *, skill_id: str, version_id: str, workflow_definition: Any,
+    single_version_id: str,
+) -> dict[str, str] | None:
+    """Recheck the exact, previously published table shell; no test flag is trusted."""
+    from app.services.user_table_review import qualified_definition, ITERATION_ID
+
+    if not qualified_definition(workflow_definition):
+        return None
+    published = fetch_one(conn, '''SELECT skill_version_id, compiled_dsl_json FROM skill_versions
+        WHERE skill_id=%s AND is_published=1''', (skill_id,))
+    if not published:
+        # The first shell has no published baseline. It may follow only when it is exactly the shell the
+        # platform writes around this one published single version; anything else still needs a trial.
+        return _first_table_shell_source(conn, workflow_definition, single_version_id=single_version_id)
+    if published['skill_version_id'] == version_id:
+        return None
+    baseline = loads_json(published.get('compiled_dsl_json'), {})
+    if not qualified_definition(baseline):
+        return None
+
+    def judge(graph):
+        loop = next(n for n in graph['nodes'] if n['id'] == ITERATION_ID)
+        return next(n for n in loop['config']['body']['nodes'] if n['id'] == 'judge')
+
+    current, previous = judge(workflow_definition), judge(baseline)
+    if (current['type'] != 'skill' or previous['type'] != 'skill'
+            or current['config'].get('skill_version_id') != single_version_id
+            or current['config']['skill_id'] != previous['config']['skill_id']):
+        return None
+    single = fetch_one(conn, '''SELECT is_published FROM skill_versions
+        WHERE skill_id=%s AND skill_version_id=%s''', (current['config']['skill_id'], single_version_id))
+    if not single or not single['is_published']:
+        return None
+    normalized = deepcopy(workflow_definition)
+    judge(normalized)['config']['skill_version_id'] = previous['config'].get('skill_version_id')
+    if compute_execution_definition_hash(normalized) != compute_execution_definition_hash(baseline):
+        return None
+    return dict(single_version_id=single_version_id,
+                replaced_batch_version_id=published['skill_version_id'])
+
+
 def assert_workflow_v2_publish_proof(
     conn: Any,
     *,
@@ -3603,7 +3660,8 @@ def assert_workflow_v2_publish_proof(
     version_id: str,
     workflow_definition: Any,
     owner_user_id: str,
-) -> None:
+    table_batch_follow_single_version_id: str | None = None,
+) -> dict[str, str] | None:
     """Publish gate for a ``general_workflow_v2`` Version.
 
     Nothing the client sends and nothing stored on the Version is trusted:
@@ -3626,7 +3684,9 @@ def assert_workflow_v2_publish_proof(
        be covered by another step reusing the same operation.
 
     Node tests, failed runs, cancelled runs, production runs and client-supplied
-    run ids can never satisfy it, and no "tested" flag is written back.
+    run ids can never satisfy it, and no "tested" flag is written back. The
+    internal table follow request can reuse an already published shell only
+    after rechecking its definition and published single dependency below.
     """
 
     if not is_workflow_v2_definition(workflow_definition):
@@ -3634,6 +3694,15 @@ def assert_workflow_v2_publish_proof(
     manifest = workflow_definition.get("frozen_dependencies")
     if not isinstance(manifest, dict):
         raise ValueError("cannot publish: workflow_v2_dependencies_not_frozen")
+
+    if table_batch_follow_single_version_id:
+        source = table_batch_follow_publish_source(conn, skill_id=skill_id, version_id=version_id,
+            workflow_definition=workflow_definition, single_version_id=table_batch_follow_single_version_id)
+        if not source:
+            raise ValueError(WORKFLOW_V2_PROOF_REQUIRED)
+        # The formal publisher records both source IDs in the Version's release
+        # note. Keep this host provenance out of transportable authoring content.
+        return source
 
     required_write_nodes = workflow_v2_write_node_ids(workflow_definition)
     required_write_skills = workflow_v2_write_capable_skill_node_ids(workflow_definition)

@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 from app.services import document_source_limited_explanation_service as review
 from app.services.patient_record_sourceqa_enhanced import Enhanced
 from app.services.source_qa_contract import VERSION
-from app.services.source_qa_model_view import VERSION as MODEL_VIEW
+from app.services.source_qa_model_view import VERSION_V1 as MODEL_VIEW  # records stay on v1
 
 
 def fixture(count=12, source_chars=10, limit=96000):

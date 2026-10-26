@@ -2,7 +2,7 @@
  * Run with: npx tsx src/components/chat/agentActivity.test.ts
  */
 import type { RunProgressEvent, RunProgressState } from "@/lib/run-progress";
-import { buildAgentActivityView } from "./agentActivity";
+import { agentActivityModeLabel, buildAgentActivityView } from "./agentActivity";
 
 let passed = 0;
 let failed = 0;
@@ -143,6 +143,8 @@ test("simple direct answer stays compact and does not invent tasks", () => {
   assert(view.compact, "expected compact direct-answer state");
   assert(view.tasks.length === 0, `expected no tasks, got ${view.tasks.length}`);
   assert(view.skillCalls.length === 0, `expected no skill calls, got ${view.skillCalls.length}`);
+  assert(agentActivityModeLabel(view) === "增强核验", "a plain answer keeps the enhanced-verification label");
+  assert(agentActivityModeLabel(view, "source_qa") === "资料问答", "source QA keeps its label");
 });
 
 test("task events fold by task_id and keep latest compact task", () => {
@@ -431,6 +433,7 @@ test("structured skill selection exposes only sanitized CTA candidates", () => {
   ];
   assert(JSON.stringify(view.selection?.candidates) === JSON.stringify(expected), "unexpected candidate projection");
   assert(view.awaitingUserSelection, "a successful selection result must enter the explicit waiting state");
+  assert(agentActivityModeLabel(view) === "任务处理", "offering capabilities is task handling, not answer verification");
   assert(view.title === "等待选择能力", `unexpected selection title: ${view.title}`);
   assert(view.badgeLabel === "等待选择", `unexpected selection badge: ${view.badgeLabel}`);
   assert(view.subtitle === "等待你选择能力", `unexpected selection subtitle: ${view.subtitle}`);

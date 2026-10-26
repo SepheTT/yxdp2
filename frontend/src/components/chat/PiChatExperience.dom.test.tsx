@@ -201,6 +201,19 @@ async function main() {
   assert.equal(fastPendingDesktop.queryByTestId("pi-activity-action"), null);
   assert.equal(fastPendingDesktop.queryByText(/个实际动作/), null);
   cleanup();
+
+  // The mode label follows what the run did: calling a capability is task handling.
+  const label = (props: Record<string, unknown>) => {
+    const view = render(<PiChatExecutionRail grounding={null} onSelectRef={() => {}} {...props} />);
+    const rail = view.getByTestId("pi-execution-rail");
+    const text = rail.textContent || "";
+    cleanup();
+    return text;
+  };
+  assert.match(label({ activity: { ...activity, actions: [{ ...activity.actions[0], kind: "skill_call" }] } }), /任务处理/);
+  assert.match(label({ activity: { ...activity, actions: [{ ...activity.actions[0], kind: "knowledge_search" }] } }), /增强核验/);
+  assert.match(label({ pendingKind: "task" }), /任务处理/);
+  assert.match(label({}), /增强核验/);
 }
 
 main().catch((error) => {

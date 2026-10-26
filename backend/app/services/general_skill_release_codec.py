@@ -204,10 +204,20 @@ def _bundle_asset_facts(raw: Any) -> list[dict]:
 
 def project_form_source(raw: Any) -> dict:
     # Form text/choices/checks are content; source confirmation and IDs are audit.
-    return _inventory(_object(raw, 'form_source'), frozenset({
+    value = _object(raw, 'form_source')
+    result = _inventory(value, frozenset({
         'assembler_version', 'processing', 'choices', 'source_text', 'table_checks'}), frozenset({
         'form_draft_id', 'source_revision', 'source_hash', 'candidate_hash', 'checks_source',
-        'checks_review_hash', 'external_assets', 'route', 'prepared_asset_digest', 'confirmed'}), 'form_source')
+        'checks_review_hash', 'external_assets', 'route', 'prepared_asset_digest', 'confirmed', 'preserved_runtime'}), 'form_source')
+    if value.get('preserved_runtime') is not None:
+        # The kept version's authoring schema decides run/publish behaviour (behavior_meta),
+        # so it travels as content; its local skill/version anchor is audit only.
+        kept = _inventory(_object(value['preserved_runtime'], 'form_source.preserved_runtime'), frozenset({'schema_version'}),
+                          frozenset({'skill_id', 'version_id', 'runtime_mode'}), 'form_source.preserved_runtime')
+        if kept.get('schema_version') is not None and not isinstance(kept['schema_version'], str):
+            _fail('unknown_field', 'form_source.preserved_runtime.schema_version')
+        result['preserved_runtime'] = {'schema_version': kept.get('schema_version')}
+    return result
 
 
 def _project_meta(meta: dict, refs: dict) -> dict:
@@ -218,13 +228,17 @@ def _project_meta(meta: dict, refs: dict) -> dict:
         result['form_source'] = project_form_source(meta['form_source'])
     if "table_batch_intent" in meta:
         intent = _object(meta["table_batch_intent"], "table_batch_intent")
-        if set(intent) != {"draft_id"} or not isinstance(intent["draft_id"], str) or not intent["draft_id"]:
+        if (set(intent) - {"draft_id", "base_version_id"}
+                or not isinstance(intent.get("draft_id"), str) or not intent["draft_id"]
+                or ("base_version_id" in intent and (not isinstance(intent["base_version_id"], str) or not intent["base_version_id"]))):
             _fail("batch_intent_invalid")
         result["table_batch_required"] = True
     if "table_batch_entry" in meta:
         entry = _object(meta["table_batch_entry"], "table_batch_entry")
-        if set(entry) - {"skill_id", "skill_version_id", "editor_url", "editor_kind"}:
+        if set(entry) - {"skill_id", "skill_version_id", "single_version_id", "editor_url", "editor_kind"}:
             _fail("unknown_field", "table_batch_entry")
+        if 'single_version_id' in entry and (not isinstance(entry['single_version_id'], str) or not entry['single_version_id']):
+            _fail("batch_reference_mismatch")
         if "editor_kind" in entry and entry["editor_kind"] != "workflow_v2":
             _fail("batch_reference_mismatch")
         skill = _reference(refs, "skill_id", entry.get("skill_id"))

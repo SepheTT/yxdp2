@@ -1,0 +1,7 @@
+{
+  "name": "粘连日期时刻-ddacf3e9",
+  "input_field": "focus_scope",
+  "focus_scope": "本次仅核对原文第25页两个日期时刻间的时间差，不判断临床适当性。先调用 patient_record_read_original(page_no=25)，有 continuation 则续读。找到同一条原文医嘱的开始与停止日期时刻，停止时间可能是 MM-DD 与 HH:MM 直接粘连；优先选择这种粘连原文。value 照原文数字和格式，不补年份、不补时刻，不借相邻数字；允许日期与时刻间仅空白差异。subrange 使用工具返回 source_ref 的已交付 excerpt 的绝对 start/end，可直接用含两个时间的整段范围，勿手数或改为相对偏移。调用 calculate_record_values(operation=hours_between, inputs unit=datetime, output_unit=h)，并对同一对输入再调用 days_between/output_unit=天。若 computed，把两条返回的 fact_id、完整 calculation 原样放进最终 facts，assertion=工具 text，record_refs 可省略由宿主补。missing 最多核对范围修正一次，仍失败如实列 gaps。仅此两项。",
+  "focus_sha256": "19ea6f474c4679d827ae2a2d2d0897ae0394832b2fbabd8aaf93e81c20a70313",
+  "asset_source_run_id": "cea4e5df-4d05-48e1-a488-78d5be605fde"
+}

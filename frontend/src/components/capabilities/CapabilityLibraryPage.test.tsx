@@ -38,7 +38,7 @@ assert.doesNotMatch(component, /`\/skills\/\$\{item\.skill_id\}\/edit/);
 assert.match(component, /进入创作中心/);
 // Owner wiring only: role, flag and DOM behaviour of the tools menu belong to
 // CapabilityLibraryPage.actions.dom.test.tsx.
-assert.match(component, /<CapabilityManagementToolsMenu role=\{user\?\.role\} productRegistryEnabled=\{flags\.product_registry_v1\} \/>/);
+assert.match(component, /<CapabilityManagementToolsMenu role=\{user\?\.role\} \/>/);
 assert.doesNotMatch(component, /launch_source/);
 assert.doesNotMatch(component, /Agent Workspace|智能体工作台/);
 
