@@ -66,7 +66,7 @@ class ReferenceAvailabilityTests(unittest.TestCase):
 
     def test_missing_package_hides_only_corresponding_tool_and_records_notice(self):
         for name, loader, text in [
-            (tools.DRUG_LABEL_TOOL, 'app.services.label_library.load', '说明书库未安装'),
+            (tools.DRUG_LABEL_TOOL, 'app.services.label_library.load', '已确认本院说明书'),
             (tools.DRUG_INTERACTION_TOOL, 'app.services.ddi_library.load', '相互作用库未安装'),
         ]:
             with self.subTest(tool=name), patch(loader, return_value=None):
@@ -137,6 +137,28 @@ class ReferenceAvailabilityTests(unittest.TestCase):
             built, ctx = build(version(name))
             for _ in range(5):
                 self.assertNotIn('reference_package_short_circuit', built.dispatch(name, args).payload)
+            self.assertFalse(ctx.reference_tool_gaps)
+
+    def test_confirmed_hospital_catalogue_keeps_tool_without_package_and_publish_warning(self):
+        meta = version(tools.DRUG_LABEL_TOOL)
+        with patch('app.services.label_library.load', return_value=None), \
+                patch.object(tools, 'hospital_labels_available', return_value=True) as hospital:
+            built, ctx = build(meta)
+            self.assertIn(tools.DRUG_LABEL_TOOL, built.executors)
+            self.assertFalse(ctx.reference_tool_gaps)
+            self.assertFalse(ctx.warnings)
+            hospital.assert_called_with(ctx.host_conn, 'u', 'availability')
+            self.assertEqual(tools.reference_package_warnings(meta, conn=ctx.host_conn, actor='publisher'), [])
+            hospital.assert_called_with(ctx.host_conn, 'publisher', None)
+
+    def test_missing_package_during_run_does_not_latch_while_hospital_catalogue_is_available(self):
+        with patch.object(tools, 'hospital_labels_available', return_value=True), \
+                patch.object(tools, 'label_sections', return_value=dict(ok=True, results=[], reason_codes=['label_package_unavailable'])) as execute:
+            built, ctx = build(version(tools.DRUG_LABEL_TOOL))
+            for i in range(5):
+                payload = built.dispatch(tools.DRUG_LABEL_TOOL, dict(name=f'药{i}')).payload
+                self.assertNotIn('reference_package_short_circuit', payload)
+            self.assertEqual(execute.call_count, 5)
             self.assertFalse(ctx.reference_tool_gaps)
 
 
@@ -237,10 +259,11 @@ class ReferenceAvailabilityLoopTests(unittest.TestCase):
 class ReferencePublishWarningsTests(unittest.TestCase):
     def test_publish_warns_without_blocking_or_mutating_version(self):
         for name, loader, text in [
-            (tools.DRUG_LABEL_TOOL, 'app.services.label_library.load', '说明书库未安装'),
+            (tools.DRUG_LABEL_TOOL, 'app.services.label_library.load', '已确认本院说明书'),
             (tools.DRUG_INTERACTION_TOOL, 'app.services.ddi_library.load', '相互作用库未安装'),
         ]:
-            with self.subTest(tool=name), patch(loader, return_value=None):
+            with self.subTest(tool=name), patch(loader, return_value=None), \
+                    patch('app.services.material_blocks.label_catalog.inventory', return_value=[]):
                 meta = dict(version(name), skill_version_id='v-1', validation_result='ok',
                     origin_listing_id=None, compiled_dsl_json=None, logic_notes=None, bundle_root_path='/tmp/bundle')
                 skill = dict(skill_id='skill-1', skill_code='reference-skill', status='draft', archived_at=None,

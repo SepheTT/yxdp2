@@ -298,6 +298,77 @@ def load_scope(conn, run_id, actor):
     return scope
 
 
+TOOL_SCOPE_KEY = 'label_tool_catalog_scope'
+
+
+def tool_declaration(conn, run):
+    """The persisted run's exact version, never model-supplied capability flags."""
+    from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
+    version = fetch_one(conn, '''SELECT execution_protocol,tool_runtime_tools_json FROM skill_versions
+        WHERE skill_version_id=%s AND skill_id=%s''', (run.get('skill_version_id'), run.get('skill_id')))
+    if not version or version.get('execution_protocol') != 'tool_runtime_v1':
+        return None
+    declaration = load_tool_runtime_tools(version.get('tool_runtime_tools_json')) or {}
+    return declaration if 'read_drug_label' in declaration.get('enabled_tools', []) else None
+
+
+def freeze_tool_scope(conn, run_id, actor):
+    """Freeze readable card identities for on-demand tool queries, separately from record selections."""
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    if not run or run.get('user_id') != actor or run.get('status') != 'running':
+        return
+    from app.services.material_blocks.transaction import bounded_lock_wait
+    with bounded_lock_wait(conn):
+        _freeze_tool_scope(conn, run_id, actor)
+
+
+def _freeze_tool_scope(conn, run_id, actor):
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE', (run_id,))
+    if not run or run.get('user_id') != actor or run.get('status') != 'running':
+        return
+    declared = tool_declaration(conn, run)
+    if declared is None:
+        return
+    options = obj(run.get('options_json'))
+    if options.get(TOOL_SCOPE_KEY, {}).get('run_id') == run_id:
+        return
+    docs = inventory(conn, actor)
+    prefs = setting(conn, 'drug_label_preferences_v1')
+    transition = setting(conn, 'drug_label_transition_v1')
+    options[TOOL_SCOPE_KEY] = dict(schema_version=SCHEMA, run_id=run_id, actor=actor,
+        documents=docs, preferences=prefs, preferences_revision=prefs.get('revision', 0),
+        hospital_id=transition.get('hospital_id') or None, catalog_complete=catalog_complete(conn, actor),
+        transition=dict(mode='confirmed_only', unconfirmed_preview=False), declaration_hash=digest(declared))
+    conn.execute('UPDATE general_runs SET options_json=%s WHERE run_id=%s', (json.dumps(options, ensure_ascii=False), run_id))
+
+
+def load_tool_scope(conn, run_id, actor):
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    scope = obj((run or {}).get('options_json')).get(TOOL_SCOPE_KEY)
+    declared = tool_declaration(conn, run) if run and isinstance(scope, dict) else None
+    if (not run or run.get('user_id') != actor or not isinstance(scope, dict)
+            or scope.get('schema_version') != SCHEMA or scope.get('run_id') != run_id or scope.get('actor') != actor
+            or declared is None or scope.get('declaration_hash') != digest(declared)):
+        raise ValueError('label_catalog_scope_unavailable')
+    return scope
+
+
+def tool_catalog_available(conn, run_id, actor):
+    if conn is None or not hasattr(conn, 'execute') or not run_id or not actor:
+        return False
+    try:
+        scope = load_tool_scope(conn, run_id, actor)
+    except ValueError:
+        return False
+    live = {d['doc_id']: d for d in inventory(conn, actor)}
+    return bool(_live_pins(scope, live))
+
+
+def _live_pins(scope, live):
+    return {d['doc_id'] for d in scope['documents'] if not d['reason'] and d['doc_id'] in live
+        and not live[d['doc_id']]['reason'] and metadata(d) == metadata(live[d['doc_id']])}
+
+
 @contextmanager
 def _host_read(run_id, actor):
     token = _PURPOSE.set((run_id, actor))
@@ -310,7 +381,13 @@ def _host_read(run_id, actor):
 def purpose_pins(conn, run_id, actor):
     if _PURPOSE.get() != (run_id, actor):
         return None
-    scope = load_scope(conn, run_id, actor)
+    scopes = []
+    for loader in (load_scope, load_tool_scope):
+        try:
+            scopes.append(loader(conn, run_id, actor))
+        except ValueError:
+            pass
+    if not scopes:
+        raise ValueError('label_catalog_scope_unavailable')
     live = {d['doc_id']: d for d in inventory(conn, actor)}
-    return {d['doc_id'] for d in scope['documents'] if d['doc_id'] in live
-        and not live[d['doc_id']]['reason'] and metadata(d) == metadata(live[d['doc_id']])}
+    return set().union(*(_live_pins(scope, live) for scope in scopes))

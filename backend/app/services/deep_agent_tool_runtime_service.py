@@ -2653,7 +2653,11 @@ def _build_tool_runtime_tool_set(
     reference_tools = enabled_tools & REFERENCE_DATA_TOOLS
     if reference_tools and not _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
         from app.services.tool_runtime.reference_data_tools import unavailable_reference_tools, record_reference_gap
-        for name, reasons in unavailable_reference_tools(reference_tools).items():
+        if 'read_drug_label' in reference_tools and dispatch_ctx.host_conn is not None and hasattr(dispatch_ctx.host_conn, 'execute'):
+            from app.services.material_blocks.label_catalog import freeze_tool_scope
+            freeze_tool_scope(dispatch_ctx.host_conn, run_ctx.run_id, run_ctx.user_id)
+        for name, reasons in unavailable_reference_tools(reference_tools, conn=dispatch_ctx.host_conn,
+                actor=run_ctx.user_id, run_id=run_ctx.run_id).items():
             record_reference_gap(dispatch_ctx, name, reasons)
         reference_tools -= dispatch_ctx.reference_tool_gaps.keys()
         if dispatch_ctx.knowledge_receipt_registry is None:
