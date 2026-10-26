@@ -111,6 +111,17 @@ class OrganizeTests(unittest.TestCase):
         self.assertEqual(out['state'], 'manual_required')
         self.assertIn('很好', out['raw'])
 
+    def test_a_failed_retry_keeps_the_first_failure(self):
+        result = dict(status='success', output_object=check_items(item('剂量', 'issue', '超量', [ROW_BASIS])))
+        failures = iter([TimeoutError('llm_stream_deadline'), TimeoutError('author_result_budget_exhausted')])
+
+        def model(messages, tools):
+            raise next(failures)
+        out = svc.organize(version(), result, call_model=model)
+        self.assertIn('整理调用失败', out['reasons'][0])
+        self.assertIn('llm_stream_deadline', out['raw'])
+        self.assertIn('author_result_budget_exhausted', out['raw'])
+
     def test_unchecked_parts_block_only_a_clean_result(self):
         submit = lambda m, t: reply({'点评结论': '不适宜处方', '存在问题': '超量', '问题类别': ['剂量'], '干预建议': '',
                                      '_sources': {'存在问题': ['P1']}})
@@ -326,7 +337,9 @@ class BoundedOrganizeTests(unittest.TestCase):
         out, calls = self.run_hook()
         self.assertEqual(out['state'], 'done')
         self.assertEqual(len(calls), 1)
-        self.assertLessEqual(calls[0]['deadline'] - time.monotonic(), 60)
+        # Room for one full-length answer: a 12-field shape took 62 s and was cut off at 60.
+        self.assertGreater(calls[0]['deadline'] - time.monotonic(), 120)
+        self.assertLessEqual(calls[0]['deadline'] - time.monotonic(), 300)
         self.assertIs(calls[0]['stopped'], False)
         _, within_parent = self.run_hook(parent_left=30)
         self.assertLessEqual(within_parent[0]['deadline'] - time.monotonic(), 30)

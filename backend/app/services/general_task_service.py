@@ -1659,9 +1659,11 @@ def _file_role_safety_warning_codes(context: Any) -> list[str]:
     return codes
 
 
-# The arrangement has its own small budget: it never holds a finished run open for long, and it stops
-# calling the model once the run is asked to cancel. The run's own result is saved either way.
-AUTHOR_RESULT_SECONDS = 60
+# The arrangement has its own budget, still inside any parent deadline, and it stops calling the model
+# once the run is asked to cancel. The run's own result is saved either way. The budget must fit one
+# full-length answer (max_tokens 8000 at the ~50 tokens/s measured on qwen3.8-27b) plus a shorter
+# retry: at 60 seconds a 12-field shape (~4000 tokens, 62 s) was cut off every time.
+AUTHOR_RESULT_SECONDS = 300
 AUTHOR_RESULT_MIN_CALL_SECONDS = 10
 
 
