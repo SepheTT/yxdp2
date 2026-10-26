@@ -2642,6 +2642,9 @@ def _check_target_decisions(conn: Any, row: Mapping, *, confirmed_removals: list
                                   else "managed_asset_removal_confirmation_mismatch", category="remediation_required",
                                   detail="待下线清单已重新检查，请逐项重新确认", blockers=blockers,
                                   removals=_project_removals(conn, removals, blockers))
+    # A retained document stays searchable, so its other consumers are unaffected.
+    blockers = [b for b in blockers if not (b["code"] == "managed_asset_in_use_by_unmanaged_consumer"
+                                            and b["asset_key"] in retained_keys)]
     if blockers:
         raise ContentReleaseError("managed_asset_removal_blocked", category="remediation_required", blockers=blockers,
                                   detail="；".join(_removal_reason(b) for b in blockers))
@@ -2751,6 +2754,8 @@ def _removal_blockers(
         if not _retain_removal_by_default(managed) and (refs.get("reused") or refs.get("owned_by_deployment") is False):
             blockers.append({"code": "reused_asset_removal_blocked", "asset_key": managed["asset_key"]})
             continue
+        if managed["asset_type"] == "knowledge" and _retain_removal_by_default(managed):
+            continue  # Detached, never archived: its consumers keep working.
         if managed["asset_type"] == "knowledge":
             inbound = fetch_all(
                 conn,
