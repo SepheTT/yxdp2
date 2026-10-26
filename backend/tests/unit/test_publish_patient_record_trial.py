@@ -217,10 +217,12 @@ class TrialGatePG(unittest.TestCase):
         self.stack.enter_context(patch.object(skills, '_run_external_interface_profile_publish_hook', return_value=None))
         self.stack.enter_context(patch.object(workflow, 'workflow_v2_enabled', return_value=True))
         # The write-side catalog reads settings directly, independently of the
-        # executor's workflow_v2_enabled(). Keep its real acceptance gate intact.
+        # executor's workflow_v2_enabled(). Keep its real acceptance gate, with approvals stale.
         self.stack.enter_context(patch.object(catalog, 'get_settings', return_value=replace(
             get_settings(), feature_general_engine=True, feature_general_workflow_v2=True,
             deep_agent_tool_runtime_enabled=True)))
+        from tests.unit.test_patient_record_templates import before_acceptance
+        self.stack.enter_context(before_acceptance())
         with self.connection() as conn:
             if admin_owner:
                 conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.owner,))
