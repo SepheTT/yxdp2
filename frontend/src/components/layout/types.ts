@@ -4,6 +4,7 @@ type BaseNavItem = {
   icon?: React.ElementType
   collapseSidebarOnClick?: boolean
   activeMatch?:
+    | 'chat_new'
     | 'capability_group'
     | 'capability_root'
     | 'capability_agent'
@@ -18,6 +19,8 @@ type BaseNavItem = {
     | 'management_knowledge'
     | 'management_platform'
     | 'management_operations'
+    // 工作台项：/workbench 与其下的「病例管理」(/patient-records) 都算这一项
+    | 'workbench_group'
 }
 
 type NavLink = BaseNavItem & {

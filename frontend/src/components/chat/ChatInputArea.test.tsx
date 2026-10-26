@@ -143,7 +143,8 @@ async function main() {
   assert.ok(view.getByRole("textbox", { name: "消息" }));
   assert.ok(view.getByRole("button", { name: "添加内容" }));
   assert.ok(view.getByRole("button", { name: "工具" }));
-  assert.ok(view.getByRole("button", { name: "更多输入选项" }));
+  // UI v2：按需求删掉了「更多输入选项 / 清空上下文」入口，这里不再断言它存在
+  assert.equal(view.queryByRole("button", { name: "更多输入选项" }), null);
   assert.ok(view.getByRole("button", { name: "发送消息" }));
   assert.equal(view.queryByText("引用资料库文件"), null);
 

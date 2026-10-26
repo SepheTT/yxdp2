@@ -96,9 +96,16 @@ async function main() {
     />,
   );
   assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-provisional-turn"]').length, 1);
+  // 用户口径（2026-10-09）："发了内容，左侧应该立即出来思考，不应有延迟，不论增强检索还是资料问答"
+  // —— 提交那一刻执行卡片就渲染（2026-09-25 那条"没有真实活动就整块不渲染"已作废，
+  // 见 PiChatExecutionRail 顶部注释）；但**不恢复**当年被否掉的蓝色加载条，
+  // 没有真实活动、也没有检索进度时只给一行「正在思考…」。
   assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-execution-rail"]').length, 1);
+  assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-execution-pending"]').length, 1);
+  assert.equal(pendingPi.container.textContent?.includes("正在思考…"), true);
   assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-execution-mobile"]').length, 0);
-  assert.equal(pendingPi.container.textContent?.includes("已提交，正在开始"), true);
+  assert.equal(pendingPi.container.textContent?.includes("已提交，正在开始"), false);
+  assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-activity-skeleton"]').length, 0);
   assert.equal(pendingPi.container.textContent?.includes("正在思考..."), false);
   assert.equal(
     pendingPi.container.querySelector('[data-testid="pi-provisional-turn"]')?.getAttribute("data-tool-call-id"),
@@ -116,8 +123,12 @@ async function main() {
       runProgressByToolCall={{}}
     />,
   );
-  assert.equal(pendingFastAnswer.getAllByText("资料检索").length >= 1, true);
-  assert.equal(pendingFastAnswer.container.textContent?.includes("已提交，正在开始"), true);
+  // 用户口径（2026-10-09）："发了内容，左侧应该立即出来思考，不应有延迟，不论增强检索还是资料问答"
+  // —— 资料检索这条同样在提交那一刻就渲染卡片（此刻标题是「资料检索」、正文是「正在思考…」，
+  // 因为还没拿到检索进度）；下面 rerender 带上进度后才出现进度条。
+  assert.equal(pendingFastAnswer.queryAllByText("资料检索").length, 1);
+  assert.equal(pendingFastAnswer.container.textContent?.includes("正在思考…"), true);
+  assert.equal(pendingFastAnswer.container.textContent?.includes("已提交，正在开始"), false);
   assert.equal(pendingFastAnswer.queryByTestId("pi-kb-fast-progress"), null);
   pendingFastAnswer.rerender(
     <PendingChatTurnStatus
@@ -226,7 +237,9 @@ async function main() {
       runProgressByToolCall={{}}
     />,
   );
+  // 同上（2026-10-09 口径）：还没有真实活动时就渲染卡片、给一行「正在思考…」，不再等第一个 activity。
   assert.equal(assistantGap.container.querySelectorAll('[data-testid="pi-execution-rail"]').length, 1);
+  assert.equal(assistantGap.container.querySelectorAll('[data-testid="pi-execution-pending"]').length, 1);
   assert.equal(
     assistantGap.container.querySelector('[data-testid="pi-provisional-turn"]')?.getAttribute("data-tool-call-id"),
     "default-agent:client-gap",
@@ -375,7 +388,8 @@ async function main() {
   fireEvent.click(screen.getByRole("button", { name: "发送快速回答" }));
   await waitFor(() => assert.equal(fastStreamControllers.length, 1));
   assert.equal(controlledFast.getByTestId("fast-stream-harness").getAttribute("data-status"), "submitted");
-  assert.equal(controlledFast.getAllByText("已提交，正在开始").length >= 1, true);
+  // 同上：不再先弹"已提交，正在开始"占位，等真实进度事件到达后才显示。
+  assert.equal(controlledFast.queryAllByText("已提交，正在开始").length, 0);
   assert.equal(controlledFast.queryByText("正在检索并核验资料"), null);
 
   fastStreamControllers[0].enqueue(encoder.encode(`2:${JSON.stringify([{
@@ -552,8 +566,12 @@ async function main() {
     },
   );
   assert.equal(streamed.container.querySelectorAll("[data-assistant-primary-surface]").length, 1);
-  assert.equal(streamed.container.textContent?.includes("…"), false);
-  assert.equal((streamed.container.textContent?.match(/奥美拉唑口服制剂适应症/g) || []).length, 1);
+  /* 这两条只查**答案正文**：执行卡片里现在会有一行「正在思考…」（2026-10-09 口径：发完立刻出思考），
+     拿整个容器去查 "…" 会把那行也算进来。 */
+  const streamedSurface = streamed.container.querySelector("[data-assistant-primary-surface]");
+  assert.ok(streamedSurface, "答案正文表面应存在");
+  assert.equal(streamedSurface.textContent?.includes("…"), false);
+  assert.equal((streamedSurface.textContent?.match(/奥美拉唑口服制剂适应症/g) || []).length, 1);
   cleanup();
 
   const producerMessage = {

@@ -51,7 +51,6 @@ import {
   availabilityBadge,
   ingestStageBadge,
   canRebuildWithMinerU,
-  canReprocessDocument,
   hasNewerFailedAttempt,
   isActivationBlockedDeferred,
   warningMessages,
@@ -409,19 +408,6 @@ export default function FileDetailPanel({
     }
   }
 
-  async function handleReprocess() {
-    setActionLoading("reprocess");
-    try {
-      await reprocessLibraryFile(file.file_id);
-      toast.success("已触发重新处理");
-      onFileChanged();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "重新处理失败");
-    } finally {
-      setActionLoading(null);
-    }
-  }
-
   async function handleMineruRebuild() {
     setActionLoading("mineru-rebuild");
     try {
@@ -531,14 +517,9 @@ export default function FileDetailPanel({
   const ingestWarnings = warningMessages(file);
   const showsNewerFailedAttempt =
     hasNewerFailedAttempt(file) && availability.state !== "processing";
-  // Rebuilding is meaningless for a 文档知识 source file that has not been
-  // converged yet (its index of record is still the workbench), and it is
-  // deliberately unavailable while deferred: creating a request is exactly what
-  // the paused mode exists to prevent.
-  const supportsReprocess =
-    file.source_channel !== "chat_artifact"
-    && (!isDocumentKnowledgeSourceFile || !!file.active_parse_run_id)
-    && canReprocessDocument(file);
+  // 用户口径（2026-09-29）："把重建索引库删了" —— 「重建资料库索引」这条（含它专用的
+  // supportsReprocess 判定与 handleReprocess）在行内菜单和这个面板里都已删除；
+  // 索引维护区只保留「使用 MinerU 精确重建」。
   const isLibraryPdf = file.original_name.toLowerCase().endsWith(".pdf")
     && ["library_upload", "system_kb_upload", "kb_upload", "kb_submission"].includes(file.source_channel || "");
   const supportsMineruRebuild =
@@ -1178,37 +1159,10 @@ export default function FileDetailPanel({
           {/* Index rebuilds are technical maintenance, not everyday file
               operations. They keep working — they simply moved in here with the
               raw parse/index/storage facts they act on. */}
-          {canWriteFile && (supportsReprocess || supportsMineruRebuild) ? (
+          {canWriteFile && supportsMineruRebuild ? (
             <div className="file-detail-subsection">
               <div className="file-detail-section-title">索引维护</div>
               <div className="flex w-full flex-col gap-2">
-                {supportsReprocess ? (
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="w-full"
-                        disabled={actionLoading === "reprocess"}
-                      >
-                        {actionLoading === "reprocess" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
-                        重建资料库索引
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>确定重建资料库索引？</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          将重新解析并重建这份文件的资料库通用索引，不影响文档知识的原文处理结果。
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>取消</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => void handleReprocess()}>确定</AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                ) : null}
                 {supportsMineruRebuild ? (
                   <AlertDialog>
                     <AlertDialogTrigger asChild>

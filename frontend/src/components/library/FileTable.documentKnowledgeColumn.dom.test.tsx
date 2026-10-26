@@ -552,14 +552,30 @@ async function run() {
   filesPayload = { ...filesPayload, items: (filesPayload.items as Array<ReturnType<typeof makeFile>>).map((file) => file.file_id === "file-2"
     ? { ...file, parse_progress: { total_pages: 24, processed_pages: 8, recognized_pages: 8, failed_pages: 0 } }
     : file) };
-  fireEvent.click(adminView.getByRole("button", { name: "刷新" }));
+  // 刷新入口已上移到页面顶部（本次 UI 改版取消了表内重复的「刷新」按钮），
+  // 进度刷新改由页面通过 refreshKey 触发——这里用同一路径验证「刷新保留选中与详情页签」。
+  assert.equal(adminView.queryByRole("button", { name: "刷新" }), null, "表内不应再有重复的刷新按钮");
+  adminView.rerender(
+    <FileTable
+      category="my_files"
+      folderId={null}
+      scope="user"
+      selectedFileId="file-2"
+      onSelectFile={() => { selectionCalls += 1; }}
+      onRefreshSelectedFile={(file) => { detailRefreshes.push(file as unknown as Record<string, unknown>); }}
+      refreshKey={1}
+      enableDocumentKnowledgeProjection
+      onDocumentTaskActivity={(activity) => { activities.push(activity as never); }}
+    />,
+  );
   await waitFor(() => assert.equal(within(adminView.getByTestId("library-file-row-file-2"))
     .getByTestId("library-file-status").textContent, "已识别 8/24 页"));
   await waitFor(() => assert.equal((detailRefreshes.at(-1)?.parse_progress as { recognized_pages: number })?.recognized_pages, 8));
   assert.equal(selectionCalls, 1, "progress refresh preserves selection and detail tabs");
 
   // Changing a filter is a new page of documents → exactly one more request.
-  fireEvent.change(adminView.getByPlaceholderText("搜索文件名"), { target: { value: "指南" } });
+  // 用户口径（2026-09-29）：占位文案照参考稿改成「搜索文件名、关键词…」，选择器同步（行为断言没变）。
+  fireEvent.change(adminView.getByPlaceholderText("搜索文件名、关键词…"), { target: { value: "指南" } });
   await waitFor(() => assert.ok(requestedUrls.some((url) => url.includes("q=") )));
   cleanup();
 
@@ -594,6 +610,99 @@ async function run() {
   }
   projectionShouldFail = false;
   cleanup();
+
+  // ── 深链 `?doc_type=…` 必须落到「文件类型」筛选栏上 ────────────────────
+  //
+  // 新建对话页那四张卡（搜指南/搜药品/搜法规/搜专家共识）就是 `?doc_type=…` 深链进来的
+  // （用户口径 2026-10-13："筛选栏文件类型也应同步选中对应类型"）。只认传进来的初值：
+  // 不传时请求里不能凭空多出 doc_type，否则整页的默认列表会被悄悄削成某一类。
+  {
+    filesPayload = { items: [makeFile("file-1", "kb-1", "none")], total: 1, page: 1, page_size: 20 };
+    requestedUrls.length = 0;
+    const linked = render(
+      <FileTable
+        category="my_files"
+        folderId={null}
+        scope="user"
+        selectedFileId={null}
+        onSelectFile={() => {}}
+        refreshKey={0}
+        initialDocType="consensus"
+      />,
+    );
+    await waitFor(() =>
+      assert.ok(
+        /共识/.test(linked.getByTestId("library-doc-type-filter").textContent || ""),
+        "深链进来时「文件类型」筛选栏要显示已选中的类型",
+      ),
+    );
+    await waitFor(() =>
+      assert.ok(
+        requestedUrls.some((url) => new URL(url).searchParams.get("doc_type") === "consensus"),
+        "深链的 doc_type 要进列表请求，不能只在筛选栏上装样子",
+      ),
+    );
+    cleanup();
+
+    // 同路由换 `?doc_type=…`：组件不重挂，筛选栏也必须跟着走（否则从 /chat 之外的入口
+    // 再点一张卡会停在上一类的筛选上）。
+    requestedUrls.length = 0;
+    const first = render(
+      <FileTable
+        category="my_files"
+        folderId={null}
+        scope="user"
+        selectedFileId={null}
+        onSelectFile={() => {}}
+        refreshKey={0}
+        initialDocType="consensus"
+      />,
+    );
+    await waitFor(() => assert.ok(/共识/.test(first.getByTestId("library-doc-type-filter").textContent || "")));
+    first.rerender(
+      <FileTable
+        category="my_files"
+        folderId={null}
+        scope="user"
+        selectedFileId={null}
+        onSelectFile={() => {}}
+        refreshKey={0}
+        initialDocType="policy"
+      />,
+    );
+    await waitFor(() =>
+      assert.ok(
+        /制度/.test(first.getByTestId("library-doc-type-filter").textContent || ""),
+        "URL 里的 doc_type 变了，筛选栏要跟着变",
+      ),
+    );
+    await waitFor(() =>
+      assert.ok(
+        requestedUrls.some((url) => new URL(url).searchParams.get("doc_type") === "policy"),
+        "换类之后要按新的类型重新取列表",
+      ),
+    );
+    cleanup();
+
+    requestedUrls.length = 0;
+    const plain = render(
+      <FileTable
+        category="my_files"
+        folderId={null}
+        scope="user"
+        selectedFileId={null}
+        onSelectFile={() => {}}
+        refreshKey={0}
+      />,
+    );
+    await waitFor(() => assert.ok(plain.getByTestId("library-file-row-file-1")));
+    assert.equal(
+      requestedUrls.some((url) => new URL(url).searchParams.has("doc_type")),
+      false,
+      "没传初值时请求里不该出现 doc_type",
+    );
+    cleanup();
+  }
 
   console.log("FileTable 文档知识 column DOM test: passed");
 }

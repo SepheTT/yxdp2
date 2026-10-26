@@ -5,16 +5,11 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
-  ChevronRight,
   Loader2,
-  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { AnswerSourceWorkspace } from "@/components/knowledge-sources/AnswerSourceWorkspace";
 import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
 import type { PiChatActivity, PiChatActivityStatus } from "@/lib/pi-chat-activity";
-import { completionLabel } from "@/lib/pi-chat-activity";
 import { ExecutionProcessCard, ExecutionTimeline } from "./ExecutionTimeline";
 
 type PendingExecutionProgress = {
@@ -32,25 +27,27 @@ function statusLabel(status: PiChatActivityStatus): string {
 
 function ExecutionContent({
   activity,
-  grounding,
-  selectedRef,
-  onSelectRef,
-  onOpenOriginal,
   pendingKind,
   pendingProgress,
+  verificationSuffix,
   taskRoute = false,
 }: {
   activity?: PiChatActivity;
+  /** 下面四个仍留在接口里（调用方照旧传），但**引用文献块已经不在这里渲染了** ——
+      用户口径："引用不应该是在最下面吗？" 现在它由 ChatView 渲染在答案正文之后，
+      见 ChatView.tsx 里 <AnswerSourceWorkspace/> 的位置。 */
   grounding?: KnowledgeGrounding | null;
   selectedRef?: string | null;
-  onSelectRef: (sourceRef: string) => void;
+  onSelectRef?: (sourceRef: string) => void;
   onOpenOriginal?: (sourceRef: string) => void;
   pendingKind?: "kb_fast_answer" | "task";
   pendingProgress?: PendingExecutionProgress | null;
-  /** The in-flight request carried a capability or files (task handling). */
+  /** 核查说明（"已执行额外模型核查"等）。用户口径（2026-09-26）："增强核验 · 已执行额外模型核查，
+      并没有合并到上面思考最开始的地方" —— 原来它是正文开头单独一行，现在并进这条首行。 */
+  verificationSuffix?: string;
+  /** 上游新增：本次请求带了专用能力或附件（走任务处理），首行标签据此显示"任务处理"。 */
   taskRoute?: boolean;
 }) {
-  const [adminOpen, setAdminOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (activity?.run_status !== "running") return undefined;
@@ -65,6 +62,15 @@ function ExecutionContent({
   }, [activity, now]);
   const isKbFastPending = !activity && pendingKind === "kb_fast_answer";
 
+  // 用户口径（2026-09-25）："我发完问题之后，它会提示已提交，正在开始一个蓝加载特效，太丑了，
+  // 第二个甚至都没什么必要。" —— 当时因此改成"还没有任何真实活动就整块不渲染"。
+  //
+  // 用户口径（2026-10-09）反过来要求："发了内容，左侧应该立即出来思考，不应有延迟，
+  // 不论增强检索还是资料问答" —— 所以卡片从提交那一刻就渲染，不再等第一个 activity。
+  // 两点保留：① 不恢复当年被否掉的蓝色加载条（pending 且没有检索进度时只给一行
+  // 「正在思考…」）；② 资料问答若已经拿到检索进度，仍旧沿用它的文案与进度条。
+  // 想回到"有真实活动才出现"：把下面这段卡片的渲染加上 `if (!activity) return null;`。
+
   return (
     <>
     <ExecutionProcessCard
@@ -72,9 +78,11 @@ function ExecutionContent({
       status={activity?.run_status || "running"}
       durationMs={elapsed}
       count={activity?.actions.length || 0}
-      summary={activity
-        ? `${statusLabel(activity.run_status)}${activity.summary.tool_calls ? ` · ${activity.summary.tool_calls} 个实际动作` : ""}`
-        : isKbFastPending && pendingProgress ? pendingProgress.message : "已提交，正在开始"}
+      statusSuffix={verificationSuffix}
+      // 用户口径（2026-09-26）："已完成 · 7 个实际动作这去掉" —— 有真实动作时不再显示那行汇总；
+      // 但"还没有任何动作、正在等"的那句进度提示保留，它是唯一的在途反馈。
+      // 2026-10-09 补：没有检索进度文案时也要有字（否则卡片刚出现时是空的）。
+      summary={activity ? undefined : (pendingProgress?.message || "正在思考…")}
       testId="pi-execution-rail"
     >
       {activity ? (
@@ -94,15 +102,20 @@ function ExecutionContent({
         <div
           className="h-1.5 overflow-hidden rounded-full bg-surface-subtle"
           data-testid="pi-kb-fast-progress"
-          data-stage={pendingProgress.stage}
+          data-stage={pendingProgress?.stage || "pending"}
           aria-hidden="true"
         >
           <div className="h-full w-full animate-pulse rounded-full bg-primary/30 motion-reduce:animate-none" />
         </div>
       ) : (
-        <div className="space-y-2" data-testid="pi-activity-skeleton" aria-label="执行正在开始">
-          <div className="h-2.5 w-3/4 animate-pulse rounded bg-surface-subtle motion-reduce:animate-none" />
-          <div className="h-2.5 w-1/2 animate-pulse rounded bg-surface-subtle motion-reduce:animate-none" />
+        /* 已提交、还没收到任何真实动作：立刻给一行在途反馈（用户口径 2026-10-09：
+           "左侧应该立即出来思考，不应有延迟"）。刻意不再用当年被否掉的蓝色加载条。 */
+        <div
+          className="flex items-center gap-2 rounded-xl bg-surface-subtle/65 px-3 py-2.5 text-xs text-muted-foreground"
+          data-testid="pi-execution-pending"
+        >
+          <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
+          正在思考…
         </div>
       )}
 
@@ -113,33 +126,11 @@ function ExecutionContent({
         </div>
       ) : null}
 
-      {activity?.admin ? (
-        <Collapsible open={adminOpen} onOpenChange={setAdminOpen}>
-          <CollapsibleTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-7 w-full justify-between px-2 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5"><ShieldCheck className="size-3.5" />技术详情</span>
-              {adminOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-            </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <dl className="mt-1 space-y-1 rounded-xl bg-surface-subtle/65 px-3 py-2 font-mono text-[10px] leading-4 text-muted-foreground">
-              <div><dt className="inline text-foreground">Run </dt><dd className="inline break-all">{activity.admin.run_id}</dd></div>
-              <div><dt className="inline text-foreground">Completion </dt><dd className="inline">{completionLabel(activity.admin.verification)}</dd></div>
-              <div><dt className="inline text-foreground">Model calls </dt><dd className="inline">{activity.admin.model_calls}</dd></div>
-              {activity.admin.finalization_receipt_id ? <div><dt className="inline text-foreground">Finalization </dt><dd className="inline break-all">{activity.admin.finalization_receipt_id}</dd></div> : null}
-              {activity.admin.completion_receipt_id ? <div><dt className="inline text-foreground">Receipt </dt><dd className="inline break-all">{activity.admin.completion_receipt_id}</dd></div> : null}
-            </dl>
-          </CollapsibleContent>
-        </Collapsible>
-      ) : null}
-    </ExecutionProcessCard>
-      <AnswerSourceWorkspace
-        grounding={grounding}
-        selectedRef={selectedRef}
-        onSelectRef={onSelectRef}
-        onOpenOriginal={onOpenOriginal}
-      />
+      {/* UI v2：删掉「技术详情」折叠块（用户口径："在思考过程里面的技术详情去掉吧，没啥用"）。
+          run_id / completion / model_calls / receipt 这几个字段是给排障看的，界面上没人用；
+          后端仍然照常记录（去掉的只是这块 UI）。 */}
 
+    </ExecutionProcessCard>
     </>
   );
 }
@@ -152,7 +143,10 @@ export function PiChatExecutionRail(props: {
   onOpenOriginal?: (sourceRef: string) => void;
   pendingKind?: "kb_fast_answer" | "task";
   pendingProgress?: PendingExecutionProgress | null;
-  /** The in-flight request carried a capability or files (task handling). */
+  /** 核查说明（"已执行额外模型核查"等）。ChatView 传进来、由 ExecutionContent 并进首行；
+      出口类型漏了这个字段会让 `next build` 的类型检查报 TS2322（2026-09-28 修）。 */
+  verificationSuffix?: string;
+  /** 上游新增：本次请求带了专用能力或附件（走任务处理）。 */
   taskRoute?: boolean;
 }) {
   return <ExecutionContent {...props} />;

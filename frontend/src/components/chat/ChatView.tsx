@@ -9,23 +9,21 @@ import { useRouter } from "next/navigation";
 import { saveEvidenceSearchDraft } from "@/lib/evidence-search-draft";
 import { useChat, type Message } from "@ai-sdk/react";
 import {
-  Bot,
   Brain,
   Check,
   Copy,
   FileText,
   FileSearch,
-  FolderOpen,
   FolderPlus,
   Loader2,
   MessageSquare,
-  MoreHorizontal,
   PanelRightOpen,
+  Pencil,
   RotateCcw,
   SlidersHorizontal,
-  UserRound,
 } from "lucide-react";
 import { SourceQaModeControl } from "@/components/chat/SourceQaModeControl";
+import { ControlledOutputModeControl } from "@/components/chat/ControlledOutputModeControl";
 import { SourceQaSources, isSourceQaInvocation } from "@/components/chat/SourceQaSources";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
@@ -51,6 +49,13 @@ import {
 import { streamErrorBanner } from "@/components/chat/streamFinish";
 import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
 import { GroundedCitationMarkdown } from "@/components/chat/GroundedCitationMarkdown";
+import { KnowledgeSourceDrawer } from "@/components/chat/KnowledgeSourceDrawer";
+import {
+  ANSWER_REVEAL_HOLD_MS,
+  REVEAL_DURATION_MS,
+  revealDurationMsFor,
+  splitRevealSegments,
+} from "@/components/chat/reveal-text";
 import { PiChatExecutionRail } from "@/components/chat/PiChatExecutionRail";
 import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
@@ -100,13 +105,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Collapsible,
   CollapsibleContent,
@@ -178,7 +176,7 @@ import {
   type PendingFirstTurn,
   type SubmissionLock,
 } from "@/components/chat/first-turn";
-import { dispatchChatSessionListInvalidated } from "@/components/chat/chat-session-events";
+import { dispatchChatSessionListInvalidated, dispatchChatSessionUpdated } from "@/components/chat/chat-session-events";
 import { ComposableEvidenceActions, DocumentGroundedAnswerCard, reviewedComposableAnswerBody } from "@/components/chat/DocumentGroundedAnswer";
 import {
   composableEvidenceActionsEnvelopeFromMessage,
@@ -188,6 +186,7 @@ import {
   type DocumentInteractionMode,
 } from "@/lib/document-grounded-chat";
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
+import { AnswerSourceWorkspace } from "@/components/knowledge-sources/AnswerSourceWorkspace";
 import { KnowledgeSourcePreviewDialog } from "@/components/knowledge-sources/KnowledgeSourcePreviewDialog";
 import { chatKnowledgeSourceOwner, runSkillResultKnowledgeSourceOwner, type KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import {
@@ -389,6 +388,19 @@ const CHAT_AUTO_SCROLL_BOTTOM_THRESHOLD_PX = 96;
 
 function isNearScrollBottom(el: HTMLDivElement, slack = CHAT_AUTO_SCROLL_BOTTOM_THRESHOLD_PX): boolean {
   return el.scrollTop + el.clientHeight + slack >= el.scrollHeight;
+}
+
+/** 「最后一轮的开头」= 最后一条**用户消息**所在的那一行（没有用户消息时退回助手行）。
+    用户口径（2026-09-26）：
+      ① 打开历史会话时"它会自动往上滚到答案开始的地方，我希望他再往上滚一下，就是把用户发的消息也展示出来"；
+      ② 发消息时"这一轮的跟随目标从底部改成这一轮的开头"（好让收起的思考标题留在视口里）。
+    两件事是同一个锚点，所以共用这一处。 */
+function lastTurnStartAnchor(el: HTMLElement): HTMLElement | null {
+  const userRows = el.querySelectorAll<HTMLElement>('[data-user-turn-root="true"]');
+  const lastUser = userRows[userRows.length - 1];
+  if (lastUser) return lastUser;
+  const turnRoots = el.querySelectorAll<HTMLElement>('[data-assistant-turn-root="true"]');
+  return turnRoots[turnRoots.length - 1] || null;
 }
 
 // ─── ChatView ───────────────────────────────────────────────────────
@@ -671,6 +683,24 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const kbFastAnswerEnabled = isKbFastAnswerEnabled();
   const scrollRef = useRef<HTMLDivElement>(null);
   const shouldFollowScrollRef = useRef(true);
+  // 标记"这次滚动是我们自己钉底造成的"，用来把它和用户滚动区分开：
+  // 否则内容一变大、我们钉底前一瞬间的间距超过阈值，scroll 处理函数就会误判成"用户离开了底部"，
+  // 跟随随即永久失效（实测表现为页面停在离底部 171px 处不动）。
+  const programmaticScrollRef = useRef(false);
+  // UI 优化：进入已有会话时先落一次"最后一轮的开头"（见下面的自动滚动 effect），只做一次。
+  const initialLandingDoneRef = useRef(false);
+  // 历史落位的"跟住"开关：懒加载的「引用文献」摘要块会在落位之后继续长高，把落位点推下去。
+  // 开着的时候，内容一变高就重新落一次；用户自己滚过、或这一轮开始实时生成，就关掉。
+  const historyLandingArmedRef = useRef(false);
+  // 用户"自己滚过"的标记（区别于我们程序化滚动）：落位跟随时看到它就停手，绝不跟用户抢。
+  const userScrolledRef = useRef(false);
+  // "最后一条消息的身份"（id:role）。用户口径（2026-09-26）：生成期间不要自动往下滚 ——
+  // 用它把"新消息出现（要落底）"和"同一条消息在流式增长（不要动屏幕）"分开。
+  const lastScrollStampRef = useRef("");
+  // 「回复跟随」的窗口截止时间（毫秒时间戳）。用户口径（2026-09-29）："模型发消息回复屏幕追随，
+  // 屏幕跟随回复往下滚动"。生成中窗口=无限；跑完之后正文是假流式显现，窗口延长到显现真正结束。
+  // 窗口之外的"长高"（用户自己展开思考卡、历史懒加载的引用文献）一律不动滚动条。
+  const followUntilRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [kbAnswerMode, setKbAnswerMode] = useState<KbAnswerMode>(
@@ -745,6 +775,17 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const [liveKnowledgeGrounding, setLiveKnowledgeGrounding] = useState<Record<string, BoundKnowledgeGrounding>>({});
   const liveKnowledgeGroundingRef = useRef<Record<string, BoundKnowledgeGrounding>>({});
   const boundKnowledgeGroundingIdsRef = useRef<Set<string>>(new Set());
+  // UI 优化（本地·假流式）：Python 侧过闸后正文是整段到达的，这里只记录"这一轮什么时候
+  // 结束"，由展示层按时间把已到手的完整正文分块显示。放在 ChatView 而不是每条消息内部，
+  // 是因为流式消息随后会被落库消息替换（id 变化、组件重挂载），起点必须跨这次替换保持一致，
+  // 否则动画会从头重播。刷新、历史加载、失败一律保持 null（整段直接显示）。
+  // 实现说明（2026-09-29）：起点本身用 ref 在**渲染期**算（见下面 deriveAnswerRevealStartedAt 处），
+  // 不用 state —— 起点必须在"正文到位的那一帧"就定下来，走 state + effect 会先按全文画一帧
+  // 再被空档盖掉，肉眼就是"闪一下全文"。 `messageId` 用来保证一条消息只定一次起点。
+  const answerRevealAnchorRef = useRef<{ messageId: string; startedAt: number } | null>(null);
+  // 本次挂载里是否真的跑过一轮：只有跑过的会话才播"假流式"，历史加载/刷新一律不播
+  // （原来这个判断是 `answerRevealStartedAt === null`，状态改 ref 后由它兜底）。
+  const sawLiveTurnRef = useRef(false);
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   const submittedFileIdsRef = useRef<Set<string>>(new Set());
   const [activeKbScope, setActiveKbScope] = useState<KbRequestScope>(() => {
@@ -1189,6 +1230,10 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     setInput(initialDraft);
   }, [initialDraft, setInput]);
 
+  // 「不满意？换增强模式重试」（原「用增强核验重新回答」）：用户口径（2026-09-26）"不手动发送啊，自动给他发送呗，那正好，
+  // 这句提示也不需要了"。事件只带原问题 + 原资料范围；这里先切到增强核验并写入范围，
+  // 等这次 state 落地后由下面的 effect 直接发起请求（不再预填输入框、不再需要用户确认）。
+  const [pendingEnhance, setPendingEnhance] = useState<{id: string; question: string} | null>(null);
   useEffect(() => {
     const enhance = (event: Event) => {
       const detail = (event as CustomEvent).detail;
@@ -1196,12 +1241,25 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       if (typeof detail.question !== "string" || !detail.scope) return;
       setSourceQaMode("enhanced");
       setActiveKbScope({selectedDocumentIds: stableUniqueScopeIds(detail.scope.doc_ids || []), selectedCollectionIds: stableUniqueScopeIds(detail.scope.collection_ids || [])});
-      setInput(detail.question);
-      requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea")?.focus());
+      setPendingEnhance({id: `enhance-${Date.now()}-${Math.random().toString(16).slice(2)}`, question: detail.question});
     };
     window.addEventListener("source-qa-enhance", enhance);
     return () => window.removeEventListener("source-qa-enhance", enhance);
   }, [sessionId, status, readOnly, setInput]);
+
+  useEffect(() => {
+    if (!pendingEnhance) return;
+    if (status === "submitted" || status === "streaming" || readOnly) return;
+    setPendingEnhance(null);
+    setStreamError(null);
+    shouldFollowScrollRef.current = true;
+    // 第二个参数是 KbAnswerMode（"fast_answer" | "deep_agent" | "evidence_first"）；
+    // 原来写的是 "enhanced" —— 那是**另一套枚举** sourceQaMode（"source_qa" | "enhanced"）的值，
+    // 从上一行 setSourceQaMode("enhanced") 抄错了，next build 的类型检查会直接失败
+    // （2026-09-27 重建 3000 镜像时暴露）。这里按"增强核验 = 证据优先"取 evidence_first。
+    beginActiveRequest(configuredRequestTransport, "evidence_first");
+    void append({id: pendingEnhance.id, role: "user", content: pendingEnhance.question});
+  }, [pendingEnhance, status, readOnly, append, beginActiveRequest, configuredRequestTransport]);
 
 
   // Track chat status via ref to avoid stale closure in polling
@@ -1453,23 +1511,193 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
+    // 标明"这次是我们钉的"，免得被 handleMessageScroll 误判成用户意图（见上面 ref 的说明）。
+    programmaticScrollRef.current = true;
     el.scrollTop = el.scrollHeight;
     shouldFollowScrollRef.current = true;
   }, []);
 
+  /** 把「最后一轮的开头」（最后一条用户消息那行）落到线程顶部、留 8px。
+      用户口径（2026-09-26）："把这一轮的跟随目标从底部改成这一轮的开头" ——
+      原来新消息一律钉底，思考卡一收起（753px → 28px）就被顶出视口，看不到标题了；
+      落到这一轮开头后，用户自己发的那条 + 下面的思考卡都留在视口里。
+      拿不到锚点（空会话）时才退回钉底。 */
+  const scrollToTurnStart = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    programmaticScrollRef.current = true;
+    const anchor = lastTurnStartAnchor(el);
+    if (!anchor) {
+      scrollToBottom();
+      return;
+    }
+    el.scrollTop = el.scrollTop + (anchor.getBoundingClientRect().top - el.getBoundingClientRect().top) - 8;
+    shouldFollowScrollRef.current = true;
+  }, [scrollToBottom]);
+
   const handleMessageScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    shouldFollowScrollRef.current = isNearScrollBottom(el);
+    if (programmaticScrollRef.current) {
+      // 我们刚把视图钉到底部造成的滚动，不代表用户意图，不能拿它覆盖跟随状态。
+      programmaticScrollRef.current = false;
+      return;
+    }
+    // 用户自己滚了：历史落位的"跟住"立刻停手（不跟用户抢滚动条）。
+    userScrolledRef.current = true;
+    // 用户滚到底部（8px 内）就恢复"新消息落位"，离开就不再跟随。生成期间没有任何自动跟随，
+    // 所以这里只需要管"新消息要不要落位"这一件事。
+    shouldFollowScrollRef.current = isNearScrollBottom(el, 8);
   }, []);
 
   // Auto-scroll only while the user is following the latest message. Polling a
   // running run_skill message refreshes `messages`; do not steal scroll when the
   // user has intentionally moved upward.
+  //
+  // UI 优化：进入一个已有会话时，原来会一路滚到最底部 —— 长答案进来先看到结尾，
+  // 得自己往上翻。现在首次渲染改为落到**最后一条答案的开头**，并把"跟随"关掉：
+  // 用户不动，视图就不动；一旦自己滚到底部（handleMessageScroll）或发了新消息，
+  // 跟随照旧生效。正在流式生成的会话不走这条路，仍然是跟随最新输出。
+  // 用户口径（2026-09-26）："大模型生成消息的时候，它不是屏幕会一直更到最新吗？你不要让它动了，
+  // 就是他在发消息的时候，你屏幕就不要自动地往下滚动了" —— 所以：
+  //   · **生成期间不跟随**：原来这里有个 ResizeObserver，内容一变高就把线程钉到底
+  //     （"执行过程"卡片长高、正文分块长出来都会触发）→ 已删除；
+  //   · 上面那个 effect 也只在**出现新消息**时落底一次（用"消息身份"挡掉流式内容更新），
+  //     于是"发消息 / 新一轮开始"仍然会把视图带到新内容，之后的增长屏幕不动，用户自己滚。
   useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (!initialLandingDoneRef.current) {
+      const isLive = status === "submitted" || status === "streaming";
+      // 落位锚点 = 「最后一轮的开头」（最后一条用户消息那行）——
+      // 用户口径（2026-09-26）："我重新点开一个历史会话，它会自动往上滚到答案开始的地方，
+      // 我希望他再往上滚一下，就是把用户发的消息也展示出来"。
+      const anchor = lastTurnStartAnchor(el);
+      if (!isLive && anchor) {
+        initialLandingDoneRef.current = true;
+        programmaticScrollRef.current = true;
+        el.scrollTop = el.scrollTop + (anchor.getBoundingClientRect().top - el.getBoundingClientRect().top) - 8;
+        shouldFollowScrollRef.current = false;
+        // 落位之后页面还会长高（上面的「引用文献」摘要是懒加载的，实测同一会话里把落位点
+        // 又推下去 292 / 396 / 1135px，最坏那个会话用户消息被推到视口外），
+        // 所以打开"跟住"开关，由下面的 ResizeObserver 在内容变高时重新落一次。
+        userScrolledRef.current = false;
+        historyLandingArmedRef.current = true;
+        return;
+      }
+      // 消息还没到（首帧空列表）：不消费这个标志，等历史加载完再落位
+      if (messages.length === 0) return;
+      initialLandingDoneRef.current = true;
+    }
+    // 只有"最后一条消息换了"（新消息/新回合）才落位；同一条消息的内容在流式增长时不动屏幕。
+    const last = messages[messages.length - 1];
+    const stamp = last ? `${last.id}:${last.role}` : "";
+    if (stamp === lastScrollStampRef.current) return;
+    lastScrollStampRef.current = stamp;
     if (!shouldFollowScrollRef.current) return;
-    scrollToBottom();
-  }, [messages, scrollToBottom]);
+    // 用户口径（2026-09-26）：落到「这一轮的开头」（用户消息那行），不再一律钉底 ——
+    // 否则思考卡一收起就被顶出视口，标题看不见。
+    scrollToTurnStart();
+  }, [messages, scrollToTurnStart, status]);
+
+  // 假流式的起播时刻（用户口径 2026-09-29："思考过程收起后，回复延时出现"）。
+  // 锚点是"正文到位的那一帧"：实测正文到位与思考卡收起是同一瞬间（差 ~80ms），而 onFinish
+  // 在这之前，所以起点只能在这里算 —— 按 onFinish 起算的空档会被这段延迟吃掉。
+  // 渲染期算（不用 state）是为了同一帧就进入空档：走 state+effect 会先按全文画一帧再被盖掉，
+  // 肉眼就是"闪一下全文"。历史加载 / 刷新：本次挂载没跑过一轮 → 恒为 null → 整段直接显示。
+  const revealLive = status === "submitted" || status === "streaming";
+  const revealLatest = messages[messages.length - 1];
+  if (revealLive) sawLiveTurnRef.current = true;
+  if (
+    sawLiveTurnRef.current
+    && revealLatest
+    && revealLatest.role === "assistant"
+    && String(revealLatest.content ?? "").trim()
+    && answerRevealAnchorRef.current?.messageId !== revealLatest.id
+  ) {
+    answerRevealAnchorRef.current = {
+      messageId: revealLatest.id,
+      startedAt: Date.now() + ANSWER_REVEAL_HOLD_MS,
+    };
+  }
+  const answerRevealStartedAt = sawLiveTurnRef.current
+    ? answerRevealAnchorRef.current?.startedAt ?? null
+    : null;
+
+  // 假流式显现的真实时长：段数与正文长度有关，可能超过 REVEAL_DURATION_MS 这个"声明上限"
+  // （长答案按 40ms/段走，100 段 ≈ 3.9s）。跟随窗口按真实时长给，否则长回复会跟到一半就停。
+  const revealDurationMs = useMemo(() => {
+    if (answerRevealStartedAt === null) return REVEAL_DURATION_MS;
+    const last = messages[messages.length - 1];
+    const text = last && last.role === "assistant" ? String(last.content ?? "") : "";
+    return Math.max(REVEAL_DURATION_MS, revealDurationMsFor(splitRevealSegments(text).length));
+  }, [answerRevealStartedAt, messages]);
+
+  useEffect(() => {
+    if (status === "submitted" || status === "streaming") {
+      followUntilRef.current = Number.POSITIVE_INFINITY;
+      return;
+    }
+    followUntilRef.current = answerRevealStartedAt === null
+      ? 0
+      : answerRevealStartedAt + revealDurationMs + 250;
+  }, [status, answerRevealStartedAt, revealDurationMs]);
+
+  // 回复跟随（用户口径 2026-09-29）："模型发消息回复，屏幕追随，跟随回复往下滚动"。
+  // 与 09-26 那次相反（那次是"生成期间不要自动往下滚"，于是把 ResizeObserver 删了），
+  // 这里按新口径恢复，但加两道闸，免得重新变成跟用户抢滚动条：
+  //   ① shouldFollowScrollRef：用户自己往上滚就停手，滚回底部自动恢复（handleMessageScroll 维护）；
+  //   ② followUntilRef：只在"生成中／正文显现中"这个窗口里跟随；窗口外的长高
+  //      （用户自己展开思考卡、历史懒加载的引用文献块）一律不碰滚动条。
+  // ②必须覆盖显现阶段：正文是整轮跑完之后才整段到达的（那时 status 已经是 ready），
+  // 用户看到的"回复往下滚"其实发生在假流式阶段 —— 只按 status 判断会正好在思考过程结束后停住。
+  useEffect(() => {
+    const el = scrollRef.current;
+    const content = el?.firstElementChild;
+    if (!el || !content || typeof ResizeObserver === "undefined") return undefined;
+    const follow = () => {
+      if (Date.now() > followUntilRef.current) return;
+      if (!shouldFollowScrollRef.current) return;
+      const next = el.scrollHeight - el.clientHeight;
+      // 已经贴底就不动：少一次写入，也避免 programmaticScrollRef 一直挂着，
+      // 反过来把用户"我要停止跟随"的那次滚动误当成程序化滚动吃掉。
+      if (next - el.scrollTop < 1) return;
+      programmaticScrollRef.current = true;
+      el.scrollTop = next;
+    };
+    const observer = new ResizeObserver(follow);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [sessionId]);
+
+  // 历史落位的"跟住"：打开已有会话落位之后，上方懒加载的内容（引用文献摘要块、表格、图片）
+  // 还会继续长高，把落位点一路推下去。这里只在"已经落位且用户还没自己滚过"时，跟着重新落一次；
+  // 一旦开始实时生成（提交/流式）就脱离，绝不跟生成抢滚动条。
+  // 注：这不是上面那个"生成/显现期间跟随最新输出"的 ResizeObserver —— 它只在打开历史会话的这几秒里、
+  // 且只把"最后一轮的开头"对准线程顶部，不做任何"跟随最新输出"。
+  useEffect(() => {
+    const el = scrollRef.current;
+    const content = el?.firstElementChild;
+    if (!el || !content || typeof ResizeObserver === "undefined") return undefined;
+    if (status === "submitted" || status === "streaming") {
+      historyLandingArmedRef.current = false;
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+      if (!historyLandingArmedRef.current || userScrolledRef.current) return;
+      const anchor = lastTurnStartAnchor(el);
+      if (!anchor) return;
+      programmaticScrollRef.current = true;
+      el.scrollTop = el.scrollTop + (anchor.getBoundingClientRect().top - el.getBoundingClientRect().top) - 8;
+    });
+    observer.observe(content);
+    // 兜底：最多跟 8 秒，之后不管有没有长高都停手（避免一直跟用户抢滚动条）。
+    const stop = window.setTimeout(() => { historyLandingArmedRef.current = false; }, 8000);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(stop);
+    };
+  }, [status]);
 
   const stopFollowingSearch = useCallback(() => { shouldFollowScrollRef.current = false; }, []);
   useChatSearchLocator(scrollRef, messages, stopFollowingSearch);
@@ -1866,8 +2094,31 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     ]
   );
 
+  // 键盘规则与 /portal 参考页一致（原来这里是反的：Shift+Enter 发送、Ctrl+Enter 被浏览器吞掉）：
+  //   带修饰键的 Enter ＝ 手动插入换行；只按 Enter ＝ 发送（沿用原来的几道守卫）。
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (e.key !== "Enter") return;
+
+      // 带修饰键的 Enter（Shift / Ctrl / Cmd / Alt）＝ 手动插入换行
+      // —— 用户口径："Ctrl+回车换不了行"（部分浏览器/输入法下不插换行，所以自己插并把光标移到换行后）。
+      if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) {
+        e.preventDefault();
+        if (status === "submitted" || status === "streaming" || readOnly) return;
+        const el = e.currentTarget;
+        const start = el.selectionStart ?? input.length;
+        const end = el.selectionEnd ?? start;
+        const atEnd = end >= input.length;
+        setInput(`${input.slice(0, start)}\n${input.slice(end)}`);
+        requestAnimationFrame(() => {
+          el.selectionStart = start + 1;
+          el.selectionEnd = start + 1;
+          if (atEnd) el.scrollTop = el.scrollHeight;
+        });
+        return;
+      }
+
+      // 只按 Enter ＝ 发送；判据用上游的 `isChatSubmitKey`（输入法组合中的 Enter 不算）
       if (isChatSubmitKey(e)) {
         e.preventDefault();
         if (submitBlockedReason) {
@@ -1883,7 +2134,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         }
       }
     },
-    [wrappedHandleSubmit, input, attachedFiles, referencedFiles, hasParsingFiles, hasUploadingFiles, submitBlockedReason]
+    [wrappedHandleSubmit, input, attachedFiles, referencedFiles, hasParsingFiles, hasUploadingFiles, submitBlockedReason, readOnly, setInput, status]
   );
 
   const handleFileSelect = useCallback(
@@ -2091,6 +2342,31 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     },
     [sessionId, currentModel, modelLocked, onSessionUpdate]
   );
+
+  // 头部标题就地编辑（用户口径："加个编辑图标，可以编辑头部导航的标题"）。
+  // 与侧栏重命名走同一个接口 updateChatSession(sessionId, { title })，成功后用
+  // onSessionUpdate 把新会话对象交回上层（侧栏/头部一起刷新）。
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const [savingTitle, setSavingTitle] = useState(false);
+  const saveSessionTitle = useCallback(async () => {
+    if (titleDraft === null) return;
+    const next = titleDraft.trim();
+    setTitleDraft(null);
+    if (!next || next === (session.title || "")) return;
+    setSavingTitle(true);
+    try {
+      const updated = await updateChatSession(sessionId, { title: next });
+      onSessionUpdate(updated);
+      // 用户口径（2026-09-26）："保存之后左侧菜单栏的历史会话那里不跟着刷新" ——
+      // 广播一条会话更新事件，左侧栏按这一条**局部**更新（不全量重拉，避免把翻页位置收回去）。
+      dispatchChatSessionUpdated(updated);
+      // 用户口径（2026-09-26）："会话标题已更新的弹窗就不要出了" —— 成功不再弹 toast（标题本身即时可见）。
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "会话标题更新失败");
+    } finally {
+      setSavingTitle(false);
+    }
+  }, [titleDraft, session.title, sessionId, onSessionUpdate]);
 
   const handleClearContext = useCallback(async () => {
     try {
@@ -2374,69 +2650,95 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 
   return (
     <TooltipProvider delayDuration={300}>
+      {/* ch-session-page = 会话页 v2 作用域（正文节奏/气泡/输入框见 chat-hero.css） */}
       {patientPicker ? <PatientRecordPicker open onClose={() => setPatientPicker(false)}
         sessionId={messages.length === 0 ? sessionId : undefined} onBound={() => onSessionUpdate({ ...session, session_type: "patient_record" })} /> : null}
-      <div className="flex h-full bg-background">
+      <div className="ch-session-page flex h-full bg-background">
         <div
           className={`flex h-full min-w-0 flex-col transition-all duration-200 ${
             artifactOpen && isLargeScreen ? "w-[46%]" : "w-full"
           }`}
         >
-          <div className="border-b border-faint bg-surface px-4 py-2.5 md:px-6">
-            <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
-              <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground md:text-base">
-                {session.title || "新对话"}
-              </h1>
+          {/* UI 优化：标题栏按氢离子（参考页）的排法重做 ——
+              标题贴**主区左上**（不是内容列左侧），会话级动作放右上；无分隔线，
+              所以它读起来是"页面标题"而不是一条"栏"。（用户给的问答页稿里这条栏也带
+              一条极浅的底线 #f0f3f7，这里按稿补上，读起来更像一条顶栏。） */}
+          {/* 用户口径（2026-09-26）："头部导航栏这个东西不垂直居中啊" ——
+              原来是外层 pt-3(10.5px) + 内层又 pt-3(10.5px)，上下不对称（上 21px / 下 8.75px），
+              内容被压到底线上。现在：外层 py-4（上下各 14px），内层去掉多余的 pt-3，靠 items-center 居中。 */}
+          <div className="ch-session-header border-b border-[#f0f3f7] px-4 py-4 md:px-6">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-0.5 pl-[44px] md:pl-0">
+                {/* 用户口径（2026-09-26）：手机端"那个标题被开关按钮压住了" ——
+                    实测（430×768，verify-trigger-pos.js）：按钮占 x 12→52 / y 10→50，
+                    而标题盒子从 x 14 开始（header 的 px-4 = 14px），前 38px 被带白底的按钮盖住
+                    （"与标题重叠: true"）。所以手机端只给**标题这一块**加 44px 左内边距
+                    （14 + 44 = 58，按钮右缘 52 之后留 6px），右侧那组会话级动作不动；
+                    md 起按钮本来就不显示（md:hidden），改回 0。桌面端布局完全不变。 */}
+                {/* 用户口径（2026-09-26）："头顶部的导航栏儿，那个标题呀，别加粗了，
+                    然后字号再小一些" —— 原 text-[15px] font-semibold leading-7
+                    → text-[14px] font-normal leading-6（去粗、缩一号、行高同步收）。 */}
+                {titleDraft === null ? (
+                  <h1 className="min-w-0 truncate text-[14px] font-normal leading-6 text-foreground">
+                    {session.title || "新对话"}
+                  </h1>
+                ) : (
+                  /* 编辑形态照抄左侧会话历史的编辑框（.ps-history-input：蓝边 45%、圆角 10px、
+                     白底、13px/450、内边距 0 13px）——用户口径："怎么是个圆的边儿，参考左侧
+                     历史绘画编辑形态的编辑框"。 */
+                  <input
+                    autoFocus
+                    value={titleDraft}
+                    aria-label="编辑会话标题"
+                    placeholder="会话标题"
+                    className="h-8 min-w-0 max-w-[420px] flex-1 rounded-[10px] border border-[rgba(25,120,243,0.45)] bg-white px-[13px] text-[13px] font-[450] text-[#13244a] outline-none"
+                    onChange={(event) => setTitleDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") { event.preventDefault(); void saveSessionTitle(); }
+                      if (event.key === "Escape") { event.preventDefault(); setTitleDraft(null); }
+                    }}
+                    onBlur={() => void saveSessionTitle()}
+                  />
+                )}
+                {/* 用户口径（2026-09-25）："加个编辑图标，可以编辑头部导航的标题"。
+                    2026-09-26：再加点左间距（ml-1.5）。 */}
+                {readOnly || titleDraft !== null ? null : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="ml-1.5 size-6 shrink-0 rounded-full text-muted-foreground opacity-70 hover:opacity-100"
+                    aria-label="编辑会话标题"
+                    title="编辑会话标题"
+                    disabled={savingTitle}
+                    onClick={() => setTitleDraft(session.title || "")}
+                  >
+                    <Pencil className="size-3.5" aria-hidden="true" />
+                  </Button>
+                )}
+                {/* 用户口径（2026-09-26）："编辑按钮右边的那个图标……说了八百遍，让你删了他" ——
+                    就是原来那个「⌄」（会话操作 → 执行记录）下拉触发器。整块删掉。
+                    影响：会话页不再有"执行记录"入口（RunHistoryDrawer 组件仍在，随时可加回来）。 */}
+              </div>
 
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 {canManageDefaultSkill && !documentMode ? (
                   <SkillContextBadge
                     sessionId={sessionId}
                     session={session}
                     skills={skills}
                     onSessionUpdate={onSessionUpdate}
+                    className="h-8 border-transparent bg-transparent px-2 text-[13px] font-normal text-muted-foreground shadow-none hover:bg-transparent hover:text-foreground"
                   />
-                ) : null}
-                {!documentMode && !isKnowledgeQuery && chatArtifactsEnabled ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 rounded-full px-2.5 text-xs text-muted-foreground"
-                    onClick={openFiles}
-                  >
-                    <FolderOpen className="mr-1.5 size-4" aria-hidden="true" />
-                    会话文件
-                  </Button>
-                ) : null}
-                {!documentMode && !isKnowledgeQuery && onRunHistoryOpen ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 rounded-full text-muted-foreground"
-                        aria-label="更多会话选项"
-                      >
-                        <MoreHorizontal className="size-4" aria-hidden="true" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {onRunHistoryOpen ? (
-                        <DropdownMenuItem onSelect={onRunHistoryOpen}>
-                          <FileText className="mr-2 size-4" aria-hidden="true" />
-                          执行记录
-                        </DropdownMenuItem>
-                      ) : null}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
                 ) : null}
               </div>
             </div>
             {!documentMode && isKnowledgeQuery ? (
               <div
-                className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-1.5"
+                /* 与消息列/输入框同宽：`max-w-3xl` 编译出来是 `max-width:48rem`，
+                   本项目根字号 14px → 672px，比正文列（768）窄 96px。
+                   这里写成显式 px，别再用 rem 版的 3xl。 */
+                className="mx-auto mt-2 flex max-w-[768px] flex-wrap items-center gap-1.5"
                 data-testid="kb-answer-mode-selector"
                 data-fast-answer-enabled="true"
                 data-primary-entry-count="1"
@@ -2494,10 +2796,15 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               </div>
             ) : null}
           </div>
-          <div ref={scrollRef} onScroll={handleMessageScroll} className="flex-1 overflow-auto px-4 py-6 md:px-6">
+          {/* [overflow-anchor:none]：本地·假流式需要。正文分块长出来时，Chrome 的滚动锚定
+              会为了"保持你看的那一行不动"而反向调整 scrollTop，跟下面的跟随循环互相打架，
+              表现为"页面一会儿贴底、一会儿被顶上去"。关掉锚定后跟随才是稳定的。 */}
+          <div ref={scrollRef} onScroll={handleMessageScroll} className="ch-session-thread flex-1 overflow-auto px-4 py-6 [overflow-anchor:none] md:px-6">
             <div className={cn(
               "mx-auto",
-              session.runtime_kind === "pi_v1" ? "max-w-[80rem]" : "max-w-3xl",
+              // UI v2（国际通用标准，用户口径）：消息列宽 768px = ChatGPT 的默认
+              // （社区 CSS 第一条就是"把 768px 改宽"）；输入框同宽。
+              "max-w-[768px]",
             )}>
               {messages.length === 0 ? (
                 <ChatWelcome session={session} />
@@ -2557,6 +2864,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                         isLatestAssistantMessage={idx === lastAssistantIdx}
                         activeTaskRoute={idx === lastAssistantIdx && isStreaming && activeRequestTaskRoute}
                         isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
+                        answerRevealStartedAt={answerRevealStartedAt}
                         runProgressByToolCall={msgProgress}
                         documentMode={documentMode}
                         documentFeedbackEnabled={
@@ -2585,7 +2893,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                         kbAnswerActionDisabled={status === "submitted" || status === "streaming" || deepAnalysisLaunching}
                       />
                       {referenceAction ? (
-                        <div className="ml-11 mt-2 space-y-1" data-testid="qfo-model-reference-action">
+                        /* 去掉 ml-11（38.5px）：那是"有 32px 头像"时代的缩进，UI v2 已经
+                           把头像去掉、正文左边距归零（见本文件上方的头像注释），这个块却还
+                           多缩了 38.5px —— 用户口径（2026-10-09）："查看模型参考回答左间距与
+                           正文不对齐"。现在它与上方正文左边缘对齐。 */
+                        <div className="mt-2 space-y-1" data-testid="qfo-model-reference-action">
                           {documentMode && assistantQuestion?.trim() ? (
                             <Button variant="outline" size="sm" disabled={status !== "ready"}
                               data-testid="search-other-documents"
@@ -2646,7 +2958,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 
               {stuckRunIds.size > 0 && (
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
-                  <span>后端无响应，能力执行可能已中断（超过 45 秒未更新）。请刷新页面或新建对话。</span>
+                  <span>后端无响应，能力执行可能已中断（超过 45 秒未更新）。请刷新页面或新建会话。</span>
                   <Button
                     variant="outline"
                     size="sm"
@@ -2660,46 +2972,22 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
             </div>
           </div>
 
-          {!documentMode && session.source_qa_enabled && session.session_type === "chat" && !readOnly ? (
-            <SourceQaModeControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={status === "submitted" || status === "streaming"}
-              libraryAvailable={session.label_library_qa_available}
-              includeLibrary={includeLabelLibrary ?? !(activeKbScope.selectedDocumentIds.length || activeKbScope.selectedCollectionIds.length)}
-              onLibraryChange={setIncludeLabelLibrary}
-              taskReason={menuSkill || session.default_skill_id || controlledEvidence || attachedFiles.some(f => f.fileId && !f.error) ? "已选择专用能力或附加文件，需要任务处理" : undefined} />
-          ) : null}
-          {controlledEvidence && !readOnly ? (
-            <div className="border-t border-faint bg-surface px-4 py-2">
-              <div className="mx-auto flex max-w-3xl items-center gap-2 text-xs" data-testid="controlled-output-mode-selector">
-                <span className="text-muted-foreground">本轮交付</span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={controlledOutputMode === "excerpt" ? "default" : "outline"}
-                  className="h-7 px-3 text-xs"
-                  disabled={status === "submitted" || status === "streaming"}
-                  onClick={() => setControlledOutputMode("excerpt")}
-                >
-                  原文摘录
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={controlledOutputMode === "explanation" ? "default" : "outline"}
-                  className="h-7 px-3 text-xs"
-                  disabled={status === "submitted" || status === "streaming"}
-                  onClick={() => setControlledOutputMode("explanation")}
-                >
-                  有限资料解释
-                </Button>
-              </div>
-            </div>
-          ) : null}
+          {/* 「本轮交付」原文摘录 / 有限资料解释：按用户口径改成胶囊选择框，
+              和「回答模式」同款外观、放在它左边（见下面 InputArea 的 modeControl）。
+              上游这轮把 taskReason 补了 `menuSkill ||`（"选中的技能在每种回答模式都要生效"），
+              那一处已随控件一起搬到下面 modeControl 里，见本文件 3067 行附近。
+              上游这轮在这里另加了一份 SourceQaModeControl 与「本轮交付」按钮组 ——
+              本地都并进了下面同一个 modeControl（控件只留一份，否则页面会出现两个「增强核验」）；
+              上游新加的「药品说明书库」开关也一并传给了那个实例。 */}
 
           {readOnly ? (
             <div className="border-t border-faint bg-surface-raised px-4 py-3 text-center text-sm text-muted-foreground">
               {readOnlyNotice || "当前为只读模式"}
             </div>
           ) : (
+            /* UI 优化：给会话页输入区套一层专属包装类（.ch-session-composer），
+               CSS 里把新建会话页那套玻璃盒子搬过来；hero 没有这个类、完全不受影响。 */
+            <div className="ch-session-composer">
             <ChatInputArea
               onOpenPatientRecordPicker={!documentMode && recordUser?.access_profile !== "chat_first" && session.session_type === "chat" && !attachedFiles.length && !referencedFiles.length && !session.default_skill_id ? () => setPatientPicker(true) : undefined}
               input={input}
@@ -2759,8 +3047,48 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               onOpenDocumentPicker={onOpenDocumentPicker}
               allowTemporaryAttachments={!isKnowledgeQuery}
               inputPlaceholder={isKnowledgeQuery ? "输入要快速查证的问题…" : "输入消息"}
-              groundedExtractionSkill={isKnowledgeQuery || session.session_type === "pinned_skill" ? null : groundedExtractionSkill}
+              groundedExtractionSkill={
+                /* 上游 2026-10-13（入口审计）：固定能力会话（pinned_skill）里不露出"跨能力"的
+                   抽取入口 —— 那种会话只能跑被钉住的那一个能力。本地的条件里补上这一项。 */
+                isKnowledgeQuery || session.session_type === "pinned_skill" ? null : groundedExtractionSkill
+              }
+              modeControl={
+                !documentMode && session.session_type === "chat" && !readOnly
+                && (controlledEvidence || session.source_qa_enabled) ? (
+                <>
+                  {/* 交付模式胶囊在左、回答模式在右（用户口径："放在问答模式的左边"）。
+                      只有受控资料会话才有「本轮交付」，普通会话这里只有回答模式。 */}
+                  {controlledEvidence ? (
+                    <ControlledOutputModeControl
+                      mode={controlledOutputMode}
+                      onChange={setControlledOutputMode}
+                      disabled={status === "submitted" || status === "streaming"}
+                    />
+                  ) : null}
+                  {/* 用户口径（2026-09-25）："直接隐藏"。受控会话里回答模式被强制成 enhanced
+                      且不可点（SourceQaModeControl 的 forced 分支），是个死开关——留着只会让人
+                      以为能切。这里的真实选择权在左边「本轮交付」胶囊上，所以整块不渲染。
+                      想恢复：把下面这行的条件去掉即可（原行为＝显示但禁用）。
+                      taskReason 里的 `menuSkill ||` 是上游本轮补的（2026-10-12 同步）：
+                      "选中的技能在每种回答模式都要生效"。 */}
+                  {controlledEvidence ? null : (
+                    <SourceQaModeControl
+                      mode={sourceQaMode}
+                      onChange={setSourceQaMode}
+                      disabled={status === "submitted" || status === "streaming"}
+                      libraryAvailable={session.label_library_qa_available}
+                      includeLibrary={includeLabelLibrary ?? !(activeKbScope.selectedDocumentIds.length || activeKbScope.selectedCollectionIds.length)}
+                      onLibraryChange={setIncludeLabelLibrary}
+                      taskReason={menuSkill || session.default_skill_id || attachedFiles.some(f => f.fileId && !f.error) ? "已选择专用能力或附加文件，需要任务处理" : undefined}
+                    />
+                  )}
+                </>
+              ) : null}
             />
+            {/* 输入框下方的一行提示（用户口径："竖框的底下也可以加上文字，就是类似于 AI 说的话、
+                仅供参考之类的"）。文案保持中性、不承诺准确性，指向"核对原文"。 */}
+            <p className="ch-composer-note">内容由 AI 生成，仅供参考，请核对原始资料。</p>
+            </div>
           )}
         </div>
 
@@ -3087,6 +3415,9 @@ export function shouldShowMessageCopyButton(params: {
   content?: string;
   hasAssistantTurnCard: boolean;
 }): boolean {
+  // 增强核验那条的复制按钮在「医生评价」同一行（DocumentGroundedAnswerCard 的反馈条），
+  // 所以这里对有思考卡片/文档答案卡的消息**不再**渲染第二个；资料问答这条没有反馈条，
+  // 由这里提供那一个复制按钮 —— 也就是用户口径说的"统一用一个，但资料问答下要显示出来"。
   return !params.isUser && Boolean(params.content) && !params.hasAssistantTurnCard;
 }
 
@@ -3168,6 +3499,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   isLatestAssistantMessage = false,
   activeTaskRoute = false,
   isInitialHistoryMessage = false,
+  answerRevealStartedAt = null,
   runProgressByToolCall = {},
   documentMode = false,
   documentFeedbackEnabled = false,
@@ -3208,6 +3540,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   /** The in-flight request carried a capability or files (task handling). */
   activeTaskRoute?: boolean;
   isInitialHistoryMessage?: boolean;
+  answerRevealStartedAt?: number | null;
   runProgressByToolCall?: Record<string, RunProgressState>;
   documentMode?: boolean;
   documentFeedbackEnabled?: boolean;
@@ -3275,6 +3608,27 @@ export const MessageBubble = React.memo(function MessageBubble({
   )) as ChatToolBlock | undefined, [messageBlocks]);
   const isSourceQaTurn = Boolean(sourceQa) || Boolean(piDefaultAgentBlock && isSourceQaInvocation(piDefaultAgentBlock.invocation));
   const isPiDefaultAgentTurn = !isUser && Boolean(piDefaultAgentBlock) && !isSourceQaTurn;
+  // 假流式：只播最新一条 assistant 消息，且只播 pi 默认 Agent 的正文卡片。
+  // 历史消息与刷新重挂载（answerRevealStartedAt 为 null）不播，避免"翻旧账也在打字"。
+  const answerRevealArmed = isLatestAssistantMessage && !isInitialHistoryMessage;
+  const answerRevealAt = answerRevealArmed
+    ? answerRevealStartedAt
+    : null;
+  // 用户口径："引用文献应该在假流式完事之后再出"。所以分块显现期间既不画正文里的引用角标，
+  // 也不画底部「引用文献」块 —— 等正文长完，角标和引用块一起出现。历史/刷新时恒为 false。
+  const [answerRevealSettled, setAnswerRevealSettled] = useState(true);
+  useEffect(() => {
+    if (answerRevealAt === null) return;
+    const remaining = answerRevealAt + REVEAL_DURATION_MS - Date.now();
+    if (remaining <= 0) {
+      setAnswerRevealSettled(true);
+      return;
+    }
+    setAnswerRevealSettled(false);
+    const timer = window.setTimeout(() => setAnswerRevealSettled(true), remaining + 60);
+    return () => window.clearTimeout(timer);
+  }, [answerRevealAt]);
+  const answerRevealPending = isPiDefaultAgentTurn && answerRevealAt !== null && !answerRevealSettled;
   // Host finalization references child files at message level. They need not
   // appear in candidate prose or the compact default_agent tool envelope.
   const finalizedFiles = useMemo(() => {
@@ -3297,6 +3651,13 @@ export const MessageBubble = React.memo(function MessageBubble({
   const piActivity = piDefaultAgentBlock?.runProgress?.activity;
   const [selectedKnowledgeSourceRef, setSelectedKnowledgeSourceRef] = useState<string | null>(null);
   const [previewKnowledgeSourceRef, setPreviewKnowledgeSourceRef] = useState<string | null>(null);
+  // 右侧「引用来源」抽屉：正文里点引用标签 / 点下方引用块里的条目都会打开它。
+  // （用户口径："可以换成抽屉吧" —— 原来点标签只是设了个选中态，界面没有任何可见反馈。）
+  const [sourceDrawerRef, setSourceDrawerRef] = useState<string | null>(null);
+  const openKnowledgeSourceDrawer = useCallback((sourceRef: string) => {
+    setSelectedKnowledgeSourceRef(sourceRef);
+    setSourceDrawerRef(sourceRef);
+  }, []);
   const previewKnowledgeSource = previewKnowledgeSourceRef
     ? knowledgeSourceForRef(knowledgeGrounding, previewKnowledgeSourceRef)
     : null;
@@ -3412,7 +3773,7 @@ export const MessageBubble = React.memo(function MessageBubble({
       artifactPanelState={artifactPanelState}
       onOpenArtifact={onOpenArtifact}
       onOpenSessionFiles={onOpenSessionFiles}
-      timestamp={messageTimeLabel}
+      timestamp={undefined}
       selection={promotedCapabilitySelection}
       chatStatus={chatStatus}
       selectionSubmitting={capabilitySelectionSubmitting}
@@ -3420,8 +3781,9 @@ export const MessageBubble = React.memo(function MessageBubble({
       onDeclineCapability={onDeclineCapability}
       chatArtifactsEnabled={chatArtifactsEnabled}
       piExperience={isPiDefaultAgentTurn}
-      knowledgeGrounding={isPiDefaultAgentTurn ? knowledgeGrounding : null}
-      onSelectKnowledgeSource={setSelectedKnowledgeSourceRef}
+      knowledgeGrounding={isPiDefaultAgentTurn && !answerRevealPending ? knowledgeGrounding : null}
+      onSelectKnowledgeSource={openKnowledgeSourceDrawer}
+      answerRevealStartedAt={isPiDefaultAgentTurn ? answerRevealAt : null}
     />
   ) : null;
 
@@ -3438,11 +3800,17 @@ export const MessageBubble = React.memo(function MessageBubble({
           key={`${message.id}:grounded-markdown`}
           content={message.content}
           grounding={knowledgeGrounding}
-          onSelectSource={setPreviewKnowledgeSourceRef}
+          onSelectSource={openKnowledgeSourceDrawer}
         />,
       ];
     }
-    if (!turnCardNode) return messageBlocks.map(renderBlockNode);
+    if (!turnCardNode) {
+      // 资料问答这一轮：思考卡固定画在正文分支之外的插槽里（见 sourceQaThinkingCard），
+      // 这里要把它排除掉，否则同一个工具块会画两次。
+      return messageBlocks
+        .filter((block) => !(isSourceQaTurn && block === piDefaultAgentBlock))
+        .map(renderBlockNode);
+    }
     const nodes: React.ReactNode[] = [];
     let insertedTurnCard = false;
     for (const block of messageBlocks) {
@@ -3460,6 +3828,19 @@ export const MessageBubble = React.memo(function MessageBubble({
     }
     return nodes;
   })();
+
+  // 用户口径（2026-09-26）："是整个思考模块收起来了，但是收起来之后，连这个收起来的思考的标题都隐藏了，
+  // 就是白了一下；下面的回复内容出完了之后，这个白的部分才显示出来。" ——
+  // 根因：这一轮只要 sourceQa 到了，下面那条分支就**只画 SourceQaSources**（正文+引用），
+  // 把同一个 message 里的「思考已完成」卡一起丢掉了。
+  // 实测（1440×950，资料问答）：正文到达那一帧 DOM 里 [data-execution-process] 由 1 → **0**，
+  // 卡片区域整块空白、页面高度塌了 725px，约 0.5s 后（提交后服务端把这一轮拆成"卡一条、正文一条"
+  // 两条消息）卡片才重新挂载 —— 观感就是"白了一下，正文出完才又出现"。
+  // 所以这张卡固定渲染在正文分支**之外**的插槽里（下面 JSX 中 rail 的后面），
+  // 并且在 renderedMessageBlocks 里把这个工具块排除掉，避免画两次。
+  const sourceQaThinkingCard = isSourceQaTurn && piDefaultAgentBlock
+    ? renderBlockNode(piDefaultAgentBlock)
+    : null;
 
   useEffect(() => {
     if (!onOpenArtifact) return;
@@ -3519,33 +3900,47 @@ export const MessageBubble = React.memo(function MessageBubble({
       className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}
       data-assistant-turn-root={isUser ? undefined : "true"}
       data-assistant-message-id={isUser ? undefined : message.id}
+      /* 用户消息这一行的锚点：历史会话落位 / 新消息落位都以"最后一条用户消息"为起点
+         （见 lastTurnStartAnchor 与 scrollToTurnStart）。 */
+      data-user-turn-root={isUser ? "true" : undefined}
     >
       <div className={cn(
         "flex gap-3",
-        (isPiDefaultAgentTurn || isSourceQaTurn) ? "w-full max-w-[min(100%,80rem)]" : "max-w-[min(100%,48rem)]",
+        /* 普通轮次这里原来写的是 `max-w-[min(100%,48rem)]` —— 本项目根字号 14px，
+           48rem = **672px**，比消息列/输入框的 768px 窄 96px，于是"气泡比输入框窄一截"
+           （用户口径 2026-10-12："增强模式回复气泡整体宽度和输入框不一致"，实测同一会话里
+           走这条分支的那一轮 = 672、输入框 = 768）。改成显式 768px。
+           另一半的 80rem 是"更宽的一列"（PI/资料问答），父级 768 会收住，保持原样。 */
+        (isPiDefaultAgentTurn || isSourceQaTurn) ? "w-full max-w-[min(100%,80rem)]" : "max-w-[min(100%,768px)]",
         isUser ? "flex-row-reverse" : "flex-row",
       )}>
-        <Avatar className={cn("mt-1 size-8 shadow-sm", isUser ? "bg-surface-subtle" : "bg-transparent")}>
-          <AvatarFallback className={cn(isUser ? "bg-surface-subtle text-primary" : "bg-transparent text-muted-foreground")}>
-            {isUser ? <UserRound className="size-4" /> : <Bot className="size-4" />}
-          </AvatarFallback>
-        </Avatar>
+        {/* UI v2（用户口径："GPT 什么的都没有头像，头像可以去掉了"）：
+            去掉了用户/助手的 32px 头像 —— ChatGPT / DeepSeek / Claude 的消息区都没有头像，
+            会话页的左边距也随之统一（不再为头像留那 44px）。 */}
 
         <div className={cn("min-w-0", !isUser && "flex-1", isUser ? "items-end text-right" : "items-start text-left")}>
-          {!isUser && isStreaming && !suppressStreamingBadge && !turnCardNode ? (
+          {/* 用户口径（2026-09-26）："怎么多了个生成中？" —— 这个「生成中」徽标是流式期间的通用提示：
+              增强核验那条因为有自己的思考过程卡（turnCardNode 非空）被抑制，资料问答这条
+              turnCardNode 恒为空所以一直露着。这里一并抑制掉（资料问答的进度已经在「思考过程」里）。 */}
+          {!isUser && isStreaming && !suppressStreamingBadge && !turnCardNode && !isSourceQaTurn ? (
             <div className={cn("mb-2 flex items-center gap-2", "justify-start")}>
               <Badge variant="info">生成中</Badge>
             </div>
           ) : null}
 
-      <div
+          <div
             className={cn(
               "text-sm leading-7 text-foreground",
               isUser
-                ? "rounded-[20px] bg-surface-subtle px-4 py-3"
-                : "px-1 py-1",
+                // UI v2：气泡正文 14px（用户口径"聊天气泡里的字号小一点"）——
+                // #eef5ff 底 + 17px 圆角 + 10/17 内边距，最宽 560px。
+                // text-left 是必需的：外层那一列对用户消息带 text-right（用来把时间/操作
+                // 那一行靠右），气泡不自己声明就会被继承成右对齐 —— 用户口径（2026-10-09）：
+                // "对话详情页，发送方的聊天气泡文字要居左"。气泡仍靠右（外层 justify-end 不动）。
+                ? "max-w-[560px] rounded-[17px] bg-[#eef5ff] px-[17px] py-[10px] text-left text-[14px] leading-[1.65] text-[#23385c]"
+                : "py-0.5",
             )}
-      >
+          >
         <div className="min-w-0">
           {isPiDefaultAgentTurn ? (
             <PiChatExecutionRail
@@ -3555,11 +3950,27 @@ export const MessageBubble = React.memo(function MessageBubble({
               selectedRef={selectedKnowledgeSourceRef}
               onSelectRef={setSelectedKnowledgeSourceRef}
               onOpenOriginal={knowledgeSourceOwner ? setPreviewKnowledgeSourceRef : undefined}
+              verificationSuffix={answerDisplay?.verification === "performed" ? "已执行额外模型核查" : answerDisplay?.verification === "incomplete" ? "核查未完成" : "核查状态未知"}
             />
           ) : null}
+          {/* 资料问答这一轮的思考卡固定画在**这里**（正文分支之外），不要把位置放进下面那条
+              if/else 里面 —— 用户口径（2026-09-26）："思考完成后收起的时候，并不是一个动画收上去的，
+              而是直接就没了，直接是蹦上去了"。
+              实测（25ms 采样，资料问答）：收起那一帧卡片元素 `同前帧=false`（被卸载后重新挂载了一个
+              已收起的卡，卡高 753 → 28 一帧到底、内容高 714 → 0），所以收起动画根本没机会播；
+              同一时刻"助手回合"那一行没变（消息 id 不变）。对照组：增强核验走 rail，元素不变，
+              收起是 247 → 211 → 171 → 100 → 39 → 28（0.22s 平滑）。
+              修法：让卡片在"正文到达前后"占同一个插槽，元素不重挂，终态时由 ExecutionProcessCard
+              的 setOpen(false) 播收起动画。 */}
+          {sourceQaThinkingCard}
           <div className="min-w-0">
-            {!isUser && ((message as any).answerMode === "enhanced" || answerDisplay?.mode === "enhanced") && <p className="text-xs text-muted-foreground">增强核验 · {answerDisplay?.verification === "performed" ? "已执行额外模型核查" : answerDisplay?.verification === "incomplete" ? "核查未完成" : "核查状态未知"}</p>}
-            {!isUser && sourceQa ? <SourceQaSources value={sourceQa} sessionId={sessionId} body={message.content || ""} /> : !isUser && documentAnswerEnvelope ? (
+            {/* 用户口径（2026-09-26）："增强核验 · 已执行额外模型核查，并没有合并到上面思考最开始的地方" ——
+                这行不再在正文开头单独渲染，已并进「思考过程」卡首行（见 PiChatExecutionRail 的 verificationSuffix）。 */}
+            {!isUser && sourceQa ? (
+              /* 思考卡不在这里画：它在上面那个固定插槽里（见 sourceQaThinkingCard 的说明），
+                 否则"正文到达"一换分支就会重挂卡片，收起动画变成"蹦一下"。 */
+              <SourceQaSources value={sourceQa} sessionId={sessionId} body={message.content || ""} revealArmed={answerRevealArmed} autoLoadExcerpts copySlot={message.content ? <CopyButton text={message.content} /> : null} />
+            ) : !isUser && documentAnswerEnvelope ? (
               <div
                 data-assistant-primary-surface="true"
                 data-assistant-primary-kind="grounded_answer"
@@ -3586,8 +3997,20 @@ export const MessageBubble = React.memo(function MessageBubble({
                 {composableEvidenceActionsEnvelope
                   ? reviewedComposableAnswerBody(composableEvidenceActionsEnvelope) ?? renderedMessageBlocks
                   : renderedMessageBlocks}
-                {!isUser && !isPiDefaultAgentTurn ? (
-                  <AnswerSourcesWithPreview grounding={knowledgeGrounding} owner={knowledgeSourceOwner} />
+                {/* 引用文献：**永远放在答案正文之后**（用户口径"引用不应该是在最下面吗？"）。
+                    pi 运行时这条路原先把它画在执行过程卡里面（也就是答案**上面**），
+                    现在改成和其它轮次一样，统一落在最下面。 */}
+                {!isUser && !answerRevealPending ? (
+                  isPiDefaultAgentTurn ? (
+                    <AnswerSourceWorkspace
+                      grounding={knowledgeGrounding}
+                      selectedRef={selectedKnowledgeSourceRef}
+                      onSelectRef={openKnowledgeSourceDrawer}
+                      onOpenOriginal={knowledgeSourceOwner ? setPreviewKnowledgeSourceRef : undefined}
+                    />
+                  ) : (
+                    <AnswerSourcesWithPreview grounding={knowledgeGrounding} owner={knowledgeSourceOwner} />
+                  )
                 ) : null}
               </>
             )}
@@ -3639,17 +4062,39 @@ export const MessageBubble = React.memo(function MessageBubble({
         />
       ) : null}
 
-      {isUser || !turnCardNode ? (
+      {/* 右侧「引用来源」抽屉：正文里点引用标签、或点下方引用块里的条目都会打开 */}
+      {!isUser ? (
+        <KnowledgeSourceDrawer
+          open={Boolean(sourceDrawerRef)}
+          onOpenChange={(open) => { if (!open) setSourceDrawerRef(null); }}
+          grounding={knowledgeGrounding}
+          sourceRef={sourceDrawerRef}
+          onSelectRef={setSelectedKnowledgeSourceRef}
+          onOpenOriginal={knowledgeSourceOwner ? setPreviewKnowledgeSourceRef : undefined}
+        />
+      ) : null}
+
+      {/* 助手回复的时间行已按用户口径去掉（"思考完/回复完下面那俩时间都去掉，用户消息下面有时间就足够了"），
+          只保留用户消息的时间。 */}
+      {isUser ? (
         <div
-          className={cn("mt-1 text-[11px] leading-none text-muted-foreground", isUser ? "text-right" : "text-left")}
+          // 时间行：原来 mt-1（≈3.5px）+ 11px，紧贴气泡（用户口径"气泡下面的时间都和气泡贴着"）。
+          // 现在 7px 间距 + 12px 字号（问答页稿里就是 12px）。
+          className={cn("mt-2 text-[12px] leading-none text-muted-foreground", "text-right")}
           title={messageTimeTitle}
         >
           {messageTimeLabel}
         </div>
       ) : null}
 
-      {/* Message action bar (copy) */}
-      {!documentAnswerEnvelope && shouldShowMessageCopyButton({ isUser, content: message.content, hasAssistantTurnCard: Boolean(turnCardNode) }) ? (
+      {/* Message action bar (copy)：资料问答这一条的复制入口；样式与增强核验反馈条里那个保持一致。
+          有反馈条的消息（两条渲染路径都要算：documentAnswerEnvelope 与 composableEvidenceActionsEnvelope）
+          以及有思考卡片的消息，由卡片那边提供那一个，这里不再出第二个。 */}
+      {shouldShowMessageCopyButton({
+        isUser,
+        content: message.content,
+        hasAssistantTurnCard: Boolean(turnCardNode) || Boolean(documentAnswerEnvelope) || Boolean(composableEvidenceActionsEnvelope) || isSourceQaTurn,
+      }) ? (
         <div className="mt-2 flex">
           <CopyButton text={message.content} />
         </div>
@@ -4295,20 +4740,21 @@ function CopyButton({ text }: { text: string }) {
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
-      toast.error("复制回复失败，请重试或手动选中文字复制");
+      toast.error("复制本条回答失败，请重试或手动选中文字复制");
     }
   }, [text]);
 
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-surface-subtle hover:text-foreground"
+    <button
+      type="button"
+      // 与增强核验反馈条里的复制按钮同款（size-8 方形、Copy size-4、同样的 hover），
+      // 这样两种模式看到的复制按钮是同一个东西。
+      className="inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-surface-subtle hover:text-foreground"
       onClick={handleCopy}
-      title="复制"
-      aria-label={copied ? "已复制回复" : "复制回复"}
+      title="复制本条回答"
+      aria-label={copied ? "已复制本条回答" : "复制本条回答"}
     >
-      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-    </Button>
+      {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+    </button>
   );
 }

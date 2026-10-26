@@ -25,7 +25,10 @@ export function DescribeFirst({ onFill, onSkip, disabled }: {
       if (alive.current) onFill(result, text);
     }
     // The text stays in the box; the form was not changed.
-    catch (err) { if (alive.current) { setError(formError(err)); setBusy(false); } }
+    catch (err) { if (alive.current) setError(formError(err)); }
+    // Always release the lock: a stalled request used to leave both buttons
+    // disabled forever, which read as "the page is broken".
+    finally { if (alive.current) setBusy(false); }
   }
   return <Card className="min-w-0">
     <CardHeader><CardTitle className="text-base"><label htmlFor="describe-text">把需求写下来，或者整段贴进来</label></CardTitle>
