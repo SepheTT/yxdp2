@@ -47,13 +47,21 @@ export function BatchResultTable({ runId, legacyDetail, refreshKey }: {
   const [error, setError] = useState("");
   const [open, setOpen] = useState<BatchResultRow | null>(null);
   const request = useRef(0);
+  const pending = useRef<string | null>(null);
   const load = useCallback(async () => {
+    // A refresh while the same page is still loading waits for that answer: a read slower than the poll
+    // must not be overtaken and discarded every time, or the table never appears. A new page or filter still wins.
+    const key = `${runId}:${offset}:${display}`;
+    if (pending.current === key) return;
+    pending.current = key;
     const number = ++request.current;
     try {
       const value = await getResultViewItems(runId, { offset, limit: PAGE, display });
       if (number === request.current) { setData(value); setError(""); }
     } catch {
       if (number === request.current) setError("读取结果失败，请稍后重试。");
+    } finally {
+      if (number === request.current) pending.current = null;
     }
   }, [runId, offset, display]);
   // The page that owns the batch already polls while it runs; each of its refreshes reloads this table.

@@ -228,7 +228,8 @@ class LabelReader:
         if identity.active_parse_run_id != source['parse_run_id'] or identity.active_projection_id != source['projection_id']:
             raise ValueError('label_source_changed')
         results, reasons = [], []
-        sections = sorted(doc['card'].get('sections', []), key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
+        # The live card equals the frozen one (card_hash checked above); its anchors are the ones to read.
+        sections = sorted(live['identity_card_json'].get('sections', []), key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
         for section in sections:
             name = section['section_name']
             if name not in (PRIORITY if requested_sections is None else requested_sections):

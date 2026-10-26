@@ -218,7 +218,9 @@ def inventory(conn, actor):
     result = []
     for row in rows:
         card = row.get('identity_card_json') or row.get('identity_card_draft_json') or {}
-        thin_card = {k: deepcopy(card.get(k)) for k in ('product', 'source_snapshot', 'sections') if k in card}
+        # Section anchors stay on the live card: a read re-checks card_hash first, so a frozen copy
+        # adds nothing, and freezing every readable label's anchors made each run ~29 MB.
+        thin_card = {k: deepcopy(card.get(k)) for k in ('product', 'source_snapshot') if k in card}
         result.append(dict(doc_id=row['doc_id'], card=thin_card, card_revision=row['identity_card_revision'],
             card_hash=digest(card), source_version=row.get('version_label'), source_snapshot=snapshot(row), reason=qualifies(row)))
     return result

@@ -254,6 +254,9 @@ class CatalogPg(unittest.TestCase):
                 approval_number='国药准字H20250001', sections=['用法用量'])).payload
             [hit] = payload['results']
             self.assertEqual((hit['source'], hit['content']), ('本院说明书', '【用法用量】每日核对。\n'))
+            # The run keeps card identities only; anchors are read from the hash-checked live card.
+            frozen = cards.load_tool_scope(self.conn, 'run', 'actor')['documents']
+            self.assertTrue(frozen and all('sections' not in d['card'] for d in frozen))
             registry = dispatch.knowledge_receipt_registry
             receipt = registry.get(hit['source_ref'])
             self.assertEqual((receipt.channel, receipt.document_id), ('confirmed_label', 'd'))
