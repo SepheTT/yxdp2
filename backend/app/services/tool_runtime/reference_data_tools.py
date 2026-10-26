@@ -1,9 +1,9 @@
-"""Generic drug reference tools: interaction pairs and label-package sections.
+"""Generic drug reference tools: interaction pairs and confirmed-label/package sections.
 
-Every served text mints an ordinary host receipt whose channel is the tool name,
-so item ledgers and record reports can cite it. A citation stays valid only while
-the same package version is installed. Unavailable packages and unmapped names
-are returned as gaps without a receipt: they can never support "no concern".
+Package text mints host receipts on the tool channel; hospital originals reuse
+confirmed-card receipts. Item ledgers and record reports verify each through its
+existing evidence path. Unavailable sources and unmapped names are gaps without
+a receipt: they can never support "no concern".
 """
 # Package modules are imported where used: their import chain reaches the
 # report validators that import the tool names below.
@@ -34,10 +34,10 @@ SCHEMAS = {
                       'items': {'type': 'string', 'minLength': 1, 'maxLength': 100}},
         }, 'required': ['drugs'], 'additionalProperties': False}}},
     DRUG_LABEL_TOOL: {'type': 'function', 'function': {'name': DRUG_LABEL_TOOL,
-        'description': ('查说明书数据包：按药名（可加给药途径、规格、批准文号）选出一份说明书，返回指定章节原文，'
+        'description': ('查说明书：按药名（可加给药途径、规格、批准文号）先选本次运行可读的本院已确认说明书，缺失章节再查数据包，返回指定章节原文及来源，'
                         '带 source_ref 与 content，可作依据引用；match_level 说明产品对上的程度，'
-                        '“仅成分一致”不是同一产品。本院说明书在已绑定资料里，用资料检索工具读取。'
-                        '数据包不可用或没找到时返回 reason_codes，不能据此判断说明书没有相关内容。'),
+                        '“仅成分一致”不是同一产品。'
+                        '两种来源都无法提供时返回 reason_codes，不能据此判断说明书没有相关内容。'),
         'parameters': {'type': 'object', 'properties': {
             'name': {'type': 'string', 'minLength': 1, 'maxLength': 100},
             'route': {'type': 'string', 'maxLength': 50},
@@ -59,16 +59,35 @@ MAX_UNAVAILABLE_RETRIES = 3
 def unavailable_notice(name, reasons):
     from app.services.evidence_floor_service import REFERENCE_REASON_LABELS
     library = '药品说明书库' if name == DRUG_LABEL_TOOL else '药物相互作用库'
-    detail = '、'.join(REFERENCE_REASON_LABELS[r] for r in reasons)
+    detail = ('既没有可读取的已确认本院说明书，说明书数据包也未安装或不可用'
+              if name == DRUG_LABEL_TOOL else '、'.join(REFERENCE_REASON_LABELS[r] for r in reasons))
     return f'本环境{detail}；本次运行{library}不可用，不要再调用，相关内容请标为需人工核对。'
 
 
-def unavailable_reference_tools(names):
+def hospital_labels_available(conn=None, actor=None, run_id=None):
+    from app.services.material_blocks import label_catalog as cards
+    if conn is None or not hasattr(conn, 'execute') or not actor:
+        return False
+    if run_id:
+        return cards.tool_catalog_available(conn, run_id, actor)
+    # Publish warnings use the publishing actor's ACL, not an administrative inventory.
+    from fastapi import HTTPException
+    try:
+        return any(not d['reason'] for d in cards.inventory(conn, actor))
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+        return False
+
+
+def unavailable_reference_tools(names, *, conn=None, actor=None, run_id=None):
     """Probe only declared reference tools; never change the skill declaration."""
     unavailable = {}
     for name in sorted(set(names) & REFERENCE_DATA_TOOLS):
         if name == DRUG_LABEL_TOOL:
             package, reasons = label_package()
+            if reasons and hospital_labels_available(conn, actor, run_id):
+                reasons = []
             # Label packages are owned by label_library's shared cache.
         else:
             from app.services import ddi_library
@@ -107,13 +126,13 @@ def reference_tools_prompt(dispatch):
     return ''.join('\n[参考资料缺口] ' + gap['notice'] for gap in dispatch.reference_tool_gaps.values())
 
 
-def reference_package_warnings(version):
+def reference_package_warnings(version, *, conn=None, actor=None):
     from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
     if version.get('execution_protocol') != 'tool_runtime_v1':
         return []
     declaration = load_tool_runtime_tools(version.get('tool_runtime_tools_json')) or {}
     return [unavailable_notice(name, reasons) for name, reasons in
-            unavailable_reference_tools(declaration.get('enabled_tools', [])).items()]
+            unavailable_reference_tools(declaration.get('enabled_tools', []), conn=conn, actor=actor).items()]
 
 
 def _mint(registry, *, document_id, document_name, chunk_id, text, channel):
@@ -180,16 +199,27 @@ def package_sections(package, product, sections, registry):
     return results, list(found['reason_codes'])
 
 
-def label_sections(args, registry):
+def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
     from app.services import label_library
-    package, reasons = label_package()
-    if package is None:
-        return dict(ok=True, results=[], reason_codes=reasons)
     sections = list(dict.fromkeys(args.get('sections') or label_library.QA_DEFAULT_SECTIONS))[:MAX_SECTIONS]
     product = dict(name=args['name'], route=args.get('route'), specification=args.get('spec'),
                    approval_number=args.get('approval_number'))
-    results, reasons = package_sections(package, product, sections, registry)
-    return dict(ok=True, package_version=package.version, results=results, reason_codes=reasons)
+    results, reasons, selection = [], [], {}
+    if conn is not None and hasattr(conn, 'execute') and run_id and actor:
+        from app.services.material_blocks.label_sections import LabelReader
+        hospital = LabelReader(conn, run_id, actor, registry).read_product(product, sections)
+        results = [dict(hit, provider='hospital', source='本院说明书') for hit in hospital['results']]
+        reasons, selection = hospital['reason_codes'], hospital['selection']
+    missing = [s for s in sections if not any(h['section_name'] == s and h.get('section_complete', True) for h in results)]
+    package = None
+    if missing:
+        package, package_reasons = label_package()
+        if package is not None:
+            fallback, package_reasons = package_sections(package, product, missing, registry)
+            results.extend(dict(hit, source='数据包') for hit in fallback)
+        reasons = list(dict.fromkeys([*reasons, *package_reasons]))
+    return dict(ok=True, **(dict(package_version=package.version) if package else {}), results=results,
+        reason_codes=reasons, selection=selection)
 
 
 def receipt_current(receipt):
@@ -222,8 +252,13 @@ def build_reference_tool(name):
                 return ToolDispatchResult(dict(ok=True, results=[], reason_codes=list(gap['reason_codes']),
                     notice=gap['notice'], reference_package_short_circuit=True, retry_count=retries,
                     **(dict(stop_reason='tool_call_repeated') if retries > MAX_UNAVAILABLE_RETRIES else {})))
-            payload = execute(args, dispatch.knowledge_receipt_registry)
+            payload = execute(args, dispatch.knowledge_receipt_registry, **(
+                dict(conn=dispatch.host_conn, run_id=run_ctx.run_id, actor=run_ctx.user_id)
+                if name == DRUG_LABEL_TOOL else {}))
             reasons = [r for r in payload.get('reason_codes', []) if r in REFERENCE_PACKAGE_UNAVAILABLE]
+            if name == DRUG_LABEL_TOOL and reasons and hospital_labels_available(
+                    dispatch.host_conn, run_ctx.user_id, run_ctx.run_id):
+                reasons = []
             if reasons:
                 record_reference_gap(dispatch, name, reasons)
                 payload = dict(payload, notice=dispatch.reference_tool_gaps[name]['notice'])

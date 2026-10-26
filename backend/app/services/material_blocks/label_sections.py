@@ -142,6 +142,27 @@ class LabelReader:
         choice = self.scope['selections'].get(cards.group_key(row))
         if not choice:
             return dict(results=[], matched_doc_ids=[], reason_codes=['label_medication_not_frozen'], selection={})
+        return self.read_choice(choice, sections)
+
+    def read_product(self, row, sections):
+        """Generic tool selection over the run's frozen, actor-readable card catalogue."""
+        from app.services.material_blocks import label_catalog as cards
+        try:
+            self.scope = cards.load_tool_scope(self.conn, self.run_id, self.actor)
+        except ValueError as exc:
+            return dict(results=[], matched_doc_ids=[], reason_codes=[str(exc)], selection={})
+        self.documents = self.scope['documents']
+        choice = cards.catalog_choice(row, self.documents, self.scope['preferences'],
+            self.scope['hospital_id'], self.scope['catalog_complete'])
+        choice.pop('selected')
+        # Draft identities are not exposed by the generic tool.
+        if 'label_unconfirmed' in choice['reason_codes']:
+            choice['candidates'] = []
+        return self.read_choice(choice, sections)
+
+    def read_choice(self, choice, sections):
+        """Shared ACL refresh, card locks, original-section reads and receipt minting."""
+        from app.services.material_blocks import label_catalog as cards
         live_ids = {d['doc_id'] for d in cards.inventory(self.conn, self.actor)}
         if any(c['doc_id'] not in live_ids for c in choice['candidates']):
             return dict(results=[], matched_doc_ids=[], reason_codes=['label_access_denied'], selection={})

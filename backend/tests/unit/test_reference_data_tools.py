@@ -8,6 +8,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from contextlib import contextmanager
 
 from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
 from app.services.tool_runtime import reference_data_tools as tools
@@ -213,3 +214,71 @@ class RecordReferenceFallbackTests(unittest.TestCase):
     def test_confirmed_hospital_label_wins(self):
         hospital = dict(results=[dict(section_name='适应症', content='本院原文', source_ref='s1')], reason_codes=[], selection={})
         self.assertEqual(self.read(hospital)['results'], hospital['results'])
+
+
+class ConfirmedLabelToolTests(unittest.TestCase):
+    setUp = ToolResultTests.setUp
+    @contextmanager
+    def hospital(self, docs, args):
+        from tests.unit.test_label_catalog import reader_fixture
+        from app.services.material_blocks import label_catalog as cards
+        product = dict(name=args['name'], route=args.get('route'), specification=args.get('spec'),
+            approval_number=args.get('approval_number'))
+        with reader_fixture(docs, product) as reader:
+            scope = dict(reader.scope, documents=[d[0] for d in docs], preferences={}, hospital_id=None,
+                catalog_complete=True)
+            with patch.object(cards, 'load_tool_scope', return_value=scope), \
+                    patch('app.services.material_blocks.label_sections.LabelReader', return_value=reader):
+                yield reader
+
+    def read(self, reader, args):
+        return tools.label_sections(args, reader.registry, conn=reader.conn, run_id='run', actor='actor')
+
+    def test_confirmed_original_receipt_and_source_without_package(self):
+        from tests.unit.test_label_catalog import document
+        args = dict(name='某药口服溶液', route='口服', spec='5mg', approval_number='国药准字H20250001', sections=['用法用量'])
+        with self.hospital([document(text='【用法用量】本院原文。')], args) as reader, \
+                patch.object(tools, 'label_package', side_effect=AssertionError('hospital section needs no package')):
+            [hit] = self.read(reader, args)['results']
+            self.assertEqual((hit['content'], hit['provider'], hit['source']), ('【用法用量】本院原文。', 'hospital', '本院说明书'))
+            receipt = reader.registry.get(hit['source_ref'])
+            self.assertEqual((receipt.document_id, receipt.channel), ('d', 'confirmed_label'))
+            self.assertIsNotNone(receipt.exact_evidence_scope)
+
+    def test_unconfirmed_superseded_and_revoked_acl_never_read(self):
+        from tests.unit.test_label_catalog import document
+        from app.services import document_retrieval_gateway as gateway
+        from app.services.material_blocks import label_catalog as cards
+        args = dict(name='某药口服溶液', sections=['用法用量'])
+        for reason in ('label_unconfirmed', 'label_superseded', 'label_not_current', 'source_default_excluded', 'label_access_denied'):
+            docs = [document(reason=None if reason == 'label_access_denied' else reason)]
+            with self.subTest(reason=reason), self.hospital(docs, args) as reader, \
+                    patch.object(tools, 'label_package', return_value=(None, ['label_package_unavailable'])), \
+                    patch.object(gateway, 'fetch_evidence') as fetch:
+                if reason == 'label_access_denied':
+                    with patch.object(cards, 'inventory', return_value=[]):
+                        out = self.read(reader, args)
+                else:
+                    out = self.read(reader, args)
+                self.assertEqual(out['results'], [])
+                self.assertIn(reason, out['reason_codes'])
+                fetch.assert_not_called()
+
+    def test_missing_section_falls_back_without_replacing_hospital_sections(self):
+        from tests.unit.test_label_catalog import document
+        args = dict(name='合成药片', spec='10mg', sections=['用法用量', '适应症'])
+        with self.hospital([document(name='合成药片', specs=['10mg'], text='【用法用量】本院用法。')], args) as reader:
+            out = self.read(reader, args)
+        by_section = {h['section_name']: h for h in out['results']}
+        self.assertEqual((by_section['用法用量']['content'], by_section['用法用量']['source']), ('【用法用量】本院用法。', '本院说明书'))
+        self.assertEqual((by_section['适应症']['content'], by_section['适应症']['source']), ('合成适应症原文', '数据包'))
+
+    def test_explicit_product_constraints_do_not_read_another_product(self):
+        from tests.unit.test_label_catalog import document
+        for extra in (dict(route='静脉注射'), dict(spec='20mg'), dict(approval_number='wrong')):
+            args = dict(name='某药口服溶液', sections=['用法用量'], **extra)
+            with self.subTest(extra=extra), self.hospital([document()], args) as reader, \
+                    patch.object(tools, 'label_package', return_value=(None, ['label_package_unavailable'])):
+                out = self.read(reader, args)
+                self.assertEqual(out['results'], [])
+                self.assertIn('no_exact_product_label', out['reason_codes'])
