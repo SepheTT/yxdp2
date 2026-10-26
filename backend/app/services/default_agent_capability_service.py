@@ -52,7 +52,7 @@ def _dedicated_target(
     encoded_skill = quote(skill_id, safe="")
     encoded_version = quote(version_id, safe="")
 
-    if shell == "chat":
+    if shell == "chat" and skill_id == DEFAULT_AGENT_SKILL_ID:
         if policy not in {"auto", "chat"}:
             return None, "entry_shell_policy_conflict"
         if mode != "chat" or surface != "chat_session":
@@ -79,7 +79,14 @@ def _dedicated_target(
             ),
         }, None
 
-    return None, "dedicated_target_unsupported"
+    if not mode or not surface:
+        return None, 'dedicated_launch_contract_conflict'
+    if policy not in {'auto', 'chat'}:
+        return None, 'entry_shell_policy_conflict'
+    if mode == 'workspace' or surface == 'workspace_editor':
+        return None, 'editor_target_forbidden'
+    return {'kind': 'run_page',
+            'product_entry': f'/skills/{encoded_skill}/run?skill_version_id={encoded_version}'}, None
 
 
 def derive_default_agent_capability_action(
@@ -154,7 +161,7 @@ def derive_default_agent_capability_action(
     )
     if target is not None:
         pinned = target.get("kind") == "pinned_skill_chat"
-        if pinned and row.get("table_batch_run_entry"):
+        if row.get("table_batch_run_entry"):
             # A one-object table skill reads entered text only; a file goes to its batch entry.
             target["table_batch_entry"] = str(row["table_batch_run_entry"])
         return {

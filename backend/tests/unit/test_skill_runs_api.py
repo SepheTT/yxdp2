@@ -382,6 +382,8 @@ class TestGetSkillRuns(_SkillRunsApiBase):
                 "capability_type": "directory_query",
                 "execution_profile": "general_flexible",
             },
+            {"skill_id": "sk-general", "skill_version_id": "actual-v1", "skill_name": "合成能力", "version_label": "v1", "operator_display_name": "运行成员"},
+            None,  # no encounter binding
             {"user_id": "user-1", "author_result_json": None},
         ]
         mock_get_general_task.return_value = {
@@ -401,6 +403,9 @@ class TestGetSkillRuns(_SkillRunsApiBase):
 
         self.assertEqual(resp.status_code, 200)
         data = resp.json()["data"]
+        self.assertEqual(data["capability_name"], "合成能力")
+        self.assertEqual(data["capability_version_id"], "actual-v1")
+        self.assertEqual(data["operator_display_name"], "运行成员")
         self.assertEqual(data["runner_scope"], "general")
         self.assertEqual(data["ability_kind"], "workflow")
         self.assertEqual(data["primary_skill_id"], "sk-general")

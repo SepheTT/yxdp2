@@ -580,7 +580,8 @@ class TestListingPackageSummary(unittest.TestCase):
         self.assertEqual(result[0]["package_source_repo"], "acme/repo")
         self.assertEqual(result[0]["package_source_path"], "skills/demo")
         self.assertEqual(result[0]["package_pack_format"], "skill_md")
-        self.assertEqual(result[0]["preferred_entry_shell"], "chat")
+        # plan v2 B: ordinary manual launch falls back to the run page.
+        self.assertIsNone(result[0]["preferred_entry_shell"])
 
 
 class TestListInstallsUserId(_MarketTestBase):

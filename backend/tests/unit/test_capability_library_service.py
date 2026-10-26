@@ -478,7 +478,7 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         )
 
         item = result["items"][0]
-        self.assertEqual(item["preferred_entry_shell"], "chat")
+        self.assertIsNone(item["preferred_entry_shell"])
         self.assertEqual(item["execution_route"], "child_run")
         self.assertTrue(item["availability"]["can_auto_select"])
 

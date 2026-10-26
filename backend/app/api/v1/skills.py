@@ -3399,9 +3399,10 @@ def _try_record_batch_draft(conn, *, skill_id: str, version_id: str) -> dict:
                                 (skill_id, version_id))
             if not version or not version['is_published'] or not has_encounter_input(version):
                 return {}
-            entry = materialize_record_batch_after_publish(conn, skill_id=skill_id, version_id=version_id)
+            warnings = []
+            entry = materialize_record_batch_after_publish(conn, skill_id=skill_id, version_id=version_id, publish_warnings=warnings)
             if entry:
-                return {'record_batch_entry': entry}
+                return {'record_batch_entry': entry, **({'record_batch_message': '；'.join(warnings)} if warnings else {})}
             reason = '该版本不满足批量草稿生成条件'
     except Exception as exc:
         # Never expose arbitrary DB/configuration exception text to the client,

@@ -114,8 +114,8 @@ class CapabilityActionDerivationTests(unittest.TestCase):
             _capability(can_delegate=False, completion_status="missing")
         )
         self.assertEqual(action["action"], "dedicated")
-        self.assertEqual(action["target"]["kind"], "pinned_skill_chat")
-        self.assertEqual(action["target"]["fresh_task_endpoint"], "/api/v1/chat/pinned-sessions/fresh")
+        self.assertEqual(action["target"]["kind"], "run_page")
+        self.assertEqual(action["target"]["product_entry"], "/skills/skill-1/run?skill_version_id=version-1")
 
     def test_table_review_entry_opens_its_run_page_not_a_chat(self) -> None:
         row = _capability(can_delegate=False, completion_status="missing", shell="chat")
@@ -133,7 +133,7 @@ class CapabilityActionDerivationTests(unittest.TestCase):
         row = _capability(can_delegate=False, completion_status="missing")
         row["table_batch_run_entry"] = "/skills/batch-1/run?skill_version_id=bv1"
         target = derive_default_agent_capability_action(row)["target"]
-        self.assertEqual(target["kind"], "pinned_skill_chat")
+        self.assertEqual(target["kind"], "run_page")
         self.assertEqual(target["table_batch_entry"], "/skills/batch-1/run?skill_version_id=bv1")
         plain = derive_default_agent_capability_action(_capability(can_delegate=False, completion_status="missing"))
         self.assertNotIn("table_batch_entry", plain["target"])

@@ -65,6 +65,7 @@ class CapabilityAuthoring(BaseModel):
 class CapabilityLibraryItem(BaseModel):
     skill_id: str
     ability_kind: Literal["skill", "workflow"] = "skill"
+    processing_targets: list[Literal["病历", "表格", "文档", "文字"]] = Field(default_factory=list)
     presentation: Literal["agent", "skill"]
     updated_at: str | None = None
     display: CapabilityDisplay

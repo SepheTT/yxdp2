@@ -97,6 +97,16 @@ class BatchCheckCreateRequest(BaseModel):
 
 
 class SkillRunDetailResponse(BaseModel):
+    capability_name: str | None = None
+    capability_skill_id: str | None = None
+    capability_version_id: str | None = None
+    capability_version_label: str | None = None
+    operator_display_name: str | None = None
+    object_display_name: str | None = None
+    skill_id: str | None = None
+    skill_version_id: str | None = None
+    wrapper_skill_id: str | None = None
+    wrapper_version_id: str | None = None
     run_id: str
     runner_scope: Literal["case", "general"]
     status: str

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>执行过程</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f3f6fb}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:14px;cursor:pointer;font-family:inherit;text-decoration:none}
+.row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid #eef2f7}
+.dot{flex:none;width:22px;height:22px;border-radius:999px;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.t{font-size:14px;font-weight:600}
+.d{font-size:13px;color:#475569;line-height:1.7;margin-top:2px}
+.tm{flex:none;font-size:12px;color:#64748b;min-width:120px;text-align:right}
+.q{display:inline-block;background:#f1f5fb;border-radius:4px;padding:0 6px;margin:2px 4px 2px 0;font-size:12px;line-height:20px;color:#334155}
+</style>
+</helmet>
+<div style="font-family:'PingFang SC','Microsoft YaHei','Noto Sans SC',system-ui,sans-serif;color:#0f172a;box-sizing:border-box;padding:24px">
+<div style="max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:16px">
+
+<div style="font-size:13px;color:#5b6b82"><a href="#" style="text-decoration:none">运行记录</a> / 示例病历 A</div>
+
+<div class="card" style="padding:16px 24px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h1 style="margin:0;font-size:20px;font-weight:600">糖皮质激素用药辅助决策与质控工具</h1><span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:12px;background:#e9f7ee;color:#14532d">已完成</span></div>
+<span style="font-size:13px;color:#5b6b82">示例病历 A · 10-26 13:49 开始 · 用时 2 分 10 秒 · 第 3 版</span>
+</div>
+
+<div style="display:flex;gap:24px;border-bottom:1px solid #e2e8f0">
+<a href="Result.dc.html" style="padding:8px 2px;font-size:14px;color:#475569;text-decoration:none">结果</a>
+<a href="Process.dc.html" style="padding:8px 2px;font-size:14px;font-weight:600;color:#1d4ed8;border-bottom:2px solid #1d4ed8;text-decoration:none">执行过程</a>
+</div>
+
+<div class="card" style="padding:16px 24px;display:flex;flex-direction:column">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;padding-bottom:8px">
+<h2 style="margin:0;font-size:16px;font-weight:600">做了哪些事</h2>
+<span style="font-size:13px;color:#5b6b82">共 6 个阶段 · 35 次调用</span>
+</div>
+
+<div class="row">
+<span class="dot" style="background:#e9f7ee;color:#15803d" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6.5l2.5 2.5L10 3"></path></svg></span>
+<div style="flex:1;min-width:0"><div class="t">准备病历材料</div><div class="d">取到病历的目录和可读页面清单。</div></div>
+<span class="tm">13:49:38 · 不到 1 秒</span>
+</div>
+
+<div class="row">
+<span class="dot" style="background:#e9f7ee;color:#15803d" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6.5l2.5 2.5L10 3"></path></svg></span>
+<div style="flex:1;min-width:0"><div class="t">读病历原文 · 9 次</div><div class="d">读了第 3、4、28、29、44 页。<span style="color:#64748b">其中 2 次参数不对被退回，已重读。</span></div></div>
+<span class="tm">13:49:41 · 约 30 秒</span>
+</div>
+
+<div class="row">
+<span class="dot" style="background:#e9f7ee;color:#15803d" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6.5l2.5 2.5L10 3"></path></svg></span>
+<div style="flex:1;min-width:0"><div class="t">在病历里查找 · 5 次</div><div class="d">查找：<span class="q">甲泼尼龙</span><span class="q">地塞米松</span><span class="q">血糖</span><span class="q">钙剂</span><span class="q">出院带药</span></div></div>
+<span class="tm">13:49:52 · 约 3 秒</span>
+</div>
+
+<div class="row">
+<span class="dot" style="background:#e9f7ee;color:#15803d" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6.5l2.5 2.5L10 3"></path></svg></span>
+<div style="flex:1;min-width:0"><div class="t">查指南 · 5 次</div><div class="d">在《糖皮质激素类药物临床应用指导原则》里查：<br><span class="q">适应证 · 血管畸形 · 儿童</span><span class="q">甲泼尼龙与地塞米松等效剂量</span><span class="q">五大作用</span><span class="q">不良反应监测 · 胃黏膜保护 · 钙剂</span><span class="q">疗程 · 停药 · 减量</span></div></div>
+<span class="tm">13:50:31 · 约 2 秒</span>
+</div>
+
+<div class="row">
+<span class="dot" style="background:#fff4e5;color:#b45309" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2.5v4.5M6 9.2v.3"></path></svg></span>
+<div style="flex:1;min-width:0"><div class="t">记录查到的事实 · 14 条</div><div class="d">10 条对上了病历原文；4 条“没查到”。<span style="color:#b45309">平台退回 3 次（没带原文、没查就说没有），已补查后重交。</span></div></div>
+<span class="tm">13:50:02 · 分几次完成</span>
+</div>
+
+<div class="row">
+<span class="dot" style="background:#e9f7ee;color:#15803d" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6.5l2.5 2.5L10 3"></path></svg></span>
+<div style="flex:1;min-width:0"><div class="t">整理成结果</div><div class="d">按作者定的样子整理：结论 部分合理，存在问题 4 条，建议 4 条；1 条交人工核对。</div></div>
+<span class="tm">13:51:46 · 约 40 秒</span>
+</div>
+
+<details style="border-top:1px solid #eef2f7;padding-top:12px;margin-top:4px">
+<summary style="cursor:pointer;font-size:13px;color:#475569">显示每一次调用（35 次，含模型每一轮的思路）</summary>
+<div style="font-size:12px;color:#64748b;padding:8px 0">按时间逐条列出：调用了什么、参数、结果、用时</div>
+</details>
+</div>
+
+<div class="card" style="padding:16px 24px;display:flex;flex-direction:column;gap:10px;border-style:dashed">
+<div style="font-size:13px;color:#5b6b82">运行中时，页面顶部是这样：</div>
+<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+<span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:12px;background:#e8efff;color:#1e3a8a">运行中</span>
+<span style="font-size:14px">正在查指南（已做 23 次调用）· 已用 1 分 40 秒</span>
+<span style="font-size:13px;color:#5b6b82">可以离开页面，跑完后在运行记录里看</span>
+<button class="btn" type="button" style="margin-left:auto">停止</button>
+</div>
+<div style="height:6px;border-radius:999px;background:#e2e8f0"><div style="width:65%;height:6px;border-radius:999px;background:#1d4ed8"></div></div>
+<div style="font-size:12px;color:#64748b">只有正在做的那一步显示转圈；做完的一律打勾，跑完后不会再有转圈。</div>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -497,6 +497,7 @@ def project_item(item, child, report, *, record_label=None):
         status=(child or {}).get('status') or item['status'],
         trace=completion_trace(child or {}) if available else None,
         reason=None if available else result.get('safe_reason') or '尚未取得可核验报告')
+    result.update({key: (child or {}).get(key) for key in ('started_at', 'ended_at', 'duration_ms')})
     result['retry_available'] = (item['status'] in ('failed', 'pending')
         and (child or {}).get('status') not in ('success', 'queued', 'running'))
     return result
@@ -607,7 +608,7 @@ def summary(conn, run_id, *, user_id):
     if len(items) != len(marker['inputs']['encounters']):
         raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
     for item in items:
-        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,inputs_json FROM general_runs WHERE run_id=%s',
+        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,inputs_json,started_at,ended_at,duration_ms FROM general_runs WHERE run_id=%s',
                           (item['child_run_id'],)) if item['child_run_id'] else None
         if child and child['parent_run_id'] != run_id:
             raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')

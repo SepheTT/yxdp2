@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>运行能力</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f3f6fb}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:14px;cursor:pointer;font-family:inherit;text-decoration:none}
+.btn-p{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.btn-l{min-height:44px;padding:0 22px;font-size:15px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:13px;line-height:20px;background:#eef2f7;color:#1e293b}
+.step{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:#1d4ed8;color:#fff;font-size:13px;font-weight:600;flex:none}
+</style>
+</helmet>
+<div style="font-family:'PingFang SC','Microsoft YaHei','Noto Sans SC',system-ui,sans-serif;color:#0f172a;box-sizing:border-box;padding:24px">
+<div style="max-width:880px;margin:0 auto;display:flex;flex-direction:column;gap:16px">
+
+<a href="Main.dc.html" style="font-size:13px;text-decoration:none">← 我的能力</a>
+
+<div class="card" style="padding:20px 24px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+<h1 style="margin:0;font-size:22px;font-weight:600">糖皮质激素用药辅助决策与质控工具</h1>
+<span style="font-size:13px;color:#5b6b82">已发布 第 3 版 · <a href="#">看说明</a></span>
+</div>
+<p style="margin:0;font-size:14px;color:#475569;line-height:1.7">按《糖皮质激素类药物临床应用指导原则》检查住院病历的激素使用：适应证、品种、剂量、疗程、监测与防护。每份病历给出“合理 / 部分合理 / 不合理”和存在的问题、改进建议。</p>
+</div>
+
+<div class="card" style="padding:20px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;gap:10px;align-items:center"><span class="step">1</span><h2 style="margin:0;font-size:16px;font-weight:600">选择要检查的病历</h2></div>
+<div style="border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between">
+<span style="font-size:15px">已选 <strong style="font-size:20px">300</strong> 份病历</span>
+<span style="font-size:13px;color:#5b6b82">就诊时间 2026-01-03 至 2026-04-28 · 示例医院</span>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+<span class="chip">示例病历 A</span><span class="chip">示例病历 B</span><span class="chip">示例病历 C</span><span class="chip">示例病历 D</span><span class="chip">示例病历 E</span>
+<span style="font-size:13px;color:#5b6b82">等 300 份</span>
+</div>
+<div style="font-size:13px;color:#b45309">其中 12 份这个能力已经跑过，会再跑一次</div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+<a class="btn" href="Picker.dc.html">查看和修改已选的病历</a>
+<a href="#" style="font-size:13px">清空</a>
+<span style="font-size:13px;color:#5b6b82">一次最多 300 份；每份用病历的最新版本</span>
+</div>
+</div>
+
+<div class="card" style="padding:20px 24px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;gap:10px;align-items:center"><span class="step">2</span><h2 style="margin:0;font-size:16px;font-weight:600">开始运行</h2></div>
+<p style="margin:0;font-size:14px;color:#475569;line-height:1.7">选了 300 份，会逐份检查。运行在后台进行，点了之后可以离开这个页面，回来在“运行记录”里看；每份跑完就能先看结果，不用等全部完成。</p>
+<div><a class="btn btn-p btn-l" href="Batch.dc.html">开始运行（300 份）</a></div>
+</div>
+
+<div class="card" style="padding:16px 24px;display:flex;flex-direction:column;gap:10px;border-style:dashed">
+<div style="font-size:13px;color:#5b6b82">表格类能力时，第 1 步换成：</div>
+<div style="display:flex;gap:10px;align-items:center"><span class="step">1</span><h2 style="margin:0;font-size:16px;font-weight:600">上传处方表</h2></div>
+<div style="border:1px dashed #94a3b8;border-radius:8px;padding:20px;text-align:center;font-size:14px;color:#475569">把 Excel 拖到这里，或 <a href="#">选择文件</a><br><span style="font-size:12px;color:#64748b">每一行算一张处方，逐行点评；上传后先显示前 5 行让你确认列对不对</span></div>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

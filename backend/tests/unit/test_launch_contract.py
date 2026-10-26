@@ -403,13 +403,13 @@ class TestPreferredEntryShell(unittest.TestCase):
         )
         self.assertIsNone(shell)
 
-    def test_general_chat_contract_prefers_chat(self):
+    def test_general_chat_contract_uses_run_page_fallback(self):
         shell = resolve_preferred_entry_shell(
             {"skill_id": "s1", "execution_profile": "general_flexible", "skill_scope": "general"},
             {"skill_version_id": "v1", "runtime_adapter": "deep_agent"},
             launch_contract={"mode": "chat", "runner_scope": "general", "result_surface": "chat_session"},
         )
-        self.assertEqual(shell, "chat")
+        self.assertIsNone(shell)
 
 
 if __name__ == "__main__":

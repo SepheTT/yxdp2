@@ -27,12 +27,32 @@ def redact_args(args):
     return {'parameter_names':sorted(args)}
 
 
+def safe_record_args(args, *, tool_name):
+    """Bound single-run observability, never source refs, cursors or question text."""
+    result = redact_args(args)
+    page = args.get('page_no')
+    if tool_name == 'patient_record_read_original' and type(page) is int and page > 0:
+        result['page_no'] = page
+    words = args.get('keywords')
+    if tool_name == 'patient_record_search' and isinstance(words, list) and all(isinstance(word, str) for word in words):
+        remaining, bounded = 400, []
+        for word in words[:20]:
+            word = word.strip()[:min(80, remaining)]
+            if word:
+                bounded.append(word)
+                remaining -= len(word)
+            if not remaining:
+                break
+        result['keywords'] = bounded
+    return result
+
+
 def redact_result(result):
     return {k:result[k] for k in ('tool','status','qa_run_id','general_run_id','ok','error','reason') if k in result}
 
 
 def display(tool, args, result=None):
-    return {'title':tool.label,'summary':(result or {}).get('status') or '读取绑定病历'}
+    return {'display_title':tool.label,'display_summary':(result or {}).get('status') or '读取绑定病历'}
 
 
 @dataclass(frozen=True)
@@ -166,7 +186,7 @@ def tool_specs(names=PATIENT_RECORD_TOOL_NAMES):
                      required_context=t.required_context) for t in _TOOLS if t.name in names]
 
 
-def tool_catalog(names=PATIENT_RECORD_TOOL_NAMES):
+def tool_catalog(names=PATIENT_RECORD_TOOL_NAMES, *, bound_observability=False):
     from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult
     def builder(tool):
         def build(run_ctx, dispatch_ctx):
@@ -194,7 +214,7 @@ def tool_catalog(names=PATIENT_RECORD_TOOL_NAMES):
                         raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
                 return ToolDispatchResult({'ok':True,**tool.executor(run_ctx.run_id,tool.name,args)})
             return execute
-        return ToolBuilder(deep_agent_schema(tool),build,tool.redact_args,tool.redact_result,
+        return ToolBuilder(deep_agent_schema(tool),build,(lambda args: safe_record_args(args, tool_name=tool.name)) if bound_observability else tool.redact_args,tool.redact_result,
                            lambda args,result=None:tool.display_projection(tool,args,result))
     return {t.name:builder(t) for t in _TOOLS if t.name in names}
 

@@ -17,9 +17,10 @@ export function getSkillPrimaryRunHref(
   shellOrLaunch?: PreferredEntryShell | LaunchContract | "general_run" | null,
   fallbackLaunchContract?: LaunchContract | null,
 ): string {
+  if (skillId === "platform-default-agent-chat") return "/chat";
   if (isPreferredEntryShell(shellOrLaunch)) {
     if (shellOrLaunch === "chat" || shellOrLaunch === "general_run") {
-      return `/skills/${skillId}/chat`;
+      return `/skills/${skillId}/run`;
     }
     if (shellOrLaunch === "case_workspace") {
       return `/skills/${skillId}/case`;
@@ -30,7 +31,7 @@ export function getSkillPrimaryRunHref(
       isPreferredEntryShell(shellOrLaunch) ? fallbackLaunchContract : shellOrLaunch,
     ) ?? preferredEntryShellFromLaunchContract(fallbackLaunchContract);
   if (resolvedShell === "chat") {
-    return `/skills/${skillId}/chat`;
+    return `/skills/${skillId}/run`;
   }
   if (resolvedShell === "case_workspace") {
     return `/skills/${skillId}/case`;
@@ -48,7 +49,7 @@ export function getSkillEntryShellLabel(
       : preferredEntryShell ?? preferredEntryShellFromLaunchContract(launchContract);
 
   if (resolvedShell === "chat") {
-    return "对话";
+    return null;
   }
   if (resolvedShell === "case_workspace") {
     return "工作台";

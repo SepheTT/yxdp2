@@ -247,7 +247,7 @@ class TestRunConfigV2(unittest.TestCase):
             result = get_run_config_v2(conn, "sk-general", user_id=_TEST_USER_ID, is_admin=False)
         assert result is not None
         self.assertTrue(result["table_object_skill"])
-        self.assertEqual(result["preferred_entry_shell"], "chat", "the chat route itself is unchanged")
+        self.assertIsNone(result["preferred_entry_shell"], "manual launch uses the run page")
 
 
 class TestStreamSkillRun(unittest.TestCase):
@@ -744,7 +744,7 @@ class TestSkillRunApiVisibility(unittest.TestCase):
         self.assertEqual(data["input_schema"]["fields"][0]["key"], "query")
         self.assertTrue(data["skill_config_json"]["run_contract"]["needs_data_source"])
         self.assertEqual(data["output_schema_json"]["fields"][0]["key"], "answer")
-        self.assertEqual(data["preferred_entry_shell"], "chat")
+        self.assertIsNone(data["preferred_entry_shell"])
         self.assertTrue(data["can_run"])
 
     @patch("app.services.skill_run_service.fetch_one")
@@ -791,7 +791,7 @@ class TestSkillRunApiVisibility(unittest.TestCase):
         resp = self.client.get("/api/v1/skills/sk-general-chat/run-config-v2")
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(data["preferred_entry_shell"], "chat")
+        self.assertIsNone(data["preferred_entry_shell"])
 
 
 class TestBatchRunSummary(unittest.TestCase):

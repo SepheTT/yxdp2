@@ -150,6 +150,7 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
 
 def _raw_row(item, child, edits, *, label, readable=True) -> dict:
     row = dict(item_index=item['item_index'], label=label, child_run_id=item.get('child_id'))
+    row.update({key: (child or {}).get(key) if readable else None for key in ('started_at', 'ended_at', 'duration_ms')})
     author_result = loads_json((child or {}).get('author_result_json'), None) if readable else None
     if isinstance(author_result, dict) and author_result.get('shape'):
         view = author_view(author_result, edits)
@@ -215,7 +216,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
         WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index''',
         (parent_run_id, list(BATCH_PROFILES)))
     ids = [i['child_id'] for i in items if i['child_id']]
-    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, skill_version_id, output_object_json,
+    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, skill_version_id, output_object_json, started_at, ended_at, duration_ms,
         options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
         options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id,
         CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN

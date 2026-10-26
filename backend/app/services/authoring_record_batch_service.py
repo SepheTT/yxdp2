@@ -2,7 +2,7 @@
 from app.core.database import execute, fetch_one, loads_json, dumps_json
 
 
-def materialize_record_batch_after_publish(conn, *, skill_id, version_id):
+def materialize_record_batch_after_publish(conn, *, skill_id, version_id, publish_warnings=None):
     from app.services.patient_record_publish_service import has_encounter_input
     from app.services.skill_brief import batch_candidate_for
     from app.services.general_workflow_v2_service import child_external_binding_snapshot
@@ -22,6 +22,7 @@ def materialize_record_batch_after_publish(conn, *, skill_id, version_id):
     # authoring_meta is inherited by later versions; an entry pinned to another
     # version is not this version's batch draft.
     if (meta.get('record_batch_entry') or {}).get('single_version_id') == version_id:
+        _follow_publish(conn, meta['record_batch_entry'], owner=row.get('owner_user_id'), publish_warnings=publish_warnings)
         return meta['record_batch_entry']
     owner = row.get('owner_user_id')
     if not owner:
@@ -50,4 +51,25 @@ def materialize_record_batch_after_publish(conn, *, skill_id, version_id):
         single_version_id=version_id, **_editor_contract('workflow', result['skill_id'], result['version_id'],
             'general_workflow_v2', is_admin=is_admin))
     execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s', (dumps_json(meta), version_id))
+    _follow_publish(conn, meta['record_batch_entry'], owner=owner, publish_warnings=publish_warnings)
     return meta['record_batch_entry']
+
+
+def _follow_publish(conn, entry, *, owner, publish_warnings=None):
+    from app.services.skill_service import publish_version
+    row = fetch_one(conn, 'SELECT is_published FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                    (entry['skill_id'], entry['version_id']))
+    if row and row.get('is_published'):
+        return
+    actor = fetch_one(conn, 'SELECT role FROM users WHERE user_id=%s', (owner,)) or {}
+    execute(conn, 'SAVEPOINT record_batch_follow_publish')
+    try:
+        publish_version(conn, entry['skill_id'], entry['version_id'],
+            f"跟随单份版本 {entry['single_version_id']} 自动发布", user_id=owner,
+            is_admin=actor.get('role') == 'admin', record_batch_follow_single_version_id=entry['single_version_id'])
+    except ValueError:
+        execute(conn, 'ROLLBACK TO SAVEPOINT record_batch_follow_publish')
+        if publish_warnings is not None:
+            publish_warnings.append('病历批量入口暂未发布，单份已发布；可在能力详情点「生成批量草稿」重试')
+    finally:
+        execute(conn, 'RELEASE SAVEPOINT record_batch_follow_publish')

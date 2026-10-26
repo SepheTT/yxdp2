@@ -315,8 +315,16 @@ def list_encounters(
     status: Literal["active", "voided"] = "active", uploaded_by: str | None = None,
     limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
     q: str = Query('', max_length=200),
+    location: str | None = Query(None, max_length=200),
+    encounter_time_from: date | None = None, encounter_time_to: date | None = None,
+    ready_only: bool = False, skill_id: str | None = None,
+    ran: Literal['yes', 'no'] | None = None, ids_only: bool = False,
     user: CurrentUser = Depends(_reader), conn=Depends(get_db),
 ):
+    if ran and not skill_id:
+        raise HTTPException(422, 'SKILL_ID_REQUIRED_FOR_RAN')
+    if encounter_time_from and encounter_time_to and encounter_time_from > encounter_time_to:
+        raise HTTPException(422, 'ENCOUNTER_TIME_RANGE_INVALID')
     owner = _scope(user, uploaded_by)
     where = "EXISTS" if status == "active" else "NOT EXISTS"
     condition = f"""NOT EXISTS (SELECT 1 FROM encounter_merges m WHERE m.source_encounter_id=e.encounter_id)
@@ -337,11 +345,45 @@ def list_encounters(
             SELECT 1 FROM encounter_identifiers i WHERE i.encounter_id IN (SELECT encounter_id FROM family)
             AND i.raw_value ILIKE %s))"""
         params.extend([literal, literal, literal])
-    total = fetch_one(conn, "SELECT count(*) AS n FROM encounters e WHERE " + condition, tuple(params))["n"]
+    if encounter_time_from or encounter_time_to:
+        # Text dates include ISO dates and historical Chinese dates. Validate the
+        # calendar before make_date: malformed dates must miss, never abort a list.
+        normalized_date = """(SELECT CASE
+            WHEN p[1]::int BETWEEN 1 AND 9999 AND p[2]::int BETWEEN 1 AND 12 THEN
+                CASE WHEN p[3]::int BETWEEN 1 AND EXTRACT(DAY FROM
+                    (make_date(p[1]::int,p[2]::int,1) + INTERVAL '1 month - 1 day'))
+                    THEN make_date(p[1]::int,p[2]::int,p[3]::int) END
+            END FROM regexp_match(
+                replace(replace(replace(btrim(e.encounter_time),'年','-'),'月','-'),'日',''),
+                '^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})$') AS p)"""
+        for operator, value in (('>=', encounter_time_from), ('<=', encounter_time_to)):
+            if value:
+                condition += f" AND {normalized_date} {operator} %s::date"
+                params.append(value.isoformat())
+    extended = bool(location or ready_only or skill_id or ids_only)
+    if not extended:
+        total = fetch_one(conn, "SELECT count(*) AS n FROM encounters e WHERE " + condition, tuple(params))["n"]
+        rows = fetch_all(conn, "SELECT e.* FROM encounters e WHERE " + condition +
+                         " ORDER BY e.created_at DESC,e.encounter_id DESC LIMIT %s OFFSET %s",
+                         tuple(params + [limit, offset]))
+        return ok({"items": [_encounter_view(conn, row) for row in rows], "total": total})
+    # Readiness and confirmed locations use the same projection as the record centre.
+    # Apply them before paging/capping, otherwise “all” silently misses records.
     rows = fetch_all(conn, "SELECT e.* FROM encounters e WHERE " + condition +
-                     " ORDER BY e.created_at DESC,e.encounter_id DESC LIMIT %s OFFSET %s",
-                     tuple(params + [limit, offset]))
-    return ok({"items": [_encounter_view(conn, row) for row in rows], "total": total})
+                     " ORDER BY e.created_at DESC,e.encounter_id DESC", tuple(params))
+    views = [_encounter_view(conn, row) for row in rows]
+    latest_runs = {}
+    if skill_id:
+        from app.services.patient_record_run_access import latest_encounter_runs
+        latest_runs = latest_encounter_runs(conn, [row['encounter_id'] for row in rows],
+                                            skill_id=skill_id, user_id=user.user_id)
+    for view in views:
+        latest_run = latest_runs.get(view['encounter_id'])
+        if latest_run:
+            _present_encounter_run(latest_run)
+        view['latest_skill_run'] = latest_run
+    return ok(_select_encounters(views, location=location, ready_only=ready_only, ran=ran,
+                                 ids_only=ids_only, limit=limit, offset=offset))
 
 
 @router.get("/encounters/{encounter_id}")
@@ -388,15 +430,11 @@ def encounter_runs(encounter_id: str, version_id: str | None = None, skill_id: s
                    limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
                    user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     """Runs on this record; latest=true gives each skill's newest run with how many runs it has."""
-    from app.services.patient_record_run_access import bound_run_read_where
+    from app.services.patient_record_run_access import formal_bound_runs_where
     encounter = _encounter(conn, encounter_id, user)
     family = versioning.members(conn, versioning.resolve(conn, encounter_id))
-    acl, params = bound_run_read_where(user_id=user.user_id)
-    # Only runs the run page can open: formal runs on this record and each record of a record batch.
-    # Trials and the per-object parts of one record run are not analysis results of the record.
-    condition = (f"b.encounter_id=ANY(%s) AND {acl} AND gr.run_purpose='production_review'"
-                 " AND (gr.parent_run_id IS NULL OR EXISTS (SELECT 1 FROM workflow_v2_iteration_items i"
-                 " WHERE i.child_run_id=gr.run_id AND i.profile='encounter_batch_v1'))")
+    formal, params = formal_bound_runs_where(user_id=user.user_id)
+    condition = f"b.encounter_id=ANY(%s) AND {formal}"
     params = [family, *params]
     if version_id:
         version = _version(conn, version_id, user)
@@ -432,21 +470,7 @@ def encounter_runs(encounter_id: str, version_id: str | None = None, skill_id: s
             {base} WHERE {condition} ORDER BY gr.created_at DESC,gr.run_id DESC LIMIT %s OFFSET %s''',
             tuple([*params, limit, offset]))
     for row in rows:
-        report = json.loads(row.pop('output_object_json') or '{}')
-        from app.services.check_result_completion import for_saved_run, list_summary
-        c = for_saved_run(dict(row, output_object=report))
-        row.pop('options_json', None)
-        row.pop('skill_version_snapshot_json', None)
-        if not isinstance(report, dict):
-            report = {}
-        for key in ('record_evidence_status', 'basis_status'):
-            row[key] = report.get(key)
-        from app.services.result_display import issue_count
-        row['issue_count'] = issue_count(report) if report else None
-        row['clinical_review_status'] = report.get('clinical_review_status')
-        row['report_status'] = 'partial' if report.get('record_evidence_status') == 'partial' else row['status']
-        if c:
-            row['result_completion'] = list_summary(c)
+        _present_encounter_run(row)
     return ok({'items': rows, 'total': total})
 
 
@@ -1040,3 +1064,38 @@ def unit_content(version_id: str, unit_id: str, parse_run_id: str | None = None,
     from app.services.patient_record_access import unit_content as read_unit
     version,run=_parse_binding(conn,version_id,user,parse_run_id)
     return ok(read_unit(conn,version,run,unit_id))
+
+
+def _present_encounter_run(row):
+    report = json.loads(row.pop('output_object_json') or '{}')
+    from app.services.check_result_completion import for_saved_run, list_summary
+    c = for_saved_run(dict(row, output_object=report))
+    row.pop('options_json', None)
+    row.pop('skill_version_snapshot_json', None)
+    if not isinstance(report, dict):
+        report = {}
+    for key in ('record_evidence_status', 'basis_status'):
+        row[key] = report.get(key)
+    from app.services.result_display import issue_count
+    row['issue_count'] = issue_count(report) if report else None
+    row['clinical_review_status'] = report.get('clinical_review_status')
+    row['report_status'] = 'partial' if report.get('record_evidence_status') == 'partial' else row['status']
+    if c:
+        row['result_completion'] = list_summary(c)
+
+
+def _select_encounters(views, *, location, ready_only, ran, ids_only, limit, offset):
+    def matches(view):
+        locations = [view.get('hospital'), view.get('source'),
+                     *view.get('hospital_values', []), *view.get('source_values', [])]
+        return (not location or any(location.strip().casefold() in str(v or '').casefold() for v in locations)) and (
+            not ready_only or view['default_run_ready']) and (
+            not ran or bool(view.get('latest_skill_run')) == (ran == 'yes'))
+    matches = [view for view in views if matches(view)]
+    selectable = [view for view in matches if view['default_run_ready'] and view.get('default_readable_version_id')]
+    if ids_only:
+        items = [dict(encounter_id=view['encounter_id'], version_id=view['default_readable_version_id'])
+                 for view in selectable[:300]]
+        return dict(items=items, total=len(matches), selectable_count=len(selectable), returned_count=len(items))
+    items = matches[offset:offset+limit]
+    return dict(items=items, total=len(matches), selectable_count=len(selectable), returned_count=len(items))

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>单份运行结果</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f3f6fb}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:14px;cursor:pointer;font-family:inherit;text-decoration:none}
+.btn-p{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.btn-s{min-height:30px;padding:0 10px;font-size:13px}
+.chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:12px;line-height:20px}
+.src{display:inline-flex;align-items:center;padding:0 6px;margin-left:4px;border-radius:4px;font-size:12px;line-height:20px;background:#e8efff;color:#1e3a8a;border:0;cursor:pointer;font-family:inherit}
+.meta{display:flex;flex-direction:column;gap:2px}
+.meta span:first-child{font-size:12px;color:#5b6b82}
+.meta span:last-child{font-size:14px}
+ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.75}
+</style>
+</helmet>
+<div style="font-family:'PingFang SC','Microsoft YaHei','Noto Sans SC',system-ui,sans-serif;color:#0f172a;box-sizing:border-box;padding:24px">
+<div style="max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:16px">
+
+<div style="font-size:13px;color:#5b6b82"><a href="#" style="text-decoration:none">运行记录</a> / 示例病历 A</div>
+
+<div class="card" style="padding:20px 24px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h1 style="margin:0;font-size:22px;font-weight:600">糖皮质激素用药辅助决策与质控工具</h1><span class="chip" style="background:#e9f7ee;color:#14532d">已完成</span></div>
+<div style="font-size:14px;color:#475569">检查对象：示例病历 A · 住院号 SYN-0001</div>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<button class="btn" type="button">导出 Excel</button>
+<a class="btn" href="Run.dc.html">用这份病历再跑一次</a>
+</div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:32px">
+<div class="meta"><span>开始时间</span><span>10-26 13:49</span></div>
+<div class="meta"><span>用时</span><span>2 分 10 秒</span></div>
+<div class="meta"><span>能力版本</span><span>第 3 版</span></div>
+<div class="meta"><span>运行人</span><span>系统管理员</span></div>
+</div>
+</div>
+
+<div style="display:flex;gap:24px;border-bottom:1px solid #e2e8f0">
+<a href="Result.dc.html" style="padding:8px 2px;font-size:14px;font-weight:600;color:#1d4ed8;border-bottom:2px solid #1d4ed8;text-decoration:none">结果</a>
+<a href="Process.dc.html" style="padding:8px 2px;font-size:14px;color:#475569;text-decoration:none">执行过程</a>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
+
+<div class="card" style="flex:999 1 600px;min-width:0;padding:20px 24px;display:flex;flex-direction:column;gap:20px">
+
+<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+<span style="font-size:13px;color:#5b6b82">判断结论</span>
+<span class="chip" style="background:#fff4e5;color:#7c2d12;font-size:16px;padding:4px 14px;font-weight:600">部分合理</span>
+<button class="btn btn-s" type="button">改结论</button>
+</div>
+
+<div style="border:1px solid #f5d0a9;background:#fffaf3;border-radius:8px;padding:12px 16px;font-size:14px;line-height:1.7">
+<strong>需要你看一下的</strong>
+<ul style="margin:6px 0 0;padding-left:18px">
+<li>第 4 条问题平台没能对上病历原文，请人工核对。</li>
+<li>病历只读到入院记录和几处医嘱，完整医嘱单、出院小结没读全，疗程和出院带药可能有遗漏。</li>
+</ul>
+</div>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:16px;font-weight:600">存在问题</h2><button class="btn btn-s" type="button">修改</button></div>
+<ol>
+<li>甲泼尼龙医嘱只见起始时间，未见停止或减量记录，疗程与撤药方案无法核实。<button class="src" type="button">医嘱 第 28 页</button></li>
+<li>激素使用后未见血压、血糖、电解质、白细胞等监测复查记录。<button class="src" type="button">检验 第 44 页</button></li>
+<li>适应证依据不充分：血管畸形介入治疗不是指南列明的经典适应证，病历中未见明确用药指征说明。<button class="src" type="button">入院记录 第 3 页</button></li>
+<li>同一住院期间先后使用氢化泼尼松、地塞米松、甲泼尼龙三种激素，缺乏品种选择说明；地塞米松为长效激素，婴幼儿使用需谨慎。<span class="chip" style="background:#fff4e5;color:#7c2d12;margin-left:4px">待人工核对</span></li>
+</ol>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:16px;font-weight:600">改进方案及用药建议</h2><button class="btn btn-s" type="button">修改</button></div>
+<ol>
+<li>在长期医嘱单及出院小结中写明甲泼尼龙起止日期、每日剂量变化和停用日期；已停用的补充停药后观察记录。</li>
+<li>激素用药次日复查血常规、血糖、电解质并记录血压；出院时告知家长观察感染征象和消化道症状。</li>
+<li>在病程记录或术前讨论中写明激素使用目的、预期疗程和停药标准。</li>
+<li>统一围手术期激素方案，避免多品种叠加；瘤体内注射地塞米松如属操作需要，应在病历中注明理由。</li>
+</ol>
+</section>
+
+<div style="font-size:12px;color:#5b6b82;border-top:1px solid #e2e8f0;padding-top:12px">只列出有问题的方面（作者的设定）。<a href="#">查看模型原始输出</a></div>
+</div>
+
+<aside class="card" style="flex:1 1 300px;padding:16px 18px;display:flex;flex-direction:column;gap:10px">
+<h2 style="margin:0;font-size:14px;font-weight:600">出处原文</h2>
+<div style="font-size:12px;color:#5b6b82">医嘱 · 第 28 页</div>
+<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;font-size:13px;line-height:1.7">2026-02-26 11:15 注射用甲泼尼龙琥珀酸钠 8 mg ……</div>
+<a href="#" style="font-size:13px">打开病历原页</a>
+</aside>
+
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

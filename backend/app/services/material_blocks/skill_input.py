@@ -1131,10 +1131,14 @@ class RecordSkillInput:
             self.steps.append(dict(step='material_object_snapshot',
                 resource_snapshot={k:self.context[k] for k in ('encounter_id','version_id','parse_run_id')},
                 objects=frozen_objects))
+        from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, safe_record_args
+        record_tool = name in PATIENT_RECORD_TOOL_NAMES
+        observed_args = (safe_record_args(args or {}, tool_name=name) if record_tool else
+            {k:v for k,v in (args or {}).items() if k in ('page_no','unit_id','record_document_id','start_unit_id','end_unit_id','source_ref','continuation','cursor','page_size','entry_id','sections','operation')})
         self.steps.append(dict(step='material_tool_return', tool=name,
             payload_hash=hashlib.sha256(encoded(payload).encode()).hexdigest(),
-            args={k:v for k,v in (args or {}).items() if k in ('page_no','unit_id','record_document_id','start_unit_id','end_unit_id','source_ref','continuation','cursor','page_size','entry_id','sections','operation')},
-            has_more=bool(payload.get('has_more')), continuation=payload.get('continuation'),
+            args=observed_args,
+            has_more=bool(payload.get('has_more')), continuation=None if record_tool else payload.get('continuation'),
             **(dict(model_visible_count=len(payload.get('results', [])),
                 delivered_basis=[dict(source_ref=h.get('source_ref'),
                     content_chars=len(str(h.get('content') or '')), truncated=bool(h.get('truncated')))

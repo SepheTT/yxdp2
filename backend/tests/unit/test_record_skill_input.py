@@ -368,6 +368,57 @@ class RecordSkillInputTests(unittest.TestCase):
         self.assertEqual(report['material_coverage']['expected_count'], 0)
         self.assertFalse(any(name == 'patient_record_read_original' for name, _ in self.calls))
 
+    def test_bound_tool_events_and_saved_trace_only_keep_whitelisted_values(self):
+        from app.services import deep_agent_tool_runtime_service as runtime, general_task_service as tasks
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+        from app.services.tool_runtime.patient_record_tool_catalog import tool_catalog
+        from tests.unit.test_deep_agent_runtime import _FakeToolRuntimeSession
+        name = 'patient_record_search'
+        builder = tool_catalog({name}, bound_observability=True)[name]
+        tool_set = RuntimeToolSet(schemas=[builder.schema],
+            executors={name: lambda a: self.dispatch(name, a),
+                       'patient_record_list_records': lambda a: self.dispatch('patient_record_list_records', a),
+                       'patient_record_read_original': lambda a: self.dispatch('patient_record_read_original', a)},
+            redact_args_table={name: builder.redact_args}, display_table={name: builder.display_projection})
+        args = dict(keywords=['合成查询'], source_ref='PRIVATE_SOURCE_VALUE',
+                    continuation='PRIVATE_CONTINUATION_VALUE', question='PRIVATE_QUESTION_VALUE')
+        rounds, events = [], []
+        def call(messages, tools, **kw):
+            rounds.append(1)
+            if len(rounds) <= 2:
+                # Provider IDs may repeat; host IDs must still identify each invocation.
+                return dict(content='', tool_calls=[dict(id='repeated-provider-id', type='function',
+                    function=dict(name=name, arguments=json.dumps(args)))])
+            return dict(content=json.dumps(self.empty_report()))
+        with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
+            root = Path(temp); input_dir = root/'input'; input_dir.mkdir()
+            cfg = SimpleNamespace(sandbox_image='test', sandbox_timeout_seconds=120,
+                storage_root=str(root), sandbox_staged_dir=root, execution_budget_shadow_enabled=False)
+            stack.enter_context(patch.object(runtime, 'get_settings', return_value=cfg))
+            stack.enter_context(patch.object(runtime, 'stage_input_files', return_value=input_dir))
+            stack.enter_context(patch.object(runtime, 'cleanup_staged_dir'))
+            stack.enter_context(patch.object(runtime, '_persist_artifacts', side_effect=lambda _,__,a:a))
+            stack.enter_context(patch.object(runtime, '_build_tool_runtime_tool_set', return_value=tool_set))
+            stack.enter_context(patch('app.services.sandbox_backend_adapter.create_sandbox_session', return_value=_FakeToolRuntimeSession()))
+            stack.enter_context(patch.object(tasks, '_call_llm_with_tools', side_effect=call))
+            ctx = replace(RunToolContext.from_run(run_id='run', user_id='owner', is_admin=True), encounter_context=self.context)
+            result = runtime.run_tool_runtime_agent(run_id='run', system_prompt='检查病历', user_input='check',
+                bound_files=[], agent_policy={'max_steps':5}, run_tool_context=ctx, progress_callback=events.append,
+                version_meta=dict(skill_version_id='new', runtime_mode='deep_agent', runtime_adapter='deep_agent',
+                    execution_protocol='tool_runtime_v1', input_schema=INPUT,
+                    skill_config_json={'record_reading_contract':CONTRACT, 'material_plan':plan([declaration('record.diagnoses')])}))
+        starts = [e['payload'] for e in events if e['event_type'] == 'tool_call_started']
+        ends = [e['payload'] for e in events if e['event_type'] in ('tool_call_finished', 'tool_call_failed')]
+        self.assertEqual(len(starts), 2)
+        self.assertEqual({e['tool_call_id'] for e in starts}, {e['tool_call_id'] for e in ends})
+        self.assertEqual(len({e['tool_call_id'] for e in starts}), 2)
+        self.assertEqual(starts[0]['args']['keywords'], ['合成查询'])
+        saved = json.dumps(dict(events=events, trace=result['trace']), ensure_ascii=False)
+        for value in ('PRIVATE_SOURCE_VALUE', 'PRIVATE_CONTINUATION_VALUE', 'PRIVATE_QUESTION_VALUE'):
+            self.assertNotIn(value, saved)
+        steps = [step for step in result['trace']['steps'] if step.get('tool') == name]
+        self.assertEqual(steps[0]['args']['keywords'], ['合成查询'])
+
     def test_same_loop_budget_reserves_a_final_call_for_attempt_input_and_time_limits(self):
         reader = self.make()
         budget = reader.loop_budget
