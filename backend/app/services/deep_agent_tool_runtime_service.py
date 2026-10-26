@@ -2652,6 +2652,10 @@ def _build_tool_runtime_tool_set(
         catalog[SKILL_RULES_SPEC.name] = build_skill_rules_tool()
     reference_tools = enabled_tools & REFERENCE_DATA_TOOLS
     if reference_tools and not _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
+        from app.services.tool_runtime.reference_data_tools import unavailable_reference_tools, record_reference_gap
+        for name, reasons in unavailable_reference_tools(reference_tools).items():
+            record_reference_gap(dispatch_ctx, name, reasons)
+        reference_tools -= dispatch_ctx.reference_tool_gaps.keys()
         if dispatch_ctx.knowledge_receipt_registry is None:
             dispatch_ctx.knowledge_receipt_registry = HostReceiptRegistry(request_id=run_ctx.run_id,
                 scope=SCOPE_SKILL_KB, run_id=run_ctx.run_id)
@@ -4189,6 +4193,8 @@ def run_tool_runtime_agent(
                 tool_schemas=tool_schemas,
                 evidence_contract_active=dispatch_ctx.evidence_ledger is not None,
             )
+            from app.services.tool_runtime.reference_data_tools import reference_tools_prompt
+            prompt += reference_tools_prompt(dispatch_ctx)
             prompt = _append_default_agent_kb_absent_prompt(
                 prompt,
                 version_meta=version_meta,
@@ -4283,6 +4289,8 @@ def run_tool_runtime_agent(
                             source_id=run_id,general_run_id=run_id,run_id=run_id)},
                         progress=lambda **event: emit(**event))
                     result['trace']['steps'] = [*trace_steps, *record_input.steps]
+                    result.setdefault('warnings', []).extend(g['notice'] for g in dispatch_ctx.reference_tool_gaps.values()
+                        if g['notice'] not in result['warnings'])
                     candidates = table_artifact(result['output_object'])
                     valid, rejected = _filter_invalid_output_artifacts(output_dir, candidates)
                     if rejected or not valid:
@@ -4330,6 +4338,8 @@ def run_tool_runtime_agent(
                     original_input=original_input_records,table_message=table_original_message,
                     progress=lambda **event:emit(**event))
                 result['trace']['steps']=[*trace_steps,*(record_input.steps if record_input is not None else [])]
+                result.setdefault('warnings', []).extend(g['notice'] for g in dispatch_ctx.reference_tool_gaps.values()
+                    if g['notice'] not in result['warnings'])
                 candidates=table_artifact(result['output_object'])
                 valid,rejected=_filter_invalid_output_artifacts(output_dir,candidates)
                 if rejected or not valid:
@@ -5651,7 +5661,12 @@ def run_tool_runtime_agent(
                                 if round_reads > 4:
                                     read_block = dict(ok=False, error='read_batch_limit',
                                         notice='本轮读取最多执行4次；请先提交已有结论，再分批读取。')
-                            dispatch_result = (ToolDispatchResult(dict(previous_empty, ok=True, result_count=0, notice=empty_notice))
+                            # Reference-library failures are run-scoped, independent of args.
+                            # Do not let the generic empty-result cache bypass their guard.
+                            dispatch_result = (runtime_tool_set.dispatch(tool_name, tool_args)
+                                               if tool_name in dispatch_ctx.reference_tool_gaps
+                                               and tool_name in runtime_tool_set.executors else
+                                               ToolDispatchResult(dict(previous_empty, ok=True, result_count=0, notice=empty_notice))
                                                if previous_empty is not None and bounded_items else
                                                ToolDispatchResult(read_block) if read_block else
                                                record_input.dispatch(tool_name, tool_args) if record_input is not None
@@ -5695,6 +5710,12 @@ def run_tool_runtime_agent(
                             raise
                         tool_payload = {"ok": False, "error": str(exc)}
 
+                    if (tool_name in REFERENCE_DATA_TOOLS
+                            and tool_payload.get('stop_reason') == 'tool_call_repeated'):
+                        budget_stop_reason = 'tool_call_repeated'
+                        trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
+                            repeat_count=tool_payload['retry_count'], repeat_kind='reference_package_unavailable',
+                            disposition='submit_only_finalize'))
                     failed_payload = (tool_payload.get('status') in ('missing', 'failed', 'error')
                                       or tool_payload.get('ok') is False)
                     if 'package_version' in tool_payload:

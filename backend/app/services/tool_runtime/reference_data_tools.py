@@ -53,6 +53,67 @@ SCHEMAS = {
 # The library itself could not be read; per-drug coverage gaps are not listed here.
 REFERENCE_PACKAGE_UNAVAILABLE = frozenset({'ddi_package_not_installed', 'ddi_package_unavailable', 'ddi_package_hash_mismatch',
     'label_package_unavailable', 'label_package_hash_mismatch'})
+MAX_UNAVAILABLE_RETRIES = 3
+
+
+def unavailable_notice(name, reasons):
+    from app.services.evidence_floor_service import REFERENCE_REASON_LABELS
+    library = '药品说明书库' if name == DRUG_LABEL_TOOL else '药物相互作用库'
+    detail = '、'.join(REFERENCE_REASON_LABELS[r] for r in reasons)
+    return f'本环境{detail}；本次运行{library}不可用，不要再调用，相关内容请标为需人工核对。'
+
+
+def unavailable_reference_tools(names):
+    """Probe only declared reference tools; never change the skill declaration."""
+    unavailable = {}
+    for name in sorted(set(names) & REFERENCE_DATA_TOOLS):
+        if name == DRUG_LABEL_TOOL:
+            package, reasons = label_package()
+            # Label packages are owned by label_library's shared cache.
+        else:
+            from app.services import ddi_library
+            package, reasons = None, []
+            try:
+                package = ddi_library.load()
+                if package is None:
+                    reasons = ['ddi_package_not_installed']
+            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+                reasons = ['ddi_package_hash_mismatch' if str(exc) == 'ddi_package_hash_mismatch'
+                           else 'ddi_package_unavailable']
+            finally:
+                if package is not None:
+                    package.close()
+        if reasons:
+            unavailable[name] = reasons
+    return unavailable
+
+
+def record_reference_gap(dispatch, name, reasons):
+    if name in dispatch.reference_tool_gaps:
+        return
+    gap = dict(tool=name, reason_codes=list(reasons), notice=unavailable_notice(name, reasons))
+    dispatch.reference_tool_gaps[name] = gap
+    dispatch.warnings.append(gap['notice'])
+    dispatch.trace_steps.append(dict(tool='reference_package_unavailable', reference_tool=name,
+        reason_codes=list(reasons), notice=gap['notice'], phase='coverage_gap'))
+    accumulator = getattr(dispatch, 'table_row_accumulator', None)
+    if accumulator is not None:
+        # Host knowledge of an unavailable library is a gap even without a call.
+        # Do not mark the tool as called or mint evidence for this observation.
+        accumulator.reference_tools_unverified.setdefault(name, []).append(dict(reason_codes=list(reasons)))
+
+
+def reference_tools_prompt(dispatch):
+    return ''.join('\n[参考资料缺口] ' + gap['notice'] for gap in dispatch.reference_tool_gaps.values())
+
+
+def reference_package_warnings(version):
+    from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
+    if version.get('execution_protocol') != 'tool_runtime_v1':
+        return []
+    declaration = load_tool_runtime_tools(version.get('tool_runtime_tools_json')) or {}
+    return [unavailable_notice(name, reasons) for name, reasons in
+            unavailable_reference_tools(declaration.get('enabled_tools', [])).items()]
 
 
 def _mint(registry, *, document_id, document_name, chunk_id, text, channel):
@@ -151,9 +212,27 @@ def receipt_current(receipt):
 def build_reference_tool(name):
     execute = interactions if name == DRUG_INTERACTION_TOOL else label_sections
     title = '查药物相互作用' if name == DRUG_INTERACTION_TOOL else '查说明书'
+
+    def build_executor(run_ctx, dispatch):
+        def guarded(args):
+            gap = dispatch.reference_tool_gaps.get(name)
+            if gap is not None:
+                retries = dispatch.reference_tool_short_circuits.get(name, 0) + 1
+                dispatch.reference_tool_short_circuits[name] = retries
+                return ToolDispatchResult(dict(ok=True, results=[], reason_codes=list(gap['reason_codes']),
+                    notice=gap['notice'], reference_package_short_circuit=True, retry_count=retries,
+                    **(dict(stop_reason='tool_call_repeated') if retries > MAX_UNAVAILABLE_RETRIES else {})))
+            payload = execute(args, dispatch.knowledge_receipt_registry)
+            reasons = [r for r in payload.get('reason_codes', []) if r in REFERENCE_PACKAGE_UNAVAILABLE]
+            if reasons:
+                record_reference_gap(dispatch, name, reasons)
+                payload = dict(payload, notice=dispatch.reference_tool_gaps[name]['notice'])
+            return ToolDispatchResult(payload)
+        return guarded
+
     return ToolBuilder(schema=SCHEMAS[name],
-        build_executor=lambda run_ctx, dispatch: lambda args: ToolDispatchResult(
-            execute(args, dispatch.knowledge_receipt_registry)),
-        redact_result=lambda payload: {k: payload[k] for k in ('ok', 'reason_codes', 'package_version') if k in payload}
+        build_executor=build_executor,
+        redact_result=lambda payload: {k: payload[k] for k in ('ok', 'reason_codes', 'package_version',
+            'notice', 'reference_package_short_circuit', 'retry_count', 'stop_reason') if k in payload}
             | {'result_count': len(payload.get('results') or [])},
         display_projection=lambda *_: dict(display_title=title, display_summary='读取药品参考数据'))

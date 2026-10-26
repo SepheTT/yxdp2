@@ -3398,6 +3398,8 @@ def publish_version(
 
     # Check KB bindings and return warnings
     warnings: list[str] = []
+    from app.services.tool_runtime.reference_data_tools import reference_package_warnings
+    warnings.extend(reference_package_warnings(version))
     reference_skills = _publish_reference_skill_ids(conn, skill_row, version)
     missing = [sid for sid in reference_skills if not int((fetch_one(conn,
         "SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id = %s AND enabled IS TRUE "
