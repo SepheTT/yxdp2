@@ -153,7 +153,11 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertEqual(retrieve.call_args.kwargs["provider_recall_budget"], 90)
         self.assertEqual(retrieve.call_args.kwargs["top_k"], 10)
         self.assertEqual(retrieve.call_args.kwargs["candidate_pool_limit"], 18)
-        self.assertLessEqual(retrieve.call_args.kwargs["deadline_monotonic"], before + 8.01)
+        from app.services.document_retrieval_gateway import MAX_RETRIEVAL_DEADLINE_SECONDS
+        self.assertLessEqual(
+            retrieve.call_args.kwargs["deadline_monotonic"],
+            before + MAX_RETRIEVAL_DEADLINE_SECONDS + 0.01,
+        )
         self.assertEqual(retrieve.call_args.kwargs["query_embedding_status"], "budget_exhausted")
         self.assertFalse(retrieve.call_args.kwargs["semantic_enabled"])
         authorization = retrieve.call_args.kwargs["authorization_context"]
