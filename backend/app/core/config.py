@@ -751,7 +751,8 @@ def _get_settings_cached() -> Settings:
         ),
         default_agent_kb_retrieval_deadline_seconds=_bounded_float_env(
             "DEFAULT_AGENT_KB_RETRIEVAL_DEADLINE_SECONDS",
-            8.0,
+            # ~1000-document scopes need 7-8s when index pages are out of the OS cache.
+            15.0,
             minimum=0.1,
         ),
         kb_fast_answer_enabled=_parse_strict_bool_env(
