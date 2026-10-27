@@ -899,10 +899,15 @@ def build_isolated_review_context(
             }
         )
     if include_read_workset:
+        # The complete frozen scope remains the authority above. Unread KB
+        # members are summarized by coverage, not copied into review evidence.
+        used_document_refs = {unit["document_ref"] for unit in evidence_units}
         evidence_payload = {
             "documents": [
                 {"document_ref": _object_hash(document), **document}
                 for document in documents
+                if not (source_coverage or {}).get("unread_sources_summary")
+                or _object_hash(document) in used_document_refs
             ],
             "units": evidence_units,
             "candidate_cited_unit_refs": cited_refs,

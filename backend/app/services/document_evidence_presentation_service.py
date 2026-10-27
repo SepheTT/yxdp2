@@ -47,14 +47,28 @@ def compact_source_coverage(payload: dict[str, Any]) -> dict[str, Any]:
     result = copy.deepcopy(payload)
     coverage = result.get("source_coverage")
     sources = coverage.get("sources") if isinstance(coverage, dict) else None
-    if not isinstance(sources, list) or not sources:
+    if not isinstance(sources, list):
         return result
     availability = result.get("source_availability")
+    summary = coverage.get("unread_sources_summary")
+    if isinstance(availability, list) and isinstance(summary, dict):
+        # A Host coverage summary replaces unread per-document metadata. Match
+        # by identity before the usual redundancy check, not by list position.
+        by_id = {item["doc_id"]: item for item in availability}
+        visible_ids = {source["doc_id"] for source in sources}
+        unread = [item for item in availability if item["doc_id"] not in visible_ids]
+        if (len(by_id) == len(availability)
+                and len(unread) == summary.get("source_count")
+                and all(sum(int(item.get(key) or 0) for item in unread) == summary.get(key)
+                        for key in ("projected_unit_count", "excluded_unit_count", "unresolved_projected_unit_count"))
+                and all(source["doc_id"] in by_id for source in sources)):
+            availability = [by_id[source["doc_id"]] for source in sources]
     if (isinstance(availability, list) and len(availability) == len(sources)
             and all(isinstance(a, dict) and isinstance(s, dict)
                     and all(k in s and s[k] == v for k, v in a.items())
                     for a, s in zip(availability, sources))):
-        # Record the exact keys to make the removed projection reconstructible.
+        # Record exact keys for the retained details; unread details, if any,
+        # are represented solely by the Host summary above.
         result["source_availability_projection"] = {
             "from": "source_coverage.sources", "keys": [list(a) for a in availability]}
         del result["source_availability"]
