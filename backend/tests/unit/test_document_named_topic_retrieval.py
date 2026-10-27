@@ -32,6 +32,26 @@ class NamedTopicTests(unittest.TestCase):
             self.assertEqual(gateway._named_document_topic_hits(None,query='维护周期',scope=s),[])
             fetch.assert_not_called()
 
+    def test_resolved_label_documents_locate_the_named_section(self):
+        # A label is named by product only; its upload title also carries the
+        # maker and strength, so title coverage alone never names it.
+        titles={'a':'甲泼尼龙片-山东鲁抗医药集团有限责任公司-4mg.pdf','b':'甲泼尼龙片-山东新华鲁抗医药有限公司-4mg.pdf'}
+        s=SimpleNamespace(doc_ids=('a','b','x'),canonical_scopes=(CanonicalDocumentScope('a','r','p'),
+                          CanonicalDocumentScope('b','r2','p2'),CanonicalDocumentScope('x','r3','p3')),
+                          authoritative_doc_title=lambda d:{**titles,'x':'复方鲜竹沥液-江西南昌济生制药有限公司-20ml.pdf'}[d])
+        with patch.object(gateway,'fetch_all') as fetch:
+            self.assertEqual(gateway._named_document_topic_hits(None,query='甲泼尼龙片的【规格】是多少？',scope=s),[])
+            fetch.assert_not_called()
+        with patch.object(gateway,'fetch_all',side_effect=[
+                [{'doc_id':'a','section_path_json':['规格'],'label':'【规格】'},
+                 {'doc_id':'a','section_path_json':['药品名称'],'label':'【药品名称】'},
+                 {'doc_id':'b','section_path_json':['规格'],'label':'【规格】'}],
+                [{'doc_id':'a','chunk_id':'c','evidence_text':'4mg'}]]) as fetch:
+            hits=gateway._named_document_topic_hits(None,query='甲泼尼龙片的【规格】是多少？',scope=s,named_doc_ids=('a','b'))
+            self.assertTrue(hits[0]['named_document_topic_anchor'])
+            self.assertEqual(fetch.call_args_list[0].args[-1],(['a','b'],['r','r2'],['p','p2']))
+            self.assertEqual(fetch.call_args.args[-1][-2:],(['a','b'],['["规格"]','["规格"]']))
+
     def test_span_read_requires_exact_projection_scope_text_and_ref(self):
         from app.services.document_structure_annotation_service import build_document_structure_annotation
         from app.services.document_retrieval_projection_service import build_document_retrieval_projection_v3

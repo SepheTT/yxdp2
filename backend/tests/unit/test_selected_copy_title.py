@@ -113,7 +113,7 @@ class BuilderAndFrozenTests(unittest.TestCase):
             if d in invalid:raise ValueError('unusable canonical member')
             return copy.deepcopy(docs[d])
         with patch.object(contracts,'composable_qfo_runtime_available',return_value=True), \
-             patch('app.services.agent_composable_delivery_service.label_title_aliases',return_value={}), \
+             patch('app.services.agent_composable_delivery_service.label_title_aliases',return_value=({},set())), \
              patch('app.services.library_access_service.resolve_readable_doc_ids',return_value=list(readable)), \
              patch.object(contracts,'fetch_all',side_effect=fetch), \
              patch.object(contracts,'resolve_library_document_chat_context',side_effect=resolve), \

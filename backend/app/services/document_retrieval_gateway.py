@@ -2432,9 +2432,20 @@ def _requested_section_label(residual: str, label: str) -> bool:
         + r'(?:$|】|是什么|有哪些|有什么|分别|的(?:内容|要求|规定|原文)|章节|部分|[和及与、，?？])', residual))
 
 
-def _named_document_topic_hits(conn: Any, *, query: str, scope: ResolvedRetrievalScope) -> list[dict[str, Any]]:
-    """Locate named-document chapters inside exact authorized projection triples."""
+def _named_document_topic_hits(conn: Any, *, query: str, scope: ResolvedRetrievalScope,
+                               named_doc_ids: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    """Locate named-document chapters inside exact authorized projection triples.
+
+    ``named_doc_ids`` are documents the caller already resolved from the
+    question (a label named by product, whose upload title also carries the
+    maker and strength); they need no title-coverage match here.
+    """
     named = _named_document_fragments(query, {d: scope.authoritative_doc_title(d) for d in scope.doc_ids})
+    normalized = _normalize_source_title(query)
+    for doc_id in set(named_doc_ids) & set(scope.doc_ids) - set(named):
+        stem = _document_title_stem(scope.authoritative_doc_title(doc_id))
+        match = SequenceMatcher(None, normalized, stem, autojunk=False).find_longest_match()
+        named[doc_id] = normalized[match.a:match.a + match.size]
     exact = [s for s in scope.canonical_scopes if s.doc_id in named]
     if not exact:
         return []
@@ -2447,7 +2458,6 @@ def _named_document_topic_hits(conn: Any, *, query: str, scope: ResolvedRetrieva
           AND n.path_json::jsonb=c.section_path_json::jsonb
         WHERE (c.doc_id,c.parse_run_id,c.projection_id) IN
               (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))""", triples)
-    normalized = _normalize_source_title(query)
     matched = []
     for row in paths:
         full_title = _normalize_source_title(scope.authoritative_doc_title(row['doc_id']))
@@ -2881,6 +2891,7 @@ def search(
     semantic_enabled: bool = True,
     prioritize_query_terms: bool = False,
     query_title_context: bool = False,
+    named_doc_ids: tuple[str, ...] = (),
     rank_only_fusion: bool = False,
     allow_figure_text: bool = False,
     allow_linearrag: bool = True,
@@ -2984,7 +2995,8 @@ def search(
                 limit=candidate_limit,
             )
             if query_title_context:
-                clause_anchor_hits.extend(_named_document_topic_hits(guarded_conn, query=query, scope=scope))
+                clause_anchor_hits.extend(_named_document_topic_hits(
+                    guarded_conn, query=query, scope=scope, named_doc_ids=named_doc_ids))
         provider_start_floor = (
             MIN_LEXICAL_PROVIDER_START_BUDGET_SECONDS
             if not semantic_enabled and query_embedding_status is not None

@@ -1167,11 +1167,13 @@ def build_composable_qfo_contract(
     # The current message can already be persisted. It is not antecedent history.
     if history and history[-1].get("role") == "user" and history[-1].get("content") == user_request:
         history = history[:-1]
+    title_aliases, label_document_ids = label_title_aliases(conn, documents) if user_request else (None, None)
     context["delivery_requirement"] = freeze_delivery_requirement(
         user_request, documents, history,
         selected_document_ids=sorted(requested_docs) if requested_docs else None,
         selected_source_classes=selected_source_classes,
-        title_aliases=label_title_aliases(conn, documents) if user_request else None,
+        title_aliases=title_aliases,
+        label_document_ids=label_document_ids,
     )
     if include_supplemental_sources and context["delivery_requirement"].get("target_document_ids"):
         context[SOURCES_KEY] = freeze_sources(actor_user_id=actor_user_id, scope=scope,
