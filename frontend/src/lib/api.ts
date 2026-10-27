@@ -8716,11 +8716,21 @@ export async function saveArtifactToLibrary(payload: {
   });
 }
 
+/**
+ * `totals` is returned only with `count_for_picker=true`: `all` is every file the
+ * matching list would show for the category, `unfiled` those with no folder.
+ * Each folder's `file_count` is then its *direct* count under the same filter.
+ */
+export type LibraryFolderListResponse = {
+  folders: LibraryFolder[];
+  totals?: { all: number; unfiled: number };
+};
+
 export async function listLibraryFolders(
   scope?: "system" | "user" | "system_kb",
   pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "authoring_bindable_only" | "q">
-): Promise<{ folders: LibraryFolder[] }> {
-  return requestJson<{ folders: LibraryFolder[] }>(
+): Promise<LibraryFolderListResponse> {
+  return requestJson<LibraryFolderListResponse>(
     withQuery("/library/folders", {
       scope,
       count_for_picker: pickerFilters ? "true" : undefined,
@@ -8753,6 +8763,23 @@ export async function renameLibraryFolder(
     method: "PATCH",
     headers: libraryHeaders(),
     body: JSON.stringify({ folder_name: folderName }),
+  });
+}
+
+/**
+ * Rename and/or move a folder. `parent_folder_id: ""` moves it to the top
+ * level; omitting the key leaves the parent unchanged. Errors: 409
+ * FOLDER_NAME_CONFLICT, 400 FOLDER_MOVE_INVALID (into itself, a descendant or
+ * another scope), 403, 404.
+ */
+export async function updateLibraryFolder(
+  folderId: string,
+  changes: { folder_name?: string; parent_folder_id?: string },
+): Promise<LibraryFolder> {
+  return requestJson<LibraryFolder>(`/library/folders/${encodeURIComponent(folderId)}`, {
+    method: "PATCH",
+    headers: libraryHeaders(),
+    body: JSON.stringify(changes),
   });
 }
 

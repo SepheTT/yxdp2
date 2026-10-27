@@ -287,7 +287,10 @@ async function run() {
     assert.equal(view.queryByText("查看资料库索引切片"), null);
     assert.equal(view.queryByText("查看原文切片"), null);
     assert.equal(view.queryByText("查看文档知识"), null);
-    assert.match(view.getByTestId("file-detail-source-qa-badge").textContent || "", /可问答，部分内容需核对/);
+    // One plain-word status, not a second badge repeating it.
+    assert.equal(view.getByTestId("file-availability-badge").textContent, "可以问答 · 部分内容待核对");
+    assert.equal(view.queryByTestId("file-detail-source-qa-badge"), null);
+    assert.match(view.getByTestId("file-detail-qa-explanation").textContent || "", /部分内容（如表格）识别没把握/);
     assert.match(view.getByTestId("file-detail-organization-badge").textContent || "", /整理结果：未开始/);
     assert.equal(view.getByTestId("library-document-ask-primary").textContent?.includes("问原文"), true);
     assert.ok(view.getByTestId("document-knowledge-new-target"));
@@ -405,6 +408,11 @@ async function run() {
     );
     assert.ok(view.getByTestId("library-document-ask-primary"));
     assert.equal(view.queryByTestId("document-knowledge-section"), null);
+    // Tags under the name: size, who can see it, and where a system file came from.
+    const tags = view.getByTestId("file-detail-tags").textContent || "";
+    assert.match(tags, /100 B/);
+    assert.match(tags, /所有人可见/);
+    assert.equal(view.getByTestId("file-detail-source-tag").textContent, "资料库上传");
     fireEvent.click(view.getByTestId("library-document-ask-primary"));
     assert.deepEqual(askedFileIds.splice(0), ["file-1"]);
     cleanup();
@@ -414,6 +422,9 @@ async function run() {
   {
     const view = await mount(makeFile(), NO_KNOWLEDGE);
     assert.ok(view.getByTestId("document-parsed-content-action").hasAttribute("disabled"));
+    assert.equal(view.getByTestId("file-availability-badge").textContent, "只存档，不参与问答");
+    assert.match(view.getByTestId("file-detail-tags").textContent || "", /仅自己可见/);
+    assert.equal(view.queryByTestId("file-detail-source-tag"), null);
     assert.match(view.container.textContent || "", /还没有可读取的活动解析版本/);
     cleanup();
   }

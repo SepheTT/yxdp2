@@ -22,7 +22,10 @@ mock("@/lib/api", {
   getLabelLibraryPackage: async () => ({ available: false, package_version: null, data_license: null, source_label: null, label_count: 0 }),
   getLibraryFile: async (id: string) => { detailCalls.push(id); if (holdDetail) await new Promise<void>((resolve) => { releaseDetail = resolve; }); if (detailFailure) throw new Error("403"); return { file_id: id, owner_user_id: owner, source_channel: source, visibility_scope: source === "system_kb_upload" || source === "kb_upload" ? "system" : "user" }; },
 });
-mock("@/components/library/FolderTree", { __esModule: true, default: ({ onSelect, mode }: any) => <button onClick={() => onSelect("old-folder", mode === "system_kb" ? "system" : "user", "foreign-owner")}>选目录</button> });
+mock("@/components/library/FolderTree", { __esModule: true, default: ({ onSelect, mode }: any) => <>
+  <button onClick={() => onSelect("old-folder", mode === "system_kb" ? "system" : "user", "foreign-owner")}>选目录</button>
+  <button onClick={() => onSelect("__unfiled__", mode === "system_kb" ? "system" : "user")}>选未归类</button>
+</> });
 mock("@/components/library/FileTable", { __esModule: true, default: (props: any) => { tableProps = props; return <div>文件列表</div>; } });
 mock("@/components/library/FileDetailPanel", { __esModule: true, default: ({ file }: any) => <div data-testid="selected-file">{file.file_id}</div> });
 mock("@/components/library/UploadDialog", { __esModule: true, default: (props: any) => { uploadProps = props; return null; } });
@@ -51,16 +54,37 @@ test("B02 category changes reset folder, owner and upload destination in both di
   assert.equal(tableProps.folderId, null); assert.equal(uploadProps.targetFolderId, null);
   assert.equal(v.getByTestId("library-upload-action").disabled, false, "foreign owner was reset");
 });
+test("未归类 lists files without a folder and uploads with no folder", async () => {
+  const v = render(<Page />);
+  await waitFor(() => assert.ok(v.getByRole("tab", { name: "系统知识库" })));
+  assert.equal(tableProps.locationTitle, "全部文件");
+  fireEvent.click(v.getByText("选未归类"));
+  assert.equal(tableProps.folderId, "__unfiled__", "the list asks the server for unfiled files");
+  assert.equal(tableProps.locationTitle, "未归类");
+  assert.equal(v.getByTestId("library-upload-action").disabled, false);
+  assert.equal(uploadProps.targetFolderId, null, "未归类 is not a real folder id");
+  assert.equal(uploadProps.targetScope, "user");
+  assert.equal(v.queryByText("目录导航"), null);
+  fireEvent.mouseDown(v.getByRole("tab", { name: "系统知识库" }), { button: 0, ctrlKey: false });
+  await waitFor(() => assert.equal(tableProps.category, "system_knowledge_base"));
+  assert.equal(tableProps.locationTitle, "全部系统资料");
+  assert.match(v.getByTestId("library-upload-action").textContent, /上传到系统知识库/);
+  fireEvent.click(v.getByText("选未归类"));
+  assert.equal(uploadProps.targetFolderId, null);
+  assert.equal(uploadProps.targetScope, "system");
+});
 for (const channel of ["library_upload", "kb_upload", "system_kb_upload", "chat_upload", "chat_artifact"]) {
   test(`B03/B04 opens the exact readable shared ${channel} hit by ID`, async () => {
     source = channel; owner = "other";
-    const href = getFileHref({ file_id: selectedId, original_name: "同名.pdf", source_channel: channel, visibility_scope: "system" });
+    const systemWide = channel === "system_kb_upload" || channel === "kb_upload";
+    const href = getFileHref({ file_id: selectedId, original_name: "同名.pdf", source_channel: channel, visibility_scope: systemWide ? "system" : "user" });
     query = href.split("?")[1];
     const v = render(<Page />);
     await waitFor(() => assert.equal(v.getByTestId("selected-file").textContent, selectedId));
     assert.ok(detailCalls.includes(selectedId));
-    assert.equal(tableProps.category, channel === "chat_upload" ? "chat_attachments" : channel === "chat_artifact" ? "ai_generated" : channel === "system_kb_upload" ? "system_knowledge_base" : "my_files");
-    if (channel === "kb_upload") assert.match(v.container.textContent, /他人上传/);
+    // Every system-wide document opens on the system KB tab, whichever way it arrived.
+    assert.equal(tableProps.category, channel === "chat_upload" ? "chat_attachments" : channel === "chat_artifact" ? "ai_generated" : systemWide ? "system_knowledge_base" : "my_files");
+    if (channel === "library_upload") assert.match(v.container.textContent, /他人上传/);
   });
 }
 test("B04 names do not collapse identities", () => {

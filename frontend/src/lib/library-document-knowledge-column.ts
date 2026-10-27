@@ -25,8 +25,13 @@ import type {
   LibraryDocumentProjection,
 } from "@/lib/api";
 import { documentKnowledgeQueueReasonLabel } from "@/lib/document-distillation-workbench";
+import {
+  PARTIAL_QA_LABEL,
+  ingestStageBadge,
+  type DocumentIngestLike,
+} from "@/lib/document-availability";
 
-export type LibraryDocumentKnowledgePrimaryTone = "none" | "building" | "failed" | "available";
+export type LibraryDocumentKnowledgePrimaryTone = "none" | "building" | "failed" | "available" | "limited";
 
 export type LibraryDocumentKnowledgeSecondary =
   /** Nothing to say — 未建立, or a viewer who never receives a projection. */
@@ -59,6 +64,12 @@ export type LibraryDocumentKnowledgeInput = {
   projectionLoading: boolean;
   /** The page-level projection request failed. */
   projectionFailed: boolean;
+  /**
+   * Whether this row has a 文档知识 document at all. `false` means there is
+   * nothing a projection could report for it, so line 2 stays empty instead of
+   * claiming the projection is unreadable. Omitted = unknown (treated as yes).
+   */
+  hasDocument?: boolean;
 };
 
 type TargetState =
@@ -85,7 +96,9 @@ function taskProgress(task: DocumentKnowledgeTask | null | undefined): number | 
 }
 
 function resolveTargetState(input: LibraryDocumentKnowledgeInput): TargetState {
-  if (!input.projectionEnabled) return { kind: "unknown", reason: "disabled" };
+  if (!input.projectionEnabled || input.hasDocument === false) {
+    return { kind: "unknown", reason: "disabled" };
+  }
   if (input.projectionFailed) return { kind: "unknown", reason: "failed" };
   const projection = input.projection;
   if (!projection) {
@@ -152,7 +165,7 @@ const AVAILABLE_PENDING_LABELS = {
 
 const UNKNOWN_SECONDARY: LibraryDocumentKnowledgeSecondary = {
   kind: "unavailable",
-  label: "目标状态暂不可用",
+  label: "整理情况暂时读不到",
 };
 
 /** Compact "目标：进行中 1" suffix used while the 原文 itself is the headline. */
@@ -167,6 +180,9 @@ function unknownSecondary(state: TargetState): LibraryDocumentKnowledgeSecondary
   if (state.reason === "loading") return { kind: "skeleton" };
   return UNKNOWN_SECONDARY;
 }
+
+/** A file that is kept but never parsed for 问答. */
+export const ARCHIVE_ONLY_LABEL = "只存档，不参与问答";
 
 export function resolveLibraryDocumentKnowledgeCell(
   input: LibraryDocumentKnowledgeInput,
@@ -188,14 +204,14 @@ export function resolveLibraryDocumentKnowledgeCell(
   // a projection could add and nothing to keep a skeleton open for.
   if (availability === "none") {
     return {
-      primary: { label: "未建立", tone: "none", progressPercent: null },
+      primary: { label: ARCHIVE_ONLY_LABEL, tone: "none", progressPercent: null },
       secondary: { kind: "empty" },
     };
   }
 
   if (availability === "building") {
     const primary = {
-      label: input.sourceQaState ? "正在准备问答" : "构建中",
+      label: "正在处理",
       tone: "building" as const,
       progressPercent: taskProgress(sourceTask),
     };
@@ -217,7 +233,7 @@ export function resolveLibraryDocumentKnowledgeCell(
   }
 
   if (availability === "failed") {
-    const primary = { label: input.sourceQaState ? "暂不可用" : "需要处理", tone: "failed" as const, progressPercent: null };
+    const primary = { label: "处理失败", tone: "failed" as const, progressPercent: null };
     const reason = sourceTask ? documentKnowledgeQueueReasonLabel(sourceTask.queue_reason) : "";
     const suffix = targetSuffix(target);
     const unknown = unknownSecondary(target);
@@ -232,11 +248,10 @@ export function resolveLibraryDocumentKnowledgeCell(
   }
 
   // available: 原文 stays answerable no matter what the targets are doing.
+  const limited = availability === "available_with_limits";
   const primary = {
-    label: input.sourceQaState
-      ? availability === "available_with_limits" ? "可问答，需核对" : "可问答"
-      : availability === "available_with_limits" ? "部分可用" : "可用",
-    tone: "available" as const,
+    label: limited ? PARTIAL_QA_LABEL : "可以问答",
+    tone: limited ? ("limited" as const) : ("available" as const),
     progressPercent: null,
   };
   const unknown = unknownSecondary(target);
@@ -285,4 +300,87 @@ export function libraryProjectionDocumentIds(
     if (documentId) ids.add(documentId);
   }
   return [...ids].sort().slice(0, limit);
+}
+
+/** Badge tone of the merged「能否问答」status. */
+export type LibraryQaTone = "success" | "warning" | "info" | "danger" | "secondary";
+
+export type LibraryQaStatus = {
+  label: string;
+  tone: LibraryQaTone;
+  /** Real progress while 正在处理, when the pipeline reported one. */
+  progressPercent: number | null;
+  /** The finer stage wording (e.g. 已识别 4/24 页), kept for a tooltip. */
+  detail: string | null;
+  /** 可以问答 · 部分内容待核对. */
+  limited: boolean;
+};
+
+export type LibraryQaFileLike = DocumentIngestLike & {
+  doc_id?: string | null;
+  is_authoring_attachment?: boolean | null;
+};
+
+const CELL_TONE: Record<LibraryDocumentKnowledgePrimaryTone, LibraryQaTone> = {
+  none: "secondary",
+  building: "info",
+  failed: "danger",
+  available: "success",
+  limited: "warning",
+};
+
+function parsePercent(file: LibraryQaFileLike): number | null {
+  const progress = file.parse_progress;
+  if (!progress || !Number.isInteger(progress.total_pages) || progress.total_pages <= 0) return null;
+  const done = Number(progress.recognized_pages);
+  if (!Number.isInteger(done) || done < 0 || done > progress.total_pages) return null;
+  return Math.round((done / progress.total_pages) * 100);
+}
+
+/**
+ * The one「能否问答」answer for a library file, used by the list column and the
+ * detail panel alike.
+ *
+ * A file with a library document answers from its ingest state (the same
+ * availability the old 处理状态 column showed); a file without one falls back to
+ * the 文档知识 cell's line 1, and a file with neither is only archived.
+ */
+export function resolveLibraryQaStatus(
+  file: LibraryQaFileLike,
+  cell: LibraryDocumentKnowledgeCell | null,
+): LibraryQaStatus {
+  if (file.is_authoring_attachment) {
+    return { label: "能力随附文件", tone: "secondary", progressPercent: null, detail: null, limited: false };
+  }
+  if (file.doc_id) {
+    const stage = ingestStageBadge(file);
+    switch (stage.state) {
+      case "ready":
+        return { label: "可以问答", tone: "success", progressPercent: null, detail: null, limited: false };
+      case "ready_with_warnings":
+        return { label: PARTIAL_QA_LABEL, tone: "warning", progressPercent: null, detail: null, limited: true };
+      case "failed":
+        return { label: "处理失败", tone: "danger", progressPercent: null, detail: null, limited: false };
+      case "deferred":
+        return { label: stage.label, tone: "secondary", progressPercent: null, detail: null, limited: false };
+      default:
+        return {
+          label: "正在处理",
+          tone: "info",
+          progressPercent: parsePercent(file) ?? cell?.primary.progressPercent ?? null,
+          detail: stage.label === "正在处理" ? null : stage.label,
+          limited: false,
+        };
+    }
+  }
+  if (cell && cell.primary.tone !== "none") {
+    return {
+      label: cell.primary.label,
+      tone: CELL_TONE[cell.primary.tone],
+      progressPercent: cell.primary.progressPercent,
+      detail: null,
+      limited: cell.primary.tone === "limited",
+    };
+  }
+  return { label: ARCHIVE_ONLY_LABEL, tone: "secondary", progressPercent: null, detail: null, limited: false };
 }

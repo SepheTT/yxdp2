@@ -6,7 +6,7 @@
  *
  * 1. availability comes from `availability_state` + `ingest_warning_codes`, never
  *    from re-reading `index_status`;
- * 2. `deferred` is its own bucket — it is not "已索引" and not "处理中";
+ * 2. `deferred` is its own bucket — it is not "可以问答" and not "正在处理";
  * 3. the internal `ingest_deferred` token is never displayed.
  */
 import assert from "node:assert/strict";
@@ -41,7 +41,7 @@ function run() {
     }),
     "ready_with_warnings",
   );
-  assert.equal(availabilityBadge({ availability_state: "ready_with_warnings" }).label, "可用（有降级）");
+  assert.equal(availabilityBadge({ availability_state: "ready_with_warnings" }).label, "可以问答 · 部分内容待核对");
   assert.equal(availabilityBadge({ availability_state: "ready_with_warnings" }).tone, "warning");
 
   // ── in-flight stage labels ─────────────────────────────────────────
@@ -71,19 +71,19 @@ function run() {
   );
   assert.equal(
     ingestStageBadge({ availability_state: "ready", latest_ingest_stage: "activated" }).label,
-    "已索引",
+    "可以问答",
     "terminal availability still wins over the stage ledger",
   );
 
-  // ── deferred is not "已索引" and not "处理中" ─────────────────────────
+  // ── deferred is not "可以问答" and not "正在处理" ─────────────────────────
   const deferred = availabilityBadge({
     availability_state: "deferred",
     index_status: "ingest_deferred",
     parse_status: "pending",
   });
   assert.equal(deferred.label, "索引暂缓");
-  assert.notEqual(deferred.label, "已索引");
-  assert.notEqual(deferred.label, "处理中");
+  assert.notEqual(deferred.label, "可以问答");
+  assert.notEqual(deferred.label, "正在处理");
   // The raw token must never reach the screen.
   assert.doesNotMatch(deferred.label, /ingest_deferred/);
   assert.equal(availabilityBucket({ availability_state: "deferred" }), "deferred");

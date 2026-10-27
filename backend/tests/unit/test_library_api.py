@@ -1229,8 +1229,9 @@ class TestListLibraryFiles(unittest.TestCase):
         list_library_files(conn, user_id="u1", category="system_knowledge_base")
         sql = mock_one.call_args[0][1]
         self.assertIn("f.visibility_scope = 'system'", sql)
-        self.assertIn("f.owner_user_id = 'system'", sql)
-        self.assertIn("f.source_channel = 'system_kb_upload'", sql)
+        # Any system-wide knowledge document, not only those uploaded through the tab.
+        self.assertIn("EXISTS (SELECT 1 FROM kb_documents sk WHERE sk.source_file_id = f.file_id)", sql)
+        self.assertNotIn("f.source_channel = 'system_kb_upload'", sql)
 
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")

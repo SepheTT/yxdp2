@@ -77,6 +77,11 @@ def _visibility_where(
 # ─── List files ──────────────────────────────────────────────────────
 
 
+# The 未归类 node: files that sit in no folder. "" means the same but cannot
+# travel through a query string.
+UNFILED_FOLDER_ID = "__unfiled__"
+
+
 def library_file_base_where(
     conn, *, user_id: str, is_admin: bool = False,
     category: Optional[str] = None, scope: Optional[str] = None,
@@ -132,14 +137,16 @@ def library_file_base_where(
         where_clauses.append("f.source_channel = 'chat_artifact'")
         params.append(user_id)
     elif category == "system_knowledge_base":
+        # Every system-wide knowledge document, whichever way it arrived
+        # (library upload, content release, early batch import). Platform
+        # internals without a document (skill definitions, seed tables) stay out.
         where_clauses.append("f.visibility_scope = 'system'")
-        where_clauses.append("f.owner_user_id = 'system'")
-        where_clauses.append("f.source_channel = 'system_kb_upload'")
+        where_clauses.append("EXISTS (SELECT 1 FROM kb_documents sk WHERE sk.source_file_id = f.file_id)")
     elif hide_system_kb:
         where_clauses.append("COALESCE(f.source_channel, '') <> 'system_kb_upload'")
 
     if folder_id is not None:
-        if folder_id == "":
+        if folder_id in ("", UNFILED_FOLDER_ID):
             where_clauses.append("(f.folder_id IS NULL OR f.folder_id = '')")
         else:
             where_clauses.append("f.folder_id = %s")

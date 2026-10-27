@@ -200,7 +200,7 @@ async function run() {
   const { default: FileTable } = await import("./FileTable");
   const { ingestStageBadge } = await import("../../lib/document-availability");
   assert.equal(ingestStageBadge({ availability_state: "ready", latest_ingest_request_status: "running", latest_ingest_stage: "request_created" }).label, "OCR / 解析中");
-  assert.equal(ingestStageBadge({ availability_state: "ready", latest_ingest_request_status: "failed", latest_ingest_stage: "request_created" }).label, "已索引");
+  assert.equal(ingestStageBadge({ availability_state: "ready", latest_ingest_request_status: "failed", latest_ingest_stage: "request_created" }).label, "可以问答");
 
   // An old served document may remain ready while its new parse is queued.
   // Poll from that state so running progress appears without a manual refresh.
@@ -215,7 +215,12 @@ async function run() {
     parse_progress: { total_pages: 24, processed_pages: 4, recognized_pages: 4, failed_pages: 0 },
   })] };
   await waitFor(() => assert.equal(within(queuedView.getByTestId("library-file-row-queued-reparse"))
-    .getByTestId("library-file-status").textContent, "已识别 4/24 页"), { timeout: 6000 });
+    .getByTestId("library-qa-progress").textContent, "17%"), { timeout: 6000 });
+  {
+    const status = within(queuedView.getByTestId("library-file-row-queued-reparse")).getByTestId("library-file-status");
+    assert.equal(status.textContent, "正在处理", "the merged column speaks plainly");
+    assert.match(status.getAttribute("title") || "", /已识别 4\/24 页/, "the stage detail stays in the tooltip");
+  }
   cleanup();
 
   // New attachments and the server's historical compatibility projection use
@@ -240,13 +245,12 @@ async function run() {
   for (const id of ["new-attachment", "legacy-attachment"]) {
     const row = within(attachments.getByTestId(`library-file-row-${id}`));
     assert.equal(row.getByTestId("library-file-status").textContent, "能力随附文件");
-    assert.equal(row.getByTestId("document-knowledge-primary").textContent, "不进知识库");
-    assert.equal(row.queryByText(/处理失败|暂不可用|未建立/), null);
+    assert.equal(row.queryByText(/处理失败|只存档|整理情况/), null);
   }
-  assert.notEqual(within(attachments.getByTestId("library-file-row-missing-attachment"))
-    .getByTestId("library-file-status").textContent, "能力随附文件", "physical source loss stays visible");
+  assert.equal(within(attachments.getByTestId("library-file-row-missing-attachment"))
+    .getByTestId("library-source-status").textContent, "原文件丢失", "physical source loss stays visible");
   assert.equal(within(attachments.getByTestId("library-file-row-normal-failure"))
-    .getByTestId("document-knowledge-primary").textContent, "暂不可用");
+    .getByTestId("library-file-status").textContent, "处理失败");
   cleanup();
 
   // ── §6.4 状态矩阵，纯函数逐行 ────────────────────────────────────────
@@ -254,8 +258,8 @@ async function run() {
 
   {
     const cell = resolveLibraryDocumentKnowledgeCell({ ...base, availability: "none", projection: null });
-    assert.equal(cell.primary.label, "未建立");
-    assert.equal(cell.secondary.kind, "empty", "未建立 has no second line and no skeleton");
+    assert.equal(cell.primary.label, "只存档，不参与问答");
+    assert.equal(cell.secondary.kind, "empty", "no document has no second line and no skeleton");
   }
   {
     const cell = resolveLibraryDocumentKnowledgeCell({
@@ -264,7 +268,8 @@ async function run() {
       sourceQaState: "available_with_limits",
       projection: null,
     });
-    assert.equal(cell.primary.label, "可问答，需核对");
+    assert.equal(cell.primary.label, "可以问答 · 部分内容待核对");
+    assert.equal(cell.primary.tone, "limited");
   }
   {
     // building + an unfinished target: real 原文 progress on line 1, the target
@@ -278,7 +283,7 @@ async function run() {
         latest_target_task: task(),
       }) as never,
     });
-    assert.equal(cell.primary.label, "构建中");
+    assert.equal(cell.primary.label, "正在处理");
     assert.equal(cell.primary.progressPercent, 62, "原文 progress is the run's own number");
     assert.equal(cell.secondary.kind, "text");
     assert.equal((cell.secondary as { label: string }).label, "目标：进行中 1");
@@ -306,7 +311,7 @@ async function run() {
         latest_target_task: task({ queue_tab: "review", queue_reason: "review_pending" }),
       }) as never,
     });
-    assert.equal(cell.primary.label, "需要处理");
+    assert.equal(cell.primary.label, "处理失败");
     assert.equal((cell.secondary as { label: string }).label, "整理结果无可用条目 · 目标：待审核 2");
   }
   {
@@ -373,7 +378,7 @@ async function run() {
       availability: "available",
       projection: knowledgeProjection(headline, summaryOverrides, projectionOverrides) as never,
     });
-    assert.equal(cell.primary.label, "可用", `${expected}: 原文 must stay 可用`);
+    assert.equal(cell.primary.label, "可以问答", `${expected}: 原文 must stay 可以问答`);
     assert.equal((cell.secondary as { label: string }).label, expected);
     assert.equal((cell.secondary as { progressPercent: number | null }).progressPercent, progress, expected);
   }
@@ -386,7 +391,7 @@ async function run() {
       projection: null,
       projectionLoading: true,
     });
-    assert.equal(loading.primary.label, "可用", "availability is already known and must show");
+    assert.equal(loading.primary.label, "可以问答", "availability is already known and must show");
     assert.equal(loading.secondary.kind, "skeleton", "never assert 未整理 before the projection lands");
 
     const failed = resolveLibraryDocumentKnowledgeCell({
@@ -395,15 +400,28 @@ async function run() {
       projection: null,
       projectionFailed: true,
     });
-    assert.equal(failed.primary.label, "可用", "a failed projection must not clear the server's availability");
-    assert.equal((failed.secondary as { label: string }).label, "目标状态暂不可用");
+    assert.equal(failed.primary.label, "可以问答", "a failed projection must not clear the server's availability");
+    assert.equal((failed.secondary as { label: string }).label, "整理情况暂时读不到");
+
+    // A row with no 文档知识 document has nothing a projection could report:
+    // it must stay silent rather than claim the projection is unreadable.
+    for (const projectionFailed of [false, true]) {
+      const noDocument = resolveLibraryDocumentKnowledgeCell({
+        ...base,
+        availability: "available",
+        projection: null,
+        projectionFailed,
+        hasDocument: false,
+      });
+      assert.equal(noDocument.secondary.kind, "empty", `no document id, projectionFailed=${projectionFailed}`);
+    }
 
     const perDocument = resolveLibraryDocumentKnowledgeCell({
       ...base,
       availability: "available",
       projection: { projection_state: "unavailable", target_summary: null, source_task: null, latest_target_task: null, source_qa: null, organization: null } as never,
     });
-    assert.equal((perDocument.secondary as { label: string }).label, "目标状态暂不可用");
+    assert.equal((perDocument.secondary as { label: string }).label, "整理情况暂时读不到");
 
     const member = resolveLibraryDocumentKnowledgeCell({
       availability: "available",
@@ -412,7 +430,7 @@ async function run() {
       projectionLoading: false,
       projectionFailed: false,
     });
-    assert.equal(member.primary.label, "可用", "member still sees the server-side availability");
+    assert.equal(member.primary.label, "可以问答", "member still sees the server-side availability");
     assert.equal(member.secondary.kind, "empty", "member gets no target summary and no skeleton");
   }
 
@@ -531,17 +549,23 @@ async function run() {
   });
   {
     const row2 = adminView.getByTestId("library-file-row-file-2");
-    assert.equal(within(row2).getByTestId("library-file-status").textContent, "OCR / 解析中");
+    // 处理状态 and 文档知识 are one column now: one pill, one optional grey line.
+    assert.equal(within(row2).getByTestId("library-file-status").textContent, "正在处理");
     assert.match(
       within(row2).getByTestId("library-file-status").getAttribute("title") || "",
-      /原文件已上传/,
+      /原文件已上传；OCR \/ 解析中/,
     );
-    assert.equal(within(row2).getByTestId("document-knowledge-primary").textContent, "构建中");
-    assert.equal(within(row2).getByTestId("document-knowledge-primary-progress").textContent, "62%");
+    assert.equal(within(row2).getByTestId("library-qa-progress").textContent, "62%");
     assert.equal(within(row2).getByTestId("document-knowledge-secondary").textContent, "目标：进行中 1");
+    const row1 = adminView.getByTestId("library-file-row-file-1");
+    assert.equal(within(row1).getByTestId("library-file-status").textContent, "可以问答");
     const row3 = adminView.getByTestId("library-file-row-file-3");
-    assert.equal(within(row3).getByTestId("document-knowledge-primary").textContent, "未建立");
+    assert.equal(within(row3).getByTestId("library-file-status").textContent, "可以问答");
     assert.equal(within(row3).queryByTestId("document-knowledge-secondary"), null);
+    assert.equal(within(row3).queryByTestId("library-source-status"), null);
+    const headers = adminView.getAllByRole("columnheader").map((cell) => cell.textContent);
+    assert.ok(headers.includes("能否问答"));
+    assert.ok(!headers.includes("大小") && !headers.includes("处理状态") && !headers.includes("文档知识"));
   }
 
   // Selecting a row must not re-fire the projection.
@@ -554,7 +578,9 @@ async function run() {
     : file) };
   fireEvent.click(adminView.getByRole("button", { name: "刷新" }));
   await waitFor(() => assert.equal(within(adminView.getByTestId("library-file-row-file-2"))
-    .getByTestId("library-file-status").textContent, "已识别 8/24 页"));
+    .getByTestId("library-qa-progress").textContent, "33%"));
+  assert.match(within(adminView.getByTestId("library-file-row-file-2"))
+    .getByTestId("library-file-status").getAttribute("title") || "", /已识别 8\/24 页/);
   await waitFor(() => assert.equal((detailRefreshes.at(-1)?.parse_progress as { recognized_pages: number })?.recognized_pages, 8));
   assert.equal(selectionCalls, 1, "progress refresh preserves selection and detail tabs");
 
@@ -580,13 +606,16 @@ async function run() {
   await waitFor(() => assert.ok(degraded.getByTestId("library-file-row-file-1")));
   await waitFor(() => {
     const row1 = degraded.getByTestId("library-file-row-file-1");
-    assert.equal(within(row1).getByTestId("document-knowledge-secondary").textContent, "目标状态暂不可用");
+    assert.equal(within(row1).getByTestId("document-knowledge-secondary").textContent, "整理情况暂时读不到");
   });
+  // file-3 has no 文档知识 document: nothing to read, so nothing is claimed.
+  assert.equal(within(degraded.getByTestId("library-file-row-file-3")).queryByTestId("document-knowledge-secondary"), null);
+  assert.equal(degraded.queryAllByText("目标状态暂不可用").length, 0);
   {
     const row1 = degraded.getByTestId("library-file-row-file-1");
     assert.equal(
-      within(row1).getByTestId("document-knowledge-primary").textContent,
-      "可用",
+      within(row1).getByTestId("library-file-status").textContent,
+      "可以问答",
       "a failed projection must never clear the server-resolved availability",
     );
     // The list, its rows and its pagination are untouched.

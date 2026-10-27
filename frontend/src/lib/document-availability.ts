@@ -148,6 +148,14 @@ export function hasNewerFailedAttempt(doc: DocumentIngestLike | null | undefined
   return Boolean(latest && latest !== active);
 }
 
+/**
+ * Plain-word availability, shared by 资料库, /kb and the authoring pickers so a
+ * document never reads one way in the list and another in its detail.
+ */
+export const PARTIAL_QA_LABEL = "可以问答 · 部分内容待核对";
+export const PARTIAL_QA_EXPLANATION =
+  "正文都能问到，但有部分内容（如表格）识别没把握，回答引用到时请对照原文。";
+
 export type AvailabilityBadge = {
   state: DocumentAvailabilityState;
   label: string;
@@ -160,21 +168,21 @@ export function availabilityBadge(
   const state = resolveAvailabilityState(doc);
   switch (state) {
     case "ready":
-      return { state, label: "已索引", tone: "ready" };
+      return { state, label: "可以问答", tone: "ready" };
     case "ready_with_warnings":
-      return { state, label: "可用（有降级）", tone: "warning" };
+      return { state, label: PARTIAL_QA_LABEL, tone: "warning" };
     case "deferred":
       if (isActivationBlockedDeferred(doc)) {
         // Verified and waiting on an operator to flip a config switch — not
         // "processing" and not a generic pause.
         return { state, label: "已验证，等待启用", tone: "deferred" };
       }
-      // Never "已索引" and never "处理中": nothing is queued.
+      // Never "可以问答" and never "正在处理": nothing is queued.
       return { state, label: "索引暂缓", tone: "deferred" };
     case "failed":
       return { state, label: "处理失败", tone: "failed" };
     default:
-      return { state, label: "处理中", tone: "processing" };
+      return { state, label: "正在处理", tone: "processing" };
   }
 }
 

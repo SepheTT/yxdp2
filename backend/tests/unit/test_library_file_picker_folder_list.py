@@ -186,3 +186,95 @@ class PickerFolderListTests(unittest.TestCase):
         with patch('app.api.v1.library._system_kb_enabled',return_value=False):
             response = client.get('/library/folders',params=dict(count_for_picker='true',category='system_knowledge_base'))
         self.assertEqual(response.status_code,503)
+
+
+class LibraryTreeTests(PickerFolderListTests):
+    """The redesigned tree: totals, 未归类, system KB coverage, folder delete/move."""
+
+    # The inherited picker tests already ran in the parent class.
+    test_reproduces_33_vs_zero_and_247_vs_61_with_type_filter = None
+    test_all_eligible_247_rows_paginate_without_loss_or_duplicates = None
+    test_search_category_storage_and_permissions_share_count_predicate = None
+    test_authoring_bindable_listing_offers_exactly_what_binding_accepts = None
+
+    def setUp(self):
+        super().setUp()
+        # Folder services commit; everything here must roll back in tearDown.
+        commit = patch.object(self.conn, 'commit')
+        commit.start()
+        self.addCleanup(commit.stop)
+
+    def totals(self, **filters):
+        from app.services.library_folder_service import folder_file_totals
+        return folder_file_totals(self.conn, user_id=self.user, file_filters={'storage_status': 'usable', **filters})
+
+    def test_totals_and_unfiled_use_the_list_filter(self):
+        drugs = self.folder('说明书')
+        self.files(drugs, 4)
+        unfiled = set(self.files(None, 3, prefix='散落'))
+        self.files(None, 2, lifecycle='archived', prefix='散落')
+        self.files(None, 1, source='external_facade', prefix='散落')
+        self.assertEqual(self.totals(category='my_files'), {'all': 7, 'unfiled': 3})
+        listed = self.listing('__unfiled__', category='my_files', page_size=100)
+        self.assertEqual({f['file_id'] for f in listed['items']}, unfiled)
+        self.assertEqual(self.counts(category='my_files')[drugs], 4)
+
+    def test_system_kb_lists_every_system_knowledge_document_but_no_internal_files(self):
+        released = set(self.files(None, 2, source='content_release', owner=self.user, scope='system', prefix='发布'))
+        early = set(self.files(None, 1, source='kb_upload', owner='system', scope='system', prefix='早期'))
+        uploaded = set(self.files(None, 1, source='system_kb_upload', owner='system', scope='system', prefix='上传'))
+        internal = uuid.uuid4().hex
+        self.conn.execute('''INSERT INTO files(file_id,original_name,stored_path,storage_key,file_sha256,
+            file_size_bytes,source_channel,created_at,owner_user_id,visibility_scope,storage_backend,
+            storage_status,lifecycle_status) VALUES(%s,'SKILL.md','/tmp/x',%s,%s,20,'system_seed','test',
+            'system','system','local','available','active')''', (internal, internal, internal))
+        listed = {f['file_id'] for f in list_library_files(self.conn, user_id=self.user, is_admin=True,
+                  category='system_knowledge_base', storage_status='usable', page_size=500)['items']}
+        self.assertLessEqual(released | early | uploaded, listed)
+        self.assertNotIn(internal, listed)
+
+    def test_a_folder_holding_only_archived_files_can_be_deleted_and_lets_them_go(self):
+        from app.services.library_folder_service import delete_folder
+        busy, old = self.folder('在用'), self.folder('只剩归档')
+        self.files(busy, 1)
+        archived = self.files(old, 2, lifecycle='archived')
+        with self.assertRaisesRegex(ValueError, 'FOLDER_NOT_EMPTY'):
+            delete_folder(self.conn, folder_id=busy, user_id=self.user)
+        self.assertTrue(delete_folder(self.conn, folder_id=old, user_id=self.user)['deleted'])
+        rows = self.conn.execute('SELECT folder_id FROM files WHERE file_id = ANY(%s)', (archived,)).fetchall()
+        self.assertEqual({r['folder_id'] for r in rows}, {None})
+
+    def test_a_folder_moves_within_its_tree_but_never_into_itself(self):
+        from app.services.library_folder_service import move_folder
+        top, child = self.folder('上层'), self.folder('下层')
+        grand = self.folder('再下层')
+        move_folder(self.conn, folder_id=child, user_id=self.user, parent_folder_id=top)
+        move_folder(self.conn, folder_id=grand, user_id=self.user, parent_folder_id=child)
+        with self.assertRaisesRegex(ValueError, 'FOLDER_MOVE_INVALID'):
+            move_folder(self.conn, folder_id=top, user_id=self.user, parent_folder_id=grand)
+        system = self.folder('系统', owner='system', scope='system')
+        with self.assertRaisesRegex(ValueError, 'FOLDER_MOVE_INVALID'):
+            move_folder(self.conn, folder_id=grand, user_id=self.user, is_admin=True, parent_folder_id=system)
+        self.assertIsNone(move_folder(self.conn, folder_id=grand, user_id=self.user, parent_folder_id='')['parent_folder_id'])
+
+    def test_the_api_returns_tree_totals_and_moves_a_folder(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+        parent, child = self.folder('父'), self.folder('子')
+        self.files(child, 2)
+        self.files(None, 1, prefix='散落')
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_db] = lambda: self.conn
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(self.user, 'member', 'Synthetic', 'test')
+        client = TestClient(app)
+        with patch('app.api.v1.library._system_kb_enabled', return_value=True):
+            data = client.get('/library/folders', params=dict(count_for_picker='true', category='my_files', scope='user')).json()['data']
+            self.assertEqual(data['totals'], {'all': 3, 'unfiled': 1})
+            moved = client.patch(f'/library/folders/{child}', json={'parent_folder_id': parent})
+            self.assertEqual(moved.json()['data']['parent_folder_id'], parent)
+            self.assertEqual(client.patch(f'/library/folders/{parent}', json={'parent_folder_id': child}).status_code, 400)
+            self.assertNotIn('totals', client.get('/library/folders').json()['data'])

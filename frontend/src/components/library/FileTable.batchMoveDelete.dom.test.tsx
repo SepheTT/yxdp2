@@ -171,7 +171,7 @@ async function main(){
   assert.doesNotMatch(disabledDelete.className,/destructive|danger/);
   selectFiles(view);fireEvent.click(view.getByRole('button',{name:'移动到目录'}));
   await waitFor(()=>assert.ok(view.getByRole('combobox',{name:'目标目录'})));
-  assert.ok(view.getByRole('option',{name:'我的文件夹'}));
+  assert.ok(view.getByRole('option',{name:'不放进目录（未归类）'}));
   fireEvent.change(view.getByRole('combobox',{name:'目标目录'}),{target:{value:'parent'}});
   assert.equal((view.getByRole('button',{name:'确认移动'}) as HTMLButtonElement).disabled,true);
   assert.ok(view.getByText('所选文件已在目标目录，无需移动。'));assert.equal(requests.filter(r=>r.startsWith('move:')).length,0);cleanup();
