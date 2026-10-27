@@ -178,6 +178,12 @@ export function hasActionableWarning(doc: DocumentIngestLike | null | undefined)
   return codes.length === 0 || codes.some((code) => !INFORMATIONAL_WARNING_CODES.has(code));
 }
 
+/** The reasons behind 部分内容待核对, in words, without the routine ones. */
+export function actionableWarningMessages(doc: DocumentIngestLike | null | undefined): string[] {
+  const codes = warningCodes(doc).filter((code) => !INFORMATIONAL_WARNING_CODES.has(code));
+  return warningMessages({ ...doc, ingest_warning_codes: codes });
+}
+
 export type AvailabilityBadge = {
   state: DocumentAvailabilityState;
   label: string;
