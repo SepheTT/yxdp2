@@ -770,6 +770,7 @@ def search_retrieval_chunks_fts(
     params: list[Any] = [source_scope]
     scope_definitions: list[str] = []
     scope_params: list[Any] = []
+    title_scope_inputs: list[tuple[tuple[str, ...], list[tuple], str]] = []
     scope_key_shapes: list[tuple[str, tuple[str, ...], str]] = []
     scope_doc_ids: set[str] = set()
 
@@ -862,6 +863,7 @@ def search_retrieval_chunks_fts(
         # the original predicates for readers without coarse admission.
         def add_scope_keys(kind, columns, values, guard="TRUE"):
             scope_doc_ids.update(row[0] for row in values)
+            title_scope_inputs.append((columns, values, guard))
             arrays = ", ".join("%s::text[]" for _ in columns)
             scope_definitions.append(
                 f"SELECT doc_id, {scope_member_key(kind, columns)} AS member_key "
@@ -1041,7 +1043,7 @@ def search_retrieval_chunks_fts(
             # fragments cannot fill the pool ahead of discriminative matches.
             # A term absent from titles has no title-frequency evidence about
             # its body rarity; it receives a neutral corpus-size denominator.
-            # Small candidate sets retain the original ranking unchanged.
+            # Small scopes retain the original reader unchanged.
             coarse_limit = max(1024, int(limit) * 24)
             coarse_facets = facet_patterns
             coarse_entities = entity_patterns
@@ -1158,6 +1160,32 @@ def search_retrieval_chunks_fts(
                     WHERE {where_sql}) AS distinct_titles
             """
                 scope_titles_params = list(params)
+            if keyed_scope and not small_scope and title_index:
+                # Read the same title set through per-version covering-index
+                # probes. Avoid rebuilding the encoded membership key for every
+                # index entry; || '' retains NULL-strict equality without
+                # attracting a bitmap heap scan on the run/projection indexes.
+                title_readers, scope_titles_params = [], []
+                for columns, values, guard in title_scope_inputs:
+                    inputs = ", ".join("%s::text[]" for _ in columns)
+                    equalities = " AND ".join(
+                        f"title_row.{column} || '' = scope.{column}"
+                        for column in columns if column != "doc_id")
+                    native_guard = re.sub(r"\b(run_id|projection_id)\b", r"title_row.\1", guard)
+                    member = " AND ".join(filter(None, [equalities, native_guard, base_sql("title_row", steer=True)]))
+                    title_readers.append(f"""
+                      SELECT DISTINCT scope.doc_id, lower(COALESCE(titles.doc_title, '')) AS title_lower
+                      FROM (SELECT DISTINCT * FROM unnest({inputs}) AS keys({', '.join(columns)})) AS scope
+                      CROSS JOIN LATERAL (
+                        SELECT DISTINCT title_row.doc_title FROM {table_name} AS title_row
+                        WHERE title_row.doc_id = scope.doc_id AND {_title_entry_fits_sql('title_row.')} AND {member}
+                        UNION
+                        SELECT DISTINCT title_row.doc_title FROM {table_name} AS title_row
+                        WHERE title_row.doc_id = scope.doc_id AND {_title_entry_overflows_sql('title_row.')} AND {member}
+                      ) AS titles""")
+                    scope_titles_params.extend([list(items) for items in zip(*values)])
+                    scope_titles_params.extend([source_scope] * 2)
+                scope_titles_sql = " UNION ".join(title_readers)
             # All five member keys are NULL-strict and include doc_id. This
             # necessary (not sufficient) prefilter admits exactly the same final
             # rows, including rejecting SQL NULL doc_ids. Cap this optimization
@@ -1201,7 +1229,7 @@ def search_retrieval_chunks_fts(
             # otherwise emit tens of thousands of out-of-scope ids even when
             # the later membership check is hashed. No scoring or admission
             # rule changes; exact version/lifecycle checks still run below.
-            # Keep the library-wide GIN path unchanged above 32 documents.
+            # Larger keyed scopes use bounded per-term probes below.
             index_table = "scope_index_rows" if small_scope else table_name
             scoped_index_sql = f"""scope_index_rows AS MATERIALIZED (
               SELECT chunk_id, chunk_tsv, doc_title FROM {table_name}
@@ -1289,6 +1317,106 @@ def search_retrieval_chunks_fts(
                 *scan_params,
                 *candidate_member_params,
             ]
+            if keyed_scope and not small_scope:
+                # Bound physical GIN heap reads before evaluating permission /
+                # version membership. Ineligible rows are still rejected by the
+                # exact original predicates; they never trigger an unbounded
+                # refill. Complete rare probes cannot be displaced by common samples.
+                sample_member_sql, sample_member_params = member_sql("sampled")
+                # The 917-document benchmark needs 4N probes to keep useful
+                # medium-frequency terms (N+1 lost upper-airway hits). Smaller
+                # libraries need a wider complete-term lane to preserve their
+                # original top-36. Share a 4096-slot budget across documents beyond the small-scope cap,
+                # with an absolute 96N cap; no refill can enumerate OR hits.
+                scope_probe_width = max(4, min(96, 4096 // (len(scope_doc_ids) - 32)))
+                probe_limit = int(limit) * scope_probe_width + 1
+                # Two title-selected documents rescue quoted/named sources
+                # whose best chunks use only common query terms. Read at most
+                # 16N rows of each exact identity through existing scope indexes,
+                # then keep N/4 by cheap ts_rank. Final scoring is unchanged.
+                title_sample_readers, title_sample_params = [], []
+                for columns, values, guard in title_scope_inputs:
+                    inputs = ", ".join("%s::text[]" for _ in columns)
+                    key_equalities = " AND ".join(f"c.{column} = keys.{column}" for column in columns)
+                    native_guard = re.sub(r"\b(run_id|projection_id)\b", r"c.\1", guard)
+                    title_sample_readers.append(f"""
+                      SELECT picked.chunk_id FROM (
+                        SELECT DISTINCT * FROM unnest({inputs}) AS keys({', '.join(columns)})
+                        WHERE doc_id IN (SELECT doc_id FROM title_choices)
+                        ORDER BY doc_id LIMIT 2
+                      ) AS keys CROSS JOIN LATERAL (
+                        SELECT sampled.chunk_id FROM (
+                          SELECT c.chunk_id, c.chunk_tsv, c.source_scope, c.doc_id, c.run_id, c.projection_id,
+                                 c.retrieval_tier, c.lifecycle_identity, c.lifecycle_hash, c.lifecycle_status, c.is_searchable
+                          FROM {table_name} AS c
+                          WHERE c.source_scope = %s AND {key_equalities} AND {native_guard} LIMIT %s
+                        ) AS sampled CROSS JOIN query_input
+                        WHERE {sample_member_sql}
+                        ORDER BY ts_rank(sampled.chunk_tsv, query_input.tsquery, 32) DESC, sampled.chunk_id
+                        LIMIT %s
+                      ) AS picked""")
+                    title_sample_params.extend([list(items) for items in zip(*values)])
+                    title_sample_params.extend([source_scope, int(limit) * 16, *sample_member_params,
+                                                max(1, int(limit) // 4)])
+                title_samples_sql = " UNION ".join(title_sample_readers)
+                admission_sql = f"""
+            index_input AS MATERIALIZED ({index_sql}),
+            term_probes AS MATERIALIZED (
+              SELECT term_query, probe.raw_count, probe.ids
+              FROM rank_terms CROSS JOIN LATERAL (
+                SELECT COUNT(*) AS raw_count,
+                       COALESCE(array_agg(sampled.chunk_id) FILTER (WHERE {sample_member_sql}), ARRAY[]::text[]) AS ids
+                FROM (
+                  SELECT chunk_id, source_scope, doc_id, run_id, projection_id,
+                         retrieval_tier, lifecycle_identity, lifecycle_hash, lifecycle_status, is_searchable
+                  FROM {table_name} WHERE chunk_tsv @@ rank_terms.term_query LIMIT %s
+                ) AS sampled
+              ) AS probe
+            ), selected_terms AS MATERIALIZED (
+              SELECT term_query, raw_count, ids FROM term_probes WHERE cardinality(ids) > 0
+                AND (raw_count < %s OR NOT EXISTS (
+                  SELECT 1 FROM term_probes WHERE cardinality(ids) > 0 AND raw_count < %s
+                ))
+              ORDER BY raw_count, array_position(
+                (SELECT string_to_array(tsquery::text, ' | ') FROM query_input), term_query::text)
+              LIMIT %s
+            ), title_choices AS MATERIALIZED (
+              SELECT doc_id FROM scope_titles CROSS JOIN frequencies
+              WHERE title_lower LIKE pattern
+              GROUP BY doc_id
+              ORDER BY SUM(1.0 / GREATEST(document_frequency, 1)) DESC, doc_id
+              LIMIT 2
+            ), title_samples AS MATERIALIZED (
+              {title_samples_sql}
+            ), preselected AS MATERIALIZED (
+              SELECT unnest(ids) AS chunk_id FROM selected_terms
+              UNION SELECT chunk_id FROM title_samples
+            ), candidate_rows AS NOT MATERIALIZED (
+              SELECT selected_row.*,
+                     COALESCE(selected_row.chunk_tsv @@ index_input.candidate_query, FALSE) AS gin_hit
+              FROM preselected CROSS JOIN index_input
+              CROSS JOIN LATERAL (
+                SELECT * FROM {table_name} WHERE chunk_id = preselected.chunk_id OFFSET 0
+              ) AS selected_row
+              OFFSET 0
+            ), gin_ids AS MATERIALIZED (
+              SELECT chunk_id FROM candidate_rows WHERE gin_hit
+            ), admission_ids AS MATERIALIZED (
+              SELECT chunk_id FROM candidate_rows CROSS JOIN admission_input
+              WHERE chunk_tsv @@ admission_input.admission_query
+            ){f''', admission_title_ids AS MATERIALIZED (
+              SELECT chunk_id FROM candidate_rows CROSS JOIN admission_input
+              WHERE chunk_tsv @@ admission_input.admission_query
+                AND lower(COALESCE(doc_title, '')) LIKE ANY(%s)
+            )''' if lazy_admission else ''}, title_docs AS MATERIALIZED (
+              SELECT DISTINCT doc_id FROM scope_titles CROSS JOIN admission_input
+              WHERE title_lower LIKE ANY(admission_input.title_patterns)
+            ),"""
+                admission_params = [*([substring_query] if substring_query else []),
+                                    *sample_member_params, probe_limit,
+                                    probe_limit, probe_limit, scope_probe_width,
+                                    *title_sample_params,
+                                    *([like_patterns] if lazy_admission else [])]
             # Per-term flags, computed once per candidate. A Han term has no
             # wildcard, space or case, so LIKE '%t%' over the original
             # concatenations is exactly strpos on search text, the body when it

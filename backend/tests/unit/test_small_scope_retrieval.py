@@ -53,8 +53,9 @@ class SmallScopeOfflineTests(unittest.TestCase):
             c = capture_search("中文条目", source_scope="kb", doc_ids=[f"d{i}" for i in range(size)])
             self.assertTrue(("scope_index_rows AS" in c.sql) == (size <= 32), "cutoff changed")
             if size > 32:
-                self.assertTrue("WHERE chunk_tsv @@ index_input.candidate_query" in c.sql,
-                                "wide GIN payload reader changed")
+                self.assertIn("term_probes AS MATERIALIZED", c.sql)
+                self.assertNotIn("WHERE chunk_tsv @@ index_input.candidate_query", c.sql)
+                self.assertIn("WHERE chunk_id = preselected.chunk_id", c.sql)
         c = capture_search("中文条目", source_scope="kb",
                            doc_run_pairs=[("same", f"r{i}") for i in range(1000)])
         self.assertTrue("scope_index_rows AS" in c.sql, "versions counted as documents")
