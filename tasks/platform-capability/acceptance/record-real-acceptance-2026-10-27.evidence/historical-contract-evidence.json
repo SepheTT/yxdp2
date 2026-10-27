@@ -1,0 +1,80 @@
+{
+  "current_tests_run": 0,
+  "reason": "用户指定不重复已完成的单元/全量测试。本轮只真实补证；历史157项合成测试是1a473bae3时执行记录，不冒称106732c3a测试。",
+  "sources": [
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/targeted-contract-tests.json",
+      "sha256": "435aaf09f36fc76f9e991f3dad648c23c9e9bdafdd6973ee9f3e0d8b77f24881",
+      "data": {
+        "source": "backend/tests/unit/test_record_facts_first_stage4.py",
+        "source_sha256": "4d8356074a8ede15fe1ad7ed06eca314058375c5bccb1faf4965eac46a9e6f4e",
+        "additional_source": "backend/tests/unit/test_record_calc_yearless_dates.py",
+        "additional_source_sha256": "5a0682c4b33e37075d6582030edde614b7d0e481872b14c38958d9a17decc434",
+        "method": "现有合成单测，跳过会启动 Redis/PG 的统一 bootstrap；拒绝全部网络；合成临时文件仅在本工作区；未修改后端或测试源文件",
+        "tests": [
+          "tests.unit.test_record_facts_first_stage4.CalculationBindings",
+          "tests.unit.test_record_calc_yearless_dates",
+          "tests.unit.test_record_finding_rejection_diagnostics",
+          "tests.unit.test_record_repeat_stop_completion.RepeatStopCompletionTests",
+          "tests.unit.test_record_findings_self_stop",
+          "tests.unit.test_check_result_completion",
+          "tests.unit.test_patient_record_result_contract"
+        ],
+        "tests_run": 149,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": true,
+        "real_model_calls": 0,
+        "real_database_calls": 0,
+        "failed_tests": [],
+        "source_hashes": {
+          "tests.unit.test_record_facts_first_stage4.CalculationBindings": "4d8356074a8ede15fe1ad7ed06eca314058375c5bccb1faf4965eac46a9e6f4e",
+          "tests.unit.test_record_calc_yearless_dates": "5a0682c4b33e37075d6582030edde614b7d0e481872b14c38958d9a17decc434",
+          "tests.unit.test_record_finding_rejection_diagnostics": "e274b2c5f4f90b5bdefac98fb84e6c54765613fc1792dbf698e3ce58eaf1a26d",
+          "tests.unit.test_record_repeat_stop_completion.RepeatStopCompletionTests": "40f71b381495feca01c92d423ac435bb430d24d9fdb5df7688338c0377d15281",
+          "tests.unit.test_record_findings_self_stop": "53533241ed331260e544ae890c4b318b26c02e6c860d3167b56d882d8d2123b1",
+          "tests.unit.test_check_result_completion": "caf344d404e1328c8be6282d71b12f365ae167f26cb4e7034bd51cf1a500d44f",
+          "tests.unit.test_patient_record_result_contract": "13f162f1ab69cb883c5117cb79f515438e49ad025e786186de5c38d900a96d67"
+        }
+      }
+    },
+    {
+      "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/sourceless-contract-tests.json",
+      "sha256": "9a5dfac00f1ef19ba16b0066af163a9d60f46c23dd194f1e0f2cb326c0c3e564",
+      "data": {
+        "source": "backend/tests/unit/test_s3_record_index_partial.py",
+        "source_sha256": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+        "method": "现有合成单测，跳过会启动 Redis/PG 的统一 bootstrap；拒绝全部网络；合成临时文件仅在本工作区；未修改后端或测试源文件",
+        "source_hashes": {
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_sourceless_fact_keeps_issue_with_verified_support_as_manual": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_sourceless_fact_does_not_exempt_remaining_prose_from_mention_check": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_four_verified_facts_survive_sourceless_f10": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_delivered_fact_with_empty_model_refs_uses_existing_source_gate": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_wrong_or_undeclared_fact_still_removes_mixed_issue": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_all_sourceless_facts_still_remove_issue": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_stripped_fact_does_not_repair_other_invalid_placeholders": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_delivered_fact_with_unread_sources_is_not_a_sourceless_fact": "dafd7106a4a00111b9b625380f1644a532c8b699e047b81449b88c9e59e42b75"
+        },
+        "tests": [
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_sourceless_fact_keeps_issue_with_verified_support_as_manual",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_sourceless_fact_does_not_exempt_remaining_prose_from_mention_check",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_four_verified_facts_survive_sourceless_f10",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_delivered_fact_with_empty_model_refs_uses_existing_source_gate",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_wrong_or_undeclared_fact_still_removes_mixed_issue",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_all_sourceless_facts_still_remove_issue",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_stripped_fact_does_not_repair_other_invalid_placeholders",
+          "tests.unit.test_s3_record_index_partial.S3RecordIndexPartialTests.test_delivered_fact_with_unread_sources_is_not_a_sourceless_fact"
+        ],
+        "tests_run": 8,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": true,
+        "real_model_calls": 0,
+        "real_database_calls": 0,
+        "failed_tests": []
+      }
+    }
+  ]
+}

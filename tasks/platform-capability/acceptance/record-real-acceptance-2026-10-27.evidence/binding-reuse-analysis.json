@@ -1,0 +1,42 @@
+[
+  {
+    "binding_ref": "input.encounter:authoring",
+    "current_success_reused": false,
+    "historical_scope": "输入解析/病历授权未变，旧权限负例可局部复用；共享目录依赖变化，当前宿主绑定必须重取。"
+  },
+  {
+    "binding_ref": "input.list<encounter>:workflow_v2",
+    "current_success_reused": false,
+    "historical_scope": "工作流service仅新增跟随发布资格分支，执行器/runtime字节未变；新壳可见性/详情/耗时已变，重放原三项输入，旧容量/重复项边界局部复用。"
+  },
+  {
+    "binding_ref": "material.compute.medication_math:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "compute算术owner、结果合同未变，可复用旧合成算术边界；skill_input观测/说明书与词表已变，预取同输入一致性、动态选入/保留/宿主来源和独立复算均重新核对。"
+  },
+  {
+    "binding_ref": "material.record.basics:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "registry/templates/assembly未变，旧材料缺口规则可佐证；本轮原版单跑重取基本信息首包完整交付。"
+  },
+  {
+    "binding_ref": "material.record.diagnoses:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "registry/templates/assembly未变，旧材料缺口规则可佐证；本轮原版单跑重取诊断首包完整交付。"
+  },
+  {
+    "binding_ref": "material.record.medications:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "label_catalog/label_sections、词表、skill_input与参考资料缺口路径变化；旧29项completed不可复用为当前成功，重放29/8项并逐条核台账。"
+  },
+  {
+    "binding_ref": "template.check_one_record:v1:general_record_check",
+    "current_success_reused": false,
+    "historical_scope": "模板和结果合同字节未变，但运行时/引用纠错提示/观测已变；旧合同合成测试仅佐证，精确模板至少三例当前完整成功重新取得。"
+  },
+  {
+    "binding_ref": "tool.patient_record_read_original:deep_agent",
+    "current_success_reused": false,
+    "historical_scope": "读取执行owner字节未变，safe_record_args/页码规范化/共享tool_call_id已变；旧不存在页和长页续读仅局部佐证，至少三例当前完整成功及其来源重新取得。"
+  }
+]

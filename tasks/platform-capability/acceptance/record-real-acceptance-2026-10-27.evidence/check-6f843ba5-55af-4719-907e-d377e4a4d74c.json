@@ -1,0 +1,1248 @@
+{
+  "status": "success",
+  "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+  "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+  "parent_run_id": null,
+  "started_at": null,
+  "ended_at": "2026-10-27T01:58:48.488970+00:00",
+  "duration_ms": 59245,
+  "run_id": "6f843ba5-55af-4719-907e-d377e4a4d74c",
+  "report_present": true,
+  "version_prefix": "7e68b798",
+  "completion": "completed",
+  "binding_matches_output": true,
+  "record_finding": {
+    "calls": 0,
+    "rejections": 0,
+    "error_codes": {},
+    "repeated_rejection_count": 0,
+    "repeated_rejection": false,
+    "unknown_result_count": 0,
+    "dispatch_rejections": 0
+  },
+  "stop_reasons": [],
+  "coverage_incomplete_gaps": [],
+  "coverage_incomplete_reasons": {},
+  "issue_evidence_floors": {},
+  "issue_partial_count": 0,
+  "sourceless_fact_removed_issue_kept": 0,
+  "result_completion": null,
+  "result_completion_http": 404,
+  "result_completion_unavailable_reason": "studio_eval_excluded_from_production_detail",
+  "result_completion_not_persisted": true,
+  "get_report_unchanged": true,
+  "citations": {
+    "total": 1,
+    "same_record_ok": 1,
+    "verbatim_ok": 1,
+    "delivered_ok": 1,
+    "eligible_ok": 1,
+    "passed": 1
+  },
+  "citation_failures": [],
+  "coverage": {
+    "expected_count": 29,
+    "delivered_count": 29,
+    "pending_count": 0,
+    "expected_complete": true,
+    "question_scoped": null,
+    "blocks": [
+      {
+        "block": "record.procedures",
+        "coverage": {
+          "expected_count": 0,
+          "delivered_count": 0,
+          "pending_count": 0
+        },
+        "consistent": true,
+        "gap_codes": [
+          "material_empty"
+        ]
+      },
+      {
+        "block": "record.medications",
+        "coverage": {
+          "expected_count": 29,
+          "delivered_count": 29,
+          "pending_count": 0,
+          "expected_complete": true
+        },
+        "consistent": true,
+        "gap_codes": [
+          "projection_partial",
+          "undetermined_medications"
+        ]
+      },
+      {
+        "block": "record.basics",
+        "coverage": {
+          "expected_count": 8,
+          "delivered_count": 4,
+          "pending_count": 4
+        },
+        "consistent": true,
+        "gap_codes": [
+          "field_not_found",
+          "material_pending"
+        ]
+      },
+      {
+        "block": "record.diagnoses",
+        "coverage": {
+          "expected_count": 20,
+          "delivered_count": 4,
+          "pending_count": 16
+        },
+        "consistent": true,
+        "gap_codes": [
+          "material_pending"
+        ]
+      },
+      {
+        "block": "record.original_pages",
+        "coverage": {
+          "expected_count": 0,
+          "delivered_count": 0,
+          "pending_count": 0
+        },
+        "consistent": true,
+        "gap_codes": [
+          "material_empty",
+          "page_selection_missing"
+        ]
+      }
+    ]
+  },
+  "ledger": {
+    "expected": 29,
+    "actual": 29,
+    "missing": 0,
+    "extra": 0,
+    "duplicates": 0,
+    "verdicts": {
+      "not_applicable": 29
+    },
+    "status": "complete"
+  },
+  "computations": [
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有原文出处的体重(kg)",
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    }
+  ],
+  "basis": {},
+  "dual_antiplatelet_clause_kept": 0,
+  "issues": {
+    "total": 0,
+    "statuses": {},
+    "missing_fact_ids": 0
+  },
+  "gaps": {
+    "record_evidence_missing": 1,
+    "basis_not_found": 16
+  },
+  "tools": {},
+  "read_original": {
+    "calls": 0,
+    "has_more": 0,
+    "continuation_calls": 0
+  },
+  "tool_errors": [],
+  "contract_rejections": 0,
+  "host_fill_warnings": {
+    "gaps_filled_by_host": 0,
+    "encounter_ref_filled_by_host": 0,
+    "wrapped_output_unwrapped": 0
+  },
+  "reference_normalizations": 0,
+  "report_degradation_reason": null,
+  "contract_exception_types": {},
+  "preserved_manual_findings": 0,
+  "finding_guard": {
+    "blocked_reads": 0,
+    "finalized": 0,
+    "reminders": 0
+  },
+  "indication_absence_phrases": 0,
+  "rejection_reasons": {},
+  "closing": [],
+  "finalize_audits": [],
+  "limits": {
+    "model_name": "qwen3.8-27b",
+    "C": 360000,
+    "C_base": 360000,
+    "C_source": "record_text_formula",
+    "record_text_chars": 18560,
+    "formula_matches": true,
+    "independent_bound_parse_chars_match": true
+  },
+  "medication_completion": {
+    "not_checked_rows": 0,
+    "not_checked_dimensions": 0
+  },
+  "json_parse_errors": 0,
+  "kb_omission_reasons": {},
+  "exact_template": false
+}

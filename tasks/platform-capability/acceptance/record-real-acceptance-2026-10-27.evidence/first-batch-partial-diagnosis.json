@@ -1,0 +1,25 @@
+{
+  "run_id": "a4d81eac-cf5e-44a5-ab27-375eabae59a1",
+  "contract_rejection": "issue_invalid_placeholder_or_text",
+  "removed_issues": 1,
+  "independent_structure_checks": [
+    {
+      "invalid_fields": [
+        {
+          "field": "problem",
+          "flags": [
+            "undeclared_placeholder"
+          ]
+        },
+        {
+          "field": "reasoning",
+          "flags": [
+            "undeclared_placeholder"
+          ]
+        }
+      ]
+    }
+  ],
+  "original_report_unchanged": true,
+  "conclusion": "模型问题文本不满足引用占位符结构合同；保留已核对条目并显式partial，当前无证据判定为代码缺陷。"
+}
