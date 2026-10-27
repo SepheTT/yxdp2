@@ -3,7 +3,9 @@
 Ambiguous legacy/other documents stay out of reference pickers until classified.
 Sample and runtime input pickers intentionally have different purposes.
 """
-REFERENCE_FILE_SOURCES = ('kb_upload', 'system_kb_upload', 'library_upload', 'document_distillation')
+# content_release: documents a content release imported as formal system knowledge
+# (content_deployment_service builds them as kb_documents), e.g. a skill's guidelines.
+REFERENCE_FILE_SOURCES = ('kb_upload', 'system_kb_upload', 'library_upload', 'document_distillation', 'content_release')
 REFERENCE_DOC_TYPES = ('guideline', 'paper', 'consensus', 'drug_label', 'policy')
 
 
