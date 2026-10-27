@@ -94,8 +94,9 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
       for (const file of snapshot) {
         const blocked = action === "delete" ? plan.find(item => item.file.file_id === file.file_id && !item.success) : null;
         if (blocked) { completed.push(blocked); continue; }
+        // 系统知识库 lists every system-scope document, whatever channel it came in by.
         const inCategory = category === "system_knowledge_base"
-          ? file.source_channel === "system_kb_upload"
+          ? file.visibility_scope === "system"
           : ["library_upload", "authoring_form_upload", "kb_submission", "document_distillation", "legacy", "kb_upload"].includes(file.source_channel);
         if (action === "move" && (file.visibility_scope !== targetScope || !inCategory)) {
           completed.push({ file, success: false, reason: "文件不在当前分类或范围，未移动" }); continue;
@@ -159,7 +160,7 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
         </AlertDialogHeader>
         {dialog === "move" ? <label className="text-sm">目标目录
           <select aria-label="目标目录" className="ml-2 rounded border p-2" value={target} disabled={working} onChange={event => setTarget(event.target.value)}>
-            <option value="__root__">我的文件夹</option>
+            <option value="__root__">不放进目录（未归类）</option>
             {writableFolders.map(folder => <option key={folder.folder_id} value={folder.folder_id}>{folderLabel(folder)}</option>)}
           </select>
         </label> : <div className="max-h-48 overflow-y-auto text-sm">

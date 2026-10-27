@@ -84,6 +84,26 @@ def list_folders(
     return [dict(r) for r in rows]
 
 
+def folder_file_totals(
+    conn,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    file_filters: dict[str, Any],
+) -> dict[str, int]:
+    """The tree's top node and its 未归类 node, counted with the list's own filter."""
+    from app.services.library_file_service import library_file_base_where
+    clauses, params = library_file_base_where(conn, user_id=user_id, is_admin=is_admin, **file_filters)
+    row = fetch_one(conn, f"""
+        SELECT COUNT(1) AS all_count,
+               COUNT(1) FILTER (WHERE f.folder_id IS NULL OR f.folder_id = '') AS unfiled_count
+        FROM files f
+        LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
+        WHERE {' AND '.join(clauses)}
+    """, tuple(params))
+    return {"all": int((row or {}).get("all_count") or 0), "unfiled": int((row or {}).get("unfiled_count") or 0)}
+
+
 def _check_folder_write_permission(
     folder: dict[str, Any],
     *,
@@ -290,6 +310,44 @@ def rename_folder(
     return folder
 
 
+def move_folder(
+    conn,
+    *,
+    folder_id: str,
+    user_id: str,
+    is_admin: bool = False,
+    parent_folder_id: Optional[str],
+) -> dict[str, Any]:
+    """Put a folder under another folder of the same tree, or at the top ("" / None)."""
+    folder = _get_folder_or_raise(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin)
+    _check_folder_write_permission(folder, user_id=user_id, is_admin=is_admin)
+    target = parent_folder_id or None
+    if target:
+        parent = _get_folder_or_raise(conn, folder_id=target, user_id=user_id, is_admin=is_admin)
+        _check_folder_write_permission(parent, user_id=user_id, is_admin=is_admin)
+        same_tree = (parent["visibility_scope"] == folder["visibility_scope"]
+                     and (folder["visibility_scope"] == "system" or parent["owner_user_id"] == folder["owner_user_id"]))
+        if not same_tree:
+            raise ValueError("FOLDER_MOVE_INVALID")
+        # Walk up from the target: reaching the folder itself means a cycle.
+        cursor, seen = target, set()
+        while cursor and cursor not in seen:
+            if cursor == folder_id:
+                raise ValueError("FOLDER_MOVE_INVALID")
+            seen.add(cursor)
+            row = fetch_one(conn, "SELECT parent_folder_id FROM library_folders WHERE folder_id = %s", (cursor,))
+            cursor = (row or {}).get("parent_folder_id")
+    now = utc_now_iso()
+    execute(conn, """
+        UPDATE library_folders SET parent_folder_id = %s, updated_at = %s
+        WHERE folder_id = %s
+    """, (target, now, folder_id))
+    conn.commit()
+    folder["parent_folder_id"] = target
+    folder["updated_at"] = now
+    return folder
+
+
 def delete_folder(
     conn,
     *,
@@ -300,10 +358,11 @@ def delete_folder(
     folder = _get_folder_or_raise(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin)
     _check_folder_write_permission(folder, user_id=user_id, is_admin=is_admin)
 
-    # Reject if folder has non-deleted files
+    # Only files still in use block deletion: archived ones are not listed, so a
+    # folder that looks empty must be deletable. They are detached below.
     file_count_row = fetch_one(conn, """
         SELECT COUNT(1) AS cnt FROM files
-        WHERE folder_id = %s AND lifecycle_status != 'deleted'
+        WHERE folder_id = %s AND lifecycle_status = 'active'
     """, (folder_id,))
     if int((file_count_row or {}).get("cnt", 0)) > 0:
         raise ValueError("FOLDER_NOT_EMPTY")
@@ -317,6 +376,7 @@ def delete_folder(
         raise ValueError("FOLDER_NOT_EMPTY")
 
     now = utc_now_iso()
+    execute(conn, "UPDATE files SET folder_id = NULL WHERE folder_id = %s", (folder_id,))
     execute(conn, """
         UPDATE library_folders SET deleted_at = %s, updated_at = %s
         WHERE folder_id = %s

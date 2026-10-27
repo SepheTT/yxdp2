@@ -109,7 +109,9 @@ from app.services.library_folder_service import (
     create_folder,
     delete_folder,
     get_or_create_folder,
+    folder_file_totals,
     list_folders,
+    move_folder,
     rename_folder,
 )
 from app.services.file_binding_service import (
@@ -2012,7 +2014,10 @@ def get_folders(
             hide_system_kb=not _system_kb_enabled(),
         )
     folders = list_folders(conn, user_id=user_id, is_admin=is_admin, scope=effective_scope, **kwargs)
-    return ok({"folders": folders})
+    if not count_for_picker:
+        return ok({"folders": folders})
+    totals = folder_file_totals(conn, user_id=user_id, is_admin=is_admin, file_filters=kwargs["file_filters"])
+    return ok({"folders": folders, "totals": totals})
 
 
 class FolderCreateBody(BaseModel):
@@ -2065,7 +2070,9 @@ def create_folder_endpoint(
 
 
 class FolderRenameBody(BaseModel):
-    folder_name: str
+    folder_name: Optional[str] = None
+    # "" moves the folder to the top level; leaving it out keeps it where it is.
+    parent_folder_id: Optional[str] = None
 
 
 @router.patch("/folders/{folder_id}")
@@ -2078,14 +2085,21 @@ def rename_folder_endpoint(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     before_row = _ensure_system_folder_write_enabled(conn, folder_id)
+    if body.folder_name is None and body.parent_folder_id is None:
+        raise HTTPException(status_code=400, detail="FOLDER_NAME_REQUIRED")
     try:
-        result = rename_folder(
-            conn,
-            folder_id=folder_id,
-            user_id=user_id,
-            is_admin=is_admin,
-            new_name=body.folder_name,
-        )
+        result = {}
+        if body.parent_folder_id is not None:
+            result = move_folder(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin,
+                                 parent_folder_id=body.parent_folder_id)
+        if body.folder_name is not None:
+            result = rename_folder(
+                conn,
+                folder_id=folder_id,
+                user_id=user_id,
+                is_admin=is_admin,
+                new_name=body.folder_name,
+            )
     except ValueError as e:
         msg = str(e)
         if "NOT_FOUND" in msg:
@@ -2102,8 +2116,10 @@ def rename_folder_endpoint(
             "system_kb_folder_rename",
             user_id=user_id,
             folder_id=folder_id,
-            before_state={"folder_name": (before_row or {}).get("folder_name")},
-            after_state={"folder_name": result.get("folder_name")},
+            before_state={"folder_name": (before_row or {}).get("folder_name"),
+                          "parent_folder_id": (before_row or {}).get("parent_folder_id")},
+            after_state={"folder_name": result.get("folder_name"),
+                         "parent_folder_id": result.get("parent_folder_id")},
             result_status="success",
         )
     return ok(result)

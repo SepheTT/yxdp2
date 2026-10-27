@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, SlidersHorizontal, X } from "lucide-react";
 import { DOCUMENT_TYPES, documentTypeLabel, type DocumentType } from "@/lib/document-types";
 import { batchUpdateLibraryDocType, type BatchDocumentTypeResult } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Table,
   TableBody,
@@ -41,11 +42,13 @@ import {
 import {
   libraryProjectionDocumentIds,
   resolveLibraryDocumentKnowledgeCell,
+  resolveLibraryQaStatus,
   type LibraryDocumentKnowledgeCell,
+  type LibraryQaStatus,
 } from "@/lib/library-document-knowledge-column";
 import { getFileAvailabilityLabel } from "@/components/library/storage-status";
-import { ingestStageBadge, resolveAvailabilityState } from "@/lib/document-availability";
-import { statusBadgeVariant } from "@/lib/badge-styles";
+import { resolveAvailabilityState } from "@/lib/document-availability";
+import { systemSourceLabel } from "@/lib/library-file-navigation";
 import BatchFileActions from "./BatchFileActions";
 
 type FileTableProps = {
@@ -62,6 +65,8 @@ type FileTableProps = {
   /** Seeds the 文档知识 filter from the URL so a deep link lands filtered. */
   initialDocumentKnowledge?: DocumentKnowledgeFilter;
   refreshKey: number;
+  /** The selected directory node's name (全部文件 / 未归类 / a folder), shown above the toolbar. */
+  locationTitle?: string;
   /**
    * Whether to request the admin-only 文档知识 projection at all.
    *
@@ -85,82 +90,170 @@ type FileLoadOptions = {
   background?: boolean;
 };
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 function formatDate(iso: string): string {
   if (!iso) return "-";
   const d = new Date(iso);
   return d.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
-const PRIMARY_TONE_VARIANT = {
-  none: "secondary",
-  building: "info",
-  failed: "warning",
-  available: "success",
+const QA_TONE_VARIANT = {
+  success: "success",
+  warning: "warning",
+  info: "info",
+  danger: "danger",
+  secondary: "secondary",
 } as const;
 
-/** One row's 文档知识 cell. Structure is fixed so the two lines never jump. */
-function DocumentKnowledgeCell({ cell }: { cell: LibraryDocumentKnowledgeCell }) {
+type FilterOption = { value: string; label: string };
+
+/** 能否问答 → the existing server-side index_status filter. */
+const QA_FILTER_OPTIONS: FilterOption[] = [
+  { value: "success", label: "可以问答" },
+  { value: "pending", label: "正在处理" },
+  { value: "failed", label: "处理失败" },
+];
+const LIFECYCLE_OPTIONS: FilterOption[] = [
+  { value: "active", label: "在用" },
+  { value: "archived", label: "已归档" },
+  { value: "deleted", label: "已删除" },
+  { value: "all", label: "全部" },
+];
+const STORAGE_OPTIONS: FilterOption[] = [
+  { value: "usable", label: "能打开" },
+  { value: "missing", label: "原文件丢失" },
+  { value: "unknown", label: "待确认" },
+  { value: "all", label: "全部" },
+];
+const ALL = "__all__";
+const IDENTITY_OPTIONS: FilterOption[] = [
+  { value: ALL, label: "全部" },
+  { value: "awaiting_review", label: "待核对" },
+  { value: "confirmed", label: "已确认" },
+  { value: "needs_review", label: "待复核" },
+];
+const KNOWLEDGE_OPTIONS: FilterOption[] = [
+  { value: ALL, label: "全部" },
+  { value: "available", label: "已整理" },
+  { value: "none", label: "还没整理" },
+];
+const DEFAULT_LIFECYCLE = "active";
+const DEFAULT_STORAGE = "usable";
+
+function optionLabel(options: FilterOption[], value: string | undefined): string {
+  return options.find((option) => option.value === (value ?? ALL))?.label ?? value ?? "";
+}
+
+/** One named group of pill toggles inside 更多筛选. Applies on click. */
+function FilterPills({
+  title,
+  options,
+  value,
+  onChange,
+}: {
+  title: string;
+  options: FilterOption[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
   return (
-    <div className="flex min-h-[38px] flex-col justify-center gap-1" data-testid="document-knowledge-cell">
+    <div className="space-y-1.5" role="group" aria-label={title}>
+      <div className="text-xs font-medium text-muted-foreground">{title}</div>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((option) => {
+          const active = option.value === value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={active}
+              className={cn(
+                "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                active
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border text-muted-foreground hover:bg-secondary",
+              )}
+              onClick={() => onChange(option.value)}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Small line under the pill when the original file itself has a problem. */
+function sourceProblemLine(label: string): { text: string; className: string } | null {
+  if (label === "可用") return null;
+  if (label === "源文件缺失") return { text: "原文件丢失", className: "text-danger-fg" };
+  if (label === "待确认") return { text: "原文件待确认", className: "text-warning-fg" };
+  return { text: label, className: "text-muted-foreground" };
+}
+
+/**
+ * The merged「能否问答」cell: one plain-word pill, an optional source-file
+ * problem line, and a grey 文档知识 line only when there is something real to say.
+ */
+function QaStatusCell({
+  status,
+  title,
+  sourceLine,
+  cell,
+  hasDocument,
+}: {
+  status: LibraryQaStatus;
+  title: string;
+  sourceLine: { text: string; className: string } | null;
+  cell: LibraryDocumentKnowledgeCell;
+  hasDocument: boolean;
+}) {
+  const secondary = cell.secondary;
+  return (
+    <div className="flex min-h-[38px] flex-col justify-center gap-1" data-testid="library-qa-cell">
       <div className="flex items-center gap-1.5">
-        {cell.primary.tone === "none" ? (
-          <span className="text-caption-light text-muted-foreground" data-testid="document-knowledge-primary">
-            {cell.primary.label}
-          </span>
-        ) : (
-          <Badge
-            variant={PRIMARY_TONE_VARIANT[cell.primary.tone]}
-            className="text-[11px] px-1.5 py-0 h-5"
-            data-testid="document-knowledge-primary"
-          >
-            {cell.primary.label}
-          </Badge>
-        )}
-        {cell.primary.progressPercent !== null ? (
-          <span className="text-[11px] tabular-nums text-muted-foreground" data-testid="document-knowledge-primary-progress">
-            {cell.primary.progressPercent}%
+        <Badge
+          variant={QA_TONE_VARIANT[status.tone]}
+          className="whitespace-nowrap text-[11px] px-1.5 py-0 h-5"
+          data-testid="library-file-status"
+          title={title}
+        >
+          {status.label}
+        </Badge>
+        {status.progressPercent !== null ? (
+          <span className="text-[11px] tabular-nums text-muted-foreground" data-testid="library-qa-progress">
+            {status.progressPercent}%
           </span>
         ) : null}
       </div>
-      {cell.primary.progressPercent !== null ? (
-        <div className="h-1 w-16 overflow-hidden rounded-full bg-secondary">
-          <div
-            className="h-full rounded-full bg-primary"
-            style={{ width: `${Math.min(100, cell.primary.progressPercent)}%` }}
-          />
+      {sourceLine ? (
+        <div className={cn("text-[10px] leading-4", sourceLine.className)} data-testid="library-source-status">
+          {sourceLine.text}
         </div>
       ) : null}
-      {cell.secondary.kind === "skeleton" ? (
+      {secondary.kind === "skeleton" && hasDocument ? (
         <div className="h-4 w-20 animate-pulse rounded bg-secondary" data-testid="document-knowledge-secondary-skeleton" />
-      ) : cell.secondary.kind === "empty" ? (
-        <div className="h-4" aria-hidden="true" />
-      ) : (
+      ) : secondary.kind === "text" || (secondary.kind === "unavailable" && hasDocument) ? (
         <div className="flex items-center gap-1.5">
           <span
             className={cn(
-              "whitespace-nowrap text-[11px] leading-4",
-              cell.secondary.kind === "unavailable" ? "text-muted-foreground italic" : "text-muted-foreground",
+              "whitespace-nowrap text-[11px] leading-4 text-muted-foreground",
+              secondary.kind === "unavailable" && "italic",
             )}
             data-testid="document-knowledge-secondary"
           >
-            {cell.secondary.label}
+            {secondary.label}
           </span>
-          {cell.secondary.kind === "text" && cell.secondary.progressPercent !== null ? (
+          {secondary.kind === "text" && secondary.progressPercent !== null ? (
             <div className="h-1 w-12 overflow-hidden rounded-full bg-secondary">
               <div
                 className="h-full rounded-full bg-primary"
-                style={{ width: `${Math.min(100, cell.secondary.progressPercent)}%` }}
+                style={{ width: `${Math.min(100, secondary.progressPercent)}%` }}
               />
             </div>
           ) : null}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -178,6 +271,7 @@ export default function FileTable({
   initialSearchText,
   initialDocumentKnowledge,
   refreshKey,
+  locationTitle,
   enableDocumentKnowledgeProjection = false,
   onDocumentTaskActivity,
   onSelectedDocumentProjection,
@@ -208,8 +302,9 @@ export default function FileTable({
   const [pageSize, setPageSize] = useState(20);
   const [loading, setLoading] = useState(false);
   const [searchText, setSearchText] = useState(initialSearchText ?? "");
-  const [lifecycleFilter, setLifecycleFilter] = useState<string>("active");
-  const [storageStatusFilter, setStorageStatusFilter] = useState<string>("usable");
+  const [lifecycleFilter, setLifecycleFilter] = useState<string>(DEFAULT_LIFECYCLE);
+  const [storageStatusFilter, setStorageStatusFilter] = useState<string>(DEFAULT_STORAGE);
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [indexFilter, setIndexFilter] = useState<string | undefined>(undefined);
   const [identityFilter, setIdentityFilter] = useState<LibraryFileQuery["identity_state"]>(undefined);
   const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(undefined);
@@ -400,6 +495,40 @@ export default function FileTable({
     IDENTITY_OPERATION_CONFLICT: "本次操作与已有记录冲突，请重新选择",
   };
 
+  function resetMoreFilters() {
+    setLifecycleFilter(DEFAULT_LIFECYCLE);
+    setStorageStatusFilter(DEFAULT_STORAGE);
+    setIdentityFilter(undefined);
+    setDocumentKnowledgeFilter(undefined);
+  }
+  function clearAllFilters() {
+    resetMoreFilters();
+    setDocTypeFilter(undefined);
+    setIndexFilter(undefined);
+  }
+  // Every non-default filter (search text excluded) is visible and removable, so
+  // a narrowed list never silently looks like the whole directory.
+  const filterChips: Array<{ key: string; label: string; clear: () => void }> = [];
+  if (docTypeFilter) {
+    filterChips.push({ key: "doc-type", label: `资料类型：${documentTypeLabel(docTypeFilter)}`, clear: () => setDocTypeFilter(undefined) });
+  }
+  if (indexFilter) {
+    filterChips.push({ key: "qa", label: `能否问答：${optionLabel(QA_FILTER_OPTIONS, indexFilter)}`, clear: () => setIndexFilter(undefined) });
+  }
+  if (lifecycleFilter !== DEFAULT_LIFECYCLE) {
+    filterChips.push({ key: "lifecycle", label: `文件状态：${optionLabel(LIFECYCLE_OPTIONS, lifecycleFilter)}`, clear: () => setLifecycleFilter(DEFAULT_LIFECYCLE) });
+  }
+  if (storageStatusFilter !== DEFAULT_STORAGE) {
+    filterChips.push({ key: "storage", label: `原文件：${optionLabel(STORAGE_OPTIONS, storageStatusFilter)}`, clear: () => setStorageStatusFilter(DEFAULT_STORAGE) });
+  }
+  if (identityFilter) {
+    filterChips.push({ key: "identity", label: `身份：${optionLabel(IDENTITY_OPTIONS, identityFilter)}`, clear: () => setIdentityFilter(undefined) });
+  }
+  if (documentKnowledgeFilter) {
+    filterChips.push({ key: "knowledge", label: `整理成果：${optionLabel(KNOWLEDGE_OPTIONS, documentKnowledgeFilter)}`, clear: () => setDocumentKnowledgeFilter(undefined) });
+  }
+  const isSystemKb = category === "system_knowledge_base";
+
   return (
     <div className="file-table-container">
       {batchEnabled && <div className="shrink-0 flex flex-wrap items-center gap-3 py-2">
@@ -437,89 +566,120 @@ export default function FileTable({
           {checked.get(r.file_id)?.original_name ?? r.file_id}：{failureLabels[r.reason ?? ""] ?? "修改未完成，请重试"}
         </p>)}
       </div>}
+      {locationTitle ? (
+        <div className="mb-2 flex shrink-0 items-baseline gap-2" data-testid="library-location">
+          <h2 className="text-[15px] font-semibold text-foreground">{locationTitle}</h2>
+          <span className="text-xs tabular-nums text-muted-foreground" data-testid="library-location-count">
+            {total} 份
+          </span>
+        </div>
+      ) : null}
       <div className="file-table-toolbar">
         <Input
           placeholder="搜索文件名"
-          className="h-8 w-[160px] text-caption-light"
+          aria-label="搜索文件名"
+          className="h-8 min-w-[180px] flex-1 text-caption-light"
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
         />
         <Select
-          value={documentKnowledgeFilter ?? "all"}
-          onValueChange={(v) => setDocumentKnowledgeFilter(v === "all" ? undefined : (v as DocumentKnowledgeFilter))}
+          value={docTypeFilter ?? ALL}
+          onValueChange={(v) => setDocTypeFilter(v === ALL ? undefined : v)}
         >
-          <SelectTrigger className="h-8 w-[130px] text-caption-light" data-testid="library-document-knowledge-filter">
-            <SelectValue placeholder="文档知识" />
+          <SelectTrigger
+            className="h-8 w-auto min-w-[136px] text-caption-light"
+            data-testid="library-doc-type-filter"
+            aria-label="资料类型"
+          >
+            <span>资料类型：{docTypeFilter ? documentTypeLabel(docTypeFilter) : "全部"}</span>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">文档知识：全部</SelectItem>
-            <SelectItem value="available">具备文档知识</SelectItem>
-            <SelectItem value="none">未建立</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select
-          value={lifecycleFilter}
-          onValueChange={setLifecycleFilter}
-        >
-          <SelectTrigger className="h-8 w-[100px] text-caption-light" data-testid="library-lifecycle-filter">
-            <SelectValue placeholder="生命周期" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="active">活跃</SelectItem>
-            <SelectItem value="all">全部</SelectItem>
-            <SelectItem value="archived">已归档</SelectItem>
-            <SelectItem value="deleted">已删除</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select
-          value={storageStatusFilter}
-          onValueChange={setStorageStatusFilter}
-        >
-          <SelectTrigger className="h-8 w-[100px] text-caption-light" data-testid="library-storage-filter">
-            <SelectValue placeholder="源文件" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="usable">可用</SelectItem>
-            <SelectItem value="all">全部</SelectItem>
-            <SelectItem value="available">正常</SelectItem>
-            <SelectItem value="missing">缺失</SelectItem>
-            <SelectItem value="unknown">待确认</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select
-          value={indexFilter ?? "__all__"}
-          onValueChange={(v) => setIndexFilter(v === "__all__" ? undefined : v)}
-        >
-          <SelectTrigger className="h-8 w-[100px] text-caption-light" data-testid="library-index-filter">
-            <SelectValue placeholder="索引状态" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">全部</SelectItem>
-            <SelectItem value="success">成功</SelectItem>
-            <SelectItem value="pending">待处理</SelectItem>
-            <SelectItem value="failed">失败</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select
-          value={docTypeFilter ?? "__all__"}
-          onValueChange={(v) => setDocTypeFilter(v === "__all__" ? undefined : v)}
-        >
-          <SelectTrigger className="h-8 w-[100px] text-caption-light" data-testid="library-doc-type-filter">
-            <SelectValue placeholder="文档类型" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">全部</SelectItem>
+            <SelectItem value={ALL}>全部</SelectItem>
             {DOCUMENT_TYPES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}{t.value === "drug_label" ? "（含候选）" : ""}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={identityFilter ?? "__all__"} onValueChange={v => setIdentityFilter(v === "__all__" ? undefined : v as LibraryFileQuery["identity_state"])}>
-          <SelectTrigger className="h-8 w-[110px]" data-testid="library-identity-filter"><SelectValue placeholder="文档身份" /></SelectTrigger>
-          <SelectContent><SelectItem value="__all__">全部身份</SelectItem><SelectItem value="awaiting_review">待核对</SelectItem><SelectItem value="confirmed">已确认</SelectItem><SelectItem value="needs_review">待复核</SelectItem></SelectContent>
+        <Select
+          value={indexFilter ?? ALL}
+          onValueChange={(v) => setIndexFilter(v === ALL ? undefined : v)}
+        >
+          <SelectTrigger
+            className="h-8 w-auto min-w-[136px] text-caption-light"
+            data-testid="library-index-filter"
+            aria-label="能否问答"
+          >
+            <span>能否问答：{indexFilter ? optionLabel(QA_FILTER_OPTIONS, indexFilter) : "全部"}</span>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>全部</SelectItem>
+            {QA_FILTER_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+            ))}
+          </SelectContent>
         </Select>
+        <Popover open={moreFiltersOpen} onOpenChange={setMoreFiltersOpen}>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" className="h-8" data-testid="library-more-filters">
+              <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              更多筛选
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-80 space-y-3" aria-label="更多筛选">
+            <FilterPills title="文件状态" options={LIFECYCLE_OPTIONS} value={lifecycleFilter} onChange={setLifecycleFilter} />
+            <FilterPills title="原文件" options={STORAGE_OPTIONS} value={storageStatusFilter} onChange={setStorageStatusFilter} />
+            <FilterPills
+              title="文档身份"
+              options={IDENTITY_OPTIONS}
+              value={identityFilter ?? ALL}
+              onChange={(v) => setIdentityFilter(v === ALL ? undefined : v as LibraryFileQuery["identity_state"])}
+            />
+            <FilterPills
+              title="整理成果"
+              options={KNOWLEDGE_OPTIONS}
+              value={documentKnowledgeFilter ?? ALL}
+              onChange={(v) => setDocumentKnowledgeFilter(v === ALL ? undefined : v as DocumentKnowledgeFilter)}
+            />
+            <div className="flex items-center justify-between border-t pt-3">
+              <Button variant="ghost" size="sm" className="h-7 px-2" onClick={resetMoreFilters}>
+                恢复默认
+              </Button>
+              <Button size="sm" className="h-7" onClick={() => setMoreFiltersOpen(false)}>
+                完成
+              </Button>
+            </div>
+          </PopoverContent>
+        </Popover>
         <Button variant="outline" size="sm" className="h-8" onClick={() => void loadFiles()}>
           刷新
         </Button>
       </div>
+      {filterChips.length > 0 ? (
+        <div className="-mt-1 mb-3 flex shrink-0 flex-wrap items-center gap-1.5" data-testid="library-filter-chips">
+          {filterChips.map((chip) => (
+            <span
+              key={chip.key}
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-xs"
+              data-testid={`library-filter-chip-${chip.key}`}
+            >
+              {chip.label}
+              <button
+                type="button"
+                className="rounded-full text-muted-foreground hover:text-foreground"
+                aria-label={`移除筛选 ${chip.label}`}
+                onClick={chip.clear}
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            className="text-xs text-primary hover:underline"
+            onClick={clearAllFilters}
+          >
+            清除筛选
+          </button>
+        </div>
+      ) : null}
 
       {loading ? (
         <div className="flex justify-center py-12">
@@ -542,28 +702,28 @@ export default function FileTable({
                     }); }}/></TableHead>}
                   <TableHead>文件名</TableHead>
                   <TableHead className="w-[92px]">类型</TableHead>
-                  <TableHead className="w-[80px]">大小</TableHead>
-                  <TableHead className="w-[96px] whitespace-nowrap">处理状态</TableHead>
-                  <TableHead className="w-[124px] whitespace-nowrap">文档知识</TableHead>
-                  <TableHead className="w-[104px] whitespace-nowrap">时间</TableHead>
+                  {isSystemKb ? <TableHead className="w-[112px] whitespace-nowrap">来源</TableHead> : null}
+                  <TableHead className="w-[176px] whitespace-nowrap">能否问答</TableHead>
+                  <TableHead className="w-[104px] whitespace-nowrap">上传时间</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {files.map((file) => {
                   const sourceAvailability = getFileAvailabilityLabel(file);
-                  const ingestAvailability = file.doc_id && !file.is_authoring_attachment ? ingestStageBadge(file) : null;
                   const documentId = file.document_knowledge_summary?.document_id || "";
-                  const cell: LibraryDocumentKnowledgeCell = file.is_authoring_attachment ? {
-                    primary: { label: "不进知识库", tone: "none", progressPercent: null },
-                    secondary: { kind: "empty" },
-                  } : resolveLibraryDocumentKnowledgeCell({
+                  const cell: LibraryDocumentKnowledgeCell = resolveLibraryDocumentKnowledgeCell({
                     availability: file.document_knowledge_summary?.availability,
                     sourceQaState: file.document_source_qa_summary?.state,
                     projection: documentId ? projections[documentId] : null,
-                    projectionEnabled: enableDocumentKnowledgeProjection,
+                    projectionEnabled: enableDocumentKnowledgeProjection && !file.is_authoring_attachment,
                     projectionLoading,
                     projectionFailed,
+                    hasDocument: Boolean(documentId),
                   });
+                  const qaStatus = resolveLibraryQaStatus(file, cell);
+                  const qaTitle = file.doc_id && !file.is_authoring_attachment
+                    ? `原文件已上传；${qaStatus.detail ?? qaStatus.label}`
+                    : sourceAvailability.detail;
                   return (
                   <TableRow
                     key={file.file_id}
@@ -585,7 +745,7 @@ export default function FileTable({
                         <span className="truncate" title={file.original_name}>
                           {file.original_name}
                         </span>
-                        {file.visibility_scope === "system" && (
+                        {file.visibility_scope === "system" && !isSystemKb && (
                           <Badge variant="info" className="shrink-0 text-[10px] px-1 py-0 h-4">
                             系统
                           </Badge>
@@ -595,35 +755,21 @@ export default function FileTable({
                     <TableCell className="whitespace-nowrap">
                       {file.doc_type ? <Badge variant={file.doc_type === "drug_label" ? "info" : file.doc_type === "paper" ? "accent" : "secondary"} className="whitespace-nowrap text-[11px] px-1.5 py-0 h-5">{documentTypeLabel(file.doc_type)}</Badge> : <span className="text-muted-foreground">-</span>}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap tabular-nums">{formatBytes(file.file_size_bytes)}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {/* Upload completion and content readiness are different
-                          facts. Durable documents show the canonical ingest
-                          result; non-ingested attachments keep the source-file
-                          availability contract. Source failures remain visible
-                          below an ingest badge instead of being overwritten. */}
-                      <Badge
-                        variant={file.is_authoring_attachment && sourceAvailability.label === "可用"
-                          ? "secondary" : ingestAvailability
-                          ? statusBadgeVariant(ingestAvailability.tone)
-                          : sourceAvailability.tone}
-                        className="text-[11px] px-1.5 py-0 h-5"
-                        data-testid="library-file-status"
-                        title={ingestAvailability
-                          ? `原文件已上传；${ingestAvailability.label}`
-                          : sourceAvailability.detail}
-                      >
-                        {file.is_authoring_attachment && sourceAvailability.label === "可用"
-                          ? "能力随附文件" : ingestAvailability?.label ?? sourceAvailability.label}
-                      </Badge>
-                      {ingestAvailability && sourceAvailability.label !== "可用" ? (
-                        <div className="mt-1 text-[10px] text-danger-fg" data-testid="library-source-status">
-                          源文件{sourceAvailability.label}
-                        </div>
-                      ) : null}
-                    </TableCell>
+                    {isSystemKb ? (
+                      <TableCell className="whitespace-nowrap">
+                        <Badge variant="outline" className="text-[11px] px-1.5 py-0 h-5" data-testid="library-file-source">
+                          {systemSourceLabel(file.source_channel)}
+                        </Badge>
+                      </TableCell>
+                    ) : null}
                     <TableCell>
-                      <DocumentKnowledgeCell cell={cell} />
+                      <QaStatusCell
+                        status={qaStatus}
+                        title={qaTitle}
+                        sourceLine={sourceProblemLine(sourceAvailability.label)}
+                        cell={cell}
+                        hasDocument={Boolean(documentId)}
+                      />
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-muted-foreground">{formatDate(file.created_at)}</TableCell>
                   </TableRow>

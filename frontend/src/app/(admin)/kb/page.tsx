@@ -47,6 +47,8 @@ import {
 } from "@/lib/api";
 import {
   ingestStageBadge,
+  PARTIAL_QA_EXPLANATION,
+  PARTIAL_QA_LABEL,
   canReprocessDocument,
   countByAvailability,
   warningMessages,
@@ -307,9 +309,9 @@ export default function KbPage(): JSX.Element {
                   tone="success"
                 />
                 <MetricCard
-                  label="可用（有降级）"
+                  label={PARTIAL_QA_LABEL}
                   value={String(warningCount)}
-                  hint="正文可检索，但有降级项（例如表格结构未验证），绑定前请确认是否够用。"
+                  hint={PARTIAL_QA_EXPLANATION}
                 />
                 <MetricCard
                   label="处理中"

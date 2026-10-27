@@ -43,7 +43,7 @@ import {
   type DocumentKnowledgeFileAction,
 } from "@/lib/document-distillation-workbench";
 import type { FileReferences } from "@/lib/api";
-import { getFileCategory } from "@/lib/library-file-navigation";
+import { UNFILED_FOLDER_ID, getFileCategory } from "@/lib/library-file-navigation";
 import "./library.css";
 
 export default function LibraryPage() {
@@ -74,6 +74,8 @@ export default function LibraryPage() {
     initialScope === "system" ? "system" : "user",
   );
   const [selectedFolderOwner, setSelectedFolderOwner] = useState<string | undefined>(undefined);
+  // Name of the selected directory node, reported by FolderTree.
+  const [folderLabel, setFolderLabel] = useState("");
   const [selectedFile, setSelectedFileState] = useState<LibraryFile | null>(null);
   const [selectedDocumentProjection, setSelectedDocumentProjection] = useState<LibraryDocumentProjection | null>(null);
   const [selectedProjectionState, setSelectedProjectionState] = useState({ loading: false, failed: false });
@@ -399,7 +401,7 @@ export default function LibraryPage() {
       const session = controlled
         ? await createControlledEvidenceChatSession({
             scopeKind: "knowledge_base",
-            collectionIds: selectedFolderId ? [selectedFolderId] : [],
+            collectionIds: selectedFolderId && selectedFolderId !== UNFILED_FOLDER_ID ? [selectedFolderId] : [],
           })
         : await createChatSession({
             title: "知识库快速查证",
@@ -456,19 +458,26 @@ export default function LibraryPage() {
     ? isAdmin
     : canManage && isMyFilesTab && (selectedScope === "user" || !!selectedFolderId) && !isForeignUserFolder;
   const uploadScope: "system" | "user" = isSystemKbTab ? "system" : "user";
-  const scopeHint = isSystemKbTab
-    ? isAdmin
-      ? "系统知识库对所有用户可见，你可以维护全局共享资料。"
-      : "系统知识库对所有用户只读开放。"
-    : !isMyFilesTab
-    ? "当前为扁平列表视图，不使用文件夹目录。"
-    : isForeignUserFolder
-      ? "当前选中的是他人个人目录，只读浏览，不允许上传。"
-      : canUpload
-        ? "可以直接上传文件到当前个人目录。"
+  // 未归类 is a list filter, not a folder: uploading there means "no folder".
+  const uploadFolderId = selectedFolderId === UNFILED_FOLDER_ID ? null : selectedFolderId;
+  const uploadLabel = isSystemKbTab ? "上传到系统知识库" : "上传文件";
+  // Only said when it changes what the user can do here.
+  const scopeHint = canUpload || !(isMyFilesTab || isSystemKbTab)
+    ? ""
+    : isSystemKbTab
+      ? "系统知识库对所有用户只读开放。"
+      : isForeignUserFolder
+        ? "这是他人的个人目录，只能浏览，不能上传。"
         : canManage
-          ? "先在左侧选择个人目录，再开始上传。"
+          ? "先在左侧选择目录，再开始上传。"
           : "当前账号为只读模式，可浏览但不能上传或修改。";
+  const locationTitle = isMyFilesTab || isSystemKbTab
+    ? !selectedFolderId
+      ? isSystemKbTab ? "全部系统资料" : "全部文件"
+      : selectedFolderId === UNFILED_FOLDER_ID ? "未归类" : folderLabel || "目录"
+    : activeCategory === "chat_attachments"
+      ? "对话附件"
+      : "AI 生成";
 
   const detailPanel = selectedFile ? (
     <FileDetailPanel
@@ -561,10 +570,10 @@ export default function LibraryPage() {
                 disabled={!canUpload}
                 onClick={() => setUploadOpen(true)}
                 data-testid="library-upload-action"
-                title={canUpload ? "上传文件" : isSystemKbTab ? "只有系统管理员可以上传系统知识库文件" : "请先选择个人文件夹"}
+                title={canUpload ? uploadLabel : isSystemKbTab ? "只有系统管理员可以上传系统知识库文件" : "请先选择目录"}
               >
                 <UploadIcon className="mr-2 h-4 w-4" />
-                上传文件
+                {uploadLabel}
               </Button>
             ) : null}
           </div> : null}
@@ -575,18 +584,11 @@ export default function LibraryPage() {
         {isLabelTab && labelPackage?.available ? <LabelLibraryBrowser info={labelPackage} /> : <div className={`library-page ${isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"}`.trim()}>
           {(isMyFilesTab || isSystemKbTab) && !isCompact ? (
             <aside className="library-sidebar">
-              <div className="library-pane-header">
-                <div>
-                  <div className="library-pane-title">目录导航</div>
-                  <p className="library-pane-description">
-                    {isSystemKbTab ? "浏览系统知识库目录结构。" : "管理你自己的资料库目录结构。"}
-                  </p>
-                </div>
-              </div>
               <FolderTree
                 selectedFolderId={selectedFolderId}
                 selectedScope={selectedScope}
                 onSelect={handleFolderSelect}
+                onSelectedLabelChange={setFolderLabel}
                 refreshKey={refreshKey}
                 mode={isSystemKbTab ? "system_kb" : "user_only"}
               />
@@ -594,11 +596,8 @@ export default function LibraryPage() {
           ) : null}
 
           <main className="library-main">
-            <div className="library-pane-header library-main-header">
-              <div>
-                <div className="library-pane-title">文件列表</div>
-                <p className="library-pane-description">{scopeHint}</p>
-              </div>
+            {scopeHint || isCompact ? <div className="library-pane-header library-main-header">
+              <p className="library-pane-description mt-0" data-testid="library-scope-hint">{scopeHint}</p>
               {isCompact ? (
                 <div className="flex items-center gap-2">
                   {isMyFilesTab || isSystemKbTab ? (
@@ -612,7 +611,7 @@ export default function LibraryPage() {
                       size="sm"
                       disabled={!canUpload}
                       onClick={() => setUploadOpen(true)}
-                      title={canUpload ? "上传文件" : "请先选择个人文件夹"}
+                      title={canUpload ? uploadLabel : "请先选择目录"}
                     >
                       <UploadIcon className="mr-2 h-4 w-4" />
                       上传
@@ -620,7 +619,7 @@ export default function LibraryPage() {
                   ) : null}
                 </div>
               ) : null}
-            </div>
+            </div> : null}
             <FileTable
               currentUserId={canManage ? user?.user_id : undefined}
               isAdmin={isAdmin}
@@ -638,6 +637,7 @@ export default function LibraryPage() {
                   : undefined
               }
               refreshKey={refreshKey}
+              locationTitle={locationTitle}
               enableDocumentKnowledgeProjection={!!isAdmin}
               onDocumentTaskActivity={setTaskActivity}
               onSelectedDocumentProjection={(projection, state) => {
@@ -674,7 +674,7 @@ export default function LibraryPage() {
         {!isLabelTab && isCompact && (isMyFilesTab || isSystemKbTab) ? (
           <Sheet open={directoryOpen} onOpenChange={setDirectoryOpen}>
             <SheetContent side="left">
-              <SheetHeader><SheetTitle>目录导航</SheetTitle></SheetHeader>
+              <SheetHeader><SheetTitle>目录</SheetTitle></SheetHeader>
               <div className="min-h-0 flex-1 overflow-auto">
                 <FolderTree
                   selectedFolderId={selectedFolderId}
@@ -683,6 +683,7 @@ export default function LibraryPage() {
                     handleFolderSelect(folderId, scope, ownerUserId);
                     setDirectoryOpen(false);
                   }}
+                  onSelectedLabelChange={setFolderLabel}
                   refreshKey={refreshKey}
                   mode={isSystemKbTab ? "system_kb" : "user_only"}
                 />
@@ -719,7 +720,7 @@ export default function LibraryPage() {
                 setRefreshKey((k) => k + 1);
               }}
               targetScope={uploadScope}
-              targetFolderId={selectedFolderId}
+              targetFolderId={uploadFolderId}
               libraryCategory={isSystemKbTab ? "system_knowledge_base" : undefined}
             />
             <DuplicateFileManagerDialog

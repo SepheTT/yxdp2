@@ -28,7 +28,7 @@ Object.defineProperty(globalThis,'fetch',{value:async(_input:unknown,init?:Reque
   return new Response(JSON.stringify({success:true,data:current}),{status:200,headers:{'Content-Type':'application/json'}});
 },configurable:true});
 async function main() {
-const {render,fireEvent,waitFor,cleanup}=await import('@testing-library/react');
+const {render,fireEvent,waitFor,cleanup,within}=await import('@testing-library/react');
 const {DocumentIdentitySection}=await import('./DocumentIdentitySection');
 let page=0;
 const r=render(<DocumentIdentitySection fileId="f" isAdmin onPreviewPage={p=> page=p}/>);
@@ -65,10 +65,12 @@ cleanup();
 const {default:FileTable}=await import('./FileTable');
 const table=render(<FileTable category="my_files" folderId={null} scope="user" selectedFileId={null} onSelectFile={()=>{}} refreshKey={0}/>);
 await waitFor(()=>assert.ok(urls.some(u=>u.includes('/library/files?'))));
-fireEvent.keyDown(table.getByTestId('library-identity-filter'),{key:'ArrowDown'});
-await waitFor(()=>assert.ok(table.getByRole('option',{name:'待核对'})));
-fireEvent.click(table.getByRole('option',{name:'待核对'}));
+fireEvent.click(table.getByRole('button',{name:'更多筛选'}));
+await waitFor(()=>assert.ok(table.getByRole('group',{name:'文档身份'})));
+fireEvent.click(within(table.getByRole('group',{name:'文档身份'})).getByRole('button',{name:'待核对'}));
 await waitFor(()=>assert.ok(urls.some(u=>u.includes('identity_state=awaiting_review'))));
+assert.match(table.getByTestId('library-filter-chip-identity').textContent||'',/身份：待核对/);
+fireEvent.click(table.getByRole('button',{name:'完成'}));
 fireEvent.keyDown(table.getByTestId('library-doc-type-filter'),{key:'ArrowDown'});
 await waitFor(()=>assert.ok(table.getByRole('option',{name:'药品说明书（含候选）'})));
 fireEvent.click(table.getByRole('option',{name:'药品说明书（含候选）'}));

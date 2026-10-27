@@ -52,10 +52,18 @@ import {
   ingestStageBadge,
   canRebuildWithMinerU,
   canReprocessDocument,
+  PARTIAL_QA_EXPLANATION,
+  PARTIAL_QA_LABEL,
   hasNewerFailedAttempt,
   isActivationBlockedDeferred,
   warningMessages,
 } from "@/lib/document-availability";
+import {
+  resolveLibraryDocumentKnowledgeCell,
+  resolveLibraryQaStatus,
+} from "@/lib/library-document-knowledge-column";
+import { documentTypeLabel } from "@/lib/document-types";
+import { systemSourceLabel } from "@/lib/library-file-navigation";
 import type {
   FileReferences,
   LibraryDocumentProjection,
@@ -112,11 +120,11 @@ type FileDetailPanelProps = {
 const SOURCE_EXTENSIONS = [".pdf", ".docx", ".md", ".txt"];
 
 const SOURCE_QA_LABEL: Record<string, string> = {
-  none: "暂不可用",
-  processing: "正在准备问答",
-  available: "已可用于问答",
-  available_with_limits: "可问答，部分内容需核对",
-  failed: "暂不可用",
+  none: "只存档，不参与问答",
+  processing: "正在处理",
+  available: "可以问答",
+  available_with_limits: PARTIAL_QA_LABEL,
+  failed: "处理失败",
 };
 
 const SOURCE_QA_VARIANT: Record<string, "secondary" | "info" | "success" | "warning"> = {
@@ -581,7 +589,6 @@ export default function FileDetailPanel({
     user?.role === "admin"
     && file.lifecycle_status === "active"
     && documentKnowledgeSupported;
-  const sourceQaLimitCount = file.document_source_qa_summary?.limitations?.length ?? 0;
   const knowledgeStatus = refs?.document_knowledge_relationship_status ?? null;
   const knowledgeAction = knowledgeStatus
     ? getDocumentKnowledgeFileAction({
@@ -617,6 +624,31 @@ export default function FileDetailPanel({
   const knowledgeReady = ["available", "available_with_limits"].includes(knowledgeAvailability)
     && !!knowledgeDocumentId;
   const organizationLabel = organizationBadgeLabel(documentKnowledgeProjection);
+  // The same「能否问答」answer the list row shows.
+  const qaStatus = resolveLibraryQaStatus(
+    file,
+    resolveLibraryDocumentKnowledgeCell({
+      availability: file.document_knowledge_summary?.availability,
+      sourceQaState: file.document_source_qa_summary?.state,
+      projection: documentKnowledgeProjection ?? null,
+      projectionEnabled: false,
+      projectionLoading: false,
+      projectionFailed: false,
+    }),
+  );
+  const sourceProblem = fileAvailability.label === "可用"
+    ? null
+    : fileAvailability.label === "源文件缺失"
+      ? "原文件丢失"
+      : fileAvailability.label === "待确认"
+        ? "原文件待确认"
+        : fileAvailability.label;
+  const sourceQaLabel = SOURCE_QA_LABEL[sourceQaState] ?? "处理失败";
+  const visibilityTag = file.visibility_scope === "system"
+    ? "所有人可见"
+    : file.visibility_scope === "user"
+      ? "仅自己可见"
+      : null;
   // Disabled while the POST is in flight *and* while a submitted recovery is
   // still converging: repeated `recoverable_run/needs_verification` reads are the
   // normal waiting state, not an invitation to submit again.
@@ -640,6 +672,23 @@ export default function FileDetailPanel({
         </Button>
       </div>
 
+      <div className="flex flex-wrap items-center gap-1.5" data-testid="file-detail-tags">
+        {file.doc_type ? (
+          <Badge variant="secondary" className="text-badge px-1.5 py-0 h-5">{documentTypeLabel(file.doc_type)}</Badge>
+        ) : null}
+        <Badge variant="secondary" className="text-badge px-1.5 py-0 h-5 tabular-nums">{formatBytes(file.file_size_bytes)}</Badge>
+        {visibilityTag ? (
+          <Badge variant={file.visibility_scope === "system" ? "info" : "secondary"} className="text-badge px-1.5 py-0 h-5">
+            {visibilityTag}
+          </Badge>
+        ) : null}
+        {file.visibility_scope === "system" ? (
+          <Badge variant="outline" className="text-badge px-1.5 py-0 h-5" data-testid="file-detail-source-tag">
+            {systemSourceLabel(file.source_channel)}
+          </Badge>
+        ) : null}
+      </div>
+
       {/* ── 1. 可用性摘要 ─────────────────────────────────────────────
           What this file is good for right now, and — when 文档知识 is not yet
           answerable — the one action that moves it forward. The 原文 recovery
@@ -647,21 +696,24 @@ export default function FileDetailPanel({
           *this* file, not a toast that disappears. */}
       <div className="file-detail-summary" data-testid="file-detail-availability-summary">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant={fileAvailability.tone} className="text-badge px-1.5 py-0 h-5" data-testid="file-availability-badge">
-            {fileAvailability.label}
+          <Badge variant={qaStatus.tone} className="text-badge px-1.5 py-0 h-5" data-testid="file-availability-badge">
+            {qaStatus.label}
           </Badge>
+          {qaStatus.progressPercent !== null ? (
+            <span className="text-xs tabular-nums text-muted-foreground">{qaStatus.progressPercent}%</span>
+          ) : null}
           {ingest.state === "processing" && file.doc_id && !file.is_authoring_attachment ? (
             <span className="text-xs text-muted-foreground tabular-nums" data-testid="file-detail-parse-progress" aria-live="polite">
               {ingest.label}
             </span>
           ) : null}
-          {showSourceQa ? (
+          {showSourceQa && sourceQaLabel !== qaStatus.label ? (
             <Badge
               variant={SOURCE_QA_VARIANT[sourceQaState] ?? "secondary"}
               className="text-badge px-1.5 py-0 h-5"
               data-testid="file-detail-source-qa-badge"
             >
-              {SOURCE_QA_LABEL[sourceQaState] ?? "暂不可用"}
+              原文问答：{sourceQaLabel}
             </Badge>
           ) : null}
           {showDocumentKnowledge ? (
@@ -679,12 +731,20 @@ export default function FileDetailPanel({
             </Badge>
           ) : null}
         </div>
-        <p className="text-xs leading-5 text-muted-foreground">
-          {sourceQaReady
-            ? sourceQaState === "available_with_limits"
-              ? `已验证的内容可直接问答，${sourceQaLimitCount || "少量"} 处结构或来源边界会保守回答。`
-              : "文档已完成解析和索引，可直接对原文提问。"
-            : fileAvailability.detail}
+        {sourceProblem ? (
+          <p
+            className={sourceProblem.startsWith("原文件") ? "text-xs text-danger-fg" : "text-xs text-muted-foreground"}
+            data-testid="file-detail-source-problem"
+          >
+            {sourceProblem}
+          </p>
+        ) : null}
+        <p className="text-xs leading-5 text-muted-foreground" data-testid="file-detail-qa-explanation">
+          {qaStatus.limited || (sourceQaReady && sourceQaState === "available_with_limits")
+            ? PARTIAL_QA_EXPLANATION
+            : sourceQaReady
+              ? "文档已完成解析和索引，可直接对原文提问。"
+              : fileAvailability.detail}
         </p>
         {showSourceQa && sourceQaReady ? (
           <Button
