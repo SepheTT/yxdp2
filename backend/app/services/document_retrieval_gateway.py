@@ -62,7 +62,9 @@ MAX_CANDIDATE_BUDGET = 36
 MAX_PROVIDER_RECALL_BUDGET = 90
 MAX_CONTEXT_TOKEN_BUDGET = 3200
 DEFAULT_RETRIEVAL_DEADLINE_SECONDS = 3.5
-MAX_RETRIEVAL_DEADLINE_SECONDS = 8.0
+# Must cover DEFAULT_AGENT_KB_RETRIEVAL_DEADLINE_SECONDS: ~1000-document scopes
+# need 7-8s when index pages are out of the OS cache.
+MAX_RETRIEVAL_DEADLINE_SECONDS = 15.0
 # Lazy provider imports and analyzer initialization are synchronous. A caller
 # deadline below this floor cannot safely start any ranked provider, so fail
 # closed before doing work that cannot be cancelled. Normal requests retain

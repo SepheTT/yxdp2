@@ -2510,7 +2510,8 @@ class GatewayScopeTests(unittest.TestCase):
         self.assertEqual(hybrid.call_args.kwargs["top_k"], 36)
         self.assertEqual(bundle.trace["candidate_budget"], 36)
         self.assertEqual(bundle.trace["context_token_budget"], 3200)
-        self.assertLessEqual(bundle.trace["deadline_ms"], 8000)
+        from app.services.document_retrieval_gateway import MAX_RETRIEVAL_DEADLINE_SECONDS
+        self.assertLessEqual(bundle.trace["deadline_ms"], MAX_RETRIEVAL_DEADLINE_SECONDS * 1000)
         self.assertEqual(bundle.receipt["retrieval_status"], "failed")
         self.assertIn("semantic_budget_exhausted_degraded", bundle.limitations)
 
