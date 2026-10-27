@@ -278,3 +278,14 @@ class LibraryTreeTests(PickerFolderListTests):
             self.assertEqual(moved.json()['data']['parent_folder_id'], parent)
             self.assertEqual(client.patch(f'/library/folders/{parent}', json={'parent_folder_id': child}).status_code, 400)
             self.assertNotIn('totals', client.get('/library/folders').json()['data'])
+
+    def test_a_parent_folder_lists_what_its_subfolders_hold_when_asked(self):
+        from app.services.library_folder_service import move_folder
+        parent, child, grand = self.folder('父'), self.folder('子'), self.folder('孙')
+        move_folder(self.conn, folder_id=child, user_id=self.user, parent_folder_id=parent)
+        move_folder(self.conn, folder_id=grand, user_id=self.user, parent_folder_id=child)
+        own, deep = set(self.files(parent, 1)), set(self.files(grand, 2))
+        self.files(None, 1)
+        listed = {f['file_id'] for f in self.listing(parent, include_subfolders=True, page_size=100)['items']}
+        self.assertEqual(listed, own | deep)
+        self.assertEqual({f['file_id'] for f in self.listing(parent, page_size=100)['items']}, own)

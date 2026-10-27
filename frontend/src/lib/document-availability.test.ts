@@ -43,6 +43,12 @@ function run() {
   );
   assert.equal(availabilityBadge({ availability_state: "ready_with_warnings" }).label, "可以问答 · 部分内容待核对");
   assert.equal(availabilityBadge({ availability_state: "ready_with_warnings" }).tone, "warning");
+  // Warnings nearly every document carries do not paint the row as a caution.
+  const routine = { availability_state: "ready_with_warnings", ingest_warning_codes: ["program_recognized_unreviewed", "figure_structure_unverified"] };
+  assert.deepEqual([availabilityBadge(routine).label, availabilityBadge(routine).tone, availabilityBucket(routine)], ["可以问答", "ready", "ready"]);
+  const actionable = { ...routine, ingest_warning_codes: ["program_recognized_unreviewed", "table_structure_unverified"] };
+  assert.deepEqual([availabilityBadge(actionable).label, availabilityBucket(actionable)], ["可以问答 · 部分内容待核对", "warning"]);
+  assert.equal(availabilityBadge({ ...routine, ingest_warning_codes: ["some_future_code"] }).tone, "warning");
 
   // ── in-flight stage labels ─────────────────────────────────────────
   assert.equal(

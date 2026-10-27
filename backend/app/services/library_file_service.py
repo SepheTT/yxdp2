@@ -89,6 +89,7 @@ def library_file_base_where(
     lifecycle_status: Optional[str] = None, storage_status: Optional[str] = None,
     hide_system_kb: bool = False, reference_documents_only: bool = False,
     authoring_bindable_only: bool = False,
+    include_subfolders: bool = False,
 ) -> tuple[list[str], list]:
     """Shared file predicates for picker folder counts and paginated lists.
 
@@ -148,6 +149,17 @@ def library_file_base_where(
     if folder_id is not None:
         if folder_id in ("", UNFILED_FOLDER_ID):
             where_clauses.append("(f.folder_id IS NULL OR f.folder_id = '')")
+        elif include_subfolders:
+            # The library tree counts a folder with everything below it; its
+            # list has to show the same files.
+            where_clauses.append("""f.folder_id IN (
+                WITH RECURSIVE sub AS (
+                    SELECT folder_id FROM library_folders WHERE folder_id = %s
+                    UNION
+                    SELECT c.folder_id FROM library_folders c JOIN sub ON c.parent_folder_id = sub.folder_id
+                    WHERE c.deleted_at IS NULL
+                ) SELECT folder_id FROM sub)""")
+            params.append(folder_id)
         else:
             where_clauses.append("f.folder_id = %s")
             params.append(folder_id)
@@ -205,6 +217,7 @@ def list_library_files(
     hide_system_kb: bool = False,
     reference_documents_only: bool = False,
     authoring_bindable_only: bool = False,
+    include_subfolders: bool = False,
     page: int = 1,
     page_size: int = 20,
 ) -> dict[str, Any]:
@@ -215,6 +228,7 @@ def list_library_files(
         storage_status=storage_status, hide_system_kb=hide_system_kb,
         reference_documents_only=reference_documents_only,
         authoring_bindable_only=authoring_bindable_only,
+        include_subfolders=include_subfolders,
     )
 
     if index_status:

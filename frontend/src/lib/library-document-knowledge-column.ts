@@ -27,6 +27,7 @@ import type {
 import { documentKnowledgeQueueReasonLabel } from "@/lib/document-distillation-workbench";
 import {
   PARTIAL_QA_LABEL,
+  hasActionableWarning,
   ingestStageBadge,
   type DocumentIngestLike,
 } from "@/lib/document-availability";
@@ -358,7 +359,9 @@ export function resolveLibraryQaStatus(
       case "ready":
         return { label: "可以问答", tone: "success", progressPercent: null, detail: null, limited: false };
       case "ready_with_warnings":
-        return { label: PARTIAL_QA_LABEL, tone: "warning", progressPercent: null, detail: null, limited: true };
+        return hasActionableWarning(file)
+          ? { label: PARTIAL_QA_LABEL, tone: "warning", progressPercent: null, detail: null, limited: true }
+          : { label: "可以问答", tone: "success", progressPercent: null, detail: null, limited: false };
       case "failed":
         return { label: "处理失败", tone: "danger", progressPercent: null, detail: null, limited: false };
       case "deferred":

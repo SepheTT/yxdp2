@@ -8141,6 +8141,8 @@ export type LibraryFileQuery = {
   reference_documents_only?: boolean;
   /** Same server predicate authoring resource binding uses; readable is not always bindable. */
   authoring_bindable_only?: boolean;
+  /** With folder_id: also list files in that folder's subfolders. */
+  include_subfolders?: boolean;
 };
 
 export type DocumentKnowledgeFilter = "all" | "available" | "none";
@@ -8341,6 +8343,7 @@ export async function listLibraryFiles(
       authoring_bindable_only: query?.authoring_bindable_only ? "true" : undefined,
       scope: query?.scope,
       folder_id: query?.folder_id,
+      include_subfolders: query?.include_subfolders ? "true" : undefined,
       q: query?.q,
       lifecycle_status: query?.lifecycle_status,
       storage_status: query?.storage_status,
