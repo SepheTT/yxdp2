@@ -48,7 +48,7 @@ import {
 } from "@/lib/library-document-knowledge-column";
 import { getFileAvailabilityLabel } from "@/components/library/storage-status";
 import { resolveAvailabilityState } from "@/lib/document-availability";
-import { systemSourceLabel } from "@/lib/library-file-navigation";
+import { UNFILED_FOLDER_ID, systemSourceLabel } from "@/lib/library-file-navigation";
 import BatchFileActions from "./BatchFileActions";
 
 type FileTableProps = {
@@ -342,6 +342,8 @@ export default function FileTable({
       };
       if ((category === "my_files" || category === "system_knowledge_base") && folderId !== null) {
         query.folder_id = folderId;
+        // A folder's number in the tree includes its subfolders; so does its list.
+        if (folderId !== UNFILED_FOLDER_ID) query.include_subfolders = true;
       }
       if ((category === "my_files" || category === "system_knowledge_base") && scope) {
         query.scope = scope as "system" | "user";
@@ -531,7 +533,9 @@ export default function FileTable({
 
   return (
     <div className="file-table-container">
-      {batchEnabled && <div className="shrink-0 flex flex-wrap items-center gap-3 py-2">
+      {/* Only while something is selected; kept mounted so its dialogs survive the selection clearing. */}
+      {batchEnabled && <div className={cn("shrink-0 flex-wrap items-center gap-3 py-2",
+        checked.size || typeEditorOpen || selectionBusy ? "flex" : "hidden")} data-testid="library-batch-bar">
         <span className="text-sm">已选 {checked.size} 个文件（每批最多 100 个）</span>
         <Button size="sm" variant="outline" disabled={!checked.size || selectionBusy || ![...checked.values()].some(canEditType)} onClick={() => {
           setTypeEditorOpen(true); setBatchResult(null); setBatchError("");
@@ -623,7 +627,8 @@ export default function FileTable({
               更多筛选
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-80 space-y-3" aria-label="更多筛选">
+          <PopoverContent align="end" className="w-80 space-y-3" aria-label="更多筛选"
+            onOpenAutoFocus={(event) => event.preventDefault()}>
             <FilterPills title="文件状态" options={LIFECYCLE_OPTIONS} value={lifecycleFilter} onChange={setLifecycleFilter} />
             <FilterPills title="原文件" options={STORAGE_OPTIONS} value={storageStatusFilter} onChange={setStorageStatusFilter} />
             <FilterPills

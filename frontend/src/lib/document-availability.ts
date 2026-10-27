@@ -32,6 +32,7 @@ export const WARNING_LABELS: Record<string, string> = {
   coverage_degraded: "正文覆盖不完整",
   table_pages_excluded: "文档已可用，AI将跳过表格校验失败页面；相关回答可能不完整",
   program_recognized_unreviewed: "文档已可检索；内容由程序识别，人工核验状态未确认",
+  figure_structure_unverified: "图片里的内容未逐项核对",
   invalid_table_units_excluded: "部分表格结构损坏，已保留同页正文及其他表格；原始识别结果仍可核对",
 };
 
@@ -156,6 +157,27 @@ export const PARTIAL_QA_LABEL = "可以问答 · 部分内容待核对";
 export const PARTIAL_QA_EXPLANATION =
   "正文都能问到，但有部分内容（如表格）识别没把握，回答引用到时请对照原文。";
 
+/**
+ * Warnings that hold for almost every document and change nothing about the
+ * answer: machine recognition nobody has reviewed yet, figures whose structure
+ * was not checked, a knowledge graph that fell back to plain retrieval. Shown
+ * in the detail, never as the row's caution — on the middle machine they were
+ * on 1047 of 1060 documents and painted every row yellow. Any other or unknown
+ * code still reads as 部分内容待核对.
+ */
+const INFORMATIONAL_WARNING_CODES = new Set([
+  "program_recognized_unreviewed",
+  "figure_structure_unverified",
+  "graph_failed",
+]);
+
+/** True when a usable document carries a warning a reader should act on. */
+export function hasActionableWarning(doc: DocumentIngestLike | null | undefined): boolean {
+  if (resolveAvailabilityState(doc) !== "ready_with_warnings") return false;
+  const codes = warningCodes(doc);
+  return codes.length === 0 || codes.some((code) => !INFORMATIONAL_WARNING_CODES.has(code));
+}
+
 export type AvailabilityBadge = {
   state: DocumentAvailabilityState;
   label: string;
@@ -170,7 +192,9 @@ export function availabilityBadge(
     case "ready":
       return { state, label: "可以问答", tone: "ready" };
     case "ready_with_warnings":
-      return { state, label: PARTIAL_QA_LABEL, tone: "warning" };
+      return hasActionableWarning(doc)
+        ? { state, label: PARTIAL_QA_LABEL, tone: "warning" }
+        : { state, label: "可以问答", tone: "ready" };
     case "deferred":
       if (isActivationBlockedDeferred(doc)) {
         // Verified and waiting on an operator to flip a config switch — not
@@ -278,7 +302,7 @@ export function availabilityBucket(
 ): AvailabilityBucket {
   const state = resolveAvailabilityState(doc);
   if (state === "ready") return "ready";
-  if (state === "ready_with_warnings") return "warning";
+  if (state === "ready_with_warnings") return hasActionableWarning(doc) ? "warning" : "ready";
   if (state === "deferred") return "deferred";
   if (state === "failed") return "failed";
   return "processing";
