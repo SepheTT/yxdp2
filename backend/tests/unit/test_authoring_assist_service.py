@@ -45,6 +45,13 @@ class ReviewTests(unittest.TestCase):
         library = patch('app.services.library_file_service.list_library_files', side_effect=self.library)
         library.start()
         self.addCleanup(library.stop)
+        self.rows = [dict(file_id=f['file_id'], original_name=f['original_name'], searchable=f['is_searchable'])
+                     for f in self.library(None, q='')['items']]
+        for target, value in (('app.core.database.fetch_all', dict(side_effect=lambda *a, **k: self.rows)),
+                              ('app.services.general_authoring_service.bindable_file_where', dict(return_value=('true', [])))):
+            patcher = patch(target, **value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     @staticmethod
     def library(conn, *, q, **kwargs):
@@ -81,7 +88,29 @@ class ReviewTests(unittest.TestCase):
         out = assist.review_requirement(object(), FORM, user_id='u', is_admin=False, llm_client=client)
         # The library lookup answers for both named documents (found or missing); only the template stays.
         self.assertEqual([i['quote'] for i in out['issues']], ['每份病历一个结论'])
-        self.assertIn('由平台去资料库查', client.contexts[0]['instruction'])
+        self.assertIn('以平台查资料库的结果为准', client.contexts[0]['instruction'])
+
+    def test_the_model_is_told_what_the_library_holds_for_the_named_documents(self):
+        self.rows = [dict(file_id='g', original_name='中国医疗机构药品评价与遴选快速指南(第三版)_赵志刚.pdf', searchable=True),
+                     dict(file_id='p', original_name='PPI.pdf', searchable=True),
+                     dict(file_id='r', original_name='本院抗菌药物分级管理规定.docx', searchable=False)]
+        form = AuthoringFormInput(name='遴选', purpose='同适应症药品横向对比。', output='评分总表。',
+                                  checks='严格按照中国医疗机构药品评价与遴选快速指南（第三版）赵志刚 进行量化打分，PPI 另看。',
+                                  basis='本院抗菌药物分级管理规定、《国家医保目录2025年》')
+        client = FakeClient(review_output())
+        assist.review_requirement(object(), form, user_id='u', is_admin=False, llm_client=client)
+        # Found from the library side without 《》; a title as short as “PPI” names nothing; a quoted title
+        # the library lacks is still reported.
+        self.assertEqual(client.contexts[0]['library_documents'], [
+            dict(name='中国医疗机构药品评价与遴选快速指南(第三版)_赵志刚.pdf', status='资料库已有，可检索'),
+            dict(name='本院抗菌药物分级管理规定.docx', status='资料库已有，尚未完成索引'),
+            dict(name='国家医保目录2025年', status='资料库里没有')])
+
+    def test_a_quoted_title_found_from_the_library_side_is_listed_once(self):
+        client = FakeClient(review_output())
+        assist.review_requirement(object(), FORM, user_id='u', is_admin=False, llm_client=client)
+        self.assertEqual(client.contexts[0]['library_documents'], [
+            dict(name='糖皮质激素类药物临床应用指导原则(2023年版).pdf', status='资料库已有，可检索')])
 
     def test_format_failure_retries_once_then_reports_without_blocking(self):
         client = FakeClient(ValueError('bad json'), ValueError('still bad'))
@@ -194,7 +223,8 @@ class EditTests(unittest.TestCase):
 
     def test_review_items_carry_checked_edits_and_keys_that_survive_a_new_look(self):
         with patch.object(assist.sessions, '_assert_route_stable', return_value=object()), \
-                patch('app.services.library_file_service.list_library_files', return_value=dict(items=[])):
+                patch('app.services.library_file_service.list_library_files', return_value=dict(items=[])), \
+                patch.object(assist, 'library_facts', return_value=[]):
             issue = dict(kind='复制残留', quote='看适应证', problem='p', suggestion='s', skip_effect='会漏看',
                          edit=dict(section='检查项和判断规则', op='replace', find='看适应证', text='查适应证'))
             first = assist.review_requirement(object(), FORM, user_id='u', is_admin=False,
@@ -214,7 +244,8 @@ class EditTests(unittest.TestCase):
         self.assertEqual((question['section'], question['edit']), ('checks', None))
         # An empty edit is how models say "no change"; it must not sink the whole look.
         with patch.object(assist.sessions, '_assert_route_stable', return_value=object()), \
-                patch('app.services.library_file_service.list_library_files', return_value=dict(items=[])):
+                patch('app.services.library_file_service.list_library_files', return_value=dict(items=[])), \
+                patch.object(assist, 'library_facts', return_value=[]):
             empty = assist.review_requirement(object(), FORM, user_id='u', is_admin=False,
                                               llm_client=FakeClient(review_output(issues=[dict(issue, edit={})])))
         self.assertEqual((empty['status'], empty['issues'][0]['edit']), ('done', None))
