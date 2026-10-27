@@ -260,9 +260,83 @@ def resolve_library_document_chat_context(
         conn,
         [parse_run_id] if parse_run_id else [],
     )
-    summary = _summary_for_row(
+    return _chat_context_for_row(
         row,
         readable_doc_ids=readable,
+        chunk_counts=chunk_counts,
+        limitations_by_run=limitations_by_run,
+        bind_controlled_excerpt_experiment=bind_controlled_excerpt_experiment,
+    )
+
+
+def resolve_library_document_chat_contexts(
+    conn: Any,
+    *,
+    file_ids: Iterable[Any],
+    user_id: str,
+    is_admin: bool,
+    readable_doc_ids: set[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Freeze usable members in bounded queries, omitting unavailable files.
+
+    The caller may reuse the ACL result it just resolved on this connection.
+    File and canonical tuple locks have the same lifetime as the single-file
+    resolver: the caller owns the transaction, including commit/rollback.
+    """
+    normalized = _clean_ids(file_ids)
+    if not normalized:
+        return {}
+    # Lock files first, including those with incomplete canonical pointers.
+    files = fetch_all(
+        conn,
+        "SELECT f.file_id FROM files f WHERE f.file_id=ANY(%s) FOR SHARE OF f",
+        (normalized,),
+    )
+    existing = {str(row["file_id"]) for row in files}
+    rows = _load_source_rows(conn, [item for item in normalized if item in existing], lock=True)
+    if not rows:
+        return {}
+    readable = readable_doc_ids if readable_doc_ids is not None else {
+        str(value) for value in resolve_readable_doc_ids(
+            conn, user_id=str(user_id), is_admin=bool(is_admin),
+        )
+    }
+    chunk_counts = _active_chunk_counts(conn, rows)
+    limitations = batch_structure_limitations(
+        conn, _clean_ids(row.get("active_parse_run_id") for row in rows),
+    )
+    by_file: dict[str, dict[str, Any]] = {}
+    seen: set[str] = set()
+    for row in rows:
+        file_id = str(row.get("file_id") or "")
+        # Match rows[0] in the single-file resolver even if a legacy file has
+        # multiple document rows. Do not promote a later, usable duplicate.
+        if file_id in seen:
+            continue
+        seen.add(file_id)
+        try:
+            by_file[file_id] = _chat_context_for_row(
+                row, readable_doc_ids=readable, chunk_counts=chunk_counts,
+                limitations_by_run=limitations,
+            )
+        except ValueError:
+            continue
+    return {file_id: by_file[file_id] for file_id in normalized if file_id in by_file}
+
+
+def _chat_context_for_row(
+    row: dict[str, Any],
+    *,
+    readable_doc_ids: set[str],
+    chunk_counts: dict[tuple[str, str, str], int],
+    limitations_by_run: dict[str, list[str]],
+    bind_controlled_excerpt_experiment: bool = False,
+) -> dict[str, Any]:
+    normalized_file_id = str(row.get("file_id") or "").strip()
+    parse_run_id = str(row.get("active_parse_run_id") or "").strip()
+    summary = _summary_for_row(
+        row,
+        readable_doc_ids=readable_doc_ids,
         chunk_counts=chunk_counts,
         limitations_by_run=limitations_by_run,
     )

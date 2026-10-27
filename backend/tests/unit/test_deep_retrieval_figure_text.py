@@ -145,7 +145,9 @@ class NewContractCarriesPolicyPerDocumentTests(unittest.TestCase):
                 patch("app.services.library_access_service.resolve_readable_doc_ids", return_value=["doc1", "doc2"]), \
                 patch.object(contracts, "fetch_all", return_value=[{"doc_id": "doc1", "file_id": "file1"},
                                                                     {"doc_id": "doc2", "file_id": "file2"}]), \
-                patch.object(contracts, "resolve_library_document_chat_context", side_effect=self._resolve), \
+                patch.object(contracts, "resolve_library_document_chat_contexts", side_effect=lambda conn, file_ids, **kw: {
+                    file_id: self._resolve(conn, file_id=file_id, bind_controlled_excerpt_experiment=False)
+                    for file_id in file_ids}), \
                 patch.object(contracts, "get_settings", return_value=self._settings()):
             kb = contracts.build_composable_qfo_contract(
                 object(), chat_session_id="s", actor_user_id="u", is_admin=False, kb_scope={})
