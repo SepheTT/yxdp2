@@ -129,6 +129,26 @@ check_services() {
   done < <(expected_services)
 }
 
+check_postgres_memory_settings() {
+  log "检查 PostgreSQL 内存参数实际生效值（期望均为 4GB）"
+  local settings name setting unit pending_restart matches_expected count=0
+  settings="$(compose exec -T postgres psql -X -U postgres -d pharmacy_review -At -v ON_ERROR_STOP=1 -c "
+    SELECT name, setting, unit, pending_restart,
+           setting::bigint * pg_size_bytes(unit) = pg_size_bytes('4GB')
+    FROM pg_settings
+    WHERE name IN ('shared_buffers', 'effective_cache_size')
+    ORDER BY name;
+  ")" || die "无法查询 PostgreSQL 内存参数"
+  while IFS='|' read -r name setting unit pending_restart matches_expected; do
+    [[ -n "$name" ]] || continue
+    log "PostgreSQL $name: setting=$setting unit=$unit pending_restart=$pending_restart"
+    [[ "$matches_expected" == "t" && "$pending_restart" == "f" ]] \
+      || die "PostgreSQL $name 未生效：期望 4GB 且 pending_restart=false"
+    count=$((count + 1))
+  done <<< "$settings"
+  [[ "$count" == "2" ]] || die "PostgreSQL 内存参数验收缺少 pg_settings 记录"
+}
+
 check_ocr_adapter_ready() {
   log "检查 OCR Adapter /ready"
   compose exec -T ocr-adapter python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8090/ready', timeout=2)); assert d.get('status') == 'ready', d"
@@ -382,6 +402,7 @@ main() {
   local token
   check_skill_runtime_image
   check_services
+  check_postgres_memory_settings
   check_ocr_adapter_ready
   check_http_health
   check_features_endpoint

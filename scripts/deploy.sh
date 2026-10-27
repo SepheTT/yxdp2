@@ -546,6 +546,26 @@ wait_for_backend_http() {
   die "backend /health 检查超时"
 }
 
+check_postgres_memory_settings() {
+  log "检查 PostgreSQL 内存参数实际生效值（期望均为 4GB）"
+  local settings name setting unit pending_restart matches_expected count=0
+  settings="$(compose exec -T postgres psql -X -U postgres -d pharmacy_review -At -v ON_ERROR_STOP=1 -c "
+    SELECT name, setting, unit, pending_restart,
+           setting::bigint * pg_size_bytes(unit) = pg_size_bytes('4GB')
+    FROM pg_settings
+    WHERE name IN ('shared_buffers', 'effective_cache_size')
+    ORDER BY name;
+  ")" || die "无法查询 PostgreSQL 内存参数"
+  while IFS='|' read -r name setting unit pending_restart matches_expected; do
+    [[ -n "$name" ]] || continue
+    log "PostgreSQL $name: setting=$setting unit=$unit pending_restart=$pending_restart"
+    [[ "$matches_expected" == "t" && "$pending_restart" == "f" ]] \
+      || die "PostgreSQL $name 未生效：期望 4GB 且 pending_restart=false"
+    count=$((count + 1))
+  done <<< "$settings"
+  [[ "$count" == "2" ]] || die "PostgreSQL 内存参数验收缺少 pg_settings 记录"
+}
+
 check_reranker_ready() {
   if ! env_true "${RERANKER_ENABLED:-true}"; then
     log "BGE reranker 已禁用，跳过模型加载校验"
@@ -592,6 +612,7 @@ start_stack() {
   log "启动基础服务: postgres redis qdrant"
   compose up -d postgres redis qdrant
   wait_for_service_state postgres 180
+  check_postgres_memory_settings
   wait_for_service_state redis 180
   wait_for_service_state qdrant 180
 

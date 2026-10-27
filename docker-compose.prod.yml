@@ -228,6 +228,8 @@ services:
     image: postgres:16-alpine
     pull_policy: never
     restart: unless-stopped
+    # 约 32GB 共机标准档：4GB 下 1000 份资料检索网关热态约 3s、冷启动约 9s；默认 128MB 冷态超过 13s。
+    command: ["postgres", "-c", "shared_buffers=4GB", "-c", "effective_cache_size=4GB"]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
