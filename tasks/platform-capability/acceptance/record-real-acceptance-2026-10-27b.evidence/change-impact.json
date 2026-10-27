@@ -1,0 +1,272 @@
+{
+  "previous_revision": "e90302afd",
+  "current_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+  "changed_files": [
+    "backend/app/api/v1/chat.py",
+    "backend/app/services/agent_controlled_excerpt_contract_service.py",
+    "backend/app/services/library_document_chat_service.py",
+    "backend/tests/unit/test_chat_accept_threadpool.py",
+    "backend/tests/unit/test_chat_pasted_content_followups.py",
+    "backend/tests/unit/test_deep_retrieval_figure_text.py",
+    "backend/tests/unit/test_library_document_chat_batch.py",
+    "backend/tests/unit/test_selected_copy_title.py"
+  ],
+  "changed_dependencies": [
+    "agent_controlled_excerpt_contract_service.py"
+  ],
+  "bindings": [
+    {
+      "binding": "input.encounter:authoring",
+      "old_hash": "d8bd795e353693e0b948c276f3219278bf9ec1aafa2ffd8900e61fe72634a128",
+      "current_hash": "1253bfd7698a7942152475539d2f77b17bee2a15fcd2136706a39c411d3e82e1",
+      "changed": true
+    },
+    {
+      "binding": "input.list<encounter>:workflow_v2",
+      "old_hash": "e6268577b6951965d6cba80bd3dbe55db8906709d23d385e927273fc210fd369",
+      "current_hash": "ea8bfa2c50a77f62f334727e0099665957507d3686a79dfd83c3c36ba1f38a84",
+      "changed": true
+    },
+    {
+      "binding": "material.compute.medication_math:material_plan",
+      "old_hash": "2f13553e02eb8198d3094357898159752dc4a88129b949c43b06114be68ba086",
+      "current_hash": "80e00fd6b64b7c7e6196f46ff8d550602a5062810d79fac43dd2575d9ecf850f",
+      "changed": true
+    },
+    {
+      "binding": "material.record.basics:material_plan",
+      "old_hash": "1808fca49c3c189bb542e86d5146d0130124340ad55fbf4fab4f666a59c4cb3c",
+      "current_hash": "9426e31549a80b570a864cb9e8297078e6f1ae7dd8150986ab920218a0c98919",
+      "changed": true
+    },
+    {
+      "binding": "material.record.diagnoses:material_plan",
+      "old_hash": "7c19eeccd5e08c28fa2818f779f5a4946aa282e5bff200fa12f699be153bb696",
+      "current_hash": "2ba276a104956c010f3d60daf3f2ac23b4d05b69c69fe044a2ad3679338026a2",
+      "changed": true
+    },
+    {
+      "binding": "material.record.medications:material_plan",
+      "old_hash": "000458e02cfa2fd5bf452f3e69a9541b25b0948883fdcc21016fbfd20293ac1f",
+      "current_hash": "ae23c241e499acc07c600e735c430049e6208f120f2fcbfd2fb210aa66cb2d2d",
+      "changed": true
+    },
+    {
+      "binding": "template.check_one_record:v1:general_record_check",
+      "old_hash": "28e190f030e29884293f1b22d05a90bc1e69e177d6aa1a9562b6f95789ced171",
+      "current_hash": "0b18ef4c72eef5a07c4f6b75a60a5bd94c5c0a3d1d8a2f98f5f0f1034f3a8a64",
+      "changed": true
+    },
+    {
+      "binding": "tool.patient_record_read_original:deep_agent",
+      "old_hash": "473138d255c19a41134367d1af4715f3ef41c088ab7b30c2544e2dd26ee6b829",
+      "current_hash": "a6aa9ebedcfa8d5153301b10b77320403bc1ebc48cc34f5c578032a568473584",
+      "changed": true
+    }
+  ],
+  "previous_evidence_revision": "106732c3a46cfc7412399104c3e676b01da45182",
+  "previous_evidence_dependencies_match_e90302afd": true,
+  "dependency_base_checks": [
+    {
+      "path": "runtime_capability_catalog_sources.py",
+      "previous_evidence_sha256": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
+      "diff_base_sha256": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
+      "equal": true
+    },
+    {
+      "path": "tool_runtime/patient_record_tool_catalog.py",
+      "previous_evidence_sha256": "eb719a687a09eb12d9c6a91709a134ef859716ac1ecab4c2c1374ea58936dab6",
+      "diff_base_sha256": "eb719a687a09eb12d9c6a91709a134ef859716ac1ecab4c2c1374ea58936dab6",
+      "equal": true
+    },
+    {
+      "path": "tool_runtime/search_skill_kb_tool.py",
+      "previous_evidence_sha256": "e349c2551c639acb365437a492c63abe963b793b7aa3b1717fc1e54d30131ade",
+      "diff_base_sha256": "e349c2551c639acb365437a492c63abe963b793b7aa3b1717fc1e54d30131ade",
+      "equal": true
+    },
+    {
+      "path": "tool_runtime/registry.py",
+      "previous_evidence_sha256": "1e617a1390fc591d4bfe0f5664606e662f6761b2f50dae28545705c7ed0c8efe",
+      "diff_base_sha256": "1e617a1390fc591d4bfe0f5664606e662f6761b2f50dae28545705c7ed0c8efe",
+      "equal": true
+    },
+    {
+      "path": "tool_runtime/tool_authority.py",
+      "previous_evidence_sha256": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+      "diff_base_sha256": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+      "equal": true
+    },
+    {
+      "path": "tool_runtime/read_skill_kb_section_tool.py",
+      "previous_evidence_sha256": "9356e12dcede33c4a3eadc7bb616869e614db4ff4aebcc36fdcebb472b1f393a",
+      "diff_base_sha256": "9356e12dcede33c4a3eadc7bb616869e614db4ff4aebcc36fdcebb472b1f393a",
+      "equal": true
+    },
+    {
+      "path": "structured_table_result_service.py",
+      "previous_evidence_sha256": "c030af24ce6b14fe5a5eb9540ad392790f61bbf203b82e36317aa6578b08d132",
+      "diff_base_sha256": "c030af24ce6b14fe5a5eb9540ad392790f61bbf203b82e36317aa6578b08d132",
+      "equal": true
+    },
+    {
+      "path": "patient_record_output_budget.py",
+      "previous_evidence_sha256": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+      "diff_base_sha256": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+      "equal": true
+    },
+    {
+      "path": "patient_record_slim_tools.py",
+      "previous_evidence_sha256": "5a44aea1ee7c864ab620ac2d8b21b7011f60907b39ef541bfe41182c92cf9e5a",
+      "diff_base_sha256": "5a44aea1ee7c864ab620ac2d8b21b7011f60907b39ef541bfe41182c92cf9e5a",
+      "equal": true
+    },
+    {
+      "path": "patient_record_medication_tool.py",
+      "previous_evidence_sha256": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+      "diff_base_sha256": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+      "equal": true
+    },
+    {
+      "path": "patient_record_result_contract.py",
+      "previous_evidence_sha256": "f8a87645837c797dcf9f488da4a3b004328e06061d8ad0cbdf0860e3b3f38076",
+      "diff_base_sha256": "f8a87645837c797dcf9f488da4a3b004328e06061d8ad0cbdf0860e3b3f38076",
+      "equal": true
+    },
+    {
+      "path": "patient_record_qa_contract.py",
+      "previous_evidence_sha256": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+      "diff_base_sha256": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+      "equal": true
+    },
+    {
+      "path": "patient_record_run_context.py",
+      "previous_evidence_sha256": "c1a8b5d272905509238c9e1692f8aa8e396a4be7a98731804455176ae413533b",
+      "diff_base_sha256": "c1a8b5d272905509238c9e1692f8aa8e396a4be7a98731804455176ae413533b",
+      "equal": true
+    },
+    {
+      "path": "material_blocks/registry.py",
+      "previous_evidence_sha256": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
+      "diff_base_sha256": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
+      "equal": true
+    },
+    {
+      "path": "material_blocks/templates.py",
+      "previous_evidence_sha256": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
+      "diff_base_sha256": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
+      "equal": true
+    },
+    {
+      "path": "material_blocks/assembly.py",
+      "previous_evidence_sha256": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
+      "diff_base_sha256": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
+      "equal": true
+    },
+    {
+      "path": "material_blocks/compute.py",
+      "previous_evidence_sha256": "954cc1610d74085a1c1bcd21666ba01254cbaf398840c933203d5a41ac219f61",
+      "diff_base_sha256": "954cc1610d74085a1c1bcd21666ba01254cbaf398840c933203d5a41ac219f61",
+      "equal": true
+    },
+    {
+      "path": "material_blocks/run_budget.py",
+      "previous_evidence_sha256": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+      "diff_base_sha256": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+      "equal": true
+    },
+    {
+      "path": "material_blocks/contracts.py",
+      "previous_evidence_sha256": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+      "diff_base_sha256": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+      "equal": true
+    },
+    {
+      "path": "general_workflow_v2_registry.py",
+      "previous_evidence_sha256": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+      "diff_base_sha256": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+      "equal": true
+    },
+    {
+      "path": "general_workflow_v2_executors.py",
+      "previous_evidence_sha256": "7bb159fb3ed65019f525c21efca69924743ad4b218fcf63a3100233a2a451a5d",
+      "diff_base_sha256": "7bb159fb3ed65019f525c21efca69924743ad4b218fcf63a3100233a2a451a5d",
+      "equal": true
+    },
+    {
+      "path": "general_workflow_v2_service.py",
+      "previous_evidence_sha256": "35a155c098a690c3305d7dc50dc65e2c5c7282a067920943d4c1a2e20de89bed",
+      "diff_base_sha256": "35a155c098a690c3305d7dc50dc65e2c5c7282a067920943d4c1a2e20de89bed",
+      "equal": true
+    },
+    {
+      "path": "general_workflow_v2_runtime.py",
+      "previous_evidence_sha256": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+      "diff_base_sha256": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+      "equal": true
+    },
+    {
+      "path": "agent_controlled_excerpt_contract_service.py",
+      "previous_evidence_sha256": "13fcda6a80fd3889fd731467c909343d34e2f2ec8dd763d964ecd919c86fc98b",
+      "diff_base_sha256": "13fcda6a80fd3889fd731467c909343d34e2f2ec8dd763d964ecd919c86fc98b",
+      "equal": true
+    },
+    {
+      "path": "document_section_organize.py",
+      "previous_evidence_sha256": "381cf73b56bd6b7eaeeac8c358084deefd679359d62235d0501e7074ee8b94c2",
+      "diff_base_sha256": "381cf73b56bd6b7eaeeac8c358084deefd679359d62235d0501e7074ee8b94c2",
+      "equal": true
+    },
+    {
+      "path": "user_table_review.py",
+      "previous_evidence_sha256": "ffe10922fada4082d4483ea9bb3739a43bb1df89da9f102068dfb4052cf59e63",
+      "diff_base_sha256": "ffe10922fada4082d4483ea9bb3739a43bb1df89da9f102068dfb4052cf59e63",
+      "equal": true
+    },
+    {
+      "path": "table_prescription_material.py",
+      "previous_evidence_sha256": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+      "diff_base_sha256": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+      "equal": true
+    },
+    {
+      "path": "table_review_result_contract.py",
+      "previous_evidence_sha256": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+      "diff_base_sha256": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+      "equal": true
+    },
+    {
+      "path": "table_supply_days.py",
+      "previous_evidence_sha256": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946",
+      "diff_base_sha256": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946",
+      "equal": true
+    }
+  ],
+  "affected_production_files": [
+    "backend/app/api/v1/chat.py",
+    "backend/app/services/agent_controlled_excerpt_contract_service.py",
+    "backend/app/services/library_document_chat_service.py"
+  ],
+  "current_record_successes_reused": 0,
+  "current_replay_scope": [
+    "正式批量原三项输入",
+    "粘连时刻原单元算术",
+    "原版单跑",
+    "29项预取材料",
+    "8项预取计算"
+  ],
+  "qfo_call_sites": [
+    {
+      "path": "backend/app/services/source_qa_service.py",
+      "line": 41
+    },
+    {
+      "path": "backend/app/services/agent_runtime_phase6_host_service.py",
+      "line": 642
+    }
+  ],
+  "qfo_owner_direct_record_runtime_call": false,
+  "unchanged_record_owner_proof_ref": "reused-owner-hashes.json",
+  "context_owner_regression_ref": "context-consistency.json",
+  "rationale": "共享指纹依赖变化令8项stale，不等于8个业务owner都变。成功计数仍按用户门槛全部重取；未变化权限/容量/分页边界只历史局部复用。"
+}

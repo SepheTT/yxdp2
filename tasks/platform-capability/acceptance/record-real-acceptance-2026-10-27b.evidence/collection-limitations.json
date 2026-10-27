@@ -1,0 +1,8 @@
+[
+  {
+    "action": "只读ps pid/lstart/comm补充进程启动时间",
+    "result": "operation_not_permitted",
+    "permission_escalation": false,
+    "impact": "不改变原验收口径；监听PID/cwd和HEAD/字节可核，启动时间仅用户11:42重启说明。"
+  }
+]

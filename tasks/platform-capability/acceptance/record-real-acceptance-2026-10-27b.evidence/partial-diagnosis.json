@@ -1,0 +1,59 @@
+[
+  {
+    "run_id": "2fd6db62-7d8a-4468-bd85-e44e91a689d0",
+    "completion": "partial",
+    "contract_rejections": {
+      "issue_invalid_placeholder_or_text": 2
+    },
+    "removed_issue_count": 2,
+    "independent_structure_checks": [
+      {
+        "invalid_fields": [
+          {
+            "field": "problem",
+            "flags": [
+              "undeclared_placeholder"
+            ]
+          },
+          {
+            "field": "reasoning",
+            "flags": [
+              "undeclared_placeholder"
+            ]
+          }
+        ]
+      },
+      {
+        "invalid_fields": [
+          {
+            "field": "problem",
+            "flags": [
+              "undeclared_placeholder"
+            ]
+          },
+          {
+            "field": "reasoning",
+            "flags": [
+              "undeclared_placeholder"
+            ]
+          }
+        ]
+      }
+    ],
+    "report_unchanged": true,
+    "ledger_not_checked_rows": 0,
+    "ledger_not_checked_dimensions": 0,
+    "conclusion": "合同拒绝与独立结构检查相符；缺口/未查维度保留，不计完整成功；当前未证实生产代码缺陷。"
+  },
+  {
+    "run_id": "7b10d7da-8b8f-41b6-a26a-41e7911a19e8",
+    "completion": "partial",
+    "contract_rejections": {},
+    "removed_issue_count": 0,
+    "independent_structure_checks": [],
+    "report_unchanged": true,
+    "ledger_not_checked_rows": 0,
+    "ledger_not_checked_dimensions": 14,
+    "conclusion": "合同拒绝与独立结构检查相符；缺口/未查维度保留，不计完整成功；当前未证实生产代码缺陷。"
+  }
+]

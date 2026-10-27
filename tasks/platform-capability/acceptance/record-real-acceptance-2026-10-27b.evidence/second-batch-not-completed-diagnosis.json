@@ -1,0 +1,16 @@
+{
+  "run_id": "2b4baf7c-ff9b-41dd-a9e8-c6fb9311be50",
+  "raw_chars": 2895,
+  "raw_hash_verified": true,
+  "trace_truncated": false,
+  "finish_reason": "stop",
+  "plain_json_valid": false,
+  "json_error": "Expecting ',' delimiter",
+  "json_error_line": 1,
+  "json_error_column": 1504,
+  "contract_rejection": "malformed_json_wrapper",
+  "report_degradation_reason": "report_format_invalid",
+  "preserved_manual_findings": 5,
+  "completion": "not_completed",
+  "conclusion": "独立json解析确认模型完整原始输出缺少逗号；非截断/流丢失，宿主显式未完成并保留人工核对事实；不计当前完整成功，当前未证实代码缺陷。"
+}
