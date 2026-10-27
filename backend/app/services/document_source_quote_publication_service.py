@@ -55,6 +55,7 @@ STATUS_REVIEW_INCOMPLETE = "review_incomplete"
 STATUS_SOURCE_INVALID = "source_invalid"
 STATUS_SELECTION_INVALID = "selection_invalid"
 STATUS_EXPERIMENT_UNAVAILABLE = "experiment_unavailable"
+RETRIEVAL_FAILURE_DIAGNOSTIC_KEYS = ("deadline_stage", "limitations")
 STATUS_BUDGET_EXHAUSTED = "budget_exhausted"
 
 _STATUS_TEXT = {
@@ -1533,13 +1534,27 @@ def validate_controlled_excerpt_result_for_commit(
         if result["answer_markdown"] != result["publication"]["body_markdown"]:
             raise ValueError("document_source_excerpt_result_invalid")
         retrieval_meta = result["retrieval_meta"]
-        if not isinstance(retrieval_meta, dict) or set(retrieval_meta) != {
+        if not isinstance(retrieval_meta, dict):
+            raise ValueError("document_source_excerpt_result_invalid")
+        # A retrieval failure may carry its deadline diagnostics so the user
+        # sees "retrieval incomplete" instead of a source-identity failure.
+        failure_diagnostics = {
+            key: retrieval_meta[key]
+            for key in RETRIEVAL_FAILURE_DIAGNOSTIC_KEYS
+            if key in retrieval_meta
+        }
+        if set(retrieval_meta) - set(failure_diagnostics) != {
             "status",
             "failure_kind",
             "candidate_count",
             "selected_count",
             "reading_trace",
-        }:
+        } or (failure_diagnostics and (
+            result["publication"]["status"] != STATUS_RETRIEVAL_FAILED
+            or not isinstance(failure_diagnostics.get("deadline_stage", ""), str)
+            or not isinstance(failure_diagnostics.get("limitations", []), list)
+            or not all(isinstance(item, str) for item in failure_diagnostics.get("limitations", []))
+        )):
             raise ValueError("document_source_excerpt_result_invalid")
         candidate_count = retrieval_meta["candidate_count"]
         selected_count = retrieval_meta["selected_count"]
@@ -1636,6 +1651,7 @@ def validate_controlled_excerpt_result_for_commit(
             selected_count=selected_count,
             reading_trace=reading_trace,
         )
+        expected_result["retrieval_meta"].update(failure_diagnostics)
         if "publication_outcome" in result:
             expected_result.update(publication_outcome=expected_outcome, publication_issues=result["publication_issues"])
         if result != expected_result:
