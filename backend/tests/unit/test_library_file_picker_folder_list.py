@@ -289,3 +289,14 @@ class LibraryTreeTests(PickerFolderListTests):
         listed = {f['file_id'] for f in self.listing(parent, include_subfolders=True, page_size=100)['items']}
         self.assertEqual(listed, own | deep)
         self.assertEqual({f['file_id'] for f in self.listing(parent, page_size=100)['items']}, own)
+
+    def test_content_release_documents_can_be_picked_and_bound_as_references(self):
+        from app.core.knowledge_reference_policy import is_reference_document
+        from app.services.general_authoring_service import _resolve_resources
+        released = self.files(None, 1, doc_type='consensus', source='content_release', owner=self.user, scope='system', prefix='发布共识')[0]
+        picked = {f['file_id'] for f in list_library_files(self.conn, user_id=self.user, is_admin=True, category='system_knowledge_base',
+                  storage_status='usable', reference_documents_only=True, authoring_bindable_only=True, page_size=500)['items']}
+        self.assertIn(released, picked)
+        bound = _resolve_resources(self.conn, resources=[dict(file_id=released, role='reference')], user_id=self.user, is_admin=True)
+        self.assertEqual(bound[0]['file_id'], released)
+        self.assertTrue(is_reference_document({'doc_type': 'consensus', 'source_channel': 'content_release'}))
