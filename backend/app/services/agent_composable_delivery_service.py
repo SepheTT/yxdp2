@@ -26,29 +26,54 @@ is eligible. Keep it in a separate segment beside supported source facts.
 Free prose, including mixed fact/absence paragraphs, cannot use that basis.
 """
 
+# Keep the existing small-scope wire (including its hashes). Large KB scopes
+# expose details only for read documents; unread availability is counted below.
+_SMALL_SOURCE_SCOPE_LIMIT = 8
+
+
+def model_source_availability(state: dict[str, Any]) -> list[dict[str, Any]]:
+    availability = state.get("source_availability") or []
+    if len(availability) <= _SMALL_SOURCE_SCOPE_LIMIT:
+        return list(availability)
+    read_documents = {unit.get("doc_id") for unit in state.get("read_units") or []}
+    return [item for item in availability if item["doc_id"] in read_documents]
+
 
 def bounded_read_result_text(coverage: dict[str, Any]) -> str:
     """A scope statement, never a claim that an unread source lacks a fact."""
     sources = coverage.get("sources") or []
     count = sum(int(item.get("read_unit_count") or 0) for item in sources)
     read_documents = sum(int(item.get("read_unit_count") or 0) > 0 for item in sources)
-    scope = f"本次查证已读取 {read_documents} 份资料中的 {count} 个完整资料单元。" if sources else "本次结论仅限已交付的完整资料单元。"
+    known_sources = bool(sources or (coverage.get("unread_sources_summary") or {}).get("source_count"))
+    scope = f"本次查证已读取 {read_documents} 份资料中的 {count} 个完整资料单元。" if known_sources else "本次结论仅限已交付的完整资料单元。"
     return scope + "尚未回答的部分仍未核实，不能据此断言全文没有相关内容。"
 
 
 def source_coverage(state: dict[str, Any], *, delivery_requirement: dict[str, Any] | None = None) -> dict[str, Any]:
     """Derive review/generator coverage from this run's Host-issued receipts."""
-    units = state.get("read_units") or []
+    availability = state.get("source_availability") or []
+    visible = model_source_availability(state)
+    visible_ids = {item["doc_id"] for item in visible}
+    read_by_document: dict[str, set[str]] = {}
+    for unit in state.get("read_units") or []:
+        read_by_document.setdefault(unit.get("doc_id"), set()).add(
+            str(unit.get("chunk_id") or unit.get("source_unit_id") or unit.get("candidate_id")))
     sources = []
-    for availability in state.get("source_availability") or []:
-        doc_id = availability["doc_id"]
-        read = {str(u.get("chunk_id") or u.get("source_unit_id") or u.get("candidate_id"))
-                for u in units if u.get("doc_id") == doc_id}
-        sources.append({**availability, "read_unit_count": len(read),
-                        "unread_projected_unit_count": max(0, availability["projected_unit_count"] - len(read))})
+    for item in visible:
+        read_count = len(read_by_document.get(item["doc_id"], ()))
+        sources.append({**item, "read_unit_count": read_count,
+                        "unread_projected_unit_count": max(0, item["projected_unit_count"] - read_count)})
     coverage = {"schema_version": "host-source-coverage/v1", "sources": sources,
-            "availability_known": bool(sources), "whole_source_coverage_proven": False,
+            "availability_known": bool(availability), "whole_source_coverage_proven": False,
             "policy": SOURCE_COVERAGE_POLICY}
+    unread = [item for item in availability if item["doc_id"] not in visible_ids]
+    if unread:
+        coverage["unread_sources_summary"] = {
+            "source_count": len(unread), "read_unit_count": 0,
+            **{key: sum(int(item.get(key) or 0) for item in unread) for key in (
+                "projected_unit_count", "excluded_unit_count", "unresolved_projected_unit_count")},
+            "evidence_role": "availability_only",
+        }
     coverage["bounded_read_result_text"] = bounded_read_result_text(coverage)
     if (delivery_requirement or {}).get("bounded_status_policy") == "host-bounded-status/v1":
         coverage["bounded_status_policy"] = "host-bounded-status/v1"

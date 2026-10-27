@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from app.retrieval.deadline import RetrievalDeadlineExceeded
 
-from app.services.agent_composable_delivery_service import source_coverage
+from app.services.agent_composable_delivery_service import source_coverage, model_source_availability
 
 
 import base64
@@ -2578,7 +2578,7 @@ def _budgeted_source_result(
                 model_input_bytes=int(host_state.get("model_input_bytes") or 0),
             )
         if host_state.get("source_availability") is not None:
-            public["source_availability"] = host_state["source_availability"]
+            public["source_availability"] = model_source_availability(host_state)
             if policy.get("delivery_obligation"):
                 public["source_coverage"] = source_coverage(host_state, delivery_requirement=context.get("delivery_requirement"))
         public["completion_loop"] = {

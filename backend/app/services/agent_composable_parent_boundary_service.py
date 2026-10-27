@@ -10,6 +10,7 @@ from typing import Any
 from app.core.database import fetch_all
 from app.services.agent_runtime_contracts import canonical_sha256
 from app.services.agent_tool_causal_order_service import causally_ordered_tool_rows
+from app.services.agent_composable_delivery_service import model_source_availability, source_coverage
 
 VERSION = "default-agent-composable-parent-boundary/v1"
 CURRENT_VERSION = "default-agent-composable-parent-boundary/v2"
@@ -82,7 +83,9 @@ def attach(conn: Any, invocation: dict, result: dict) -> dict:
         completed.append({"invocation_id": str(row["invocation_id"]), "status": local.get("status"),
             "publication_status": pub.get("status"), "publication_hash": pub.get("publication_hash"),
             "body_markdown": pub.get("body_markdown"), "evidence_result_ref": local.get("evidence_result_ref"),
-            "request_scope": state.get("request_scope"), "source_scope": state.get("source_availability", []),
+            "request_scope": state.get("request_scope"), "source_scope": model_source_availability(state),
+            **({"unread_sources_summary": coverage["unread_sources_summary"]}
+               if "unread_sources_summary" in (coverage := source_coverage(state)) else {}),
             "local_task_start_index": state.get("local_task_start_index")})
     request = str(frozen.get("execution_request") or frozen.get("current_user_message") or "")
     history = fetch_all(conn, """SELECT role,left(content,2400) AS content FROM chat_messages WHERE session_id=%s
