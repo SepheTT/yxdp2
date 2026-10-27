@@ -49,13 +49,13 @@ class ScanScopeOfflineTests(unittest.TestCase):
                     self.assertTrue("IN (SELECT member_key FROM scope_keys)" in old,
                                     "exact membership removed from reference")
 
-    def test_wide_scope_keeps_original_scan_without_extra_semijoin(self):
+    def test_wide_scope_replaces_original_scan_with_bounded_index_probes(self):
         c = capture_search("中文 20mg", source_scope="kb", doc_ids=[f"doc-{i}" for i in range(1000)])
-        scan = c.sql[c.sql.rindex("SELECT c.*, FALSE FROM "):
-                     c.sql.index("\n              ) AS candidate")]
-        self.assertTrue(PREFILTER not in scan, "wide scope pays extra semijoin cost")
-        self.assertTrue("LATERAL" not in scan and "OFFSET" not in scan,
-                        "scan join method forced for wide scopes")
+        self.assertNotIn("SELECT c.*, FALSE FROM ", c.sql)
+        self.assertNotIn(PREFILTER, c.sql)
+        self.assertIn("WHERE chunk_tsv @@ rank_terms.term_query LIMIT %s", c.sql)
+        self.assertNotIn("WHERE chunk_tsv @@ q.match_query", c.sql)
+        self.assertEqual(c.sql.count('%s'), len(c.params))
 
     def test_cutoff_counts_distinct_documents_not_version_keys(self):
         for size in (1, 32, 33):

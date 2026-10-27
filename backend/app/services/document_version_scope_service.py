@@ -187,10 +187,28 @@ def resolve_document_version_scope(
     ids = _clean_ids(doc_ids)
     if not ids:
         return DocumentVersionScope()
+    # Serialize only the fields used below and by eligibility_reason. Large
+    # unrelated document payloads must not be toasted or sent on every search.
+    # Catalog discovery retains the old rolling-upgrade behavior: absent
+    # additive fields become JSON null, with the same row.get() semantics.
+    state_columns = (
+        "doc_id", "active_parse_run_id", "active_retrieval_projection_id",
+        "retrieval_tier", "lifecycle_identity", "lifecycle_hash",
+        "source_version_state", "default_retrieval_excluded",
+    )
+    present = {row["attname"] for row in fetch_all(
+        conn, """SELECT attname FROM pg_attribute
+                  WHERE attrelid = to_regclass('kb_documents')
+                    AND attname = ANY(%s) AND NOT attisdropped""", (list(state_columns),))
+        if row.get("attname")}
+    projected = ", ".join(
+        column if column in present or column in {"doc_id", "active_parse_run_id"}
+        else f"NULL AS {column}" for column in state_columns)
     rows = fetch_all(
         conn,
-        """SELECT d.doc_id,d.active_parse_run_id,to_jsonb(d) AS document_state
-             FROM kb_documents d WHERE d.doc_id = ANY(%s) ORDER BY d.doc_id""",
+        f"""SELECT d.doc_id,d.active_parse_run_id,to_jsonb(d) AS document_state
+             FROM (SELECT {projected} FROM kb_documents WHERE doc_id = ANY(%s)) AS d
+             ORDER BY d.doc_id""",
         (ids,),
     )
     resolution = _Resolution()

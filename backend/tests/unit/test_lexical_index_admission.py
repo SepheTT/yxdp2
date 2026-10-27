@@ -325,13 +325,18 @@ class LexicalIndexEquivalencePGTests(unittest.TestCase):
     def test_gin_predicate_has_an_index_plan_before_scope_join(self):
         # Library-wide scopes (> 32 documents) keep the GIN admission path.
         plan, walk = self._index_plan([("d0", "r")] + [(f"absent-{i}", "r") for i in range(40)])
-        gin = next(n for n in walk(plan) if n.get("Subplan Name") == "CTE gin_ids")
-        self.assertTrue(any("chunk_tsv" in n.get("Index Cond", "") for n in walk(gin)))
-        # Candidate rows come from the GIN bitmap and the doc_id btree, and
-        # scoring reads the coarse pool by primary key.
+        for stage in ("term_probes",):
+            gin = next(n for n in walk(plan) if n.get("Subplan Name") == "CTE " + stage)
+            # On this tiny fixture PG can prefer the source-scope btree with
+            # an FTS filter even with seqscan disabled. The populated scale
+            # fixture separately checks actual Bitmap Index Scan execution.
+            self.assertTrue(any("chunk_tsv" in n.get("Index Cond", "") + n.get("Filter", "")
+                                for n in walk(gin)))
+            self.assertTrue(any(n.get("Index Name") for n in walk(gin)))
+        # Wide readers never enumerate the global OR hit set; matching and
+        # scoring read only the bounded union by primary key.
         matched = next(n for n in walk(plan) if n.get("Subplan Name") == "CTE matched")
-        self.assertTrue(any("chunk_tsv" in n.get("Index Cond", "") for n in walk(matched)))
-        self.assertTrue(any("doc_id" in n.get("Index Cond", "") for n in walk(matched)))
+        self.assertTrue(any("chunk_id" in n.get("Index Cond", "") for n in walk(matched)))
         scored = next(n for n in walk(plan) if n.get("Subplan Name") == "CTE scored")
         self.assertTrue(any("chunk_id" in n.get("Index Cond", "") for n in walk(scored)))
 
