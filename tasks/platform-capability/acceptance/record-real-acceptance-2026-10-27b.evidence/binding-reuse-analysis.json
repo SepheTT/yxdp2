@@ -1,0 +1,58 @@
+[
+  {
+    "binding_ref": "input.encounter:authoring",
+    "current_success_reused": false,
+    "historical_scope": "输入解析、归属和授权owner未变；当前宿主绑定重取，旧权限负例只作局部边界。",
+    "changed_dependency": "agent_controlled_excerpt_contract_service.py",
+    "affected_owner_direct_check": "context-consistency.json"
+  },
+  {
+    "binding_ref": "input.list<encounter>:workflow_v2",
+    "current_success_reused": false,
+    "historical_scope": "工作流及批量owner未变；当前正式三项顺序、绑定、有效子项completed及不存在项失败重取。",
+    "changed_dependency": "agent_controlled_excerpt_contract_service.py",
+    "affected_owner_direct_check": "context-consistency.json"
+  },
+  {
+    "binding_ref": "material.compute.medication_math:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "算术、宿主来源和结果合同owner未变；当前预取及动态模型选入、保留、实际交付和独立复算重取。",
+    "changed_dependency": "agent_controlled_excerpt_contract_service.py",
+    "affected_owner_direct_check": "context-consistency.json"
+  },
+  {
+    "binding_ref": "material.record.basics:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "基本信息registry/assembly未变；当前冻结原版首包完整交付重取。",
+    "changed_dependency": "agent_controlled_excerpt_contract_service.py",
+    "affected_owner_direct_check": "context-consistency.json"
+  },
+  {
+    "binding_ref": "material.record.diagnoses:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "诊断registry/assembly未变；当前冻结原版首包完整交付重取。",
+    "changed_dependency": "agent_controlled_excerpt_contract_service.py",
+    "affected_owner_direct_check": "context-consistency.json"
+  },
+  {
+    "binding_ref": "material.record.medications:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "用药材料和词表owner未变；当前29项台账完整成功及8项计算/缺口重取。",
+    "changed_dependency": "agent_controlled_excerpt_contract_service.py",
+    "affected_owner_direct_check": "context-consistency.json"
+  },
+  {
+    "binding_ref": "template.check_one_record:v1:general_record_check",
+    "current_success_reused": false,
+    "historical_scope": "精确模板/结果合同未变；至少三例257d19a82完整成功重新取得。",
+    "changed_dependency": "agent_controlled_excerpt_contract_service.py",
+    "affected_owner_direct_check": "context-consistency.json"
+  },
+  {
+    "binding_ref": "tool.patient_record_read_original:deep_agent",
+    "current_success_reused": false,
+    "historical_scope": "原文执行/观测owner未变；至少三例257d19a82原文完整成功及来源重取；不存在页/续读只沿用历史局部证据。",
+    "changed_dependency": "agent_controlled_excerpt_contract_service.py",
+    "affected_owner_direct_check": "context-consistency.json"
+  }
+]

@@ -1,0 +1,158 @@
+{
+  "previous_revision": "e90302afd",
+  "current_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+  "old_library_sha256": "6cb70135d5d0bd5502df4a55b2c814aeca778ba51702e574f3584ac88c90d133",
+  "old_contract_sha256": "13fcda6a80fd3889fd731467c909343d34e2f2ec8dd763d964ecd919c86fc98b",
+  "current_library_sha256": "45e2f36b0d4dcae204bba3f6c56dd98b929433be1a4d052c17a461d27b9f4591",
+  "real_read_only_snapshot": true,
+  "synthetic_policy_settings": {
+    "pg_schema": "public",
+    "document_source_quote_experiment_enabled": true,
+    "default_agent_composable_qfo_enabled": true,
+    "document_source_quote_retrieval_strategy": "lexical_only",
+    "document_source_quote_semantic_external_authorized": false
+  },
+  "configuration_files_read": false,
+  "method": "同一REPEATABLE READ/READ ONLY快照，旧Git对象真实单份owner vs当前批量owner；仅去FOR SHARE，所有数据查询、ACL及字段构造真实执行。完整上下文/标题/源ID仅在内存比较，落盘只存hash和计数。",
+  "limitations": [
+    "不测试行锁、并发重入、真实全局配置或普通聊天模型回答。",
+    "病历轨不调用该QFO builder；比较为受影响owner的只读数据回归，不计入8项真实成功运行数。",
+    "仅冻结技能现有KB绑定成员；无现实坏指针/重复doc成员的人工写入。"
+  ],
+  "bound_skill_count": 4,
+  "bound_reference_document_count": 4,
+  "context_cases": [
+    {
+      "case": "frozen-skill-members",
+      "input_count": 4,
+      "usable_count": 3,
+      "omitted_count": 1,
+      "rejected_codes": [
+        "DOCUMENT_SOURCE_QA_NOT_READY"
+      ],
+      "same_fields": true,
+      "same_order": true,
+      "old_sha256": "c2bce42097565b00e4e52ef9767cdf9d01aac220314d3ae67d48e4f063626b3e",
+      "current_sha256": "c2bce42097565b00e4e52ef9767cdf9d01aac220314d3ae67d48e4f063626b3e",
+      "compared_leaf_fields": 75
+    },
+    {
+      "case": "reverse-duplicate-and-missing",
+      "input_count": 6,
+      "usable_count": 3,
+      "omitted_count": 2,
+      "rejected_codes": [
+        "DOCUMENT_SOURCE_QA_NOT_READY",
+        "FILE_NOT_FOUND"
+      ],
+      "same_fields": true,
+      "same_order": true,
+      "old_sha256": "c2bce42097565b00e4e52ef9767cdf9d01aac220314d3ae67d48e4f063626b3e",
+      "current_sha256": "c2bce42097565b00e4e52ef9767cdf9d01aac220314d3ae67d48e4f063626b3e",
+      "compared_leaf_fields": 75
+    },
+    {
+      "case": "empty",
+      "input_count": 0,
+      "usable_count": 0,
+      "omitted_count": 0,
+      "rejected_codes": [],
+      "same_fields": true,
+      "same_order": true,
+      "old_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "current_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "compared_leaf_fields": 0
+    }
+  ],
+  "contract_cases": [
+    {
+      "case": "frozen-kb-scope",
+      "same_all_fields": true,
+      "old_sha256": "b3f3af3606484d75afa08409566e5458b17fb0bdf5131ff09c1698fa76c4be9e",
+      "current_sha256": "b3f3af3606484d75afa08409566e5458b17fb0bdf5131ff09c1698fa76c4be9e",
+      "document_count": 3,
+      "compared_leaf_fields": 122,
+      "document_identity_hash_present": true
+    },
+    {
+      "case": "empty-requested-set",
+      "same_all_fields": true,
+      "old_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "current_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "document_count": 0,
+      "compared_leaf_fields": 1,
+      "document_identity_hash_present": false
+    }
+  ],
+  "read_select_calls": 138,
+  "lock_clauses_removed": 33,
+  "previous_run_frozen_projections": [
+    {
+      "run_id": "c7daf9de-ce41-475e-9009-901534147caa",
+      "field_names": [],
+      "projection_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "run_id": "a435026e-a87b-4b29-9bd7-ec031fa773a8",
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587"
+    },
+    {
+      "run_id": "a4d81eac-cf5e-44a5-ab27-375eabae59a1",
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587"
+    },
+    {
+      "run_id": "2d09d645-6d0d-4f62-97ac-a612c7191294",
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587"
+    },
+    {
+      "run_id": "1777dc92-a092-4daf-a989-d4dbf397facc",
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "projection_sha256": "559fe8be2122607e10106ec70514a47fb7a433a7fa57b490183f1f9efdfc5838"
+    },
+    {
+      "run_id": "6f843ba5-55af-4719-907e-d377e4a4d74c",
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "projection_sha256": "8d5e5f0387f4f83d5589d6b11e1240bcaabd08eb4f24c5dae1b3ab2002fc5cfc"
+    },
+    {
+      "run_id": "927221e1-7aac-47b1-a207-0ed4e39db0d9",
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "projection_sha256": "8d5e5f0387f4f83d5589d6b11e1240bcaabd08eb4f24c5dae1b3ab2002fc5cfc"
+    },
+    {
+      "run_id": "285b5223-c1b3-4d24-9090-bbd3d6239b63",
+      "field_names": [],
+      "projection_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "run_id": "42aa7bb6-8395-4345-b5f6-f2de5f1b5ba1",
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587"
+    },
+    {
+      "run_id": "e71d6afd-b19e-4427-b630-3d614fac89e1",
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587"
+    }
+  ],
+  "all_contexts_and_contracts_equal": true
+}
