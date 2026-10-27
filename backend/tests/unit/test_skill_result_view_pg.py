@@ -92,7 +92,13 @@ class ResultViewTests(unittest.TestCase):
         self.assertEqual(values[1][:3], ['处方1', '不适宜处方', '剂量：40mg 超过说明书'])
         self.assertIn('指导原则.pdf第3页', values[1][4])
         self.assertEqual(values[1][5], '存在问题')
-        self.assertEqual(values[3][1:4], ['待人工判断', '缺体重', '按记录或规则需人工判断'])
+        self.assertEqual(values[3][1:3], ['待人工判断', '缺体重'])
+        # The page and Excel now retain coverage alongside the manual reason.
+        explanation = views.attention_explanation(rows[2]['view'])
+        self.assertEqual(values[3][3], explanation)
+        self.assertIn('按记录或规则需人工判断', explanation)
+        self.assertIn('这个技能没有逐项检查清单，无法确认是否查全。', explanation)
+        self.assertIn('需要人工核对的问题', explanation)
         self.assertEqual(values[4][1], '运行中')
 
     def test_platform_state_wins_display_counts_and_export(self):

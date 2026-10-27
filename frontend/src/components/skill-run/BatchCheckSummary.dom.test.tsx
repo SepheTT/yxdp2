@@ -61,7 +61,7 @@ void (async () => {
   assert.match(text, /已保存 2 \/ 2/);
   assert.ok(view.getByRole("button", { name: "未见问题 1" }));
   assert.ok(view.getByRole("button", { name: "没查成 1" }));
-  assert.match(text, /报告已保存。继续检查只处理失败或未运行的病历/);
+  assert.match(text, /只重跑执行失败或未运行的，已保存的报告保留。/);
   const unchecked = await openRecord("1223249");
   assert.match(unchecked.textContent ?? "", /需人工确认药物类别：3/);
   assert.match(unchecked.textContent ?? "", /未完成检查/);

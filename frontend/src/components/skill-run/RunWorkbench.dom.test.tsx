@@ -164,16 +164,16 @@ const detail: SkillRunDetail = {
     <RunWorkbenchShell
       title="制度问答助手"
       statusLabel="运行完成"
-      onRunAgain={() => { rerunRequested = true; }}
+      actions={<button onClick={() => { rerunRequested = true; }}>用这份材料再跑一次</button>}
       workspace={<div>模块化结果</div>}
       records={<div>文字执行记录</div>}
     />,
   );
-  fireEvent.click(view.getByRole("button", { name: "再次运行" }));
+  fireEvent.click(view.getByRole("button", { name: "用这份材料再跑一次" }));
   assert.equal(rerunRequested, true);
   assert.match(view.container.textContent || "", /模块化结果/);
   assert.doesNotMatch(view.container.textContent || "", /文字执行记录/);
-  fireEvent.click(view.getByRole("tab", { name: "执行记录" }));
+  fireEvent.click(view.getByRole("tab", { name: "执行过程" }));
   assert.match(view.container.textContent || "", /文字执行记录/);
   assert.doesNotMatch(view.container.textContent || "", /模块化结果/);
   cleanup();

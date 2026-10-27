@@ -882,6 +882,7 @@ def _run_display_metadata(conn, run_id, detail):
         identity = child or dict(skill_id=frozen.get('skill_id'), skill_version_id=frozen.get('skill_version_id'),
                                  skill_name=None, version_label=None)
     object_name = None
+    material_file_id = None
     binding = fetch_one(conn, '''SELECT b.encounter_id,b.version_id,
         (SELECT c.confirmed_values_json FROM encounter_identity_confirmations c WHERE c.version_id=b.version_id
          ORDER BY c.confirmed_at DESC,c.confirmation_id DESC LIMIT 1) AS confirmed_values_json
@@ -906,15 +907,27 @@ def _run_display_metadata(conn, run_id, detail):
         table_file = ((inputs.get('_table_review') or {}).get('inputs') or {}).get('file')
         if table_file and table_file not in ids:
             ids.append(table_file)
+        selected_ids = [i for i in ids if isinstance(i, str) and i]
+        material_file_id = table_file or (selected_ids[0] if len(selected_ids) == 1 else None)
         if not object_name and ids:
             from app.core.database import fetch_all
             rows = fetch_all(conn, 'SELECT original_name FROM files WHERE file_id=ANY(%s)', (ids,))
             object_name = '、'.join(r['original_name'] for r in rows) or None
         if not object_name and inputs.get('_table_review'):
             object_name = '表格'
+    from app.services.published_version_display import published_version_numbers
+    numbers = published_version_numbers(conn, [identity['skill_id']]) if identity.get('skill_id') else {}
+    record_inputs = ((inputs.get('_batch_check') or {}).get('inputs') or {}).get('encounters')
+    if isinstance(record_inputs, list):
+        object_name = f'{len(record_inputs)} 份病历'
     return dict(capability_name=identity.get('skill_name'),
                 capability_skill_id=identity.get('skill_id'), capability_version_id=identity.get('skill_version_id'),
                 capability_version_label=identity.get('version_label'),
+                capability_version_number=numbers.get(identity.get('skill_version_id')),
+                material_file_id=material_file_id,
+                material_encounters=[{k: r[k] for k in ('encounter_id', 'version_id')} for r in record_inputs] if isinstance(record_inputs, list) and all(isinstance(r, dict) and all(isinstance(r.get(k), str) and r[k] for k in ('encounter_id', 'version_id')) for r in record_inputs) else None,
+                material_encounter_id=binding.get('encounter_id') if binding else None,
+                material_record_version_id=binding.get('version_id') if binding else None,
                 operator_display_name=row.get('operator_display_name') or row.get('user_id'),
                 object_display_name=object_name,
                 skill_id=row.get('skill_id'), skill_version_id=row.get('skill_version_id'),
@@ -1018,11 +1031,12 @@ def get_skill_run_detail(
     if isinstance(author_result, dict) and author_result.get('shape'):
         from app.services.author_result_edits import run_edits
         from app.services.skill_result_view_service import author_view
-        from app.services.skill_result_view_service import completion_view
+        from app.services.skill_result_view_service import completion_view, with_run_warnings
         from app.services.check_result_completion import for_saved_run
         normalized['result_view'] = completion_view(author_view(author_result, run_edits(conn, run_id),
                                                 editable=role == 'admin' or author.get('user_id') == user_id),
             detail.get('output_object'), completion=for_saved_run({**detail, **author}))
+        normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'), admin=role == 'admin')
     from app.services.patient_record_run_access import bound_run_version_status
     version_status = bound_run_version_status(conn, run_id)
     if version_status:

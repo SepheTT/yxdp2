@@ -6,7 +6,7 @@ import { cancelSkillRun, getSkillRunControls, rerunSkillRun, type SkillRunContro
 import { normalizeRunReturnHref, skillRunDetailHref } from '@/lib/skill-studio-navigation';
 import { isTerminalSkillRunStatus } from './skillRunStatus';
 
-export function RunControls({ runId, status, onRefresh }: { runId: string; status: string; onRefresh: () => void }) {
+export function RunControls({ runId, status, onRefresh, stopOnly = false }: { stopOnly?: boolean; runId: string; status: string; onRefresh: () => void }) {
   const [controls, setControls] = useState<SkillRunControls | null>(null);
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -38,13 +38,14 @@ export function RunControls({ runId, status, onRefresh }: { runId: string; statu
     } catch (caught) { setError(caught instanceof Error ? caught.message : terminal ? '重跑失败，请重试。' : '停止失败，请重试。'); }
     finally { setBusy(false); }
   }
+  if (stopOnly && terminal) return null;
   const reason = terminal ? controls?.rerun_reason : controls?.stop_reason;
   return <section aria-label="运行操作" className="mb-4 flex flex-wrap items-center gap-3">
-    <Button asChild variant="outline"><Link href={returnTo}>返回</Link></Button>
+    {!stopOnly && <Button asChild variant="outline"><Link href={returnTo}>返回</Link></Button>}
     <Button variant="outline" disabled={busy || stopping || !!controls?.stop_requested && !terminal || !(terminal ? controls?.can_rerun : controls?.can_stop)} onClick={() => void act()}>
       {terminal ? busy ? '正在重跑…' : '重跑' : busy || stopping || controls?.stop_requested ? '正在停止…' : '停止'}
     </Button>
-    {controls?.chat_session_id && <Link className="text-primary underline" href={`/chat/${encodeURIComponent(controls.chat_session_id)}`}>打开原对话</Link>}
+    {!stopOnly && controls?.chat_session_id && <Link className="text-primary underline" href={`/chat/${encodeURIComponent(controls.chat_session_id)}`}>打开原对话</Link>}
     {reason && <p className="text-sm text-muted-foreground">{reason}</p>}
     {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
     {error && !controls && <Button variant="outline" onClick={() => { setError(null); void load(); }}>重试加载操作</Button>}

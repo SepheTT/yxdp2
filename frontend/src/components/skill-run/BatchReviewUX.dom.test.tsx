@@ -71,7 +71,7 @@ void(async()=>{
  assert.deepEqual(delays,[5000]); assert.equal(timers.size,1);
  await waitFor(()=>assert.match(view.container.textContent || '',/已保存 1 \/ 3 · 已出的结果先显示/));
  for(const name of ['全部 3','合理 1','运行中 2']) assert.ok(view.getByRole('button',{name}));
- assert.equal(view.getByText('第4行').closest('tr')?.textContent,'第4行运行中');
+ assert.equal(view.getByText('第4行').closest('tr')?.textContent,'第4行运行中—查看');
  assert.match(view.container.textContent || '',/可以离开，回来在运行记录里查看/);
  assert.doesNotMatch(view.container.textContent || '',/已给出结论|pending|technical_failures/);
  // Each page refresh reloads the table; the table adds no timer of its own.
@@ -90,11 +90,11 @@ void(async()=>{
  await waitFor(()=>assert.equal(timers.size,0));
  assert.equal(view.queryByText(/自动刷新中/),null); assert.match(view.container.textContent || '',/已给出结论/);
  await waitFor(()=>assert.ok(view.getByRole('button',{name:'没查成 1'})));
- fireEvent.click(view.getByRole('button',{name:'下载 Excel'}));
+ fireEvent.click(view.getByRole('button',{name:'导出 Excel'}));
  await waitFor(()=>assert.match(downloaded,/^表格审核结果-\d{8}-\d{4}\.xlsx$/));
- backendFilename='后端文件.xlsx'; fireEvent.click(view.getByRole('button',{name:'下载 Excel'}));
+ backendFilename='后端文件.xlsx'; fireEvent.click(view.getByRole('button',{name:'导出 Excel'}));
  await waitFor(()=>assert.equal(downloaded,'后端文件.xlsx'));
- authorExport=true; fireEvent.click(view.getByRole('button',{name:'下载 Excel'}));
+ authorExport=true; fireEvent.click(view.getByRole('button',{name:'导出 Excel'}));
  await waitFor(()=>assert.equal(downloaded,'作者结果.xlsx'));
  assert.equal(tableReviewDownloadName(new Date(2026,9,12,1,5)),'表格审核结果-20261012-0105.xlsx');
  // An object's report opens in the side sheet with its technical details collapsed.

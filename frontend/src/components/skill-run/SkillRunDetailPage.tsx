@@ -1,5 +1,11 @@
 "use client";
 
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { downloadBlob, wrapWordHtml } from "@/lib/artifact-export";
+import { sectionsWordHtml } from "@/components/result-view/AuthorResult";
+import { batchResultKind, runAgainHref, prepareRunAgain, exportRunExcel } from "./runResultActions";
+import { pairProcessCalls, runDuration } from "./runProcess";
 import { RunControls } from "./RunControls";
 import { normalizeRunReturnHref } from "@/lib/skill-studio-navigation";
 
@@ -39,85 +45,12 @@ function RunDetailHeader() {
   return <Header fixed breadcrumbs={breadcrumbs} />;
 }
 
-function formatDuration(ms?: number | null): string {
-  if (ms == null) {
-    return "-";
-  }
-  if (ms < 1000) {
-    return `${ms}ms`;
-  }
-  const seconds = Math.floor(ms / 1000);
-  if (seconds < 60) {
-    return `${seconds}秒`;
-  }
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}分${seconds % 60}秒`;
-}
-
-function GeneralRunWorkbenchView({
-  controls,
-  detail,
-  events,
-  refreshing,
-  onRefresh,
-  technicalAccess,
-  eventCount,
-}: {
-  controls: React.ReactNode;
-  detail: SkillRunDetail;
-  events: SkillRunProgressEvent[];
-  refreshing: boolean;
-  onRefresh: () => void;
-  technicalAccess: boolean;
-  eventCount: number;
-}) {
-  const baseStatusMeta = { ...getSkillRunStatusMeta(detail.status), ...(detail.status === "success" ? {label:"结果已保存"} : {}) };
-  const statusMeta = detail.error_stage === "provider_quota_exhausted" ? { ...baseStatusMeta, label: "已暂停" } : baseStatusMeta;
-  const capabilityType = String(detail.capability_type || "").toLowerCase();
-  const isWorkflow = detail.ability_kind === "workflow" || capabilityType.includes("workflow") || capabilityType.includes("flow");
-  const statusSummary = detail.result_completion?.label || (detail.error
-    ? "本次运行未完成"
-    : isTerminalSkillRunStatus(detail.status)
-      ? "结果已生成"
-      : "正在处理，请稍候");
-
-  return (
-    <>
-      <RunDetailHeader />
-      <Main>
-        {controls}
-        <div className="mx-auto max-w-[1180px]">
-          <RunWorkbenchShell
-            title={isWorkflow ? "工作流运行" : "能力运行"}
-            description={isWorkflow
-              ? "工作流可以独立接收输入、执行处理并产出结果。"
-              : "查看本次运行的输入处理结果与可解释执行记录。"}
-            abilityLabel={isWorkflow ? "工作流" : "Skill"}
-            statusLabel={statusMeta.label}
-            statusBadge={statusMeta.badge}
-            statusSummary={statusSummary}
-            runId={detail.run_id}
-            durationLabel={formatDuration(detail.duration_ms)}
-            onRefresh={onRefresh}
-            refreshing={refreshing}
-            workspace={<RunResultRenderer detail={detail} />}
-            records={(
-              <RunExecutionLog
-                runId={detail.run_id}
-                events={events}
-                runStatus={detail.status}
-                eventCount={eventCount}
-                technicalAccess={technicalAccess}
-              />
-            )}
-          />
-        </div>
-      </Main>
-    </>
-  );
-}
-
 export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Element {
+  const [now, setNow] = useState(Date.now());
+  const [batchOverview, setBatchOverview] = useState<import("react").ReactNode>(null);
+  const [batchReady, setBatchReady] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const [detail, setDetail] = useState<SkillRunDetail | null>(null);
   const [events, setEvents] = useState<SkillRunProgressEvent[]>([]);
   const [eventCount, setEventCount] = useState(0);
@@ -172,6 +105,12 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   }, [detail, load]);
 
 
+  useEffect(() => {
+    if (!detail || isTerminalSkillRunStatus(detail.status)) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [detail?.status]);
+
   if (loading) {
     return (
       <>
@@ -199,20 +138,43 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
     );
   }
 
-  const controls = <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} />;
-
-
-  return (
-    <GeneralRunWorkbenchView
-      controls={controls}
-      detail={detail}
-      events={events}
-      refreshing={refreshing}
-      technicalAccess={technicalAccess}
-      eventCount={eventCount}
-      onRefresh={() => {
-        void load(true);
-      }}
-    />
-  );
+  const batchKind = batchResultKind(detail);
+  const active = !isTerminalSkillRunStatus(detail.status);
+  const status = getSkillRunStatusMeta(detail.status);
+  const calls = pairProcessCalls(events, detail.status);
+  const current = [...calls].reverse().find(c => c.state === 'active');
+  const start = detail.started_at || detail.created_at;
+  const elapsed = active && start ? Math.max(0, now - new Date(start).getTime()) : detail.duration_ms;
+  const href = runAgainHref(detail);
+  async function excel() {
+    if (!detail || exporting) return;
+    setExporting(true); setExportError('');
+    try { await exportRunExcel(detail.run_id, batchKind); }
+    catch { setExportError('导出失败，请核对权限后重试。'); }
+    finally { setExporting(false); }
+  }
+  return <>
+    <RunDetailHeader />
+    <Main><div className="mx-auto max-w-[1240px]">
+      <RunWorkbenchShell overview={batchOverview} title={detail.capability_name || '运行结果'}
+        statusLabel={detail.status === 'success' ? '已完成' : status.label} statusBadge={status.badge}
+        objectLabel={detail.object_display_name} versionLabel={detail.capability_version_number ? `第 ${detail.capability_version_number} 版` : null}
+        startedLabel={batchKind ? '本轮开始' : '开始时间'}
+        startedAt={start ? new Date(start).toLocaleString('zh-CN', {hour12: false}) : null}
+        operatorLabel={detail.operator_display_name} durationLabel={runDuration(elapsed)} active={active}
+        statusSummary={batchKind ? '正在逐份处理材料' : current ? `正在${current.phase}（已做 ${calls.length} 次调用）` : events[events.length-1]?.title || '正在准备材料'}
+        actions={<>
+          {(detail.result_view || batchKind) ? <Button variant="outline" disabled={exporting || !!batchKind && !batchReady} onClick={() => void excel()}>导出 Excel</Button> : null}
+          {detail.result_view?.kind === 'sections' ? <Button variant="outline" onClick={() => downloadBlob(new Blob(['\ufeff' + wrapWordHtml(sectionsWordHtml(detail.result_view!))], {type: 'application/msword'}), '结果.doc')}>导出 Word</Button> : null}
+          {href ? <Button asChild variant="outline"><Link href={href} onClick={event => {
+            try { prepareRunAgain(detail); }
+            catch { event.preventDefault(); setExportError('无法保存选择清单，请在能力运行页重新选择病历。'); }
+          }}>用这份材料再跑一次</Link></Button> : null}
+          <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} stopOnly />
+        </>}
+        workspace={<><RunResultRenderer detail={detail} headerExports onBatchReadyChange={setBatchReady} onBatchOverviewChange={setBatchOverview} onAuthorViewChange={view => setDetail(prev => prev ? {...prev, result_view: view} : prev)} />{exportError ? <p role="alert" className="mt-3 text-sm text-danger-fg">{exportError}</p> : null}</>}
+        records={<RunExecutionLog runId={runId} events={events} runStatus={detail.status} durationMs={elapsed} eventCount={eventCount} technicalAccess={technicalAccess} batchParent={!!batchKind} />}
+      />
+    </div></Main>
+  </>;
 }

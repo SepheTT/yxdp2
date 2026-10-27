@@ -1,7 +1,8 @@
 "use client";
+import { isTerminalSkillRunStatus } from "./skillRunStatus";
 import {CheckCompletion} from "./CheckCompletion";
 import {resultVisibility} from "@/lib/result-visibility";
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ReportSources } from "./ReportSources";
 import { ReportNotes } from "./ReportNotes";
 import Link from 'next/link';
@@ -12,25 +13,34 @@ import { BatchResultTable } from '@/components/result-view/BatchResultTable';
 import { downloadBlob } from '@/lib/artifact-export';
 import { type BatchItem, type BatchSummary, batchStatusLabel, verificationLabel } from './batch-check-types';
 
-export function BatchCheckSummary({ runId }: { runId: string }) {
+export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady, onOverviewChange }: { onOverviewChange?: (overview: import("react").ReactNode) => void; onReady?: (ready: boolean) => void; runId: string; runStatus?: string; embedded?: boolean }) {
   const { user } = useAuth();
+  const request = useRef(0);
   const [summary, setSummary] = useState<BatchSummary | null>(null);
+  const [display, setDisplay] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const refresh = useCallback(async () => {
     // Drop the old details before each live authorization check.
-    setSummary(null); setError('');
-    try { setSummary(await getBatchCheckSummary(runId)); }
-    catch { setError('无法读取批次详情，请核对当前病历访问权限。'); }
-  }, [runId]);
-  useEffect(() => { void refresh(); }, [refresh]);
+    const number = ++request.current;
+    setSummary(null); setError(''); onReady?.(false);
+    try { const value = await getBatchCheckSummary(runId); if (number === request.current) { setSummary(value); onReady?.(true); } }
+    catch { if (number === request.current) setError('无法读取批次详情，请核对当前病历访问权限。'); }
+  }, [runId, onReady]);
+  useEffect(() => { void refresh(); return () => { request.current++; }; }, [refresh]);
+  const status = summary?.status || runStatus;
+  useEffect(() => {
+    if (!status || isTerminalSkillRunStatus(status)) return;
+    const timer = window.setInterval(() => void refresh(), 4000);
+    return () => window.clearInterval(timer);
+  }, [status, refresh]);
   const canExecute = canExecuteOwnedRun(user, summary?.owner_user_id);
   const readOnlyReason = '你没有此批次的执行权限，只能查看和下载。';
   async function action(kind: 'continue' | 'export') {
     if (busy || (kind === 'continue' && !canExecute)) return;
     setBusy(true); setError('');
     try {
-      if (kind === 'continue' && summary?.can_continue === false) return;
+      if (kind === 'continue' && summary?.can_continue !== true) return;
       if (kind === 'continue') { await continueBatchCheck(runId); await refresh(); }
       else {
         // Author-shaped results export the author's columns; older results keep their own workbook.
@@ -41,18 +51,16 @@ export function BatchCheckSummary({ runId }: { runId: string }) {
     } catch { setSummary(null); setError(kind === 'continue' ? '继续检查没成功，请刷新结果，确认当前账号有操作权限后重试。' : '下载 Excel 没成功，请稍后重试，或联系管理员核对下载权限。'); }
     finally { setBusy(false); }
   }
-  return <section className="space-y-4" data-testid="batch-check-summary">
-    <div className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-base font-semibold">批量检查</h2>
+  return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="batch-check-summary">
+    <div className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-base font-semibold">多份运行结果</h2>
       <Button variant="outline" disabled={busy} onClick={() => { setBusy(true); void refresh().finally(() => setBusy(false)); }}>刷新结果</Button>
-      <Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue === false} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>继续检查</Button>
-      <Button variant="outline" disabled={busy || !summary} onClick={() => void action('export')}>下载 Excel</Button></div>
+      <Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>重跑失败的</Button><span className="self-center text-xs text-muted-foreground">只重跑执行失败或未运行的，已保存的报告保留。</span>
+      {!embedded && <Button variant="outline" disabled={busy || !summary} onClick={() => void action('export')}>导出 Excel</Button>}</div>
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取批次…</p> : null}
     {summary ? <>
-      <p className="text-sm text-muted-foreground">{summary.unfinished ? '批次尚未完成，已保存的结果先显示。' : '报告已保存。'}继续检查只处理失败或未运行的病历，已保存的报告不会重跑。临床结论待药师审核。</p>
-      {summary.can_continue === false && (summary.completion_counts?.incomplete || summary.completion_counts?.coverage_unknown) ? <p>已保存的未完成或覆盖待核对报告不会自动补跑。请查看各份原因，补资料、人工核对，或从技能运行页重新发起检查。</p> : null}
-      <BatchResultTable runId={runId} refreshKey={summary}
+      <BatchResultTable runId={runId} onOverviewChange={onOverviewChange} initialDisplay={display} onDisplayChange={setDisplay} refreshKey={summary}
         legacyDetail={row => { const item = summary.items.find(i => i.item_index === row.item_index);
           return item ? <RecordItemReport item={item} /> : <p role="status">这一份还没有结果。</p>; }} />
     </> : null}
