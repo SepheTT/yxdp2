@@ -33,6 +33,23 @@ class EnhancedSourceDeadlineTests(unittest.TestCase):
         self.assertEqual('known', result['_host_state']['source_read_consumption_status'])
         self.assertNotIn('read_units', result['_host_state'])
 
+    def test_deadline_failure_survives_commit_validation_as_retrieval_failed(self):
+        from app.services.document_source_quote_publication_service import (
+            STATUS_RETRIEVAL_FAILED,
+            validate_controlled_excerpt_result_for_commit,
+        )
+        fixture = composable_fixtures.ComposableCompletionLoopFixedTests(); fixture.setUp()
+        invocation = copy.deepcopy(fixture.invocation)
+        invocation['deadline_at'] = datetime.now(timezone.utc) + timedelta(seconds=4)
+        with patch.object(tool, '_execute_controlled_excerpt_tool', side_effect=tool.RetrievalDeadlineExceeded('provider_retrieval')), \
+             patch.object(tool, '_prior_results', return_value=[]):
+            result = tool._execute_with_measurement_failure(object(), invocation)
+        _, context, _ = tool._contract(invocation)
+        committed = validate_controlled_excerpt_result_for_commit(result['publication_result'], context=context)
+        self.assertEqual(STATUS_RETRIEVAL_FAILED, committed['publication']['status'])
+        self.assertEqual('provider_retrieval', committed['retrieval_meta']['deadline_stage'])
+        self.assertIn('retrieval_deadline_exceeded', committed['retrieval_meta']['limitations'])
+
     def test_unit_validation_sql_cancels_before_tool_deadline_with_known_consumption(self):
         fixture = native_fixtures.NativeControlledExcerptFixedEvidenceTests(); fixture.setUp()
         invocation = copy.deepcopy(fixture.invocation)

@@ -64,6 +64,7 @@ from app.services.document_source_quote_publication_service import (
     STATUS_SELECTION_INVALID,
     STATUS_SOURCE_INVALID,
     STATUS_PUBLISHED,
+    RETRIEVAL_FAILURE_DIAGNOSTIC_KEYS,
     build_controlled_excerpt_result_from_units,
     controlled_scope_documents,
     fixed_controlled_excerpt_result,
@@ -2999,7 +3000,7 @@ def _fixed_terminal(
     result["retrieval_meta"]["reading_trace"] = trace
     if retrieval_failure_details:
         result["retrieval_meta"].update({key: retrieval_failure_details[key]
-            for key in ("deadline_stage", "limitations") if key in retrieval_failure_details})
+            for key in RETRIEVAL_FAILURE_DIAGNOSTIC_KEYS if key in retrieval_failure_details})
     resolved_model_input = int(
         model_input_bytes
         if model_input_bytes is not None
