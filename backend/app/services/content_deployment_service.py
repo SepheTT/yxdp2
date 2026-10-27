@@ -2835,6 +2835,7 @@ def _build_activated_receipt(
             {key: change[key] for key in ("asset_key", "old_skill_id", "new_skill_id")}
             for change in (loads_json(row.get("activation_snapshot_json"), {}) or {}).get("replacements", [])
         ],
+        "record_batch_derivations": (loads_json(row.get("activation_snapshot_json"), {}) or {}).get("record_batch_derivations", []),
         "assets": [
             {
                 "asset_type": item["asset_type"],
@@ -3018,6 +3019,28 @@ def _activate_content_deployment(conn: Any, deployment_id: str, *,
                     before=before, after=refs["skill_version_id"], actor=row.get("created_by"), generation=row["job_generation"]))
         except Exception as exc:
             raise ContentReleaseError("content_asset_publish_gate_failed", detail=str(exc)) from exc
+    # Derive record wrappers only after exact single publication is verified,
+    # including unchanged/reconciled imports. No intermediate commit: successful
+    # derivatives join activation; failures roll back only their own SAVEPOINT.
+    from app.services.authoring_record_batch_service import reconcile_record_batch_after_publish
+    from app.services.patient_record_publish_service import has_encounter_input
+    for item in ordered:
+        if item["family"] != "general_skill":
+            continue
+        refs = loads_json(item.get("target_refs_json"), {}) or {}
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                            (refs["skill_id"], refs["skill_version_id"]))
+        if not version or not has_encounter_input(version):
+            continue
+        _check_general_target(conn, item, refs, published=True)
+        derivation = reconcile_record_batch_after_publish(conn, skill_id=refs["skill_id"],
+            version_id=refs["skill_version_id"])
+        activation_snapshot.setdefault("record_batch_derivations", []).append(dict(
+            asset_key=item["asset_key"], single_version_id=refs["skill_version_id"],
+            actor=(fetch_one(conn, 'SELECT owner_user_id FROM skills WHERE skill_id=%s', (refs["skill_id"],)) or {}).get("owner_user_id"),
+            **derivation))
+        # The derived backlink must leave the imported content proof intact.
+        _check_general_target(conn, item, refs, published=True)
     # Lifecycle owner joins this transaction; its default per-action commit is disabled.
     from app.services.skill_lifecycle_service import archive_skill, capture_lifecycle_state
     replaced_ids = set()

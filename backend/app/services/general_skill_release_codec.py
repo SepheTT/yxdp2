@@ -64,8 +64,17 @@ _META_CONTENT = frozenset("""
 _META_HOST = frozenset("""
     general_authoring_draft_id general_authoring_session_id request_id confirmation_id
     model_id model_alias provider_id config_version prompt_hash created_at generated_at
-    content_release bundle_assets
+    content_release bundle_assets encounter_trial_approval
 """.split())
+# Explicit v1 inventory: these are target-local platform derivatives, never
+# author content/dependencies. Adding/removing a backlink must not change hashes.
+GENERAL_SKILL_DERIVED_META = frozenset({"record_batch_entry"})
+RECORD_BATCH_DERIVATION = {
+    "classification": "platform_derived",
+    "transport": "excluded",
+    "rebuild": "target_after_single_publish",
+    "template": "fixed_batch_definition",
+}
 _SKILL_META_CONTENT = frozenset({"declared_patterns"})
 _SKILL_META_HOST = frozenset({"detected_patterns", "pattern_source", "detected_at"})
 _PAYLOAD_FIELDS = frozenset({
@@ -223,7 +232,7 @@ def project_form_source(raw: Any) -> dict:
 def _project_meta(meta: dict, refs: dict) -> dict:
     if 'bundle_assets' in meta:
         _bundle_asset_facts(meta['bundle_assets'])
-    result = _inventory(meta, _META_CONTENT, _META_HOST | {"table_batch_intent", "table_batch_entry"}, "authoring_meta")
+    result = _inventory(meta, _META_CONTENT, _META_HOST | GENERAL_SKILL_DERIVED_META | {"table_batch_intent", "table_batch_entry"}, "authoring_meta")
     if 'form_source' in meta:
         result['form_source'] = project_form_source(meta['form_source'])
     if "table_batch_intent" in meta:

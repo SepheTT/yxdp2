@@ -169,11 +169,10 @@ class EntryTests(unittest.TestCase):
 
 
 class ReleaseTransportTests(unittest.TestCase):
-    def test_existing_transport_rejects_record_metadata_and_check_record_graph(self):
+    def test_transport_excludes_derived_record_metadata_and_rejects_check_record_graph(self):
         from app.services import general_skill_release_codec as codec
         from app.services.content_release_contract import ContentReleaseError
-        with self.assertRaises(ContentReleaseError):
-            codec._project_meta({'record_batch_entry':{'skill_id':'batch','version_id':'b1','single_version_id':'v1'}},{})
+        self.assertEqual(codec._project_meta({'record_batch_entry':{'skill_id':'batch','version_id':'b1','single_version_id':'v1'}},{}), {})
         graph=fixed_batch_definition(child())
         with self.assertRaises(ContentReleaseError):
             codec.project_general_batch_content(dict(projection_version='general_batch_content/v1',editable_definition=graph))
