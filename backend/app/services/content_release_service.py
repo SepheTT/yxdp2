@@ -583,6 +583,15 @@ def _portable_general_skill(conn: Any, selection: Mapping[str, Any], *, knowledg
     skill, version = _general_rows(conn, selection)
     s, v = _general_configuration(skill, version)
     snapshot, bundle, snapshot_content = _read_general_snapshot(skill, version)
+    # Platform record wrappers are rebuilt against target-local identities.
+    # Strip both mirrors from the transport as well as the hash projection.
+    for container in (v, snapshot_content):
+        nested = container.get("authoring_bundle")
+        for meta in (container.get("authoring_meta"),
+                     nested.get("authoring_meta") if isinstance(nested, dict) else None):
+            if isinstance(meta, dict):
+                for key in general_codec.GENERAL_SKILL_DERIVED_META | {'encounter_trial_approval'}:
+                    meta.pop(key, None)
     if snapshot_content.get('compiled_dsl') == {"rules": [], "compile_meta": {"general_skill": True}}:
         snapshot_content.pop('compiled_dsl')
     if judge_only:
@@ -632,6 +641,7 @@ def _portable_general_skill(conn: Any, selection: Mapping[str, Any], *, knowledg
                   "configuration_source": "exact_published_version_row",
                   "snapshot_fields": sorted(snapshot_content), "bindings_frozen_at": exported_at,
                   "version_label": version.get("version_label"), "package_id": version.get("package_id")}
+    provenance["derived_assets"] = {"record_batch_entry": general_codec.RECORD_BATCH_DERIVATION}
     general_codec.validate_source_provenance(provenance)
     general_codec.validate_source_provenance(payload)
     general_codec.validate_general_skill_payload(payload, asset=manifest,

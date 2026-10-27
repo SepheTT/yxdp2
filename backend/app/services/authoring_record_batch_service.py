@@ -1,5 +1,51 @@
-"""Generate an idempotent fixed record batch draft from a committed publication."""
-from app.core.database import execute, fetch_one, loads_json, dumps_json
+"""Derive an idempotent fixed record batch from a published single version."""
+import logging
+
+from app.core.database import execute, fetch_one, fetch_all, loads_json, dumps_json
+
+logger = logging.getLogger(__name__)
+
+
+def published_record_batch(conn, *, skill_id, version_id, visibility_scope=None, owner=None):
+    """Match the real template/frozen child, including manually published shells."""
+    from app.services.batch_check_service import fixed_batch_child
+    rows = fetch_all(conn, '''SELECT sv.*,s.visibility_scope,s.owner_user_id FROM skill_versions sv
+        JOIN skills s ON s.skill_id=sv.skill_id
+        WHERE sv.runtime_mode='workflow' AND sv.is_published=1 AND s.status='published'
+        AND COALESCE(NULLIF(sv.compiled_dsl_json,''),'{}')::jsonb
+            #>> '{frozen_dependencies,skills,check_record,skill_id}' = %s
+        AND COALESCE(NULLIF(sv.compiled_dsl_json,''),'{}')::jsonb
+            #>> '{frozen_dependencies,skills,check_record,skill_version_id}' = %s
+        ORDER BY sv.created_at DESC,sv.skill_version_id DESC''', (skill_id, version_id))
+    for row in rows:
+        if visibility_scope and row.get('visibility_scope') != visibility_scope:
+            continue
+        if visibility_scope == 'user' and row.get('owner_user_id') != owner:
+            continue
+        child = fixed_batch_child(conn, loads_json(row.get('compiled_dsl_json'), {}))
+        if child and (child['skill_id'], child['skill_version_id']) == (skill_id, version_id):
+            return row
+    return None
+
+
+def reconcile_record_batch_after_publish(conn, *, skill_id, version_id):
+    """Best effort derivative in the caller's transaction; never commit it here."""
+    warnings = []
+    try:
+        # A nested transaction is a SAVEPOINT, including PostgreSQL errors during
+        # draft creation. Publication rejection retains the draft via _follow_publish.
+        with conn.transaction():
+            entry = materialize_record_batch_after_publish(conn, skill_id=skill_id,
+                version_id=version_id, publish_warnings=warnings)
+            if entry and not warnings and published_record_batch(conn, skill_id=skill_id, version_id=version_id):
+                return dict(status='published', entry=entry, message='病历批量入口已生成并发布')
+    except Exception:
+        logger.exception('record batch derivation failed for %s/%s', skill_id, version_id)
+        return dict(status='warning', reason='generation_failed',
+            message='病历批量入口生成失败，单份已导入；可在能力详情点「生成批量草稿」重试')
+    return dict(status='warning', reason='publish_failed' if warnings else 'ineligible',
+        entry=entry, message='；'.join(warnings) if warnings else
+        '该单份版本暂不满足病历批量入口生成条件；可在能力详情点「生成批量草稿」重试')
 
 
 def materialize_record_batch_after_publish(conn, *, skill_id, version_id, publish_warnings=None):
@@ -8,20 +54,30 @@ def materialize_record_batch_after_publish(conn, *, skill_id, version_id, publis
     from app.services.general_workflow_v2_service import child_external_binding_snapshot
     from app.services.general_authoring_service import apply_general_workflow_v2_draft, _find_existing_apply, _editor_contract
 
-    # Serialize automatic generation and retries on the source version. The
-    # caller owns a transaction separate from the completed publication.
-    row = fetch_one(conn, '''SELECT sv.*,s.owner_user_id,s.skill_name FROM skill_versions sv
+    # Match publish_version's lock order: skill, then version. Local publication
+    # calls after commit; content activation owns the containing transaction.
+    fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR UPDATE', (skill_id,))
+    row = fetch_one(conn, '''SELECT sv.*,s.owner_user_id,s.skill_name,s.visibility_scope FROM skill_versions sv
         JOIN skills s ON s.skill_id=sv.skill_id WHERE sv.skill_id=%s AND sv.skill_version_id=%s
         FOR UPDATE OF sv''', (skill_id, version_id))
     if not row or not has_encounter_input(row) or not row.get('is_published'):
         return None
     meta = loads_json(row.get('authoring_meta_json'), {}) or {}
-    # Transported content must use its own deployment payload, as table batches do.
-    if meta.get('content_release'):
-        return None
+    # A matching published shell (including a manual one) wins over a stale or
+    # missing backlink. Imported system skills need a system-distributed shell.
+    existing = published_record_batch(conn, skill_id=skill_id, version_id=version_id,
+        visibility_scope=row.get('visibility_scope'), owner=row.get('owner_user_id'))
+    if existing:
+        entry = dict(skill_id=existing['skill_id'], version_id=existing['skill_version_id'],
+            single_version_id=version_id, **_editor_contract('workflow', existing['skill_id'],
+                existing['skill_version_id'], 'general_workflow_v2', is_admin=False))
+        meta['record_batch_entry'] = entry
+        execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s', (dumps_json(meta), version_id))
+        return entry
     # authoring_meta is inherited by later versions; an entry pinned to another
     # version is not this version's batch draft.
     if (meta.get('record_batch_entry') or {}).get('single_version_id') == version_id:
+        _match_distribution(conn, skill_id, meta['record_batch_entry']['skill_id'])
         _follow_publish(conn, meta['record_batch_entry'], owner=row.get('owner_user_id'), publish_warnings=publish_warnings)
         return meta['record_batch_entry']
     owner = row.get('owner_user_id')
@@ -51,8 +107,15 @@ def materialize_record_batch_after_publish(conn, *, skill_id, version_id, publis
         single_version_id=version_id, **_editor_contract('workflow', result['skill_id'], result['version_id'],
             'general_workflow_v2', is_admin=is_admin))
     execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s', (dumps_json(meta), version_id))
+    _match_distribution(conn, skill_id, result['skill_id'])
     _follow_publish(conn, meta['record_batch_entry'], owner=owner, publish_warnings=publish_warnings)
     return meta['record_batch_entry']
+
+
+def _match_distribution(conn, single_skill_id, wrapper_skill_id):
+    """Drafts start personal; the batch must reach exactly the single's users."""
+    execute(conn, '''UPDATE skills w SET visibility_scope=s.visibility_scope,department_id=s.department_id
+        FROM skills s WHERE s.skill_id=%s AND w.skill_id=%s''', (single_skill_id, wrapper_skill_id))
 
 
 def _follow_publish(conn, entry, *, owner, publish_warnings=None):

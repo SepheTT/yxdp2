@@ -71,8 +71,9 @@ class RecordBatchMaterializationTests(unittest.TestCase):
             return row if 'JOIN skills' in sql else {'role':'member'}
         def persist(conn, sql, params):
             writes.append(sql)
-            row['authoring_meta_json'] = params[0]
-        with patch.object(batch, '_follow_publish') as follow, patch.object(batch, 'fetch_one', side_effect=fetch), patch.object(batch, 'execute', side_effect=persist), \
+            if 'UPDATE skill_versions' in sql:
+                row['authoring_meta_json'] = params[0]
+        with patch.object(batch, '_follow_publish') as follow, patch.object(batch, 'fetch_one', side_effect=fetch), patch.object(batch, 'fetch_all', return_value=[]), patch.object(batch, 'execute', side_effect=persist), \
              patch('app.services.patient_record_publish_service.version_fingerprint', return_value='hash'), \
              patch('app.services.general_workflow_v2_service.child_external_binding_snapshot', return_value=[]), \
              patch('app.services.general_authoring_service._find_existing_apply', return_value=None), \
@@ -86,7 +87,8 @@ class RecordBatchMaterializationTests(unittest.TestCase):
         self.assertEqual(apply.call_args.kwargs['draft']['workflow_spec']['workflow_definition'], fixed_batch_definition(row))
         self.assertEqual(apply.call_args.kwargs['draft']['display_name'], '合成能力·病历批量')
         self.assertTrue(entry['editor_url'])
-        self.assertEqual(len(writes), 1)
+        self.assertEqual(sum('UPDATE skill_versions' in w for w in writes), 1)
+        self.assertEqual(sum('visibility_scope' in w for w in writes), 2)  # draft and retry match the single
         self.assertEqual(follow.call_count, 2)  # retries also retry publication, not only generation
 
     def test_structural_eligibility_does_not_run_runtime_policy(self):
@@ -100,6 +102,7 @@ class RecordBatchMaterializationTests(unittest.TestCase):
         for row, bindings, expect_draft in cases:
             with self.subTest(runtime_mode=row['runtime_mode'], bindings=bindings), \
                  patch.object(batch, 'fetch_one', side_effect=lambda c, s, p, row=row: row if 'JOIN skills' in s else {'role':'member'}), \
+                 patch.object(batch, 'fetch_all', return_value=[]), \
                  patch.object(batch, 'execute') as write, patch.object(batch, '_follow_publish'), \
                  patch('app.services.general_workflow_v2_service.child_external_binding_snapshot', return_value=bindings), \
                  patch('app.services.encounter_skill_run_launch.eligible_child', side_effect=AssertionError('runtime policy must not run at publish')), \
