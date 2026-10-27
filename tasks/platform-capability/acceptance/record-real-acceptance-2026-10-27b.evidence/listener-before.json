@@ -1,0 +1,15 @@
+{
+  "port": 8000,
+  "pids": [
+    36333,
+    36339
+  ],
+  "cwd": {
+    "36333": [
+      "/Users/ryan/Documents/dev/vscodeprjs/yxdp2"
+    ],
+    "36339": [
+      "/Users/ryan/Documents/dev/vscodeprjs/yxdp2"
+    ]
+  }
+}

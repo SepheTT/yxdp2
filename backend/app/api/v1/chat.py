@@ -4639,7 +4639,11 @@ async def api_send_message(
             node.close()
             raise HTTPException(503, "agent_default_session_provision_failed") from exc
         runtime_session_id = str(binding["session_id"])
-        try:
+
+        def accept_message():
+            # Own the connection and the entire acceptance transaction in one
+            # worker. Both Source QA freezing and enhanced-mode accept_turn
+            # may perform synchronous database work.
             with get_conn() as conn:
                 replay = replay_accepted_turn(
                     conn,
@@ -4778,6 +4782,10 @@ async def api_send_message(
                         execute(conn, "UPDATE chat_sessions SET source_qa_preferences=%s::jsonb WHERE session_id=%s",
                             (json.dumps({"default": "source-qa/v2" if qa_mode == "source_qa" else "enhanced"}), session_id))
                     conn.commit()
+            return turn
+
+        try:
+            turn = await asyncio.to_thread(accept_message)
         except AgentChatAdapterError as exc:
             node.close()
             raise HTTPException(exc.status_code, exc.code) from exc

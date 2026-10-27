@@ -1,0 +1,81 @@
+{
+  "run_id": "12d2077d-cdf5-45e5-807f-9d4bc2eecd62",
+  "status": "success",
+  "counts": {
+    "success": 2,
+    "not_applicable": 0,
+    "partial": 0,
+    "not_completed": 0,
+    "failed": 1,
+    "not_run": 0,
+    "total": 3,
+    "records_with_issues": 2,
+    "issue_count": 4,
+    "blocked_issue_count": 0,
+    "not_checked_count": 0,
+    "class_confirmation_count": 0,
+    "not_applicable_count": 0,
+    "checked_ok_count": 0,
+    "ledger_not_applicable": 2,
+    "counts_unknown": 1,
+    "scope_undetermined": 0
+  },
+  "items": [
+    {
+      "item_index": 0,
+      "status": "success",
+      "child_run_id": "5962c0da-58b5-41ab-8211-3aa634cc26f0",
+      "error_code": null,
+      "analysis_completion": "completed",
+      "result_completion": {
+        "state": "coverage_unknown",
+        "label": "结果已生成，覆盖范围待核对"
+      },
+      "version_prefix": "975afb2d",
+      "input_matches": true
+    },
+    {
+      "item_index": 1,
+      "status": "failed",
+      "child_run_id": null,
+      "error_code": "workflow_batch_record_unavailable",
+      "analysis_completion": null,
+      "result_completion": {
+        "state": "incomplete",
+        "label": "未完成"
+      },
+      "version_prefix": null,
+      "input_matches": true
+    },
+    {
+      "item_index": 2,
+      "status": "success",
+      "child_run_id": "20501bfa-eb2e-4d73-bba5-c46ce0ed93ad",
+      "error_code": null,
+      "analysis_completion": "completed",
+      "result_completion": {
+        "state": "coverage_unknown",
+        "label": "结果已生成，覆盖范围待核对"
+      },
+      "version_prefix": "4459ee6d",
+      "input_matches": true
+    }
+  ],
+  "children": [
+    {
+      "run_id": "5962c0da-58b5-41ab-8211-3aa634cc26f0",
+      "status": "success",
+      "started_at": "2026-10-27T03:55:48.167852+00:00",
+      "ended_at": "2026-10-27T03:57:07.217889+00:00"
+    },
+    {
+      "run_id": "20501bfa-eb2e-4d73-bba5-c46ce0ed93ad",
+      "status": "success",
+      "started_at": "2026-10-27T03:55:48.170363+00:00",
+      "ended_at": "2026-10-27T03:57:14.751003+00:00"
+    }
+  ],
+  "configured_concurrency": 3,
+  "all_input_matching": true,
+  "configured_child_seconds": 905
+}

@@ -1,0 +1,322 @@
+{
+  "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+  "run_count": 13,
+  "report_count": 10,
+  "report_completions": {
+    "partial": 2,
+    "completed": 7,
+    "not_completed": 1
+  },
+  "bindings_ok": 10,
+  "citations": {
+    "total": 64,
+    "same_record_ok": 64,
+    "verbatim_ok": 64,
+    "delivered_ok": 64,
+    "eligible_ok": 64,
+    "passed": 64,
+    "read_original_citations": 55
+  },
+  "basis": {
+    "total": 17,
+    "passed": 17
+  },
+  "tools": {
+    "patient_record_overview": 7,
+    "prepare_record_materials": 6,
+    "patient_record_search": 10,
+    "patient_record_read_original": 15,
+    "search_skill_kb": 20,
+    "calculate_record_values": 10,
+    "record_finding": 58,
+    "finish_findings": 8,
+    "patient_record_medication_list": 2
+  },
+  "model_audit": [
+    {
+      "run_id": "20501bfa-eb2e-4d73-bba5-c46ce0ed93ad",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 15
+    },
+    {
+      "run_id": "2b4baf7c-ff9b-41dd-a9e8-c6fb9311be50",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 12
+    },
+    {
+      "run_id": "2fd6db62-7d8a-4468-bd85-e44e91a689d0",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 13
+    },
+    {
+      "run_id": "5319f2df-78c0-4371-9499-64c2c3ec262b",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 14
+    },
+    {
+      "run_id": "5962c0da-58b5-41ab-8211-3aa634cc26f0",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 13
+    },
+    {
+      "run_id": "75c50cfd-bcfa-4c59-8a71-57b61d4a5399",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 11
+    },
+    {
+      "run_id": "7b10d7da-8b8f-41b6-a26a-41e7911a19e8",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 1
+    },
+    {
+      "run_id": "83b802ff-bb8c-4920-9d15-f22deabd8f15",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 16
+    },
+    {
+      "run_id": "9ac6b554-a332-49b2-9391-38e82e99472c",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 6
+    },
+    {
+      "run_id": "dbf34a59-6c02-4819-8dc8-701455d9994e",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 1
+    }
+  ],
+  "model_totals": {
+    "calls": 102,
+    "minimax_calls": 0,
+    "non_qwen_calls": 0,
+    "missing_raw_endpoint": 0
+  },
+  "new_objects": {
+    "skills_in_window": 0,
+    "skill_versions_in_window": 0,
+    "encounter_run_bindings": 10,
+    "qa_contexts": 156,
+    "returned_sources": 455,
+    "output_files": 0
+  },
+  "runs": [
+    {
+      "name": "正式批量-975afb2d-不存在-4459ee6d",
+      "run_id": "b0b236f4-eb92-4df0-a466-aee370b6e7de",
+      "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+      "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "source_run_id": "285b5223-c1b3-4d24-9090-bbd3d6239b63",
+      "request_sha256": "8eb6186ea87433770d673b584072b114f6fbd8236e4fd030d8cc4d9f9ada9aa4",
+      "attempt": 1
+    },
+    {
+      "name": "批量子项",
+      "run_id": "2fd6db62-7d8a-4468-bd85-e44e91a689d0",
+      "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+      "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "status": "success",
+      "analysis_completion": "partial",
+      "attempt": 1
+    },
+    {
+      "name": "批量子项",
+      "run_id": "5319f2df-78c0-4371-9499-64c2c3ec262b",
+      "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+      "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "status": "success",
+      "analysis_completion": "completed",
+      "attempt": 1
+    },
+    {
+      "name": "粘连日期时刻-单元定位-7e68b798",
+      "http": 200,
+      "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+      "skill_version_id": "43a8eb7b-68d1-46a7-b6cf-1986d2c5829e",
+      "run_id": "9ac6b554-a332-49b2-9391-38e82e99472c",
+      "source_run_id": "2d09d645-6d0d-4f62-97ac-a612c7191294",
+      "request_sha256": "856fc9d3d24152a4cd4188481d84f312e13dd782e3336ded57fd45220d9dc133",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "attempt": 1,
+      "status": "success",
+      "analysis_completion": "completed",
+      "same_general_input": true
+    },
+    {
+      "name": "原版单跑-4459ee6d",
+      "http": 200,
+      "run_id": "83b802ff-bb8c-4920-9d15-f22deabd8f15",
+      "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+      "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+      "purpose": "studio_eval",
+      "source_run_id": "1777dc92-a092-4daf-a989-d4dbf397facc",
+      "request_sha256": "d8a8eb3f09e0a63c9efed3a32b9167b39634f64f40e519f4d2e07f4615ccd3d6",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "attempt": 1,
+      "status": "success",
+      "analysis_completion": "completed",
+      "same_general_input": true
+    },
+    {
+      "name": "用药材料补证-29项",
+      "http": 200,
+      "run_id": "dbf34a59-6c02-4819-8dc8-701455d9994e",
+      "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+      "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+      "purpose": "studio_eval",
+      "source_run_id": "6f843ba5-55af-4719-907e-d377e4a4d74c",
+      "request_sha256": "444077d2bee1a0117449d16babb29d45e4ac8e4733d4dbe60450b96a4e56e830",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "attempt": 1,
+      "status": "success",
+      "analysis_completion": "completed",
+      "same_general_input": true
+    },
+    {
+      "name": "材料计算-ddacf3e9",
+      "http": 200,
+      "run_id": "7b10d7da-8b8f-41b6-a26a-41e7911a19e8",
+      "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+      "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+      "purpose": "studio_eval",
+      "source_run_id": "927221e1-7aac-47b1-a207-0ed4e39db0d9",
+      "request_sha256": "16ece4afbfa20eb13996a93f348f15657e17823c554b79bb1a55c5c8b85c10a2",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "attempt": 1,
+      "status": "success",
+      "analysis_completion": "partial",
+      "same_general_input": true
+    },
+    {
+      "name": "正式批量-975afb2d-不存在-4459ee6d",
+      "run_id": "a54994a7-4541-4d3a-9c0e-67cbebb783c7",
+      "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+      "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "source_run_id": "285b5223-c1b3-4d24-9090-bbd3d6239b63",
+      "request_sha256": "8eb6186ea87433770d673b584072b114f6fbd8236e4fd030d8cc4d9f9ada9aa4",
+      "attempt": 2
+    },
+    {
+      "name": "批量子项",
+      "run_id": "2b4baf7c-ff9b-41dd-a9e8-c6fb9311be50",
+      "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+      "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "status": "success",
+      "analysis_completion": "not_completed",
+      "attempt": 2
+    },
+    {
+      "name": "批量子项",
+      "run_id": "75c50cfd-bcfa-4c59-8a71-57b61d4a5399",
+      "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+      "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "status": "success",
+      "analysis_completion": "completed",
+      "attempt": 2
+    },
+    {
+      "name": "正式批量-975afb2d-不存在-4459ee6d",
+      "run_id": "12d2077d-cdf5-45e5-807f-9d4bc2eecd62",
+      "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+      "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "source_run_id": "285b5223-c1b3-4d24-9090-bbd3d6239b63",
+      "request_sha256": "8eb6186ea87433770d673b584072b114f6fbd8236e4fd030d8cc4d9f9ada9aa4",
+      "attempt": 3
+    },
+    {
+      "name": "批量子项",
+      "run_id": "5962c0da-58b5-41ab-8211-3aa634cc26f0",
+      "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+      "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "status": "success",
+      "analysis_completion": "completed",
+      "attempt": 3
+    },
+    {
+      "name": "批量子项",
+      "run_id": "20501bfa-eb2e-4d73-bba5-c46ce0ed93ad",
+      "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+      "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+      "code_revision": "257d19a828f63fbf7522e3de59a17bb3ba3c777b",
+      "status": "success",
+      "analysis_completion": "completed",
+      "attempt": 3
+    }
+  ],
+  "material_blocks": 19,
+  "consistent_blocks": 19,
+  "result_completion_http": {
+    "200": 10,
+    "404": 3
+  },
+  "result_completion_states": {
+    "coverage_unknown": 6,
+    "incomplete": 1
+  },
+  "record_finding": {
+    "calls": 58,
+    "rejections": 9,
+    "error_codes": {
+      "finding_source_not_delivered": 3,
+      "finding_not_searched": 4,
+      "finding_quote_not_literal": 1,
+      "finding_source_quote_required": 1
+    }
+  },
+  "rejection_reasons": {
+    "issue_invalid_placeholder_or_text": 2,
+    "malformed_json_wrapper": 1
+  },
+  "coverage_incomplete_reasons": {
+    "degraded_to_manual": 1,
+    "interrupted": 1
+  },
+  "coverage_incomplete_gaps_without_reasons": 5,
+  "stop_reasons": {
+    "findings_complete": 8
+  },
+  "get_report_unchanged": true,
+  "fingerprint_unchanged": true,
+  "assets_unchanged": true,
+  "listener_unchanged": true,
+  "process_totals": {
+    "started_ids": 115,
+    "finished_ids": 115,
+    "paired_ids": 115,
+    "orphan_started_ids": 0,
+    "orphan_finished_ids": 0,
+    "record_tool_starts": 28,
+    "safe_record_args": 28,
+    "page_number_events": 7,
+    "keyword_events": 9,
+    "unsafe_arg_events": 0,
+    "end_events_with_nonnegative_duration": 115,
+    "progress_fields_match_raw_events": 230
+  }
+}

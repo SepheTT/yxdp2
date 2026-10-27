@@ -1,0 +1,6 @@
+{
+  "current_tests_run": 0,
+  "reason": "变化的owner用真实只读资料快照逐字段回归；其他owner字节未变，不重复历史合成测试，不将旧测试记作当前通过。",
+  "previous_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27.evidence/historical-contract-evidence.json",
+  "previous_sha256": "99210bfb3615c3292fa5e8910eb0700a81f2cbecb02ff1cc6a6a3ea6c2ac4aee"
+}

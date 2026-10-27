@@ -22,6 +22,7 @@ from app.services.document_source_quote_publication_service import (
 )
 from app.services.library_document_chat_service import (
     resolve_library_document_chat_context,
+    resolve_library_document_chat_contexts,
 )
 
 
@@ -1112,21 +1113,17 @@ def build_composable_qfo_contract(
         tuple(params),
     )
     documents: list[dict[str, Any]] = [_with_figure_text(pinned_document_context)] if pinned_document_context is not None else []
-    for row in rows:
-        try:
-            documents.append(
-                _with_figure_text(resolve_library_document_chat_context(
-                    conn,
-                    file_id=str(row["file_id"]),
-                    user_id=actor_user_id,
-                    is_admin=is_admin,
-                    bind_controlled_excerpt_experiment=False,
-                ))
-            )
-        except ValueError:
-            # One unusable canonical member must not disable ordinary Chat.
-            # It is omitted from this run's immutable evidence scope.
-            continue
+    contexts = resolve_library_document_chat_contexts(
+        conn,
+        file_ids=[str(row["file_id"]) for row in rows],
+        user_id=actor_user_id,
+        is_admin=is_admin,
+        readable_doc_ids=readable,
+    )
+    documents.extend(
+        _with_figure_text(contexts[str(row["file_id"])])
+        for row in rows if str(row["file_id"]) in contexts
+    )
     if not documents and not independent:
         return None
     strategy = str(get_settings().document_source_quote_retrieval_strategy or "lexical_only")
