@@ -117,6 +117,10 @@ def replay_query(n, service=tool, *, measurement=False, observer=None):
 
 
 class DeepRetrievalQueryStepTests(unittest.TestCase):
+    # 2026-10-27: refresh the golden for large-scope coverage: only read
+    # documents have details; unread documents are summarized. For n >= 150,
+    # the old baseline terminated on input exhaustion; Query now returns
+    # normally and permits Explain. Derived budgets/control/hashes change too.
     def test_full_query_result_bytes_equal_frozen_preoptimization_baseline(self):
         golden = json.loads((Path(__file__).parents[1] / "fixtures/deep_retrieval_query_step.json").read_text())
         for item in golden:
@@ -130,10 +134,19 @@ class DeepRetrievalQueryStepTests(unittest.TestCase):
     def test_same_workset_reserve_computed_once_when_read_actions_are_removed(self):
         counts = []
         def observe(stack, service, invocation):
+            # Force the real reserve over a test-only input cap, independent
+            # of how compactly unread document availability is represented.
+            original_policy = service.controlled_contract_policy
+            stack.enter_context(patch.object(service, "controlled_contract_policy", side_effect=lambda version: {
+                **original_policy(version), "max_single_model_input_bytes": 32_000,
+            }))
             counts.append(stack.enter_context(patch.object(service, "_maximum_reviewer_input_bytes", wraps=service._maximum_reviewer_input_bytes)))
         result, _ = replay_query(150, observer=observe)
         self.assertTrue(result["local_completion"])
         self.assertIn("parent_boundary", result)
+        self.assertFalse({"find", "open", "read"} & set(result["allowed_actions"]))
+        self.assertEqual("agent_controlled_terminal_input_budget_exhausted",
+                         result["publication_result"]["retrieval_meta"]["failure_kind"])
         self.assertEqual(1, counts[0].call_count)
 
     def test_reuse_does_not_survive_a_new_query(self):
