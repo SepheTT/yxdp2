@@ -1,0 +1,16 @@
+{
+  "production_defect": false,
+  "extra_runs_created": 0,
+  "corrections": [
+    {
+      "script": "current.py",
+      "cause": "两个独立运行期间inventory追加改变了最后一项；preview结束后错误按最后一项取run_id，输入一致性断言阻止错误登记。",
+      "fix": "按name及新建run_id集合唯一选择；按run_id更新元数据。原8项运行显式run_id重查，无重跑，无既有数据修改。"
+    },
+    {
+      "script": "prefetch_consistency.py",
+      "cause": "终态前读取尚未持久化的trace导致StopIteration；后续关联元数据尚未补齐导致KeyError。",
+      "fix": "终态后显式核对原8项run_id并补齐取证inventory；运行本身不受影响。"
+    }
+  ]
+}

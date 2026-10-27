@@ -1,0 +1,92 @@
+[
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.md",
+    "sha256": "2db31e1b6f35d6f7aafb1b8e425961c8510f83bba04e2b0f8381f97502517a9b",
+    "bytes": 10950,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.registration-draft.json",
+    "sha256": "6468f8a7e50d93ca3e3155f408773a9e1e99eba27102610996fd0a6d72523aa7",
+    "bytes": 69478,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-24.md",
+    "sha256": "96bd954a17fdc72ef867c4b22d3446f87000dd714c2f81161d296a379dab5be9",
+    "bytes": 22719,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/inventory.json",
+    "sha256": "1485203aa261cd8d5a53531cd4c9a11ffdcad18eec7df4e462cc21a76b88df34",
+    "bytes": 4195,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/snapshot-before.json",
+    "sha256": "766e420fbaa45cb51b515633aedf07bb313b43e18f39d987814e319139169541",
+    "bytes": 6173,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/snapshot-after.json",
+    "sha256": "766e420fbaa45cb51b515633aedf07bb313b43e18f39d987814e319139169541",
+    "bytes": 6173,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/binding-evidence.json",
+    "sha256": "f98e1fcdc4c00cd18507918544959aec1651556b4ee6bc09a9d023fc49c68e92",
+    "bytes": 4405,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/calculation-proof.json",
+    "sha256": "d63ad0c7d50a18c5b225e047cd31c3727623032bd09b719fb6ac1e6128fc3754",
+    "bytes": 15793,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/prefetch-consistency.json",
+    "sha256": "469c12f93abb70482718e4d88ae71b48d5c4d83bd50ebe424a3852b27d40e06e",
+    "bytes": 3255,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/reused-evidence.json",
+    "sha256": "29679075e6f3ddee55c23251a5a9a5f58634ad24e51f98735ca354961942fa0f",
+    "bytes": 11235,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/reused-owner-hashes.json",
+    "sha256": "9be969361b79358a8e9474fe474a593c4266cc87e7dac4288e63e375fb09118a",
+    "bytes": 3029,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/supplement-788d05f03/snapshot-after.json",
+    "sha256": "a55033d200df984e3560cc2e3a3c3a73f73ba91ea56dbb9347fc99b093d8d20c",
+    "bytes": 9389,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/supplement-788d05f03/summary.json",
+    "sha256": "c39a1fe84201739096802c9df4d5d981284f1451ae8a56e5f6fb6e85d277d0c7",
+    "bytes": 1979,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/supplement-788d05f03/original-25f-delivery/record-real-acceptance-2026-10-25f.md",
+    "sha256": "060c43f1fa1f4969f941b888e7172d3765687c7b863aceb18118037ceb378150",
+    "bytes": 21426,
+    "parsed": true
+  },
+  {
+    "path": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-25f.evidence/supplement-788d05f03/original-25f-delivery/record-real-acceptance-2026-10-25f.registration-draft.json",
+    "sha256": "2f8793adcfe6606fa49150f41563365cca8b6f4747ea7c392a2dd1466d72eead",
+    "bytes": 63215,
+    "parsed": true
+  }
+]

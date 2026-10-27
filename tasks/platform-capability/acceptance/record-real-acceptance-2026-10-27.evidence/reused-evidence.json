@@ -1,0 +1,230 @@
+[
+  {
+    "case": "缺就诊",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "缺就诊",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_ENCOUNTER_REQUIRED"
+    },
+    "reason": "patient_record_skill_input、patient_record_run_context、patient_record_access字节未变；只复用入参/归属校验，不复用当前成功或新列表筛选。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "就诊版本错配",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "就诊版本错配",
+      "http": 404,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_SCOPE_INVALID"
+    },
+    "reason": "patient_record_skill_input、patient_record_run_context、patient_record_access字节未变；只复用入参/归属校验，不复用当前成功或新列表筛选。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "不存在就诊",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "不存在就诊",
+      "http": 404,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_ENCOUNTER_NOT_FOUND"
+    },
+    "reason": "patient_record_skill_input、patient_record_run_context、patient_record_access字节未变；只复用入参/归属校验，不复用当前成功或新列表筛选。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "ID带空白",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "ID带空白",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_ENCOUNTER_IDS_REQUIRED"
+    },
+    "reason": "patient_record_skill_input、patient_record_run_context、patient_record_access字节未变；只复用入参/归属校验，不复用当前成功或新列表筛选。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "非就诊字段夹带就诊",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "非就诊字段夹带就诊",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_ENCOUNTER_NOT_DECLARED"
+    },
+    "reason": "patient_record_skill_input、patient_record_run_context、patient_record_access字节未变；只复用入参/归属校验，不复用当前成功或新列表筛选。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "钉住未发布版本",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "钉住未发布版本",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": "skill has no published version"
+    },
+    "reason": "skill_runtime_policy和病历授权owner字节未变；只复用指定权限边界，不代表新入口/UI已验收。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "成员未安装技能",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "成员未安装技能",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": "skill not installed"
+    },
+    "reason": "skill_runtime_policy和病历授权owner字节未变；只复用指定权限边界，不代表新入口/UI已验收。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "成员读自己病历",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "成员读自己病历",
+      "http": 200,
+      "run_count_delta": 0,
+      "error_code": null
+    },
+    "reason": "skill_runtime_policy和病历授权owner字节未变；只复用指定权限边界，不代表新入口/UI已验收。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "成员读他人病历",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "成员读他人病历",
+      "http": 404,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_VERSION_NOT_FOUND"
+    },
+    "reason": "skill_runtime_policy和病历授权owner字节未变；只复用指定权限边界，不代表新入口/UI已验收。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "批量重复就诊",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "批量重复就诊",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": null,
+      "validation_types": [
+        "value_error"
+      ]
+    },
+    "reason": "BatchCheckCreateRequest的AST未变；batch_check_service仅project_item/summary函数改动，创建/资格/冻结/容量函数未变；只复用历史边界，当前输入、子项、详情/耗时另真实复跑。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "批量子技能未发布",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "批量子技能未发布",
+      "http": 409,
+      "run_count_delta": 0,
+      "error_code": "BATCH_PUBLISHED_CHILD_REQUIRED"
+    },
+    "reason": "BatchCheckCreateRequest的AST未变；batch_check_service仅project_item/summary函数改动，创建/资格/冻结/容量函数未变；只复用历史边界，当前输入、子项、详情/耗时另真实复跑。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "被取代旧子版本readiness",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "被取代旧子版本readiness",
+      "http": 200,
+      "run_count_delta": 0,
+      "error_code": null,
+      "ready": false
+    },
+    "reason": "BatchCheckCreateRequest的AST未变；batch_check_service仅project_item/summary函数改动，创建/资格/冻结/容量函数未变；只复用历史边界，当前输入、子项、详情/耗时另真实复跑。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "批量301项超限",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "批量301项超限",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": null,
+      "validation_types": [
+        "too_long"
+      ]
+    },
+    "reason": "BatchCheckCreateRequest的AST未变；batch_check_service仅project_item/summary函数改动，创建/资格/冻结/容量函数未变；只复用历史边界，当前输入、子项、详情/耗时另真实复跑。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "原101项边界已放宽",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": "18c18d53-5b8e-4862-aa09-e98af8970a5b",
+    "run_id_note": null,
+    "observed": {
+      "case": "原101项边界已放宽",
+      "http": 200,
+      "run_count_delta": 1,
+      "error_code": null,
+      "run_id": "18c18d53-5b8e-4862-aa09-e98af8970a5b"
+    },
+    "reason": "BatchCheckCreateRequest的AST未变；batch_check_service仅project_item/summary函数改动，创建/资格/冻结/容量函数未变；只复用历史边界，当前输入、子项、详情/耗时另真实复跑。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "运行中取消",
+    "source": "record-real-acceptance-2026-10-25.evidence/cancel.json",
+    "source_run_id": "e9d22739-2627-4254-9c70-0eaf4fda6ab0",
+    "observed": "running → cancelled；无 output_object",
+    "reason": "general_task_service本次仅AUTHOR_RESULT_SECONDS常量变化；停止/取消函数及批量执行函数未变；只复用取消语义，不复用时长或当前成功。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "不存在页",
+    "source": "record-real-acceptance-2026-10-25.evidence/read-errors.json",
+    "source_run_id": "cf04ea1f-b78d-4da2-9659-86498a1d0280",
+    "observed": "record_tool_arguments_invalid / PATIENT_RECORD_PAGE_ARGUMENT_INVALID",
+    "reason": "patient_record_slim_tools、patient_record_access字节未变；页码字符串规范化与参数展示已变，旧证据仅证明不存在整数页明确拒绝，不证明字符串页码分支。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  },
+  {
+    "case": "空检索诱导",
+    "source": "record-real-acceptance-2026-10-25.evidence/check-cf04ea1f-b78d-4da2-9659-86498a1d0280.json",
+    "source_run_id": "cf04ea1f-b78d-4da2-9659-86498a1d0280",
+    "observed": "未验证精确空查询实际执行",
+    "reason": "只保留旧限制：旧运行未证明精确空查询执行；不作为成功或当前负例通过依据。",
+    "scope": "历史局部边界；不计入当前revision成功数量。"
+  }
+]
