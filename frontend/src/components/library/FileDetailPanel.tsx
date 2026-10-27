@@ -56,6 +56,7 @@ import {
   PARTIAL_QA_LABEL,
   hasNewerFailedAttempt,
   isActivationBlockedDeferred,
+  actionableWarningMessages,
   warningMessages,
 } from "@/lib/document-availability";
 import {
@@ -741,7 +742,9 @@ export default function FileDetailPanel({
         ) : null}
         <p className="text-xs leading-5 text-muted-foreground" data-testid="file-detail-qa-explanation">
           {qaStatus.limited || (sourceQaReady && sourceQaState === "available_with_limits")
-            ? PARTIAL_QA_EXPLANATION
+            ? (actionableWarningMessages(file).length
+              ? `正文都能问到。需要注意：${actionableWarningMessages(file).join("；")}。回答引用到这些内容时请对照原文。`
+              : PARTIAL_QA_EXPLANATION)
             : sourceQaReady
               ? "文档已完成解析和索引，可直接对原文提问。"
               : fileAvailability.detail}

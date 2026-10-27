@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 
 import {
   availabilityBadge,
+  actionableWarningMessages,
   availabilityBucket,
   activationBlockedReasonLabel,
   canRebuildWithMinerU,
@@ -49,6 +50,7 @@ function run() {
   const actionable = { ...routine, ingest_warning_codes: ["program_recognized_unreviewed", "table_structure_unverified"] };
   assert.deepEqual([availabilityBadge(actionable).label, availabilityBucket(actionable)], ["可以问答 · 部分内容待核对", "warning"]);
   assert.equal(availabilityBadge({ ...routine, ingest_warning_codes: ["some_future_code"] }).tone, "warning");
+  assert.deepEqual(actionableWarningMessages(actionable), ["表格结构未验证"]);
 
   // ── in-flight stage labels ─────────────────────────────────────────
   assert.equal(
