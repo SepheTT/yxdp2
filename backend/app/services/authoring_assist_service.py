@@ -73,7 +73,10 @@ REVIEW_INSTRUCTION = (
     '平台做不到：只有作者原文明确要求了 platform_capability“做不到”里的某项（如弹窗、开医嘱时触发、实时抓取、每天自动运行、读取上一次或另一个智能体的结果、联网查文献、上报或写回）才提，并给出替代办法；不要猜作者可能需要什么。'
     '需要病历以外的数据：作者要求用到病历里没有的数据（如医保结算、医师职称）。引用了没给出的内容：提到某张表、某个输出格式，却没有给出。'
     '6. documents：作者点名要依据的资料名称（指南、说明书原文、院内规定等需要上传的文件），逐字摘录；平台自带的药品说明书库、药物相互作用库不算，不要列；没有就留空。'
-    '这些资料有没有上传、能不能检索，由平台去资料库查，你看不到资料库：不要因为点名了某份资料就提 issue 或 question 说它没上传、检索不到；资料里的表（如某指南里的评分表）也一样。'
+    '资料有没有上传、能不能检索，以平台查资料库的结果为准：library_documents 是平台事先查到的、需求里点名的资料和状态。'
+    '资料库已有且可检索的，运行时能读到全文和其中的表（如某指南里的评分表），不要问它在不在、传没传、能不能检索；'
+    '资料库里没有、或 library_documents 没列到的，平台会在资料一栏提示作者，也不要提 issue 或 question 说它没上传、检索不到。'
+    '需求依赖资料里的具体内容时，可以问作者是否完全以它为准，但不要问它在不在。'
     '7. 每条 issue 能直接改的，给出 edit：section 写栏名；op=replace 时 find 从那一栏逐字摘录要换掉的原文（越短越好，但在那一栏里只出现一次），text 写换上去的文字；'
     'op=append 时在那一栏末尾加一句 text。改法拿不准、或要作者自己定口径时 edit 留空。'
     '复制残留的改法：先看需求名称、用途和大部分内容在讲什么，那就是对的一边；和它对不上的少数字样才是残留（例如激素点评里冒出“PPI”）。'
@@ -242,12 +245,54 @@ def match_documents(conn, names, *, user_id, is_admin, selected_file_ids=()):
     return results
 
 
+TITLE_NOISE = re.compile(r'[《》“”"\'()（）\[\]【】\s]')
+# A shorter title (“PPI”, “说明书”) would turn up in almost any requirement without naming that file.
+MIN_TITLE_CHARS = 6
+LIBRARY_STATUS = {'matched': '资料库已有，可检索', 'not_ready': '资料库已有，尚未完成索引',
+                  'ambiguous': '资料库有几份同名，需作者选定', 'missing': '资料库里没有'}
+
+
+def _title_key(name) -> str:
+    return TITLE_NOISE.sub('', re.sub(r'\.[A-Za-z0-9]{1,5}$', '', name or ''))
+
+
+def library_facts(conn, text, *, user_id, is_admin) -> list[dict]:
+    """What the library holds for the documents this text names, looked up before the model reads it,
+    so the model never guesses whether something was uploaded. A bindable file is found from the
+    library side when its title (or the part before “_作者”) appears in the text, quoted or not;
+    a 《quoted》 title found that way is not looked up again."""
+    from app.core.database import fetch_all
+    from app.services.general_authoring_service import bindable_file_where
+    where, params = bindable_file_where(user_id=user_id, is_admin=is_admin)
+    rows = fetch_all(conn, f"""
+        SELECT f.file_id, f.original_name,
+               COALESCE(bool_or(d.is_searchable AND d.index_status = 'success'), false) AS searchable
+        FROM files f LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
+        WHERE {where}
+        GROUP BY f.file_id, f.original_name
+        """, params)
+    body = _title_key(text)
+    facts, found = [], set()
+    for row in rows:
+        key = _title_key(row['original_name'])
+        if any(len(k) >= MIN_TITLE_CHARS and k in body for k in {key, key.split('_')[0]}):
+            found.add(row['file_id'])
+            facts.append(dict(name=row['original_name'], status=LIBRARY_STATUS['matched' if row['searchable'] else 'not_ready']))
+    quoted = re.findall(r'《([^》]+)》', text or '')
+    for doc in match_documents(conn, quoted, user_id=user_id, is_admin=is_admin):
+        if not found & {c['file_id'] for c in doc['candidates']}:
+            facts.append(dict(name=doc['name'], status=LIBRARY_STATUS[doc['status']]))
+    return facts
+
+
 def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dict:
     """One whole-text review of the current form; a model failure returns status=failed, never blocks."""
     text = assemble_body(form)
     started = time.monotonic()
+    library = library_facts(conn, text, user_id=user_id, is_admin=is_admin)
+    logger.info('requirement_review_library_lookup ms=%d documents=%d', (time.monotonic() - started) * 1000, len(library))
     context = dict(object_type='skill_requirement_review', author_text=text, platform_capability=CAPABILITY,
-                   instruction=REVIEW_INSTRUCTION)
+                   library_documents=library, instruction=REVIEW_INSTRUCTION)
     out, error = _call(conn, RequirementReviewOutput, context, user_id=user_id, purpose='requirement_review',
                        llm_client=llm_client)
     elapsed = round(time.monotonic() - started, 1)
