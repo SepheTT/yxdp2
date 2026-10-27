@@ -4432,6 +4432,20 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             retrieval_kwargs, retrieval_policy = _controlled_retrieval_kwargs(
                 question, context, deadline_monotonic=deadline_monotonic,
             ) if doc_ids else ({}, {"strategy": "not_requested"})
+            embedding_trace = retrieval_kwargs.get("query_embedding_trace")
+            if isinstance(embedding_trace, dict):
+                diagnostics["embedding"] = {
+                    key: embedding_trace[key]
+                    for key in ("status", "attempt_count", "elapsed_ms")
+                    if key in embedding_trace
+                }
+                diagnostics["embedding"]["attempts"] = [
+                    {key: attempt[key] for key in (
+                        "status", "timeout_ms", "elapsed_ms", "failure_kind", "http_status",
+                    ) if key in attempt}
+                    for attempt in embedding_trace.get("attempts", [])
+                    if isinstance(attempt, dict)
+                ]
             diagnostics.update(stage="retrieval", embedding_elapsed_ms=round((time.monotonic() - query_started)*1000, 1))
             candidates, meta = ([], {"retrieval_status": "complete"}) if not doc_ids else retrieve_dual_layer_candidates(
                 conn,
@@ -4452,6 +4466,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "retrieval_status", "deadline_stage", "reranker_skipped_reason",
                 "parent_hydration_ms", "hydration_ms", "limitations",
             )})
+            diagnostics.update({key: meta[key] for key in (
+                "reranker_backend", "reranker_applied", "ranking_degraded",
+            ) if key in meta})
             diagnostics.update(stage="unit_validation", retrieval_elapsed_ms=round((time.monotonic()-query_started)*1000, 1))
             retrieval_status = str(meta.get("retrieval_status") or "")
             accepted_retrieval_statuses = {"complete"}

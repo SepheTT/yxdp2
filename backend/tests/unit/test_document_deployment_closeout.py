@@ -65,6 +65,40 @@ die() { printf '%s\\n' "$*" >&2; exit 1; }
 
 
 class DocumentDeploymentCloseoutTests(unittest.TestCase):
+    def test_prod_postgres_carries_memory_settings(self) -> None:
+        compose = read("docker-compose.prod.yml")
+        postgres = compose.split("  postgres:\n", 1)[1].split("\n  redis:\n", 1)[0]
+        self.assertIn(
+            'command: ["postgres", "-c", "shared_buffers=4GB", "-c", "effective_cache_size=4GB"]',
+            postgres,
+        )
+
+    def test_postgres_memory_gates_reject_mismatch_pending_restart_and_query_failure(self) -> None:
+        valid = "effective_cache_size|524288|8kB|f|t\nshared_buffers|524288|8kB|f|t"
+        cases = [
+            (valid, 0, True),
+            (valid.replace("shared_buffers|524288|8kB|f|t", "shared_buffers|16384|8kB|f|f"), 0, False),
+            (valid.replace("effective_cache_size|524288|8kB|f|t", "effective_cache_size|16384|8kB|f|f"), 0, False),
+            (valid.replace("|f|t", "|t|t"), 0, False),
+            (valid.splitlines()[0], 0, False),
+            ("", 0, False),
+            (valid, 1, False),
+        ]
+        for path in ("scripts/deploy.sh", "scripts/post-deploy-check.sh"):
+            for output, status, success in cases:
+                with self.subTest(path=path, output=output, status=status):
+                    # Execute only the check function; never load environment or start services.
+                    stub = 'compose() { printf "%s\\n" "$*" >&2; printf "%s\\n" "$PG_SETTINGS_FIXTURE"; return "$PG_QUERY_STATUS"; }\n'
+                    result = run_shell(stub + shell_function(path, "check_postgres_memory_settings")
+                                       + "\ncheck_postgres_memory_settings",
+                                       PG_SETTINGS_FIXTURE=output, PG_QUERY_STATUS=str(status))
+                    self.assertEqual(success, result.returncode == 0, result.stderr)
+                    self.assertIn("exec -T postgres psql -X", result.stderr)
+                    self.assertIn("SELECT name, setting, unit, pending_restart", result.stderr)
+                    self.assertIn("setting::bigint * pg_size_bytes(unit) = pg_size_bytes('4GB')", result.stderr)
+                    if not success:
+                        self.assertIn("PostgreSQL", result.stderr)
+
     def test_each_changed_shell_script_parses(self) -> None:
         for name in ("build", "deploy-main-fast", "deploy", "backup", "restore",
                      "healthcheck", "post-deploy-check", "smoke-test"):

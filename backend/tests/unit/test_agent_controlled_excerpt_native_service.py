@@ -4,8 +4,10 @@ import hashlib
 import copy
 import json
 import unittest
+from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from app.services.agent_controlled_excerpt_contract_service import (
     CONTRACT_SCHEMA_VERSION,
@@ -488,6 +490,102 @@ class NativeControlledExcerptFixedEvidenceTests(unittest.TestCase):
         self.assertEqual(TERMINAL_REASON, selected["terminal_reason"])
         self.assertEqual(STATUS_PUBLISHED, selected["publication_result"]["publication"]["status"])
         self.assertEqual(self.unit["text"], selected["publication_result"]["publication"]["excerpts"][0]["text"])
+
+    def test_successful_query_receipt_keeps_only_safe_embedding_and_ranking_diagnostics(self) -> None:
+        from app.services import agent_default_tool_executor_service as executor
+        from app.services import agent_tool_gateway_service as gateway
+
+        invocation = copy.deepcopy(self.invocation)
+        invocation["invocation_id"] = "01a09562-ee2e-71ca-ba8a-6c787dacda6b"
+        contract = invocation["frozen_target_json"]["controlled_publication_contract"]
+        contract["document_context"]["controlled_retrieval_policy"] = {
+            "strategy": "existing_kb", "semantic_external_authorized": True,
+        }
+        invocation["frozen_target_json"]["controlled_publication_contract_hash"] = canonical_sha256(contract)
+        settings = self._settings()
+        settings.default_agent_kb_retrieval_deadline_seconds = 8
+        unsafe = {
+            "url": "https://fixture.invalid", "api_base": "https://fixture.invalid",
+            "api_key": "fixture-only", "headers": {"Authorization": "fixture-only"},
+            "body": "fixture input", "vector": [0.1, 0.2],
+        }
+        attempts = [
+            {"status": "error", "timeout_ms": 1500, "elapsed_ms": 100,
+             "failure_kind": "http_status", "http_status": 503},
+            {"status": "remote_ok", "timeout_ms": 1500, "elapsed_ms": 50, "failure_kind": None},
+        ]
+        summary = {"status": "remote_ok", "attempt_count": 2, "attempts": attempts, "elapsed_ms": 150}
+        trace = {**summary, **unsafe, "attempts": [{**attempt, **unsafe} for attempt in attempts]}
+        query_read = {"status": "ok", "citeable_units": [self.unit], "navigation_contexts": [],
+                      "candidate_limit_truncated": False, "text_budget_exhausted": False,
+                      "unsupported_unit_count": 0}
+        for backend, applied, degraded in (("remote", True, False), ("local", False, True)):
+            with (
+                self.subTest(backend=backend),
+                patch("app.services.agent_controlled_excerpt_tool_service._prior_results", return_value=[]),
+                patch("app.services.agent_controlled_excerpt_tool_service.get_settings", return_value=settings),
+                patch("app.services.default_agent_query_embedding_service.embed_default_agent_query",
+                      return_value=SimpleNamespace(vector=[0.1, 0.2], status="remote_ok", trace=trace)),
+                patch("app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates", return_value=(
+                    [self.unit], {"retrieval_status": "complete", "reranker_backend": backend,
+                                  "reranker_applied": applied, "ranking_degraded": degraded, **unsafe})),
+                patch("app.services.agent_controlled_excerpt_tool_service.revalidate_query_candidates_before_model", return_value=[self.unit]),
+                patch("app.services.agent_controlled_excerpt_tool_service.prepare_small_document_query_read", return_value=None),
+                patch("app.services.agent_controlled_excerpt_tool_service.prepare_query_read", return_value=query_read),
+                patch("app.services.agent_controlled_excerpt_tool_service.issue_browse_start", return_value={
+                    "cursor_ref": "cursor-start", "evidence_role": "navigation_only", "complete_unit": False,
+                    "_host_identity": {"cursor": "start"}}),
+            ):
+                query_result = execute_controlled_excerpt_tool(object(), invocation)
+            self.assertEqual("query", query_result["phase"])
+            self.assertTrue(query_result["units"])
+            diagnostics = invocation["_host_query_diagnostics"]
+            self.assertEqual(summary, diagnostics["embedding"])
+            self.assertEqual(backend, diagnostics["reranker_backend"])
+            self.assertIs(applied, diagnostics["reranker_applied"])
+            self.assertIs(degraded, diagnostics["ranking_degraded"])
+            encoded = json.dumps(diagnostics)
+            for field in unsafe:
+                self.assertNotIn(f'"{field}"', encoded)
+            self.assertNotIn("fixture-only", encoded)
+            self.assertNotIn("fixture.invalid", encoded)
+
+            # Use the real executor and receipt writer, mocking only storage and
+            # the separately tested consumption tracker. Inspect serialized result_json.
+            now = datetime.now(timezone.utc)
+            current = {**invocation, "created_at": now, "deadline_at": now + timedelta(seconds=60),
+                       "tool_name": "document_source_quote", "args_hash": canonical_sha256({"action": "query"}),
+                       "replay_policy": "safe", "binding_attempt_id": invocation["attempt_id"],
+                       "host_attempt_id": invocation["attempt_id"], "state": "running", "lease_owner_id": "fixture-worker"}
+            stored = {}
+
+            def insert_receipt(conn, sql, params):
+                self.assertIn("INSERT INTO domain_tool_receipts", sql)
+                columns = ("receipt_id", "invocation_id", "tool_name", "args_hash", "status", "replay_policy",
+                           "effect_committed", "termination_eligible", "result_json", "error_code",
+                           "error_message_safe", "business_refs", "evidence_refs", "artifact_refs", "created_at")
+                row = dict(zip(columns, params))
+                for field in ("result_json", "business_refs", "evidence_refs", "artifact_refs"):
+                    row[field] = json.loads(row[field])
+                stored.update(row)
+                return row
+
+            with (
+                patch.object(executor, "get_conn", side_effect=lambda: nullcontext(MagicMock())),
+                patch.object(executor, "claim_agent_runtime_tool_job", return_value=current),
+                patch.object(executor, "_load_job", return_value=current),
+                patch.object(executor, "get_tool_receipt", return_value=None),
+                patch.object(executor.source_lifecycle, "protected", return_value=False),
+                patch.object(executor, "fetch_one"),
+                patch.object(gateway, "fetch_one", side_effect=insert_receipt),
+            ):
+                receipt = executor.execute_agent_runtime_tool_job_sync(
+                    invocation["invocation_id"], worker_id="fixture-worker",
+                    dispatcher=lambda claimed: (query_result, None), now=now,
+                )
+            self.assertEqual("succeeded", receipt["status"])
+            self.assertEqual(diagnostics, stored["result_json"]["_host_execution"]["query"])
+            self.assertEqual(diagnostics, receipt["result"]["_host_execution"]["query"])
 
     def test_current_contract_uses_typed_refs_and_requires_full_candidate_review(self) -> None:
         current = copy.deepcopy(self.contract)
