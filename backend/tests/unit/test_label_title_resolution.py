@@ -97,7 +97,8 @@ class GenericNameAliasTests(unittest.TestCase):
                 {'source_document_id': 'mihu', 'document_title': '米曲菌胰酶片-Nordmark Pharma GmbH-244mg.pdf'},
                 {'source_document_id': 'amox', 'document_title': '阿莫西林胶囊-石药集团-0.25g.pdf'}]
         with patch('app.core.database.fetch_all', return_value=rows):
-            aliases = label_title_aliases(object(), docs)
+            aliases, labels = label_title_aliases(object(), docs)
+        self.assertEqual({'anisodamine', 'amox'}, labels)
         self.assertEqual({'氢溴酸山莨菪碱片-成一制药-5mg': ['anisodamine'],
                           '米曲菌胰酶片-慷彼申-nordmarkpharmagmbh-244mg': ['mihu']}, aliases)
         result = freeze_delivery_requirement('请依据《氢溴酸山莨菪碱片（成一制药）》判断', docs[:1],
@@ -233,3 +234,21 @@ class StrictMatchingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LabelWithUnlistedDosageFormTests(unittest.TestCase):
+    DOCS = DOCS + [{'source_document_id': 'xzl', 'document_title': '复方鲜竹沥液-江西南昌济生制药有限公司-20ml.pdf'},
+                   {'source_document_id': 'kfx', 'document_title': '康复新液-湖南科伦制药有限公司-100ml.pdf'}]
+
+    def test_label_identified_by_its_generic_name_line_narrows_scope(self):
+        for question, expected in [('请依据说明书完整列举复方鲜竹沥液的处方药味与辅料', ['xzl']),
+                                   ('复方鲜竹沥液（济生）的辅料是什么？', ['xzl']),
+                                   ('请依据《复方鲜竹沥液（江西南昌济生）》回答：辅料有哪些？', ['xzl'])]:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, self.DOCS, label_document_ids={'xzl', 'kfx', 'amox'})
+                self.assertEqual(expected, result['target_document_ids'])
+                self.assertFalse(result['needs_clarification'])
+
+    def test_without_a_generic_name_line_the_title_alone_does_not_make_a_label(self):
+        result = freeze_delivery_requirement('复方鲜竹沥液的辅料是什么？', self.DOCS)
+        self.assertEqual([], result['target_document_ids'])

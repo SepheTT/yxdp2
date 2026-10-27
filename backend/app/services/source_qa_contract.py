@@ -188,7 +188,8 @@ def validate_frozen(value: dict) -> None:
 def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
                  normalize_citation_ranges: bool = False,
                  normalize_citation_lists: bool = False,
-                 allow_self_contained: bool = False) -> dict:
+                 allow_self_contained: bool = False,
+                 max_citation_range: int | None = None) -> dict:
     from app.services.document_source_json_review_service import json_review_body, _unique_object
     if not transport_complete:
         raise ValueError("source_qa_transport_incomplete")
@@ -233,6 +234,9 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
             start, end = int(first), int(last)
             if end < start or end - start + 1 > len(sources):
                 raise ValueError("source_qa_citation_syntax_invalid")
+            if max_citation_range is not None and end - start + 1 > max_citation_range:
+                # "[S1-S113]" cites every read unit, not the text that supports the sentence.
+                raise ValueError("source_qa_citation_range_too_wide")
             ids = ['S' + str(i) for i in range(start, end + 1)]
             if any(ref not in sources for ref in ids):
                 raise ValueError("source_qa_unknown_citation")
@@ -391,6 +395,12 @@ def generation_system(version, operation_notice_policy=None, evidence_policy=Non
     if section_context_policy == SECTION_CONTEXT_POLICY:
         system += "\n来源的section是该条原文在资料中所属的标题或项目（如说明书【药代动力学】），同一section的相邻条目属于同一项内容；标题条目下的正文即该项内容。section只用于判断归属，不是可引用的原文。"
     return system
+
+
+def strip_recognition_notice(text: str) -> str:
+    """Drop the host-appended evidence notice; it is host text, never model text."""
+    from app.services.document_evidence_status_service import NOTICE
+    return text.split(NOTICE, 1)[0].rstrip()
 
 
 def source_recognition_notice(sources, source_ids):

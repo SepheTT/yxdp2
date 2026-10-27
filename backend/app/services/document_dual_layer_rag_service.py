@@ -753,6 +753,7 @@ def _gateway_kb_candidates(
     rank_only_fusion: bool = False,
     prioritize_query_terms: bool = False,
     query_title_context: bool = False,
+    named_doc_ids: tuple[str, ...] = (),
     allow_figure_text: bool = False,
 ) -> tuple[list[dict[str, Any]], RetrievedContextBundle | None]:
     patient_ids = scope.get("patient_record_doc_ids")
@@ -808,6 +809,7 @@ def _gateway_kb_candidates(
         **({"allow_figure_text": True} if allow_figure_text else {}),
         **({"prioritize_query_terms": True} if prioritize_query_terms else {}),
         **({"query_title_context": True} if query_title_context else {}),
+        **({"named_doc_ids": tuple(named_doc_ids)} if named_doc_ids else {}),
     )
     return list(bundle.candidates), bundle
 
@@ -837,6 +839,7 @@ def retrieve_dual_layer_candidates(
     scoring_execution: dict | None = None,
     allow_figure_text: bool = False,
     ranking_policy: str | None = None,
+    named_doc_ids: tuple[str, ...] = (),
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     from app.services.source_qa_retrieval_policy import VERSION as QA_CURRENT_RANKING, SUPPORTED_VERSIONS as QA_RANKINGS, select_ranking, COMBINED_POLICY, COMBINED_POLICIES
     from app.services.source_qa_contract import CPU_PROBE_REUSE_POLICY
@@ -893,6 +896,7 @@ def retrieve_dual_layer_candidates(
         **({"allow_figure_text": True} if allow_figure_text else {}),
         **({"prioritize_query_terms": True} if prioritize_query_terms else {}),
         **({"query_title_context": True} if ranking_policy == QA_CURRENT_RANKING else {}),
+        **({"named_doc_ids": tuple(named_doc_ids)} if named_doc_ids and ranking_policy == QA_CURRENT_RANKING else {}),
     )
     gateway_elapsed_ms = round((time.monotonic() - gateway_started) * 1000, 1)
     approved_hits = [

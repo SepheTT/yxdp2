@@ -53,7 +53,10 @@ def accept_context(conn, *, session, actor, is_admin, question, scope):
         ORDER BY seq DESC LIMIT 4""", (session["session_id"],))
     history.reverse()
     # Capacity boundary, never use prior assistant text as source authority.
-    history = [{"role": h["role"], "content": h["content"][:2000]} for h in history]
+    # The host evidence notice is not part of the answer; a model shown it copies it.
+    from app.services.source_qa_contract import strip_recognition_notice
+    history = [{"role": h["role"], "content": (strip_recognition_notice(h["content"]) if h["role"] == "assistant"
+                else h["content"])[:2000]} for h in history]
     from app.services.label_qa_source_service import freeze_source
     return freeze(question=question, actor=actor, session_id=session["session_id"],
         context=context, history=history, scope=scope,
@@ -396,7 +399,8 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             scoring_execution=frozen.get("scoring_execution"),
             **({"preserve_query_reserves": True} if frozen.get("evidence_policy") == EVIDENCE_POLICY else {}),
             **({"prioritize_query_terms": True} if frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES else {}),
-            **({"ranking_policy": frozen["retrieval_policy"]} if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES else {}), **kwargs)
+            **({"ranking_policy": frozen["retrieval_policy"]} if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES else {}),
+            **({"named_doc_ids": tuple(targets)} if targets else {}), **kwargs)
         if meta.get("retrieval_status") not in {"complete", "degraded"}:
             raise ValueError("source_qa_retrieval_unavailable")
         progress(label="检索完成", detail=f"取得 {len(candidates)} 个候选定位；尚不等于已读来源。", elapsed_ms=(time.monotonic()-read_started)*1000)
@@ -919,14 +923,19 @@ def name_citation_outcome(answer, frozen, sources, *, can_correct):
             "name_citation_violations": [{"name": v["name"], "refs": v["refs"]} for v in violations]}, None
 
 
-def parse_with_name_fallback(raw, sources, frozen, fallback):
+# Wider ranges get one format correction; the corrected output is accepted as before.
+MAX_FIRST_CITATION_RANGE = 10
+
+
+def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=False):
     """A malformed name-only correction cannot erase a previously valid answer."""
     try:
         from app.services.source_qa_contract import CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, SELF_CONTAINED_POLICY
         answer = parse_answer(raw, sources, transport_complete=True,
             normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
             normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
-            allow_self_contained=frozen.get("self_contained_policy") == SELF_CONTAINED_POLICY)
+            allow_self_contained=frozen.get("self_contained_policy") == SELF_CONTAINED_POLICY,
+            max_citation_range=MAX_FIRST_CITATION_RANGE if strict_ranges else None)
     except ValueError:
         if fallback is None:
             raise
@@ -971,9 +980,9 @@ def finish(turn_id, token, answer, *, error=None):
         message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "source-qa-result:" + turn_id))
         failure = failure_notice(error, {**state, **({"stage": "queued"} if error == "source_qa_queue_expired" else {})}) if not answer else None
         body = answer["body"] if answer else failure["message"]
-        from app.services.source_qa_contract import RECOGNITION_POLICY, source_recognition_notice
+        from app.services.source_qa_contract import RECOGNITION_POLICY, source_recognition_notice, strip_recognition_notice
         if answer and frozen.get("recognition_policy") == RECOGNITION_POLICY:
-            body += source_recognition_notice(sources, answer.get("source_ids", []))
+            body = strip_recognition_notice(body) + source_recognition_notice(sources, answer.get("source_ids", []))
         if frozen["version"] == LEGACY_VERSION:
             body = "**资料问答 · 未独立语义核验**\n\n" + body
         result = {"version": frozen["version"], "mode": "source_qa", "semantic_review": "not_performed",
@@ -1152,13 +1161,14 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                 raise ValueError("source_qa_transport_incomplete")
             try:
                 answer, name_fallback_used = parse_with_name_fallback(
-                    raw, sources, frozen, name_fallback_answer)
+                    raw, sources, frozen, name_fallback_answer, strict_ranges=not corrected and index != 2)
             except ValueError as exc:
                 if corrected or index == 2:
                     raise
                 corrected = True
                 progress(label="执行既有格式纠正", detail="响应未通过格式或已签发引用检查；尚未发布。")
-                feedback = {"previous_output": raw, "mechanical_error": str(exc), "instruction": "仅纠正格式或未签发引用；不编造来源，不增加事实。"}
+                feedback = {"previous_output": raw, "mechanical_error": str(exc), "instruction": "仅纠正格式或未签发引用；不编造来源，不增加事实。"
+                    + ("每处只引用直接支持该句的几条原文，不要用一整段编号区间覆盖“未提及”等结论。" if str(exc) == "source_qa_citation_range_too_wide" else "")}
                 continue
             attempt["status"] = "completed"
             if name_fallback_used:

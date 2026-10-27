@@ -130,10 +130,15 @@ def _segment(title: str) -> str:
     return re.split(r"(?<=[片囊粒散丸液剂膏胶栓酊)])(?=[^()]*(?:公司|制药|药业|集团|药厂))", segment, maxsplit=1)[0]
 
 
-def _product(title: str) -> str:
-    """Product segment of a normalized label title, or "" when the title is not a label."""
+def _product(title: str, labels: frozenset[str] = frozenset()) -> str:
+    """Product segment of a normalized label title, or "" when the title is not a label.
+
+    A title in ``labels`` belongs to a document whose text has a 通用名称 line, so
+    it is a label even when its product ends in a form the list above lacks
+    ("复方鲜竹沥液", "康复新液", "头孢克洛干混悬剂").
+    """
     head = _segment(title)
-    return head if len(head) >= 3 and _DOSAGE_FORM.search(head) else ""
+    return head if len(head) >= 3 and (_DOSAGE_FORM.search(head) or title in labels) else ""
 
 
 _MAKER_WORD = re.compile(r"(?i)制药|药业|药厂|集团|公司|医药|生物|股份|pharma|gmbh|ltd|inc")
@@ -162,7 +167,8 @@ def _qualifiers(value: str) -> tuple[str, list[str]]:
     return value[:index], [q for q in quals if q not in _NON_IDENTITY_QUALIFIERS]
 
 
-def _product_documents(name: str, by_title: dict[str, list[str]], *, brand_prefix: bool) -> tuple[list[str], list[str]]:
+def _product_documents(name: str, by_title: dict[str, list[str]], *, brand_prefix: bool,
+                       labels: frozenset[str] = frozenset()) -> tuple[list[str], list[str]]:
     """Label documents a product name with optional maker/brand qualifiers names.
 
     Returns (resolved ids, near-miss candidate ids). Every qualifier must appear
@@ -172,13 +178,13 @@ def _product_documents(name: str, by_title: dict[str, list[str]], *, brand_prefi
     def ids(titles):
         return list(dict.fromkeys(doc_id for title in titles for doc_id in by_title[title]))
 
-    products = {title: _product(title) for title in by_title}
+    products = {title: _product(title, labels) for title in by_title}
     # A product whose own name ends in parentheses ("注射用紫杉醇(白蛋白结合型)").
     whole = [title for title, product in products.items() if product == name]
     if whole:
         return ids(whole), []
     base, quals = _qualifiers(name)
-    if not _DOSAGE_FORM.search(base) or len(base) < 3:
+    if len(base) < 3 or not (_DOSAGE_FORM.search(base) or base in products.values()):
         return [], []
     candidates = [title for title, product in products.items() if product == base]
     if brand_prefix and quals:
@@ -203,8 +209,9 @@ def _product_documents(name: str, by_title: dict[str, list[str]], *, brand_prefi
     return ids(confirmed if quals else candidates), []
 
 
-def label_title_aliases(conn: Any, documents: list[dict[str, Any]]) -> dict[str, list[str]]:
-    """Upload titles rewritten with the label's own 通用名称 and 商品名称.
+def label_title_aliases(conn: Any, documents: list[dict[str, Any]]) -> tuple[dict[str, list[str]], set[str]]:
+    """Upload titles rewritten with the label's own 通用名称 and 商品名称, and the
+    ids of documents that have a 通用名称 line (labels, whatever their dosage form).
 
     "引哚布芬片-杭州中美华东制药有限公司-0.2g.pdf" whose text says 通用名称：吲哚布芬片,
     商品名称：引朵 also answers to "吲哚布芬片-引朵-杭州中美华东制药有限公司-0.2g", so a
@@ -212,7 +219,7 @@ def label_title_aliases(conn: Any, documents: list[dict[str, Any]]) -> dict[str,
     """
     ids = [str(doc["source_document_id"]) for doc in documents]
     if not ids:
-        return {}
+        return {}, set()
     from app.core.database import fetch_all
     rows = fetch_all(conn, """SELECT doc_id, chunk_text FROM retrieval_chunks
         WHERE doc_id = ANY(%s) AND lifecycle_status = 'active'
@@ -243,7 +250,7 @@ def label_title_aliases(conn: Any, documents: list[dict[str, Any]]) -> dict[str,
             variants.append(product + "-" + brand + title[len(segment):])
         for variant in variants:
             aliases.setdefault(variant, []).append(doc_id)
-    return aliases
+    return aliases, {doc_id for doc_id, found in names.items() if found.get("generic")}
 
 
 # A product mention must start a word. Substring matching cannot see drug-name
@@ -264,7 +271,8 @@ def _mention_starts_word(text: str, start: int) -> bool:
     return text[:start].endswith(_MENTION_LEAD_WORDS)
 
 
-def _mentioned_products(text: str, by_title: dict[str, list[str]]) -> tuple[list[str], list[tuple[str, list[str]]]]:
+def _mentioned_products(text: str, by_title: dict[str, list[str]],
+                        labels: frozenset[str] = frozenset()) -> tuple[list[str], list[tuple[str, list[str]]]]:
     """Label documents whose product an unquoted question names, e.g. "阿莫西林胶囊（石药集团）的贮藏".
 
     Returns (ids, misses). Only confident references narrow the scope: the full
@@ -275,7 +283,7 @@ def _mentioned_products(text: str, by_title: dict[str, list[str]]) -> tuple[list
     if re.search(r"指南|共识|指导原则|规范|教材|文献", text):
         return [], []
     found = []
-    for title, product in ((t, _product(t)) for t in by_title):
+    for title, product in ((t, _product(t, labels)) for t in by_title):
         # Brand-stripped names, or an upload title that dropped the dosage form;
         # both need a confirming qualifier (marked by the last flag).
         names = [(product[skip:], bool(skip)) for skip in range(0, min(4, len(product) - 3) + 1)] if product else \
@@ -299,7 +307,7 @@ def _mentioned_products(text: str, by_title: dict[str, list[str]]) -> tuple[list
         qualified = bool(_qualifiers(name)[1])
         if branded and not qualified:
             continue
-        resolved, near = _product_documents(name, by_title, brand_prefix=qualified)
+        resolved, near = _product_documents(name, by_title, brand_prefix=qualified, labels=labels)
         ids.extend(resolved)
         # An unrecognized brand/abbreviation keeps the ordinary search, as
         # before; a named maker that matches no label is asked about.
@@ -330,7 +338,8 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
                                 history: list[dict[str, Any]] | None = None, *,
                                 selected_document_ids: list[str] | None = None,
                                 selected_source_classes: bool = False,
-                                title_aliases: dict[str, list[str]] | None = None) -> dict[str, Any]:
+                                title_aliases: dict[str, list[str]] | None = None,
+                                label_document_ids: set[str] | None = None) -> dict[str, Any]:
     text = str(question or "")
     output_mode = _output_mode(text)
     # Qualification comes from the caller's explicit, already authorized scope.
@@ -357,6 +366,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         kept = [doc_id for doc_id in ids if doc_id in readable]
         if kept:
             product_titles[title] = list(dict.fromkeys(product_titles.get(title, []) + kept))
+    labels = frozenset(title for title, ids in product_titles.items() if set(ids) & (label_document_ids or set()))
 
     aliases: dict[str, list[str]] = {}
     for doc in documents:
@@ -398,7 +408,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         if by_subject:
             return by_subject
         # A label named as "<product>（<maker or brand>）" for "<product>-<maker>-<strength>".
-        resolved, near = _product_documents(title, product_titles, brand_prefix=True)
+        resolved, near = _product_documents(title, product_titles, brand_prefix=True, labels=labels)
         if not resolved:
             unmatched_names.append(title)
             near_ids.update(near)
@@ -437,7 +447,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         # A quoted title is the source the user named ("依据《A》回答B"): another
         # product in the question is the subject asked about, not a source.
         if not named_choices:
-            mentioned, misses = _mentioned_products(normalized, product_titles)
+            mentioned, misses = _mentioned_products(normalized, product_titles, labels)
             ids += mentioned
             for name, near in misses:
                 unmatched_names.append(name)

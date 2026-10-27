@@ -17,6 +17,22 @@ class CitationRangeTests(unittest.TestCase):
         self.assertEqual(got['source_ids'], ['S2','S3','S4'])
         self.assertTrue(got['citation_normalizations'])
 
+    def test_whole_reading_range_gets_one_correction_then_is_accepted(self):
+        # 10-26 middle machine: "全文未提及…[S1-S113]" cited every read unit.
+        frozen = contract.freeze(question='q', actor='u', session_id='s', context={}, history=[], scope={})
+        sources = {f'S{i}': {} for i in range(1, 31)}
+        raw = json.dumps(dict(kind='answer', body='全文未提及[S1-S30]。', completeness='insufficient'))
+        with self.assertRaisesRegex(ValueError, 'source_qa_citation_range_too_wide'):
+            qa.parse_with_name_fallback(raw, sources, frozen, None, strict_ranges=True)
+        self.assertEqual(30, len(qa.parse_with_name_fallback(raw, sources, frozen, None)[0]['source_ids']))
+        narrow = json.dumps(dict(kind='answer', body='未提及[S1-S10]。', completeness='insufficient'))
+        self.assertEqual(10, len(qa.parse_with_name_fallback(narrow, sources, frozen, None, strict_ranges=True)[0]['source_ids']))
+
+    def test_host_evidence_notice_is_never_doubled(self):
+        from app.services.document_evidence_status_service import NOTICE
+        self.assertEqual('答案[S1]。', contract.strip_recognition_notice('答案[S1]。\n\n' + NOTICE + '\n\n' + NOTICE))
+        self.assertEqual('答案[S1]。', contract.strip_recognition_notice('答案[S1]。'))
+
     def test_unknown_holes_reverse_and_ambiguous_ranges_rejected(self):
         for body, sources in [('规定[S2-S4]', {'S2':{}, 'S4':{}}),
                               ('规定[S2-S99]', None), ('规定[S4-S2]', None),
