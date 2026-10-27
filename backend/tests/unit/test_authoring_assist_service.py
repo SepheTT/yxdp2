@@ -72,6 +72,17 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(docs['本院激素管理规定']['status'], 'missing')
         self.assertEqual(set(docs), {'糖皮质激素类药物临床应用指导原则（2023年版）', '本院激素管理规定'})
 
+    def test_a_named_document_is_never_reported_missing_by_the_model(self):
+        issues = [dict(kind='引用了没给出的内容', quote='糖皮质激素类药物临床应用指导原则',
+                       problem='这份指南并未上传到知识库，平台检索不到', suggestion='s'),
+                  dict(kind='引用了没给出的内容', quote='本院激素管理规定', problem='没有给出', suggestion='s'),
+                  dict(kind='引用了没给出的内容', quote='每份病历一个结论', problem='结果模板没给出', suggestion='s')]
+        client = FakeClient(review_output(issues=issues))
+        out = assist.review_requirement(object(), FORM, user_id='u', is_admin=False, llm_client=client)
+        # The library lookup answers for both named documents (found or missing); only the template stays.
+        self.assertEqual([i['quote'] for i in out['issues']], ['每份病历一个结论'])
+        self.assertIn('由平台去资料库查', client.contexts[0]['instruction'])
+
     def test_format_failure_retries_once_then_reports_without_blocking(self):
         client = FakeClient(ValueError('bad json'), ValueError('still bad'))
         out = assist.review_requirement(object(), FORM, user_id='u', is_admin=False, llm_client=client)

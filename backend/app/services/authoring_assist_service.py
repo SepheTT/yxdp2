@@ -71,8 +71,9 @@ REVIEW_INSTRUCTION = (
     '应由程序计算：打分求和、按表查结果、按公式算剂量或比值，应交给程序算，不让模型估。'
     '每次运行会变的内容：作者说明会定期更新的名单或参数写死在需求里，应改成每次运行时提供。'
     '平台做不到：只有作者原文明确要求了 platform_capability“做不到”里的某项（如弹窗、开医嘱时触发、实时抓取、每天自动运行、读取上一次或另一个智能体的结果、联网查文献、上报或写回）才提，并给出替代办法；不要猜作者可能需要什么。'
-    '需要病历以外的数据：作者要求用到病历里没有的数据（如医保结算、医师职称）。引用了没给出的内容：提到某张表、某个输出格式、某个知识库，却没有给出。'
+    '需要病历以外的数据：作者要求用到病历里没有的数据（如医保结算、医师职称）。引用了没给出的内容：提到某张表、某个输出格式，却没有给出。'
     '6. documents：作者点名要依据的资料名称（指南、说明书原文、院内规定等需要上传的文件），逐字摘录；平台自带的药品说明书库、药物相互作用库不算，不要列；没有就留空。'
+    '这些资料有没有上传、能不能检索，由平台去资料库查，你看不到资料库：不要因为点名了某份资料就提 issue 或 question 说它没上传、检索不到；资料里的表（如某指南里的评分表）也一样。'
     '7. 每条 issue 能直接改的，给出 edit：section 写栏名；op=replace 时 find 从那一栏逐字摘录要换掉的原文（越短越好，但在那一栏里只出现一次），text 写换上去的文字；'
     'op=append 时在那一栏末尾加一句 text。改法拿不准、或要作者自己定口径时 edit 留空。'
     '复制残留的改法：先看需求名称、用途和大部分内容在讲什么，那就是对的一边；和它对不上的少数字样才是残留（例如激素点评里冒出“PPI”）。'
@@ -256,6 +257,10 @@ def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dic
     out = _filtered(out, form)
     out['documents'] = match_documents(conn, out.get('documents') or [], user_id=user_id, is_admin=is_admin,
                                        selected_file_ids=form.basis_file_ids)
+    # Whether a named document is uploaded is the library lookup's answer, not the model's guess.
+    named = [core for core in (_core(d['name']) for d in out['documents']) if core]
+    out['issues'] = [i for i in out['issues'] if not (i['kind'] == '引用了没给出的内容' and any(
+        core in f"{i.get('quote') or ''}{i.get('problem') or ''}" for core in named))]
     return dict(status='done', elapsed_s=elapsed, **out)
 
 
