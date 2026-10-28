@@ -44,12 +44,28 @@ def save_example(conn, *, form_draft_id, user_id, is_admin, run_id, label, input
     from app.services import authoring_form_service as forms
     from app.services.authoring_trial_diagnose_service import draft_trial_row
     skill_id, draft = _draft_skill(conn, form_draft_id, user_id)
-    draft_trial_row(conn, draft, run_id, user_id=user_id, is_admin=is_admin)
+    trial = draft_trial_row(conn, draft, run_id, user_id=user_id, is_admin=is_admin)
     label, conclusion, note = str(label or '').strip(), str(conclusion or '').strip(), str(note or '').strip()
     if (not isinstance(input, dict) or not input or len(json.dumps(input, ensure_ascii=False)) > MAX_INPUT_CHARS
             or not label or len(label) > 200 or len(conclusion) > 100 or len(note) > 1000 or not (conclusion or note)):
         raise forms.AuthoringFormError('example_invalid', 422)
     expected = dict(conclusion=conclusion, note=note)
+    from app.core.database import loads_json
+    from app.services.decision_runtime_service import fact_snapshot
+    from app.services.common_result_exit_service import verify_submission
+    obj = loads_json(trial.get('output_object_json'), {}) or {}
+    decision = obj.get('decision')
+    if isinstance(decision, dict):
+        trace = loads_json(trial.get('trace_json'), {}) or {}
+        if (trial.get('status') != 'success' or not verify_submission(dict(output=trial.get('output'), output_object=obj, trace=trace),
+                run_id=str(run_id), version_id=trial['skill_version_id'])):
+            raise forms.AuthoringFormError('example_decision_not_verified', 422)
+        # Bind saved facts to the actual trial input, never the client's copy.
+        saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+        if loads_json((saved or {}).get('inputs_json'), {}) != input:
+            raise forms.AuthoringFormError('example_input_mismatch', 422)
+        expected['decision_facts'] = fact_snapshot(decision)
+
     same = fetch_one(conn, '''SELECT example_id FROM authoring_examples WHERE skill_id=%s AND owner_user_id=%s
         AND archived_at IS NULL AND input_json=%s FOR UPDATE''', (skill_id, user_id, Jsonb(input)))
     if same:

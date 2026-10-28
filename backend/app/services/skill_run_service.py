@@ -1301,7 +1301,7 @@ def _update_run_success(
                     error_stage=error_stage,
                     knowledge_grounding=result.get("knowledge_grounding"),
                 )
-                report_active = (result.get("patient_record_report_active") is True
+                report_active = (result.get("decision_active") is True or result.get("patient_record_report_active") is True
                                  or result.get("check_runner_report_active") is True
                                  or result.get("evidence_floor_active") is True)
                 report_set = ", output_object_json = %s" if report_active else ""

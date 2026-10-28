@@ -343,6 +343,12 @@ def build_runtime_tool_set(
               and not spec.side_effect and dispatch_ctx.knowledge_receipt_registry is not None):
             pass
         elif (spec.realm is Realm.HOST_CONTEXT and spec.access == 'write'
+              and spec.name == 'submit_decision_inputs' and not spec.side_effect and not spec.mints_evidence
+              and getattr(dispatch_ctx, 'decision_session', None) is not None):
+            from app.services.decision_rules_lifecycle import declaration
+            if declaration(dispatch_ctx.version_meta) is None or dispatch_ctx.decision_session.run_id != run_ctx.run_id:
+                raise ValueError('decision_run_binding_required')
+        elif (spec.realm is Realm.HOST_CONTEXT and spec.access == 'write'
               and spec.name == 'append_table_rows' and not spec.side_effect and not spec.mints_evidence
               and getattr(dispatch_ctx, 'table_row_accumulator', None) is not None):
             from app.services.structured_table_result_service import table_contract

@@ -189,9 +189,16 @@ class DecisionLifecyclePGTests(unittest.TestCase):
         result = self.generate(draft, self.prepare(draft))
         version = self.row(result)
         sid, vid, rid = result['skill_id'], result['version_id'], str(uuid4())
-        proof = dict(schema_version='decision_trial/v1', rules_hash=draft['decision_hash'],
-            version_hash=lifecycle.version_fingerprint(version), executor_version=lifecycle.EXECUTOR_VERSION,
-            actual_material=True, sources_verified=True, completed=True, conclusion='建议选用')
+        from app.services.decision_runtime_service import DecisionSession
+        from app.services.common_result_exit_service import submit_result
+        from tests.unit.test_decision_rules import a_facts
+        session = DecisionSession(version, run_id=rid, original_text='试跑材料')
+        facts = a_facts()
+        for fact in facts.values(): fact['sources'] = [dict(source_ref='run_input')]
+        session.submit(dict(inputs=facts))
+        host = submit_result(dict(output='补充说明'), version=version, original_input='试跑材料', run_id=rid, decision_session=session)
+        proof = host['trace']['decision_trial']
+        host_trace = dict(host['trace'], decision_trial=proof)
         with self.connection() as conn:
             initial = lifecycle.publish_gate(conn, version)
             self.assertFalse(initial['ready'])
@@ -199,23 +206,23 @@ class DecisionLifecyclePGTests(unittest.TestCase):
                 publish_version(conn, sid, vid, None, user_id=self.user, is_admin=True)
         with self.connection() as conn:
             conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,inputs_json,status,
-                run_purpose,created_at,trace_json) VALUES(%s,%s,%s,%s,'试跑材料',%s,'success','studio_eval',%s,%s)''',
-                (rid,sid,vid,self.user,json.dumps({'input':'试跑材料'}),utc_now_iso(),json.dumps({'decision_trial':proof})))
+                run_purpose,created_at,trace_json,output,output_object_json) VALUES(%s,%s,%s,%s,'试跑材料',%s,'success','studio_eval',%s,%s,%s,%s)''',
+                (rid,sid,vid,self.user,json.dumps({'input':'试跑材料'}),utc_now_iso(),json.dumps(host_trace),host['output'],json.dumps(host['output_object'])))
         with self.connection() as conn, patch('app.services.patient_record_run_access.bound_run_read_access', return_value=(True,None)):
             saved = assist.save_trial_rounds(conn, form_draft_id=draft['form_draft_id'], user_id=self.user,
                 rounds=[dict(version_id=vid, runs=[dict(run_id=rid,verdict='right',rules_hash='forged')])])
             self.assertEqual(saved['trial_rounds'][0]['runs'][0]['rules_hash'], draft['decision_hash'])
             self.assertTrue(lifecycle.publish_gate(conn, version)['ready'])
-            conn.execute('UPDATE general_runs SET trace_json=%s WHERE run_id=%s', (json.dumps({'conclusion':'建议选用'}),rid))
+            conn.execute('UPDATE general_runs SET trace_json=%s WHERE run_id=%s', (json.dumps({'conclusion':'强推荐'}),rid))
             self.assertFalse(lifecycle.publish_gate(conn, version)['ready'])
-            conn.execute('UPDATE general_runs SET trace_json=%s WHERE run_id=%s', (json.dumps({'decision_trial':proof}),rid))
+            conn.execute('UPDATE general_runs SET trace_json=%s WHERE run_id=%s', (json.dumps(host_trace),rid))
             eid = str(uuid4())
             conn.execute('''INSERT INTO authoring_examples(example_id,skill_id,owner_user_id,label,input_json,expected_json,source_run_id)
                 VALUES(%s,%s,%s,'对照',%s,%s,%s)''', (eid,sid,self.user,Jsonb({'input':'试跑材料'}),Jsonb({'conclusion':'不选用'}),rid))
             gate = lifecycle.publish_gate(conn, version)
             self.assertFalse(gate['ready'])
             self.assertEqual(gate['mismatched_example_ids'], [eid])
-            conn.execute('UPDATE authoring_examples SET expected_json=%s WHERE example_id=%s',(Jsonb({'conclusion':'建议选用'}),eid))
+            conn.execute('UPDATE authoring_examples SET expected_json=%s WHERE example_id=%s',(Jsonb({'conclusion':'强推荐'}),eid))
             self.assertTrue(lifecycle.publish_gate(conn, version)['ready'])
             mutated = {**version,'logic_notes':'修改后的候选'}
             self.assertFalse(lifecycle.publish_gate(conn, mutated)['ready'])

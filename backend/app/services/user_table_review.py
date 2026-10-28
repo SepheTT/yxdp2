@@ -187,6 +187,11 @@ def prepare(ctx, inputs):
     from app.services.patient_record_publish_service import version_fingerprint
     from app.services import workflow_v2_iteration_store as store
     with ctx.conn_factory() as conn:
+        from app.services.decision_rules_lifecycle import declaration
+        for child in ctx.manifest.get('skills', {}).values():
+            version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (child['skill_version_id'],))
+            if version and declaration(version) is not None:
+                raise NodeFailure('decision_table_batch_unsupported', '判断规则技能暂不支持表格批量，请使用单次运行或病历批量入口')
         material = read_material(conn, inputs, ctx.user_id)
         if not 1 <= len(material['objects']) <= MAX_ITEMS:
             raise NodeFailure('workflow_iteration_limit_exceeded',f'表格支持1至{MAX_ITEMS}个审核对象')
@@ -340,6 +345,8 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
     trace = loads_json(row.get('trace_json'), {}) or {}
     agent = trace.get('agent_trace') or {}
     output_object = loads_json(row.get('output_object_json'), None)
+    if isinstance(output_object, dict) and output_object.get('decision') is not None:
+        raise NodeFailure('decision_table_batch_unsupported', '判断规则技能暂不支持表格批量，请使用单次运行或病历批量入口')
     new_items = isinstance(output_object, dict) and output_object.get('schema_version') == 'check_items/v1'
     runner_items = isinstance(output_object, dict) and output_object.get('schema_version') == 'check_runner/v1'
     # The host-persisted child floor is the finding-level authority. Receipts

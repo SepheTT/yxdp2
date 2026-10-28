@@ -248,3 +248,85 @@ PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rules2/backend \
   backend.tests.unit.test_skill_normalizer_publish_readiness \
   backend.tests.unit.test_external_profile_publish_prI -v
 ```
+
+## PR3 交付说明
+
+### 范围与运行口径
+
+- 实现后端运行接线，不新增表/列，不改全局测试入口，不调用真实模型。规则仍只从 PR2 声明指向的包文件读取并核对规范化哈希、schema 和 executor 版本。
+- `submit_decision_inputs` 是内部事实工具，与 author_result 的 `submit_result`（整理结果样子）不同。仅为带声明的版本注册；模型只看到 inputs 的取值要求、中文说明、单位、选项和时间含义，不获得计算表。多次提交按输入 id 整项覆盖，其余项保留：补交一项不会抹去已交事实；事件列表作为该项整体替换，避免重复事件被重复计数。
+- `source=user_field` 不出现在模型工具 schema 中，宿主按 `binding`（未写时使用输入 id）从冻结 `general_runs.inputs_json.general_input` 绑定；没有 general_input 时从 inputs_json 根绑定。支持字典点路径，不猜测值、不让模型填。
+- Fact 为 `{status,value,sources}`；status 为 `value/absent/incomplete/unreadable/conflict`。`sources[]` 为 `{source_ref,quote?,subrange?:{start,end}}`。事件 value 为事件 Fact 列表，每个事件 value 为子字段 Fact 字典，继承最近的事件/父项出处；事件索引为零起始。
+- 来源核验采用现有 evidence floor 的宿主回执身份、病历 `_record_ref` 和实际交付区间、registry 的 sent windows；候选、准备但未发送、外运行引用、未读区间、原文不符均拒绝。文本本次正文编号 `run_input`；上传工具每次真实返回内容附 `decision_source_ref`，只覆盖该次返回文本。`evidence=user_value` 不要求出处；user_field 直接使用宿主输入。
+- 无效出处/错误事实格式/错误取值 → `unreadable`，不套缺资料默认值；漏交 → `incomplete`，是否按默认值完全由 PR1 明文规则决定，绝不补成 `absent`。保留事件 `hit_count/unknown_count`。
+- 统一 common_result_exit 外层涵盖旧检查器和 check_items 的提前返回，先核验现有结果，再计算/添加决策块，最后重新签封；后续终结写入只采用有效签封且规则哈希、精确版本候选指纹匹配的宿主结果。决策块属于原有 `output/output_object` 哈希范围。
+- 同步与异步 general_task 两处均持久化决策对象；streamed skill run 的结构化持久化标记也覆盖。运行时裁剪后的 version_meta 另外携带宿主从完整版本计算的候选指纹，避免丢失 agent_policy 等字段导致终结处误判并丢失已交事实。
+- encounter 继续使用 skill_loop_v1 的材料准备、读取与发送观察；一份病历一个决策对象，不执行逐药品决策 fanout。规则路径不要求模型再提交旧 finding/ledger 报告；正文是补充说明，正式结论由宿主计算。表格批量在 prepare 和结果采用处明确以中文拒绝。
+
+### PR4 / PR5：结果对象字段契约
+
+`general_runs.output_object_json` / 运行详情 `output_object.decision`（病历批量明细为 `items[].decision`）：
+
+| 字段 | 类型与含义 |
+| --- | --- |
+| `schema_version` | 固定 `decision_result/v1` |
+| `run_id / skill_version_id` | 绑定的宿主运行与精确技能版本 |
+| `rules_hash / executor_version / version_hash` | PR1 规则规范化哈希、执行器版本、完整候选指纹 |
+| `rules` | 本次已核验并冻结的完整 `decision/v1`；标签、单位、依据、规则明细和展示范围从这里读；不发送给事实提取模型 |
+| `conclusion` | `{id,label,reasons:string[]}`；id=`manual` 为待人工判断；唯一正式计算结论 |
+| `calculations` | `{[calculation_id]: number \| null \| array}`，未知为 null；逐事件计算为数组 |
+| `calculation_details` | `{[calculation_id]:{status:"value"\|"unknown",reasons:string[]}}` |
+| `checks` | PR1 原样 `{[check_id]:{hit,hit_count,unknown_count,reasons,...}}`；hit 可为 null，unknown_count 可为 null；不得把已确认次数当完整次数 |
+| `trace` | PR1 完整计算步骤；含 node_id、row_id、event_index、操作数、默认值依据、结果与原因 |
+| `source_catalog` | `{[source_ref]:Source[]}`，宿主核对过的实际交付片段及原有定位信息；含 excerpt/start/end，上传材料附 file_id；只冻结已交付内容，PR4/PR5 可直接定位原文 |
+| `accepted_facts` | `{[input_id]:Fact}`，宿主核验后的完整事实快照，含漏交项和事件子项 |
+| `input_audit` | `[{input_id,reported,accepted,degradation_reason}]`；reported 为模型提交原值或 null，accepted 为宿主接受的 Fact；事件路径如 `copies[0].duplicate`、`copies[0]`；user_field 的 accepted 来自运行输入 |
+| `input_signature` | 提取定义快照，含 id/类型/含义/说明/选项/单位/来源绑定及事件子字段；不含评分表或缺资料默认分 |
+| `submission_count` | 成功事实提交次数；0 表示未调用事实工具 |
+| `sources_verified` | 是否没有事实缺交、格式或出处降级；不证明模型对原文理解正确 |
+| `actual_material` | 是否存在本次正文、真实读取文本、病历交付区间或资料交付回执；仅创建病历 reader 不算交付 |
+| `completed` | 宿主计算时运行是否成功；业务待人工与技术失败分开，最终仍须结合运行 status |
+| `supplementary_output` | 模型补充说明原文（经过既有底线处理），不参与正式结论/数字 |
+
+正文 `output` 以宿主“结论 + 最后两项可计算的求和结果 + 待人工原因”开头，后附“补充说明（不参与评分）”。全部计算值仍在 decision 中。病历外壳为 `{schema_version:"decision_record/v1",encounter_ref:{encounter_id,version_id},decision,...}`；其他结果保留原对象并附 decision。
+
+`author_result` 对规则技能不再调用模型重选结论/总分：结论直接取宿主值；字段 key 或 label 与计算 id/label 对应时填入计算值；说明保存在 notes 或首个 section。未能匹配的字段留空，不推测其业务含义。人工改判沿用独立 `result_edits`，有效视图覆盖 `author_result`，原 `output_object.decision` 和原计算值不改写。
+
+### 试跑证明、对照例子与门禁
+
+- 每次封存时在 `trace.decision_trial` 写入 PR2 契约及 `fact_snapshot`；通用 trace 写库时投影至 `general_runs.trace_json.decision_trial`。事实快照也在签封 decision 中，门禁比对投影与签封原值，不接受孤立的 trace 自报。
+- `fact_snapshot` 为 `{schema_version:"decision_facts/v1",inputs,input_signature,rules_hash,sources_verified,completed,conclusion,calculations}`。
+- 保存对照例子时服务端从已签封的成功试跑生成 `expected_json.decision_facts`；核对客户端 input 与该运行的冻结 inputs_json 一致，不接受自带事实快照。作者的人工期望仍保留在 `expected_json.conclusion`。
+- 服务函数 `decision_runtime_service.recompute_example(snapshot,new_rules,expected=None)`：兼容时返回 `{status:"recomputed",previous_conclusion,conclusion_changed,calculations_changed,result:PR1结果}`；提取定义变化或快照缺字段/事件子字段时返回 `{status:"needs_trial",message}`。只重算，不改例子期望或原运行，不调用模型。
+- PR2 实际试跑门禁核对成功 studio_eval、精确版本、当前规则哈希/候选指纹/执行器版本、真实材料、来源核验、签封 decision 与 fact_snapshot。对照例子有快照时，先验证源运行身份/签封及快照一致，再用新规则重算；输入语义变化或结论不同阻断。旧例子无快照时仍须有当前版本的有效宿主试跑，不凭旧模型文字放行。病历管理员原文核对门禁不变。
+
+### 批量投影与 PR5 接线点
+
+现有 `batch_check_service.summary` / 批量结果读取响应增加可选 `decision_projection`：
+
+```json
+{
+  "schema_version": "decision_batch/v1",
+  "total": 3,
+  "completed": 2,
+  "manual": 1,
+  "unfinished": 1,
+  "conclusions": {"a": {"label": "甲级", "count": 1}},
+  "checks": {"copy": {"label": "复制雷同", "category": null, "records": 2, "occurrences": 4, "unknown_records": 0}}
+}
+```
+
+- `completed` 包含业务待人工；`manual` 不重复放入 conclusions；`unfinished` 包含技术失败、取消、未跑、无有效签封结果。全部失败的规则批量仍提供投影。没有规则的普通批量不新增此字段。
+- `checks[].records` 统计有确认命中的病历份数，`occurrences` 累加已确认发生次数；未核清另记 `unknown_records`。不跨病历去重、不把未知计为零次。
+- PR4：接事实快照/重算服务和试跑核对界面；规则版本只读 API 继续沿用 PR2。PR5：展示 decision 结论、计算明细和出处、人工改判视图；批量卡片/筛选消费 decision_projection 和 items[].decision。
+- PR5 Word：`batch_report_service` 调用同一 `batch_check_service.summary`，以 `decision_projection` 的宿主数值直接填表，模型只写说明文字；本 PR 不改报告生成链路，尚未接 Word 模板。现有旧报告数字不作为规则批量的统计权威。
+- Not needed：新规则服务、数据库迁移、新调度、沙箱权限扩张、表格检查器扩展、模型复算。
+
+### PR3 验证结果
+
+- 按引用本次共享模块的测试范围跑了 250 个现有/新增测试模块：**4103 项，4097 通过、6 项沿原条件跳过**（293.096 秒）。日志：`/tmp/r3-related-tests-fixed.log`。
+- 在最终事件快照检查、病历正式 `patient_record_report` 声明和宿主待人工标记落地后，再跑 21 个直接相关模块：**325 项全部通过**（37.473 秒）。日志：`/tmp/r3-verified-final.log`。
+- 新增 `backend/tests/unit/test_decision_runtime.py`：A 的真实工具循环和同步/异步写库、B 的 skill_loop 真实病历读取回执及同步/异步写库（正常/缺交/坏出处）、模型正文与宿主结论冲突、按项补交、宿主 user_field/事件列表、已发送区间与未读原文、签封篡改、对照例子保存/重算/输入变化、独立人工改判、3 份持久化批量（含技术失败/待人工/篡改）、不支持执行器拒绝、普通技能回归和表格入口拒绝。复用现有 fixture、fake model 与测试库基建。
+- 更新 PR2 的 `test_decision_rules_lifecycle_pg`：试跑门禁用真实宿主计算/签封替代合成 trace 自报。既有真实发布、生命周期、普通技能、工具权限、材料回执、表格与批量回归均包含在上述执行范围。
+- 测试启动遇到默认测试库旧夹具的无效时间值、临时 DSN 叠加 search_path、并发 schema 迁移锁干扰；失败轮次未计作通过。最终定向轮次通过现有 `TEST_PG_DSN` / `_ensure_test_database` 使用一次性 `_test` 数据库并串行执行，运行后删除该次测试数据库；不修改默认库旧数据，不修改全局测试入口。部分前端 DOM 回归临时复用主工作区 node_modules，结束已移除临时链接。
+- `git diff --check` 通过；无 commit/push/merge/release，无真实模型调用，无生产数据变更。真实材料模型试跑和浏览器验收仍属后续上线验收，不冒充本 PR 已通过证据。
