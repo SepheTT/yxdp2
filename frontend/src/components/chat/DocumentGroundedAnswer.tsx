@@ -15,7 +15,10 @@ import {
   MessageSquareWarning,
 } from "lucide-react";
 import { toast } from "sonner";
-import { downloadControlledPublication, getDocumentChatSource, setDocumentChatFeedback } from "@/lib/api";
+import { AnswerSourceWorkspace } from "@/components/knowledge-sources/AnswerSourceWorkspace";
+import { KnowledgeSourcePreviewDialog } from "@/components/knowledge-sources/KnowledgeSourcePreviewDialog";
+import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
+import { downloadControlledPublication, getDocumentChatSource, getKbDocumentDownloadUrl, setDocumentChatFeedback, type KnowledgeSourceMeta } from "@/lib/api";
 import {
   controlledHostNoticeText,
   DOCUMENT_FEEDBACK_ISSUES,
@@ -284,6 +287,9 @@ function FeedbackBar({ sessionId, envelope, feedbackCaseHrefBase }: FeedbackBarP
   return (
     <div className="mt-3" data-testid="document-answer-feedback">
       <div className="flex items-center gap-1">
+        {/* 用户口径（2026-09-26）："增强模式下复制按钮单独起了一行，和之前的医生评价本来在一行……
+            复制评价，留增强核验的，指的就是它的位置也不要动" —— 所以这个按钮**放回原位**（与医生评价同一行），
+            之前的改法（挪到消息层另起一行）撤销。 */}
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -532,6 +538,39 @@ function lookupScopeLabel(publication: { documents?: Array<{ document_title?: st
   return documents.map((doc) => doc.document_title || "未命名文档").join("、");
 }
 
+/**
+ * 一份发布（publication）→ 一个新引用块需要的 grounding。
+ *
+ * 用户口径（2026-09-26）："比如有两个文献引用的标题" —— 之前是按 groupEvidenceForDisplay 的
+ * **分组**逐个渲染引用块，同一份发布里有两个文档就出两个「引用文献 N 份」标题。这里把该发布下
+ * 所有分组的切片并成**一个** grounding，由 AnswerSourceWorkspace 按 document_id 自己分组出卡。
+ */
+function composablePublicationGrounding(
+  publication: NonNullable<DocumentAnswerEnvelope["publications"]>[number],
+  evidenceDisplay: DocumentAnswerEnvelope["evidenceDisplay"],
+  messageId: string,
+): KnowledgeGrounding {
+  const sources: KnowledgeGrounding["sources"] = [];
+  for (const group of groupEvidenceForDisplay(publication, evidenceDisplay, messageId)) {
+    for (const { excerpt } of group.rows) {
+      sources.push({
+        source_ref: excerpt.source_ref,
+        source_kind: "kb",
+        document_id: group.document?.document_id || excerpt.source_ref,
+        document_name: group.document?.document_title || "未命名文档",
+        chunk_id: excerpt.chunk_id ?? null,
+        page_no: excerpt.page_no ?? null,
+        locator_kind: excerpt.page_no != null ? "page" : "chunk",
+        excerpt: excerpt.text || null,
+        usage: "citation",
+        runtime_owner: "document_grounded",
+        origin_run_id: null,
+      });
+    }
+  }
+  return { status: "used", scope: "", sources };
+}
+
 export function ComposableEvidenceActions({
   sessionId,
   envelope,
@@ -540,33 +579,98 @@ export function ComposableEvidenceActions({
   const publications = envelope.publications || (
     envelope.answer.publication ? [envelope.answer.publication] : []
   );
+  // 「查看原文」的 PDF 预览：复用普通问答那条的弹窗（用户口径 2026-09-26："查看原文在我理解
+  // 就是打开 PDF 原文"）。这里按引用标识查到它所属文档，走"按文档打开"那条直通入口。
+  const [previewSource, setPreviewSource] = useState<{ docId: string; title: string; page: number | null } | null>(null);
+  const sourceIndex = useMemo(() => {
+    const index = new Map<string, { docId: string; title: string; page: number | null }>();
+    for (const publication of publications) {
+      for (const group of groupEvidenceForDisplay(publication, envelope.evidenceDisplay, envelope.messageId)) {
+        const docId = String(group.document?.document_id || "").trim();
+        if (!docId) continue;
+        const title = String(group.document?.document_title || "").trim() || "原文预览";
+        for (const { excerpt } of group.rows) {
+          index.set(String(excerpt.source_ref), { docId, title, page: typeof excerpt.page_no === "number" ? excerpt.page_no : null });
+        }
+      }
+    }
+    return index;
+  }, [publications, envelope.evidenceDisplay, envelope.messageId]);
   return (
     <div data-testid="composable-evidence-actions">
-      <div className="mt-4 space-y-4" data-testid="composable-evidence-sources">
-        {publications.map((publication, publicationIndex) => (
-          <section
-            key={`${publication.publication_hash}:${publicationIndex}`}
-            className="rounded-md border border-border bg-surface-subtle p-3"
-            data-testid="composable-evidence-publication"
-            data-publication-hash={publication.publication_hash}
-          >
-            <p className="text-sm font-semibold text-foreground">
-              {publication.status !== "published" ? "查阅范围" : publications.length > 1 ? `资料依据 ${publicationIndex + 1}` : "资料依据"}
-            </p>
-            {publication.status !== "published" ? (
-              <p className="mt-1 text-xs text-muted-foreground">{lookupScopeLabel(publication)}</p>
-            ) : null}
-            <div className="mt-2 space-y-3">
-              {groupEvidenceForDisplay(publication, envelope.evidenceDisplay, envelope.messageId).map((group) => <GroupedEvidence key={group.key} group={group} sessionId={sessionId} messageId={envelope.messageId} />)}
-            </div>
-          </section>
-        ))}
-      </div>
+      {/* 用户口径（2026-09-26）："那个复制那一行啊，放在引用的上面，就是正文回复的下面" ——
+          反馈条（复制 / 导出 / 医生评价）从引用块**下面**挪到**上面**，紧接在正文回复之后。
+          上游那版把引用块放在反馈条之前（本地不采纳：同一段引用块在下面已有一份，且顺序按本地口径）。 */}
       <FeedbackBar
         sessionId={sessionId}
         envelope={envelope}
         feedbackCaseHrefBase={feedbackCaseHrefBase}
       />
+      <div className="mt-4 space-y-4" data-testid="composable-evidence-sources">
+        {publications.map((publication, publicationIndex) => {
+          // 用户口径（2026-09-26）："你现在新增的这个核验问答的文献引用细节到处都出错，
+          // 比如有两个文献引用的标题，包括背景颜色也不一样" ——
+          // 根因：之前是**按证据分组**各渲染一个 AnswerSourceWorkspace（同一份发布里有几个分组
+          // 就出几个「引用文献」标题），外面还套了一层灰底圆角盒。
+          // 现在：每份发布只渲染**一个**引用块（把该发布下所有分组的切片并进去），去掉灰底盒。
+          const grounding = composablePublicationGrounding(publication, envelope.evidenceDisplay, envelope.messageId);
+          return (
+            <section
+              key={`${publication.publication_hash}:${publicationIndex}`}
+              data-testid="composable-evidence-publication"
+              data-publication-hash={publication.publication_hash}
+            >
+              {/* 用户口径（2026-09-26）："资料依据 这个板块可以去掉吧，感觉没什么用" ——
+                  单份发布时不再渲染这个标题（下面「引用文献 N 份」已经说明是什么了）；
+                  多份发布时才保留「资料依据 N」用来区分；未发布的仍显示「查阅范围」。 */}
+              {publication.status !== "published" || publications.length > 1 ? (
+                <p className="text-sm font-semibold text-foreground">
+                  {publication.status !== "published" ? "查阅范围" : `资料依据 ${publicationIndex + 1}`}
+                </p>
+              ) : null}
+              {publication.status !== "published" ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {/* 上游新增（2026-10 合并）：只对短名单逐个列文件名，整库范围只报数量。 */}
+                  {lookupScopeLabel(publication)}
+                </p>
+              ) : null}
+              {grounding.sources.length > 0 ? (
+                <AnswerSourceWorkspace
+                  grounding={grounding}
+                  onSelectRef={() => { /* 选中态由正文里的引用角标驱动 */ }}
+                  onOpenOriginal={(sourceRef) => {
+                    const hit = sourceIndex.get(sourceRef);
+                    if (hit) setPreviewSource(hit);
+                  }}
+                />
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+      {/* 「查看原文」的 PDF 预览弹窗（复用普通问答那条的组件）。 */}
+      {previewSource ? (
+        <KnowledgeSourcePreviewDialog
+          open
+          onOpenChange={(next) => { if (!next) setPreviewSource(null); }}
+          owner={null}
+          sourceRef={null}
+          initialPage={previewSource.page}
+          docTitle={previewSource.title}
+          documentSource={{
+            url: getKbDocumentDownloadUrl(previewSource.docId),
+            meta: {
+              source_kind: "kb_document",
+              source_id: previewSource.docId,
+              original_name: previewSource.title,
+              content_type: "application/pdf",
+              preview_supported: "pdf",
+              etag: "",
+              content_length: null,
+            } satisfies KnowledgeSourceMeta,
+          }}
+        />
+      ) : null}
     </div>
   );
 }

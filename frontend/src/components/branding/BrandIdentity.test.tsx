@@ -84,7 +84,11 @@ async function run() {
   const defaultProduct = render(
     <ProductIdentity appName="示例产品" appSubtitle="" mode="default" imageUrl={null} />,
   );
-  assert.ok(defaultProduct.container.querySelector("svg"));
+  // 2026-09-28：默认产品标识从「蓝底 Activity 字形（svg）」改成平台内置标识图片
+  // （DEFAULT_PRODUCT_LOGO_SRC = /portal-logo.svg），所以这里断言 img + 具体 src。
+  const defaultMark = defaultProduct.container.querySelector("img");
+  assert.ok(defaultMark);
+  assert.equal(defaultMark.getAttribute("src"), "/portal-logo.svg");
   cleanup();
 
   console.log("brand identity rendering tests passed");

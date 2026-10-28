@@ -108,8 +108,8 @@ from app.services.document_structure_repair_service import (
 from app.services.library_folder_service import (
     create_folder,
     delete_folder,
+    delete_folder_cascade,
     get_or_create_folder,
-    folder_file_totals,
     list_folders,
     move_folder,
     rename_folder,
@@ -909,7 +909,6 @@ def list_files(
     doc_type: Optional[str] = Query(default=None),
     document_knowledge: Optional[str] = Query(default=None),
     identity_state: Optional[str] = Query(default=None),
-    include_subfolders: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     conn=Depends(get_db),
@@ -928,7 +927,6 @@ def list_files(
             reference_documents_only=reference_documents_only,
             authoring_bindable_only=authoring_bindable_only,
             folder_id=folder_id,
-            include_subfolders=include_subfolders,
             q=q,
             lifecycle_status=lifecycle_status,
             storage_status=storage_status,
@@ -1102,13 +1100,8 @@ def create_library_document_chat_session(
     file_id: str,
     body: CreateLibraryDocumentChatBody,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("viewer")),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
-    # Anyone who can see the file may ask it; visibility is enforced by
-    # get_file_or_raise and the KB-readable intersection below.
-    is_admin = current_user.role == "admin"
-    if body.controlled_excerpt_experiment and not is_admin:
-        raise HTTPException(status_code=403, detail="requires admin role")
     try:
         # File visibility locates file -> doc.  The chat resolver then applies
         # the KB-readable intersection and freezes the active parse/projection.
@@ -1116,13 +1109,13 @@ def create_library_document_chat_session(
             conn,
             file_id=file_id,
             user_id=current_user.user_id,
-            is_admin=is_admin,
+            is_admin=True,
         )
         context = resolve_library_document_chat_context(
             conn,
             file_id=file_id,
             user_id=current_user.user_id,
-            is_admin=is_admin,
+            is_admin=True,
             bind_controlled_excerpt_experiment=body.controlled_excerpt_experiment,
         )
         if not body.controlled_excerpt_experiment:
@@ -1150,7 +1143,7 @@ def create_library_document_chat_session(
                 chat_session_id=str(session["session_id"]),
                 actor_user_id=current_user.user_id,
                 file_id=file_id,
-                is_admin=is_admin,
+                is_admin=True,
             )
             session = {
                 **session,
@@ -1309,13 +1302,24 @@ def get_parsed_content(
     limit: int = Query(default=50, ge=1, le=100),
     kind: str = Query(default="all"),
     page_no: int | None = Query(default=None, ge=1),
+    include_table_cells: bool = Query(default=False),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
 ):
     try:
         row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
-        return ok(list_parsed_content(conn, row, cursor=cursor, limit=limit, kind=kind, page_no=page_no))
+        return ok(
+            list_parsed_content(
+                conn,
+                row,
+                cursor=cursor,
+                limit=limit,
+                kind=kind,
+                page_no=page_no,
+                include_table_cells=include_table_cells,
+            )
+        )
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
             _raise_parsed_content_http_error(exc)
@@ -2021,10 +2025,7 @@ def get_folders(
             hide_system_kb=not _system_kb_enabled(),
         )
     folders = list_folders(conn, user_id=user_id, is_admin=is_admin, scope=effective_scope, **kwargs)
-    if not count_for_picker:
-        return ok({"folders": folders})
-    totals = folder_file_totals(conn, user_id=user_id, is_admin=is_admin, file_filters=kwargs["file_filters"])
-    return ok({"folders": folders, "totals": totals})
+    return ok({"folders": folders})
 
 
 class FolderCreateBody(BaseModel):
@@ -2076,36 +2077,50 @@ def create_folder_endpoint(
     return ok(result)
 
 
-class FolderRenameBody(BaseModel):
+class FolderPatchBody(BaseModel):
+    """PATCH /folders/{id}：改名与（或）移动父级。
+
+    2026-09-29（用户口径"曜智云的分组可以重命名、也能拖着换父级，抄过来"）：原来只收
+    `folder_name`，现在两个字段都可选、可只给一个。`parent_folder_id=None` 表示**移到根**，
+    所以判断"有没有给这个字段"必须用 `model_fields_set`，不能拿 None 当"没给"。
+    """
+
     folder_name: Optional[str] = None
-    # "" moves the folder to the top level; leaving it out keeps it where it is.
     parent_folder_id: Optional[str] = None
 
 
 @router.patch("/folders/{folder_id}")
-def rename_folder_endpoint(
+def patch_folder_endpoint(
     folder_id: str,
-    body: FolderRenameBody,
+    body: FolderPatchBody,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
+    provided = set(getattr(body, "model_fields_set", None) or getattr(body, "__fields_set__", set()))
+    if not provided:
+        raise HTTPException(status_code=400, detail="FOLDER_PATCH_EMPTY")
     before_row = _ensure_system_folder_write_enabled(conn, folder_id)
-    if body.folder_name is None and body.parent_folder_id is None:
-        raise HTTPException(status_code=400, detail="FOLDER_NAME_REQUIRED")
+    result: dict[str, Any] = {}
     try:
-        result = {}
-        if body.parent_folder_id is not None:
-            result = move_folder(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin,
-                                 parent_folder_id=body.parent_folder_id)
-        if body.folder_name is not None:
+        if "folder_name" in provided:
+            if not (body.folder_name or "").strip():
+                raise ValueError("FOLDER_NAME_REQUIRED")
             result = rename_folder(
                 conn,
                 folder_id=folder_id,
                 user_id=user_id,
                 is_admin=is_admin,
-                new_name=body.folder_name,
+                new_name=body.folder_name or "",
+            )
+        if "parent_folder_id" in provided:
+            result = move_folder(
+                conn,
+                folder_id=folder_id,
+                parent_folder_id=body.parent_folder_id,
+                user_id=user_id,
+                is_admin=is_admin,
             )
     except ValueError as e:
         msg = str(e)
@@ -2113,20 +2128,29 @@ def rename_folder_endpoint(
             raise HTTPException(status_code=404, detail=msg)
         if "PERMISSION_DENIED" in msg:
             raise HTTPException(status_code=403, detail=msg)
+        if msg in ("FOLDER_MOVE_CYCLE", "FOLDER_MOVE_INTO_SELF"):
+            raise HTTPException(status_code=409, detail=msg)
         raise HTTPException(status_code=400, detail=msg)
     except Exception as e:
         if _is_unique_violation(e):
             raise HTTPException(status_code=409, detail="FOLDER_NAME_CONFLICT")
         raise
     if result.get("visibility_scope") == "system" and _system_kb_enabled():
+        # 审计事件名按"这次到底干了什么"分开，但**保留原来的 rename 名字**：
+        # 原来只有改名这一条路径时事件叫 system_kb_folder_rename，外面可能已经按它做检索，
+        # 不能因为端点扩了移动就把它改名（会静默丢日志）。
         _audit_system_kb_event(
-            "system_kb_folder_rename",
+            "system_kb_folder_move" if "parent_folder_id" in provided else "system_kb_folder_rename",
             user_id=user_id,
             folder_id=folder_id,
-            before_state={"folder_name": (before_row or {}).get("folder_name"),
-                          "parent_folder_id": (before_row or {}).get("parent_folder_id")},
-            after_state={"folder_name": result.get("folder_name"),
-                         "parent_folder_id": result.get("parent_folder_id")},
+            before_state={
+                "folder_name": (before_row or {}).get("folder_name"),
+                "parent_folder_id": (before_row or {}).get("parent_folder_id"),
+            },
+            after_state={
+                "folder_name": result.get("folder_name"),
+                "parent_folder_id": result.get("parent_folder_id"),
+            },
             result_status="success",
         )
     return ok(result)
@@ -2135,14 +2159,23 @@ def rename_folder_endpoint(
 @router.delete("/folders/{folder_id}")
 def delete_folder_endpoint(
     folder_id: str,
+    cascade: bool = False,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
+    """删除分组。`cascade=true` 时递归删除整个子树（文件与子分组都走软删除）。
+
+    2026-09-29（用户口径"曜智云删分组是级联删的，抄过来"）：默认行为**不变**（非空报 409），
+    级联只在显式传 `cascade=true` 时发生，且全部是软删除（可恢复）。
+    """
     before_row = _ensure_system_folder_write_enabled(conn, folder_id)
     try:
-        result = delete_folder(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin)
+        if cascade:
+            result = delete_folder_cascade(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin)
+        else:
+            result = delete_folder(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin)
     except ValueError as e:
         msg = str(e)
         if "NOT_FOUND" in msg:
@@ -2160,8 +2193,13 @@ def delete_folder_endpoint(
             before_state={
                 "folder_name": (before_row or {}).get("folder_name"),
                 "parent_folder_id": (before_row or {}).get("parent_folder_id"),
+                "cascade": cascade,
             },
-            after_state={"deleted": result.get("deleted")},
+            after_state={
+                "deleted": result.get("deleted"),
+                "files_deleted": result.get("files_deleted"),
+                "folders_deleted": result.get("folders_deleted"),
+            },
             result_status="success",
         )
     return ok(result)

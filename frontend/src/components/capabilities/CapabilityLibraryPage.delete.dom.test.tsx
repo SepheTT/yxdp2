@@ -103,9 +103,23 @@ require.cache[headerPath] = {
   },
 } as never;
 
+// 本地分支的页面在头部渲染「手机端展开按钮」（ProductMobileNavTrigger → ui/sidebar 的
+// SidebarTrigger），它需要 SidebarProvider 上下文：真实 shell 里有，这个单文件 harness 里
+// 换成普通按钮即可（与 CapabilityLibraryPage.actions.dom.test.tsx 同一处理）。
+const sidebarPath = require.resolve("../ui/sidebar");
+require.cache[sidebarPath] = {
+  id: sidebarPath,
+  filename: sidebarPath,
+  loaded: true,
+  exports: {
+    SidebarTrigger: ({ icon, ...props }: { icon?: React.ReactNode }) => (
+      <button type="button" {...props}>{icon}</button>
+    ),
+  },
+} as never;
+
 const authPath = require.resolve("../../lib/auth-context");
-let currentRole = "admin";
-require.cache[authPath] = {
+let currentRole = "admin";require.cache[authPath] = {
   id: authPath,
   filename: authPath,
   loaded: true,

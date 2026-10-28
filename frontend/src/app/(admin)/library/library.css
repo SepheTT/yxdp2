@@ -1,6 +1,24 @@
 /* ─── Library Page Layout ─────────────────────────────────────────── */
 
 /*
+ * 2026-10-02 用户口径：外壳侧栏的投影**全站都留**，知识库这一页也不再收。
+ *
+ * 这里原本有一条 `.ps-sidebar { box-shadow: inset 0 1px 0 rgba(255,255,255,.9) }`，
+ * 起因是 2026-09-29 的"背景浅蓝色比 UI 深"：本页左留白被外壳侧栏的
+ * `rgba(69,103,158,.09) 0 18px 55px` 糊成 #EBEFF9（参考稿是 #F2F6FD）。
+ *
+ * 那条规则带着一个**真 bug**：当时的注释写"library.css 只随 /library 这一路由加载"，
+ * 但 App Router 客户端导航**不会卸载路由 CSS** —— 一旦点过知识库，这条规则就跟着用户
+ * 到之后每一页，把外壳投影全局置空，只有整页刷新才恢复。
+ * 实测（2026-10-02，DPR 1.25）：/my-skills 整页加载 → `.ps-sidebar` 的 box-shadow
+ * 带外投影、右缘外 246→254 有梯度；点菜单进 /library 后外投影消失；再点回 /my-skills
+ * 仍只剩 inset、右缘外 254 全平零梯度；F5 后恢复 246→254。用户报告的
+ * "一点知识库，阴影就消失了"就是这个。
+ *
+ * 删掉它，投影全站一致（知识库左留白接受被投影压深一点点）。
+ */
+
+/*
  * One compact row: 标题 + 来源 tabs on the left, 管理 + 上传文件 on the right.
  * The old hero stacked a title, a paragraph, a tab row and up to six status
  * chips — two to three rows of chrome above a three-pane workspace.
@@ -10,27 +28,66 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  /* 用户口径（2026-09-29）："头部的知识库上下间距缩小" —— 这一条的上下内边距 10px → 6px
+     （标题自己的行高 38.4px、右侧按钮 42px，所以整条高度 62 → 54px）。
+     外侧那两道间距在 page.tsx 的 Main/topbar/grid 上同步收（上 28→14、下 28→10）。
+     随后用户直接给了取值："padding: 10px 16px" —— 上下回到 10px。 */
   padding: 10px 16px;
-  border: 1px solid var(--border-faint, rgba(0, 0, 0, 0.06));
+  /* 用户口径（2026-09-29）："标题这一行的边框去掉，整个栏儿的边框去掉" ——
+     这一条不再是卡片：描边和投影都撤掉（保留 padding 与白底，右侧按钮位置一格不动）。 */
+  border: none;
   border-radius: var(--radius, 12px);
   background: var(--card);
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
   flex-shrink: 0;
+}
+
+/* 用户口径（2026-09-30）："头部背景图下方的白边是什么东西？"
+ * 那是**顶栏自己的白底**。背景装饰层高 120px、遮罩 58%→94% 淡出，原设计里顶栏只有 54px，
+ * 淡出的尾巴落在顶栏**外面**（那条 10px 缝隙与三栏之上），看不见；
+ * 顶栏上下内边距回到 10px、副标题 15px 之后顶栏变成 85px，淡出尾巴就落在顶栏**内部**了 ——
+ * 实测 y88 #F8FBFF → y92 #FBFDFF → y96 #FDFEFF，比上方的蓝带（y80 #F1F7FE）与
+ * 下方的页面底（y100 #F8FBFF）都亮，于是成了一条 3~5 个色阶的亮线。
+ * 只改"淡出时露出来的底"：装饰层显示的那档（lg 及以上）把顶栏底色设为透明，
+ * 淡出直接落到页面底 #F8FBFF 上，蓝带的深浅、位置、宽度一格不动；
+ * 窄屏本来就没有装饰层，白底卡片保持原样。 */
+@media (min-width: 1024px) {
+  .library-topbar {
+    background: transparent;
+  }
 }
 
 .library-topbar-lead {
   display: flex;
-  align-items: center;
-  gap: 20px;
+  /* 用户口径（2026-09-29）："知识库标题下方加上二级标题" —— 标题与副标题竖排、左对齐。 */
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
   min-width: 0;
+}
+
+.library-topbar-subtitle {
+  margin: 6px 0 0;
+  /* 用户口径（2026-09-29）："知识库标题下面的二级标题字号减小" —— 16px → 13px；
+     随后"再大一点点" —— 13 → 14px；再后用户直接给了取值："font-size: 15px"。 */
+  font-size: 15px;
+  line-height: 1.4;
+  /* 用户口径（2026-09-30）："知识库下面的二级标题颜色再浅一点" —— #7b8eab → #94a3b8。 */
+  color: #94a3b8;
 }
 
 .library-topbar-title {
   margin: 0;
-  font-size: 22px;
-  font-weight: 600;
+  /* 用户口径（2026-09-29）："管理中心那个标题的字号、颜色拿到知识库这边来" ——
+     取值直接对齐 管理中心 页的标题（platform-config/page.tsx:89：
+     `text-[32px] font-bold leading-[1.2] text-[#102b62]`）；原来是 22px/600/#111827。 */
+  font-size: 32px;
+  font-weight: 700;
   line-height: 1.2;
-  letter-spacing: -0.01em;
+  color: #102b62;
+  /* 与 管理中心 逐像素一致：那边没设 letter-spacing（浏览器实测 normal），
+     所以这里也不再收字距（原来写的 -0.01em 会渲染成 -0.32px，肉眼可见更紧）。 */
+  letter-spacing: normal;
   white-space: nowrap;
 }
 
@@ -38,13 +95,27 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  /* 与能力库那对按钮一致（CapabilityLibraryPage.tsx:538 `gap-[10px] sm:gap-[20px]`），
+     手机端 10px、桌面 20px。 */
+  gap: 10px;
   flex-shrink: 0;
+}
+
+@media (min-width: 768px) {
+  .library-topbar-actions {
+    gap: 20px;
+  }
 }
 
 .library-page {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr) 310px;
+  /* 用户口径（2026-09-29）："文件详情模块儿隐藏掉" → 右栏（310px）已从 DOM 里去掉，
+     栅格同步从三列改两列，列表直接吃满右侧空间。
+     用户口径（2026-09-30）："目录板块的宽度小一点" —— 320 → 280px
+     （窄档同步 240 → 216px，见下面 max-width:1439 那条）。
+     下限校验：目录头「目录 共 N 条 + 新建」自然宽 ≈ 161px，行内容
+     （箭头 18 + 图标 17 + 两个 6px 间距 + 名称 + 计数）在 216px 下到二级缩进仍不截断。 */
+  grid-template-columns: 280px minmax(0, 1fr);
   gap: 16px;
   flex: 1;
   min-height: 0;
@@ -52,7 +123,51 @@
 }
 
 .library-page--flat {
-  grid-template-columns: minmax(0, 1fr) 310px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ── 知识库页的进场动画 ──────────────────────────────────────────────
+ * 用户口径（2026-09-30）："入场动画呢？？？其他页都有"。
+ * 其他页（新建会话页 / 会话页）用的是 chat-hero.css 里那条 ch-rise ——
+ * 440ms、上浮 10px、cubic-bezier(.22,.8,.28,1)，并且按"上→下"错开。
+ * 知识库这边一直没有，这里**复用同一条节奏**：顶栏 → 目录 → 文件列表 依次浮起淡入
+ * （不看具体页面也能认出是同一个动效）。
+ * 只动 opacity / transform，且动画结束后 transform 回到 none，不影响任何布局与定位。 */
+@keyframes library-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.library-topbar,
+.library-sidebar,
+.library-main {
+  animation: library-rise 0.44s cubic-bezier(0.22, 0.8, 0.28, 1) both;
+}
+
+.library-topbar {
+  animation-delay: 0.08s;
+}
+
+.library-sidebar {
+  animation-delay: 0.16s;
+}
+
+.library-main {
+  animation-delay: 0.24s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .library-topbar,
+  .library-sidebar,
+  .library-main {
+    animation: none;
+  }
 }
 
 .library-page.label-library-page {
@@ -60,31 +175,43 @@
 }
 
 .library-sidebar,
-.library-main,
-.library-detail {
+.library-main {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
-  border-radius: var(--radius, 12px);
+  /* 卡片样式对齐曜智云知识库详情页的三栏模块（用户口径 2026-09-29："整个模块搬过来"）：
+     圆角 16、边框 gray-200/80、极浅的一层投影 —— 与 Kb2V1FolderTree 外层容器同一套观感。
+     `.library-detail` 的选择器已随右栏一起删除（那一栏不再存在）。 */
+  border: 1px solid rgb(229 231 235 / 0.8);
+  border-radius: 16px;
+  /* 用户口径（2026-09-29）："背景是浅蓝，面板是白色" —— 上一轮把卡片调成 #FAFCFE 是弄反了，
+     改回白；浅蓝改到页面底（见 page.tsx 的 Main `bg-[#F1F5FC]`，取自稿子四边留白
+     (280,500)=#F1F5FC / (300,820)=#F1F6FD）。 */
   background: var(--card);
-  box-shadow: var(--shadow-sm);
+  /* 用户口径（2026-09-29）："面板底色改" 上一版写死的 #FAFCFE 已撤销（稿子面板实测 #FAFCFE ≈ 白）。 */
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
   overflow: hidden;
 }
 
 .library-pane-header {
   display: flex;
-  align-items: flex-start;
+  /* 用户口径（2026-09-29）："刷新按钮上下间距去掉，保持垂直居中就行" ——
+     原来 `align-items: flex-start` + `padding: 16px 18px 12px`（上下不等），
+     头部高 59px、刷新按钮贴在上沿（实测按钮 95..125、标题 95..119、头部 79..138）。
+     改成垂直居中 + 上下等距 10px：头部 59 → 50px，按钮与标题都居中（实测中心线一致）。 */
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 18px 12px;
+  padding: 10px 18px;
   border-bottom: 1px solid var(--border-faint, rgba(0, 0, 0, 0.06));
   background: var(--surface-raised);
 }
 
 .library-pane-title {
+  /* 用户口径（2026-09-29）："目录和文件列表两个标题加粗和 UI 一样" —— 参考稿两个面板标题都是粗体
+     （实测稿子里「文件列表」墨迹 76px / 4 字 = 19px/em，按我们内容区比例 ≈15px）。 */
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-primary, #111827);
 }
 
@@ -119,12 +246,18 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  padding: 14px 16px 16px;
+  /* 用户口径（2026-09-29）："文件列表底部共多少条，下间距减小" —— 容器下内距 16 → 6px，
+     底部「共 N 条」到面板下沿的间距 17 → 约 7px（状态条自身还有 2px 下内距）。 */
+  padding: 14px 16px 6px;
 }
 
 .file-table-toolbar {
   display: flex;
-  gap: 8px;
+  /* 用户口径（2026-09-29）："搜索框和内间距和UI不一致…筛选框也一样不一致" ——
+     参考稿框间距实测 16–21px（框右缘 1003→1019、1170→1185、1306→1325、1458→1478、1626→1647），
+     折到我们内容区比例 ×0.805 ≈ 13–17px；原来是 8px。因为本页工具栏可用宽比稿子比例略窄，
+     取 11px 才能保持一行不折行（实测 6 个控件总宽 861 ≤ 862）。 */
+  gap: 11px;
   margin-bottom: 12px;
   flex-wrap: wrap;
   align-items: center;
@@ -245,6 +378,31 @@
   overflow: auto;
 }
 
+/* 用户口径（2026-09-30）："屏幕宽度缩小后，文件列表显示不全，虽然可以横向滚动，
+   但是缺少横向滚动条"。
+   shadcn 的 Table 自带一层 `div[data-slot="table-container"].relative.w-full.overflow-x-auto`，
+   它才是真正横滚的盒子：高度等于整张表（行多则几百 px），横滚条被顶到表格最底端，
+   屏幕上看不到；外层 .file-table-scroll 因为内层已经自己滚了，scrollWidth 恒等于
+   clientWidth，于是也不出条。这里把内层的横滚关掉，两个方向都交给外层 —— 外层高度
+   就是面板高度，横滚条钉在面板底边、始终可见。 */
+.file-table-scroll > [data-slot="table-container"] {
+  overflow: visible;
+}
+
+/* 同上的配套：横滚落到这里之后，把这条滚动条做得看得见。
+   全局那套是 6px、thumb rgba(0,0,0,0.08)，在白色面板上几乎看不见。 */
+.file-table-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.file-table-scroll::-webkit-scrollbar-thumb {
+  background: rgba(27, 42, 74, 0.18);
+  border-radius: 4px;
+}
+.file-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(27, 42, 74, 0.32);
+}
+
 .file-detail-empty {
   display: flex;
   align-items: center;
@@ -265,22 +423,58 @@
  */
 @media (max-width: 1439px) {
   .library-page {
-    grid-template-columns: 240px minmax(0, 1fr) 268px;
+    /* 用户口径（2026-09-30）："目录板块的宽度小一点" —— 240 → 216px（宽档 320 → 280）。 */
+    grid-template-columns: 216px minmax(0, 1fr);
   }
 
   .library-page--flat {
-    grid-template-columns: minmax(0, 1fr) 268px;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .file-table-container {
-    padding: 12px 12px 14px;
+    padding: 12px 12px 6px;
   }
 }
 
-@media (max-width: 1099px) {
+/*
+ * 用户口径（2026-09-30）："平板模式下，目录会收起来，这个目录可以不收起来吗" ——
+ * 原来 ≤1099px 就把左栏目录换成抽屉，平板（768~1099）看不到目录。
+ * 现在**单列断点跟着抽屉一起下移到 767px**：768~1099 保持"目录 + 文件列表"两列
+ * （宽度取上面 ≤1439 那档的 216px），只有手机档才收成单列 + 抽屉。
+ */
+@media (max-width: 767px) {
   .library-page,
   .library-page--flat {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 页面底（lg 及以上）：与稿子四边留白取同一个值。 */
+.library-page-root {
+  background: #f8fbff;
+}
+
+/* 用户口径（2026-09-30）："平板模式和手机模式下知识库背景变成白的了"，
+ * 随后又补一条："手机和平板模式下，知识库单独形成了一个色块"。
+ *
+ * 第一条的根因：装饰插画 + 底色带是 `hidden lg:block`，lg 以下顶栏只剩自己的白底，
+ * 下面唯一那张面板也是白的 —— 整页从上到下全白。
+ * 我第一版的修法是"给顶栏补蓝底"，结果两处颜色不一样（顶栏 #ecf4fe 圆角卡片 vs 页面
+ * #f8fbff），于是又冒出一个圆角蓝块。
+ *
+ * 现在改成：**蓝底从顶栏挪到整页底**，顶栏交回透明 ——
+ * 蓝是"页面的顶段"，不是"一张卡片"，任何宽度下都不会再有色块边界；
+ * 渐变两支与桌面那条装饰带完全同源（横向 #ecf4fe→#f3f9fe，纵向 260px 内淡到页面底）。
+ * 只补底色、不搬插画：窄屏不放装饰图是既有口径，插画在小屏上会糊。 */
+@media (max-width: 1023px) {
+  .library-page-root {
+    background:
+      linear-gradient(to bottom, rgba(248, 251, 255, 0) 0%, #f8fbff 260px),
+      linear-gradient(90deg, #ecf4fe 0%, #edf4fe 25%, #eef6fe 45%, #f2f8fe 85%, #f3f9fe 100%);
+  }
+
+  .library-topbar {
+    background: transparent;
   }
 }
 
@@ -288,21 +482,47 @@
   .library-topbar {
     flex-direction: column;
     align-items: stretch;
-    gap: 10px;
-    padding: 12px;
+    gap: 6px;
+    padding: 8px 12px;
   }
 
   .library-topbar-lead {
     flex-direction: column;
     align-items: flex-start;
-    gap: 10px;
+    gap: 6px;
   }
 
+  /* 用户口径（2026-09-30）："手机模式下的管理和上传文件两个按钮居中"。
+     原来是 flex-start（贴左），现在整排居中；
+     随后："它两个按钮的中间间距可以大一点" —— 手机档 10px → 20px。 */
   .library-topbar-actions {
-    justify-content: flex-start;
+    justify-content: center;
+    gap: 20px;
   }
 
   .library-main {
     min-height: 0;
+  }
+
+  /* 用户口径（2026-09-30）："文件列表可视化窗口太小了，怎么办？"
+   * 实测（431×768 手机档、视口高 768）：顶部 172px + 卡片头 57px + **筛选区 112px**
+   * （换行成 3 行）之后，文件列表只剩 317px（≈6 行）。
+   * 病根是筛选区在窄屏折成 3 行，所以这里把它收成**一行、横向滚动**：
+   * 搜索框收窄到 132px，其余筛选框右滑可见（表格本来就有横向滚动，交互一致）。
+   * 省下来的 ~70px 全给文件列表。 */
+  .file-table-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    margin-bottom: 8px;
+    scrollbar-width: thin;
+  }
+
+  .file-table-toolbar > * {
+    flex: 0 0 auto;
+  }
+
+  .file-table-toolbar input {
+    width: 132px;
   }
 }

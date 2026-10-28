@@ -18,7 +18,7 @@ import {
   type AgentActivityTask,
 } from "./agentActivity";
 
-import { ExecutionProcessCard, ExecutionTimeline, type ExecutionStep } from "./ExecutionTimeline";
+import { ExecutionProcessCard, ExecutionTimeline, executionDuration, type ExecutionStep } from "./ExecutionTimeline";
 
 function taskDot(task: AgentActivityTask) {
   if (task.displayStatus === "completed") return <CheckCircle2 className="size-3.5 text-success-fg" />;
@@ -64,6 +64,21 @@ export function AgentActivityCard({
       : index === view.steps.length - 1 && view.status === "running" ? "running" : "recorded",
   }));
 
+  // 用户口径（2026-09-26）："思考第一句：执行过程 资料问答 已完成，后面没有耗时" +
+  // "正文的开始有一句：资料问答 · 已生成 · 未独立模型核查，这个重复了，最好合并到思考开始的第一句"
+  // + "资料问答那个要统一" —— 耗时统一用**墙钟**：与增强核验那条（pi-execution-rail 用 run 的
+  // duration_ms）口径一致，取本回合进度事件里最早/最晚的 created_at 之差（事件都自带 created_at，
+  // 见 source_qa_progress.py:16）；事件里没有时间戳时才退回"各步骤耗时之和"，一个都没有就不写。
+  const sourceQaStepMs = steps.reduce(
+    (sum, step) => sum + (typeof step.durationMs === "number" && step.durationMs > 0 ? step.durationMs : 0),
+    0,
+  );
+  const eventTimes = (runProgress?.events || [])
+    .map((event) => (event.created_at ? Date.parse(event.created_at) : Number.NaN))
+    .filter((value) => Number.isFinite(value));
+  const wallMs = eventTimes.length >= 2 ? Math.max(...eventTimes) - Math.min(...eventTimes) : undefined;
+  const sourceQaDurationMs = mode === "source_qa" ? (wallMs ?? (sourceQaStepMs > 0 ? sourceQaStepMs : undefined)) : undefined;
+
   return (
     <ExecutionProcessCard
       className={className}
@@ -72,7 +87,10 @@ export function AgentActivityCard({
       modeLabel={agentActivityModeLabel(view, mode, taskRoute)}
       status={view.status}
       statusLabel={view.awaitingUserSelection ? view.badgeLabel : undefined}
-      summary={mode === "source_qa" ? "未独立模型核查" : view.subtitle}
+      // 顺序按用户口径：思考过程/思考已完成 · 资料问答 · **未独立模型核查** · 已完成 · 耗时（耗时放最后）。
+      statusSuffix={mode === "source_qa" ? "未独立模型核查" : undefined}
+      durationMs={mode === "source_qa" ? sourceQaDurationMs : undefined}
+      summary={mode === "source_qa" ? undefined : view.subtitle}
       count={steps.length}
       actions={actionSlot}
     >

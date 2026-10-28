@@ -10,10 +10,13 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter, usePathname } from "next/navigation";
+// 全站等待态统一用品牌加载动画（见 AuthGuard 里的注释）
+import { PortalLoading } from "@/components/portal/portal-loading";
 import {
   clearReviewDocumentSourceMetaCache,
   getFeatureFlagsResult,
   getAuthToken,
+  resolveLogoutUrl,
   setAuthToken,
   setUserId,
   getUserId,
@@ -179,11 +182,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     authEpochRef.current += 1;
+    // 先取出当前 token：登出地址要带 id_token_hint，必须用**还没清掉**的凭据去换。
+    const outgoingToken = getAuthToken();
     clearReviewDocumentSourceMetaCache();
     setAuthToken("");
     setUserId("");
     setUser(null);
-    router.replace("/login");
+    // LOCAL（非上游）：统一登录开着时，本系统登出必须同时结束 SSO 会话，
+    // 否则会出现"登出了又自动登回来"。关闭时行为与改动前逐字一致。
+    void resolveLogoutUrl(outgoingToken)
+      .then((target) => {
+        if (target === "/login") {
+          router.replace("/login");
+          return;
+        }
+        window.location.replace(target);
+      })
+      .catch(() => router.replace("/login"));
   }, [router]);
 
   const updateUserProfile = useCallback(
@@ -288,6 +303,12 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   });
   const chatFirstOffChat =
     user?.access_profile === "chat_first" && !pathname.startsWith("/chat");
+  /**
+   * 等待态改用**品牌加载动画**，不再用那个 Tailwind 转圈（用户口径：
+   * "用我们新做的加载中的特效来代替这个圆圈"）。下面三处都是短暂过渡
+   * （等登录态 / 等跳转），统一走 PortalLoading：默认标识图轻微呼吸 +
+   * 两圈圆角方波扩散，与新建会话页的首屏等待动画同一个。
+   */
 
   useEffect(() => {
     if (loading) return;
@@ -298,11 +319,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   }, [loading, router, user]);
 
   if (loading) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
+    return <PortalLoading />;
   }
 
   if (patientRecordsDenied && user?.access_profile === "chat_first") {

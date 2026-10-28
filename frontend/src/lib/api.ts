@@ -2070,6 +2070,10 @@ const API_BASE = (typeof window === "undefined" && process.env.API_INTERNAL_URL)
   : _publicBase;
 export { API_BASE };
 
+// Upper bound for one JSON request. Long authoring/LLM calls need a generous
+// budget, but an unbounded request leaves callers locked forever.
+const REQUEST_TIMEOUT_MS = 180_000;
+
 export type BrandImageMode = "custom" | "default" | "hidden";
 
 export type PlatformBranding = {
@@ -2388,6 +2392,215 @@ export function setAuthToken(token: string): void {
 export function authHeaders(): Record<string, string> {
   const token = getAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+// ── LOCAL（非上游）：统一登录（SSO）────────────────────────────────
+// 配置全部在管理后台「单点登录」页面（数据库），前端这里只问后端「开没开」。
+// 关闭时（默认）这些函数一律返回「未启用」，登录链路与本模块无关。
+
+export interface SsoStatus {
+  enabled: boolean;
+  login_url: string;
+  reason: string;
+}
+
+/** 问后端统一登录是否开启。失败/后端不支持时一律当作未开启，绝不影响现有登录。 */
+export async function getSsoStatus(): Promise<SsoStatus> {
+  const disabled: SsoStatus = { enabled: false, login_url: "", reason: "unavailable" };
+  if (typeof window === "undefined") return disabled;
+  try {
+    const resp = await fetch(`${API_BASE}/sso/status`, { headers: { Accept: "application/json" } });
+    if (!resp.ok) return disabled;
+    const json = await resp.json();
+    const data = (json?.data ?? json) as Partial<SsoStatus>;
+    if (!data?.enabled) return { ...disabled, reason: String(data?.reason ?? "disabled") };
+    return {
+      enabled: true,
+      login_url: String(data.login_url ?? `${API_BASE}/sso/start`),
+      reason: "",
+    };
+  } catch {
+    return disabled;
+  }
+}
+
+/** 站内路径白名单：只允许 / 开头的站内地址，防开放重定向。 */
+export function safeInternalPath(value: string | null | undefined, fallback = "/"): string {
+  const path = String(value ?? "").trim();
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return fallback;
+  return path.length > 500 ? fallback : path;
+}
+
+/** 开始统一登录的地址（带上要回跳的站内路径）。 */
+export function ssoStartUrl(next?: string | null): string {
+  const target = safeInternalPath(next, "/");
+  return `${API_BASE}/sso/start?next=${encodeURIComponent(target)}`;
+}
+
+/**
+ * 登出后要去的地方：统一登录开着就跳它的登出端点，否则回本系统登录页。
+ *
+ * `token` 必须由调用方在**清掉本地登录态之前**取好并传进来：带鉴权地问后端要地址，
+ * 后端才能把 `id_token_hint` 一起带上（对接文档 §6 —— 不带 hint 时 Keycloak 会先弹
+ * 「您确定要注销吗？」确认页、SSO 会话不结束，用户点退出后又被免密送回来）。
+ * 取不到就退回未鉴权的 `/sso/logout`（文档里的降级方式）。
+ */
+export async function resolveLogoutUrl(token?: string): Promise<string> {
+  const status = await getSsoStatus();
+  if (!status.enabled) return "/login";
+  const bearer = token || getAuthToken();
+  if (bearer) {
+    try {
+      const resp = await fetch(`${API_BASE}/sso/logout-url`, {
+        headers: { Accept: "application/json", Authorization: `Bearer ${bearer}` },
+      });
+      if (resp.ok) {
+        const json = await resp.json();
+        const url = String((json?.data ?? json)?.url ?? "");
+        if (url) return url;
+      }
+    } catch {
+      // 落到下面的降级路径
+    }
+  }
+  return `${API_BASE}/sso/logout`;
+}
+
+export interface SsoLoginUser {
+  token: string;
+  user_id: string;
+  username: string;
+  display_name: string | null;
+  role: string;
+  access_profile: string;
+  department: string | null;
+  is_department_head: boolean;
+  is_clinical_reviewer: boolean;
+  next?: string;
+}
+
+export class SsoCallbackError extends Error {
+  code: string;
+
+  constructor(message: string, code = "sso_failed") {
+    super(message);
+    this.name = "SsoCallbackError";
+    this.code = code;
+  }
+}
+
+// 管理后台「单点登录」页面用的三个接口（后端仅管理员可调）。
+export interface SsoSettingsView {
+  enabled: boolean;
+  app_base_url: string;
+  issuer: string;
+  client_id: string;
+  client_secret_configured: boolean;
+  jit_enabled: boolean;
+  jit_default_role: string;
+  allow_local_admin: boolean;
+  redirect_uri: string;
+  post_logout_redirect_uri: string;
+  missing_fields: string[];
+  ready: boolean;
+  version: number;
+  source: string;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export interface SsoSettingsUpdatePayload {
+  enabled: boolean;
+  app_base_url: string;
+  issuer: string;
+  client_id: string;
+  client_secret?: string;
+  /** 登出后落点；留空则按对外地址推导成 `<对外地址>/login`。必须在上游登记过。 */
+  post_logout_redirect_uri: string;
+  jit_enabled: boolean;
+  jit_default_role: string;
+  allow_local_admin: boolean;
+  version: number;
+}
+
+export interface SsoConnectionTest {
+  ok: boolean;
+  message: string;
+  code?: string;
+  issuer?: string;
+  authorization_endpoint?: string;
+  token_endpoint?: string;
+  jwks_uri?: string;
+  end_session_endpoint?: string;
+  scopes_supported?: string[];
+}
+
+/** 后端还没重建（镜像里没有 /sso/* 接口）时，别把裸的 "Not Found" 抛给管理员。 */
+function explainMissingSsoModule(error: unknown): never {
+  if (error instanceof ApiRequestError && error.status === 404) {
+    throw new Error("后端还没有部署单点登录模块（接口 /api/v1/sso/* 不存在）—— 需要先重建后端镜像");
+  }
+  throw error;
+}
+
+export async function getSsoSettings(): Promise<SsoSettingsView> {
+  try {
+    return await requestJson<SsoSettingsView>("/sso/settings");
+  } catch (error) {
+    explainMissingSsoModule(error);
+  }
+}
+
+export async function updateSsoSettings(payload: SsoSettingsUpdatePayload): Promise<SsoSettingsView> {
+  try {
+    return await requestJson<SsoSettingsView>("/sso/settings", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  } catch (error) {
+    explainMissingSsoModule(error);
+  }
+}
+
+export async function testSsoConnection(issuer: string): Promise<SsoConnectionTest> {
+  try {
+    return await requestJson<SsoConnectionTest>("/sso/settings/test", {
+      method: "POST",
+      body: JSON.stringify({ issuer }),
+    });
+  } catch (error) {
+    explainMissingSsoModule(error);
+  }
+}
+
+/**
+ * 回调：把统一登录回来的 code/state 交给后端换票，拿本系统自己的 JWT。
+ * `credentials: "include"` 是为了带上后端在 /sso/start 时下发的签名流程 cookie
+ * （Host 级作用域，端口无关）。失败时抛出带中文原因的 SsoCallbackError。
+ */
+export async function exchangeSsoCode(code: string, state: string): Promise<SsoLoginUser> {
+  let resp: Response;
+  try {
+    resp = await fetch(`${API_BASE}/sso/callback`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, state }),
+    });
+  } catch {
+    throw new SsoCallbackError("网络错误，请稍后重试", "network_error");
+  }
+  let json: { success?: boolean; data?: SsoLoginUser; error?: { code?: string; message?: string } } | null = null;
+  try {
+    json = await resp.json();
+  } catch {
+    json = null;
+  }
+  if (!resp.ok || !json || json.success === false || !json.data?.token) {
+    const message = json?.error?.message || "统一登录失败，请重试或联系信息中心";
+    throw new SsoCallbackError(message, json?.error?.code || `http_${resp.status}`);
+  }
+  return json.data;
 }
 
 export function userHeaders(): Record<string, string> {
@@ -2802,14 +3015,36 @@ function handleUnauthorized(): void {
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...userHeaders(),
-      ...(init?.headers ?? {})
+  // A request that never settles pins the caller's "operation in progress" lock;
+  // authoring pages then ignore every click without surfacing an error. Bound it.
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  if (init?.signal) {
+    if (init.signal.aborted) controller.abort();
+    else init.signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...userHeaders(),
+        ...(init?.headers ?? {})
+      }
+    });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new ApiRequestError(
+        408,
+        `请求超时（${Math.round(REQUEST_TIMEOUT_MS / 1000)} 秒未返回），请重试`,
+      );
     }
-  });
+    throw new ApiRequestError(0, error instanceof Error ? error.message : "网络请求失败，请重试");
+  } finally {
+    window.clearTimeout(timer);
+  }
 
   let payload: ApiEnvelope<T> | null = null;
   try {
@@ -5661,6 +5896,14 @@ export async function previewKbRetrieval(
   );
 }
 
+/**
+ * 「查看原文」PDF 预览用的取文件 URL（与 downloadKbDocument 同一个端点）。
+ * 鉴权头由调用方带上（PdfPageViewer 的 headers），服务端仍走原来的权限校验。
+ */
+export function getKbDocumentDownloadUrl(docId: string): string {
+  return `${API_BASE}/kb/documents/${encodeURIComponent(docId)}/download`;
+}
+
 export async function downloadKbDocument(docId: string): Promise<void> {
   const resp = await fetch(
     `${API_BASE}/kb/documents/${docId}/download`,
@@ -6947,8 +7190,45 @@ const DEFAULT_FLAGS: FeatureFlags = {
 };
 const FEATURE_FLAGS_FRESH_MS = 5 * 60 * 1000;
 const FEATURE_FLAGS_LAST_KNOWN_GOOD_MS = 24 * 60 * 60 * 1000;
+/** 本次会话（含刷新）的功能开关快照键。见 readFeatureFlagsSnapshot 注释。 */
+const FEATURE_FLAGS_SNAPSHOT_KEY = "yxdp2.feature_flags.v1";
 let featureFlagsCache: { flags: FeatureFlags; expiresAt: number; staleUntil: number } | null = null;
 let featureFlagsInflight: Promise<FeatureFlagsFetchResult> | null = null;
+
+/**
+ * 功能开关注入 sessionStorage 的快照。
+ *
+ * 存在的唯一理由：刷新会重置模块级缓存，于是"首帧"只能拿到硬编码默认值 ——
+ * 产品侧栏会先按默认开关画一版菜单（老壳、没有会话记录），等 /features 回来再换成
+ * 真的菜单，看起来就是"侧栏加载闪一下"。有了快照，首帧直接用上一次的开关。
+ *
+ * 只做首帧的"垫片"：真正的取值仍然走 getFeatureFlagsResult()，拿到新值会覆盖它。
+ */
+function readFeatureFlagsSnapshot(): FeatureFlags | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(FEATURE_FLAGS_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { flags?: FeatureFlags; savedAt?: number };
+    if (!parsed?.flags || typeof parsed.savedAt !== "number") return null;
+    if (Date.now() - parsed.savedAt > FEATURE_FLAGS_LAST_KNOWN_GOOD_MS) return null;
+    return parsed.flags;
+  } catch {
+    return null;
+  }
+}
+
+function writeFeatureFlagsSnapshot(flags: FeatureFlags): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(
+      FEATURE_FLAGS_SNAPSHOT_KEY,
+      JSON.stringify({ flags, savedAt: Date.now() }),
+    );
+  } catch {
+    // sessionStorage 不可用（隐私模式 / 配额）时静默降级成"首帧用默认值"
+  }
+}
 
 export type FeatureFlagsFetchResult = {
   flags: FeatureFlags;
@@ -7007,6 +7287,7 @@ export async function getFeatureFlagsResult(): Promise<FeatureFlagsFetchResult> 
         expiresAt: fetchedAt + FEATURE_FLAGS_FRESH_MS,
         staleUntil: fetchedAt + FEATURE_FLAGS_LAST_KNOWN_GOOD_MS,
       };
+      writeFeatureFlagsSnapshot(flags);
       return {
         flags,
         available: true,
@@ -7035,7 +7316,17 @@ export async function getFeatureFlagsResult(): Promise<FeatureFlagsFetchResult> 
 export function peekFeatureFlagsResult(): FeatureFlagsFetchResult | null {
   const now = Date.now();
   if (!featureFlagsCache || featureFlagsCache.expiresAt <= now) {
-    return null;
+    // 内存缓存未命中（刷新后必然如此）：回落到本次会话快照，
+    // 让侧栏等"首帧就要用开关"的地方直接画对，而不是先画默认值再替换。
+    const snapshot = readFeatureFlagsSnapshot();
+    if (!snapshot) return null;
+    return {
+      flags: snapshot,
+      available: true,
+      fromCache: true,
+      statusUnknown: false,
+      source: "last_known_good",
+    };
   }
   return {
     flags: featureFlagsCache.flags,
@@ -7916,6 +8207,13 @@ export type LibraryParsedContentItem = {
   asset_url?: string;
   structure_candidate?: LibraryStructureCandidate | null;
   candidate_asset_url?: string | null;
+  /**
+   * `include_table_cells=true` 时随列表一起回来的表格矩阵（形状同
+   * `LibraryParsedTable.cells`）；有它就不必再打表格详情接口。
+   */
+  cells?: LibraryParsedTable["cells"];
+  /** 同上：IR 里的表头行号。 */
+  header_rows?: number[];
 };
 
 export type LibraryDocumentStructureNode = {
@@ -8126,6 +8424,13 @@ export type LibraryFileCategory = "my_files" | "chat_attachments" | "ai_generate
 export type LibraryFileQuery = {
   category?: LibraryFileCategory;
   scope?: "system" | "user";
+  /**
+   * 文件夹过滤。三种口径（后端 `library_file_service.list_library_files`）：
+   *   - 不给该参数（undefined）⇒ **整个范围**（含子文件夹）
+   *   - `""`（空串）⇒ **只根层**（folder_id IS NULL）
+   *   - 具体 id ⇒ 该文件夹**直属**文件
+   * 用户口径（2026-09-29）："只显示根下这一层" —— 知识库列表在虚拟根下用 `""`。
+   */
   folder_id?: string;
   q?: string;
   lifecycle_status?: "active" | "archived" | "deleted" | "all" | string;
@@ -8141,8 +8446,6 @@ export type LibraryFileQuery = {
   reference_documents_only?: boolean;
   /** Same server predicate authoring resource binding uses; readable is not always bindable. */
   authoring_bindable_only?: boolean;
-  /** With folder_id: also list files in that folder's subfolders. */
-  include_subfolders?: boolean;
 };
 
 export type DocumentKnowledgeFilter = "all" | "available" | "none";
@@ -8336,25 +8639,34 @@ export type LibraryStorageIntegrityArchiveResult = {
 export async function listLibraryFiles(
   query?: LibraryFileQuery
 ): Promise<LibraryFileListResponse> {
+  const path = withQuery("/library/files", {
+    category: query?.category,
+    // 上游 2026-10 新增：仅列参考资料（作者助手选参考文档用）。
+    reference_documents_only: query?.reference_documents_only ? "true" : undefined,
+    // 上游新增（2026-10 合并）：只列可被创作绑定的资料。
+    authoring_bindable_only: query?.authoring_bindable_only ? "true" : undefined,
+    scope: query?.scope,
+    folder_id: query?.folder_id,
+    q: query?.q,
+    lifecycle_status: query?.lifecycle_status,
+    storage_status: query?.storage_status,
+    linked_skill_id: query?.linked_skill_id,
+    index_status: query?.index_status,
+    doc_type: query?.doc_type,
+    // 上游新增（2026-10 合并）：文档身份筛选。本地 UI 目前没有暴露这个筛选项，
+    // 但查询参数照上游保留，等 UI 需要时直接可用。
+    identity_state: query?.identity_state,
+    document_knowledge: query?.document_knowledge,
+    page: query?.page,
+    page_size: query?.page_size,
+  });
+  // `withQuery` 会跳过空串，但 `folder_id=""` 正是"只根层"那个分支的约定（见 LibraryFileQuery 注释），
+  // 所以这里单独把空值补进 URL（FastAPI 侧 `?folder_id=` 解析成 ""）。
+  const rootOnly = query?.folder_id === "";
   return requestJson<LibraryFileListResponse>(
-    withQuery("/library/files", {
-      category: query?.category,
-      reference_documents_only: query?.reference_documents_only ? "true" : undefined,
-      authoring_bindable_only: query?.authoring_bindable_only ? "true" : undefined,
-      scope: query?.scope,
-      folder_id: query?.folder_id,
-      include_subfolders: query?.include_subfolders ? "true" : undefined,
-      q: query?.q,
-      lifecycle_status: query?.lifecycle_status,
-      storage_status: query?.storage_status,
-      linked_skill_id: query?.linked_skill_id,
-      index_status: query?.index_status,
-      doc_type: query?.doc_type,
-      identity_state: query?.identity_state,
-      document_knowledge: query?.document_knowledge,
-      page: query?.page,
-      page_size: query?.page_size,
-    }),
+    // 上游（origin/main）把整段参数内联回了 withQuery；本地保留 `path` 变量 + 下面的空值补齐：
+    // `withQuery` 会跳过空串，而 `folder_id=""` 正是"只根层"那个分支的约定（见 LibraryFileQuery 注释）。
+    rootOnly ? `${path}${path.includes("?") ? "&" : "?"}folder_id=` : path,
     { headers: libraryHeaders() }
   );
 }
@@ -8456,6 +8768,15 @@ export async function getLibraryParsedContent(
     limit?: number;
     kind?: ParsedContentKind;
     pageNo?: number | null;
+    /**
+     * 让后端把**表格矩阵随列表一起发回来**（IR 里本来就有，零额外查询）。
+     *
+     * 用户口径（2026-09-30）："这个表格从一开始读取切片列表的时候，不就能一次性出来吗？
+     * 类似于那种 markdown 渲染，一次性就出" —— 打开时不再逐张打
+     * `/parsed-content/tables/{id}`（那个接口每张要重读一次 DB，实测 ~1s/张）。
+     * 默认不开：只要定位框、不需要矩阵的调用（例如按页取单元）保持轻量。
+     */
+    includeTableCells?: boolean;
   } = {},
 ): Promise<LibraryParsedContentPage> {
   return requestJson<LibraryParsedContentPage>(withQuery(`/library/files/${encodeURIComponent(fileId)}/parsed-content`, {
@@ -8463,6 +8784,7 @@ export async function getLibraryParsedContent(
     limit: String(options.limit ?? 50),
     kind: options.kind ?? "all",
     page_no: options.pageNo != null && options.pageNo >= 1 ? String(options.pageNo) : undefined,
+    include_table_cells: options.includeTableCells ? "true" : undefined,
   }));
 }
 
@@ -8719,21 +9041,11 @@ export async function saveArtifactToLibrary(payload: {
   });
 }
 
-/**
- * `totals` is returned only with `count_for_picker=true`: `all` is every file the
- * matching list would show for the category, `unfiled` those with no folder.
- * Each folder's `file_count` is then its *direct* count under the same filter.
- */
-export type LibraryFolderListResponse = {
-  folders: LibraryFolder[];
-  totals?: { all: number; unfiled: number };
-};
-
 export async function listLibraryFolders(
   scope?: "system" | "user" | "system_kb",
   pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "authoring_bindable_only" | "q">
-): Promise<LibraryFolderListResponse> {
-  return requestJson<LibraryFolderListResponse>(
+): Promise<{ folders: LibraryFolder[] }> {
+  return requestJson<{ folders: LibraryFolder[] }>(
     withQuery("/library/folders", {
       scope,
       count_for_picker: pickerFilters ? "true" : undefined,
@@ -8770,29 +9082,42 @@ export async function renameLibraryFolder(
 }
 
 /**
- * Rename and/or move a folder. `parent_folder_id: ""` moves it to the top
- * level; omitting the key leaves the parent unchanged. Errors: 409
- * FOLDER_NAME_CONFLICT, 400 FOLDER_MOVE_INVALID (into itself, a descendant or
- * another scope), 403, 404.
+ * 移动分组到另一个分组下（`parentFolderId = null` = 移到本 scope 根下）。
+ * 用户口径（2026-09-29）："曜智云的分组可以拖着换父级，抄过来"。
+ * 后端 `PATCH /library/folders/{id}` 同时支持改名与移动；这里只发 `parent_folder_id`，
+ * 所以判断"是否给了这个字段"必须靠字段存在与否（后端用 model_fields_set），null 表示移到根。
  */
-export async function updateLibraryFolder(
+export async function moveLibraryFolder(
   folderId: string,
-  changes: { folder_name?: string; parent_folder_id?: string },
+  parentFolderId: string | null
 ): Promise<LibraryFolder> {
-  return requestJson<LibraryFolder>(`/library/folders/${encodeURIComponent(folderId)}`, {
+  return requestJson<LibraryFolder>(`/library/folders/${folderId}`, {
     method: "PATCH",
     headers: libraryHeaders(),
-    body: JSON.stringify(changes),
+    body: JSON.stringify({ parent_folder_id: parentFolderId }),
   });
 }
 
+/**
+ * 删除分组。默认"非空即拒"（后端 409 FOLDER_NOT_EMPTY）；
+ * `cascade: true` 时递归删除整个子树（文件与子分组都是**软删除**，可恢复）。
+ */
 export async function deleteLibraryFolder(
-  folderId: string
-): Promise<{ folder_id: string; deleted: boolean }> {
-  return requestJson(`/library/folders/${folderId}`, {
-    method: "DELETE",
-    headers: libraryHeaders(),
-  });
+  folderId: string,
+  options?: { cascade?: boolean }
+): Promise<{
+  folder_id: string;
+  deleted: boolean;
+  files_deleted?: number;
+  folders_deleted?: number;
+}> {
+  return requestJson(
+    `/library/folders/${folderId}${options?.cascade ? "?cascade=true" : ""}`,
+    {
+      method: "DELETE",
+      headers: libraryHeaders(),
+    }
+  );
 }
 
 // ─── File-bindings facade (Skill ↔ File) ────────────────────────────
@@ -11436,7 +11761,7 @@ export type DocumentIdentityView = {
 export type DocumentIdentityMutation = {
   action: 'extract' | 'edit' | 'precheck' | 'confirm' | 'preference';
   operation_id: string; reason?: string; patch?: Record<string, unknown>;
-  reviewer_kind?: 'human'; uncertainties?: string[];
+  reviewer_kind?: 'human' | 'claude_delegate'; uncertainties?: string[];
   preferences_revision?: number; hospital_id?: string; enabled?: boolean;
 };
 export function getDocumentIdentity(fileId: string): Promise<DocumentIdentityView> {

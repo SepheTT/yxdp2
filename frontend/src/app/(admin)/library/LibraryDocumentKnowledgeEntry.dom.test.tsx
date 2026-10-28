@@ -117,9 +117,33 @@ require.cache[headerPath] = {
   exports: { Header: () => <div data-testid="header-stub" /> },
 } as never;
 
+// 2026-09-29：知识库页的顶栏已删（用户口径"知识库页面头部栏去掉"），改成在页面里
+// 渲染 ProductMobileNavTrigger 补手机端导航入口 —— 它内部是 SidebarTrigger，同样要求
+// SidebarProvider，所以这里跟上面那个 header 桩一样把它打掉（这一页的文档知识入口与
+// 侧边栏上下文无关）。顶栏模块的桩保留：页面仍可能间接用到，删掉反而容易在下一次改动里踩坑。
+const mobileTriggerPath = require.resolve("../../../components/layout/product-mobile-nav-trigger");
+require.cache[mobileTriggerPath] = {
+  id: mobileTriggerPath,
+  filename: mobileTriggerPath,
+  loaded: true,
+  exports: { ProductMobileNavTrigger: () => <div data-testid="mobile-nav-trigger-stub" /> },
+} as never;
+
 // Next handles CSS imports; the plain tsx runner must not try to parse one.
 const cssPath = require.resolve("./library.css");
 require.cache[cssPath] = { id: cssPath, filename: cssPath, loaded: true, exports: {} } as never;
+
+// 切片预览面板与这个测试无关，但它一挂载就 `import("react-pdf")`，而 pdfjs 在**模块求值**时
+// 就 `new DOMMatrix()` —— jsdom 里没有，整份测试会炸在这里（本轮同步后发现）。
+// 注意别去挡 "react-pdf" 本身：那条是动态 import，不走 require.cache；直接挡面板这个模块边界
+// （页面是静态 import 它），与 DocumentSourceWorkspace.dom.test.tsx 挡 SourcePdfCanvas 同一思路。
+const panelPath = require.resolve("../../../components/library/LibrarySlicePreviewPanel");
+require.cache[panelPath] = {
+  id: panelPath,
+  filename: panelPath,
+  loaded: true,
+  exports: { LibrarySlicePreviewPanel: () => null },
+} as never;
 
 // ── backend stand-in ──────────────────────────────────────────────────
 type Refs = {
@@ -184,23 +208,6 @@ const libraryFile = {
   document_source_qa_summary: { state: "available", limitations: [], reason: null },
 };
 
-// Identity card of file-1, served once per selection and updated by POSTs.
-const identityCard = {
-  schema_version: 1, source_snapshot: { parse_run_id: "p" },
-  proposed_changes: { doc_type: "guideline", version_label: null, effective_date: null },
-  publication_year: null, publisher: null, authority_level: "unknown",
-  applicable_departments: [], diseases: [], drugs: [], product: {}, issues: [], sections: [], provenance: {},
-};
-let identityView: Record<string, unknown> = {
-  doc_id: "kb-1", revision: 1, state: "pending", source_snapshot: { parse_run_id: "p" },
-  card: null, draft: identityCard, formal: identityCard.proposed_changes,
-  confirmed_by: null, confirmed_at: null, document_family_key: "family-1", source_version_state: "current",
-  replaced_by_doc_id: null, replacement_target_doc_id: null, default_retrieval_excluded: false,
-  events: [], preferences: { revision: 0, products: {} },
-};
-const identityPosts: Record<string, unknown>[] = [];
-let detailFetches = 0;
-
 Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown, init?: RequestInit) => {
     const url = String(input);
@@ -235,23 +242,29 @@ Object.defineProperty(globalThis, "fetch", {
     if (url.includes("/references")) {
       return ok({ file_id: "file-1", skill_count: 0, chat_count: 0, review_count: 0, ...currentRefs });
     }
-    if (url.includes("/library/files/file-1/identity")) {
-      if (init?.method === "POST") {
-        identityPosts.push(JSON.parse(String(init.body)));
-        identityView = { ...identityView, revision: Number(identityView.revision) + 1 };
-      }
-      return ok(identityView);
-    }
     const detail = url.match(/\/library\/files\/(file-\d+)(\?|$)/);
     if (detail) {
-      if (detail[1] === "file-1") detailFetches += 1;
       return ok(
         detail[1] === "file-1"
           ? libraryFile
           : { ...libraryFile, file_id: detail[1], original_name: `${detail[1]}.pdf` },
       );
     }
-    if (url.includes("/library/files")) { fileListQueries.push(url); return ok({ items: [], total: 0, page: 1, page_size: 20 }); }
+    // 列表返回两行：本地布局没有常驻的「文件详情」右栏，必须点行尾 ⋮ 才能打开面板，
+    // 所以桩要给出行（上游这份测试原来返回空列表，那是配它自己的常驻右栏用的）；
+    // file-2 是第 5 段「切文件」场景要用的。
+    if (url.includes("/library/files")) {
+      fileListQueries.push(url);
+      return ok({
+        items: [
+          { ...libraryFile, file_id: "file-1", original_name: "guideline.pdf" },
+          { ...libraryFile, file_id: "file-2", original_name: "file-2.pdf" },
+        ],
+        total: 2,
+        page: 1,
+        page_size: 20,
+      });
+    }
     if (url.includes("/library/folders")) return ok({ folders: [] });
     return ok({});
   },
@@ -261,16 +274,6 @@ Object.defineProperty(globalThis, "fetch", {
 async function run() {
   const { act, cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
   const { default: LibraryPage } = await import("./page");
-
-  /** 按目标整理 and its recovery live in the detail's ⋯ menu: open it when closed. */
-  function menuAction(view: ReturnType<typeof render>) {
-    if (!dom.window.document.querySelector('[data-testid="document-knowledge-action"]')) {
-      const trigger = view.queryByRole("button", { name: "更多操作" });
-      if (trigger) fireEvent.keyDown(trigger, { key: "ArrowDown", code: "ArrowDown" });
-    }
-    return view.getByTestId("document-knowledge-action");
-  }
-  const isDisabled = (el: HTMLElement) => el.getAttribute("aria-disabled") === "true" || el.hasAttribute("data-disabled");
 
   async function mount(refs: Refs) {
     currentRefs = refs;
@@ -283,8 +286,27 @@ async function run() {
     toastErrors.length = 0;
     const view = render(<LibraryPage />);
     await waitFor(() => assert.ok(fileListQueries.some(url => new URL(url).searchParams.get("folder_id") === "synthetic-folder")));
-    await waitFor(() => assert.ok(menuAction(view)));
+    await openDetail(view, "file-1", "guideline.pdf");
     return view;
+  }
+
+  /**
+   * 本地布局入口（用户口径 2026-09-29："文件详情模块儿隐藏掉"）：桌面右栏那一栏已经删掉，
+   * 「文件详情」只能从行尾 ⋮ →「文件详情」打开。上游这份测试默认它常驻，所以这里按本地入口
+   * 显式打开一次，再等 document-knowledge-action（它就在 FileDetailPanel 里）。
+   */
+  async function openDetail(
+    view: Awaited<ReturnType<typeof render>>,
+    fileId: string,
+    name: string,
+  ) {
+    await waitFor(() => assert.ok(view.getByTestId(`library-file-row-${fileId}`)));
+    const trigger = view.getByLabelText(`操作 ${name}`);
+    fireEvent.pointerDown(trigger, { button: 0, buttons: 1, ctrlKey: false, pointerType: "mouse" });
+    fireEvent.keyDown(trigger, { key: "ArrowDown", code: "ArrowDown" });
+    await waitFor(() => assert.ok(view.getByTestId("library-file-action-detail")));
+    fireEvent.click(view.getByTestId("library-file-action-detail"));
+    await waitFor(() => assert.ok(view.getByTestId("document-knowledge-action")));
   }
 
   const dialogOpen = () =>
@@ -366,7 +388,7 @@ async function run() {
     });
     await waitFor(() =>
       assert.equal(
-        isDisabled(menuAction(view)),
+        (view.getByTestId("document-knowledge-action") as HTMLButtonElement).disabled,
         true,
         "the action must go busy for this file while its recovery is in flight",
       ),
@@ -412,7 +434,7 @@ async function run() {
     );
     // The failure stays on the page instead of a toast that disappears.
     assert.equal(
-      isDisabled(menuAction(view)),
+      (view.getByTestId("document-knowledge-action") as HTMLButtonElement).disabled,
       false,
       "the failed attempt releases the action again",
     );
@@ -471,9 +493,11 @@ async function run() {
     // Switch to another file while the first recovery is still open.
     searchParamString = "category=my_files&file_id=file-2";
     view.rerender(<LibraryPage />);
+    // 本地入口：切文件后面板不会自己跟着走（没有常驻右栏），按本地流程重新打开一次。
+    await openDetail(view, "file-2", "file-2.pdf");
     await waitFor(() => {
-      const action = menuAction(view);
-      assert.equal(isDisabled(action), false, "the new file starts with no pending window of its own");
+      const action = view.getByTestId("document-knowledge-action") as HTMLButtonElement;
+      assert.equal(action.disabled, false, "the new file starts with no pending window of its own");
     });
     await act(async () => {
       fireEvent.click(view.getByTestId("document-knowledge-action"));
@@ -490,6 +514,27 @@ async function run() {
     });
     assert.equal(routerPushes.length, 0, "the file the user left must not pull the view back");
     searchParamString = "category=my_files&file_id=file-1";
+    cleanup();
+  }
+
+  // ── 5b. 换文件之后，上一份文件的「文件详情」面板必须自己关掉 ──────────
+  //
+  // 面板是模态的，里面装的是上一份文件的解析内容；文件换了（file_id 变了）还留着它，
+  // 就会出现"地址栏/列表已经是 B 文件、面板里还是 A 文件"的错位（2026-10-12 用户反馈）。
+  {
+    searchParamString = "category=my_files&file_id=file-1&folder_id=synthetic-folder";
+    const view = await mount(NO_RUN_ARTIFACT);
+    await waitFor(() => assert.ok(view.getByTestId("document-knowledge-action")));
+
+    searchParamString = "category=my_files&file_id=file-2&folder_id=synthetic-folder";
+    view.rerender(<LibraryPage />);
+    await waitFor(() =>
+      assert.equal(
+        view.queryByTestId("document-knowledge-action"),
+        null,
+        "换了文件之后，上一份文件的「文件详情」面板必须自己关掉",
+      ),
+    );
     cleanup();
   }
 
@@ -562,27 +607,6 @@ async function run() {
     assert.equal(chatCalls, 1);
     assert.equal(toastErrors[0], expected);
     assert.doesNotMatch(toastErrors[0], /[A-Z_]{4,}/, "internal error codes must stay server-side");
-    cleanup();
-  }
-
-  // ── 10. 校对身份保存后：刷新列表和详情，但详情不关 ────────────────────
-  {
-    const view = await mount(UNLINKED);
-    await waitFor(() => assert.match(view.getByTestId("file-detail-identity-entry").textContent || "", /待核对/));
-    fireEvent.click(view.getByTestId("file-detail-identity-entry"));
-    await waitFor(() => assert.ok(view.getByLabelText("核对说明")));
-    fireEvent.change(view.getByLabelText("核对说明"), { target: { value: "逐项对照原文" } });
-    const detailsBefore = detailFetches;
-    const listsBefore = fileListQueries.length;
-    await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "保存草稿" }));
-      await Promise.resolve();
-    });
-    await waitFor(() => assert.equal(identityPosts.length, 1));
-    await waitFor(() => assert.ok(detailFetches > detailsBefore, "the selected file's detail is re-read"));
-    await waitFor(() => assert.ok(fileListQueries.length > listsBefore, "the list is refreshed"));
-    assert.ok(view.getByLabelText("关闭详情"), "saving the identity must keep the detail open");
-    assert.ok(view.getByTestId("document-identity-drawer"), "and keep the admin on the same drawer");
     cleanup();
   }
 

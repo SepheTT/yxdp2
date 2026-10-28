@@ -35,10 +35,21 @@ assert.match(component, /aria-label="按归属筛选"/);
 assert.match(component, /aria-label="按状态筛选"/);
 assert.match(component, /item\.authoring\.editor_url/);
 assert.doesNotMatch(component, /`\/skills\/\$\{item\.skill_id\}\/edit/);
-assert.match(component, /去创作中心创建/);
+// 2026-10-18 用户口径：卡片底部的「继续编辑」按钮去掉，编辑入口只保留右上角 ⋮ 菜单里的「编辑」
+// （两者终点是同一个编辑器，见 CapabilityLibraryPage.tsx 里那段说明）。菜单项只要后端给了
+// editor_url 就有——草稿/表单类也不例外，否则这类能力会失去编辑入口。
+// 注：注释和页面说明里仍会出现「继续编辑」这个词，所以这里断言的是**那颗按钮**不再渲染。
+assert.doesNotMatch(component, /继续编辑<\/Link>/);
+assert.doesNotMatch(component, /showEditorAction/);
+assert.match(component, /const showEditMenuItem = Boolean\(item\.authoring\.editor_url\);/);
+assert.match(component, /进入创作中心/);
 // Owner wiring only: role, flag and DOM behaviour of the tools menu belong to
 // CapabilityLibraryPage.actions.dom.test.tsx.
-assert.match(component, /<CapabilityManagementToolsMenu role=\{user\?\.role\} \/>/);
+// 2026-09-27：工具栏按钮要按参考 HTML（50px 高 / 圆角 12 / 16px）排版，所以这个组件多收了
+// 一个 className（页面把尺寸类传进去），断言从"单行调用"放宽为"role + className"。
+// 2026-10-17（合并上游）：产品登记开关 product_registry_v1 已被上游退役并从 FeatureFlags 移除，
+// 这里不再断言这个参数。
+assert.match(component, /<CapabilityManagementToolsMenu\s+role=\{user\?\.role\}\s+className=/);
 assert.doesNotMatch(component, /launch_source/);
 assert.doesNotMatch(component, /Agent Workspace|智能体工作台/);
 

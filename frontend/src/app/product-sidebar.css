@@ -1,0 +1,711 @@
+/* UI v2 · 产品侧栏（Product Sidebar）
+   ---------------------------------------------------------------------------
+   数值逐条搬自 /portal 预览页的 PORTAL_CSS（.pp-* → .ps-*，只搬侧栏那一段），
+   目的：不再通过覆盖 shadcn Sidebar 的内边距去"凑"设计稿。
+
+   为什么另起一层而不用 Tailwind 类：
+     - shadcn 的侧栏是"容器 padding + 分组 padding + 项 padding"三层叠加，
+       设计稿是"面板 padding 一层 + 项 padding"，用工具类顶不干净（会有 3~8px 偏差）。
+     - 这里是设计稿的最终数值表，改尺寸只改这一个文件，不必再动组件里的类名。
+   结构约定：.ps-container（shadcn 的 fixed 容器，只用来清掉它自带的底色/右边框）
+             └─ [data-slot=sidebar-inner]（shadcn 内层）
+                 └─ .ps-sidebar（本文件的主面板，全部视觉都在这里）
+                     ├─ .ps-brand（logo 32px + 收起按钮 28px/22px）
+                     ├─ .ps-nav（46px 项 / 15px 圆角 / 4px 间距）
+                     ├─ .ps-history（历史对话，占满剩余高度自滚动）
+                     └─ .ps-divider + .ps-bottom（管理中心 + 账号区）
+   --------------------------------------------------------------------------- */
+
+/* shadcn 内层自带 bg-sidebar，会让半透明玻璃叠出一层多余的白；清掉它。
+   选择器 .ps-container [data-slot=...]（0,2,0）压得过 .bg-sidebar（0,1,0），
+   不依赖样式表先后顺序。 */
+.ps-container [data-slot="sidebar-inner"] {
+  background: transparent;
+}
+
+/* shadcn 容器自带 1px 右边框（group-data 变体，权重压过单类规则），
+   会从 230px 里吃掉 1px，让面板实测只有 229px。
+   这里不用 CSS 覆盖，改由 app-sidebar 传内联 style={{ borderInlineEndWidth: 0 }}。*/
+
+/* ── 侧栏自身的填充：**逐字照 /portal 参考页的 .pp-sidebar**（page.tsx:88-104）──
+   之前这里少了参考页那条 `border: 1px solid rgba(255,255,255,.8)`，
+   玻璃面板少了 1px 白描边，白底页面里就糊成一片纯白。
+   参考页里侧栏看着"有色"，是因为它背后压着画布光晕（.pp-root 的径向渐变）；
+   侧栏自己**不带任何色**：白玻璃 + 白描边 + 一层柔阴影 + 24px 模糊。 */
+.ps-sidebar {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 13px 18px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.76), rgba(255, 255, 255, 0.49));
+  box-shadow: 0 18px 55px rgba(69, 103, 158, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+/* ── 面板与内容之间：不留缝 ────────────────────────────────────────────
+   设计稿 /portal 是 .pp-main { margin-left: calc(var(--pp-sidebar-width) + 9px) }，
+   即面板与内容之间留 9px 透出画布底色。这里按需求改成**贴住**：
+   shadcn 的 [data-slot="sidebar-gap"] 默认宽度正好等于面板宽（展开 230 / 窄栏 66），
+   所以不加任何覆盖即为贴住。原先那两条 +9px 的覆盖规则已删除。 */
+
+/* ── 品牌行 ───────────────────────────────────────────────────────────── */
+.ps-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 18px;
+}
+
+.ps-brand-logo {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.ps-brand-logo-img {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  object-fit: contain;
+}
+
+/* 默认标识图（public/portal-logo.svg）的投影：用 drop-shadow 而不是 box-shadow，
+   阴影会跟着圆角方块的轮廓走，不会在四个透明圆角处露出方形阴影。 */
+.ps-logo-art {
+  filter: drop-shadow(0 4px 10px rgba(95, 100, 240, 0.3));
+}
+
+.ps-brand-toggle {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #4a5b7a;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.ps-brand-toggle:hover {
+  background: rgba(227, 237, 255, 0.7);
+  color: var(--ui-brand, #1978f3);
+}
+
+.ps-brand-toggle svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* ── 导航 ─────────────────────────────────────────────────────────────── */
+.ps-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ps-nav-item {
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 0 8px;
+  border-radius: 15px;
+  color: #556887;
+  font-size: 14px;
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap; /* 展开过程中文字不竖排换行 */
+  overflow: hidden; /* 宽度未还原时裁切，而不是挤压 */
+  /* 关键：overflow:hidden 的 flex 项，其"自动最小尺寸"按规范等于 0，
+     于是窗口变矮时它会被压扁（文字被裁掉），而不是让列表溢出滚动。
+     用 flex: 0 0 auto 把高度锁死在 46px。 */
+  flex: 0 0 auto;
+  transition: 0.2s ease;
+}
+
+.ps-nav-item:hover {
+  background: rgba(227, 237, 255, 0.58);
+  color: var(--ui-brand, #1978f3);
+}
+
+.ps-nav-item.is-active {
+  color: var(--ui-brand, #1978f3);
+  background: linear-gradient(100deg, rgba(216, 230, 255, 0.84), rgba(235, 238, 255, 0.68));
+}
+
+.ps-icon {
+  width: 23px;
+  height: 23px;
+  flex: 0 0 23px;
+  display: grid;
+  place-items: center;
+  color: currentColor;
+}
+
+.ps-icon svg {
+  width: 23px;
+  height: 23px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 选中态：图标由空心变实心 —— 但要求"实心但不是 100% 实心"：
+   主体填色，内部细节线（书脊、隔线、指针、柱线等）转白，保留字形信息。
+   用户口径（2026-10-26）："我的意思是要实心块，但是不应该100%的实心"。 */
+.ps-nav-item.is-active .ps-icon svg {
+  fill: currentColor;
+}
+
+/* 选中态：实心小圆点转白，否则埋在实心头里看不见 */
+.ps-nav-item.is-active .ui-glyph-dot {
+  fill: #fff;
+}
+
+/* 选中态里的细节线（书脊、指针、齿轮内圈）：转白，否则和实心主体糊在一起 */
+.ps-nav-item.is-active .ui-glyph-detail {
+  stroke: #fff;
+}
+
+/* 选中态：主轮廓只填充、不再描边。
+   填充 + 1.9px 描边叠在一起，轮廓会在每个方向各外扩约 1px——知识库（书）和能力库（闪电）
+   这种细笔画图标选中后明显"胖"一圈（用户报的）。
+   只对这两项生效：有些字形本来就是靠描边画线的（柱线等），统一去描边会把它们直接抹掉。
+   上面那条细节线规则要保留——书脊没有填充面，去掉描边它就消失了。 */
+.ps-nav-item.is-active[href="/library"] .ps-icon svg path:not(.ui-glyph-detail),
+.ps-nav-item.is-active[href="/my-skills"] .ps-icon svg path:not(.ui-glyph-detail),
+.ps-nav-item.is-active[href="/patient-records"] .ps-icon svg path:not(.ui-glyph-detail) {
+  stroke: none;
+}
+
+/* 工作台那一项的自绘字形按 24 视框画满，曾经缩到 19px
+   （用户口径 2026-10-02："侧边栏的工作台图标缩小一点"）。
+   用户口径（2026-10-26）："侧边栏工作台的图标怎么变小了…调大一点" → 19px → 22px，
+   接近其它项的 23px，但仍略小一档，避免这枚画满视框的字形比其它几枚显得重。
+   只缩 svg、不动 .ps-icon 槽位，布局与居中不受影响。 */
+.ps-nav-item[href="/workbench"] .ps-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* 常态就实心的部件（机器人耳杆 / 天线杆 / 顶珠）：纯填充，不再描边——
+   加描边会把它们各撑大 1.9px，尺寸就和参考图对不上了。
+   注意类名：真实图标组件用的是 ui-glyph-*（globals.css 里那套规则只挂在旧的
+   sidebar-menu-button 上），所以这里必须按 ui-glyph-* 写，写成设计稿的
+   ps-icon-* 会一条都匹配不上——上一版就是这么漏掉了选中态反白。 */
+.ui-glyph-solid {
+  fill: currentColor;
+  stroke: none;
+}
+
+.ui-glyph-dot {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* 选中态的配套规则已随"整枚填色"一起删除（2026-10-26）：
+   原来这里还有「实心圆点转白」「细节线转白」「主轮廓去描边」三条，
+   它们只在图标被填实的时候才成立；现在选中只换颜色，图标保持描边样式。 */
+
+/* 旧工作台壳才会出现的角标（产品壳导航不带角标） */
+.ps-badge {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(25, 120, 243, 0.12);
+  color: var(--ui-brand, #1978f3);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+/* ── 历史对话：真实会话列表，占满剩余高度并自己滚动 ─────────────────── */
+.ps-history {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+}
+
+.ps-history-head {
+  padding: 0 14px 6px;
+  font-size: 12px;
+  font-weight: 450;
+  color: #7d8eae;
+  /* 展开动画期间面板只有 66→230px：文字必须"裁切"而不是换行。
+     不写这条，4 个字的"会话记录"会一字一行（66px 时 4 行 / 高 83px），
+     每帧把下面的会话列表往下推 ~92px —— 就是"展开过程错位"。 */
+  white-space: nowrap;
+}
+
+/* 与导航栏下方那条分隔线同款（0.5px / rgba(113,141,184,.18)），
+   只是左右缩进跟"历史对话"文字对齐（14px）、上下间距收窄 */
+.ps-history-divider {
+  height: 0.5px;
+  margin: 0 14px 8px;
+  background: rgba(113, 141, 184, 0.18);
+}
+
+.ps-history-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* 滚动条不显示，但滚动能力保留（滚轮/触控板/键盘/拖动都还能滚）。
+     全局 ::-webkit-scrollbar 是 6px；这里只作用于历史列表。 */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* 老 Edge/IE */
+}
+
+.ps-history-list::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+/* 滚到底自动翻页的哨兵：本身很矮（不占版面），进入视口即触发加载；
+   翻页中在里面显示一个小转圈当反馈。 */
+.ps-history-more {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  color: #7d8eae;
+}
+
+/* 一行 = 标题链接 + 右侧 hover 才出现的「重命名 / 删除」。
+   压扁防护挪到"行"上：行是 .ps-history-list（flex 列）的直接子项，
+   行内链接再撑满整行宽度。 */
+.ps-history-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.ps-history-item {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  /* 与 /portal 的 .pp-history-item 一致：左右各 14px，不预留按钮位——
+     预留会让文字可用宽度比设计稿窄（用户报过）。按钮改成 hover 时覆盖 + 文字尾部渐隐。 */
+  padding: 8px 14px;
+  border-radius: 12px;
+  color: #556887;
+  font-size: 13px;
+  font-weight: 450;
+  text-decoration: none;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+/* 标题单独一层：省略号和 hover 时的渐隐都作用在它身上，
+   这样 hover 的整行底色不会跟着被渐隐掉。 */
+.ps-history-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-history-row:hover .ps-history-title,
+.ps-history-row:focus-within .ps-history-title {
+  /* 按钮占右侧 6px~52px（6 + 22 + 2 + 22）。文字必须在 52px 处已经**完全**透明，
+     否则长标题的尾部和省略号会压在图标上。68px 起渐隐、52px 处透明。 */
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 68px), transparent calc(100% - 52px));
+  mask-image: linear-gradient(90deg, #000 calc(100% - 68px), transparent calc(100% - 52px));
+}
+
+.ps-history-item:hover {
+  color: var(--ui-brand, #1978f3);
+}
+
+/* 整行 hover 高亮。设计稿是 .pp-history-item:hover，但按钮在 item 之外：
+   只看 item 的话，指针一移到右侧按钮上高亮就消失（会闪）。所以高亮提到"行"上。
+   底色仍取设计稿的 rgba(227,237,255,.58)。 */
+.ps-history-row:hover,
+.ps-history-row:focus-within {
+  border-radius: 12px;
+  background: rgba(227, 237, 255, 0.58);
+}
+
+.ps-history-row:hover .ps-history-item,
+.ps-history-row:focus-within .ps-history-item {
+  color: var(--ui-brand, #1978f3);
+}
+
+.ps-history-item.is-active {
+  background: linear-gradient(100deg, rgba(216, 230, 255, 0.84), rgba(235, 238, 255, 0.68));
+  color: var(--ui-brand, #1978f3);
+  font-weight: 650;
+}
+
+/* 行右侧的操作按钮：默认透明不可点，鼠标经过整行（或键盘 Tab 进来）才出现。
+   用 opacity + pointer-events 而不是 display，避免布局抖动。 */
+.ps-history-actions {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.ps-history-row:hover .ps-history-actions,
+.ps-history-row:focus-within .ps-history-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 触屏没有 hover：一直显示，否则这两件事没法做 */
+@media (hover: none) {
+  .ps-history-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.ps-history-action {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  /* 默认背景透明（按需求）：按钮不另做色块，只有 hover 时才上色。
+     图标用比原来更深的 #4a5b7a，保证在浅蓝高亮底上看得清；
+     标题在按钮前已渐隐（见 .ps-history-title 的 mask），所以不会和图标叠字。 */
+  background: transparent;
+  color: #4a5b7a;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ps-history-action svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ps-history-action:hover {
+  background: #dbe7ff;
+  color: var(--ui-brand, #1978f3);
+}
+
+.ps-history-action.is-danger:hover {
+  background: #ffe3e8;
+  color: #c0243a;
+}
+
+/* 内联改名输入框：高度 32 + 上下 2px 外边距 = 36，和条目 36.8 基本一致，不跳行。
+   左右内边距 13px（+1px 边框 = 14px）与 .ps-history-item 的 14px 严格对齐 ——
+   原来是 10px，切进编辑态文字会左移 3px（用户报过"输入框和标题对不齐"）。 */
+.ps-history-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  margin: 2px 0;
+  padding: 0 13px;
+  border: 1px solid rgba(25, 120, 243, 0.45);
+  border-radius: 10px;
+  background: #fff;
+  color: #13244a;
+  font-size: 13px;
+  font-weight: 450;
+  outline: none;
+}
+
+.ps-history-input:disabled {
+  opacity: 0.6;
+}
+
+.ps-history-empty {
+  padding: 8px 14px;
+  font-size: 13px;
+  color: #9aaac4;
+  /* 同上：展开动画期间窄宽度下不换行，避免空态把列表挤下去 */
+  white-space: nowrap;
+}
+
+/* ── 底部分隔线 / 管理中心 / 账号区 ─────────────────────────────────── */
+.ps-divider {
+  height: 0.5px;
+  /* 上留白 21px → 10px：用户 2026-09-26 自己调的口径，贴过来照改。 */
+  margin: 10px 12px 17px;
+  background: rgba(113, 141, 184, 0.18);
+}
+
+.ps-bottom {
+  margin-top: auto;
+}
+
+/* 底部区的次要菜单（管理中心）：与下面头像留一点外下间距 */
+.ps-nav-secondary {
+  margin-bottom: 6px;
+}
+
+.ps-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ps-avatar {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  /* 浅蓝实色（按需求去掉渐变，并分两次压深）：#a9ceff → #93c2ff → #7cb3ff。
+     想更深/更浅改这一个色值即可。 */
+  background: #7cb3ff;
+  color: #fff;
+  box-shadow: 0 7px 16px rgba(35, 126, 241, 0.23);
+}
+
+.ps-avatar svg {
+  width: 22px;
+  height: 22px;
+  /* 底色变浅后白图标对比度下降：加一层很淡的投影把图标托起来。
+     不是描边、不改变图标形状与尺寸（仍是 22px 白色线性图标）。 */
+  filter: drop-shadow(0 1px 1px rgba(24, 80, 170, 0.28));
+}
+
+.ps-profile-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.ps-profile-name {
+  display: block;
+  /* 设计稿里这是 #13244a（.pp-root 的正文色）；不写的话会继承 shadcn 侧栏的
+     --sidebar-foreground(#556887)，7 00 的灰蓝字看起来会比设计稿"淡、细" */
+  color: #13244a;
+  font-weight: 700;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-profile-role {
+  display: block;
+  font-size: 13px;
+  color: #8392ad;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-chevron {
+  margin-left: auto;
+  color: #6e82a6;
+  width: 21px;
+  height: 21px;
+}
+
+/* ── 账号下拉菜单 ──────────────────────────────────────────────────────
+   Radix 把菜单渲染到 body 下的 portal，拿不到 .ps-sidebar 作用域，所以用独立类名
+   .ps-menu 直接写规则。浮层用实色白 + 大圆角 + 柔阴影，与页面其它浮层一致；
+   不用玻璃是因为底下可能是任何内容。 */
+.ps-menu {
+  min-width: 184px;
+  padding: 6px;
+  border: 1px solid rgba(123, 151, 198, 0.22);
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 18px 44px rgba(74, 103, 153, 0.16);
+  color: #13244a;
+}
+
+.ps-menu .ps-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #556887;
+  cursor: pointer;
+  outline: none;
+}
+
+.ps-menu .ps-menu-item svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ps-menu .ps-menu-item[data-highlighted] {
+  background: rgba(227, 237, 255, 0.58);
+  color: var(--ui-brand, #1978f3);
+}
+
+.ps-menu .ps-menu-item.is-danger {
+  color: #c0243a;
+}
+
+.ps-menu .ps-menu-item.is-danger[data-highlighted] {
+  background: #ffe9ee;
+  color: #c0243a;
+}
+
+.ps-menu .ps-menu-sep {
+  height: 0.5px;
+  margin: 6px 8px;
+  background: rgba(113, 141, 184, 0.18);
+}
+
+/* ── 收起态：收成 66px 图标窄栏，文字全部隐藏；选中色块保持 1:1 正方形 ── */
+.ps-sidebar[data-collapsed="true"] {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.ps-sidebar[data-collapsed="true"] .ps-brand {
+  justify-content: center;
+  padding: 0 0 18px;
+}
+
+.ps-sidebar[data-collapsed="true"] .ps-brand-logo {
+  display: none;
+}
+
+.ps-sidebar[data-collapsed="true"] .ps-brand-toggle {
+  margin-left: 0;
+}
+
+.ps-sidebar[data-collapsed="true"] .ps-nav-item {
+  width: 46px;
+  margin: 0 auto;
+  justify-content: center;
+  padding: 0;
+}
+
+.ps-sidebar[data-collapsed="true"] .ps-nav-item > span:not(.ps-icon) {
+  display: none;
+}
+
+.ps-sidebar[data-collapsed="true"] .ps-history {
+  display: none;
+}
+
+.ps-sidebar[data-collapsed="true"] .ps-profile {
+  justify-content: center;
+}
+
+.ps-sidebar[data-collapsed="true"] .ps-profile-text {
+  display: none;
+}
+
+.ps-sidebar[data-collapsed="true"] .ps-chevron {
+  display: none;
+}
+
+/* ── 手机/窄屏：抽屉浮层 ──────────────────────────────────────────────
+   抽屉是浮层，底色用纯白实色——玻璃半透明叠在深色遮罩上会发灰。
+   宽度取 min(68vw, 280px)（与设计稿一致）。 */
+[data-mobile="true"] {
+  width: min(68vw, 280px);
+}
+
+/* 用户口径（2026-09-26）："手机端的侧边栏圆角可以去了" ——
+   抽屉原来是 `border-radius: 0 24px 24px 0`（右侧两个角 24px，按设计稿），
+   现在改成直角：抽屉贴左侧、上下都到边，屏幕边缘不再露圆角缺口。 */
+[data-mobile="true"] .ps-sidebar {
+  border-width: 0;
+  border-radius: 0;
+  background: #fff;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* ── 手机抽屉的开/合动效（数值 1:1 照 /portal 参考页的 .pp-sidebar）────────
+   参考页是滑入滑出：transform .26s cubic-bezier(.22,.8,.28,1)、visibility .26s，
+   遮罩 opacity .26s ease（关闭时也从 0 滑回 -102%）。
+
+   用户口径（2026-09-26）："侧边栏我记得UI参考图，不是直接显示和直接消失的，好像有个动效的"。
+
+   为什么原来没有（根因）：ui/sheet.tsx 的 SheetContent 上写的是 animate-in /
+   slide-in-from-left / fade-in-0 这些类，它们由 tailwindcss-animate 插件生成，
+   而本项目 tailwind.config.ts 的 plugins 只有 @tailwindcss/typography ——
+   那些类一个 CSS 都没有，抽屉于是硬出现、硬消失。
+   实测（逐帧采样 getComputedStyle().transform）：我方打开时第一帧就已经 x=0；
+   参考页是 -270 → -209 → -152 → … → 0。
+
+   这里用关键帧自己实现。必须用 animation 而不是 transition：Radix 的 Presence 是通过
+   animationName 判断"退出动画还在不在跑"的，只有 animation 才能让关闭那一刻也走完滑出。
+
+   选择器注意（踩过一次）：抽屉元素的 `data-slot` 是 **sidebar**，不是 sheet-content ——
+   ui/sidebar.tsx 给 SheetContent 传了 `data-slot='sidebar'`，把 SheetContent 自己的默认值覆盖掉了
+   （实测属性串：`role=dialog data-state=open data-slot=sidebar data-mobile=true`）。
+   写成 sheet-content 的话规则一条都不命中，看起来就像"动画没生效"。 */
+@keyframes ps-drawer-in {
+  from { transform: translateX(-102%); }
+  to { transform: translateX(0); }
+}
+@keyframes ps-drawer-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(-102%); }
+}
+@keyframes ps-scrim-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ps-scrim-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+[data-slot="sidebar"][data-mobile="true"][data-state="open"] {
+  animation: ps-drawer-in 0.26s cubic-bezier(0.22, 0.8, 0.28, 1) both;
+}
+
+[data-slot="sidebar"][data-mobile="true"][data-state="closed"] {
+  animation: ps-drawer-out 0.26s cubic-bezier(0.22, 0.8, 0.28, 1) both;
+}
+
+[data-slot="sheet-overlay"][data-state="open"] {
+  animation: ps-scrim-in 0.26s ease both;
+}
+
+[data-slot="sheet-overlay"][data-state="closed"] {
+  animation: ps-scrim-out 0.26s ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="sidebar"][data-mobile="true"][data-state="open"],
+  [data-slot="sidebar"][data-mobile="true"][data-state="closed"],
+  [data-slot="sheet-overlay"][data-state="open"],
+  [data-slot="sheet-overlay"][data-state="closed"] {
+    animation: none;
+  }
+}
+
+/* 桌面收起/展开：与参考页同参数（参考页 `.pp-sidebar { transition: width .25s ease }`）。
+   组件基类给的是 duration-200 ease-linear，这里只改时长与曲线，过渡的属性不变。 */
+[data-slot="sidebar-gap"],
+[data-slot="sidebar-container"] {
+  transition-duration: 0.25s;
+  transition-timing-function: ease;
+}

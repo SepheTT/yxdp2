@@ -167,7 +167,25 @@ export class AgentRuntimeService {
       void this.repository.purgeExpiredDeletionRequests().catch(() => undefined);
     }, 24 * 60 * 60 * 1000);
     this.maintenanceTimer.unref();
-    await this.requirePythonGatewayReady("recovery");
+    await this.waitForRecoveryGatewayReady();
+  }
+
+  // Cold-start tolerance only: while the whole stack boots on a small host the
+  // Python gateway can be too busy to answer one 5s probe, and a single timeout
+  // would pin the runtime into a permanent 503 (startupError is sticky). The
+  // recovery probe therefore retries inside a bounded budget. Run-time
+  // readiness probes keep their single-shot semantics.
+  private async waitForRecoveryGatewayReady(): Promise<void> {
+    const deadline = Date.now() + 120_000;
+    for (;;) {
+      try {
+        await this.requirePythonGatewayReady("recovery");
+        return;
+      } catch (error) {
+        if (Date.now() >= deadline) throw error;
+        await new Promise<void>((resolve) => setTimeout(resolve, 5_000));
+      }
+    }
   }
 
   async createSession(sessionId: string): Promise<{ session_id: string; engine_state: "ready" }> {

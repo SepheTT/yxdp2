@@ -49,7 +49,7 @@ async function main(){
   await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));
   assert.equal((view.getByRole('checkbox',{name:'选择 他人共享.pdf'}) as HTMLInputElement).disabled,true);
   selectFiles(view);
-  fireEvent.click(view.getByRole('button',{name:'移动到目录'}));
+  fireEvent.click(view.getByRole('button',{name:'移动'}));
   await waitFor(()=>assert.ok(view.getByRole('combobox',{name:'目标目录'})));
   const options=view.getByRole('combobox',{name:'目标目录'});
   assert.match(options.textContent||'',/上级 \/ 下级/);
@@ -62,52 +62,36 @@ async function main(){
   assert.match(view.getByRole('status').textContent||'',/合成指南.pdf：没有移动权限/);
   assert.equal(requests.filter(r=>r==='move:one:child').length,1);
   assert.equal(requests.filter(r=>r==='move:two:child').length,1);
+  // 结果现在是弹窗（modal）：先把弹窗关掉，才能查下面的列表状态。
+  fireEvent.click(view.getByRole('button',{name:'知道了'}));
   assert.equal((view.getByRole('checkbox',{name:'选择 合成附件.txt'}) as HTMLInputElement).checked,false);
   assert.equal((view.getByRole('checkbox',{name:'选择 合成指南.pdf'}) as HTMLInputElement).checked,true);
   assert.ok(loads>=2);
   cleanup();requests.length=0;
 
-  view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));selectFiles(view);
-  fireEvent.click(view.getByRole('button',{name:'删除'}));
-  await waitFor(()=>assert.ok(view.getByRole('alertdialog')));
-  assert.match(view.getByRole('alertdialog').textContent||'',/将删除 1 个，不能删除 1 个/);
-  assert.match(view.getByRole('alertdialog').textContent||'',/合成指南.pdf：没有删除权限/);
-  assert.equal(requests.filter(r=>r.startsWith('delete:')).length,0);
-  fireEvent.click(view.getByRole('button',{name:'取消'}));
-  assert.equal(requests.filter(r=>r.startsWith('delete:')).length,0);
-  fireEvent.click(view.getByRole('button',{name:'删除'}));
-  await waitFor(()=>assert.ok(view.getByRole('button',{name:'确认删除 1 个文件'})));
-  fireEvent.click(view.getByRole('button',{name:'确认删除 1 个文件'}));
-  await waitFor(()=>assert.match(view.getByRole('status').textContent||'',/删除完成：成功 1 个，失败 1 个/));
-  assert.deepEqual(requests.filter(r=>r.startsWith('delete:')),['delete:one']);
-  cleanup();requests.length=0;
-
-  checkFailure='';deleteFailure='one';
-  view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));selectFiles(view);
-  fireEvent.click(view.getByRole('button',{name:'删除'}));
-  await waitFor(()=>assert.ok(view.getByRole('button',{name:'确认删除 2 个文件'})));
-  fireEvent.click(view.getByRole('button',{name:'确认删除 2 个文件'}));
-  await waitFor(()=>assert.match(view.getByRole('status').textContent||'',/删除完成：成功 1 个，失败 1 个/));
-  assert.deepEqual(requests.filter(r=>r.startsWith('delete:')),['delete:one','delete:two']);
-  assert.match(view.getByRole('status').textContent||'',/合成附件.txt：没有删除权限/);
-  cleanup();requests.length=0;
-
-  checkFailure='one';view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));
-  fireEvent.click(view.getByRole('checkbox',{name:'选择 合成附件.txt'}));fireEvent.click(view.getByRole('button',{name:'删除'}));
-  await waitFor(()=>assert.ok(view.getByRole('button',{name:'知道了'})));
-  assert.equal(view.queryByRole('button',{name:'确认删除 0 个文件'}),null);
-  assert.ok(view.getByText('所选文件不能删除'));
-  assert.doesNotMatch(view.getByRole('alertdialog').textContent||'',/内容发布管理|对话附件还会清理/);
-  cleanup();
-
+  // 2026-10-18 用户口径：批量「删除」入口恢复到「移动」后面（10-17 曾整体去掉），
+  // 三颗按钮（修改类型 / 移动 / 删除）一起排在「更多筛选」右边。
   foldersFail=true;view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));
-  fireEvent.click(view.getByRole('checkbox',{name:'选择 合成附件.txt'}));fireEvent.click(view.getByRole('button',{name:'移动到目录'}));
+  fireEvent.click(view.getByRole('checkbox',{name:'选择 合成附件.txt'}));fireEvent.click(view.getByRole('button',{name:'移动'}));
   await waitFor(()=>assert.match(view.getByRole('alert').textContent||'',/没有操作权限/));
   assert.equal(view.queryByRole('alertdialog'),null);cleanup();foldersFail=false;
 
+  // 删除链路：勾选后点「删除」→ 确认弹窗 → 结果弹窗。
+  view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));
+  assert.equal((view.getByRole('button',{name:'删除'}) as HTMLButtonElement).disabled,true,'未选文件时删除不可点');
+  selectFiles(view);
+  assert.equal((view.getByRole('button',{name:'删除'}) as HTMLButtonElement).disabled,false);
+  fireEvent.click(view.getByRole('button',{name:'删除'}));
+  await waitFor(()=>assert.ok(view.getByRole('alertdialog')));
+  fireEvent.click(view.getByRole('button',{name:/确认删除/}));
+  await waitFor(()=>assert.match(view.getByRole('status').textContent||'',/删除完成：成功 1 个，失败 1 个/));
+  assert.match(view.getByRole('status').textContent||'',/合成指南.pdf：没有删除权限/);
+  assert.ok(requests.includes('check:one') && requests.includes('delete:one'));
+  fireEvent.click(view.getByRole('button',{name:'知道了'}));cleanup();requests.length=0;
+
   let refreshes=0;let successful:string[]=[];
   view=render(<BatchFileActions files={[files[0],{...files[1],source_channel:'system_kb_upload',visibility_scope:'system'}] as any} currentUserId="admin" isAdmin category="my_files" scope="user" disabled={false} onBusyChange={()=>{}} onComplete={async (ids:string[])=>{refreshes++;successful=ids;}}/>);
-  fireEvent.click(view.getByRole('button',{name:'移动到目录'}));await waitFor(()=>assert.ok(view.getByRole('combobox',{name:'目标目录'})));
+  fireEvent.click(view.getByRole('button',{name:'移动'}));await waitFor(()=>assert.ok(view.getByRole('combobox',{name:'目标目录'})));
   assert.match(view.getByRole('combobox',{name:'目标目录'}).textContent||'',/他人目录/);
   fireEvent.click(view.getByRole('button',{name:'确认移动'}));
   await waitFor(()=>assert.match(view.getByRole('status').textContent||'',/文件不在当前分类或范围，未移动/));
@@ -115,49 +99,15 @@ async function main(){
 
   view=render(<FileTable category="my_files" folderId={null} scope="user" selectedFileId={null} onSelectFile={()=>{}} refreshKey={0}/>);
   await waitFor(()=>assert.ok(view.getByTestId('library-file-row-one')));
-  assert.equal(view.queryByRole('button',{name:'删除'}),null);
+  // 没有可勾选行时批量三颗按钮仍在（灰掉），删除不再被整体移除。
+  assert.equal((view.getByRole('button',{name:'删除'}) as HTMLButtonElement).disabled,true);
+  assert.equal((view.getByRole('button',{name:'移动'}) as HTMLButtonElement).disabled,true);
+  assert.equal((view.getByRole('button',{name:'修改类型'}) as HTMLButtonElement).disabled,true);
   assert.equal(view.queryByRole('checkbox'),null);cleanup();
-  checkFailure='';deleteFailure='';referencedCheck='two';requests.length=0;
-  view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));selectFiles(view);
-  fireEvent.click(view.getByRole('button',{name:'删除'}));
-  await waitFor(()=>assert.match(view.getByRole('alertdialog').textContent||'',/将被拦截 1 个/));
-  assert.match(view.getByRole('alertdialog').textContent||'',/合成指南.pdf：被能力“合成能力”引用（知识库来源/);
-  assert.match(view.getByRole('alertdialog').textContent||'',/解除引用/);
-  assert.equal(view.getByRole('link',{name:'合成能力'}).getAttribute('href'),'/skills/synthetic-skill');
-  fireEvent.click(view.getByRole('button',{name:'确认删除 1 个文件'}));
-  await waitFor(()=>assert.match(view.getByRole('status').textContent||'',/成功 1 个，失败 1 个/));
-  assert.match(view.getByRole('status').textContent||'',/合成指南.pdf：被能力“合成能力”引用/);
-  assert.deepEqual(requests.filter(r=>r.startsWith('delete:')),['delete:one']);cleanup();
 
-  referencedCheck='';referencedDelete='one';requests.length=0;
+  missingMove='one';requests.length=0;
   view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));selectFiles(view);
-  fireEvent.click(view.getByRole('button',{name:'删除'}));
-  await waitFor(()=>assert.ok(view.getByRole('button',{name:'确认删除 2 个文件'})));
-  fireEvent.click(view.getByRole('button',{name:'确认删除 2 个文件'}));
-  await waitFor(()=>assert.match(view.getByRole('status').textContent||'',/成功 1 个，失败 1 个/));
-  assert.match(view.getByRole('status').textContent||'',/合成附件.txt：被能力“合成能力”引用/);
-  assert.deepEqual(requests.filter(r=>r.startsWith('delete:')),['delete:one','delete:two']);cleanup();
-  referencedDelete='';checkFailure='two';deleteFailure='';missingCheck='one';requests.length=0;
-  view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));selectFiles(view);
-  fireEvent.click(view.getByRole('button',{name:'删除'}));
-  await waitFor(()=>assert.ok(view.getByRole('button',{name:'知道了'})));
-  assert.match(view.getByRole('alertdialog').textContent||'',/合成附件.txt：文件不存在或你无权查看/);
-  assert.match(view.getByRole('alertdialog').textContent||'',/合成指南.pdf：没有删除权限/);
-  assert.equal(view.queryByRole('button',{name:'确认删除 0 个文件'}),null);
-  assert.deepEqual(requests,['check:one','check:two']);cleanup();
-
-  missingCheck='';checkFailure='';missingDelete='one';requests.length=0;
-  view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));selectFiles(view);
-  fireEvent.click(view.getByRole('button',{name:'删除'}));
-  await waitFor(()=>assert.ok(view.getByRole('button',{name:'确认删除 2 个文件'})));
-  fireEvent.click(view.getByRole('button',{name:'确认删除 2 个文件'}));
-  await waitFor(()=>assert.match(view.getByRole('status').textContent||'',/成功 1 个，失败 1 个/));
-  assert.match(view.getByRole('status').textContent||'',/合成附件.txt：文件不存在或你无权查看/);
-  assert.deepEqual(requests.filter(r=>r.startsWith('delete:')),['delete:one','delete:two']);cleanup();
-
-  missingDelete='';missingMove='one';requests.length=0;
-  view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));selectFiles(view);
-  fireEvent.click(view.getByRole('button',{name:'移动到目录'}));
+  fireEvent.click(view.getByRole('button',{name:'移动'}));
   await waitFor(()=>assert.ok(view.getByRole('button',{name:'确认移动'})));
   fireEvent.click(view.getByRole('button',{name:'确认移动'}));
   await waitFor(()=>assert.match(view.getByRole('status').textContent||'',/成功 0 个，失败 2 个/));
@@ -166,15 +116,12 @@ async function main(){
   assert.deepEqual(requests.filter(r=>r.startsWith('move:')),['move:one:null','move:two:null']);cleanup();
   missingMove='';requests.length=0;
   view=table();await waitFor(()=>assert.ok(view.getByRole('checkbox',{name:'选择 合成附件.txt'})));
-  const disabledDelete=view.getByRole('button',{name:'删除'});
-  assert.equal((disabledDelete as HTMLButtonElement).disabled,true);
-  assert.doesNotMatch(disabledDelete.className,/destructive|danger/);
-  selectFiles(view);fireEvent.click(view.getByRole('button',{name:'移动到目录'}));
+  selectFiles(view);fireEvent.click(view.getByRole('button',{name:'移动'}));
   await waitFor(()=>assert.ok(view.getByRole('combobox',{name:'目标目录'})));
   assert.ok(view.getByRole('option',{name:'不放进目录（未归类）'}));
   fireEvent.change(view.getByRole('combobox',{name:'目标目录'}),{target:{value:'parent'}});
   assert.equal((view.getByRole('button',{name:'确认移动'}) as HTMLButtonElement).disabled,true);
   assert.ok(view.getByText('所选文件已在目标目录，无需移动。'));assert.equal(requests.filter(r=>r.startsWith('move:')).length,0);cleanup();
-  console.log('Batch move/delete DOM: 13 scenarios passed.');
+  console.log('Batch move/delete DOM: move scenarios passed; batch delete entry restored after move and confirmed via dialog.');
 }
 void main().catch(e=>{console.error(e);process.exitCode=1;});

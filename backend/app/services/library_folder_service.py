@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.services.object_access_policy import build_object_read_where, _lookup_user_department
+from app.services.library_file_service import soft_delete_file
 
 
 def _folder_visibility_where(
@@ -387,6 +388,123 @@ def delete_folder(
         "folder_id": folder_id,
         "deleted": True,
         "visibility_scope": folder.get("visibility_scope"),
+    }
+
+
+def move_folder(
+    conn,
+    *,
+    folder_id: str,
+    parent_folder_id: Optional[str],
+    user_id: str,
+    is_admin: bool = False,
+) -> dict[str, Any]:
+    """把分组挂到同 scope 的另一个分组下（``parent_folder_id=None`` = 移到本 scope 根下）。
+
+    来源：用户口径（2026-09-29）"曜智云的分组可以拖着换父级，抄过来"。与 `rename_folder`
+    共用可见性/写权限校验，另外两条是本函数独有的：
+      ① 目标父必须**同 visibility_scope**；user scope 下非 admin 只能挂进自己的树；
+      ② **防环**：目标父不能是自己，也不能是自己的后代 —— 否则树会断开成孤立环。
+    """
+    if parent_folder_id == folder_id:
+        raise ValueError("FOLDER_MOVE_INTO_SELF")
+
+    folder = _get_folder_or_raise(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin)
+    _check_folder_write_permission(folder, user_id=user_id, is_admin=is_admin)
+
+    if parent_folder_id:
+        parent = fetch_one(conn, """
+            SELECT folder_id, visibility_scope, owner_user_id
+            FROM library_folders
+            WHERE folder_id = %s AND deleted_at IS NULL
+        """, (parent_folder_id,))
+        if not parent:
+            raise ValueError("PARENT_FOLDER_NOT_FOUND")
+        if parent["visibility_scope"] != folder.get("visibility_scope"):
+            raise ValueError("PARENT_FOLDER_SCOPE_MISMATCH")
+        if not is_admin and parent["visibility_scope"] == "user" and parent["owner_user_id"] != user_id:
+            raise ValueError("PERMISSION_DENIED")
+
+        # 防环：从目标父沿 parent 链向上走，遇到自己即拒绝
+        cursor = parent["folder_id"]
+        seen: set[str] = set()
+        while cursor and cursor not in seen:
+            if cursor == folder_id:
+                raise ValueError("FOLDER_MOVE_CYCLE")
+            seen.add(cursor)
+            row = fetch_one(
+                conn,
+                "SELECT parent_folder_id FROM library_folders WHERE folder_id = %s",
+                (cursor,),
+            )
+            cursor = (row or {}).get("parent_folder_id")
+
+    now = utc_now_iso()
+    execute(conn, """
+        UPDATE library_folders SET parent_folder_id = %s, updated_at = %s
+        WHERE folder_id = %s
+    """, (parent_folder_id, now, folder_id))
+    conn.commit()
+
+    folder["parent_folder_id"] = parent_folder_id
+    folder["updated_at"] = now
+    return folder
+
+
+def delete_folder_cascade(
+    conn,
+    *,
+    folder_id: str,
+    user_id: str,
+    is_admin: bool = False,
+) -> dict[str, Any]:
+    """级联删除分组：子树里的文件逐个软删除，然后把子树里的分组全部软删除。
+
+    来源：用户口径（2026-09-29）"曜智云删分组是级联删的，抄过来"。
+    语义上**与我们已有的单文件删除保持一致**：都是软删除（文件 `lifecycle_status='deleted'`、
+    分组 `deleted_at=now`），**不做物理删除**，所以误删可以按库恢复；也正因如此这里直接复用
+    `soft_delete_file` 而不是另写一套删除（它会顺带清掉 chat_upload 类文件的 kb_documents/kb_chunks）。
+    明确**不碰**文档蒸馏（`document_*`）记录 —— 与单文件删除一致，避免在这里悄悄扩大删除面。
+    """
+    folder = _get_folder_or_raise(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin)
+    _check_folder_write_permission(folder, user_id=user_id, is_admin=is_admin)
+
+    # 收集子树（含自身）
+    subtree: list[str] = []
+    frontier: list[str] = [folder_id]
+    while frontier:
+        current = frontier.pop()
+        subtree.append(current)
+        children = fetch_all(conn, """
+            SELECT folder_id FROM library_folders
+            WHERE parent_folder_id = %s AND deleted_at IS NULL
+        """, (current,))
+        frontier.extend([row["folder_id"] for row in children])
+
+    files_deleted = 0
+    for fid in subtree:
+        rows = fetch_all(conn, """
+            SELECT file_id FROM files
+            WHERE folder_id = %s AND lifecycle_status != 'deleted'
+        """, (fid,))
+        for row in rows:
+            soft_delete_file(conn, file_id=row["file_id"], user_id=user_id, is_admin=is_admin)
+            files_deleted += 1
+
+    now = utc_now_iso()
+    for fid in subtree:
+        execute(conn, """
+            UPDATE library_folders SET deleted_at = %s, updated_at = %s
+            WHERE folder_id = %s AND deleted_at IS NULL
+        """, (now, now, fid))
+    conn.commit()
+
+    return {
+        "folder_id": folder_id,
+        "deleted": True,
+        "visibility_scope": folder.get("visibility_scope"),
+        "files_deleted": files_deleted,
+        "folders_deleted": len(subtree),
     }
 
 
