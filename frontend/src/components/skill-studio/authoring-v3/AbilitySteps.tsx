@@ -24,7 +24,7 @@ export function StepNav({ step, states, notes, onOpen }: {
 }
 
 /** Step ① for a saved draft: its name, what kind of job and material; the words themselves are edited in step ②. */
-export function DescribeSettings({ name, processing, basis, mode, onNext }: { name: React.ReactNode; processing: React.ReactNode; basis: React.ReactNode; mode: React.ReactNode; onNext: () => void }) {
+export function DescribeSettings({ name, processing, basis, materials, mode, onNext }: { name: React.ReactNode; processing: React.ReactNode; basis: React.ReactNode; materials: React.ReactNode; mode: React.ReactNode; onNext: () => void }) {
   return <div className="space-y-4">
     {mode}
     {name}
@@ -32,6 +32,7 @@ export function DescribeSettings({ name, processing, basis, mode, onNext }: { na
     <Card><CardHeader><CardTitle className="text-base">依据资料</CardTitle>
       <p className="text-sm text-muted-foreground">可选。现在不选，下一步助手也会提醒你缺哪份。</p></CardHeader>
       <CardContent>{basis}</CardContent></Card>
+    {materials}
     <p className="text-sm text-muted-foreground">描述原文在下一步“助手把关”里直接改。</p>
     <div className="flex justify-end"><Button onClick={onNext}>下一步：助手把关</Button></div>
   </div>;

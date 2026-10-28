@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, Upload, X } from "lucide-react";
+import { FileText, X } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,16 +12,17 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
-import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type AuthoringFormTextDraft, type LibraryFile, type AuthoringBundleAsset, type FormAssetOperation } from "@/lib/api";
+import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type AuthoringFormTextDraft, type LibraryFile, type AuthoringBundleAsset, type AuthoringFormAssetRole } from "@/lib/api";
 import { availabilityBadge } from "@/lib/document-availability";
-import { AssetRoleDialog, AssetRoleSelect, type UploadedAsset } from "./AssetRoleDialog";
+import { AssetRoleDialog, type UploadedAsset } from "./AssetRoleDialog";
+import { AttachedMaterials } from "./AttachedMaterials";
 import { DescribeFirst } from "./DescribeFirst";
 import { DirectoryPreview } from "./DirectoryPreview";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { TrialPanel } from "./TrialPanel";
 import { TrialCompare } from "./TrialCompare";
 import { SectionFields } from "./SectionFields";
-import { assetPath, processingOptions, sections } from "./form-content";
+import { assetName, materialCopy, processingOptions, sections } from "./form-content";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { normalizeStudioReturnHref, workflowChildFormHref, workflowParentFormHref, workflowCardEditingHref } from "@/lib/skill-studio-navigation";
 import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
@@ -31,7 +32,7 @@ import { formError, useAuthoringForm, WORKFLOW_CARRY_KEY } from "./use-authoring
 import { useAuthoringAnalysis } from "./use-authoring-analysis";
 import { AnalysisPanel } from "./AnalysisPanel";
 import { ShapeConfirm } from "./ShapeConfirm";
-import { InheritedFiles, PreservedBodyFields } from "./PreservedBodyFields";
+import { PreservedBodyFields } from "./PreservedBodyFields";
 import { ExternalOperationSource } from "./ExternalOperationSource";
 import { DescribeSettings, StepFooter, StepNav, type AbilityStep, type StepState } from "./AbilitySteps";
 import { applyEdit, reviewItems, ReviewStep } from "./ReviewStep";
@@ -87,6 +88,7 @@ function FormEntryPage() {
   const [files, setFiles] = useState<Record<string, LibraryFile>>({});
   const [names, setNames] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<UploadedAsset[]>([]);
+  const [uploadRole, setUploadRole] = useState<AuthoringFormAssetRole>("input_sample");
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
@@ -99,7 +101,8 @@ function FormEntryPage() {
   const preserved = workflow ? undefined : state.draft?.preserved_runtime;
   const body = "body" in form ? form.body || "" : "";
   const revising = !workflow && (!!preserved || !!state.draft?.last_applied_generation?.apply_result);
-  const showDescribe = describing && !state.draft && !loading && !workflow;
+  // Adding the first file can autosave a draft; only leaving this screen closes the description.
+  const showDescribe = describing && !loading && !workflow;
   describeOpen.current = showDescribe;
   useEffect(() => {
     if (state.generated && !workflow) {
@@ -128,7 +131,7 @@ function FormEntryPage() {
   useEffect(() => { setPreviewPath(null); }, [form]);
 
   function fillFromText(result: AuthoringFormTextDraft, text: string) {
-    // Re-checked at apply time: only the still-open first screen of a new, unsaved ability.
+    // Re-checked at apply time: only the still-open description of this new ability.
     if (!describeOpen.current) return;
     // Section text is the author's own words as placed by the server; autosave follows as usual.
     update({ ...result.sections, processing: result.processing, ...(result.name ? { name: result.name } : {}) });
@@ -175,7 +178,7 @@ function FormEntryPage() {
     || preserved?.files || [] : [];
   function removeAsset(fileId: string) {
     const target = appliedAssets.find(f => f.source_file_id === fileId);
-    if (target && state.generated && !window.confirm(`从下一个版本删除 ${target.path}？旧 SHA-256：${target.sha256}。文件库原件和旧版本会保留。`)) return;
+    if (target && state.generated && !window.confirm(`从下一个版本删除 ${assetName(target.path)}？文件库原件和旧版本会保留。`)) return;
     const next = { ...formRef.current, assets: formRef.current.assets.filter(a => a.file_id !== fileId) };
     if (next.mode !== 'workflow' && target && state.generated) next.asset_operations = [...(next.asset_operations || []), {
       operation_id: crypto.randomUUID(), action: 'delete', target_ref: target.asset_ref, before_sha256: target.sha256, confirmed: true,
@@ -184,7 +187,7 @@ function FormEntryPage() {
   }
   function replaceAsset(target: Pick<AuthoringBundleAsset, "asset_ref" | "path" | "sha256" | "source_file_id">, newFileId: string) {
     const current = formRef.current;
-    if (current.mode === 'workflow' || !window.confirm(`用所选文件替换 ${target.path}？旧 SHA-256：${target.sha256}。新版本保留该落点。`)) return;
+    if (current.mode === 'workflow' || !window.confirm(`用所选文件替换 ${assetName(target.path)}？新版本保留原来的文件位置。`)) return;
     state.change({ ...current, assets: current.assets.filter(a => a.file_id !== target.source_file_id || a.file_id === newFileId),
       asset_operations: [...(current.asset_operations || []), { operation_id: crypto.randomUUID(), action: 'replace',
         target_ref: target.asset_ref, before_sha256: target.sha256, file_id: newFileId, confirmed: true }] });
@@ -228,7 +231,7 @@ function FormEntryPage() {
   const basisField = <div className="space-y-3 border-t pt-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm">知识库中的指南 / 共识 / 说明书</p>
       <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPickerOpen(true)}>选择依据资料</Button></div>
-    <p className="text-xs leading-5 text-muted-foreground">只绑定，用于检索原文、引用页码；与随附的参考文件不同。</p>
+    <p className="text-xs leading-5 text-muted-foreground">{materialCopy.basis}</p>
     {form.basis_file_ids.map(id => <div key={id} className="flex min-w-0 items-start gap-2 rounded-md bg-secondary p-3 text-xs">
       <FileText className="size-4 shrink-0" /><div className="min-w-0 flex-1"><p className="break-all">{names[id] || "文件信息暂不可用"}</p>
         <p className="mt-1 text-muted-foreground">{files[id] ? availabilityBadge(files[id]).label : "未能读取资料状态，准备时会重新检查"}</p></div>
@@ -296,16 +299,18 @@ function FormEntryPage() {
     const nav = <StepNav step={showDescribe ? 1 : step} states={stepStates} notes={stepNotes}
       onOpen={target => { if (!showDescribe && state.draft) setStep(target); }} />;
     if (showDescribe) return <>{modeTabs}{nav}<DescribeFirst disabled={disabled} onFill={fillFromText}
-      onSkip={text => { if (text.trim()) update({ purpose: text }); setDescribing(false); }} /></>;
-    if (step === 1) return <>{nav}{childReturn}{saveFailed}<DescribeSettings mode={modeTabs} name={nameCard} processing={processingCard} basis={basisField} onNext={() => setStep(2)} /></>;
+      materials={materialsCard()} onSkip={text => { if (text.trim()) update({ purpose: text }); setDescribing(false); }} /></>;
+    if (step === 1) return <>{nav}{childReturn}{saveFailed}<DescribeSettings mode={modeTabs} name={nameCard} processing={processingCard} basis={basisField} materials={materialsCard()} onNext={() => setStep(2)} /></>;
     if (step === 2) return <>{nav}{childReturn}{saveFailed}
       {filled?.multiStep && <p role="note" className="rounded-md border p-4 text-sm">你的描述像是要分几步做，可以改用流程模式（你写的描述会一起带过去）。
         <button type="button" className="ml-1 underline" onClick={() => switchToWorkflow(filled.text)}>改用流程模式</button></p>}
       {filled?.fallback && <p role="note" className="rounded-md border p-4 text-sm">{filled.fallback === "model_failed" ? "暂时没能自动分段，原文已放进“用途”，可以直接在下面改。" : "没能自动分段，原文已放进“用途”，可以直接在下面改。"}</p>}
+      {materialsCard({ note: materialCopy.review })}
       <ReviewStep draft={state.draft} form={form as AbilityAuthoringFormInput} prepared={prepared} assist={assist} dirty={dirty} busy={busy}
         disabled={disabled} basisNames={names} onAssist={setAssist} onChange={update} onPrepare={options => state.prepare(options)}
         onOpenPicker={() => setPickerOpen(true)} onSelectBasis={selectBasis} onBack={() => setStep(1)} onNext={() => setStep(3)} /></>;
     if (step === 3) return <>{nav}{childReturn}{saveFailed}
+      {materialsCard({ note: materialCopy.shape, buttons: ["output_sample", "template"], onlyButtons: true })}
       <ShapeConfirm key={state.draft?.form_draft_id || "new"} formDraftId={state.draft?.form_draft_id || null} revision={state.draft?.revision || 0}
         dirty={dirty} disabled={busy || disabled} saved={"author_shape" in form ? form.author_shape : undefined} confirmed={shapeConfirmed}
         batchCapable={abilityProcessing === "table" || abilityProcessing === "encounter"}
@@ -317,11 +322,12 @@ function FormEntryPage() {
       <StepFooter back={{ label: "回到 ② 助手把关", onClick: () => setStep(2) }}>
         {shapeConfirmed && <Button onClick={() => setStep(4)}>下一步：试跑与发布</Button>}</StepFooter></>;
     return <>{nav}{childReturn}{saveFailed}
+      {materialsCard({ note: form.assets.some(a => a.role === "output_sample" || a.role === "template") ? materialCopy.recheckShape : undefined, advanced: true })}
       {issuesCard}
       {needRecheck && <p role="alert" className="rounded-md border p-4 text-sm">检查项整理得和你在 ② 确认的不一样了。<button type="button" className="ml-1 underline" onClick={() => setStep(2)}>回 ② 再确认一次</button></p>}
       {shapeMissing && <p role="alert" className="rounded-md border p-4 text-sm">结果样子还没确认。<button type="button" className="ml-1 underline" onClick={() => setStep(3)}>去 ③ 确认</button></p>}
       {(!state.generated || state.generationStale) && <Card><CardContent className="flex flex-wrap items-center justify-between gap-3 pt-6">
-        <p className="text-sm">{state.generated ? "描述或样子改过了，先按现在的内容生成一个试跑版本。" : "按现在的描述和结果样子生成一个试跑版本，然后挑几份材料试跑。"}</p>
+        <p className="text-sm">{state.generated ? "描述、文件或结果样子改过了，先按现在的内容生成一个试跑版本。" : "按现在的描述和结果样子生成一个试跑版本，然后挑几份材料试跑。"}</p>
         <Button disabled={busy || disabled || shapeMissing || missing.length > 0} onClick={() => void generateTrialVersion()}>{busy ? "正在生成…" : "生成试跑版本"}</Button>
         {missing.length > 0 && <p className="w-full text-xs text-warning-fg">还缺：{missing.map(item => item.title).join("、")}，回 ② 补上。</p>}</CardContent></Card>}
       {state.generated && trialBlock}
@@ -330,8 +336,8 @@ function FormEntryPage() {
         stale={!trialFresh} disabled={busy || disabled} onAssist={setAssist} onApplyEdit={takeEdit} onRegenerate={generateTrialVersion}
         onGoReview={() => setStep(2)} onGoShape={() => setStep(3)} onOpenPicker={() => setPickerOpen(true)} register={registerTrial}
         onRunStarted={runId => void state.recordPreview(runId).catch(() => undefined)} />}
-      <details className="rounded-md border p-4"><summary className="cursor-pointer text-sm">更多设置：随附文件、查看平台生成的内容</summary>
-        <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">{assetsCard}{directoryCard}</div></details>
+      <details className="rounded-md border p-4"><summary className="cursor-pointer text-sm">{materialCopy.generated}</summary>
+        <div className="mt-4">{directoryCard}</div></details>
       <StepFooter back={{ label: "回到 ③ 确认结果样子", onClick: () => setStep(3) }} /></>;
   }
 
@@ -371,38 +377,20 @@ function FormEntryPage() {
           }} />}
         </CardContent>
       </Card>;
-  const assetsCard = (!preserved || preserved.runtime_mode === "deep_agent") && <Card className="min-w-0"><CardHeader><CardTitle className="text-base">随附文件</CardTitle>
-            <p className="text-sm text-muted-foreground">{workflow ? "上传后选择用途，流程附件沿用文件库引用。" : "上传后选择用途，六类文件在核对后按原内容复制到能力目录。参考文件与知识库依据分别管理。"}</p></CardHeader>
-            <CardContent className="min-w-0 space-y-3">
-              <input ref={uploadRef} aria-label="上传随附文件" hidden multiple type="file" onChange={event => { void upload(event.target.files); event.target.value = ""; }} />
-              <Button variant="outline" disabled={disabled || uploading} onClick={() => uploadRef.current?.click()}><Upload className="size-4" />{uploading ? "正在上传…" : "添加文件"}</Button>
-              {uploadError && <p role="alert" className="text-sm text-danger-fg">{uploadError}</p>}
-              {form.assets.map(asset => {
-                const external = prepared?.external_assets?.some(item => item.file_id === asset.file_id);
-                const path = assetPath(asset.role, names[asset.file_id] || "待确认");
-                const copied = prepared?.bundle_assets?.files.find(item => item.source_file_id === asset.file_id);
-                const verified = !!copied || prepared?.preview?.bundle_files.some(item => item.path === path);
-                const replaceTarget = !workflow && appliedAssets.find(f => f.path === path && f.source_file_id !== asset.file_id);
-                return <div key={asset.file_id} className="grid min-w-0 gap-2 rounded-md border p-3 sm:grid-cols-[minmax(0,1fr)_144px_auto]">
-                  <div className="min-w-0"><p title={names[asset.file_id]} className="truncate text-sm font-medium">{names[asset.file_id] || "文件信息暂不可用"}</p>
-                    <p title={path} className="mt-1 truncate text-xs text-muted-foreground">{external ? "保存在文件库，尚未进入目录" : verified ? `已核对落点：${copied?.path || path}` : `预定落点：${path} · 待服务器核对`}</p></div>
-                  <AssetRoleSelect disabled={disabled} role={asset.role} name={names[asset.file_id] || asset.file_id}
-                    onChange={role => { if (state.generated && appliedAssets.some(f => f.source_file_id === asset.file_id)) { setUploadError("请先确认移除原目录文件，再按新用途添加。"); return; } update({ assets: form.assets.map(item => item.file_id === asset.file_id ? { ...item, role } : item) }); }} />
-                  <Button variant="ghost" size="sm" disabled={disabled} aria-label={`移除文件 ${names[asset.file_id] || asset.file_id}`}
-                    onClick={() => removeAsset(asset.file_id)}><X className="size-4" /></Button>
-                  {!workflow && (state.generated || preserved) && !appliedAssets.some(f => f.source_file_id === asset.file_id) && appliedAssets.length > 0 && <label className="text-xs">选择替换目标
-                    <select aria-label={`替换目标 ${names[asset.file_id] || asset.file_id}`} value="" disabled={disabled || busy} onChange={e => { const target = appliedAssets.find(f => f.asset_ref === e.target.value); if (target) replaceAsset(target, asset.file_id); }}>
-                      <option value="">保留为新增文件</option>{appliedAssets.filter(f => !["SKILL.md", "skill.pkg.json", "checksums.json"].includes(f.path)).map(f => <option key={f.asset_ref} value={f.asset_ref}>{f.path}</option>)}
-                    </select></label>}
-                  {replaceTarget && <Button variant="outline" size="sm" disabled={disabled || busy} onClick={() => replaceAsset(replaceTarget, asset.file_id)}>替换 {replaceTarget.path}</Button>}
-                  {external && !workflow && <Button variant="outline" size="sm" disabled={disabled || busy} onClick={() => state.change({ ...form, asset_operations: [...(form.asset_operations || []), {operation_id: crypto.randomUUID(), action: 'add', file_id: asset.file_id}] })}>显式添加到新版本</Button>}
-                </div>;
-              })}
-              {preserved && form.mode !== "workflow" && <InheritedFiles files={appliedAssets} operations={form.asset_operations || []} disabled={disabled || busy}
-                onChange={asset_operations => { const current = formRef.current; if (current.mode !== "workflow") state.change({ ...current, asset_operations }); }} />}
-              {form.assets.length === 0 && <p className="text-sm text-muted-foreground">{preserved ? "原有附件会自动保留；需要时再添加新文件。" : "还没有随附文件，可以先保存文字。"}</p>}
-            </CardContent>
-          </Card>;
+  function materialsCard({ note, buttons, advanced = false, onlyButtons = false }: { note?: string; buttons?: AuthoringFormAssetRole[]; advanced?: boolean; onlyButtons?: boolean } = {}) {
+    if (preserved && preserved.runtime_mode !== "deep_agent") return null;
+    return <AttachedMaterials assets={form.assets} names={names} files={files} prepared={prepared} appliedAssets={appliedAssets}
+      operations={form.mode !== "workflow" ? form.asset_operations || [] : []} inherited={!workflow && (!!state.generated || !!preserved)} workflow={workflow}
+      disabled={disabled || busy} uploading={uploading} error={uploadError} note={note} buttons={buttons} advanced={advanced} onlyButtons={onlyButtons}
+      onUpload={role => { setUploadRole(role); uploadRef.current?.click(); }} onRemove={removeAsset} onReplace={replaceAsset}
+      onRoleChange={(fileId, role) => {
+        if (state.generated && appliedAssets.some(f => f.source_file_id === fileId)) { setUploadError(materialCopy.roleChangeBlocked); return; }
+        update({ assets: formRef.current.assets.map(item => item.file_id === fileId ? { ...item, role } : item) });
+      }}
+      onAdd={fileId => { const current = formRef.current; if (current.mode !== "workflow") state.change({ ...current,
+        asset_operations: [...(current.asset_operations || []), { operation_id: crypto.randomUUID(), action: "add", file_id: fileId }] }); }}
+      onOperations={asset_operations => { const current = formRef.current; if (current.mode !== "workflow") state.change({ ...current, asset_operations }); }} />;
+  }
   const directoryCard = workflow ? <WorkflowCardDraftPreview form={form} prepared={prepared} onFocus={(stepId, field) => {
             const control = field?.startsWith("inputs.") ? `input-${field.slice(7)}` : field === "skill_ref" ? "skill" : field;
             const target = stepId ? document.getElementById(`step-${stepId}-${control || ""}`) || document.getElementById(`step-${stepId}`)?.querySelector<HTMLElement>("textarea,button") : document.getElementById(field === "output_fields" ? "workflow-output-primary" : field === "name" ? "ability-name" : `form-${field || "purpose"}`);
@@ -448,7 +436,7 @@ function FormEntryPage() {
         {!workflow && state.pendingDeletes.length > 0 && <div className="space-y-2">
           <p className="font-medium">待确认从新版本删除的文件</p>
           <ul className="space-y-1">{state.pendingDeletes.map(f => <li key={f.asset_ref} className="break-all text-xs">
-            <span className="font-medium">{f.path}</span><span className="ml-2 text-muted-foreground">旧 SHA-256：{f.sha256.slice(0, 12)}…</span></li>)}</ul>
+            <span className="font-medium">{assetName(f.path)}</span></li>)}</ul>
           <p className="text-xs text-muted-foreground">只从下一个版本删除；文件库原件和已生成的旧版本会保留。如要保留文件，请重新添加到随附文件。</p>
           <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0} onClick={confirmPendingDeletes}>确认删除并重新核对</Button>
         </div>}
@@ -481,11 +469,11 @@ function FormEntryPage() {
             onChange={body => update({ body })} /> : <SectionFields form={form} disabled={disabled} analysis={analysis}
             stepsSlot={workflow ? <WorkflowCardForm analysis={analysis} cards={form.cards} disabled={disabled || busy || uploading || pending.length > 0} onChange={cards => state.change({ ...form, cards })} onCreateAbility={id => void returning.create(id)} /> : undefined} onChange={(key, value) => update({ [key]: value })}
             checks={null} basis={basisField} />}
-          {assetsCard}
+          {materialsCard({ note: workflow ? materialCopy.workflow : undefined, advanced: true })}
         </div>
         <aside className="min-w-0 space-y-4 lg:sticky lg:top-20">
           {workflow && <AnalysisPanel state={analysis} disabled={busy || disabled || uploading || pending.length > 0} dirty={dirty} saved={!!state.draft} />}
-          {directoryCard}
+          {workflow ? directoryCard : <details className="rounded-md border p-4"><summary className="cursor-pointer text-sm">{materialCopy.generated}</summary><div className="mt-4">{directoryCard}</div></details>}
         </aside>
       </div>
       {!workflow && state.generated && trialBlock}
@@ -513,13 +501,14 @@ function FormEntryPage() {
         setFiles(value => ({ ...value, ...Object.fromEntries(selection.map(item => [item.file.file_id, item.file])) }));
         setNames(value => ({ ...value, ...Object.fromEntries(selection.map(item => [item.file.file_id, item.file.original_name])) })); setPickerOpen(false);
       }} />
-    <AssetRoleDialog key={pending.map(item => item.file_id).join("|")} files={pending} onClose={() => setPending([])} onConfirm={assets => {
+    <input ref={uploadRef} aria-label="上传随附文件" hidden multiple type="file" onChange={event => { void upload(event.target.files); event.target.value = ""; }} />
+    <AssetRoleDialog initialRole={uploadRole} key={pending.map(item => item.file_id).join("|")} files={pending} onClose={() => setPending([])} onConfirm={assets => {
       update({ assets: [...formRef.current.assets.filter(item => !assets.some(asset => asset.file_id === item.file_id)), ...assets] }); setPending([]);
     }} />
     <ResumeFormsDialog open={resumeOpen} onClose={() => setResumeOpen(false)} onSelect={id => {
       if (dirty && !window.confirm("载入另一份表单会替换未保存的内容。确定继续？")) return;
       // A draft picked here opens where its work stands, like one opened by link.
-      setResumeOpen(false); setFilled(null); startedBlank.current = false; void state.load(id);
+      setResumeOpen(false); setFilled(null); setDescribing(false); startedBlank.current = false; void state.load(id);
     }} />
     <Dialog open={previewPath !== null} onOpenChange={open => { if (!open) setPreviewPath(null); }}>
       <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-3xl">

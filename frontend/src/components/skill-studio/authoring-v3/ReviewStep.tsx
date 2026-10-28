@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState } from "react";
+import { materialCopy } from "./form-content";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -191,7 +192,7 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
               : doc.status === "not_ready" ? <span className="text-warning-fg">还没处理好</span>
               : doc.candidates.length === 1 ? <button type="button" className="ml-1 underline" onClick={() => onSelectBasis([doc.candidates[0].file_id])}>选上</button>
               : <button type="button" className="ml-1 underline" onClick={onOpenPicker}>有几份相近的，去选</button>}</span>)}
-          <button type="button" className="ml-2 underline" onClick={onOpenPicker}>选资料</button></div>
+          <button type="button" className="ml-2 underline" onClick={onOpenPicker}>选资料</button><p className="mt-2 text-xs text-muted-foreground">{materialCopy.basis}</p></div>
         {review?.split?.needed && <p className="text-warning-fg md:col-span-2">像是几件不同时间或不同用途的事，建议拆成：{review.split.parts.join("；")}</p>}
       </CardContent></Card>
 
