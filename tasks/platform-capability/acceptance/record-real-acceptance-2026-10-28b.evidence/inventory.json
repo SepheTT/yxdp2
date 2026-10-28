@@ -1,0 +1,91 @@
+[
+  {
+    "name": "正式批量-975afb2d-不存在-4459ee6d",
+    "run_id": "503e4625-9238-4370-97a4-c645528065de",
+    "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+    "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1",
+    "code_revision": "44a22bee11078261e54d1e3e3241d7ed5d7f8bd6",
+    "source_run_id": "24ed10ef-b073-4988-9275-5764232f516b",
+    "request_sha256": "8eb6186ea87433770d673b584072b114f6fbd8236e4fd030d8cc4d9f9ada9aa4",
+    "attempt": 1
+  },
+  {
+    "name": "批量子项",
+    "run_id": "64f9aad7-421b-4857-93d7-165c59ababe8",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "code_revision": "44a22bee11078261e54d1e3e3241d7ed5d7f8bd6",
+    "status": "success",
+    "analysis_completion": "completed",
+    "attempt": 1
+  },
+  {
+    "name": "批量子项",
+    "run_id": "f917bf71-8a7f-41d3-b62d-761195d24998",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "code_revision": "44a22bee11078261e54d1e3e3241d7ed5d7f8bd6",
+    "status": "success",
+    "analysis_completion": "completed",
+    "attempt": 1
+  },
+  {
+    "name": "粘连日期时刻-单元定位-7e68b798",
+    "http": 200,
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "43a8eb7b-68d1-46a7-b6cf-1986d2c5829e",
+    "run_id": "a7c45604-5a21-4eac-994a-d6f6b3e60840",
+    "source_run_id": "c43d8e1e-b629-45ac-a9b1-335b55c9220a",
+    "request_sha256": "856fc9d3d24152a4cd4188481d84f312e13dd782e3336ded57fd45220d9dc133",
+    "code_revision": "44a22bee11078261e54d1e3e3241d7ed5d7f8bd6",
+    "attempt": 1,
+    "status": "success",
+    "analysis_completion": "completed",
+    "same_general_input": true
+  },
+  {
+    "name": "原版单跑-4459ee6d",
+    "http": 200,
+    "run_id": "f9d94777-ba6a-48af-bfe2-77140343eb63",
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "purpose": "studio_eval",
+    "source_run_id": "04c5df0c-924e-43bf-a274-d6e950fff860",
+    "request_sha256": "d8a8eb3f09e0a63c9efed3a32b9167b39634f64f40e519f4d2e07f4615ccd3d6",
+    "code_revision": "44a22bee11078261e54d1e3e3241d7ed5d7f8bd6",
+    "attempt": 1,
+    "status": "success",
+    "analysis_completion": "completed",
+    "same_general_input": true
+  },
+  {
+    "name": "用药材料补证-29项",
+    "http": 200,
+    "run_id": "06236917-5e00-4b8d-8256-250b68766965",
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "purpose": "studio_eval",
+    "source_run_id": "d45ef8d2-3b6c-4a4b-a455-6d7eccb2870c",
+    "request_sha256": "444077d2bee1a0117449d16babb29d45e4ac8e4733d4dbe60450b96a4e56e830",
+    "code_revision": "44a22bee11078261e54d1e3e3241d7ed5d7f8bd6",
+    "attempt": 1,
+    "status": "success",
+    "analysis_completion": "completed",
+    "same_general_input": true
+  },
+  {
+    "name": "材料计算-ddacf3e9",
+    "http": 200,
+    "run_id": "09b1b1a1-b7df-49d7-aadb-c1bd6595fb05",
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "purpose": "studio_eval",
+    "source_run_id": "4b19399b-60b2-46a4-bfeb-d2391628c64c",
+    "request_sha256": "16ece4afbfa20eb13996a93f348f15657e17823c554b79bb1a55c5c8b85c10a2",
+    "code_revision": "44a22bee11078261e54d1e3e3241d7ed5d7f8bd6",
+    "attempt": 1,
+    "status": "success",
+    "analysis_completion": "partial",
+    "same_general_input": true
+  }
+]

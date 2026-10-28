@@ -1,0 +1,58 @@
+[
+  {
+    "binding_ref": "input.encounter:authoring",
+    "current_success_reused": false,
+    "changed_dependency": "structured_table_result_service.py",
+    "affected_owner_direct_check": "correction-path-proof.json",
+    "historical_scope": "仅未变owner的权限/容量/分页历史边界；当前完整成功不复用。"
+  },
+  {
+    "binding_ref": "input.list<encounter>:workflow_v2",
+    "current_success_reused": false,
+    "changed_dependency": "structured_table_result_service.py",
+    "affected_owner_direct_check": "correction-path-proof.json",
+    "historical_scope": "仅未变owner的权限/容量/分页历史边界；当前完整成功不复用。"
+  },
+  {
+    "binding_ref": "material.compute.medication_math:material_plan",
+    "current_success_reused": false,
+    "changed_dependency": "structured_table_result_service.py",
+    "affected_owner_direct_check": "correction-path-proof.json",
+    "historical_scope": "仅未变owner的权限/容量/分页历史边界；当前完整成功不复用。"
+  },
+  {
+    "binding_ref": "material.record.basics:material_plan",
+    "current_success_reused": false,
+    "changed_dependency": "structured_table_result_service.py",
+    "affected_owner_direct_check": "correction-path-proof.json",
+    "historical_scope": "仅未变owner的权限/容量/分页历史边界；当前完整成功不复用。"
+  },
+  {
+    "binding_ref": "material.record.diagnoses:material_plan",
+    "current_success_reused": false,
+    "changed_dependency": "structured_table_result_service.py",
+    "affected_owner_direct_check": "correction-path-proof.json",
+    "historical_scope": "仅未变owner的权限/容量/分页历史边界；当前完整成功不复用。"
+  },
+  {
+    "binding_ref": "material.record.medications:material_plan",
+    "current_success_reused": false,
+    "changed_dependency": "structured_table_result_service.py",
+    "affected_owner_direct_check": "correction-path-proof.json",
+    "historical_scope": "仅未变owner的权限/容量/分页历史边界；当前完整成功不复用。"
+  },
+  {
+    "binding_ref": "template.check_one_record:v1:general_record_check",
+    "current_success_reused": false,
+    "changed_dependency": "structured_table_result_service.py",
+    "affected_owner_direct_check": "correction-path-proof.json",
+    "historical_scope": "仅未变owner的权限/容量/分页历史边界；当前完整成功不复用。"
+  },
+  {
+    "binding_ref": "tool.patient_record_read_original:deep_agent",
+    "current_success_reused": false,
+    "changed_dependency": "structured_table_result_service.py",
+    "affected_owner_direct_check": "correction-path-proof.json",
+    "historical_scope": "仅未变owner的权限/容量/分页历史边界；当前完整成功不复用。"
+  }
+]

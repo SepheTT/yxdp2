@@ -1,0 +1,204 @@
+[
+  {
+    "run_id": "503e4625-9238-4370-97a4-c645528065de",
+    "http": 200,
+    "capability_identity_matches": true,
+    "wrapper_identity_matches": true,
+    "material_binding_matches": true,
+    "display_fields_present": {
+      "capability_name": true,
+      "operator_display_name": true,
+      "object_display_name": true
+    },
+    "process": {
+      "event_count": 9,
+      "progress_event_count": 9,
+      "started_ids": 0,
+      "finished_ids": 0,
+      "paired_ids": 0,
+      "orphan_started_ids": 0,
+      "orphan_finished_ids": 0,
+      "record_tool_starts": 0,
+      "safe_record_args": 0,
+      "page_number_events": 0,
+      "keyword_events": 0,
+      "unsafe_arg_events": 0,
+      "end_events_with_nonnegative_duration": 0,
+      "progress_fields_match_raw_events": 0
+    },
+    "attention": {
+      "present": false,
+      "count": 0,
+      "groups": {},
+      "all_have_originals": true,
+      "all_have_sources": true,
+      "unique_messages": true
+    },
+    "completion": null,
+    "batch_item_timings": [
+      {
+        "item_index": 0,
+        "child_run_id": "64f9aad7-421b-4857-93d7-165c59ababe8",
+        "status": "success",
+        "timing_fields_present": true,
+        "timing_matches_db": true,
+        "duration_ms": 82685
+      },
+      {
+        "item_index": 1,
+        "child_run_id": null,
+        "status": "failed",
+        "timing_fields_present": true,
+        "timing_matches_db": true,
+        "duration_ms": null
+      },
+      {
+        "item_index": 2,
+        "child_run_id": "f917bf71-8a7f-41d3-b62d-761195d24998",
+        "status": "success",
+        "timing_fields_present": true,
+        "timing_matches_db": true,
+        "duration_ms": 85628
+      }
+    ],
+    "all_gets_report_unchanged": true
+  },
+  {
+    "run_id": "64f9aad7-421b-4857-93d7-165c59ababe8",
+    "http": 200,
+    "capability_identity_matches": true,
+    "wrapper_identity_matches": true,
+    "material_binding_matches": true,
+    "display_fields_present": {
+      "capability_name": true,
+      "operator_display_name": true,
+      "object_display_name": true
+    },
+    "process": {
+      "event_count": 49,
+      "progress_event_count": 49,
+      "started_ids": 17,
+      "finished_ids": 17,
+      "paired_ids": 17,
+      "orphan_started_ids": 0,
+      "orphan_finished_ids": 0,
+      "record_tool_starts": 4,
+      "safe_record_args": 4,
+      "page_number_events": 1,
+      "keyword_events": 1,
+      "unsafe_arg_events": 0,
+      "end_events_with_nonnegative_duration": 17,
+      "progress_fields_match_raw_events": 34
+    },
+    "attention": {
+      "present": false,
+      "count": 0,
+      "groups": {},
+      "all_have_originals": true,
+      "all_have_sources": true,
+      "unique_messages": true
+    },
+    "completion": {
+      "state": "coverage_unknown",
+      "label": "结果已生成，覆盖范围待核对"
+    },
+    "all_gets_report_unchanged": true
+  },
+  {
+    "run_id": "f917bf71-8a7f-41d3-b62d-761195d24998",
+    "http": 200,
+    "capability_identity_matches": true,
+    "wrapper_identity_matches": true,
+    "material_binding_matches": true,
+    "display_fields_present": {
+      "capability_name": true,
+      "operator_display_name": true,
+      "object_display_name": true
+    },
+    "process": {
+      "event_count": 53,
+      "progress_event_count": 53,
+      "started_ids": 18,
+      "finished_ids": 18,
+      "paired_ids": 18,
+      "orphan_started_ids": 0,
+      "orphan_finished_ids": 0,
+      "record_tool_starts": 4,
+      "safe_record_args": 4,
+      "page_number_events": 1,
+      "keyword_events": 1,
+      "unsafe_arg_events": 0,
+      "end_events_with_nonnegative_duration": 18,
+      "progress_fields_match_raw_events": 36
+    },
+    "attention": {
+      "present": false,
+      "count": 0,
+      "groups": {},
+      "all_have_originals": true,
+      "all_have_sources": true,
+      "unique_messages": true
+    },
+    "completion": {
+      "state": "coverage_unknown",
+      "label": "结果已生成，覆盖范围待核对"
+    },
+    "all_gets_report_unchanged": true
+  },
+  {
+    "run_id": "a7c45604-5a21-4eac-994a-d6f6b3e60840",
+    "http": 200,
+    "capability_identity_matches": true,
+    "wrapper_identity_matches": true,
+    "material_binding_matches": true,
+    "display_fields_present": {
+      "capability_name": true,
+      "operator_display_name": true,
+      "object_display_name": true
+    },
+    "process": {
+      "event_count": 25,
+      "progress_event_count": 25,
+      "started_ids": 8,
+      "finished_ids": 8,
+      "paired_ids": 8,
+      "orphan_started_ids": 0,
+      "orphan_finished_ids": 0,
+      "record_tool_starts": 1,
+      "safe_record_args": 1,
+      "page_number_events": 0,
+      "keyword_events": 0,
+      "unsafe_arg_events": 0,
+      "end_events_with_nonnegative_duration": 8,
+      "progress_fields_match_raw_events": 16
+    },
+    "attention": {
+      "present": false,
+      "count": 0,
+      "groups": {},
+      "all_have_originals": true,
+      "all_have_sources": true,
+      "unique_messages": true
+    },
+    "completion": {
+      "state": "coverage_unknown",
+      "label": "结果已生成，覆盖范围待核对"
+    },
+    "all_gets_report_unchanged": true
+  },
+  {
+    "run_id": "f9d94777-ba6a-48af-bfe2-77140343eb63",
+    "http": 404,
+    "reason": "studio_eval_excluded_from_production_detail"
+  },
+  {
+    "run_id": "06236917-5e00-4b8d-8256-250b68766965",
+    "http": 404,
+    "reason": "studio_eval_excluded_from_production_detail"
+  },
+  {
+    "run_id": "09b1b1a1-b7df-49d7-aadb-c1bd6595fb05",
+    "http": 404,
+    "reason": "studio_eval_excluded_from_production_detail"
+  }
+]

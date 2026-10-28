@@ -1,0 +1,96 @@
+{
+  "method": "显式source_run_id；批量子项按旧父运行+同病历版本唯一匹配。输入及material/kb/context/contract字段逐字段相等；完整快照差异另列，不归一化原始字段。",
+  "runs": [
+    {
+      "run_id": "503e4625-9238-4370-97a4-c645528065de",
+      "source_run_id": "24ed10ef-b073-4988-9275-5764232f516b",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [],
+      "old_projection_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "current_projection_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "64f9aad7-421b-4857-93d7-165c59ababe8",
+      "source_run_id": "8c24da06-980d-48ce-af19-83fc643f4f8c",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "current_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "f917bf71-8a7f-41d3-b62d-761195d24998",
+      "source_run_id": "e4d64d5c-cd72-4d21-8b7f-0abd3c7dee0b",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "current_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "a7c45604-5a21-4eac-994a-d6f6b3e60840",
+      "source_run_id": "c43d8e1e-b629-45ac-a9b1-335b55c9220a",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "current_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "f9d94777-ba6a-48af-bfe2-77140343eb63",
+      "source_run_id": "04c5df0c-924e-43bf-a274-d6e950fff860",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "559fe8be2122607e10106ec70514a47fb7a433a7fa57b490183f1f9efdfc5838",
+      "current_projection_sha256": "559fe8be2122607e10106ec70514a47fb7a433a7fa57b490183f1f9efdfc5838",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "06236917-5e00-4b8d-8256-250b68766965",
+      "source_run_id": "d45ef8d2-3b6c-4a4b-a455-6d7eccb2870c",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "8d5e5f0387f4f83d5589d6b11e1240bcaabd08eb4f24c5dae1b3ab2002fc5cfc",
+      "current_projection_sha256": "8d5e5f0387f4f83d5589d6b11e1240bcaabd08eb4f24c5dae1b3ab2002fc5cfc",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "09b1b1a1-b7df-49d7-aadb-c1bd6595fb05",
+      "source_run_id": "4b19399b-60b2-46a4-bfeb-d2391628c64c",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "8d5e5f0387f4f83d5589d6b11e1240bcaabd08eb4f24c5dae1b3ab2002fc5cfc",
+      "current_projection_sha256": "8d5e5f0387f4f83d5589d6b11e1240bcaabd08eb4f24c5dae1b3ab2002fc5cfc",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    }
+  ],
+  "all_general_inputs_equal": true,
+  "all_material_context_contract_fields_equal": true
+}
