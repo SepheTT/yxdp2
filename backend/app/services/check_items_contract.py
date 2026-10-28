@@ -22,7 +22,7 @@ CORRECTABLE_ITEM_GAPS = frozenset({
     'conclusion_reason_inconsistent', 'reference_original_basis_missing',
     'object_original_basis_missing', 'citation_rejected',
     'object_original_not_for_object', 'literal_claim_unverified',
-    'normative_original_basis_missing', 'rule_inconsistent',
+    'normative_original_basis_missing', 'rule_inconsistent', 'reference_tool_basis_missing',
 })
 
 CITATION_CORRECTION_REASONS = {
@@ -830,6 +830,14 @@ def table_item_verdict(items):
     return '合理'
 
 
+def observed_reference_checks(check, *, reference_tools_called, reference_tools_unverified,
+                              reference_tools_hit=frozenset()):
+    """Snapshot only host observations available at the current submission/finalization."""
+    return {tool: dict(called=tool in reference_tools_called,
+        unverified=deepcopy(reference_tools_unverified.get(tool, [])), hit=tool in reference_tools_hit)
+        for tool in check.get('no_concern_requires_tools', [])}
+
+
 def qualify_no_concern_reference_checks(snapshot, qualified_items, qualified_findings, *,
                                        reference_tools_called, reference_tools_unverified, reference_tools_hit=frozenset()):
     """Attach host tool observations and update both pair-keyed item/finding maps."""
@@ -843,9 +851,9 @@ def qualify_no_concern_reference_checks(snapshot, qualified_items, qualified_fin
         draft = deepcopy(item)
         draft['conclusion_code'] = item.get('proposed_conclusion_code', item['conclusion_code'])
         draft['conclusion'] = item.get('proposed_conclusion', item['conclusion'])
-        draft['host_reference_checks'] = {tool: dict(called=tool in reference_tools_called,
-            unverified=deepcopy(reference_tools_unverified.get(tool, [])), hit=tool in reference_tools_hit)
-            for tool in check['no_concern_requires_tools']}
+        draft['host_reference_checks'] = observed_reference_checks(check,
+            reference_tools_called=reference_tools_called,
+            reference_tools_unverified=reference_tools_unverified, reference_tools_hit=reference_tools_hit)
         updated, finding = qualify_item(draft, check, item['basis'], item['rejected_citations'],
             item['unverified_mentions'], extra_gaps=[*item['gap_reasons'], *reference_tool_gaps(draft, check, item['basis'])])
         qualified_items[key], qualified_findings[key] = updated, finding

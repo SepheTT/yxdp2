@@ -3,11 +3,177 @@ qualifies a dependent no-concern item; uncovered drugs and uncalled tools keep i
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import unittest
+from unittest.mock import patch
 
 from tests.unit import test_check_items_contract as fixture
+from tests.unit import test_table_check_items as table_fixture
 from app.services.check_items_contract import (declaration, validate_saved, authorize_saved_sources,
     CORRECTABLE_ITEM_GAPS, table_declaration)
 from app.services.evidence_floor_service import qualify_item
+
+
+class ReferenceToolTableCorrection(unittest.TestCase):
+    """Exercise append/one full resubmission/final sealing with real sent windows."""
+
+    def setUp(self):
+        from app.services.check_items_contract import bind_table_input, authorize_source
+        from app.services.structured_table_result_service import TableRowAccumulator
+        f = self.f = table_fixture.TableItems()
+        f.setUp()
+        self.addCleanup(f.doCleanups)
+        checks = f.version['output_schema']['result_contract']['checks']
+        checks[:] = checks[:1]
+        checks[0]['no_concern_requires_tools'] = ['check_drug_interactions']
+        f.acc = TableRowAccumulator(run_id='run', item_contract=declaration(f.version))
+        message = bind_table_input(f.acc, f.obj, conn=None, user_id='actor', budget=f.budget,
+            steps=f.steps, version_id='sv', revalidate=lambda: f.obj)
+        f.registry = f.acc.registry
+        f.refs = list(f.registry.delivery_windows)
+        f.budget.input_sent([message])
+        self.ref = 'r_synthetic_ddi'
+        text = '合成参考资料：两药联用需核对。'
+        f.registry.prepare_window(self.ref, start=0, end=len(text), text=text,
+            source=dict(source_ref=self.ref, source_kind='reference', source_role='reference',
+                origin_run_id='run', runtime_owner='tool_runtime', document_id='synthetic-doc',
+                page_no=1, channel='check_drug_interactions'))
+        f.registry.return_window(self.ref)
+        f.registry.send_window(self.ref, 0, text)
+        self.enterContext(patch('app.services.check_items_contract.authorize_source',
+            side_effect=lambda source, *a, **kw: None if source['source_role'] == 'reference'
+                        else authorize_source(source, *a, **kw)))
+
+    def observe(self, status='hit'):
+        self.f.acc.returned('check_drug_interactions', dict(ok=True,
+            results=[dict(a='合成药A', b='合成药B', status=status, note='合成观测')]))
+
+    def cited_row(self):
+        return self.f.row(basis=[self.f.claim(), self.f.claim(self.ref)])
+
+    def report(self):
+        report = self.f.finish()['output_object']
+        validate_saved(report)
+        return report
+
+    def test_hit_is_detected_at_append_and_offers_specific_correction(self):
+        self.observe()
+        receipt = self.f.append([self.f.row(reason='【未见可疑】已查参考资料 [['+self.ref+']]')])
+        item = self.f.acc.item_rows['one', 'c0']
+        self.assertEqual(item['conclusion_code'], 'manual_required')
+        self.assertEqual(item['gap_reasons'], ['reference_tool_basis_missing'])
+        self.assertTrue(item['host_reference_checks']['check_drug_interactions']['hit'])
+        correction = receipt['correction_rows'][0]
+        self.assertEqual(correction['gap_codes'], ['reference_tool_basis_missing'])
+        hint = correction['gaps'][0]['fix']
+        for text in ('check_drug_interactions', '返回编号', 'source_ref', 'quote', 'basis', '需人工'):
+            self.assertIn(text, hint)
+        self.assertEqual(receipt['correction_counts']['reference_tool_basis_missing'],
+            dict(offered=1, attempts=0, successes=0))
+
+    def test_successful_correction_completes_and_counts_once(self):
+        self.observe()
+        first = self.f.row()
+        self.f.append([first])
+        replay = self.f.append([first])
+        self.assertEqual(replay['correction_counts']['reference_tool_basis_missing'],
+            dict(offered=1, attempts=0, successes=0))
+        receipt = self.f.append([self.cited_row()])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_counts']['reference_tool_basis_missing'],
+            dict(offered=1, attempts=1, successes=1))
+        report = self.report()
+        self.assertEqual(report['completion']['status'], 'complete')
+        self.assertEqual(report['items'][0]['conclusion_code'], 'no_concern')
+        self.assertEqual(report['items'][0]['gap_reasons'], [])
+        self.assertEqual(report['completion']['correction_counts'], receipt['correction_counts'])
+
+    def test_failed_correction_stays_manual_without_second_chance(self):
+        self.observe()
+        self.f.append([self.f.row()])
+        receipt = self.f.append([self.f.row(reason='【未见可疑】仍只在理由引用 [['+self.ref+']]')])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_counts']['reference_tool_basis_missing'],
+            dict(offered=1, attempts=1, successes=0))
+        report = self.report()
+        self.assertEqual(report['completion']['status'], 'not_completed')
+        self.assertEqual(report['items'][0]['gap_reasons'], ['reference_tool_basis_missing'])
+        self.assertEqual(report['items'][0]['conclusion_code'], 'manual_required')
+        third = self.f.append([self.cited_row()])
+        self.assertEqual(third['rejected_rows'][0]['code'], 'duplicate_pair')
+        self.assertEqual(third['correction_rows'], [])
+        self.assertEqual(third['correction_counts'], receipt['correction_counts'])
+
+    def test_no_hit_or_uncalled_tool_does_not_offer_correction(self):
+        for status in ('not_listed', 'unmapped', 'out_of_library', 'insufficient'):
+            self.observe(status)
+        receipt = self.f.append([self.f.row()])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_counts'], {})
+        self.assertEqual(self.report()['completion']['status'], 'complete')
+
+    def test_unverified_library_is_manual_and_not_correctable(self):
+        self.observe('db_unavailable')
+        receipt = self.f.append([self.f.row()])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_counts'], {})
+        item = self.report()['items'][0]
+        self.assertEqual(item['conclusion_code'], 'manual_required')
+        self.assertEqual(item['gap_reasons'], ['reference_tool_unverified'])
+
+    def test_hit_after_submission_is_still_detected_only_at_finish(self):
+        receipt = self.f.append([self.f.row()])
+        self.assertEqual(receipt['correction_rows'], [])
+        before = deepcopy(self.f.acc.item_rows['one', 'c0']['host_reference_checks'])
+        self.observe()
+        self.assertEqual(self.f.acc.item_rows['one', 'c0']['host_reference_checks'], before)
+        report = self.report()
+        self.assertEqual(report['items'][0]['gap_reasons'], ['reference_tool_basis_missing'])
+        self.assertEqual(report['items'][0]['conclusion_code'], 'manual_required')
+        self.assertEqual(report['completion']['correction_counts'], {})
+
+    def test_manual_alternative_clears_gap_but_keeps_manual_result(self):
+        self.observe()
+        self.f.append([self.f.row()])
+        receipt = self.f.append([self.f.row(code='manual_required', reason='【需人工】无法引用工具回执')])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_counts']['reference_tool_basis_missing'],
+            dict(offered=1, attempts=1, successes=1))
+        item = self.report()['items'][0]
+        self.assertEqual(item['conclusion_code'], 'manual_required')
+        self.assertNotIn('reference_tool_basis_missing', item['gap_reasons'])
+
+    def test_correction_rechecks_all_evidence(self):
+        self.observe()
+        self.f.append([self.f.row()])
+        row = self.cited_row()
+        row['basis'][1]['quote'] = '未实际交付的合成原文'
+        receipt = self.f.append([row])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_counts']['reference_tool_basis_missing']['successes'], 0)
+        self.assertIn('citation_rejected', self.report()['items'][0]['gap_reasons'])
+
+    def test_basis_correction_does_not_clear_unverified_library(self):
+        self.observe()
+        self.observe('db_unavailable')
+        receipt = self.f.append([self.f.row()])
+        self.assertEqual(receipt['correction_rows'][0]['gap_codes'], ['reference_tool_basis_missing'])
+        self.assertNotIn('reference_tool_unverified', receipt['correction_counts'])
+        receipt = self.f.append([self.cited_row()])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertNotIn('reference_tool_unverified', receipt['correction_counts'])
+        item = self.report()['items'][0]
+        self.assertEqual(item['conclusion_code'], 'manual_required')
+        self.assertEqual(item['gap_reasons'], ['reference_tool_unverified'])
+
+    def test_final_observations_override_successful_correction(self):
+        self.observe()
+        self.f.append([self.f.row()])
+        self.f.append([self.cited_row()])
+        self.observe('db_unavailable')
+        report = self.report()
+        self.assertEqual(report['items'][0]['gap_reasons'], ['reference_tool_unverified'])
+        self.assertEqual(report['items'][0]['conclusion_code'], 'manual_required')
+        self.assertEqual(report['completion']['correction_counts']['reference_tool_basis_missing'],
+            dict(offered=1, attempts=1, successes=1))
 
 
 class ReferenceToolItems(unittest.TestCase):
