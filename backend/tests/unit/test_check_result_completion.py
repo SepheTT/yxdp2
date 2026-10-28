@@ -78,6 +78,26 @@ class CompletionTests(unittest.TestCase):
         self.assertEqual(derive(dict(encounter_ref='e', facts=[], issues=[]), trace=dict(agent_trace=dict(
             steps=[dict(step='findings_complete_submit', trigger='unchanged_findings')])))['state'], 'coverage_unknown')
 
+    def test_table_budget_stop_after_every_item_submitted_is_complete(self):
+        def table(codes, stop):
+            r = check_report(codes)
+            r['table_ref'] = dict(sheet='合成表', row_indices=[2])
+            r['completion'].update(status='complete', stop_reason=stop)
+            return r
+        for stop in ('cumulative_input_cap', 'time_cap'):
+            c = derive(table(['no_concern', 'manual_required'], stop), status='success')
+            self.assertEqual(c['label'], '已完成，需人工 1 项')
+            self.assertFalse(c['pending'])
+            self.assertTrue(c['stop_reasons'][0].endswith('（各项结论已全部提交）'))
+        # Non-budget stops, unfinished ledgers and records keep meaning "not finished".
+        self.assertEqual(derive(table(['no_concern'], 'tool_call_repeated'))['state'], 'incomplete')
+        r = table(['no_concern', 'not_checked'], 'cumulative_input_cap')
+        r['completion']['status'] = 'not_completed'
+        self.assertEqual(derive(r)['state'], 'incomplete')
+        r = check_report(['no_concern'])
+        r['completion'].update(status='complete', stop_reason='cumulative_input_cap')
+        self.assertEqual(derive(r)['state'], 'incomplete')
+
     def test_citation_downgrade_is_manual_not_unchecked_but_unnamed_history_stays_unfinished(self):
         removed = dict(code='coverage_incomplete', fact_ids=[], removed_issue=dict(problem='合成问题'),
             detail='问题 I1 已移除，需人工复核；原因：问题正文或引用写法不对')

@@ -78,6 +78,25 @@ def _stops(report, trace):
     return list(dict.fromkeys(r for r in reasons if r))
 
 
+BUDGET_STOPS = {'cumulative_input_cap', 'input_cap', 'time_cap', 'max_steps', 'max_rounds', 'model_attempt_cap'}
+
+
+def budget_stop_after_full_table_ledger(report, stops):
+    """A table object is delivered whole and every item passes its own evidence floor,
+    so a budget stop that left no item unsubmitted only cut the closing rounds.
+    Records read material incrementally; a stop there keeps meaning "not finished"."""
+    c = report.get('completion') or {}
+    items = report.get('items') or []
+    codes = [s for s in stops if s != 'findings_complete']
+    return bool(report.get('schema_version') == 'check_items/v1' and report.get('table_ref')
+        and codes and set(codes) <= BUDGET_STOPS
+        and c.get('status') == 'complete' and c.get('host_missing_pairs') == 0
+        and type(c.get('expected_pairs')) is int and c['expected_pairs'] == len(items)
+        and len({(i.get('object_id'), i.get('check_id')) for i in items}) == len(items)
+        and not any(i.get('origin') == 'host_missing' or i.get('conclusion_code') == 'not_checked'
+                    or i.get('completion_state') == 'not_checked' for i in items))
+
+
 def is_check_result(report):
     return isinstance(report, dict) and (report.get('schema_version') in ('check_items/v1', 'check_runner/v1')
         or bool(report.get('encounter_ref') and 'facts' in report and 'issues' in report)
@@ -112,11 +131,12 @@ def derive(report=None, *, status=None, trace=None, reason=None):
     # Explicit finish and an unchanged-findings closeout both end normally;
     # neither proves coverage, which only a saved denominator can.
     stops = _stops(report, trace)
+    schema = report.get('schema_version')
+    after_all_submitted = budget_stop_after_full_table_ledger(report, stops)
     for code in stops:
-        if code != 'findings_complete':
+        if code != 'findings_complete' and not after_all_submitted:
             interrupted = True
             pending.append(_pending('本次检查', stop_label(code)))
-    schema = report.get('schema_version')
     if schema == 'check_items/v1':
         items = report.get('items') or []
         c = report.get('completion') or {}
@@ -249,7 +269,8 @@ def derive(report=None, *, status=None, trace=None, reason=None):
     scope_note = None if known else '这个技能没有可逐项对照的检查清单，平台无法确认是否全部查完，请人工核对覆盖范围'
     return dict(state=state, label=label, coverage_known=known, expected=expected, scope_note=scope_note,
         checked=done, manual_count=len(manual), issue_count=issue_count,
-        pending=pending, manual=manual, stop_reasons=[stop_label(c) for c in stops if c != 'findings_complete'],
+        pending=pending, manual=manual, stop_reasons=[stop_label(c) + ('（各项结论已全部提交）' if after_all_submitted else '')
+            for c in stops if c != 'findings_complete'],
         can_claim_clear=state == 'complete' and not manual and issue_count == 0)
 
 

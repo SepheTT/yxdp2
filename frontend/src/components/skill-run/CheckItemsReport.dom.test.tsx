@@ -26,6 +26,8 @@ for (const [code,label] of Object.entries({input_cap:'单次输入已达到模�
  const stopped=renderToStaticMarkup(<CheckItemsReport report={{...report,completion:{...report.completion,stop_reason:code}}}/>);
  assert.match(stopped,/已给出结论 1\/1 项（已核对 0，需人工 1）/);assert.ok(stopped.includes(label));
 }
+const tableStopped=renderToStaticMarkup(<CheckItemsReport report={{...report,table_review_contract:'frozen_table_items_v1',table_ref:{sheet:'合成表',row_indices:[2]},completion:{...report.completion,status:'complete',host_missing_pairs:0,stop_reason:'cumulative_input_cap'}} as CheckItemsReportValue}/>);
+assert.ok(tableStopped.includes('本次累计输入额度已用完（各项结论已全部提交）'));
 console.log('Completion DOM: three budget stop reasons passed');
 
 const excluded:CheckItemsReportValue={...report,overall_verdict:'本技能无范围内对象',completion:{...report.completion,status:'complete',resolved_pairs:1,model_submitted_pairs:0,host_scope_pairs:1,scope_checked_pairs:1,assessed_pairs:0},object_scope:{mode:'scope_first/v1',excluded_objects:1,decisions:[{object_id:'o',decision:'out_of_scope',scope_quote:'明确排除家具',reason:'属于家具',check_ids:['c'],items:[{...report.items[0],origin:'host_scope',basis:report.items[0].basis}]}]}};
