@@ -24,6 +24,7 @@ const exp=require.resolve('@/lib/artifact-export');require.cache[exp]={id:exp,fi
 const {render,screen,fireEvent,cleanup,act,within}=require('@testing-library/react');
 const {sectionsWordHtml}=require('@/components/result-view/AuthorResult');
 const {DecisionResultView}=require('./DecisionResultView');const {DecisionRulesView}=require('./DecisionRulesView');const {DecisionBatchResults}=require('./DecisionBatchResults');
+const {inputDependencies,calculationText,conditionText}=require('./presentation');
 function decision(rules=a):DecisionResult {
   return {schema_version:'decision_result/v1',rules,completed:true,conclusion:{id:'weak',label:'弱推荐',reasons:[]},calculations:{efficacy_score:20,economy_score:2,total:62},checks:{},trace:[{step:'selected',node_id:'conclusion',row_id:'a_weak',result:'weak'},{step:'default',id:'economy',status:'absent',result:'low',basis:{author_text:'缺资料按最低档计分'}}],source_catalog:{doc:[{document_name:'说明书',page_no:6,excerpt:'合成临床试验原文'}]},accepted_facts:{efficacy:{status:'value',value:'high',sources:[{source_ref:'doc'}]}},supplementary_output:'## 后续建议\n补充内容不参与评分'};
 }
