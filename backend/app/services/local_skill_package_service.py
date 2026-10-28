@@ -240,6 +240,8 @@ def import_local_skill_package(
     skill_md = _decode_text(bundle_files["SKILL.md"])
     parse_result = parse_skill_md(skill_md)
     manifest = _load_optional_manifest(bundle_files)
+    from app.services.decision_rules_lifecycle import verify_file
+    verify_file(manifest, bundle_files.get('rules/decision.json'))
     tree_entries = _build_tree_entries(bundle_files)
     bundle_info = _detect_bundle(tree_entries)
     script_contents = {
@@ -577,6 +579,8 @@ def materialize_local_skill_package(
                 if field in _pkg:
                     overrides[field] = _pkg[field]
             declarations = {k:_pkg[k] for k in ("template", "material_plan") if k in _pkg}
+            if isinstance(_pkg.get('skill_config'), dict) and _pkg['skill_config'].get('decision_rules') is not None:
+                declarations['decision_rules'] = _pkg['skill_config']['decision_rules']
             overrides["skill_config"] = {**(overrides.get("skill_config") or {}), **declarations}
             if "evidence_required" in _pkg:
                 overrides["authoring_meta"] = {"evidence_required": _pkg["evidence_required"]}
@@ -605,6 +609,8 @@ def materialize_local_skill_package(
     agent_policy = overrides.get("agent_policy") if isinstance(overrides.get("agent_policy"), dict) else agent_policy
     assert_network_policy_edit_allowed(agent_policy, caller_is_admin=is_admin)
 
+    from app.services.decision_rules_lifecycle import verify_file
+    verify_file(overrides, bundle_files.get('rules/decision.json'))
     result = create_skill_from_markdown(
         conn,
         file_name="SKILL.md",

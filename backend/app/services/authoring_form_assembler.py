@@ -93,6 +93,8 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
     from app.services.general_authoring_service import _output_schema, _normalized_draft_tools
     from app.services.general_authoring_session_service import validate_skill_candidate
     from app.services.material_blocks.templates import resolve_template
+    from app.services.decision_rules_lifecycle import require_confirmed, compile_rules
+    require_confirmed(form)
     shape = form_shape(form)
     if form.processing == 'document':
         from app.services.skill_brief import document_section_candidate
@@ -101,6 +103,7 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         # The confirmed shape only fixes the columns here (document_columns); each section's own
         # structured table is already the author's columns, so nothing is arranged per section.
         candidate['skill_spec']['bundle_files'] += deepcopy(bundle_files)
+        compile_rules(form, candidate['skill_spec'])
         blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)
         if blocking:
             raise ValueError('candidate_invalid: ' + '; '.join(blocking))
@@ -149,6 +152,7 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         spec['output_schema']['author_shape'] = shape.model_dump()
     candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
                      resources=deepcopy(resources), environment_requirements=[], open_questions=[])
+    compile_rules(form, candidate['skill_spec'])
     blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)
     if blocking:
         raise ValueError('candidate_invalid: ' + '; '.join(blocking))

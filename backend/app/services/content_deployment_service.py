@@ -1061,7 +1061,15 @@ def _materialize_general_skill(conn: Any, *, deployment_id: str, item: Mapping[s
         if "skill.pkg.json" in bundle:
             package_config = json.loads(bundle["skill.pkg.json"])
             for key, value in package_config.items():
-                if key in payload["version"] and value != payload["version"][key]:
+                expected_value = payload["version"].get(key)
+                if key == 'output_schema' and isinstance(value, dict) and value.get('decision_rules'):
+                    # Export fills host-detected skill metadata when the source
+                    # has none. It is not an authored package declaration.
+                    expected_value = dict(expected_value or {})
+                    generated = expected_value.get('skill_meta') or {}
+                    if 'skill_meta' not in value and not generated.get('declared_patterns'):
+                        expected_value.pop('skill_meta', None)
+                if key in payload["version"] and value != expected_value:
                     raise ContentReleaseError("general_skill_package_configuration_conflict", detail=key)
         imported = import_local_skill_package(conn, owner_user_id=created_by,
             files=[LocalPackageUpload(filename=path, relative_path=path, content=data) for path, data in bundle.items()])

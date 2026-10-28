@@ -3831,3 +3831,44 @@ def diff_skill_version_snapshots(skill_id: str, a: str, b: str, conn=Depends(get
     if result.get("error"):
         raise HTTPException(404, result["error"])
     return ok(result)
+
+
+@router.get('/{skill_id}/versions/{version_id}/decision')
+def read_decision_version(skill_id: str, version_id: str, conn=Depends(get_db),
+                          current_user: CurrentUser = Depends(require_role('member'))):
+    skill = get_skill_detail(conn, skill_id)
+    if not skill:
+        raise HTTPException(404, '找不到这个技能')
+    if check_skill_edit(skill, current_user):
+        raise HTTPException(403, '你没有查看这些版本文件的权限')
+    from app.services.decision_rules_lifecycle import read_version_rules
+    try:
+        return ok(dict(decision=read_version_rules(conn, skill_id=skill_id, version_id=version_id)))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get('/{skill_id}/versions/{version_id}/decision/publish-gate')
+def decision_publish_gate(skill_id: str, version_id: str, conn=Depends(get_db),
+                          current_user: CurrentUser = Depends(require_role('member'))):
+    skill = get_skill_detail(conn, skill_id)
+    if not skill:
+        raise HTTPException(404, '找不到这个技能')
+    if check_skill_edit(skill, current_user):
+        raise HTTPException(403, '你没有查看这些版本文件的权限')
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
+    if not version:
+        raise HTTPException(404, '找不到这个技能版本')
+    from app.services.decision_rules_lifecycle import publish_gate
+    from app.services.patient_record_publish_service import assert_encounter_publish_ready
+    try:
+        gate = publish_gate(conn, version)
+        try:
+            assert_encounter_publish_ready(conn, version)
+            gate['items'].append(dict(code='record_admin_review', passed=True, message='病历核对要求已满足'))
+        except ValueError:
+            gate['items'].append(dict(code='record_admin_review', passed=False, message='还需要管理员核对病历内容和原文'))
+            gate['ready'] = False
+        return ok(gate)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc

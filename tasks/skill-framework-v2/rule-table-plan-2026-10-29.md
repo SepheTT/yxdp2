@@ -97,3 +97,154 @@ validator 机械检查：schema、唯一 id、引用存在、无环、类型与�
 - PR2 必须沿用同一规范化哈希：schema 校验并补默认值、去掉 null 可选字段、对象键排序、保留数组顺序、UTF-8 紧凑 JSON 的 sha256（含展示信息与依据）；拒绝不支持版本。确认/试跑绑定此哈希，原始文件字节哈希如需要另存，不能混淆。
 - PR3 必须先做来源及覆盖核验再提交事实，保留原始状态与事件索引、冻结输入及规则；不得把 missing key 自动变成 absent，也不得丢掉 unknown_count。冻结计算结果/trace/hash/执行器版本，人工改判另存；来源错误、执行未完成与待人工判断分别处理。是否将某类“未能证明”提示列为发布门禁属于后续产品策略，PR1 不扩大为全局发布策略。
 - PR1 本地验证：从当前工作区根使用 `PYTHONPYCACHEPREFIX=/tmp/pycache PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rules1/backend /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest backend.tests.unit.test_decision_rules -v`，66 项测试通过；已单独确认 `app.__file__` 指向本工作区。未做真实材料或浏览器验证。初期运行触发了旧测试包的隐式隔离 Redis / 测试库初始化；定位后仅为本套单独模块命令跳过该初始化（混合测试和 discovery 保持原行为），最终命令通过，并断言未导入平台 config / database / test_env。
+
+## PR2 交付说明
+
+### 范围与保存语义
+
+- 后端接线，不调用模型，不新增数据库表/列、不改测试入口。复用 `authoring_form_drafts.form_json`、`generation_json`、`assist_json`、`authoring_examples` 和 `general_runs.trace_json`。
+- 规则正文唯一来源是包内规范化 `rules/decision.json`。规范化/默认值/别名/sha256 完全沿用 PR1 `decision_rules.common.data / rules_hash`。导入也要求规范化字节，不接受“文件内容与声明不一致”或缺文件、无声明的规则文件。
+- 表单 `author_shape` 及其确认机制保持原逻辑；规则确认是独立字段。每次规则/问题写入遵循 revision CAS；改变规则或问题会移除旧规则确认。当前 revision 的 prepared/generation 不再有效，历史 generation 作为追溯/恢复锚点保留；旧试跑标记 `stale: true`。
+- 完整表单 PUT 不能伪造规则确认：服务端仅保留同规则哈希、同问题哈希的原确认。首次创建时丢弃客户端携带的规则确认。只有确认端点能生成确认。
+
+### PR4 字段与 API 契约
+
+在 `AuthoringFormInput`（ability 表单）中新增：
+
+| 字段 | 类型 / 含义 |
+| --- | --- |
+| `decision` | `Decision \| null`，PR1 `decision/v1`；无规则时可省略 |
+| `questions` | `DecisionQuestion[]`，默认 `[]`，最多 256 个；id 唯一 |
+| `questions[].id` | 非空字符串，最多 128 字符 |
+| `questions[].rule_id` | 可空字符串，关联规则 id，最多 128 字符 |
+| `questions[].path` | 可空字符串，关联规则位置，最多 512 字符；与 rule_id 至少提供一个 |
+| `questions[].question` | 非空问题文本，最多 4000 字符 |
+| `questions[].quote` | 非空作者原话，最多 4000 字符 |
+| `questions[].options` | 字符串数组，默认空，最多 30 项；不预选 |
+| `questions[].status` | `open / answered / skipped`，默认 `open` |
+| `questions[].answer` | 可空字符串，最多 4000 字符；answered 必须提供非空答案，其他状态必须为空 |
+| `decision_confirmation` | 服务端生成的确认对象或空；规则/问题改变后为空 |
+| `decision_confirmation.rules_hash` | PR1 规范化规则哈希，64 位小写十六进制 |
+| `decision_confirmation.questions_hash` | 完整问题数组（含状态/答案）的规范化 JSON sha256 |
+| `decision_confirmation.confirmed_by` | 服务端写入的当前作者 user_id |
+| `decision_confirmation.confirmed_at` | 服务端写入的 UTC ISO 时间 |
+
+无规则的旧表单不会多出上述可选 JSON 字段。表单详情/写入响应另有：
+
+- `decision_hash: string | null`：当前规则规范化哈希。
+- `decision_confirmed: boolean`：当前规则与当前问题的确认是否有效。
+- `decision_validation: {valid: boolean, errors: Issue[], hints: Issue[]}`：直接沿用 PR1；Issue 包含 `code / id / path / message`，以及验证器可能附带的反例等字段。结构/schema 错误由请求校验返回 422；可解析但有机械阻断错误的规则仍可保存并返回 errors/hints。
+
+路由前缀 `/api/v1/general-authoring`；均为当前草稿作者写入、正常 `ok(data)` 返回完整表单详情：
+
+| 方法与路径 | 请求体 |
+| --- | --- |
+| `PUT /forms/{form_draft_id}/decision` | `{expected_revision: int >= 0, decision?: Decision \| null, questions?: DecisionQuestion[]}`；整体保存/清空规则与问题 |
+| `PUT /forms/{form_draft_id}/decision/questions/{question_id}` | `{expected_revision, status: "answered" \| "skipped", answer?: string \| null}` |
+| `POST /forms/{form_draft_id}/decision/confirm` | `{expected_revision, rules_hash}`；前端必须带刚刚核对的哈希 |
+
+每次成功写入返回 `revision + 1`；旧 revision 返回 409；不存在/非本人草稿 404；错误规则或未回答问题确认返回 422；确认的规则哈希已改变返回 409。`skipped` 表示稍后处理，仍算未回答，不能靠跳过进入确认/发布。
+
+版本 API（沿用版本文件查看的编辑者/管理员权限）：
+
+- `GET /api/v1/skills/{skill_id}/versions/{version_id}/decision` → `{decision: Decision | null}`；只读取该精确版本快照；缺失、篡改、错误声明/执行器不支持则返回明确中文 422。
+- `GET /api/v1/skills/{skill_id}/versions/{version_id}/decision/publish-gate` → `{ready: bool, items: [{code, passed, message}], mismatched_example_ids?: string[]}`。规则项使用中文结果，并叠加现有病历管理员核对结果。无规则时规则门禁不生效。
+
+### 包、版本与发布门禁
+
+- 编译后的 `output_schema.decision_rules` 只含 `{schema_version: "decision/v1", path: "rules/decision.json", sha256, executor_version: "decision-executor/1.0.0"}`；不含规则正文。包声明用于本地包导入还原相同指针。SKILL.md 不添加规则表；原作者正文按原逻辑保留。
+- `authoring_meta.form_source.decision_authoring` 保存 `{questions, confirmation}`，不重复保存规则正文。内容发布 codec 接受并保留这份作者信息；离线校验器保持 stdlib-only，检查规则声明、规范化文件字节与哈希，平台导入/发布执行完整 PR1 校验。
+- 快照、目录 ZIP 导出/本地导入、内容发布/部署都携带 rules 文件。修改规则后重新计算包声明与 checksums；修改已发布/历史版本须从精确快照带回规则和问题，规则确认清空；保留旧运行设置的编辑路径只更新规则指针，不能继续复制旧规则哈希。
+- 统一历史读取函数：`decision_rules_lifecycle.read_version_rules(conn, skill_id=..., version_id=...)`。核对精确版本身份、快照声明、文件条目 sha256、PR1 规范化哈希及完整规则校验；不回退“最新版本”或活动包。
+- Docker/nsjail 的 `/skill` 都使用一次性文件视图；排除整个 `rules/` 及软链接别名，退出清理。规则目录被识别为支持的 bundle，走工具运行协议；不支持的 schema/executor 版本在执行前用中文拒绝。
+- 所有实际发布路径经既有 `assert_child_completion_contract → decision_rules_lifecycle.assert_publish_ready`：普通发布/保存后发布、内容部署发布、回滚、市场 listing、告警恢复提升共用；Markdown/本地包携规则创建版本时强制为草稿，不能走隐式自动发布。
+
+规则版本必须同时满足（hints 不阻断）：
+
+1. 文件/哈希/PR1 机械规则校验通过：`rules_valid`。
+2. 作者确认绑定当前规则哈希与当前完整问题哈希：`rules_confirmed`。
+3. 所有问题已回答（open、skipped 均未完成）：`questions_answered`。
+4. 当前精确候选至少一份实际材料试跑已确认：`actual_trial_confirmed`。复用 `assist_json.trial_rounds[].runs[]` 的 `verdict: right`，服务端绑定新增 `rules_hash`，要求非 stale；复查同作者、同 skill、同 version 的成功 `studio_eval` 运行，以及下述 PR3 host 证据。
+5. 全部未归档对照例子与当前候选运行所得结论一致：`examples_match`。按例子的持久化 `input_json` 对照运行 `inputs_json`，并核对同版本/同规则哈希/候选指纹和 host 证明；缺运行、缺证明、缺期望结论或结论不同均未满足。现有例子的“启用”语义为 `archived_at IS NULL`。
+6. 病历继续执行已有 `assert_encounter_publish_ready` 管理员原文核对门禁，不放宽其要求。
+
+中文提示包括“请先确认当前评分规则”“请用当前版本和实际材料试跑，再核对结果”“对照例子有变化或还没核对，请先处理”“还需要管理员核对病历内容和原文”。
+
+### PR3 接口及当前边界
+
+PR3 必须在 `general_runs.trace_json.decision_trial` 写入 host 冻结的计算/材料证据，不能来自模型自报或前端请求：
+
+```json
+{
+  "schema_version": "decision_trial/v1",
+  "rules_hash": "PR1规范化规则哈希",
+  "version_hash": "decision_rules_lifecycle.version_fingerprint(version)",
+  "executor_version": "decision-executor/1.0.0",
+  "actual_material": true,
+  "sources_verified": true,
+  "completed": true,
+  "conclusion": "与对照例子expected_json.conclusion同口径的正式结论文字"
+}
+```
+
+`version_fingerprint` 绑定该候选的输入/输出/技能配置、工具/策略/证据声明、正文、运行协议及已冻结附件摘要；不绑定发布状态或时间。运行还须为同精确版本、成功的 `studio_eval`，有实际输入。作者确认通过既有试跑核对入口存储；不接受前端自填 `rules_hash / stale`。任何 host 数据缺失/损坏、未完成运行或文本结论均不能冒充通过。
+
+- **Now（本 PR）**：规则草稿、确认、包/精确版本生命周期、隐藏文件、不支持版本拒绝、发布判定与 PR3 证据契约。
+- **Later（PR3）**：事实提交、来源和覆盖核验、真实 host 计算及冻结、对照例子重算/事实变化后重读、把实际试跑证据接入上述契约。当前没有这些数据时发布被明确阻断；未做真实材料模型运行或浏览器验收。
+- **Later（PR4/PR5）**：创建/展示界面与正式结果呈现；本 PR 不改前端。
+- **Not needed**：新规则服务、数据库迁移、新调度、check_runner 改造、模型复算校验。
+
+### 修改文件
+
+- API / schemas：`backend/app/api/v1/{general_authoring,skills}.py`、`backend/app/schemas/{authoring_form,general_authoring,decision_declaration}.py`。
+- 草稿/编译/包：`backend/app/services/{authoring_form_service,authoring_form_assembler,authoring_form_compile_service,authoring_assist_store,general_authoring_service,authoring_bundle_asset_service,local_skill_package_service}.py`。
+- 版本/发布：`backend/app/services/{decision_rules_lifecycle,skill_snapshot_service,general_skill_release_codec,content_deployment_service,skill_service}.py`、`backend/app/services/skill_normalizer/publish_gate.py`。
+- 执行前兼容性/文件视图：`backend/app/services/{compatibility_scanner,sandbox_backend_adapter,general_agent_runtime_service,deep_agent_tool_runtime_service,general_task_service}.py`。
+- 新测试：`backend/tests/unit/test_decision_rules_lifecycle.py`、`backend/tests/unit/test_decision_rules_lifecycle_pg.py`；本计划末尾。
+
+### 验证
+
+最终 32 个相关测试模块，共 **786 项测试全部通过**（50.127 秒）；`git diff --check` 通过。覆盖 PR1、草稿/接口/CAS、编译/重编译/删除规则、独立 shape 机制、快照篡改/精确版本、A 遴选 fixture 全往返、导入后已发布版本重新编辑、完整内容发布/部署规则往返、发布门禁正反例、现有病历核对门禁、离线 codec、checksums 以及 Docker/nsjail 规则文件隔离。
+
+只使用现有隔离测试基建及本机测试库，测试中的运行证据为合成 host 契约数据，不是真实模型试跑通过证明。没有访问模型、没有改全局测试入口、没有提交。最初运行现有内容发布 DOM 测试时发现本工作树未安装前端依赖，已通过该测试原有的 `FRONTEND_TEST_NODE_MODULES` 参数使用主工作区现有依赖；不安装依赖或改前端文件。
+
+复跑（工作区根，工作区 Python 代码优先）：
+
+```bash
+FRONTEND_TEST_NODE_MODULES=/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules \
+PYTHONPYCACHEPREFIX=/tmp/pycache-r2 \
+PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rules2/backend \
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest \
+  backend.tests.unit.test_decision_rules_lifecycle \
+  backend.tests.unit.test_decision_rules_lifecycle_pg \
+  backend.tests.unit.test_decision_rules \
+  backend.tests.unit.test_authoring_form_service \
+  backend.tests.unit.test_authoring_form_pg \
+  backend.tests.unit.test_authoring_form_assembler \
+  backend.tests.unit.test_authoring_form_compile_pg \
+  backend.tests.unit.test_authoring_form_analysis_pg \
+  backend.tests.unit.test_authoring_assist_store_pg \
+  backend.tests.unit.test_authoring_form_trial_pg \
+  backend.tests.unit.test_authoring_examples_pg \
+  backend.tests.unit.test_general_authoring_session \
+  backend.tests.unit.test_general_authoring_service \
+  backend.tests.unit.test_general_task_model_route \
+  backend.tests.unit.test_general_task_service_terminal_race \
+  backend.tests.unit.test_deep_agent_runtime \
+  backend.tests.unit.test_general_skill_release_codec \
+  backend.tests.unit.test_local_skill_package_service \
+  backend.tests.unit.test_skill_snapshot_service \
+  backend.tests.unit.test_authoring_bundle_assets \
+  backend.tests.unit.test_sandbox_adapter \
+  backend.tests.unit.test_github_import \
+  backend.tests.unit.test_content_release_contract \
+  backend.tests.unit.test_content_release_service \
+  backend.tests.unit.test_content_release_general_export \
+  backend.tests.unit.test_content_release_general_pr5 \
+  backend.tests.unit.test_content_deployment_service \
+  backend.tests.unit.test_publish_gate_errors \
+  backend.tests.unit.test_publish_preflight_columns \
+  backend.tests.unit.test_publish_patient_record_trial \
+  backend.tests.unit.test_skill_normalizer_publish_readiness \
+  backend.tests.unit.test_external_profile_publish_prI -v
+```

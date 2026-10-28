@@ -215,7 +215,7 @@ def project_form_source(raw: Any) -> dict:
     # Form text/choices/checks are content; source confirmation and IDs are audit.
     value = _object(raw, 'form_source')
     result = _inventory(value, frozenset({
-        'assembler_version', 'processing', 'choices', 'source_text', 'table_checks'}), frozenset({
+        'assembler_version', 'processing', 'choices', 'source_text', 'table_checks', 'decision_authoring'}), frozenset({
         'form_draft_id', 'source_revision', 'source_hash', 'candidate_hash', 'checks_source',
         'checks_review_hash', 'external_assets', 'route', 'prepared_asset_digest', 'confirmed', 'preserved_runtime'}), 'form_source')
     if value.get('preserved_runtime') is not None:
@@ -497,6 +497,25 @@ def validate_general_skill_payload(payload: Mapping[str, Any], *, asset: Mapping
                     _check_declarations(json.loads(text), item["path"])
                 except json.JSONDecodeError:
                     _fail("bundle_json_invalid", item["path"])
+    # This codec is also shipped as a stdlib-only offline validator. The host
+    # revalidates the complete PR1 schema and semantics on import/publication.
+    rule = (payload['version'].get('output_schema') or {}).get('decision_rules')
+    config_rule = (payload['version'].get('skill_config') or {}).get('decision_rules')
+    rule = rule if rule is not None else config_rule
+    raw_rule = bundle_bytes.get('rules/decision.json')
+    if rule is not None or raw_rule is not None:
+        import json
+        if (not isinstance(rule, dict) or set(rule) != {'schema_version', 'path', 'sha256', 'executor_version'}
+                or rule.get('path') != 'rules/decision.json' or raw_rule is None):
+            _fail('decision_rules_declaration_invalid')
+        try:
+            parsed_rule = json.loads(raw_rule)
+        except (ValueError, TypeError):
+            _fail('decision_rules_json_invalid')
+        if (parsed_rule.get('schema_version') != rule['schema_version']
+                or sha256_uri(raw_rule) != 'sha256:' + rule['sha256']
+                or raw_rule != canonical_json_bytes(parsed_rule)):
+            _fail('decision_rules_hash_mismatch')
     if payload.get("host_generated_header") is not None:
         # A generator claim alone cannot normalize an unrelated source prompt.
         if bundle_bytes.get("SKILL.md") != payload["version"]["logic_notes"].encode("utf-8"):
