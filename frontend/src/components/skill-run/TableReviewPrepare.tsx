@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { BATCH_OBJECT_MAX, uploadFiles, inspectTableReview, previewTableReview, startTableReview, reuseTableReviewMapping, inspectCheckRunnerTrial, previewCheckRunnerTrial, type CheckRunnerTrialInspection, type CheckRunnerTrialPreview } from '@/lib/api';
+import { BATCH_OBJECT_MAX, uploadFiles, inspectTableReview, previewTableReview, startTableReview, inspectCheckRunnerTrial, previewCheckRunnerTrial, type CheckRunnerTrialInspection, type CheckRunnerTrialPreview } from '@/lib/api';
 import type { TableInspection, TableMapping, TablePreview, TableToolInput } from './table-review-types';
 import { bindingColumn, bindingOption, toolBindingsValid } from './table-tool-bindings';
 import { calculationFields, groupingSuggestion, matchCalculationColumns } from './table-review-preparation';
@@ -15,7 +15,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
   const [mapping, setMapping] = useState<TableMapping | null>(null);
   const [preview, setPreview] = useState<TablePreview | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [priorRun, setPriorRun] = useState('');
+  const [defaultGrouping, setDefaultGrouping] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [reused, setReused] = useState(false);
@@ -41,13 +41,13 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
   useEffect(() => {
     const source = ++epoch.current;
     if (preparationOnly) onPrepared?.(null);
-    setFileId(preselectedFileId || ''); setInspection(null); setMapping(null); setPreview(null); setConfirmed(false); setReused(false);
+    setFileId(preselectedFileId || ''); setInspection(null); setMapping(null); setPreview(null); setConfirmed(false); setReused(false); setDefaultGrouping('');
     if (preselectedFileId) void action(async () => {
       const result = await inspect({skill_id:skillId, skill_version_id:versionId, file_id:preselectedFileId, ...(restoredMapping ? {sheet: restoredMapping.sheet} : {})});
       if(source !== epoch.current) return;
       setInspection(result);
       // The mapping a confirmed run used is shown as-is; showing it does not invalidate that run.
-      if (restoredMapping) { setMapping(restoredMapping); setReused(true); } else edit(initialMapping(result), false);
+      if (restoredMapping) { setMapping(restoredMapping); setReused(true); } else initializeMapping(result);
     });
     return () => { epoch.current += 1; };
   }, [scope]);
@@ -62,7 +62,13 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     return {...value, tool_inputs: Object.fromEntries(definitions.filter(d => bindings[d.tool]).map(d =>
       [d.tool, Object.fromEntries(d.inputs.filter(i => bindings[d.tool][i.key] && (trial || value.column_mapping[bindingColumn(bindings[d.tool][i.key])])).map(i => [i.key, bindings[d.tool][i.key]]))]))};
   }
-  function edit(value: TableMapping, changed = true) { if (changed) onMappingChange?.(); setReused(false); setMapping(value); setPreview(null); setConfirmed(false); onPrepared?.(null); }
+  function initializeMapping(result: TableInspection) {
+    const value = initialMapping(result);
+    const hint = groupingSuggestion(result, value);
+    edit(hint ? {...value, group_key_field: hint.field, group_continuation: hint.continuation ? 'previous' : undefined} : value, false);
+    setDefaultGrouping(hint?.label || '');
+  }
+  function edit(value: TableMapping, changed = true) { if (changed) onMappingChange?.(); setReused(false); setDefaultGrouping(''); setMapping(value); setPreview(null); setConfirmed(false); onPrepared?.(null); }
   async function action(fn: () => Promise<void>) {
     const source = epoch.current; setBusy(true); setError('');
     try { await fn(); } catch { if (source !== epoch.current) return; onPrepared?.(null); setPreview(null); setConfirmed(false); setError('操作未完成，请核对文件权限、列对应、发布版本及当前运行状态。'); }
@@ -73,17 +79,19 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     <p className="text-sm text-muted-foreground">{trial ? "选择样例，核对列对应和分组后试做。" : `上传CSV/XLSX，核对列对应，选择分组键列。最多${BATCH_OBJECT_MAX}个对象，审核结果待人工核对。`}</p>
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {trial && reused ? <p role="note" className="text-sm text-muted-foreground">已沿用最近一次试做的列对应、分组和平台能力列；改动后需重新预览并确认。</p> : null}
+    {!trial && reused ? <p role="note" className="text-sm text-muted-foreground">已带入上次运行的设置，可直接预览，也可修改</p> : null}
+    {defaultGrouping ? <p role="note" className="text-sm text-muted-foreground">已按「{defaultGrouping}」分组（识别到同一编号连续多行），可改回不分组</p> : null}
     {!trial && <label className="block">{"审核表"}（XLSX / CSV）<Input type="file" aria-label={"上传审核表"} accept=".xlsx,.csv" disabled={busy || !canRun}
       onChange={(event) => { const file = event.target.files?.[0]; if (!file) return;
-        onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false);
+        onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false); setReused(false); setDefaultGrouping('');
         void action(async () => { const source=epoch.current; const [id] = await uploadFiles([file]); if(source!==epoch.current)return; setFileId(id);
-          const result = await inspect({ ...identity, file_id: id }); setInspection(result); edit(initialMapping(result), false); }); }} /></label>}
+          const result = await inspect({ ...identity, file_id: id }); setInspection(result); initializeMapping(result); }); }} /></label>}
     {!trial && preselectedFileId && fileId === preselectedFileId && inspection?.file_name ? <p role="note" className="text-sm text-muted-foreground">已带入文件：{inspection.file_name}（重新选择可替换）</p> : null}
     {inspection && mapping ? <>
       <div className="grid gap-3 md:grid-cols-3">
         <label>工作表<select className="block w-full rounded-md border p-2" aria-label="工作表" value={mapping.sheet} disabled={busy || !canRun}
           onChange={(e) => { const sheet = e.target.value; onPrepared?.(null); setPreview(null); setConfirmed(false); setReused(false); void action(async () => {
-            const result = await inspect({ ...identity, sheet }); setInspection(result); edit(initialMapping(result), false); }); }}>
+            const result = await inspect({ ...identity, sheet }); setInspection(result); initializeMapping(result); }); }}>
           {inspection.sheets.map((s) => <option key={s}>{s}</option>)}</select></label>
         <label>表头行（逗号分隔）<Input aria-label="表头行" value={mapping.header_rows.join(',')} disabled={busy || !canRun}
           onChange={(e) => edit({ ...mapping, header_rows: e.target.value.split(',').map(Number) })} /></label>
@@ -113,8 +121,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
         {!toolInputsValid ? <p role="alert" className="text-sm">请核对平台能力的输入列：必填输入要选列，一次只能从同一列识别条目。</p> : null}
       </fieldset> : null}
       {!trial ? <details><summary>可选：供药天数与每日剂量计算列对应</summary><p className="text-xs">仅按明确单位和固定频次计算，不判断业务合理性；输入缺失时保留计算缺口。</p><div className="grid gap-3 md:grid-cols-3">{Object.entries(calculationFields).map(([k,label])=><label key={k}>{label}<select aria-label={`计算列：${label}`} className="block w-full rounded-md border p-2" disabled={busy || !canRun} value={mapping.supply_days_mapping?.[k] || ''} onChange={e=>{const calc={...mapping.supply_days_mapping}; if(e.target.value) calc[k]=e.target.value; else delete calc[k]; edit({...mapping,supply_days_mapping:calc});}}><option value="">不提供</option>{Object.entries(inspection.fields).filter(([field])=>mapping.column_mapping[field]).map(([field,title])=><option key={field} value={field}>{title}</option>)}</select></label>)}</div></details> : null}
-      <div className="flex flex-wrap items-end gap-2">{!trial && <><label>复用我之前运行的列对应<Input aria-label="之前的运行ID" value={priorRun} disabled={busy || !canRun} onChange={(e) => setPriorRun(e.target.value)} /></label>
-        <Button variant="outline" disabled={busy || !canRun || !priorRun} onClick={() => void action(async () => edit(await reuseTableReviewMapping(priorRun)))}>复用列对应</Button></>}
+      <div className="flex flex-wrap items-end gap-2">
         <Button disabled={busy || !canRun || !toolInputsValid} onClick={() => void action(async () => { onPrepared?.(null); setConfirmed(false); setPreview(await readPreview({ ...identity, mapping })); })}>{"预览审核对象"}</Button></div>
     </> : null}
     {preview ? <>

@@ -1,9 +1,9 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-const mocks = vi.hoisted(() => ({ upload: vi.fn(), inspect: vi.fn(), preview: vi.fn(), start: vi.fn(), reuse: vi.fn(), summary: vi.fn(), resume: vi.fn(), cancel: vi.fn(), download: vi.fn(), blob: vi.fn(), push: vi.fn(), detail: vi.fn(), progress: vi.fn(), flags: vi.fn() }));
+const mocks = vi.hoisted(() => ({ upload: vi.fn(), inspect: vi.fn(), preview: vi.fn(), start: vi.fn(), summary: vi.fn(), resume: vi.fn(), cancel: vi.fn(), download: vi.fn(), blob: vi.fn(), push: vi.fn(), detail: vi.fn(), progress: vi.fn(), flags: vi.fn() }));
 vi.mock('@/lib/api', () => ({ uploadFiles: mocks.upload, inspectTableReview: mocks.inspect, previewTableReview: mocks.preview,
-  startTableReview: mocks.start, reuseTableReviewMapping: mocks.reuse, getTableReviewSummary: mocks.summary,
+  startTableReview: mocks.start, getTableReviewSummary: mocks.summary,
   getUnifiedSkillRunDetail: mocks.detail, getUnifiedSkillRunProgress: mocks.progress, getFeatureFlagsResult: mocks.flags,
   continueBatchCheck: mocks.resume, cancelSkillRun: mocks.cancel, downloadTableReview: mocks.download }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
@@ -28,7 +28,7 @@ const projection = () => ({ kind: 'ppi_table_review/v1', run_id: 'parent', statu
 beforeEach(() => {
   vi.clearAllMocks(); mocks.upload.mockResolvedValue(['f']);
   mocks.inspect.mockResolvedValue({ sheets: ['synthetic'], columns: [{ column: 'A', label: '处方号' }, { column: 'B', label: '药名' }, { column: 'C', label: '别名' }], fields: { prescription_id: '处方号', 'medications.raw_name': '药名' }, mapping });
-  mocks.preview.mockResolvedValue(preview()); mocks.start.mockResolvedValue({ run_id: 'parent' }); mocks.reuse.mockResolvedValue(mapping);
+  mocks.preview.mockResolvedValue(preview()); mocks.start.mockResolvedValue({ run_id: 'parent' });
   mocks.detail.mockResolvedValue({ run_id: 'parent', runner_scope: 'general', status: 'cancelled', analysis_result: { table_review_summary: projection() } });
   mocks.progress.mockResolvedValue({ events: [], event_count: 0 }); mocks.flags.mockResolvedValue({ flags: {} });
   mocks.summary.mockResolvedValue(projection()); mocks.resume.mockResolvedValue({ status: 'queued' }); mocks.cancel.mockResolvedValue({ status: 'cancelled' }); mocks.download.mockResolvedValue(new Blob(['xlsx']));
@@ -61,13 +61,6 @@ describe('PPI S5', () => {
     fireEvent.click(screen.getByText('预览还原处方')); await screen.findByRole('alert');
     expect(screen.getByText('开始PPI点评').disabled).toBe(true); expect(alert).not.toHaveBeenCalled(); expect(confirm).not.toHaveBeenCalled();
     alert.mockRestore(); confirm.mockRestore();
-  });
-  it('reuse mapping is ACL checked and errors clear preview', async () => {
-    render(React.createElement(TableReviewPrepare, { skillId: 's', versionId: 'pin' })); await upload();
-    fireEvent.change(screen.getByLabelText('之前的运行ID'), { target: { value: 'prior' } });
-    fireEvent.click(screen.getByText('复用列对应')); await waitFor(() => expect(mocks.reuse).toHaveBeenCalledWith('prior'));
-    mocks.preview.mockRejectedValue(new Error('403')); fireEvent.click(screen.getByText('预览还原处方'));
-    await screen.findByRole('alert'); expect(screen.queryByText('开始PPI点评')).toBeNull();
   });
   it('restores persisted summary through renderer, cites guidelines, preserves doctor IDs, exports and resumes', async () => {
     render(React.createElement(RunResultRenderer, { detail: { run_id: 'parent', status: 'cancelled', analysis_result: { table_review_summary: projection() } } }));

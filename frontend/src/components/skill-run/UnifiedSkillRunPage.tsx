@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ApiRequestError, BATCH_OBJECT_MAX, createBatchCheck, createUnifiedSkillRun, getSkillRunConfigV2, startTableReview, uploadCaseFiles, type PatientRecordRefresh, type SkillRunConfigV2 } from "@/lib/api";
+import { ApiRequestError, BATCH_OBJECT_MAX, createBatchCheck, createUnifiedSkillRun, getSkillRunConfigV2, reuseTableReviewMapping, startTableReview, uploadCaseFiles, type PatientRecordRefresh, type SkillRunConfigV2 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { RunDescription } from "./RunDescription";
 import { prepareRecordInputs } from "@/lib/patient-record-refresh";
@@ -26,7 +26,7 @@ import { isWorkflowV2RunConfig, workflowV2DefaultValues, workflowV2InvalidNumber
 import type { BatchResource } from "./batch-check-types";
 import type { TableMapping } from "./table-review-types";
 
-type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean };
+type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean };
 type PreparedTable = { fileId: string; mapping: TableMapping; materialHash: string };
 const selectClass = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
 
@@ -41,10 +41,10 @@ export function UnifiedSkillRunPage(props: Props) {
   }, [props.skillId, props.versionId]);
   if (!config) return <><Header fixed /><Main>{error ? <p role="alert">{error}</p> : <Skeleton className="h-60" />}</Main></>;
   if (config.skill_scope === "case") return <CaseSkillRunPage {...props} />;
-  return <RunForm key={`${props.skillId}:${config.selected_version_id}:${props.preselectedFileId || ""}:${props.fixedEncounter?.encounter_id || ""}:${props.fixedEncounter?.version_id || ""}:${props.batchSelectionKey || ""}`} {...props} config={config} />;
+  return <RunForm key={`${props.skillId}:${config.selected_version_id}:${props.preselectedFileId || ""}:${props.fixedEncounter?.encounter_id || ""}:${props.fixedEncounter?.version_id || ""}:${props.batchSelectionKey || ""}:${props.fromRunId || ""}`} {...props} config={config} />;
 }
 
-function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = null, batchInitiallyOpen = false, preselectedFileId }: Props & { config: SkillRunConfigV2 }) {
+function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = null, batchInitiallyOpen = false, preselectedFileId, fromRunId }: Props & { config: SkillRunConfigV2 }) {
   const router = useRouter();
   const { user } = useAuth();
   const maintenance = useSkillRunsMaintenanceStatus();
@@ -64,6 +64,18 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
   const [preparing, setPreparing] = useState(Boolean(fixedEncounter || batchSelectionKey));
   const [preselectionError, setPreselectionError] = useState("");
   const [preparedTable, setPreparedTable] = useState<PreparedTable | null>(null);
+  const [mappingRestore, setMappingRestore] = useState<{loading: boolean; mapping?: TableMapping; notice?: string}>({loading: Boolean(table && preselectedFileId && fromRunId)});
+  useEffect(() => {
+    if (!table || !preselectedFileId || !fromRunId) return;
+    let live = true;
+    void reuseTableReviewMapping(fromRunId).then(mapping => {
+      if (!mapping?.sheet || !Array.isArray(mapping.header_rows) || !mapping.column_mapping) throw new Error('mapping unavailable');
+      if (live) setMappingRestore({loading: false, mapping});
+    }).catch(() => {
+      if (live) setMappingRestore({loading: false, notice: '未能带入上次运行的设置（可能无权查看或旧运行未保存设置），请重新核对列对应和分组。'});
+    });
+    return () => { live = false; };
+  }, [fromRunId, preselectedFileId, table?.skill_id, table?.skill_version_id]);
   const [supplementary, setSupplementary] = useState<SupplementarySelection[]>([]);
   const [supplementaryBusy, setSupplementaryBusy] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -184,7 +196,11 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
     <Card><CardHeader><CardTitle className="flex items-center gap-3 text-base"><Step n={1} />{stepTitle}</CardTitle></CardHeader><CardContent className="space-y-4">
       {preparing ? <p role="status">正在读取预选病历…</p> : null}{preselectionError ? <p role="alert" className="text-destructive">{preselectionError}</p> : null}
       {fixedEncounter && records.some(row => row.encounter_id === fixedEncounter.encounter_id && row.version_id === fixedEncounter.version_id) ? <p role="note" className="text-xs text-muted-foreground">已带入病历详情页选定的固定版本；修改选择后将使用新选择的版本。</p> : null}
-      {table ? <TableReviewPrepare skillId={table.skill_id} versionId={table.skill_version_id} canRun={!blocked && !busy} preselectedFileId={preselectedFileId || undefined} onPrepared={setPreparedTable} preparationOnly />
+      {table ? mappingRestore.loading ? <p role="status">正在读取上次运行的设置…</p> : <>
+        {mappingRestore.notice ? <p role="note" className="text-sm text-muted-foreground">{mappingRestore.notice}</p> : null}
+        <TableReviewPrepare skillId={table.skill_id} versionId={table.skill_version_id} canRun={!blocked && !busy}
+          preselectedFileId={preselectedFileId || undefined} restoredMapping={mappingRestore.mapping} onPrepared={setPreparedTable} preparationOnly />
+      </>
         : recordField ? <RecordSelectionSummary records={records} onEdit={() => setPickerField(String(recordField.key))} onClear={() => clearRecords(String(recordField.key))} /> : null}
       {!table && carriedFileId ? <div className="space-y-2 rounded-md border p-3 text-sm"><p>已带入对话中的文件，将作为本次运行材料。<Button variant="link" onClick={() => setCarriedFileId("")}>移除带入文件</Button></p>{fileFields.length > 1 ? <label>文件用于<select aria-label="带入文件用于" className={selectClass} value={carriedFileKey} onChange={e => setCarriedFileKey(e.target.value)}><option value="">请选择输入</option>{fileFields.map(field => <option key={String(field.key)} value={String(field.key)}>{String(field.label || field.key)}</option>)}</select></label> : null}</div> : null}
       {!table ? <div className="space-y-4" data-testid={flow ? "workflow-input-fields" : "general-input-fields"}>
