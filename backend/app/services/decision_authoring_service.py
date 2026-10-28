@@ -678,6 +678,17 @@ def describe_node(node, decision):
             text.append('最高 ' + str(node['max']))
         if node.get('min') is not None:
             text.append('最低 ' + str(node['min']))
+    if node.get('op') == 'ratio':
+        def amount(operand):
+            return reference_label(operand['ref'], decision) if 'ref' in operand else str(operand['literal'])
+        unit = ' ' + node['unit'] if node.get('unit') else ''
+        text.append(amount(node['numerator']) + ' ÷ ' + amount(node['denominator']) + ' × ' + str(node.get('scale', 1)))
+        if node.get('max') is not None:
+            text.append('最高 ' + str(node['max']) + unit)
+        if node.get('min') is not None:
+            text.append('最低 ' + str(node['min']) + unit)
+        if node.get('round') is not None:
+            text.append('先截取上下限，再四舍五入保留 ' + str(node['round']) + ' 位小数')
     if node.get('op') == 'elapsed':
         def label(value):
             return nodes(decision).get(value.get('ref'), {}).get('label', str(value.get('literal', '指定时刻')))
@@ -707,6 +718,10 @@ def calculate(conn, *, form_draft_id, expected_revision, decision, facts, user_i
                     and any(t.get('step') == 'selected' and t.get('id') == 'conclusion' and t.get('row_id') == r['id'] for t in result['trace'])), None)
     result['explanation'] = describe_condition(matched['when'], d) if matched else (
         '；'.join(r for r in result['conclusion'].get('reasons', [])) or '按已确认的评分标准计算')
+    ratios = ['；'.join(describe_node(n, d)) + '；本次结果 ' + (str(result['calculations'][n['id']]) if result['calculations'][n['id']] is not None else '待人工判断')
+              for n in d['calculations'] if n['op'] == 'ratio']
+    if ratios:
+        result['explanation'] += '；' + '；'.join(ratios)
     defaults = []
     for step in result['trace']:
         if step.get('step') == 'default':

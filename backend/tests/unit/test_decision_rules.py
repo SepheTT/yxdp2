@@ -395,7 +395,7 @@ class DecisionRulesTests(unittest.TestCase):
         payload=Decision.model_validate(d).model_dump(mode='json',by_alias=True,exclude_none=True)
         expected=hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
         self.assertEqual(one['rules_hash'],expected)
-        self.assertEqual(one['executor_version'],'decision-executor/1.1.0')
+        self.assertEqual(one['executor_version'],'decision-executor/1.2.0')
         d['inputs'][0]['label']='改名'; self.assertNotEqual(rules_hash(d),one['rules_hash'])
         json.dumps(one,ensure_ascii=False,allow_nan=False)
 
@@ -578,3 +578,107 @@ class BooleanSumTests(unittest.TestCase):
         self.assertEqual(float(out['calculations']['score']), 3.0)
         out = execute(self.rules(), dict(trial=self.fact(True), experience=dict(status='unreadable'), theory=self.fact(True)))
         self.assertIsNone(out['calculations']['score'])
+
+
+class RatioTests(unittest.TestCase):
+    def rule(self, **changes):
+        d = load('economy_ratio')
+        d['calculations'][0].update(changes)
+        return d
+
+    def run_ratio(self, numerator=100, denominator=200, **changes):
+        return execute(self.rule(**changes), dict(lowest_cost=fact(numerator), drug_cost=fact(denominator)))
+
+    def test_economy_hand_calculated_fixture(self):
+        for a, b, score, conclusion in [(100,200,1.5,'low'), (100,100,3,'high'), (200,100,3,'high'), (0,100,0,'low')]:
+            with self.subTest(a=a,b=b):
+                r=self.run_ratio(a,b)
+                self.assertEqual(r['calculations']['economy_score'],score)
+                self.assertEqual(r['conclusion']['id'],conclusion)
+        self.assertTrue(validate(self.rule())['valid'])
+
+    def test_runtime_zero_and_unknown_or_nonnumeric_operands_are_manual(self):
+        for a,b,reason in [(100,0,'分母为 0'),('bad',200,'最低治疗费用'),(100,True,'评价药品治疗费用')]:
+            with self.subTest(a=a,b=b):
+                r=self.run_ratio(a,b)
+                self.assertIsNone(r['calculations']['economy_score'])
+                self.assertEqual(r['conclusion']['id'],'manual')
+                self.assertIn(reason,'；'.join(r['calculation_details']['economy_score']['reasons']))
+        for key in ('lowest_cost','drug_cost'):
+            for state in ('incomplete','absent','unreadable','conflict'):
+                f=dict(lowest_cost=fact(100),drug_cost=fact(200));f[key]=fact(status=state)
+                r=execute(self.rule(),f)
+                self.assertIsNone(r['calculations']['economy_score'])
+                self.assertEqual(r['conclusion']['id'],'manual')
+                self.assertIn('资料不足','；'.join(r['calculation_details']['economy_score']['reasons']))
+
+    def test_clamps_and_trace_save_operands_and_intermediate_results(self):
+        r=self.run_ratio(200,100)
+        t=next(t for t in r['trace'] if t['step']=='ratio')
+        self.assertEqual([t[k] for k in ('numerator','denominator','scale','raw_result','clipped_result','result')],[200,100,3,6,3,3])
+        self.assertEqual((t['min'],t['max']),(0,3))
+        self.assertEqual(self.run_ratio(-100,100)['calculations']['economy_score'],0)
+        self.assertEqual(self.run_ratio(100,200,min=2)['calculations']['economy_score'],2)
+
+    def test_round_half_up_after_clamp_and_default_unrounded(self):
+        self.assertEqual(self.run_ratio(1,8,scale=1)['calculations']['economy_score'],0.125)
+        self.assertEqual(self.run_ratio(1,8,scale=1,round=2)['calculations']['economy_score'],0.13)
+        self.assertEqual(self.run_ratio(1,2,scale=1,round=0)['calculations']['economy_score'],1)
+        self.assertEqual(self.run_ratio(1,1,scale=3,max=1.25,round=1)['calculations']['economy_score'],1.3)
+        self.assertEqual(self.run_ratio(1,8,scale=1,round=1000000)['calculations']['economy_score'],0.125)
+        for digits in (-1,True,1.5):
+            self.assertFalse(validate(self.rule(round=digits))['valid'])
+
+    def test_decimal_precision_is_used_by_downstream_calculation_and_condition(self):
+        d=self.rule(numerator=dict(literal=0.1),denominator=dict(literal=0.2),scale=0.6)
+        d['calculations'].append(dict(id='remainder',label='余数',op='sum',unit='分',terms=[dict(ref='economy_score'),dict(literal=-0.3)]))
+        with localcontext() as ctx:
+            ctx.prec=3;ctx.rounding=ROUND_DOWN
+            r=execute(d,{})
+        self.assertEqual(r['calculations']['economy_score'],0.3)
+        self.assertEqual(r['calculations']['remainder'],0)
+        d=self.rule(numerator=dict(literal=1),denominator=dict(literal=3),scale=1)
+        with localcontext() as ctx:
+            ctx.prec=2;ctx.rounding=ROUND_DOWN
+            one=execute(d,{})
+        self.assertEqual(one,execute(d,{}))
+        # Internal Decimal stays above the float-rounded JSON view for comparisons.
+        d['conclusion']['rows'][0]['when']=cmp('economy_score','gt',0.3333333333333333)
+        d['conclusion']['rows'][1]['when']=cmp('economy_score','lte',0.3333333333333333)
+        self.assertEqual(execute(d,{})['conclusion']['id'],'high')
+
+    def test_defaults_and_literals(self):
+        d=self.rule(numerator=dict(literal=1),denominator=dict(literal=2));d['calculations'][0].pop('scale')
+        self.assertEqual(execute(d,{})['calculations']['economy_score'],0.5)
+        self.assertEqual(Decision.model_validate(d).calculations[0].scale,1)
+        self.assertIsNone(Decision.model_validate(d).calculations[0].round)
+
+    def test_validator_types_references_cycles_and_zero_literal(self):
+        for key in ('numerator','denominator'):
+            for literal in ('10',True,[1],dict(x=1)):
+                self.assertIn('type',{e['code'] for e in validate(self.rule(**{key:dict(literal=literal)}))['errors']})
+            self.assertIn('reference',{e['code'] for e in validate(self.rule(**{key:dict(ref='not_defined')}))['errors']})
+            self.assertIn('cycle',{e['code'] for e in validate(self.rule(**{key:dict(ref='economy_score')}))['errors']})
+        self.assertIn('zero_denominator',{e['code'] for e in validate(self.rule(denominator=dict(literal=0)))['errors']})
+        for source in ('black_box','efficacy'):
+            d=self.rule();node=next(n for n in load('a_drug_selection')['inputs'] if n['id']==source)
+            node['id']='lowest_cost';d['inputs'][0]=node
+            self.assertIn('type',{e['code'] for e in validate(d)['errors']})
+        self.assertFalse(validate(self.rule(min=4,max=3))['valid'])
+
+    def test_units_cancel_or_use_declared_result_unit_and_mismatch_rejected(self):
+        self.assertTrue(validate(self.rule(unit='分'))['valid'])
+        d=self.rule();d['calculations'][0].pop('unit')
+        self.assertTrue(validate(d)['valid'])
+        d['inputs'][0]['unit']='美元'
+        self.assertIn('unit',{e['code'] for e in validate(d)['errors']})
+        d['inputs'][0].pop('unit')
+        self.assertIn('unit',{e['code'] for e in validate(d)['errors']})
+        # Numeric constants use the reference's unit, as in numeric comparisons.
+        self.assertTrue(validate(self.rule(denominator=dict(literal=100)))['valid'])
+
+    def test_forward_reference_and_unknown_propagation(self):
+        d=self.rule(numerator=dict(ref='base_cost'))
+        d['calculations'].append(dict(id='base_cost',label='核对费用',op='sum',terms=[dict(ref='lowest_cost')],unit='元'))
+        self.assertEqual(execute(d,dict(lowest_cost=fact(100),drug_cost=fact(200)))['calculations']['economy_score'],1.5)
+        self.assertEqual(execute(d,dict(drug_cost=fact(200)))['conclusion']['id'],'manual')

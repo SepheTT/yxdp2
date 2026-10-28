@@ -208,6 +208,22 @@ def validate(decision):
                         issue('type', owner, '求和只能引用单个数值或是否值；选择题用 .value 取分或先映射为数值')
                     if target and target.get('unit') and target.get('unit') != node.get('unit'):
                         issue('unit', owner, '求和项的单位与结果单位不一致')
+        if node.get('op') == 'ratio':
+            units = []
+            for name in ('numerator', 'denominator'):
+                operand = node[name]
+                target = lookup(operand['ref']) if 'ref' in operand else None
+                kind = typ(target) if 'ref' in operand else primitive(operand['literal'])
+                if kind != 'number':
+                    issue('type', owner, '按比例计算的分子和分母必须都是单个数值')
+                if target:
+                    units.append(target.get('unit'))
+            # A literal uses the other operand's unit; no automatic conversion.
+            if len(units) == 2 and units[0] != units[1]:
+                issue('unit', owner, '按比例计算的分子和分母单位不一致，请先统一单位')
+            denominator = node['denominator']
+            if 'literal' in denominator and primitive(denominator['literal']) == 'number' and denominator['literal'] == 0:
+                issue('zero_denominator', owner, '分母为 0，不能按比例计算', path=owner + '.denominator')
         if node.get('op') == 'count' and node.get('refs'):
             for ref in node['refs']:
                 if typ(lookup(ref)) != 'boolean':
@@ -426,6 +442,12 @@ def _range(node, nodes, active=None, cache=None):
         lo, hi, integer = min(vals), max(vals), all(v % 1 == 0 for v in vals)
     elif node.get('op') == 'count':
         lo, hi, integer = 0, len(node['refs']) if node.get('refs') else None, True
+    elif node.get('op') == 'ratio':
+        # Division may cross zero; only declared clamps provide safe bounds.
+        lo, hi, integer = node.get('min'), node.get('max'), False
+        # Rounding after clamping can move a bound by half a decimal place.
+        if node.get('round') is not None:
+            lo, hi = None, None
     elif node.get('op') == 'sum':
         lows, highs = [Decimal(str(node['init']))], [Decimal(str(node['init']))]
         integer = node['init'] % 1 == 0

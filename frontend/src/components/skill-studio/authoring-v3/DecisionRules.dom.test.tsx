@@ -41,7 +41,7 @@ const fakeApi={...api,
   proposeDecisionChange:async(...args:any[])=>{record('proposal',args);if(fail)throw new api.ApiRequestError(409,'changed');const decision=clone((saved.form as AbilityAuthoringFormInput).decision!);decision.inputs[0].instruction='按本院已确认的总分填写';
     return {status:'done',revision:saved.revision,target_id:args[2],instruction:args[3],decision,before:['原先填写总分'],after:['按本院已确认的总分填写'],affected_examples:null,validation:{valid:true,errors:[],hints:[]}};},
   confirmDecisionRules:async(...args:any[])=>{record('confirm',args);return {...saved,decision_confirmed:true};},
-  calculateDecisionRules:async(...args:any[])=>{record('calculate',args);return {conclusion:{id:args[3].score.status==='value'?'yes':'manual',label:args[3].score.status==='value'?'通过':'待人工判断',reasons:[]},scores:[{label:'总分',value:args[3].score.status==='value'?args[3].score.value:null}],explanation:'总分达到或超过70'};},
+  calculateDecisionRules:async(...args:any[])=>{record('calculate',args);if(args[2].calculations[0]?.op==='ratio') return {conclusion:{id:'low',label:'未达满分',reasons:[]},scores:[{label:'经济性得分',value:1.5}],explanation:'最低治疗费用 ÷ 评价药品治疗费用 × 3，最高 3 分；本次结果 1.5'};return {conclusion:{id:args[3].score.status==='value'?'yes':'manual',label:args[3].score.status==='value'?'通过':'待人工判断',reasons:[]},scores:[{label:'总分',value:args[3].score.status==='value'?args[3].score.value:null}],explanation:'总分达到或超过70'};},
   getSkillDetail:async()=>({visibility_scope:'user'}),listSkillVersions:async()=>[],getDecisionPublishGate:async(...args:any[])=>{record('gate',args);return clone(gate);},
   publishSkillVersion:async(...args:any[])=>{record('publish',args);return {};},
 };
@@ -245,4 +245,20 @@ test('a shared business question appears once with links from its other affected
   fireEvent.click(screen.getByRole('button',{name:'去确认'}));
   assert.equal(screen.getAllByText('共同的分界怎样处理？').length,1);
   assert.ok(screen.getByRole('button',{name:'与总分一起确认：共同的分界怎样处理？'}));
+});
+
+test('ratio trial submits both raw costs and displays the host calculation and formula',async()=>{
+  const d=draft(false);const r=require('../../../../../backend/tests/fixtures/decision_rules/economy_ratio.json') as DecisionRules;
+  (d.form as AbilityAuthoringFormInput).decision=r;
+  render(<RulesView draft={d} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByText('用几个数看看怎么算（可选）'));
+  fireEvent.change(screen.getByRole('spinbutton',{name:'最低治疗费用'}),{target:{value:'100'}});
+  fireEvent.change(screen.getByRole('spinbutton',{name:'评价药品治疗费用'}),{target:{value:'200'}});
+  fireEvent.click(screen.getByRole('button',{name:'试算'}));
+  await screen.findByText('试算结果 · 未达满分');
+  assert.ok(screen.getByText('经济性得分：1.5'));
+  assert.ok(screen.getByText(/依据：最低治疗费用 ÷ 评价药品治疗费用 × 3，最高 3 分/));
+  const sent=calls.find(c=>c.name==='calculate')!.args;
+  assert.equal(sent[2].calculations[0].op,'ratio');assert.equal(sent[3].lowest_cost.value,100);assert.equal(sent[3].drug_cost.value,200);
+  assert.equal(calls.some(c=>c.name==='save'),false);
 });

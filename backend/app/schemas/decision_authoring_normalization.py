@@ -34,6 +34,10 @@ def drafting_json_schema(schema):
     if 'Sum' in definitions:
         term = definitions['Sum']['properties']['terms']['items']
         definitions['Sum']['properties']['terms']['items'] = {'anyOf': [term, {'type': 'string', 'minLength': 1}, {'type': 'number'}]}
+    if 'Ratio' in definitions:
+        for name in ('numerator', 'denominator'):
+            operand = definitions['Ratio']['properties'][name]
+            operand['anyOf'].extend([{'type': 'string', 'minLength': 1}, {'type': 'number'}])
     # Conditions occur in rows, checks, event filters and recursively in all/any/not.
     compact_compare = {'type': 'array', 'minItems': 3, 'maxItems': 3,
                        'prefixItems': [{'type': 'string', 'minLength': 1},
@@ -97,6 +101,13 @@ def normalize_output(value):
         if node.get('op') == 'sum' and isinstance(node.get('terms'), list):
             node['terms'] = [dict(ref=t) if isinstance(t, str) else dict(literal=t)
                              if type(t) in (int, float) else t for t in node['terms']]
+        if node.get('op') == 'ratio':
+            for key in ('numerator', 'denominator'):
+                operand = node.get(key)
+                if isinstance(operand, str):
+                    node[key] = dict(ref=operand)
+                elif type(operand) in (int, float):
+                    node[key] = dict(literal=operand)
         # A conclusion has no id in decision/v1. Its reserved owning id is global_conclusion.
         conclusion = conclusion or ('options' in node and 'rows' in node and 'type' not in node and 'op' not in node)
         owner = 'global_conclusion' if conclusion else node.get('id')

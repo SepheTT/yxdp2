@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext, DecimalException
 
 from pydantic import ValidationError
 
@@ -290,6 +290,45 @@ class _Engine:
                     result = unknown('求和资料不全或不是数值')
             self.log('sum', id=node['id'], operands=[dict(ref=t.get('ref'), value=c.value, weight=t['weight']) for c, t in zip(cells, node['terms'])],
                      init=node['init'], min=node.get('min'), max=node.get('max'), result=result.value, reasons=list(result.reasons))
+        elif op == 'ratio':
+            a, b = self.operand(node['numerator']), self.operand(node['denominator'])
+            scale = Decimal(str(node['scale']))
+            raw = clipped = None
+            reasons = list(merge([a, b]))
+            for name, cell in (('numerator', a), ('denominator', b)):
+                label = '分子' if name == 'numerator' else '分母'
+                if not cell.known:
+                    reasons.append(f'{node["label"]}：{label}资料不足')
+                elif not isinstance(cell.value, Decimal) or not cell.value.is_finite():
+                    reasons.append(f'{node["label"]}：{label}不是数值')
+            if b.known and b.value == Decimal(0):
+                reasons.append(f'{node["label"]}：分母为 0')
+            if reasons:
+                result = unknown(*reasons)
+            else:
+                try:
+                    raw = a.value / b.value * scale
+                    clipped = raw
+                    if 'min' in node:
+                        clipped = max(clipped, Decimal(str(node['min'])))
+                    if 'max' in node:
+                        clipped = min(clipped, Decimal(str(node['max'])))
+                    value = clipped
+                    digits = node.get('round')
+                    # Do not pad zeros (or allocate an enormous exponent) when
+                    # the value already has no more than the requested places.
+                    if digits is not None and value.as_tuple().exponent < -digits:
+                        with localcontext() as ctx:
+                            ctx.prec = max(ctx.prec, len(value.as_tuple().digits) + 1)
+                            value = value.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
+                    result = Cell(value) if value.is_finite() else unknown('计算结果超出有限数值范围')
+                except DecimalException:
+                    result = unknown(f'{node["label"]}：按比例计算结果超出有限数值范围')
+            self.log('ratio', id=node['id'], operands=[a.value, b.value],
+                     numerator=a.value, denominator=b.value, scale=scale,
+                     raw_result=raw, min=node.get('min'), max=node.get('max'),
+                     clipped_result=clipped, round=node.get('round'),
+                     result=result.value, reasons=list(result.reasons))
         elif op == 'elapsed':
             if node.get('each'):
                 source, contexts = self.events(node['each'])

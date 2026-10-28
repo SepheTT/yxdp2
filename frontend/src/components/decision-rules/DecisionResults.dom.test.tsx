@@ -100,3 +100,26 @@ test('equal scoring options display the selected condition and numeric reference
   assert.match(calculationText(r.calculations[0],r),new RegExp(`${r.inputs[0].label}得分`));
   assert.match(conditionText({op:'eq',left:{ref:r.inputs[0].id},right:{literal:'experience'}},r),/人用经验/);
 });
+
+test('ratio scores show saved actual operands, clipping and both cited inputs',()=>{
+  const r=require('../../../../backend/tests/fixtures/decision_rules/economy_ratio.json') as DecisionRules;
+  const d=decision(r);d.calculations={economy_score:3};d.trace=[{step:'ratio',id:'economy_score',numerator:200,denominator:100,scale:3,raw_result:6,clipped_result:3,result:3}];
+  d.accepted_facts={lowest_cost:{status:'value',value:200,sources:[{source_ref:'low'}]},drug_cost:{status:'value',value:100,sources:[{source_ref:'drug'}]}};
+  d.source_catalog={low:[{document_name:'最低费用原文',excerpt:'同周期费用200元'}],drug:[{document_name:'评价费用原文',excerpt:'同周期费用100元'}]};
+  render(<DecisionResultView decision={d}/>);
+  assert.ok(screen.getByText('3 / 3'));
+  const how=screen.getByText('怎么算的').closest('details');fireEvent.click(how.querySelector('summary'));
+  assert.match(how.textContent,/最低治疗费用 ÷ 评价药品治疗费用 × 3，最高 3 分/);
+  assert.match(how.textContent,/本次代入：200 ÷ 100 × 3；计算值 6；截取后 3；最终 3 分/);
+  fireEvent.click(screen.getByRole('button',{name:'最低费用原文'}));assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('同周期费用200元'));
+  fireEvent.click(screen.getByRole('button',{name:'评价费用原文'}));assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('同周期费用100元'));
+});
+test('ratio unknown reasons appear in how-it-was-calculated without a fabricated score',()=>{
+  const r=require('../../../../backend/tests/fixtures/decision_rules/economy_ratio.json') as DecisionRules;
+  const d=decision(r);d.conclusion={id:'manual',label:'待人工判断',reasons:['经济性得分：分母为 0']};d.calculations={economy_score:null};
+  d.calculation_details={economy_score:{status:'unknown',reasons:['经济性得分：分母为 0']}};
+  d.trace=[{step:'ratio',id:'economy_score',numerator:100,denominator:0,scale:3,raw_result:null,clipped_result:null,result:null,reasons:['经济性得分：分母为 0']}];
+  render(<DecisionResultView decision={d}/>);
+  assert.ok(screen.getByText('待人工判断 / 3'));
+  const how=screen.getByText('怎么算的').closest('details');assert.match(how.textContent,/100 ÷ 0 × 3.*最终 待人工判断 分.*分母为 0/);
+});

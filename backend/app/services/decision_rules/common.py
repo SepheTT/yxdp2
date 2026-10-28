@@ -15,7 +15,7 @@ MAX_ROWS = 256   # across all tables
 MAX_COMBINATIONS = 4096
 MAX_NODES = 4096
 MAX_DEPTH = 40
-EXECUTOR_VERSION = 'decision-executor/1.1.0'
+EXECUTOR_VERSION = 'decision-executor/1.2.0'
 
 
 def deterministic_decimal(fn):

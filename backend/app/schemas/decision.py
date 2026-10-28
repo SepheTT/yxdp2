@@ -196,6 +196,23 @@ class Sum(Display):
         return self
 
 
+class Ratio(Display):
+    op: Literal['ratio']
+    numerator: Operand
+    denominator: Operand
+    scale: Number = 1
+    min: Number | None = None
+    max: Number | None = None
+    round: int | None = Field(default=None, strict=True, ge=0)
+    unit: Text | None = None
+
+    @model_validator(mode='after')
+    def bounds(self):
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError('计算下限不能大于上限')
+        return self
+
+
 class Elapsed(Display):
     op: Literal['elapsed']
     from_: Operand = Field(alias='from')
@@ -219,7 +236,7 @@ class Count(Display):
         return self
 
 
-Calculation = Annotated[Union[Select, Sum, Elapsed, Count], Field(discriminator='op')]
+Calculation = Annotated[Union[Select, Sum, Ratio, Elapsed, Count], Field(discriminator='op')]
 
 
 class Check(Display):
