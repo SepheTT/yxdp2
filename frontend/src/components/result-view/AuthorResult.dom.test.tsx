@@ -90,3 +90,12 @@ test("confirming the arranged conclusion is a real edit that starts from what pe
     [["run-1", "conclusion", "不合理", "药师确认", 0]]);
   assert.equal(changed.at(-1).conclusion.display, "不合理");
 });
+
+test("a recovered protocol slip or a spent input budget adds no unexplained notice", () => {
+  const { resultAttention } = require("@/components/result-view/resultAttention");
+  const done = { ...view(), state: "done", state_label: "", reasons: [] };
+  assert.deepEqual(resultAttention(done, ["tool_runtime_protocol_error:tool_call_incomplete_finish_reason",
+    "tool_call_protocol_recovered", "tool_loop_cumulative_input_cap_reached"]), []);
+  assert.equal(resultAttention(done, ["tool_runtime_protocol_error:tool_call_incomplete_finish_reason"])[0].text,
+    "运行留下了一条未说明原因的提示，请联系管理员查看。");
+});
