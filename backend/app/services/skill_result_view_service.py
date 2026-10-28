@@ -106,12 +106,23 @@ def with_attention(view):
     return {**view, 'attention': attention_messages(view)}
 
 
+# Run events the user needs no word for: a recovered model-protocol slip, and a spent input
+# budget that the completion stop reason already states. Admins still see them.
+SILENT_WARNINGS = {'tool_call_protocol_recovered', 'tool_loop_cumulative_input_cap_reached'}
+
+
+def silent_warning(warning, warnings):
+    return warning in SILENT_WARNINGS or (warning.startswith('tool_runtime_protocol_error:')
+                                          and 'tool_call_protocol_recovered' in warnings)
+
+
 def with_run_warnings(view, warnings, *, admin=False):
     import re
     warnings = list(dict.fromkeys(str(w) for w in warnings or [] if w))
+    shown = [w for w in warnings if not silent_warning(w, warnings)]
     plain = [attention_text(w) if re.search(r'[\u3400-\u9fff]', w) or w in ATTENTION_WORDS
-             else '运行留下了一条未说明原因的提示，请联系管理员查看。' for w in warnings]
-    return with_attention({**view, 'warning_messages': plain, 'warning_originals': warnings,
+             else '运行留下了一条未说明原因的提示，请联系管理员查看。' for w in shown]
+    return with_attention({**view, 'warning_messages': plain, 'warning_originals': shown,
                            'attention_technical': warnings if admin else []})
 
 
