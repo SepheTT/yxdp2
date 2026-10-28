@@ -4,6 +4,8 @@ References have no implicit namespace: an input or calculation is addressed by
 its id; checks by ``id.hit``, ``id.hit_count``, ``id.unknown_count``. Within an
 ``each: events_id`` / ``of: events_id`` scope, ``events_id.field_id`` addresses
 that event's scalar fact (or an elapsed calculation's per-event value by id).
+A top-level numeric choice exposes ``input_id.value`` for its selected score;
+``input_id`` itself always identifies the selected option.
 No indexes, nested paths, interpolation or executable expressions are allowed.
 Display metadata is retained and hashed but never interpreted as business logic.
 """

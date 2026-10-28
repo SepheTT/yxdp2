@@ -395,7 +395,7 @@ class DecisionRulesTests(unittest.TestCase):
         payload=Decision.model_validate(d).model_dump(mode='json',by_alias=True,exclude_none=True)
         expected=hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
         self.assertEqual(one['rules_hash'],expected)
-        self.assertEqual(one['executor_version'],'decision-executor/1.0.0')
+        self.assertEqual(one['executor_version'],'decision-executor/1.1.0')
         d['inputs'][0]['label']='改名'; self.assertNotEqual(rules_hash(d),one['rules_hash'])
         json.dumps(one,ensure_ascii=False,allow_nan=False)
 
@@ -553,3 +553,28 @@ class DecisionRulesTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class BooleanSumTests(unittest.TestCase):
+    """“满足得 N 分”：是/否项按权重计分，否计 0，未知传播。"""
+
+    def rules(self):
+        flag = lambda i: dict(id=i, label=i, instruction='是否满足', type='boolean')
+        return dict(schema_version='decision/v1', title='加权勾选', inputs=[flag('trial'), flag('experience'), flag('theory')],
+            calculations=[dict(id='score', label='证据得分', op='sum',
+                terms=[dict(ref='trial', weight=2), dict(ref='experience', weight=2), dict(ref='theory', weight=1)])],
+            checks=[], manual=[],
+            conclusion=dict(label='结论', options=[dict(id='ok', label='有分')], mode='first_match',
+                rows=[dict(id='any', label='任意', when={'op': 'gte', 'left': {'ref': 'score'}, 'right': {'literal': 0}}, result='ok')]))
+
+    def fact(self, value):
+        return dict(status='value', value=value, sources=[])
+
+    def test_validator_accepts_weighted_yes_no_terms(self):
+        self.assertTrue(validate(self.rules())['valid'])
+
+    def test_true_counts_weight_false_counts_zero_unknown_propagates(self):
+        out = execute(self.rules(), dict(trial=self.fact(True), experience=self.fact(False), theory=self.fact(True)))
+        self.assertEqual(float(out['calculations']['score']), 3.0)
+        out = execute(self.rules(), dict(trial=self.fact(True), experience=dict(status='unreadable'), theory=self.fact(True)))
+        self.assertIsNone(out['calculations']['score'])

@@ -15,7 +15,7 @@ MAX_ROWS = 256   # across all tables
 MAX_COMBINATIONS = 4096
 MAX_NODES = 4096
 MAX_DEPTH = 40
-EXECUTOR_VERSION = 'decision-executor/1.0.0'
+EXECUTOR_VERSION = 'decision-executor/1.1.0'
 
 
 def deterministic_decimal(fn):
@@ -30,7 +30,8 @@ def data(decision):
     if isinstance(decision, Decision):
         decision = decision.model_dump(mode='json', by_alias=True, exclude_none=True)
     model = Decision.model_validate(decision)
-    return model.model_dump(mode='json', by_alias=True, exclude_none=True)
+    from app.schemas.decision_choice import canonical_choices
+    return canonical_choices(model.model_dump(mode='json', by_alias=True, exclude_none=True))
 
 
 def rules_hash(decision):
@@ -94,7 +95,7 @@ def dependency_order(d):
 
 
 def option_values(node):
-    return [o.get('value', o['id']) for o in node.get('options', [])]
+    return [o['id'] for o in node.get('options', [])]
 
 
 def parse_datetime(value):

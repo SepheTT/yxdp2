@@ -24,7 +24,7 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
   const liveIdentity=useRef(identity); liveIdentity.current=identity;
   const identify=assist.decision_identification;
   const running=prior?.status==='running' && prior.revision===draft?.revision &&
-    (!prior.started_at || Date.now()-Date.parse(prior.started_at)<600000);
+    (!prior.updated_at && !prior.started_at || Date.now()-Date.parse(prior.updated_at || prior.started_at!)<600000);
   async function check() {
     if(!draft || dirty || disabled || checking)return;
     const at=identity;setChecking(true);
@@ -34,7 +34,7 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
     finally {setChecking(false);}
   }
   useEffect(()=>{
-    if(!draft || form.decision || dirty || disabled || checking || identify?.revision===draft.revision || attempted.current===identity)return;
+    if(!draft || form.decision || running || dirty || disabled || checking || identify?.revision===draft.revision || attempted.current===identity)return;
     attempted.current=identity;void check();
   }); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{
@@ -42,17 +42,19 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
     let stopped=false;
     const timer=window.setInterval(()=>{void getAuthoringForm(draft.form_draft_id).then(value=>{
       if(stopped)return;
-      if(value.revision!==draft.revision)void onSaved(value);
+      if(value.revision!==draft.revision){void onSaved(value).then(()=>{if(value.assist?.decision_draft?.status==='done' && 'decision' in value.form && value.form.decision)onNext();});}
       else if(value.assist)onAssist(value.assist);
     }).catch(()=>{if(!stopped)setError('暂时读不到整理进度，请稍后回来继续。');});},2000);
     return ()=>{stopped=true;window.clearInterval(timer);};
   },[draft?.form_draft_id,draft?.revision,running]); // eslint-disable-line react-hooks/exhaustive-deps
-  async function start() {
-    if(!draft || !source || source==='later' || busy || running)return;
+  async function start(retry=false) {
+    const selectedSource=retry?prior?.source:source;
+    if(!draft || !selectedSource || selectedSource==='later' || busy || running)return;
     setBusy(true);setError('');const at=identity;
     try {
       const result=await draftDecisionRules(draft.form_draft_id,draft.revision,
-        {source,file_ids:source==='text'?[]:fileIds,text:source==='text'?text:''});
+        retry && prior?.source ? {source:prior.source,file_ids:prior.file_ids,text:prior.text,retry_failed:true} :
+        {source:selectedSource,file_ids:selectedSource==='text'?[]:fileIds,text:selectedSource==='text'?text:''});
       if(liveIdentity.current!==at)return;
       if(result.draft){await onSaved(result.draft);onNext();}
       else if(result.status==='running'){const value=await getAuthoringForm(draft.form_draft_id);if(value.assist)onAssist(value.assist);}
@@ -60,7 +62,7 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
     }catch(reason){setError(formError(reason));}
     finally{setBusy(false);}
   }
-  if(!form.decision && !(identify?.has_fixed_rules && identify.revision===draft?.revision) && !running) {
+  if(!form.decision && !(identify?.has_fixed_rules && identify.revision===draft?.revision) && !running && prior?.revision!==draft?.revision) {
     return identify?.status==='failed' || error ? <p role="status" className="text-sm">{error || identify?.message}
       <Button variant="ghost" disabled={checking || disabled || dirty} onClick={()=>void check()}>重新核对</Button></p> : null;
   }
@@ -83,8 +85,14 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
         {source==='later' ? <p role="status" className="text-sm">需求已保存为草稿。准备好标准后回来继续，助手不会代写本院口径。</p> :
           <Button disabled={disabled || dirty || busy || running || !source || (source==='text'?!text.trim():!fileIds.length)} onClick={()=>void start()}>{busy || running?'正在整理评分规则…':'整理评分规则'}</Button>}
       </>}
-      {(busy || running) && <p role="status" className="text-sm">正在读取标准、整理评分办法和待确认问题。可以离开页面，回来继续。</p>}
-      {!running && prior?.status==='failed' && <p role="status" className="text-sm">{prior.message}</p>}
+      {(busy || running) && <p role="status" className="text-sm">{prior?.stage==='parts' ?
+        `正在整理第 ${prior.current_index || (prior.done || 0)+1}/${prior.total} 部分：${prior.current_part || '准备中'}（已完成 ${prior.done || 0} 部分）` :
+        '正在整理标准大纲…'}。可以离开页面，回来继续。</p>}
+      {!running && prior?.revision===draft?.revision && (prior?.status==='failed' || prior?.status==='running') && <div role="status" className="space-y-2 text-sm">
+        <p>{prior.status==='running'?'上次整理已中断，已完成的部分仍保留。':prior.message}</p>
+        {prior.failed_parts?.map(p=><p key={p.prefix}>{p.name}：{p.message}</p>)}
+        <Button variant="outline" disabled={disabled || dirty || busy} onClick={()=>void start(true)}>重试失败的部分</Button>
+      </div>}
       {error && <p role="alert" className="text-sm">{error}</p>}
     </CardContent>
     <EnhancedFilePicker open={picker} referenceDocumentsOnly authoringBindableOnly maxFiles={16} excludeFileIds={new Set<string>()}

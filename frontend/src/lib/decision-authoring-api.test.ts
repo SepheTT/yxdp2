@@ -9,7 +9,7 @@ test('all rules endpoints preserve the exact form revision and encode route iden
   try {
     const rules={schema_version:'decision/v1'} as DecisionRules;
     await identifyDecisionRules('a/b',3);
-    await draftDecisionRules('a/b',3,{source:'text',text:'本院标准'});
+    await draftDecisionRules('a/b',3,{source:'text',text:'本院标准',retry_failed:true});
     await proposeDecisionChange('a/b',3,'safety','缺资料待人工判断');
     await answerDecisionRule('a/b',3,'q/1','资料不足时待人工判断');
     await skipDecisionQuestion('a/b',3,'q/1');
@@ -18,6 +18,7 @@ test('all rules endpoints preserve the exact form revision and encode route iden
     await calculateDecisionRules('a/b',3,rules,{score:{status:'incomplete'}});
     await getDecisionPublishGate('s/x','v/x');
     assert.equal(calls.length,9);
+    assert.equal(JSON.parse(String(calls[1].init.body)).retry_failed,true);
     for(const call of calls.slice(0,8)) {
       assert.ok(call.url.includes('/forms/a%2Fb/decision'));
       assert.equal(JSON.parse(String(call.init.body)).expected_revision,3);

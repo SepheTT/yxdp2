@@ -4009,13 +4009,15 @@ export type DecisionNode = { id: string; label: string; group?: string; basis?: 
 export type DecisionRules = { schema_version: 'decision/v1'; title: string; inputs: DecisionNode[];
   calculations: DecisionNode[]; checks: DecisionNode[]; manual: DecisionNode[];
   conclusion: { label: string; options: DecisionOption[]; mode: 'disjoint' | 'first_match'; rows: DecisionNode[]; unmatched: 'manual' } };
-export type DecisionQuestion = { id: string; rule_id?: string | null; path?: string | null; question: string; quote: string;
+export type DecisionQuestion = { id: string; topic?: string | null; related_rule_ids?: string[]; kind?: 'business' | 'missing' | 'format'; rule_id?: string | null; path?: string | null; question: string; quote: string;
   options: string[]; status: 'open' | 'answered' | 'skipped'; answer?: string | null };
 export type DecisionIssue = { code: string; id: string; path: string; message: string; row_ids?: string[]; witness?: Record<string, unknown> };
 export type DecisionValidation = { valid: boolean; errors: DecisionIssue[]; hints: DecisionIssue[] };
 export type DecisionIdentification = { status: 'done' | 'failed'; revision: number; has_fixed_rules?: boolean; reason?: string;
   message?: string; source_file_ids?: string[]; sources?: { file_id: string; source: 'attachment' | 'library'; name?: string }[]; assist?: AuthoringAssist };
 export type DecisionDraftProgress = { status: 'running' | 'done' | 'failed'; revision: number; started_at?: string; request_id?: string;
+  updated_at?: string; stage?: 'outline' | 'parts'; done?: number; total?: number; current_part?: string; current_index?: number;
+  failed_parts?: { prefix: string; name: string; message: string }[];
   source?: 'attachment' | 'library' | 'text'; file_ids?: string[]; text?: string; message?: string; decision?: DecisionRules; questions?: DecisionQuestion[] };
 export type DecisionProposal = { status: 'done' | 'failed'; revision: number; target_id: string; instruction: string; question_id?: string;
   decision: DecisionRules; before: string[]; after: string[]; affected_examples: number | null; validation: DecisionValidation; message?: string; assist?: AuthoringAssist };
@@ -4026,7 +4028,7 @@ export type DecisionPublishGate = { ready: boolean; items: { code: string; passe
 export function identifyDecisionRules(id: string, revision: number): Promise<DecisionIdentification> {
   return requestJson(formPath(id, 'decision/identify'), { method: 'POST', body: JSON.stringify({ expected_revision: revision }) });
 }
-export function draftDecisionRules(id: string, revision: number, source: { source: 'attachment' | 'library' | 'text'; file_ids?: string[]; text?: string }): Promise<{ status: 'done' | 'running' | 'failed'; draft?: AuthoringFormDraft; message?: string }> {
+export function draftDecisionRules(id: string, revision: number, source: { source: 'attachment' | 'library' | 'text'; file_ids?: string[]; text?: string; retry_failed?: boolean }): Promise<{ status: 'done' | 'running' | 'failed'; draft?: AuthoringFormDraft; message?: string }> {
   return requestJson(formPath(id, 'decision/draft'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, ...source }) });
 }
 export function proposeDecisionChange(id: string, revision: number, target_id: string, instruction: string): Promise<DecisionProposal> {

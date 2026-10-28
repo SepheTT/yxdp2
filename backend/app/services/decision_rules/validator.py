@@ -26,7 +26,7 @@ def validate(decision):
         (hints if hint else errors).append(dict(code=code, id=node_id,
             path=path or node_id, message=message, **extra))
 
-    if complexity(decision.model_dump(by_alias=True) if hasattr(decision, 'model_dump') else decision) > MAX_NODES:
+    if complexity(decision.model_dump(by_alias=True, exclude_none=True) if hasattr(decision, 'model_dump') else decision) > MAX_NODES:
         issue('limit', 'decision', f'规则过大或嵌套过深；最多 {MAX_NODES} 个节点、{MAX_DEPTH} 层')
         return dict(valid=False, errors=errors, hints=hints)
     try:
@@ -90,6 +90,11 @@ def validate(decision):
                 return dict(type='number', domain=dict(min=0, integer=True))
             return None
         if tail:
+            if node.get('type') == 'choice' and tail == ['value']:
+                scores = [o.get('value') for o in node['options']]
+                if all(type(v) in (int, float) for v in scores):
+                    return dict(type='number', domain=dict(min=min(scores), max=max(scores)), _choice_scores=scores)
+                return None
             if node.get('type') == 'events' and scope == root and len(tail) == 1:
                 return next((x for x in node['items'] if x['id'] == tail[0]), None)
             return None
@@ -132,11 +137,9 @@ def validate(decision):
 
     for item in d['inputs']:
         for field in [item] + item.get('items', []):
-            vals = option_values(field)
-            if any(isinstance(v, (list, dict)) or v is None for v in vals):
-                issue('type', field['id'], '选项值必须是文字、数值或是否，不能是空值或复杂对象')
-            if len({('boolean', v) if isinstance(v, bool) else ('number', Decimal(str(v))) if isinstance(v, (int, float)) else ('text', str(v)) for v in vals}) != len(vals):
-                issue('duplicate_option', field['id'], '有两个选项用了相同的值')
+            vals = [o.get('value') for o in field.get('options', []) if o.get('value') is not None]
+            if any(isinstance(v, (list, dict)) for v in vals):
+                issue('type', field['id'], '选项值必须是文字、数值或是否，不能是复杂对象')
             missing = field['missing']
             if missing['action'] == 'use_value' and not accepts(field, missing['value']):
                 issue('default_type', field['id'], '资料不足时使用的默认值不符合这项的类型、选项或数值范围')
@@ -200,8 +203,9 @@ def validate(decision):
             for term in node['terms']:
                 if term.get('ref'):
                     target = lookup(term['ref'])
-                    if typ(target) != 'number':
-                        issue('type', owner, '求和只能引用单个数值，不能直接加是否值或事件列表')
+                    # A yes/no term counts its weight when true ("满足得 2 分"), 0 when false.
+                    if typ(target) not in ('number', 'boolean'):
+                        issue('type', owner, '求和只能引用单个数值或是否值；选择题用 .value 取分或先映射为数值')
                     if target and target.get('unit') and target.get('unit') != node.get('unit'):
                         issue('unit', owner, '求和项的单位与结果单位不一致')
         if node.get('op') == 'count' and node.get('refs'):
@@ -327,7 +331,7 @@ def _prove_table(table, lookup, nodes, issue):
 
 
 def _schema_location(decision, loc):
-    raw = decision.model_dump(by_alias=True) if hasattr(decision, 'model_dump') else decision
+    raw = decision.model_dump(by_alias=True, exclude_none=True) if hasattr(decision, 'model_dump') else decision
     node_id, path = 'decision', []
     for part in loc:
         if isinstance(raw, dict) and part in raw:
@@ -350,6 +354,11 @@ def _finite_numeric(node, nodes, active=None):
     only to prove coverage; an abstract counterexample becomes an unproved hint.
     """
     active = set() if active is None else active
+    if node.get('_choice_scores') is not None:
+        return {Decimal(str(v)) for v in node['_choice_scores']}
+    if node.get('type') == 'choice':
+        scores = [o.get('value') for o in node['options']]
+        return {Decimal(str(v)) for v in scores} if all(type(v) in (int, float) for v in scores) else None
     key = node.get('id')
     if key in active:
         return None
@@ -370,7 +379,7 @@ def _finite_numeric(node, nodes, active=None):
             if deps & dependencies:
                 return None
             dependencies.update(deps)
-            vals = _finite_numeric(target, nodes, active) if '.' not in ref else None
+            vals = _finite_numeric(target, nodes, active) if '.' not in ref or ref.endswith('.value') else None
             if vals is None:
                 return None
         axes.append({v * Decimal(str(term['weight'])) for v in vals})
@@ -409,7 +418,10 @@ def _range(node, nodes, active=None, cache=None):
         return cache[key]
     dom = node.get('domain', {})
     lo, hi, integer = dom.get('min'), dom.get('max'), dom.get('integer', False)
-    if node.get('op') == 'select':
+    if node.get('type') == 'choice':
+        vals = [o['value'] for o in node['options']]
+        lo, hi, integer = min(vals), max(vals), all(v % 1 == 0 for v in vals)
+    elif node.get('op') == 'select':
         vals = [r['value'] for r in node['rows']]
         lo, hi, integer = min(vals), max(vals), all(v % 1 == 0 for v in vals)
     elif node.get('op') == 'count':

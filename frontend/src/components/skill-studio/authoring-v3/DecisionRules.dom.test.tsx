@@ -166,3 +166,83 @@ test('publish hints do not block, and gate is checked again immediately before p
   gate={ready:false,items:[{code:'actual_trial_confirmed',passed:false,message:'请重新核对实际材料'}]};fireEvent.click(screen.getByRole('button',{name:'确认发布'}));
   await screen.findByText('请重新核对实际材料');assert.equal(calls.filter(c=>c.name==='publish').length,0);assert.equal(calls.filter(c=>c.name==='gate').length,2);
 });
+test('background draft shows persisted part progress, polls after returning, and opens scoring rules on completion',async()=>{
+  const value=draft();delete (value.form as AbilityAuthoringFormInput).decision;
+  value.assist={decision_draft:{status:'running',revision:1,source:'text',text:'本院标准',stage:'parts',done:1,total:3,current_index:2,current_part:'安全性',updated_at:new Date().toISOString()}};
+  saved=clone(value);
+  const originalSet=window.setInterval,originalClear=window.clearInterval;
+  let tick:()=>void=()=>{};
+  window.setInterval=((fn:()=>void)=>{tick=fn;return 123;}) as any;
+  window.clearInterval=(()=>{}) as any;
+  try {
+    render(<DecisionSource draft={value} form={value.form} assist={value.assist} dirty={false} disabled={false} names={{}}
+      onAssist={(a:any)=>record('progress',[a])} onSaved={async(v:AuthoringFormDraft)=>{record('polledSaved',[v]);}} onNext={()=>record('rulesNext',[])}/>);
+    assert.ok(screen.getByText(/正在整理第 2\/3 部分：安全性/));assert.equal(calls.some(c=>c.name==='identify'),false);
+    tick();await waitFor(()=>assert.ok(calls.some(c=>c.name==='progress')));
+    saved=draft(false);saved.revision=2;saved.assist={decision_draft:{status:'done',revision:2,done:3,total:3}};
+    tick();await waitFor(()=>assert.ok(calls.some(c=>c.name==='rulesNext')));
+    assert.equal(calls.find(c=>c.name==='polledSaved')?.args[0].revision,2);
+  } finally {window.setInterval=originalSet;window.clearInterval=originalClear;}
+});
+test('failed draft names failed parts and retries using the saved source snapshot',async()=>{
+  const value=draft();delete (value.form as AbilityAuthoringFormInput).decision;
+  value.assist={decision_identification:{status:'done',revision:1,has_fixed_rules:true},decision_draft:{status:'failed',revision:1,source:'text',text:'原标准',stage:'parts',done:1,total:2,
+    failed_parts:[{prefix:'s_',name:'安全性',message:'这一部分还没整理完成'}],message:'已完成部分已保存'}};
+  saved=draft(false);
+  render(<DecisionSource draft={value} form={value.form} assist={value.assist} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>{}} onNext={()=>{}}/>);
+  assert.ok(screen.getByText('安全性：这一部分还没整理完成'));
+  fireEvent.change(screen.getByLabelText('本院的评分标准'),{target:{value:'本页另外输入的标准'}});
+  fireEvent.click(screen.getByRole('button',{name:'重试失败的部分'}));
+  await waitFor(()=>assert.ok(calls.some(c=>c.name==='draft')));
+  const source=calls.find(c=>c.name==='draft')!.args[2];assert.equal(source.retry_failed,true);assert.equal(source.text,'原标准');
+});
+
+test('equal scoring choices submit their ids in calculator, conditions and missing defaults',async()=>{
+  saved=draft(false);const d=clone(saved);const r=(d.form as AbilityAuthoringFormInput).decision!;
+  r.inputs=[{id:'score',label:'证据类型',type:'choice',instruction:'核对证据',group:'评分资料',options:[{id:'trial',label:'临床试验',value:2},{id:'experience',label:'人用经验',value:2}],missing:{action:'unknown'}}];
+  render(<RulesView draft={d} disabled={false} dirty={false} shapeConfirmed={true} onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByText('用几个数看看怎么算（可选）'));
+  const choice=screen.getByRole('combobox',{name:'证据类型'});
+  assert.deepEqual(within(choice).getAllByRole('option').map((o:HTMLOptionElement)=>o.value),['trial','experience']);
+  fireEvent.change(choice,{target:{value:'experience'}});fireEvent.click(screen.getByRole('button',{name:'试算'}));
+  await waitFor(()=>assert.ok(calls.some(c=>c.name==='calculate')));
+  assert.equal(calls.find(c=>c.name==='calculate')!.args[3].score.value,'experience');
+  fireEvent.click(screen.getByRole('button',{name:'评分资料 展开'}));
+  const section=screen.getByRole('region',{name:'评分资料'});fireEvent.click(within(section).getByRole('button',{name:'修改'}));
+  fireEvent.change(screen.getByLabelText('证据类型找不到判断依据时'),{target:{value:'use_value'}});
+  const missing=screen.getByLabelText('证据类型缺资料时采用的内容');
+  assert.deepEqual(within(missing).getAllByRole('option').map((o:HTMLOptionElement)=>o.value),['trial','experience']);
+});
+
+test('technical adjustments are separate from confirmations and jump to the affected rule',()=>{
+  const d=draft(false);d.decision_validation={valid:false,errors:[{id:'total',path:'total',code:'type',message:'求和只能引用单个数值'}],hints:[]};
+  render(<RulesView draft={d} disabled={false} dirty={false} shapeConfirmed={true} onSaved={async()=>{}} onNext={()=>{}}/>);
+  assert.equal(screen.queryByRole('button',{name:'去确认'}),null);
+  const adjustments=screen.getByRole('region',{name:'需要调整的地方'});assert.match(adjustments.textContent,/1 处/);
+  fireEvent.click(within(adjustments).getByRole('button',{name:'调整这里'}));
+  assert.ok(screen.getByLabelText('计入的总分的最高分'));
+  assert.equal(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}).disabled,true);
+});
+
+test('more than twenty independent business decisions fold without dropping or preanswering any',()=>{
+  const d=draft(false);const f=d.form as AbilityAuthoringFormInput;
+  f.questions=Array.from({length:25},(_,i)=>({id:`q${i}`,rule_id:'score',question:`业务口径${i}`,quote:'本院标准',options:['高档','低档'],status:'open'}));
+  render(<RulesView draft={d} disabled={false} dirty={false} shapeConfirmed={true} onSaved={async()=>{}} onNext={()=>{}}/>);
+  assert.ok(screen.getByText('共 25 处需要确认，按章节查看（每组先显示 20 处）'));
+  fireEvent.click(screen.getByRole('button',{name:'去确认'}));
+  assert.ok(screen.getByText('其余 5 处需要确认'));
+  const hidden=screen.getByText('其余 5 处需要确认').parentElement!;
+  assert.equal(hidden.tagName,'DETAILS');assert.equal(hidden.open,false);
+  assert.equal(within(hidden).getAllByRole('radio',{hidden:true}).some((r:HTMLInputElement)=>r.checked),false);
+  assert.equal(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}).disabled,true);
+});
+
+test('a shared business question appears once with links from its other affected rules',()=>{
+  const d=draft(false);const f=d.form as AbilityAuthoringFormInput;const r=f.decision!;
+  r.inputs.push({...structuredClone(r.inputs[0]),id:'score2',label:'第二项总分'});
+  f.questions=[{id:'shared',rule_id:'score',related_rule_ids:['score2'],topic:'same_boundary',question:'共同的分界怎样处理？',quote:'本院标准',options:['高档','低档'],status:'open'}];
+  render(<RulesView draft={d} disabled={false} dirty={false} shapeConfirmed={true} onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'去确认'}));
+  assert.equal(screen.getAllByText('共同的分界怎样处理？').length,1);
+  assert.ok(screen.getByRole('button',{name:'与总分一起确认：共同的分界怎样处理？'}));
+});

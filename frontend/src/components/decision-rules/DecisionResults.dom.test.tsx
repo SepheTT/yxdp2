@@ -24,6 +24,7 @@ const exp=require.resolve('@/lib/artifact-export');require.cache[exp]={id:exp,fi
 const {render,screen,fireEvent,cleanup,act,within}=require('@testing-library/react');
 const {sectionsWordHtml}=require('@/components/result-view/AuthorResult');
 const {DecisionResultView}=require('./DecisionResultView');const {DecisionRulesView}=require('./DecisionRulesView');const {DecisionBatchResults}=require('./DecisionBatchResults');
+const {inputDependencies,calculationText,conditionText}=require('./presentation');
 function decision(rules=a):DecisionResult {
   return {schema_version:'decision_result/v1',rules,completed:true,conclusion:{id:'weak',label:'弱推荐',reasons:[]},calculations:{efficacy_score:20,economy_score:2,total:62},checks:{},trace:[{step:'selected',node_id:'conclusion',row_id:'a_weak',result:'weak'},{step:'default',id:'economy',status:'absent',result:'low',basis:{author_text:'缺资料按最低档计分'}}],source_catalog:{doc:[{document_name:'说明书',page_no:6,excerpt:'合成临床试验原文'}]},accepted_facts:{efficacy:{status:'value',value:'high',sources:[{source_ref:'doc'}]}},supplementary_output:'## 后续建议\n补充内容不参与评分'};
 }
@@ -86,4 +87,16 @@ test('rule Word export retains host numbers, human override and cited supplement
 test('unfinished result does not publish a calculated grade as a final conclusion',()=>{
   const d=decision();d.completed=false;render(<DecisionResultView decision={d}/>);
   const card=screen.getByLabelText('本次评价结论');assert.ok(within(card).getByRole('heading',{name:'未完成'}));assert.doesNotMatch(card.textContent,/弱推荐/);
+});
+
+test('equal scoring options display the selected condition and numeric references keep source dependencies',()=>{
+  const r=structuredClone(a);r.inputs[0].options=[{id:'trial',label:'临床试验',value:2},{id:'experience',label:'人用经验',value:2}];
+  r.calculations=[{id:'score',label:'证据得分',op:'sum',terms:[{ref:`${r.inputs[0].id}.value`}],max:2}];
+  const d=decision(r);d.calculations={score:2};d.accepted_facts={[r.inputs[0].id]:{status:'value',value:'experience',sources:[{source_ref:'doc'}]}};
+  d.trace=[];
+  render(<DecisionResultView decision={d}/>);
+  assert.ok(screen.getByText(`${r.inputs[0].label}：人用经验`));
+  assert.deepEqual(inputDependencies(r.calculations[0],r),[r.inputs[0].id]);
+  assert.match(calculationText(r.calculations[0],r),new RegExp(`${r.inputs[0].label}得分`));
+  assert.match(conditionText({op:'eq',left:{ref:r.inputs[0].id},right:{literal:'experience'}},r),/人用经验/);
 });

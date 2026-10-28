@@ -131,13 +131,13 @@ def _norm(value) -> str:
     return ''.join(str(value or '').split())
 
 
-def _call(conn, output_model, context, *, user_id, purpose, llm_client=None):
-    """Two tries on the exact authoring route; the second sees the first one's format error."""
+def _call(conn, output_model, context, *, user_id, purpose, llm_client=None, error_formatter=None, format_attempts=2):
+    """Bounded tries on the exact route; subsequent tries see compact format feedback."""
     resolved = sessions._assert_route_stable(conn, {})
     client = llm_client or LLMClient()
     source = dict(source_kind='sandbox', source_id=f'general_authoring:{purpose}_{uuid4().hex}', user_id=user_id)
     last = None
-    for _ in range(2):
+    for _ in range(format_attempts):
         try:
             output, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, resolved=resolved,
                 output_model=output_model, context=deepcopy(context), source_context=source)
@@ -145,7 +145,7 @@ def _call(conn, output_model, context, *, user_id, purpose, llm_client=None):
         except Exception as exc:  # the author's text stays as written; the caller shows "没检查成"
             last = exc
             logger.warning('%s_failed exception_type=%s', purpose, type(exc).__name__)
-            context = dict(context, previous_format_error=str(exc)[:600], instruction=context['instruction'] +
+            context = dict(context, previous_format_error=error_formatter(exc) if error_formatter else str(exc)[:600], instruction=context['instruction'] +
                 '上次提交的结果不符合格式要求（见 previous_format_error），请只按 response_json_schema 的字段重新提交完整结果，不要自创字段。')
     return None, last
 
