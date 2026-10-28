@@ -146,8 +146,10 @@ def generate_document(run_id, data, requirement):
     with TemporaryDirectory(prefix='batch-report-', dir=settings.storage_root) as tmp:
         root = Path(tmp); input_dir = root / 'input'; input_dir.mkdir(); output_dir = root / 'output'
         (input_dir / '明细总表.xlsx').write_bytes(data)
+        # Not labeled with the batch run: the janitor removes sandboxes of finished runs after 60 s,
+        # and the batch has always finished before its report starts.
         with create_sandbox_session(image='skill-runtime:latest', input_dir=str(input_dir), network_disabled=True,
-                                    timeout=180, run_id=run_id) as session:
+                                    timeout=180, sandbox_session_id=f'batch-report:{run_id}') as session:
             for _ in range(30):
                 if time.monotonic() >= deadline:
                     raise TimeoutError('report_deadline')
