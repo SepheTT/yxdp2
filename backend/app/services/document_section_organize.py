@@ -7,6 +7,7 @@ import re
 import time
 
 from app.core.database import fetch_all, fetch_one, execute, loads_json, dumps_json, utc_now_iso
+from app.services.document_structure_contract import TABLE_MATRIX_SAFE
 
 PROFILE = 'document_sections/v1'
 ITERATION_ID = 'organize_sections'
@@ -214,7 +215,7 @@ def freeze_document(conn, *, run_id, user_id, skill_id, is_admin=False):
             if u['ir_order'] is None: gaps.append('unit_order_missing')
             if ref.get('table_id'):
                 table=fetch_one(conn,'SELECT structure_status,matrix_status,source_block_ids_json FROM document_tables WHERE parse_run_id=%s AND table_id=%s',(exact.active_parse_run_id,ref['table_id']))
-                if not table or table['matrix_status']!='trusted': gaps.append('table_matrix_untrusted')
+                if not table or table['matrix_status']!=TABLE_MATRIX_SAFE: gaps.append('table_matrix_untrusted')
                 if u.get('page_order_index') is None: gaps.append('table_alignment_unknown')
             units.append(dict(**u,text=h['text'],gaps=gaps))
         # Every original block/table must either map to a projection window or

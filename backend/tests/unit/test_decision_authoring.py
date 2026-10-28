@@ -222,7 +222,7 @@ class DecisionAuthoringTests(unittest.TestCase):
                 service.source_text(object(),form,source='attachment',file_ids=['f'],text='',user_id='u',is_admin=False)
         with patch('app.services.library_file_service.get_file_or_raise',return_value=row), \
              patch('app.services.document_parsed_content_service.list_parsed_content',return_value=dict(items=[dict(kind='table',id='t')],next_cursor=None)), \
-             patch('app.services.document_parsed_content_service.get_table_content',return_value=dict(matrix_status='trusted',cells=[dict(row_index=0,column_index=0,text='评分标准'),dict(row_index=0,column_index=1,text='70分通过')])):
+             patch('app.services.document_parsed_content_service.get_table_content',return_value=dict(matrix_status='matrix_safe',cells=[dict(row_index=0,column_index=0,text='评分标准'),dict(row_index=0,column_index=1,text='70分通过')])):
             text=service.source_text(object(),form,source='attachment',file_ids=['f'],text='',user_id='u',is_admin=False)
             self.assertIn('评分标准\t70分通过',text);self.assertNotIn('matrix_status',text)
 

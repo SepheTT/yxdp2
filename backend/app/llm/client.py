@@ -778,6 +778,15 @@ class LLMClient:
                 else:
                     structured_tool_name = "submit_trial_diagnosis_v1"
                     task_prompt = load_prompt("tasks", "authoring_trial_diagnosis_v1")
+            elif output_model.__module__ == "app.schemas.decision_authoring":
+                # Rule-table identify / draft / change: own tool. Keep $defs — inlining the
+                # recursive rule schema grows it ~8x (17K -> 129K chars).
+                task = {"IdentifyOutput": "identify", "DraftOutput": "draft", "ChangeOutput": "change"}.get(output_model.__name__)
+                if task is None:
+                    raise ProviderNotConfigured("unsupported_authoring_output_model")
+                structured_tool_name = f"submit_decision_{task}_v1"
+                # The full task prompt travels in context.instruction (format retries rely on it).
+                task_prompt = "按 context.instruction 的要求完成，只调用提供的工具提交结果。"
             else:
                 raise ProviderNotConfigured("unsupported_authoring_output_model")
         prompt_bundle = {

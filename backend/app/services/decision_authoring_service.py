@@ -18,6 +18,7 @@ from app.services import authoring_assist_store as store
 from app.services import authoring_form_service as forms
 from app.services.decision_rules import validate, execute
 from app.services.decision_rules.common import data
+from app.services.document_structure_contract import TABLE_MATRIX_SAFE
 
 MAX_SOURCE_CHARS = 24000
 DOCUMENT_ROLES = {'reference', 'input_sample', 'output_sample', 'template'}
@@ -134,7 +135,7 @@ def source_text(conn, form, *, source, file_ids, text, user_id, is_admin):
                     content = item.get('text') or ''
                     if item['kind'] == 'table':
                         table = get_table_content(conn, row, item['id'])
-                        if table.get('matrix_status') != 'trusted':
+                        if table.get('matrix_status') != TABLE_MATRIX_SAFE:
                             raise forms.AuthoringFormError('标准中的表格结构还没有核清，请先在资料库核对表格，或直接填写本院标准')
                         lines = []
                         for cell in sorted(table.get('cells') or [], key=lambda c: (c.get('row_index', 0), c.get('column_index', 0))):
