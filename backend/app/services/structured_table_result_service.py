@@ -723,6 +723,12 @@ class TableRowAccumulator:
                     gap['unverified_mentions'] = deepcopy(item['unverified_mentions'])
                 elif gap['code'] == 'rule_inconsistent' and item.get('consistency_review'):
                     gap.update(deepcopy(item['consistency_review']))
+                elif gap['code'] == 'reference_tool_basis_missing':
+                    tools = [tool for tool, state in item['host_reference_checks'].items()
+                        if state.get('hit') and not any(b.get('channel') == tool for b in item['basis'])]
+                    gap['fix'] = ('将命中的参考资料工具（' + '、'.join(tools)
+                        + '）返回编号source_ref及逐字原文quote放进basis；仅在reason写编号不能替代。'
+                        '无法引用则改判需人工并说明缺口。')
             rows.append(dict(object_id=o, check_id=c, code=codes[0], gap_codes=codes, gaps=gaps,
                 expected_prefix='【'+LABELS[item.get('proposed_conclusion_code',item['conclusion_code'])]+'】',
                 reason=item['reason'],
@@ -742,7 +748,7 @@ class TableRowAccumulator:
                        if corrected is not None else {})))
 
     def _append_items(self, args):
-        from app.services.check_items_contract import COLUMNS, CODES, CORRECTABLE_ITEM_GAPS, digest, validate_snapshot, ItemIdentityError, resolve_item_basis, literal_gaps, reason_object_claims
+        from app.services.check_items_contract import COLUMNS, CODES, CORRECTABLE_ITEM_GAPS, digest, validate_snapshot, ItemIdentityError, resolve_item_basis, literal_gaps, reason_object_claims, observed_reference_checks
         from app.services.evidence_floor_service import qualify_item
         if self.item_snapshot is None:
             raise ItemIdentityError('check_items_snapshot_missing')
@@ -868,7 +874,13 @@ class TableRowAccumulator:
                         if not object_basis_present(self.item_snapshot, key[0], basis, self.registry,
                                 parent_snapshot=self.item_input.object_scope['snapshot']):
                             scope_gaps.append('object_original_not_for_object')
-                    item,finding = qualify_item(row['cells'],checks[key[1]],basis,bad,gaps,scope_gaps)
+                    draft = deepcopy(row['cells'])
+                    if draft['conclusion_code'] == 'no_concern' and checks[key[1]].get('no_concern_requires_tools'):
+                        draft['host_reference_checks'] = observed_reference_checks(checks[key[1]],
+                            reference_tools_called=self.reference_tools_called,
+                            reference_tools_unverified=self.reference_tools_unverified,
+                            reference_tools_hit=self.reference_tools_hit)
+                    item,finding = qualify_item(draft,checks[key[1]],basis,bad,gaps,scope_gaps)
                     if correcting:
                         self.item_correction_pending.remove(key)
                         self.item_corrected.add(key)
