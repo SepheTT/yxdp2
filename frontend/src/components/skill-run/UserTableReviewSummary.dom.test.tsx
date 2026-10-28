@@ -31,6 +31,8 @@ const {UserTableReviewSummary}=require('./UserTableReviewSummary');
 async function openObject(label:string){fireEvent.click(screen.getByText(label));return await screen.findByRole('dialog');}
 void(async()=>{
  const view=render(<UserTableReviewSummary runId="run1"/>);
+ await waitFor(()=>assert.ok(view.getByRole('region',{name:'汇总报告'})));
+ assert.equal(view.getAllByRole('button',{name:'下载明细总表 Excel'}).length,1);
  await waitFor(()=>assert.ok(view.getByRole('button',{name:'重跑失败的'})));
  await waitFor(()=>assert.ok(view.getByRole('button',{name:'没查成 1'})));
  assert.match(view.container.textContent || '',/已保存 1 \/ 1/);

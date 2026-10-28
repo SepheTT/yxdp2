@@ -1895,3 +1895,21 @@ test("a brand-new draft's first autosave on ① keeps the author on ①", async 
   assert.ok(calls.some(c => c.name === "create"));
   assert.equal(currentStep(), 1);
 });
+
+test('③ batch report requirement is saved on batch-capable forms and editing it voids confirmation', async () => {
+  fakeTimers();
+  stored = draft(shaped({ ...emptyForm, processing: 'table', purpose: '用途', input: '表格', output: '输出' }));
+  await mount(true); await goStep(3);
+  const label = '批量跑完后的汇总报告要求（可不填，不填就出默认汇总）';
+  fireEvent.change(screen.getByLabelText(label), { target: { value: '按科室统计' } }); await settle();
+  await advance(1600);
+  assert.deepEqual((stored.form as AbilityAuthoringFormInput).batch_report, { requirement: '按科室统计' });
+  assert.equal((stored.form as AbilityAuthoringFormInput).author_shape_confirmation, undefined);
+  assert.ok(within(screen.getByTestId('shape-confirm')).getByRole('button', { name: '样子对了，确认' }));
+});
+
+test('③ single material forms hide batch report requirements', async () => {
+  stored = draft({ ...emptyForm, processing: 'material', purpose: '用途', input: '材料', output: '输出' });
+  await mount(true); await goStep(3);
+  assert.equal(screen.queryByLabelText('批量跑完后的汇总报告要求（可不填，不填就出默认汇总）'), null);
+});

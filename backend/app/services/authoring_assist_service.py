@@ -38,7 +38,7 @@ CAPABILITY = '''平台现在能做的（运行一个技能时）：
 - 检索资料库：用户自己上传的指南、说明书、院内规定等，答案可以标出处。
 - 查药品说明书库、药物相互作用库。
 - 在沙箱里运行程序做计算（打分求和、查表、单位换算、统计）；用户上传的大表格（如几千行的结算明细）可以用程序整体统计汇总。
-- 批量：对一批表格行或一批已导入的病历逐个运行，结果一行一个对象出一张表。
+- 批量：对一批表格行或一批已导入的病历逐个运行，结果一行一个对象出一张明细 Excel；跑完自动生成汇总 Word，作者可写报告要求，不填用默认汇总。
 - 结果可以是：表格、分节文字、生成的文件（Word/Excel/图片），每条结论可附原文出处。
 - 普通对话：可以问答，可按资料库作答，可调用已发布的技能。
 - 定时任务：只能定时运行不需要病历或表格输入的技能（输入是固定文字）。
@@ -96,7 +96,8 @@ DEFINITION_INSTRUCTION = (
     '作者要求的每一项都要落到某张表的列或某一节；不增不减，不改作者的用词。'
     '“检查项/判断规则/处理步骤”里的检查步骤是做事的方法，不是列；只有作者要求在结果里写出来的才是列。'
     '以下由平台自动完成，不要做成列或节：每格的原文出处链接（作者明确要求写出“依据在哪”这类文字时可以保留为列）、'
-    '批量跑完的汇总表和数量统计、导出 Word/Excel、截图和红框、患者或处方抬头。'
+    '批量跑完自动生成汇总 Word 和明细 Excel；作者可写报告要求，空白用默认汇总。患者或处方抬头由平台提供。'
+    '表格或病历技能请根据作者需求起草 batch_report_requirement；要统计的分类最好定义成结果选项列。其他输入留空。'
     '不要自己加“需人工”“待人工判断”选项，平台会统一加；作者自己写了就照抄。'
     '说明里对平台格式的写法（facts、issues、notes、JSON、宿主、台账字段、cells/basis 等）不是作者要的列，'
     '按作者真正要给读者看的内容整理。'
@@ -112,7 +113,7 @@ DEFINITION_INSTRUCTION = (
     '每个检查项做成一列（列名用检查项名，options 用作者给的结论词）；没有这样要求时，检查项只是做事的方法，不做成列，查出的问题写进“存在问题”这类列。'
     '不要做“检查项、结论、理由”这种一个检查项一行的表。'
     '只处理一份材料或一份病历时，材料里的明细（如每种药一行、每个条款一行）也不是处理对象：写成成文的一节（节里可以逐条列出），不要做成表。'
-    '（5）作者对平台的要求（截图、导出、汇总数量、正常的只计数、引用原文）不是列也不是节。'
+    '（5）汇总报告要求放 batch_report_requirement；导出、正常的只计数、引用原文不是列或节。'
     '（6）结果有哪些项，以“输出要求”一段为准：只有输出要求里要的、或作者在别处明确说“结果/报告里写出”的才做成列或节。'
     '“信息提取”“提取以下信息”“逐一校验以下维度”这类是做事的方法：提取的数据、逐项的判断过程都不做成列；查出的问题写进“存在问题”这类列。'
     '提醒②的例子：表格逐张点评，却要求每张输出包含摘要、分析、结论、建议的完整报告。'
@@ -461,6 +462,7 @@ def propose_shape(conn, form, *, user_id, change_request=None, base=None, llm_cl
         shape = _keep_author_choices(shape, base)
     keys = {item.key for item in [*shape.fields, *shape.sections]}
     return dict(status='done', elapsed_s=round(time.monotonic() - started, 1), shape=shape.model_dump(),
+                batch_report_requirement=str(out.get('batch_report_requirement') or '') if form.processing in ('table', 'encounter') else '',
                 suggestions=list(out.get('suggestions') or [])[:3], notes=notes,
                 examples={k: v for k, v in examples.items() if k in keys})
 
@@ -512,6 +514,6 @@ def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id
     form = _current_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id)
     shape = AuthorShape.model_validate(shape)
     confirmed = form.model_copy(update=dict(author_shape=shape, author_shape_confirmation=ShapeConfirmation(
-        shape_hash=shape_hash(shape), output_hash=output_hash(form.output))))
+        shape_hash=shape_hash(shape), output_hash=output_hash(form.output, form.batch_report))))
     return forms.update_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, form=confirmed,
                              user_id=user_id, is_admin=is_admin)

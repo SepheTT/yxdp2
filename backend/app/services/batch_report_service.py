@@ -1,0 +1,240 @@
+"""Independent, replaceable batch report. A report failure never changes the run."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+from pathlib import Path
+import shlex
+from tempfile import TemporaryDirectory
+import time
+
+from app.core.database import fetch_one, execute, loads_json, get_conn, utc_now_iso
+from app.services.skill_result_view_service import ResultViewError, _frozen_child_versions, batch_rows, author_rows_xlsx
+from app.services.run_artifact_service import ensure_run_read_access
+
+log = logging.getLogger(__name__)
+DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+PROMPTS = Path(__file__).resolve().parents[1] / 'llm' / 'prompts' / 'tasks'
+TOOLS = [dict(type='function', function=dict(name='run_python', description='在无网络沙箱运行 Python，读取 /input，写文件到 /output。',
+    parameters=dict(type='object', properties=dict(code=dict(type='string')), required=['code'], additionalProperties=False)))]
+
+
+def report_requirement(schema):
+    return str((schema.get('batch_report') or {}).get('requirement') or '').strip() or (PROMPTS / 'batch_report_default.md').read_text()
+
+
+def _parent(conn, run_id, *, user_id, role, generate=False):
+    try:
+        ensure_run_read_access(conn, run_id=run_id, user_id=user_id, role=role)
+    except ValueError as exc:
+        raise ResultViewError('result_not_found' if str(exc) == 'ARTIFACT_RUN_NOT_FOUND' else 'access_denied',
+                              404 if str(exc) == 'ARTIFACT_RUN_NOT_FOUND' else 403) from exc
+    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    if generate and (role == 'viewer' or (role != 'admin' and row['user_id'] != user_id)):
+        raise ResultViewError('access_denied', 403)
+    marker = loads_json(row.get('inputs_json'), {}) or {}
+    profile = 'user_table_review/v1' if marker.get('_table_review') else 'encounter_batch_v1' if marker.get('_batch_check') else None
+    if not profile:
+        raise ResultViewError('batch_report_not_batch', 409)
+    child_id = _frozen_child_versions(conn, run_id).get(profile)
+    version = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s', (child_id,)) if child_id else None
+    return row, loads_json((version or {}).get('output_schema_json'), {}) or {}
+
+
+def _terminal(row):
+    # Some partially successful wrappers persist status=failed, with their useful results intact.
+    output = loads_json(row.get('output_object_json'), {}) or {}
+    return row['status'] in ('success', 'failed', 'cancelled') and (
+        row['status'] in ('success', 'cancelled') or output.get('batch_status') in ('completed_with_failures', 'partially_completed'))
+
+
+def _view(row, report, schema, *, user_id, role):
+    return dict(parent_run_id=row['run_id'], status=report['status'] if report else 'pending' if _terminal(row) else 'waiting',
+        reason=(report or {}).get('reason'), failure_code=(report or {}).get('failure_code'),
+        row_count=(report or {}).get('row_count'), snapshot_hash=(report or {}).get('snapshot_hash'),
+        docx_path=(report or {}).get('docx_path') if (report or {}).get('status') == 'done' else None,
+        xlsx_path=(report or {}).get('xlsx_path') if (report or {}).get('status') == 'done' else None,
+        model_name=(report or {}).get('model_name'), duration_ms=(report or {}).get('duration_ms'),
+        can_generate=_terminal(row) and role != 'viewer' and (role == 'admin' or row['user_id'] == user_id))
+
+
+def get_report(conn, run_id, *, user_id, role):
+    row, schema = _parent(conn, run_id, user_id=user_id, role=role)
+    if not schema.get('author_shape'):
+        return dict(_view(row, None, schema, user_id=user_id, role=role), status='not_supported', can_generate=False,
+                    reason='此版本不支持汇总报告')
+    # GET is the only recovery owner; no retry cron, no second paid attempt without a click.
+    execute(conn, """UPDATE batch_reports SET status='failed',failure_code='interrupted',reason='生成中断',ended_at=%s
+        WHERE parent_run_id=%s AND status IN ('pending','running') AND started_at::timestamptz < NOW() - INTERVAL '30 minutes'""",
+        (utc_now_iso(), run_id))
+    conn.commit()
+    report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s', (run_id,))
+    # A deployment missed the terminal hook. Do not enqueue from GET; let the user regenerate.
+    if not report and _terminal(row):
+        report = dict(status='failed', reason='尚未生成汇总报告', failure_code='not_requested')
+    return _view(row, report, schema, user_id=user_id, role=role)
+
+
+async def enqueue_report(run_id):
+    from arq import create_pool
+    from app.services.sandbox_arq_utils import get_arq_redis_settings
+    pool = await create_pool(get_arq_redis_settings())
+    try:
+        await pool.enqueue_job('run_batch_report_job', run_id, _job_id='batch-report:' + run_id)
+    finally:
+        await pool.aclose()
+
+
+def request_report(conn, run_id, *, user_id, role, trigger='manual'):
+    row, schema = _parent(conn, run_id, user_id=user_id, role=role, generate=True)
+    if not schema.get('author_shape'):
+        return dict(_view(row, None, schema, user_id=user_id, role=role), status='not_supported', can_generate=False,
+                    reason='此版本不支持汇总报告')
+    if not _terminal(row):
+        raise ResultViewError('batch_report_batch_running', 409)
+    now = utc_now_iso()
+    # One SQL arbitration point, no history table or generation IDs. The auto guard also
+    # makes a repeated terminal notification a no-op; a continued batch has a later end time.
+    claimed = fetch_one(conn, """INSERT INTO batch_reports(parent_run_id,status,trigger,started_at,requested_by)
+        VALUES (%s,'pending',%s,%s,%s) ON CONFLICT(parent_run_id) DO UPDATE
+        SET status='pending',trigger=EXCLUDED.trigger,started_at=EXCLUDED.started_at,requested_by=EXCLUDED.requested_by,
+            ended_at=NULL,failure_code=NULL,reason=NULL,row_count=NULL,snapshot_hash=NULL,
+            docx_path=NULL,xlsx_path=NULL,model_name=NULL,duration_ms=NULL
+        WHERE batch_reports.status NOT IN ('pending','running')
+          AND (EXCLUDED.trigger='manual' OR batch_reports.started_at::timestamptz < %s::timestamptz)
+        RETURNING parent_run_id""", (run_id, trigger, now, user_id, row.get('ended_at') or row.get('started_at') or row['created_at']))
+    conn.commit()
+    if claimed:
+        try:
+            from app.services.kb_service import _run_async_blocking
+            _run_async_blocking(lambda: enqueue_report(run_id), timeout_seconds=10)
+        except Exception:
+            log.exception('batch report enqueue failed: %s', run_id)
+            execute(conn, """UPDATE batch_reports SET status='failed',failure_code='enqueue_failed',reason='报告任务投递失败，请重新生成',ended_at=%s
+                WHERE parent_run_id=%s AND status='pending'""", (utc_now_iso(), run_id))
+            conn.commit()
+    return get_report(conn, run_id, user_id=user_id, role=role)
+
+
+def ensure_batch_report(run_id):
+    """Called only after a committed terminal transition; isolate every report failure."""
+    try:
+        with get_conn() as conn:
+            row = fetch_one(conn, 'SELECT user_id,inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+            marker = loads_json((row or {}).get('inputs_json'), {}) or {}
+            if not (marker.get('_table_review') or marker.get('_batch_check')):
+                return
+            from app.services.patient_record_run_context import load_user
+            actor = load_user(conn, row['user_id'])
+            request_report(conn, run_id, user_id=actor.user_id, role=actor.role, trigger='auto')
+    except Exception:
+        log.exception('batch report trigger skipped/failed: %s', run_id)
+
+
+def generate_document(run_id, data, requirement):
+    """Only run_python is exposed. All process/container operations belong to the shared adapter."""
+    from app.core.config import get_settings
+    from app.services.sandbox_backend_adapter import create_sandbox_session
+    from app.services.general_task_service import _call_llm_with_tools
+    settings = get_settings()
+    settings.storage_root.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + 900
+    messages = [dict(role='system', content=(PROMPTS / 'batch_report_system.md').read_text()), dict(role='user', content=requirement)]
+    model_name = None
+    with TemporaryDirectory(prefix='batch-report-', dir=settings.storage_root) as tmp:
+        root = Path(tmp); input_dir = root / 'input'; input_dir.mkdir(); output_dir = root / 'output'
+        (input_dir / '明细总表.xlsx').write_bytes(data)
+        with create_sandbox_session(image='skill-runtime:latest', input_dir=str(input_dir), network_disabled=True,
+                                    timeout=180, run_id=run_id) as session:
+            for _ in range(30):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError('report_deadline')
+                response = _call_llm_with_tools(messages, TOOLS, task_name='generate_report', max_tokens=8192,
+                    deadline=deadline, source_context={'run_id': run_id, 'purpose': 'batch_report'})
+                model_name = response.get('model_name') or model_name
+                calls = response.get('tool_calls') or []
+                messages.append(dict(role='assistant', content=response.get('content') or '', **({'tool_calls': calls} if calls else {})))
+                if not calls:
+                    artifacts = session.collect_output_artifacts(str(output_dir))
+                    if not any(a.get('path') == 'report.docx' for a in artifacts):
+                        raise ValueError('report_docx_missing')
+                    path = output_dir / 'report.docx'
+                    if path.is_symlink() or not path.is_file():
+                        raise ValueError('report_docx_invalid')
+                    from docx import Document
+                    Document(path)  # Fail closed on a malformed document, before artifact registration.
+                    return path.read_bytes(), model_name
+                for call in calls:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('report_deadline')
+                    try:
+                        function = call.get('function') or {}
+                        args = json.loads(function.get('arguments') or '{}')
+                        if function.get('name') != 'run_python' or not isinstance(args.get('code'), str) or len(args['code']) > 100000:
+                            raise ValueError('report_tool_invalid')
+                        # Long label dictionaries exceed one argv string (128 KB); run from a file.
+                        script = f"/work/step_{len(messages)}.py"
+                        written, error = session.write_text_file(script, args['code'])
+                        if not written:
+                            raise ValueError(error or 'report_code_write_failed')
+                        command = 'python3 ' + shlex.quote(script)
+                        rc, stdout, stderr = session.execute_command(command, timeout=max(1, min(180, int(deadline - time.monotonic()))))
+                        output = json.dumps(dict(exit_code=rc, stdout=stdout[:16000], stderr=stderr[:4000]), ensure_ascii=False)
+                    except (ValueError, TypeError) as exc:
+                        output = json.dumps(dict(error=str(exc)[:200]))
+                    messages.append(dict(role='tool', tool_call_id=call['id'], content=output))
+    # Keep the last tool result in the log so a round-limit failure can be diagnosed.
+    raise TimeoutError('report_round_limit: ' + str(messages[-1].get('content') or '')[:500])
+
+
+def run_report(run_id):
+    started = time.monotonic()
+    with get_conn() as conn:
+        claimed = fetch_one(conn, "UPDATE batch_reports SET status='running' WHERE parent_run_id=%s AND status='pending' RETURNING *", (run_id,))
+        conn.commit()
+        if not claimed:
+            return
+    try:
+        with get_conn() as conn:
+            parent = fetch_one(conn, 'SELECT user_id FROM general_runs WHERE run_id=%s', (run_id,))
+            from app.services.patient_record_run_context import load_user
+            owner = load_user(conn, parent['user_id'])
+            _, schema = _parent(conn, run_id, user_id=owner.user_id, role=owner.role)
+            rows, shape = batch_rows(conn, run_id, user_id=owner.user_id, role=owner.role)
+            # Shape comes from the frozen version even if every object failed before arranging a result.
+            shape = schema.get('author_shape') or shape
+            if not shape:
+                raise ValueError('report_shape_missing')
+            data = author_rows_xlsx(shape, rows)
+            # Hash logical cells, not ZIP timestamps; includes edits and redactions.
+            from io import BytesIO
+            from openpyxl import load_workbook
+            book = load_workbook(BytesIO(data), read_only=True)
+            snapshot = [[list(r) for r in sheet.values] for sheet in book]; book.close()
+            digest = hashlib.sha256(json.dumps(snapshot, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+            execute(conn, 'UPDATE batch_reports SET row_count=%s,snapshot_hash=%s WHERE parent_run_id=%s', (len(rows), digest, run_id))
+            conn.commit()
+        document, model_name = generate_document(run_id, data, report_requirement(schema))
+        with get_conn() as conn:
+            from app.services.batch_export_presentation import register_export
+            from app.core.config import get_settings
+            docx = register_export(conn, run_id, document, user_id=owner.user_id, role=owner.role, filename='汇总报告.docx', mime_type=DOCX_MIME)
+            xlsx = register_export(conn, run_id, data, user_id=owner.user_id, role=owner.role)
+            artifact_root = get_settings().storage_root / 'artifacts' / run_id
+            execute(conn, """UPDATE batch_reports SET status='done',docx_path=%s,xlsx_path=%s,model_name=%s,duration_ms=%s,ended_at=%s
+                WHERE parent_run_id=%s AND status='running'""", (docx.relative_to(artifact_root).as_posix(), xlsx.relative_to(artifact_root).as_posix(),
+                model_name, int((time.monotonic()-started)*1000), utc_now_iso(), run_id))
+            conn.commit()
+    except Exception:
+        log.exception('batch report generation failed: %s', run_id)
+        with get_conn() as conn:
+            execute(conn, """UPDATE batch_reports SET status='failed',failure_code='generation_failed',reason='汇总报告生成失败，请重新生成',
+                duration_ms=%s,ended_at=%s WHERE parent_run_id=%s AND status='running'""",
+                (int((time.monotonic()-started)*1000), utc_now_iso(), run_id))
+            conn.commit()
+
+
+async def run_batch_report_job(ctx, run_id):
+    await asyncio.to_thread(run_report, run_id)

@@ -292,7 +292,31 @@ def export_result_view_endpoint(run_id: str, conn=Depends(get_db),
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
     path = register_export(conn, run_id, author_rows_xlsx(shape, rows), user_id=current_user.user_id, role=current_user.role)
     return FileResponse(path, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('结果.xlsx')})
+        headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('明细总表.xlsx')})
+
+
+@router.get("/{run_id}/batch-report")
+def get_batch_report_endpoint(run_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer"))):
+    from app.services.batch_report_service import get_report
+    from app.services.skill_result_view_service import ResultViewError
+    try:
+        value = get_report(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    return JSONResponse(ok(value), headers={'Cache-Control': 'private, no-store'})
+
+
+@router.post("/{run_id}/batch-report")
+def post_batch_report_endpoint(run_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member"))):
+    from app.services.batch_report_service import request_report
+    from app.services.skill_result_view_service import ResultViewError
+    try:
+        value = request_report(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    return JSONResponse(ok(value), headers={'Cache-Control': 'private, no-store'})
 
 
 @router.patch("/{run_id}/result-view/edits")

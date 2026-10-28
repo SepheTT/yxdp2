@@ -16,7 +16,8 @@ PROMPT = ('你是复核员，只核对一致性，不重新做检查。下面是
           '再写出按这句规则、结合理由里已查明的事实，这一项应得的结论（从可选结论中选）。'
           '规则写有例外时，只有理由指出了对象原文或所引原文中符合例外的具体内容，才算适用例外；泛泛的"可能""无法排除"不算。'
           '只用规则和理由里已查明的事实，不重新检查，不补充推测。'
-          '每一项都必须先按规则推出结论 rule_conclusion。与已保存结论相同的项，只输出 {"key":"","rule_conclusion":""}；不同的项输出 {"key":"","deciding_rule":"","rule_conclusion":"","why":"一句话"}。只输出 JSON：{"items":[...]}')
+          '按 answer_template 逐项填写：每个 key 都必须保留并填 rule_conclusion，相同的项也不能省略；'
+          '与已保存结论不同的项再补 deciding_rule 和 why（一句话）。只输出 JSON：{"items":[...]}')
 INCOMPLETE_WARNING = 'consistency_review_incomplete'
 # One call sees a bounded slice, so thousands of conclusions cost proportionally, not one huge prompt.
 CHUNK_CHARS, CHUNK_ITEMS = 16000, 12  # only differing answers quote rules; bounded within 3000 output tokens
@@ -34,6 +35,19 @@ _LOCATOR = re.compile(r'^[^:。；;]{1,20}:')
 def _quote_forms(text):
     plain = _plain(text)
     return {plain, _LOCATOR.sub('', plain, count=1)}
+
+
+# A reviewer may join two rule sentences or elide with "……"; every piece must still be verbatim.
+_PIECES = re.compile(r'[。;…]+|\.{3,}')
+
+
+def _verbatim(text, sources):
+    for form in _quote_forms(text):
+        pieces = [p for p in _PIECES.split(form) if p]
+        if (pieces and max(map(len, pieces)) >= 6  # a clause, not a fragment
+                and all(any(p in source for source in sources) for p in pieces)):
+            return True
+    return False
 
 
 def _json(text):
@@ -72,7 +86,9 @@ def review(call, *, rules, conclusions, allowed, unreviewed=None):
     findings = {}
     for chunk in _chunks(conclusions):
         messages = [dict(role='system', content=PROMPT), dict(role='user', content=json.dumps(
-            dict(skill_rules=rules, allowed_conclusions=list(allowed), saved_items=chunk), ensure_ascii=False))]
+            # Only listing the differing items made the model omit agreeing ones, often all of them.
+            dict(skill_rules=rules, allowed_conclusions=list(allowed), saved_items=chunk,
+                 answer_template=dict(items=[dict(key=c['key'], rule_conclusion='') for c in chunk])), ensure_ascii=False))]
         answered = set()
         response = _json((call(messages) or {}).get('content'))
         items = response.get('items') if isinstance(response, dict) else None
@@ -82,11 +98,10 @@ def review(call, *, rules, conclusions, allowed, unreviewed=None):
                     or item['key'] not in chunk_keys or not isinstance(item.get('rule_conclusion'), str)):
                 continue
             answered.add(item['key'])
-            entry, quotes, expected = by_key[item['key']], _quote_forms(item.get('deciding_rule')), item.get('rule_conclusion')
+            entry, expected = by_key[item['key']], item.get('rule_conclusion')
             sources = [plain_rules, *(_plain(q) for q in entry.get('quotes') or [])]
             if (expected not in allowed or expected == entry['conclusion']
-                    or not any(len(quote) >= 6 and quote in source  # a clause, not a fragment
-                               for quote in quotes for source in sources)):
+                    or not _verbatim(item.get('deciding_rule'), sources)):
                 continue
             findings[item['key']] = dict(rule_quote=str(item['deciding_rule'])[:500], why=str(item.get('why') or '')[:500],
                                          expected_conclusion=expected)

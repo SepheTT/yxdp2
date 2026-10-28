@@ -2450,6 +2450,8 @@ def run_skill_sync(
             )
             conn.commit()
             if won is not None:
+                from app.services.batch_report_service import ensure_batch_report
+                ensure_batch_report(run_id)
                 append_general_run_event(
                     conn,
                     run_id,
@@ -2508,6 +2510,8 @@ def run_skill_sync(
             conn.commit()
 
             if won is not None:
+                from app.services.batch_report_service import ensure_batch_report
+                ensure_batch_report(run_id)
                 append_general_run_event(
                     conn,
                     run_id,
@@ -2581,6 +2585,8 @@ def run_skill_sync(
         conn.commit()
 
         if won is not None:
+            from app.services.batch_report_service import ensure_batch_report
+            ensure_batch_report(run_id)
             append_general_run_event(
                 conn,
                 run_id,
@@ -2625,6 +2631,8 @@ def run_skill_sync(
         if isinstance(exc, GeneralRunCancelled) or (isinstance(exc, ValueError) and str(exc) == 'CANCELLED'):
             conn.rollback()
             mark_run_terminal(run_id, 'cancelled', 'user_stop')
+            from app.services.batch_report_service import ensure_batch_report
+            ensure_batch_report(run_id)
             return {'run_id': run_id, 'status': 'cancelled', 'output': '', 'artifacts': [], 'warnings': []}
         if frozen_record_object_run_id:
             # SQL preparation errors abort this child's transaction. Roll back
@@ -4750,6 +4758,7 @@ def _call_llm_with_tools(
     tools: list[dict[str, Any]],
     *,
     model: str = "",
+    task_name: str = "general_task",
     temperature: float | None = None,
     max_tokens: int | None = None,
     force_tool: bool = False,
@@ -4793,7 +4802,7 @@ def _call_llm_with_tools(
 
     if not patient_record_run_id:
         target = resolve_chat_completion_target(
-            task_name="general_task",
+            task_name=task_name,
             model_override=model,
             source_context=source_context,
             settings=settings,
@@ -4996,6 +5005,7 @@ def _call_llm_with_tools(
                 if material_budget:
                     material_budget.reconcile(reserved, parsed_response.get("usage"))
                 record_pool_usage(pool_reservation, parsed_response.get("usage"))
+                parsed_response["model_name"] = target.model_name
                 return parsed_response
             except (
                 httpx.TimeoutException,
@@ -6193,6 +6203,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             )
             conn.commit()
             if won is not None:
+                from app.services.batch_report_service import ensure_batch_report
+                ensure_batch_report(run_id)
                 if final_status == "success":
                     append_general_run_event(
                         conn,
@@ -6239,6 +6251,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
     except Exception as exc:
         if isinstance(exc, GeneralRunCancelled) or (isinstance(exc, ValueError) and str(exc) == 'CANCELLED'):
             mark_run_terminal(run_id, 'cancelled', 'user_stop')
+            from app.services.batch_report_service import ensure_batch_report
+            ensure_batch_report(run_id)
             return
         logger.exception("General task %s failed", run_id)
         partial_trace = getattr(exc, "partial_trace", None)

@@ -7,6 +7,7 @@ import { ReportSources } from "./ReportSources";
 import { ReportNotes } from "./ReportNotes";
 import Link from 'next/link';
 import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
+import { BatchReportCard } from "./BatchReportCard";
 import { Button } from '@/components/ui/button';
 import { getBatchCheckSummary, continueBatchCheck, downloadBatchCheck, downloadResultView } from '@/lib/api';
 import { BatchResultTable } from '@/components/result-view/BatchResultTable';
@@ -55,7 +56,8 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
     <div className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-base font-semibold">多份运行结果</h2>
       <Button variant="outline" disabled={busy} onClick={() => { setBusy(true); void refresh().finally(() => setBusy(false)); }}>刷新结果</Button>
       <Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>重跑失败的</Button><span className="self-center text-xs text-muted-foreground">只重跑执行失败或未运行的，已保存的报告保留。</span>
-      {!embedded && <Button variant="outline" disabled={busy || !summary} onClick={() => void action('export')}>导出 Excel</Button>}</div>
+      </div>
+    {summary ? <BatchReportCard runId={runId} runStatus={status} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取批次…</p> : null}

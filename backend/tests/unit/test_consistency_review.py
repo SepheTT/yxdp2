@@ -63,6 +63,20 @@ class ReviewServiceTests(unittest.TestCase):
         self.assertEqual(self.find([('item0', '判定口径第1条：对象没有', '问题提示'),            # label + fragment
                                     ('item0', '判定口径第1条：规则里没有的一句话', '问题提示')]), {})
 
+    def test_joined_or_elided_rule_sentences_count_only_when_every_piece_is_verbatim(self):
+        # Reviewers often join two rule sentences or cut the middle with "……".
+        self.assertIn('item0', self.find([('item0', RULE + '缺少前提条件时判问题。', '问题提示')]))
+        self.assertIn('item0', self.find([('item0', '对象没有写明的情况……判问题。', '问题提示')]))
+        self.assertEqual(self.find([('item0', RULE + '……规则里没有的一句话', '问题提示'),
+                                    ('item0', '对象没有……判问题', '问题提示')]), {})  # only fragments
+
+    def test_every_saved_item_gets_an_answer_slot(self):
+        # Asking only for differing items let the model omit agreeing ones, often all of them.
+        calls = []
+        review(reply([], calls), rules=RULES, conclusions=self.CONCLUSIONS, allowed=ALLOWED)
+        template = json.loads(calls[0][1]['content'])['answer_template']['items']
+        self.assertEqual([t['key'] for t in template], ['item0', 'item1'])
+
     def test_no_rules_or_unparsable_output_finds_nothing(self):
         self.assertEqual(review(lambda m: dict(content='无法判断'), rules=RULES, conclusions=self.CONCLUSIONS, allowed=ALLOWED), {})
         calls = []
@@ -126,7 +140,7 @@ class ReviewServiceTests(unittest.TestCase):
         self.assertEqual(findings, {})
         self.assertEqual((step['status'], step['checked'], step.get('unreviewed', 0)), ('done', 2, 0))
         self.assertEqual(warnings, [])
-        self.assertIn('与已保存结论相同的项，只输出 {"key":"","rule_conclusion":""}', calls[0][0]['content'])
+        self.assertIn('相同的项也不能省略', calls[0][0]['content'])
 
     def test_key_without_conclusion_is_unreviewed_but_unquoted_difference_is_answered(self):
         answer = dict(items=[dict(key='item0'), dict(key='item1', rule_conclusion='未见可疑')])

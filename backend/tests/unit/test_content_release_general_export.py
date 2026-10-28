@@ -283,6 +283,15 @@ class GeneralExportTests(unittest.TestCase):
             service._resolve_general_release_closure(None, self.selection, exported_at="now", pinned_batches={"source-version": {"skill_id": "batch", "skill_version_id": "old"}})
         self.assertEqual(raised.exception.code, "general_skill_selected_batch_changed")
 
+    def test_batch_report_requirement_export_roundtrip(self):
+        expected = {'requirement': '按科室统计，零值保留'}
+        output = json.loads(self.version['output_schema_json']); output['batch_report'] = expected
+        self.version['output_schema_json'] = dumps_json(output)
+        snapshot(self.root, self.skill, self.version)
+        item = self.export()[0]
+        payload = json.loads(item.files[item.manifest['payload_prefix'] + '/asset.json'])
+        self.assertEqual(payload['version']['output_schema']['batch_report'], expected)
+
     def test_batch_archive_roundtrip(self):
         self.batch()
         row = dict(export_id="release", created_at="2026-10-09", source_env="source", target_env="target", git_commit_sha="8" * 40,

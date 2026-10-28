@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, RootModel, field_validator, model_validator, model_serializer
 
 
-from app.schemas.author_shape import AuthorShape
+from app.schemas.author_shape import BatchReportRequirement, AuthorShape
 from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS, validate_authoring_message
 from app.services.per_check_packet_contract import PacketCheckFields, PacketExecution, LocalRule, ObjectScope, CHECK_FIELDS
 from app.services.check_runner.contract import CheckDeclaration as RunnerCheckDeclaration, ScopeDeclaration, CheckRunnerMarker
@@ -219,11 +219,14 @@ class AuthoringOutputSchema(BaseModel):
     fields: list[AuthoringOutputField] = Field(default_factory=list)
     model_config_values: dict[str, Any] = Field(default_factory=dict, alias="model_config")
     result_contract: ResultContract
+    batch_report: BatchReportRequirement | None = None
     author_shape: AuthorShape | None = None
 
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
+        if value.get('batch_report') is None:
+            value.pop('batch_report', None)
         if value.get('author_shape') is None:
             value.pop('author_shape', None)
         return value

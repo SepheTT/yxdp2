@@ -75,7 +75,7 @@ def form_input_schema(form):
 def form_shape(form: AuthoringFormInput):
     """The author-confirmed result shape, or None while unconfirmed or stale."""
     from app.schemas.author_shape import confirmed_shape
-    return confirmed_shape(form.author_shape, form.author_shape_confirmation, form.output)
+    return confirmed_shape(form.author_shape, form.author_shape_confirmation, form.output, form.batch_report)
 
 
 def document_columns(form: AuthoringFormInput) -> list[str]:
@@ -143,6 +143,8 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         from app.services.tool_runtime.reference_data_tools import DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL
         spec['tool_runtime_tools'] += [DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL]
     spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
+    if form.processing in ('table', 'encounter') and form.batch_report is not None:
+        spec['output_schema']['batch_report'] = form.batch_report.model_dump()
     if shape:
         spec['output_schema']['author_shape'] = shape.model_dump()
     candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
