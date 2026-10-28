@@ -10,6 +10,7 @@ const words: Record<string, string> = {
   patient_record_unreferenced_mentions: '部分病历内容没能对上原文，已查出的问题仍保留。',
   '平台底线规则变化：缺少本次已核对依据的判断改为需人工。': '有些判断缺少核对过的依据，已列为待人工判断。',
   consistency_review_incomplete: '结论没有完成二次核对，请药师核对。',
+  tool_runtime_search_skill_kb_no_readable_docs: '这个技能还没有可查的依据资料，查资料这一步没有结果；请在技能里选好依据资料。',
 };
 // Mirrors backend SILENT_WARNINGS: recovered protocol slips and a spent input budget the stop reason already states.
 const SILENT = new Set(['tool_call_protocol_recovered', 'tool_loop_cumulative_input_cap_reached']);
