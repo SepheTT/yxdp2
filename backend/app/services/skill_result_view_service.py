@@ -336,10 +336,15 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
             from app.services.patient_record_report_presentation import record_identity
             actor = actor or load_user(conn, user_id)
             readable = item_record_readable(conn, dict(item, child_run_id=item['child_id']), actor, user_id)
-            label = record_identity(conn, item['version_id'])['label'] if readable else '病历不可查看'
+            identity = record_identity(conn, item['version_id']) if readable else {}
+            label = identity.get('label', '病历不可查看')
         else:
             readable, label = True, _object_label(item)
         row = _row(item, child, edits.get(item['child_id'], []), label=label, readable=readable, parent_status=parent_status)
+        row['object_attributes'] = (
+            {label: _cell(identity.get(key)) for key, label in [('record_number', '病案号'), ('admission_date', '入院日期'), ('hospital', '医院')]}
+            if item['profile'] == 'encounter_batch_v1' and readable else
+            table_object_attributes(loads_json(item.get('frozen_input_json'), {}) or {}) if item['profile'] == 'user_table_review/v1' else {})
         if row['view'] and shape is None:
             shape = loads_json(child['author_result_json'], {})['shape']
         rows.append(row)
@@ -362,7 +367,19 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
 
 
 def _cell(value) -> str:
-    return '、'.join(value) if isinstance(value, list) else str(value or '')
+    return '；'.join(_cell(v) for v in value) if isinstance(value, (list, tuple)) else '' if value is None else str(value)
+
+
+def table_object_attributes(frozen):
+    obj = frozen.get('object') if isinstance(frozen.get('object'), dict) else frozen
+    columns = {}
+    for row in obj.get('rows') or []:
+        for key, value in (row.get('fields') or {}).items():
+            values = columns.setdefault('原表·' + key, [])
+            value = _cell(value)
+            if value not in values:
+                values.append(value)
+    return {key: '；'.join(values) for key, values in columns.items()}
 
 
 def _source_text(view, sources) -> str:
@@ -392,7 +409,7 @@ def author_rows_xlsx(shape: dict, rows: list[dict]) -> bytes:
     from app.services.batch_export_presentation import finish_workbook
     book = Workbook()
     book.remove(book.active)
-    _author_sheet(book, '结果', shape, rows)
+    _author_sheet(book, '明细', shape, rows)
     return finish_workbook(book)
 
 
@@ -403,15 +420,17 @@ def _author_sheet(book, title, shape, rows):
     parts = [(f.key, f.label) for f in shape.fields] or [(s.key, s.title) for s in shape.sections]
     header = ['对象'] + ([shape.conclusion.label] if shape.conclusion else ['状态']) + [label for _, label in parts]
     with_completion = any(r.get('result_completion') or (r.get('view') or {}).get('result_completion') for r in rows)
-    append_row(sheet, header + ['说明', '出处', '人工修改'] + (['检查完成情况'] if with_completion else []))
+    attributes = list(dict.fromkeys(key for row in rows for key in row.get('object_attributes', {})))
+    append_row(sheet, header + ['说明', '出处', '人工修改'] + (['检查完成情况'] if with_completion else []) + attributes)
     for row in rows:
         view = row.get('view')
+        attribute_values = [_cell(row.get('object_attributes', {}).get(key)) for key in attributes]
         from app.services.check_result_completion import explanation
         c = row.get('result_completion') or (view or {}).get('result_completion')
         completion_text = explanation(c) if c else ''
         if not view:
             append_row(sheet, [row['label'], row['display']] + [''] * len(parts) + ['；'.join(row.get('reasons') or []), '', '']
-                + ([completion_text] if with_completion else []))
+                + ([completion_text] if with_completion else []) + attribute_values)
             continue
         if c:
             completion_text = '；'.join([c['label'], *[m['text'] for m in attention_messages(view) if m['group'] == 'coverage']])
@@ -425,7 +444,7 @@ def _author_sheet(book, title, shape, rows):
         if conclusion.get('edit') and conclusion.get('value') != conclusion.get('display'):
             note += '；人工修改结论：' + str(conclusion.get('value') or '') + '（覆盖情况另列）'
         append_row(sheet, [row['label'], row['display']] + cells + [note, sources, '、'.join(
-            '结论' if p == 'conclusion' else p for p in edited)] + ([completion_text] if with_completion else []))
+            '结论' if p == 'conclusion' else p for p in edited)] + ([completion_text] if with_completion else []) + attribute_values)
     return sheet
 
 

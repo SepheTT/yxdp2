@@ -145,10 +145,10 @@ function FormEntryPage() {
     window.location.assign(workflowHref);
   }
   const workflowHref = `/skill-studio/create?${new URLSearchParams({ mode: "workflow", ...(returnTo !== "/skill-studio" ? { return_to: returnTo } : {}) })}`;
-  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "body" | "show_normal_items">>) {
+  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "body" | "show_normal_items" | "batch_report">>) {
     const merged = { ...formRef.current, ...next, ...(next.processing === "document" ? { operation: undefined } : {}) };
     // A confirmed result shape belongs to the output text it was confirmed with.
-    if (merged.mode !== "workflow" && "output" in next && next.output !== formRef.current.output && merged.author_shape_confirmation) {
+    if (merged.mode !== "workflow" && (("output" in next && next.output !== formRef.current.output) || "batch_report" in next) && merged.author_shape_confirmation) {
       const { author_shape_confirmation: _stale, ...rest } = merged;
       state.change(rest);
       return;
@@ -308,6 +308,9 @@ function FormEntryPage() {
     if (step === 3) return <>{nav}{childReturn}{saveFailed}
       <ShapeConfirm key={state.draft?.form_draft_id || "new"} formDraftId={state.draft?.form_draft_id || null} revision={state.draft?.revision || 0}
         dirty={dirty} disabled={busy || disabled} saved={"author_shape" in form ? form.author_shape : undefined} confirmed={shapeConfirmed}
+        batchCapable={abilityProcessing === "table" || abilityProcessing === "encounter"}
+        reportRequirement={"batch_report" in form ? form.batch_report?.requirement || "" : ""}
+        onReportRequirement={requirement => update({ batch_report: { requirement } })}
         document={abilityProcessing === "document"} onSave={() => state.save()} onProposal={setAssist}
         proposal={assist.shape_proposal && assist.shape_proposal.revision === state.draft?.revision ? assist.shape_proposal.result : null}
         onConfirmed={async draft => { await state.load(draft.form_draft_id); setStep(4); }} />

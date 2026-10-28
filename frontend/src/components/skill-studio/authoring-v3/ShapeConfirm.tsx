@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { confirmAuthoringShape, proposeAuthoringShape, type AuthorShapeValue, type AuthoringAssist, type AuthoringFormDraft, type ShapeProposal } from "@/lib/api";
@@ -25,8 +26,9 @@ const sameShape = (a?: AuthorShapeValue | null, b?: AuthorShapeValue | null) =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** Step ③: the result's look, drafted from the description; the author edits and confirms it. */
-export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, confirmed, document, proposal, onProposal, onSave, onConfirmed }: {
+export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, confirmed, document, batchCapable, reportRequirement, onReportRequirement, proposal, onProposal, onSave, onConfirmed }: {
   formDraftId: string | null; revision: number; dirty: boolean; disabled: boolean;
+  batchCapable?: boolean; reportRequirement?: string; onReportRequirement?: (value: string) => void;
   saved: AuthorShapeValue | undefined; confirmed: boolean; document: boolean;
   /** The last layout kept beside the draft; the card opens on it instead of asking again. */
   proposal?: ShapeProposal | null; onProposal?: (assist: AuthoringAssist) => void;
@@ -51,6 +53,7 @@ export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, co
       const value = await proposeAuthoringShape(formDraftId, revision, change ? { request: change, shape } : undefined);
       if (value.status !== "done" || !value.shape) { setError("这次没排出来，可以重试，也可以自己加项。"); return; }
       setShape(value.shape);
+      if (batchCapable && !reportRequirement && value.batch_report_requirement) onReportRequirement?.(value.batch_report_requirement);
       setHints([...(value.notes || []), ...(value.suggestions || [])]);
       setExamples(value.examples || {});
       if (value.assist) onProposal?.(value.assist);
@@ -177,6 +180,9 @@ export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, co
           </div>}
       </aside>
     </div> : null}
+    {batchCapable ? <section className="space-y-2"><label htmlFor="batch-report-requirement">批量跑完后的汇总报告要求（可不填，不填就出默认汇总）</label>
+      <Textarea id="batch-report-requirement" value={reportRequirement || ""} disabled={disabled} onChange={e => onReportRequirement?.(e.target.value)} />
+      <p className="text-xs text-muted-foreground">要统计的分类最好定义成上面的选项列。修改要求需发布新版本。</p></section> : null}
     {shape ? <div className="flex flex-wrap items-center gap-3 border-t border-faint pt-3">
       {isConfirmed ? <p role="status" className="text-success-fg">结果样子已确认。改动后要重新确认。</p>
         : <Button disabled={disabled || !!busy || (!formDraftId && !dirty)} onClick={() => void confirm()}>{busy === "confirm" ? "正在确认…" : "样子对了，确认"}</Button>}

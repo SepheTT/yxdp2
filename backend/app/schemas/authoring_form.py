@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, TypeAdapter, model_serializer, model_validator
 from app.schemas.workflow_cards import WorkflowCards, Key
-from app.schemas.author_shape import AuthorShape, ShapeConfirmation
+from app.schemas.author_shape import BatchReportRequirement, AuthorShape, ShapeConfirmation
 
 FormAssetRole = Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme']
 FormState = Literal['editing', 'generated', 'applied', 'published', 'archived']
@@ -90,6 +90,7 @@ class AuthoringFormInput(CommonFormInput):
     body: RawText | None = None
     show_normal_items: bool = Field(default=False, strict=True)
     # The result shape and the author's confirmation of it; absent on older forms.
+    batch_report: BatchReportRequirement | None = None
     author_shape: AuthorShape | None = None
     author_shape_confirmation: ShapeConfirmation | None = None
 
@@ -113,7 +114,7 @@ class AuthoringFormInput(CommonFormInput):
             data.pop('operation', None)
         if not self.show_normal_items:
             data.pop('show_normal_items', None)
-        for key in ('author_shape', 'author_shape_confirmation'):
+        for key in ('author_shape', 'author_shape_confirmation', 'batch_report'):
             if getattr(self, key) is None:
                 data.pop(key, None)
         return data

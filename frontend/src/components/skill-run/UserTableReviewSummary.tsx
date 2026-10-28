@@ -17,7 +17,7 @@ type Item = { retry_available?: boolean; verdict?: string | null; item_index: nu
 type Summary = { can_continue?: boolean; completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts; owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[] };
 export function tableReviewDownloadName(date = new Date()) {
   const pad = (n: number) => String(n).padStart(2,'0');
-  return `表格审核结果-${date.getFullYear()}${pad(date.getMonth()+1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}.xlsx`;
+  return `明细总表-${date.getFullYear()}${pad(date.getMonth()+1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}.xlsx`;
 }
 export function UserTableReviewSummary({ runId, runStatus, embedded = false, onReady, onOverviewChange }: { onOverviewChange?: (overview: import("react").ReactNode) => void; onReady?: (ready: boolean) => void; runId: string; runStatus?: string; embedded?: boolean }) {
   const { user } = useAuth();
@@ -94,7 +94,7 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, onR
   const failedGroups = summary?.items.filter(i => i.retry_available === true).length || 0;
   return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="user-table-summary"><h2 className="font-semibold">多份运行结果</h2>
     <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button>
-      {!embedded && <Button disabled={!summary || busy} variant="outline" onClick={()=>void download()}>导出 Excel</Button>}
+      {!embedded && <Button disabled={!summary || busy} variant="outline" onClick={()=>void download()}>下载明细总表 Excel</Button>}
       {!embedded && (active || stopPhase !== 'idle') ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止'}</Button> : null}
       <Button variant="outline" disabled={busy || !canExecute || !summary?.can_continue || failedGroups === 0 || active || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>重跑失败的</Button><span className="self-center text-xs text-muted-foreground">只重跑执行失败或未运行的，已保存的报告保留。</span>
     </div>

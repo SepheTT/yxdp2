@@ -3844,6 +3844,7 @@ export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   body?: string;
   show_normal_items?: boolean;
   /** The result shape the author confirmed; absent on older forms. */
+  batch_report?: { requirement: string };
   author_shape?: AuthorShapeValue;
   author_shape_confirmation?: { shape_hash: string; output_hash: string };
 };
@@ -3971,7 +3972,7 @@ export type RequirementReview = { status: "done" | "failed"; reason?: string; el
   job?: { what: string; object: string }; split?: { needed: boolean; parts: string[] };
   written?: Record<string, ReviewWritten>; issues?: ReviewIssue[]; questions?: ReviewQuestion[]; documents?: ReviewDocument[] };
 export type ShapeProposal = { status: "done" | "failed"; reason?: string; elapsed_s: number; revision: number;
-  shape?: AuthorShapeValue; suggestions?: string[]; notes?: string[];
+  batch_report_requirement?: string; shape?: AuthorShapeValue; suggestions?: string[]; notes?: string[];
   /** One example value per item key, for the preview only. */
   examples?: Record<string, string>; assist?: AuthoringAssist };
 export type AuthoringFormSectionKey = "purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes";

@@ -81,6 +81,11 @@ class AuthorShape(BaseModel):
         return self
 
 
+class BatchReportRequirement(BaseModel):
+    model_config = {'extra': 'forbid'}
+    requirement: str = Field(default='', strict=True, max_length=262144)
+
+
 class ShapeConfirmation(BaseModel):
     """The shape counts as confirmed only while both hashes still match the form."""
     model_config = {'extra': 'forbid'}
@@ -98,17 +103,20 @@ def shape_hash(shape: AuthorShape | dict) -> str:
     return _digest(data)
 
 
-def output_hash(output_text: str) -> str:
-    return _digest(output_text or '')
+def output_hash(output_text: str, batch_report=None) -> str:
+    if batch_report is None:
+        return _digest(output_text or '')
+    value = BatchReportRequirement.model_validate(batch_report).model_dump() if isinstance(batch_report, dict) else batch_report.model_dump()
+    return _digest(dict(output=output_text or '', batch_report=value))
 
 
-def confirmed_shape(shape, confirmation, output_text) -> AuthorShape | None:
+def confirmed_shape(shape, confirmation, output_text, batch_report=None) -> AuthorShape | None:
     """Return the shape only when the author confirmed this exact shape for this output text."""
     if shape is None or confirmation is None:
         return None
     shape = shape if isinstance(shape, AuthorShape) else AuthorShape.model_validate(shape)
     confirmation = (confirmation if isinstance(confirmation, ShapeConfirmation)
                     else ShapeConfirmation.model_validate(confirmation))
-    if confirmation.shape_hash != shape_hash(shape) or confirmation.output_hash != output_hash(output_text):
+    if confirmation.shape_hash != shape_hash(shape) or confirmation.output_hash != output_hash(output_text, batch_report):
         return None
     return shape

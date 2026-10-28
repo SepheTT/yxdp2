@@ -187,7 +187,7 @@ def register_export(conn, run_id, data, *, user_id, role):
     from app.services.run_artifact_service import ensure_run_read_access
     ensure_run_read_access(conn, run_id=run_id, user_id=user_id, role=role)
     relative = 'exports/batch-' + hashlib.sha256(data).hexdigest()[:24] + '.xlsx'
-    candidate = {'path': relative, 'name': '批量结果.xlsx', 'type': 'file',
+    candidate = {'path': relative, 'name': '明细总表.xlsx', 'type': 'file',
                  'mime_type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}
     with TemporaryDirectory(prefix='batch-export-') as tmp:
         path = Path(tmp) / relative
