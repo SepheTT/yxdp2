@@ -5,6 +5,7 @@ import hashlib
 from pydantic import ValidationError
 
 
+SCORE_UNITS = {'分', '分值', '得分'}
 COMPARE_OPS = {'eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in'}
 
 
@@ -87,6 +88,9 @@ def normalize_output(value):
             return
         if isinstance(node.get('basis'), str):
             node['basis'] = dict(quote=node['basis'])
+        # A score is a plain number: "分" is a label, not a measuring unit; mixed use broke sum unit checks.
+        if node.get('op') in ('sum', 'select', 'ratio') and node.get('unit') in SCORE_UNITS:
+            del node['unit']
         missing = node.get('missing')
         if isinstance(missing, dict) and isinstance(missing.get('basis'), str):
             missing['basis'] = dict(quote=missing['basis'])

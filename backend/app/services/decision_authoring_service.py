@@ -487,6 +487,8 @@ def run_draft(conn, args, progress, *, llm_client=None):
             out, error = _call(conn, OutlineOutput, dict(context, standard_text=standard),
                 user_id=args['user_id'], task='outline', llm_client=llm_client)
             if out is None:
+                # Keep the technical reason for diagnosis (not shown as author text).
+                progress['outline_detail'] = format_error(error) if error else None
                 raise forms.AuthoringFormError('标准大纲未整理完成。' + _failure_message(error))
             progress.update(outline=out, parts=chunks.plan_parts(out, standard), results={})
         parts, results = progress['parts'], progress['results']

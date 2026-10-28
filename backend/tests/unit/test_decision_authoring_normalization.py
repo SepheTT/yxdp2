@@ -156,6 +156,10 @@ class OutputNormalizationTests(unittest.TestCase):
         for row in expected['conclusion']['rows']:
             for c in row['when']['all']:
                 if c['left']['ref']=='global_purpose': c['right']['literal']=option_ids[c['right']['literal']]
+        # A score has no measuring unit: "分" on score calculations is dropped.
+        for node in [expected.get('total') or {}] + list(expected.get('calculations') or []):
+            if node.get('op') in ('sum', 'select', 'ratio') and node.get('unit') == '分':
+                node.pop('unit')
         self.assertEqual(normalize_output(raw), expected)
         self.assertEqual(raw, original)
         self.assertEqual(normalize_output(expected), expected)
@@ -312,3 +316,12 @@ class RatioNormalizationTests(unittest.TestCase):
         for value in (True,False,[],{'literal':2,'ref':'x'}):
             with self.subTest(value=value),self.assertRaises(ValidationError):
                 ChangeOutput.model_validate(dict(node=dict(id='p_score',label='得分',op='ratio',numerator=value,denominator=2)))
+
+
+class ScoreUnitTests(unittest.TestCase):
+    def test_score_label_unit_dropped_real_units_kept(self):
+        out = normalize_output(dict(calculations=[
+            dict(id='a_score', label='得分', op='select', unit='分', rows=[]),
+            dict(id='a_cost', label='费用比', op='ratio', unit='元', numerator='x', denominator='y')]))
+        self.assertNotIn('unit', out['calculations'][0])
+        self.assertEqual(out['calculations'][1]['unit'], '元')
