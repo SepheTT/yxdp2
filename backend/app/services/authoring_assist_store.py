@@ -130,6 +130,7 @@ def save_trial_rounds(conn, *, form_draft_id, user_id, rounds, is_admin=False) -
                           change=_text(item.get('change')), runs=[_clean_run(run) for run in runs]))
 
     def change(assist, row):
+        prior_runs = {run['run_id']: run for item in assist.get('trial_rounds') or [] for run in item.get('runs') or []}
         known = {run['run_id']: item.get('version_id') for item in assist.get('trial_rounds') or [] for run in item.get('runs') or []}
         for item in clean:
             for run in item['runs']:
@@ -137,6 +138,9 @@ def save_trial_rounds(conn, *, form_draft_id, user_id, rounds, is_admin=False) -
                     # A run already on record stays on the version it ran on.
                     if known[run['run_id']] != item['version_id']:
                         raise forms.AuthoringFormError('assist_trial_invalid', 422)
+                for key in ('annotations', 'reviewed_at', 'reviewed_revision'):
+                    if key in prior_runs.get(run['run_id'], {}):
+                        run[key] = prior_runs[run['run_id']][key]
                 # Always bind on the server, including re-confirmation of a known run.
                 trial = draft_trial_row(conn, row, run['run_id'], user_id=user_id, is_admin=is_admin)
                 if str(trial['skill_version_id']) != item['version_id']:

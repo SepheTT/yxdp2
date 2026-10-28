@@ -268,6 +268,8 @@ class DecisionSession:
     def calculate(self):
         facts, audit = self.facts()
         result = execute(self.rules, facts)
+        from app.services.decision_result_presentation import confirmed_score_summary
+        result['confirmed_summary'] = confirmed_score_summary(self.rules, result)
         record = getattr(self.dispatch, 'decision_record_input', None)
         ranges = getattr(getattr(record, 'delivery', None), 'ranges', {})
         registry = getattr(self.dispatch, 'knowledge_receipt_registry', None)

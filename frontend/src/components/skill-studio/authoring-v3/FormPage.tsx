@@ -76,6 +76,7 @@ function FormEntryPage() {
   const returning = useWorkflowReturn(state.draft, state.save, href => router.push(href));
   const { form, prepared, busy, loading, dirty, conflict } = state;
   const analysis = useAuthoringAnalysis(form, state.draft, dirty);
+  const [ruleFocus,setRuleFocus]=useState<{id:string;seq:number}|null>(null);
   const [publishing, setPublishing] = useState(false);
   const trialContract = useRef<{versionId: string; scoped: boolean} | null>(null);
   if (state.generated && trialContract.current?.versionId !== state.generated.version_id) {
@@ -323,7 +324,7 @@ function FormEntryPage() {
     if (step === 3) return <>{nav}{childReturn}{saveFailed}
       {rulesPending && <p role="status" className="rounded-md border p-4 text-sm">请先在第②步选定标准并整理评分规则。<Button variant="link" onClick={()=>setStep(2)}>去选评分标准</Button></p>}
       {hasRules && <Tabs value={shapeTab} onValueChange={setShapeTab}><TabsList><TabsTrigger value="rules">评分规则</TabsTrigger><TabsTrigger value="shape">结果样子</TabsTrigger></TabsList></Tabs>}
-      {hasRules && shapeTab==='rules' && state.draft && <div id="authoring-rules"><DecisionRules draft={state.draft} disabled={busy || disabled} dirty={dirty} shapeConfirmed={shapeConfirmed}
+      {hasRules && shapeTab==='rules' && state.draft && <div id="authoring-rules"><DecisionRules draft={state.draft} disabled={busy || disabled} dirty={dirty} shapeConfirmed={shapeConfirmed} focusRule={ruleFocus}
         onSaved={async value=>{await state.load(value.form_draft_id);}} onNext={()=>setStep(4)}/></div>}
       <div hidden={hasRules && shapeTab!=='shape'} className="space-y-4">
       {materialsCard({ note: materialCopy.shape, buttons: ["output_sample", "template"], onlyButtons: true })}
@@ -350,7 +351,8 @@ function FormEntryPage() {
         {missing.length > 0 && <p className="w-full text-xs text-warning-fg">还缺：{missing.map(item => item.title).join("、")}，回 ② 补上。</p>}</CardContent></Card>}
       {state.generated && trialBlock}
       {state.generated && trialTarget && !trialContract.current?.scoped && state.draft && <TrialRounds formDraftId={state.draft.form_draft_id}
-        versionId={trialTarget.version_id} skillId={trialTarget.skill_id} shape={"author_shape" in form ? form.author_shape : null} assist={assist}
+        versionId={trialTarget.version_id} skillId={trialTarget.skill_id} decision={hasRules?(form as AbilityAuthoringFormInput).decision:null} revision={state.draft.revision} rulesHash={state.draft.decision_hash}
+        onGoRule={id=>{setRuleFocus(v=>({id,seq:(v?.seq || 0)+1}));setShapeTab('rules');setStep(3);}} shape={"author_shape" in form ? form.author_shape : null} assist={assist}
         stale={!trialFresh} disabled={busy || disabled} onAssist={setAssist} onApplyEdit={takeEdit} onRegenerate={generateTrialVersion}
         onGoReview={() => setStep(2)} onGoShape={() => setStep(3)} onOpenPicker={() => setPickerOpen(true)} register={registerTrial}
         onRunStarted={runId => void state.recordPreview(runId).catch(() => undefined)} />}

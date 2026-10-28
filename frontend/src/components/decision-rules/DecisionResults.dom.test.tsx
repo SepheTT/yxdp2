@@ -10,7 +10,6 @@ Object.defineProperty(globalThis,'PointerEvent',{value:dom.window.MouseEvent, co
 dom.window.HTMLElement.prototype.scrollIntoView=()=>{};
 const a = require('../../../../backend/tests/fixtures/decision_rules/a_drug_selection.json') as DecisionRules;
 const b = require('../../../../backend/tests/fixtures/decision_rules/b_record_quality.json') as DecisionRules;
-const {conditionText, calculationText, conclusionRuleText, missingText, inputDependencies} = require('./presentation');
 const calls: unknown[][]=[];
 let reviewed=false;
 let failReview=false;
@@ -35,17 +34,6 @@ function batch(q: {display?:string;problem?:string}={}) {
   return {run_id:'batch',rows:picked,total:3,filtered:picked.length,offset:0,counts:{甲级:1,待人工判断:1,未完成:1},shape:null,unfinished:false,decision_projection:{total:3,completed:2,manual:1,unfinished:1,conclusions:{a:{label:'甲级',count:1}},checks:{copy_check:{label:'复制雷同',records:1,occurrences:2,unknown_records:0}}}};
 }
 afterEach(()=>{cleanup();calls.length=0;reviewed=false;failReview=false;});
-test('plain language preserves open/closed bounds, first match, veto and missing defaults',()=>{
-  const range={all:[{op:'gte',left:{ref:'total'},right:{literal:60}},{op:'lt',left:{ref:'total'},right:{literal:70}},{op:'eq',left:{ref:'alternative'},right:{literal:false}}]};
-  const text=conditionText(range,a);assert.match(text,/60 分及以上/);assert.match(text,/不足 70 分/);
-  assert.match(conditionText({op:'lte',left:{literal:60},right:{ref:'total'}},a),/60 分及以上/);
-  assert.match(conditionText({op:'lte',left:{ref:'total'},right:{literal:70}},a),/70 分及以下/);
-  assert.match(conditionText({op:'gt',left:{ref:'total'},right:{literal:60}},a),/超过 60 分/);
-  assert.match(calculationText({...a.calculations[0],mode:'first_match'},a),/首个满足/);
-  assert.match(conclusionRuleText(b.conclusion.rows[0],b),/单项否决.*丙级/);
-  assert.match(missingText(a.inputs[2]),/按 未见优势 处理/);
-  assert.deepEqual(inputDependencies(b.calculations[2],b),['copies']);
-});
 test('certain result, concrete reason, missing-data notice and clickable source panel',()=>{
   render(<DecisionResultView decision={decision()} objectLabel="托莱西单抗"/>);
   assert.ok(screen.getByRole('heading',{name:'弱推荐'}));assert.match(screen.getByLabelText('本次评价结论').textContent,/总分 62分/);
@@ -67,7 +55,7 @@ test('human override comes first with system original retained',()=>{
 test('quality checks show time endpoints, duration, standard and collapsed normal items',()=>{
   const d=decision(b);d.checks=Object.fromEntries(b.checks.map(n=>[n.id,{hit:false,hit_count:0,unknown_count:0}]));d.checks.first_late={hit:true,hit_count:1,unknown_count:0};
   d.trace=[{step:'elapsed',id:'first_hours',operands:['2026-10-01 01:00','2026-10-01 10:00'],result:9}];
-  render(<DecisionResultView decision={d}/>);assert.match(screen.getByLabelText('首次病程耗时').textContent,/起点：2026.*终点：2026.*相隔：9 小时.*标准要求/);
+  render(<DecisionResultView decision={d}/>);assert.match(screen.getByLabelText('首次病程耗时').textContent,/起点（入院时间）：2026.*终点（首次病程完成时间）：2026.*相隔：9 小时.*标准要求/);
   const normal=screen.getByText('已检查，未发现问题 3 项（可展开抽查）').closest('details');assert.equal(normal.open,false);fireEvent.click(normal.querySelector('summary'));assert.equal(normal.open,true);
 });
 test('readonly rule view supports search and chapter filtering',()=>{

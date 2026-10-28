@@ -268,25 +268,9 @@ def publish_gate(conn, version):
         expected = _object(example['expected_json']).get('conclusion')
         snapshot = _object(example['expected_json']).get('decision_facts')
         if snapshot is not None and valid:
-            from app.services.decision_runtime_service import recompute_example, fact_snapshot
-            source = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s AND skill_id=%s AND user_id=%s',
-                               (example.get('source_run_id'), sid, example['owner_user_id']))
-            from app.services.common_result_exit_service import verify_submission
-            try:
-                source_obj = _object((source or {}).get('output_object_json'))
-                source_decision = source_obj.get('decision') if isinstance(source_obj, dict) else None
-                if (not source or not source_decision or source.get('status') != 'success'
-                        or snapshot.get('sources_verified') is not True or snapshot.get('completed') is not True
-                        or fact_snapshot(source_decision) != snapshot
-                        or not verify_submission(dict(output=source.get('output'), output_object=source_obj,
-                            trace=_object(source.get('trace_json'))), run_id=str(source['run_id']), version_id=source['skill_version_id'])):
-                    mismatches.append(str(example['example_id']))
-                    continue
-            except (ValueError, TypeError, KeyError, AttributeError):
-                mismatches.append(str(example['example_id']))
-                continue
-            recomputed = recompute_example(snapshot, read_bundle_rules(version), expected)
-            if recomputed['status'] != 'recomputed' or recomputed['conclusion_changed']:
+            from app.services.decision_trial_authoring_service import recomputed
+            comparison = recomputed(conn, example, read_bundle_rules(version))
+            if comparison['status'] != 'recomputed' or comparison['changed']:
                 mismatches.append(str(example['example_id']))
             continue
         if not expected or not any(trial_evidence(r, version_id=vid, rule_hash=rule['sha256'], version_hash=version_fingerprint(version))

@@ -39,7 +39,7 @@ def list_examples(conn, *, form_draft_id, user_id) -> dict:
     return dict(skill_id=skill_id, examples=[_project(r) for r in rows])
 
 
-def save_example(conn, *, form_draft_id, user_id, is_admin, run_id, label, input, conclusion, note='') -> dict:
+def save_example(conn, *, form_draft_id, user_id, is_admin, run_id, label, input, conclusion, note='', calculations=None, trial_input=None) -> dict:
     """Saved from one of this draft's own trials; judging the same material again replaces the verdict."""
     from app.services import authoring_form_service as forms
     from app.services.authoring_trial_diagnose_service import draft_trial_row
@@ -65,6 +65,9 @@ def save_example(conn, *, form_draft_id, user_id, is_admin, run_id, label, input
         if loads_json((saved or {}).get('inputs_json'), {}) != input:
             raise forms.AuthoringFormError('example_input_mismatch', 422)
         expected['decision_facts'] = fact_snapshot(decision)
+        expected['calculations'] = calculations if calculations is not None else decision['calculations']
+        if trial_input is not None:
+            expected['trial_input'] = trial_input
 
     same = fetch_one(conn, '''SELECT example_id FROM authoring_examples WHERE skill_id=%s AND owner_user_id=%s
         AND archived_at IS NULL AND input_json=%s FOR UPDATE''', (skill_id, user_id, Jsonb(input)))

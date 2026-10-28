@@ -713,3 +713,42 @@ def apply_session_endpoint(
         )
     except Exception as exc:  # noqa: BLE001
         _raise_session_error(exc)
+
+
+# Actual-material review uses PR3 host results; these endpoints never call a model.
+from app.schemas.decision_authoring import TrialVersionRequest, TrialReviewRequest, TrialExampleRequest, AcceptExampleRequest
+from app.services import decision_trial_authoring_service as decision_trials
+
+
+@router.post('/forms/{form_draft_id}/decision/trial-data')
+def decision_trial_data_endpoint(form_draft_id: UUID, payload: TrialVersionRequest, conn=Depends(get_db),
+                                 current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.trial_data, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/trials/{run_id}/review')
+def decision_trial_review_endpoint(form_draft_id: UUID, run_id: UUID, payload: TrialReviewRequest, conn=Depends(get_db),
+                                   current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.review_trial, conn, current_user, form_draft_id=str(form_draft_id), run_id=str(run_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/trials/{run_id}/example')
+def decision_trial_example_endpoint(form_draft_id: UUID, run_id: UUID, payload: TrialExampleRequest, conn=Depends(get_db),
+                                    current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.save_example, conn, current_user, form_draft_id=str(form_draft_id), run_id=str(run_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/examples/recompute')
+def decision_examples_recompute_endpoint(form_draft_id: UUID, payload: TrialVersionRequest, conn=Depends(get_db),
+                                         current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.recompute_examples, conn, current_user, form_draft_id=str(form_draft_id), **payload.model_dump())
+
+
+@router.post('/forms/{form_draft_id}/decision/examples/{example_id}/accept')
+def decision_example_accept_endpoint(form_draft_id: UUID, example_id: UUID, payload: AcceptExampleRequest, conn=Depends(get_db),
+                                     current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.accept_example, conn, current_user, form_draft_id=str(form_draft_id),
+                      example_id=str(example_id), **payload.model_dump())
